@@ -39,7 +39,7 @@ database:
         # therefore not "three connections to pg_main" — it is three PER GEAR,
         # and fourteen gear databases below inherit it: 14 x 3 = 42, plus the
         # gears with their own `pool` (24), 66 per replica. Two replicas need
-        # 132, and 152 with Keycloak, the bootstrap Job, the operator and the
+        # 132, and 155 with Keycloak, the gears-matcher, the bootstrap Job, the operator and the
         # reserved slots, against `max_connections: 160`;
         # deploy/k8s/cloudnative-pg/README.md carries the table. It was 4, and
         # two replicas then needed 172. Two replicas at 3 still give each gear
