@@ -82,6 +82,7 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0068](0068-studio-is-a-shell-and-everything-inside-it-comes-from-kits.md) | Studio is a shell, and everything inside it comes from kits | proposed | 2026-11-06 |
 | [0069](0069-the-portal-shell-is-the-frontx-app-grown-to-the-prototypes-features-as-kits.md) | The portal's shell is the FrontX app, grown to the prototype's features as kits | proposed | 2026-11-06 |
 | [0070](0070-studio-keeps-a-core-model-and-each-kit-brings-the-types-its-screens-show.md) | Studio keeps a core model, and each kit brings the types its screens show | proposed | 2026-11-10 |
+| [0071](0071-the-gears-matcher-runs-as-a-python-service-beside-the-backend.md) | The gears-matcher runs as a Python service beside the backend, built and deployed with it | proposed | 2026-11-10 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites
