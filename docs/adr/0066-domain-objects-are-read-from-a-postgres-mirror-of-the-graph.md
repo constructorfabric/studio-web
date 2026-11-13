@@ -115,7 +115,8 @@ planner if an external consumer needs one.
 - `studio_domain_objects`: tenant, owner tenant (the project when the object
   has one, the organization otherwise), type id, key, `payload jsonb`,
   `version`, `updated_at`. Indexes: `(tenant, type, owner)`, a GIN index on
-  `payload`.
+  `payload`, and `(tenant, type, scope)` (m0002, studio-web#1077) for reads
+  that name the project or projects they are about.
 - `studio_domain_edges`: tenant, `src`, `dst`, edge type id and the **declared
   relation name** (`project.tracks`). Indexes on `(tenant, src, relation)` and
   `(tenant, dst, relation)`.
@@ -167,6 +168,12 @@ Cheap on SQL, and kept in the graph executor too so the two answer alike:
   discriminator, so a relation never answers for another of the same verb.
 - **Aggregates**: `aggregate: { group_by: ["status"] }`, so a summary screen
   is a query, not a new route.
+- **Several projects, counts only** (a gear's read through the port,
+  studio-web#1077): `project_ids: [...]` narrows by the indexed scope column
+  to any of them, and `limit: 0` returns no rows, only `total` and the
+  groups. A table of projects counts them with one `GROUP BY` per type
+  instead of reading each project's rows; the PDP is asked only about the
+  owners in those scopes.
 - **Optimistic writes**: `if_version`, answering 409 when the object moved on,
   instead of the graph's silent last-writer-wins.
 
@@ -214,7 +221,7 @@ The kinds that follow it, each a setting of its own gear:
 | Setting | What moves | Model types |
 |---|---|---|
 | `studio-documents … storage.reviews` | Review requests, verdicts, decisions | `review-request`, `approval`, `decision` |
-| `studio-documents … storage.documents` | Documents, repository-file bindings, detector verdicts, the spec model's readings and members' decisions on them, application parts, delivery scopes and their limits and history, document types | `studio-document`, `document-binding`, `document-analysis`, `spec-extraction`, `spec-judgement`, `fact-review`, `finding-decision`, `glossary-decision`, `application-part`, `delivery-scope`, `delivery-limit`, `delivery-scope-version`, `document-type` |
+| `studio-documents … storage.documents` | Documents, repository-file bindings, detector verdicts, the project domain model's readings and members' decisions on them, application parts, delivery scopes and their limits and history, document types | `studio-document`, `document-binding`, `document-analysis`, `spec-extraction`, `spec-judgement`, `fact-review`, `finding-decision`, `glossary-decision`, `application-part`, `delivery-scope`, `delivery-limit`, `delivery-scope-version`, `document-type` |
 | `studio-artifact-ingest … storage.artifacts` | Synced repositories, files, issues, pull requests, commits, CI runs, builds, releases and their relations | `repository`, `repository-file`, `work-item`, `pull-request`, `commit`, `ci-run`, … |
 | `studio-components-catalog … storage.publication_requests` | The platform's gear-publication queue | `approval-request` |
 | `studio-components-catalog … storage.catalog` | Gears, versions, profiles, kits, FrontX packages, field schemas, snapshots, roadmap items, sources, the registry (entries, occurrences, reads, settings, decisions) | `gear`, `gear-version`, `gear-profile`, `registry-entry`, … (`catalog_graph/model_sink.rs`) |

@@ -48,17 +48,17 @@ database:
         # because pools are lazy and one replica serves few people, which is
         # the kind of margin that disappears without warning.
         #
-        # The budget, counted as ceilings against `max_connections: 100`:
+        # The budget, counted as ceilings against compose's PostgreSQL
+        # default `max_connections: 100` (its Keycloak keeps its own store):
         #
-        #   13 gears x 4                                         52
-        #   graph-storage (its own override below)                8
+        #   14 gears x 4                                         56
+        #   graph-storage 8, studio-domain-model 6               14
+        #   events 2, product 2, artifact-ingest 2, envs 1        7
         #   postgres-usage-collector-plugin (1 + its own 2)       3
-        #   Keycloak (KC_DB_POOL_MAX_SIZE in the chart)          10
-        #   backend-bootstrap Job, transient                      2
-        #   CloudNativePG instance manager + exporter             5
+        #   backend-bootstrap, transient                          2
         #   superuser_reserved_connections                        3
         #                                                       ---
-        #                                                        83
+        #                                                        85
         #
         # Raising this by one raises the ceiling by fourteen. Raise a single
         # gear's own `pool` instead.
@@ -421,6 +421,16 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.kits.installed.v1~"
+          # Installed kits (ADR-0069 §4): the base kits on the platform root, an
+          # organization's own kits on the organization. Written by studio-kits alone.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Constructor Studio kits installed for every organization (root), one organization, or one project"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.access.config.v1~"
           # Organization access config (ADR-0009): {model, roles[]}. Free-form
           # object like workspace.settings; shape enforced client-side until the
@@ -539,9 +549,9 @@ gears:
       server: "pg_main"
       dbname: "studio_file_storage"
     config:
-      # Dev-only Ed25519 seed so signed URLs survive restarts (generate your
+      # Dev-only P-256 PKCS#8 key so signed URLs survive restarts (generate your
       # own for any shared environment).
-      signing_key_seed: "ej5FEOW2E1emMKbKUNBKALhdHb-VLvLNM-n4FcuDREY"
+      signing_key_pkcs8: "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgPDmDKoH2hy_dzjhnRIngLEYosaKbrfCEV7Q1D1RHgVChRANCAASLxl9hRjDPXIJL9OlTvVlrVNnsG8uGeqaQaLAGCaewgjm9ZkOxkbTKF97LYRQaPbdZ0oXSkGEv8QxXU_Kb-UMg"
       # Dev-only: the token a sidecar would send on its finalize callbacks
       # (FS_SIDECAR_INTERNAL_TOKEN); file-storage >= 0.4 refuses to start
       # without one.
@@ -558,6 +568,8 @@ gears:
       dbname: "studio_oagw"
     config:
       proxy_timeout_secs: 120
+      proxy_cache:
+        enabled: false
 
   credstore:
     database:
@@ -789,7 +801,7 @@ gears:
       server: "pg_main"
       dbname: "studio_domain_model"
       pool:
-        max_conns: 2
+        max_conns: 6
         min_conns: 0
         acquire_timeout: "10s"
         idle_timeout: "5m"
@@ -824,6 +836,17 @@ gears:
   # GET /studio-tasks/v1/runs/{id}.
   studio-notify:
     config: {}
+
+  # Constructor Research (ADR-0049). docker-compose points it at the Research
+  # emulator (`research-emulator` service, docs/research-emulator.md) unless
+  # .env names a real stand. Empty values leave Constructor Research out.
+  research-connector-plugin:
+    config:
+      issuer: "${STUDIO_RESEARCH_ISSUER:-}"
+      client_id: "${STUDIO_RESEARCH_CLIENT_ID:-}"
+      client_secret: "${STUDIO_RESEARCH_CLIENT_SECRET:-}"
+      redirect_uri: "${STUDIO_RESEARCH_REDIRECT_URI:-}"
+      api_url: "${STUDIO_RESEARCH_API_URL:-}"
 
   mini-chat:
     database:

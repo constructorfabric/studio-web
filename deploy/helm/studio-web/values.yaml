@@ -96,7 +96,7 @@ backend:
   # (keys: issuer_url, client_id, client_secret).
   auth:
     existingSecret: "studio-web-idp"
-  # Application secrets (keys: llm_api_key [required; mini-chat only], fs_signing_seed
+  # Application secrets (keys: llm_api_key [required; mini-chat only], fs_signing_key
   # and fs_finalize_secret [required only when fileStorage.enabled=false], credstore_key [strongly recommended: base64 of 32 bytes,
   # `openssl rand -base64 32`; without it user-typed secrets die with every
   # pod restart], s2s_client_secret [optional], idp_admin_secret [optional],
@@ -104,6 +104,7 @@ backend:
   # insight_api_key [optional; enables Constructor Insight analytics — without it the
   # Components page reports delivery activity as unavailable],
   # embed_api_key [required when embedding.provider=remote],
+  # github_token [optional; the GitHub Mirror's read-only GitHub token],
   # research_client_secret [optional; the `constructor-studio` client's secret at
   # the Constructor identity provider, see `research` below]).
   appSecrets:
@@ -191,6 +192,17 @@ backend:
       size: 8Gi
       # Empty leaves it to the cluster default.
       storageClass: ""
+  # Who hands the artifact-clones and gearbox claims to the backend user
+  # (uid 1000). fsGroup does not reach a Cinder claim whose class sets no
+  # fsType (CSI fsGroupPolicy ReadWriteOnceWithFSType): it mounts root:root
+  # 755 and every write is refused (#854). A root `claim-owner` init
+  # container chowns the mount point, which PodSecurity "restricted" warns
+  # about (#1040), so it runs only when needed:
+  #   fresh  - only in the rollout that creates the claim (helm `lookup`
+  #            finds no claim yet); the chown stays on the volume after.
+  #   always - every rollout (re-hand a claim that was replaced by hand).
+  #   never  - the class sets fsType (e.g. cinder-postgres), so fsGroup does.
+  claimOwner: fresh
   # The Gearbox engine: the gear catalogue an IDE lists when its workspace
   # holds no gear corpus (`/studio-product/v1/gearbox/catalogue`),
   # product previews, and the corpus clone relay. Off, those routes do not
@@ -264,10 +276,10 @@ backend:
       pathStyle: true
     secrets:
       s3ExistingSecret: "studio-web-file-storage-s3"
-      # Keys: signing_seed, sidecar_public_key, finalize_internal_secret (the
+      # Keys: signing_key, sidecar_public_key, finalize_internal_secret (the
       # sidecar's finalize-callback token, file-storage >= 0.4; deploy.yml
-      # derives it from the signing seed).
-      signingExistingSecret: "studio-web-file-storage-signing"
+      # derives it from the signing key).
+      signingExistingSecret: "studio-web-file-storage-signing-p256"
     # Non-secret digest supplied by deploy.yml. A rotation rolls the Pod.
     secretRevision: ""
     resources:
@@ -559,6 +571,23 @@ capacity:
     max:
       cpu: 4
       memory: 8Gi
+
+# Constructor Research emulator (docs/research-emulator.md): a stand-in for
+# Research while the stand cannot reach a real one. The backend image runs
+# `studio-backend research-emulator`, the ingress sends `path` on the portal's
+# hostname to it, and the backend's `research` settings above are replaced by
+# the emulator's. Nothing is really built or run.
+researchEmulator:
+  enabled: false
+  path: /research-emulator
+  publicUrl: ""            # default https://<global.hostname><path>
+  clientSecret: "research-emulator"  # not a secret: the emulator guards nothing
+  deskSeconds: 5
+  buildSeconds: 20
+  startSeconds: 5
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 256Mi }
 
 ingress:
   enabled: true

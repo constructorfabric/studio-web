@@ -130,6 +130,46 @@ pub trait DocumentCounter: Send + Sync + 'static {
         workspace_id: Uuid,
         project_id: Uuid,
     ) -> anyhow::Result<SpecSummary>;
+
+    /// [`Self::count_bindings`] and [`Self::spec_summary`] for several
+    /// projects of one workspace at once, as a table of projects asks: the
+    /// same numbers, counted for all of them together rather than read row
+    /// by row per project.
+    ///
+    /// Every project asked for has an entry; a number that could not be read
+    /// is `None` in it. Defaulted to the two calls per project.
+    async fn project_documents(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        projects: &[Uuid],
+    ) -> std::collections::HashMap<Uuid, ProjectDocumentCounts> {
+        let mut out = std::collections::HashMap::new();
+        for p in projects {
+            let (bindings, specs) = tokio::join!(
+                self.count_bindings(ctx, workspace_id, *p),
+                self.spec_summary(ctx, workspace_id, *p),
+            );
+            out.insert(
+                *p,
+                ProjectDocumentCounts {
+                    bindings: bindings.ok(),
+                    specs: specs.ok(),
+                },
+            );
+        }
+        out
+    }
+}
+
+/// A project's documents as the projects table counts them; `None` is a
+/// number nobody could tell.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectDocumentCounts {
+    /// [`DocumentCounter::count_bindings`].
+    pub bindings: Option<u32>,
+    /// [`DocumentCounter::spec_summary`].
+    pub specs: Option<SpecSummary>,
 }
 
 pub use super::spec_rows::SpecSummary;
@@ -254,4 +294,35 @@ pub trait SpecNeeds: Send + Sync + 'static {
         workspace_id: Uuid,
         project_id: Uuid,
     ) -> anyhow::Result<(Vec<DeclaredCapability>, Vec<DeclaredRequirement>)>;
+}
+
+/// A project's first document, written by its creation run
+/// (studio-organizations, `organizations.project_create`): the same write
+/// `POST /workspaces/{workspace_id}/projects/{project_id}/documents` makes,
+/// as the run's service context, with the person who asked for the project
+/// recorded as its author.
+#[async_trait]
+pub trait ProjectDocuments: Send + Sync + 'static {
+    /// Whether the project has a document of `type_key` already.
+    async fn has_document(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        type_key: &str,
+    ) -> anyhow::Result<bool>;
+
+    /// Write a document of `type_key` from one questionnaire answer
+    /// (`question_id`, `text`); its id.
+    #[allow(clippy::too_many_arguments)]
+    async fn create_answered(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        type_key: &str,
+        title: &str,
+        answers: &[(String, String)],
+        created_by: &str,
+    ) -> anyhow::Result<Uuid>;
 }

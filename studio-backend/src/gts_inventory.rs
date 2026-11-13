@@ -299,6 +299,10 @@ pub fn config_declared_types() -> Vec<(&'static str, &'static str)> {
             "studio-kits",
             crate::kit_registry::service::INSTALLATIONS_METADATA_TYPE,
         ),
+        (
+            "studio-kits",
+            crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
+        ),
         ("studio-product", crate::product::EXPLANATIONS_METADATA_TYPE),
         // Declared by the profile and consumed by account-management and the
         // portal rather than by a constant in this crate: the three tenant types
@@ -531,7 +535,7 @@ mod tests {
     /// is how the fourth entry left: `studio-user` was recorded here as an open
     /// question, the question was answered, and the test demanded the entry go
     /// with it.
-    const DATABASE_OMISSIONS: [(&str, &str, &str); 10] = [
+    const DATABASE_OMISSIONS: [(&str, &str, &str); 12] = [
         (
             "dev.yaml",
             "studio-product",
@@ -601,6 +605,13 @@ mod tests {
              not recorded, which loses nothing a developer poking at the API \
              needs",
         ),
+        (
+            "dev.yaml",
+            "github-mirror",
+            "the mirror is linked only with the `github-mirror` feature, which \
+             no default build turns on; it is tried on postgres.yaml first (#895)",
+        ),
+        ("docker.yaml", "github-mirror", "same reason as dev.yaml"),
     ];
 
     #[test]

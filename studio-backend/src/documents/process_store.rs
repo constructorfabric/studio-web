@@ -51,6 +51,7 @@ const CAPABILITY_TYPE: &str = "capability";
 fn stage_need() -> TypeNeed {
     let f = |n: &str, t: &str, d: &str| (n.to_string(), t.to_string(), d.to_string());
     TypeNeed {
+        declared_by: "studio-documents".to_owned(),
         id: STAGE_TYPE.to_string(),
         name: "Lifecycle Stage".to_string(),
         extends: Some("record".to_string()),
@@ -86,6 +87,7 @@ fn stage_need() -> TypeNeed {
 fn capability_need() -> TypeNeed {
     let f = |n: &str, t: &str, d: &str| (n.to_string(), t.to_string(), d.to_string());
     TypeNeed {
+        declared_by: "studio-documents".to_owned(),
         id: CAPABILITY_TYPE.to_string(),
         name: "Capability".to_string(),
         description:
@@ -267,7 +269,10 @@ impl ProcessStore {
         }
         let port = match &self.port {
             PortSource::None => None,
-            PortSource::Hub(hub) => hub.get::<dyn DomainObjects>().ok(),
+            PortSource::Hub(hub) => hub
+                .get::<dyn DomainObjects>()
+                .ok()
+                .map(crate::domain_model::port::KeptByGear::wrap),
             #[cfg(test)]
             PortSource::Fixed(port) => Some(Arc::clone(port)),
         };
@@ -400,7 +405,10 @@ impl ProcessStore {
         }
         let port = match &self.port {
             PortSource::None => None,
-            PortSource::Hub(hub) => hub.get::<dyn DomainObjects>().ok(),
+            PortSource::Hub(hub) => hub
+                .get::<dyn DomainObjects>()
+                .ok()
+                .map(crate::domain_model::port::KeptByGear::wrap),
             #[cfg(test)]
             PortSource::Fixed(port) => Some(Arc::clone(port)),
         };

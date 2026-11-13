@@ -23,6 +23,14 @@ use super::references::{NumberRef, ReferenceSyntax};
 use super::url_guard::HostRule;
 use async_trait::async_trait;
 
+pub const OPTION_PLATFORM_AUTH: &str = "platform_auth";
+
+pub fn platform_auth(options: &std::collections::BTreeMap<String, String>) -> bool {
+    options
+        .get(OPTION_PLATFORM_AUTH)
+        .is_some_and(|v| v == "true")
+}
+
 /// Everything a driver needs to reach an installation. Assembled per call by
 /// the service from the stored connection plus the credstore secret; drivers
 /// never see the catalogue and never cache credentials.
@@ -1183,6 +1191,24 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         let _ = (auth, repo_full_path, path, git_ref);
         Err(anyhow::anyhow!(
             "{} does not expose file contents",
+            self.display_name()
+        ))
+    }
+
+    /// One file's bytes at `git_ref` (the default branch when `None`), text or
+    /// not, or `None` when the repository has no such file: a kit's built
+    /// bundle (fonts, images, wasm) as well as its scripts. Defaulted to an
+    /// error for a driver that cannot.
+    async fn read_file_bytes(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let _ = (auth, repo_full_path, path, git_ref);
+        Err(anyhow::anyhow!(
+            "{} does not expose file bytes",
             self.display_name()
         ))
     }

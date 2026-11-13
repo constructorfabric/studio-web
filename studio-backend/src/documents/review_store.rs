@@ -47,6 +47,7 @@ fn f(n: &str, t: &str) -> (String, String, String) {
 fn needs() -> Vec<TypeNeed> {
     vec![
         TypeNeed {
+            declared_by: "studio-documents".to_owned(),
             id: REQUEST.to_string(),
             held_by: Some("studio-documents".to_string()),
             fields: vec![
@@ -70,6 +71,7 @@ fn needs() -> Vec<TypeNeed> {
             ..Default::default()
         },
         TypeNeed {
+            declared_by: "studio-documents".to_owned(),
             id: APPROVAL.to_string(),
             held_by: Some("studio-documents".to_string()),
             fields: vec![
@@ -89,6 +91,7 @@ fn needs() -> Vec<TypeNeed> {
             ..Default::default()
         },
         TypeNeed {
+            declared_by: "studio-documents".to_owned(),
             id: DECISION.to_string(),
             name: "Decision".to_string(),
             description: "A decision a project recorded: what was decided, about which requirements, by whom."
@@ -312,6 +315,7 @@ impl ReviewStore {
             .hub
             .as_ref()
             .and_then(|h| h.get::<dyn DomainObjects>().ok())
+            .map(crate::domain_model::port::KeptByGear::wrap)
         else {
             warn!(
                 "studio-documents: reviews are kept in the model, but the domain model is not available — using the tables"
@@ -431,6 +435,7 @@ impl ReviewStore {
             .hub
             .as_ref()
             .and_then(|h| h.get::<dyn DomainObjects>().ok())
+            .map(crate::domain_model::port::KeptByGear::wrap)
         else {
             return;
         };

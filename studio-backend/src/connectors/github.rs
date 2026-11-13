@@ -805,6 +805,21 @@ struct ReviewThread {
     is_resolved: bool,
 }
 
+fn check_platform_auth_option(
+    options: &std::collections::BTreeMap<String, String>,
+) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+    options
+        .iter()
+        .map(|(k, v)| match (k.as_str(), v.as_str()) {
+            (super::driver::OPTION_PLATFORM_AUTH, "true" | "false") => Ok((k.clone(), v.clone())),
+            _ => Err(anyhow::anyhow!(
+                "a GitHub connection takes only `{}`: true | false (`{k}` = `{v}` was given)",
+                super::driver::OPTION_PLATFORM_AUTH
+            )),
+        })
+        .collect()
+}
+
 #[async_trait]
 impl ConnectorDriver for GitHubDriver {
     fn provider(&self) -> &'static str {
@@ -825,6 +840,14 @@ impl ConnectorDriver for GitHubDriver {
 
     fn credential_hint(&self) -> &'static str {
         "ghp_…"
+    }
+
+    fn check_options(
+        &self,
+        _base_url: &str,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+        check_platform_auth_option(options)
     }
 
     async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
@@ -1386,6 +1409,36 @@ impl ConnectorDriver for GitHubDriver {
             text: res.text().await?,
             sha,
         }))
+    }
+
+    async fn read_file_bytes(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let path = normalize_repo_path(path)?;
+        let url = format!(
+            "{}/repos/{repo_full_path}/contents/{}",
+            auth.root(),
+            encode_path(&path)
+        );
+        let mut rb = self
+            .request(&url, auth)
+            .header("Accept", "application/vnd.github.raw");
+        if let Some(r) = git_ref.map(str::trim).filter(|r| !r.is_empty()) {
+            rb = rb.query(&[("ref", r)]);
+        }
+        let res = rb.send().await?;
+        let status = res.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            anyhow::bail!("GitHub {status} reading {path} raw");
+        }
+        Ok(Some(res.bytes().await?.to_vec()))
     }
 
     async fn path_history(

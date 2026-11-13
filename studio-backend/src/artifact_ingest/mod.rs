@@ -14,6 +14,7 @@
 mod activity;
 mod builds; // builds the IDE reports, and Build in CI (ADR-0045)
 mod ci_runs;
+mod clone_status; // whether each project source could be cloned, and why not (#1071)
 mod comment_threads;
 mod entity;
 mod graph;
@@ -23,10 +24,12 @@ pub(crate) mod gts;
 mod index;
 mod mcp;
 pub(crate) use mcp::tools as mcp_tools;
+mod detach_task; // a source taken out of a project as one run (#1042)
 mod ingest_task;
 pub mod sdk;
 pub(crate) use ingest_task::{IngestPayload, TASK_TYPE as INGEST_TASK_TYPE};
 mod migrations;
+mod mirror_identity; // who the sync is to the GitHub mirror (#1094)
 mod model_store;
 mod outputs; // what the builds produced: CI artifacts and releases
 pub mod port;
@@ -38,9 +41,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use anyhow::{Context, anyhow};
 use async_trait::async_trait;
 use axum::Router;
 use credstore_sdk::CredStoreClientV1;
+use serde::Deserialize;
 use toolkit::api::OpenApiRegistry;
 use toolkit::client_hub::ClientScope;
 use toolkit::contracts::{DatabaseCapability, RestApiCapability};
@@ -80,6 +85,10 @@ pub struct StudioArtifactIngestGear {
     /// The artifact index (see [`index`]). `None` = no database configured,
     /// and every listing reads the graph as it did before the index existed.
     index: std::sync::OnceLock<Option<Arc<index::ArtifactIndex>>>,
+    /// The last clone of each project source (see [`clone_status`]), kept in
+    /// the same database. `None` = no database: nothing is recorded and the
+    /// route answers 503.
+    clone_status: std::sync::OnceLock<Option<Arc<clone_status::CloneStatusStore>>>,
 }
 
 #[async_trait]
@@ -98,23 +107,32 @@ impl Gear for StudioArtifactIngestGear {
         // The index is optional in the same way studio-events' log is: without
         // a `database:` section nothing is lost but speed, so the gear says so
         // and carries on reading the graph.
-        let index = match ctx.db_required() {
+        let (index, clones) = match ctx.db_required() {
             Ok(db) => {
                 info!(
                     "studio-artifact-ingest: artifact index enabled — scoped listings read Postgres"
                 );
-                Some(Arc::new(index::ArtifactIndex::new(db.db())))
+                (
+                    Some(Arc::new(index::ArtifactIndex::new(db.db()))),
+                    Some(Arc::new(clone_status::CloneStatusStore::new(db.db()))),
+                )
             }
             Err(e) => {
                 warn!(
                     "studio-artifact-ingest: no database configured — no artifact index, every \
-                     listing walks the graph. Add a `database:` section (server + dbname) to \
-                     enable it: {e}"
+                     listing walks the graph, and no clone status is kept. Add a `database:` \
+                     section (server + dbname) to enable them: {e}"
                 );
-                None
+                (None, None)
             }
         };
         let _ = self.index.set(index);
+        // Where the code paths that clone a project's sources say how it went.
+        if let Some(clones) = &clones {
+            ctx.client_hub()
+                .register::<dyn port::CloneOutcomes>(clones.clone());
+        }
+        let _ = self.clone_status.set(clones);
         Ok(())
     }
 }
@@ -166,6 +184,74 @@ fn resolve_dir(env: &str) -> Option<PathBuf> {
         return Some(PathBuf::from(home).join(rest));
     }
     Some(PathBuf::from(raw))
+}
+
+#[derive(Default, Deserialize)]
+struct IngestGearConfig {
+    #[serde(default)]
+    client_credentials: ClientCredentialsConfig,
+    #[serde(default)]
+    mirror_base_url: String,
+}
+
+#[derive(Default, Deserialize)]
+struct ClientCredentialsConfig {
+    #[serde(default)]
+    client_id: String,
+    #[serde(default)]
+    client_secret: String,
+}
+
+fn platform_client(ctx: &GearCtx) -> anyhow::Result<Option<service::PlatformClient>> {
+    let cfg: IngestGearConfig = ctx.config_or_default()?;
+    let creds = cfg.client_credentials;
+    if creds.client_id.trim().is_empty() {
+        return Ok(None);
+    }
+    let mirror_base_url = checked_mirror_base_url(&cfg.mirror_base_url)?;
+    let authn = ctx
+        .client_hub()
+        .get::<dyn authn_resolver_sdk::AuthNResolverClient>()?;
+    info!(client_id = %creds.client_id, "studio-artifact-ingest: a connection with platform_auth reads with this client's token");
+    let identity = Arc::new(mirror_identity::MirrorSyncIdentity::new(
+        authn,
+        creds.client_id,
+        creds.client_secret,
+    ));
+    // Published for the Studio PDP, which lets this identity, and no person,
+    // reach the GitHub mirror's resources (#1094).
+    ctx.client_hub()
+        .register::<mirror_identity::MirrorSyncIdentity>(Arc::clone(&identity));
+    Ok(Some(service::PlatformClient {
+        identity,
+        mirror_base_url,
+    }))
+}
+
+fn checked_mirror_base_url(raw: &str) -> anyhow::Result<String> {
+    let raw = raw.trim().trim_end_matches('/');
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    let url = reqwest::Url::parse(raw)
+        .with_context(|| format!("studio-artifact-ingest.mirror_base_url `{raw}` is not a URL"))?;
+    let host = url
+        .host_str()
+        .unwrap_or_default()
+        .trim_start_matches('[')
+        .trim_end_matches(']');
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    match url.scheme() {
+        "https" => Ok(raw.to_string()),
+        "http" if loopback => Ok(raw.to_string()),
+        scheme => Err(anyhow!(
+            "studio-artifact-ingest.mirror_base_url `{raw}` must be https:// unless it points at \
+             this host (localhost, 127.0.0.1 or ::1); the platform token must not travel over {scheme}"
+        )),
+    }
 }
 
 /// `$HOME/<rel>`, or `None` when `$HOME` is unset.
@@ -299,7 +385,8 @@ impl RestApiCapability for StudioArtifactIngestGear {
                     work_root,
                 )
                 .with_work_root_failure(work_root_failure)
-                .with_connectors(crate::connectors::sdk::Connectors::new(ctx.client_hub())),
+                .with_connectors(crate::connectors::sdk::Connectors::new(ctx.client_hub()))
+                .with_platform(platform_client(ctx)?),
             ))
         };
 
@@ -311,6 +398,21 @@ impl RestApiCapability for StudioArtifactIngestGear {
             crate::tasks::sdk::register(Arc::new(ingest_task::IngestTask::new(Arc::clone(
                 service,
             ))))?;
+            // Detaching a source writes the project's config and prunes what
+            // was synced from it, in one run. Without account-management there
+            // is no config to write, and the route answers 503 for want of
+            // the task type.
+            match ctx
+                .client_hub()
+                .get::<dyn account_management_sdk::AccountManagementClient>()
+            {
+                Ok(am) => crate::tasks::sdk::register(Arc::new(detach_task::DetachTask::new(
+                    Arc::new(detach_task::InProcess::new(am, Arc::clone(service))),
+                )))?,
+                Err(e) => {
+                    warn!(error = %e, "studio-artifact-ingest: account-management unavailable — sources cannot be detached")
+                }
+            }
         }
 
         // Offer the checkout to whoever owns the documents in it.
@@ -355,11 +457,78 @@ impl RestApiCapability for StudioArtifactIngestGear {
 
         // Retain for the process lifetime; the router also owns a clone.
         let _ = self.service.set(service.clone());
-        Ok(rest::register_routes(
+        let router = rest::register_routes(router, openapi, service, ctx.client_hub());
+        Ok(clone_status::register_routes(
             router,
             openapi,
-            service,
+            self.clone_status.get().cloned().flatten(),
             ctx.client_hub(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked_mirror_base_url;
+
+    #[test]
+    fn mirror_base_url_empty_stays_empty() {
+        assert_eq!(checked_mirror_base_url("").unwrap(), "");
+        assert_eq!(checked_mirror_base_url("   ").unwrap(), "");
+    }
+
+    #[test]
+    fn mirror_base_url_accepts_https_anywhere() {
+        assert_eq!(
+            checked_mirror_base_url("https://studio.example.com/cf/").unwrap(),
+            "https://studio.example.com/cf"
+        );
+        assert_eq!(
+            checked_mirror_base_url("https://10.1.2.3/cf").unwrap(),
+            "https://10.1.2.3/cf"
+        );
+    }
+
+    #[test]
+    fn mirror_base_url_accepts_http_on_loopback() {
+        for (raw, expected) in [
+            (" http://127.0.0.1:8090/cf/ ", "http://127.0.0.1:8090/cf"),
+            ("http://localhost:8090/cf", "http://localhost:8090/cf"),
+            ("http://LOCALHOST:8090/cf", "http://LOCALHOST:8090/cf"),
+            ("http://[::1]:8090/cf", "http://[::1]:8090/cf"),
+            ("http://127.1.2.3:8090/cf", "http://127.1.2.3:8090/cf"),
+        ] {
+            assert_eq!(checked_mirror_base_url(raw).unwrap(), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn mirror_base_url_refuses_http_off_loopback() {
+        for raw in [
+            "http://studio.example.com/cf",
+            "http://10.1.2.3:8090/cf",
+            "http://0.0.0.0:8090/cf",
+            "http://localhost.example.com/cf",
+            "http://studio-web-backend.studio.svc.cluster.local:8090/cf",
+        ] {
+            let err = checked_mirror_base_url(raw).unwrap_err().to_string();
+            assert!(err.contains("must be https://"), "{raw}: {err}");
+        }
+    }
+
+    #[test]
+    fn mirror_base_url_refuses_other_schemes_and_garbage() {
+        for raw in [
+            "ftp://127.0.0.1/cf",
+            "file:///tmp/cf",
+            "ws://127.0.0.1:8090/cf",
+        ] {
+            let err = checked_mirror_base_url(raw).unwrap_err().to_string();
+            assert!(err.contains("must be https://"), "{raw}: {err}");
+        }
+        for raw in ["127.0.0.1:8090/cf", "not a url", "https://"] {
+            let err = checked_mirror_base_url(raw).unwrap_err().to_string();
+            assert!(err.contains("is not a URL"), "{raw}: {err}");
+        }
     }
 }

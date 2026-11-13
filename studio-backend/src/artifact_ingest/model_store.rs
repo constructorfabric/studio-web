@@ -14,12 +14,22 @@
 //! ([`ID_PREFIX`]): the artifact's own node still holds that key in the graph
 //! until a purge, and two nodes cannot share one.
 //!
-//! What a tenant already had moves once, in the background, the first time
-//! the store is touched for it: every node and relation the old store lists
-//! is written into the model, and a marker object records that it is done.
-//! Until then reads are answered by the old store and writes go to both, so
-//! nothing a sync writes during the move is lost. Relations the old store
-//! does not list come back with the next sync of their repository.
+//! What a tenant already had moves once, in the background, by the model
+//! sweep ([`ArtifactMover`], as this gear's service identity): every node and
+//! relation the old store lists is written into the model, and a marker
+//! object records that it is done. Until then reads are answered by the old
+//! store and writes go to both, so nothing a sync writes during the move is
+//! lost. Relations the old store does not list come back with the next sync
+//! of their repository.
+//!
+//! A request never starts the move. It used to: on Dev (2026-11-12), after
+//! the start-up sweep's move timed out, every artifact read asked the model
+//! for the marker and started the move again (failing then on the caller's
+//! context, #1080), 1124 times in 25 minutes (#1077). Whatever the context,
+//! a move lists the tenant's whole old store, which is no work for a request
+//! or for every read after a failure. A read only asks whether the tenant has
+//! moved, and remembers "not yet" for [`NOT_MOVED_FOR`]; the sweep moves it,
+//! and retries a failed move with a back-off.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -31,7 +41,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::graph::{
-    GraphStore, GtsEdge, GtsEdgeView, GtsNode, NodePage, NodePageQuery, ingested_file,
+    GraphStore, GtsEdge, GtsEdgeView, GtsNode, NodePage, NodePageQuery, PageStart, ingested_file,
     page_of_nodes,
 };
 use super::gts;
@@ -54,6 +64,17 @@ pub const ID_PREFIX: &str = "art-";
 
 /// The marker that a tenant's artifacts have moved.
 const MOVED_MARKER: &str = "art-store-moved-v1";
+
+/// How long a read takes "not moved yet" (or a marker it could not read) for
+/// an answer before asking the model again. A move this process makes is
+/// known at once; another replica's, after this long.
+const NOT_MOVED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The wait before the sweep tries a failed move again: doubled after each
+/// failure, up to [`MOVE_RETRY_MAX`]. A move lists the tenant's whole old
+/// store, so it is not repeated every period under the load that failed it.
+const MOVE_RETRY_FIRST: std::time::Duration = std::time::Duration::from_secs(300);
+const MOVE_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Each artifact type and the model type it becomes.
 const KINDS: [(&str, &str); 15] = [
@@ -226,6 +247,7 @@ const SHARED_KINDS: [&str; 3] = ["work-item", "comment", "finding"];
 /// The types and relations the model needs before the first write.
 fn needs() -> Vec<TypeNeed> {
     let new_type = |id: &str, name: &str, description: &str| TypeNeed {
+        declared_by: GEAR.to_owned(),
         id: id.to_string(),
         name: name.to_string(),
         description: description.to_string(),
@@ -274,6 +296,7 @@ fn needs() -> Vec<TypeNeed> {
             continue;
         }
         out.push(TypeNeed {
+            declared_by: GEAR.to_owned(),
             id: entity.to_string(),
             fields: common_fields(),
             // What a sync writes is the source's, and the next sync would
@@ -286,6 +309,7 @@ fn needs() -> Vec<TypeNeed> {
         });
     }
     out.push(TypeNeed {
+        declared_by: GEAR.to_owned(),
         id: RELATION_SOURCE.to_string(),
         relations: RELATIONS
             .iter()
@@ -304,6 +328,13 @@ pub struct ModelGraphStore {
     typed: Mutex<HashSet<Uuid>>,
     moved: Mutex<HashSet<Uuid>>,
     moving: Mutex<HashSet<Uuid>>,
+    /// When a read last found a tenant not moved (or could not tell).
+    not_moved: Mutex<HashMap<Uuid, std::time::Instant>>,
+    /// A tenant whose move failed: how many times, and when it may run again.
+    failed: Mutex<HashMap<Uuid, (u32, std::time::Instant)>>,
+    /// How many moves have been started (tests: a read starts none).
+    #[cfg(test)]
+    moves_started: std::sync::atomic::AtomicUsize,
 }
 
 impl ModelGraphStore {
@@ -314,12 +345,17 @@ impl ModelGraphStore {
             typed: Mutex::default(),
             moved: Mutex::default(),
             moving: Mutex::default(),
+            not_moved: Mutex::default(),
+            failed: Mutex::default(),
+            #[cfg(test)]
+            moves_started: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     fn port(&self) -> anyhow::Result<Arc<dyn DomainObjects>> {
         self.hub
             .get::<dyn DomainObjects>()
+            .map(crate::domain_model::port::KeptByGear::wrap)
             .map_err(|e| anyhow::anyhow!("the domain model is not available: {e}"))
     }
 
@@ -346,64 +382,132 @@ impl ModelGraphStore {
         Ok(())
     }
 
-    /// Has this tenant moved? Asked of the model once per process; a tenant
-    /// that has not starts its move in the background.
-    async fn ready(self: &Arc<Self>, ctx: &SecurityContext) -> bool {
-        let tenant = ctx.subject_tenant_id();
-        if self
-            .moved
+    fn is_moved(&self, tenant: Uuid) -> bool {
+        self.moved
             .lock()
             .map(|m| m.contains(&tenant))
             .unwrap_or(false)
-        {
-            return true;
-        }
-        let Ok(port) = self.port() else {
-            return false;
-        };
-        let marked = port
+    }
+
+    /// Whether the model's marker says this tenant has moved. `Err` when it
+    /// could not be read: not the same as absent.
+    async fn marked(&self, ctx: &SecurityContext) -> anyhow::Result<bool> {
+        let port = self.port()?;
+        let (rows, _) = port
             .query(
                 ctx,
                 json!({"type": "sync-state", "where": {"id": {"_eq": MOVED_MARKER}}, "limit": 1}),
             )
-            .await
-            .map(|(rows, _)| {
-                rows.first().is_some_and(|o| {
-                    o.payload.get("status").and_then(Value::as_str) != Some("returned")
-                })
-            })
-            .unwrap_or(false);
+            .await?;
+        Ok(rows
+            .first()
+            .is_some_and(|o| o.payload.get("status").and_then(Value::as_str) != Some("returned")))
+    }
+
+    /// Has this tenant moved? What a read or a write asks. Never starts the
+    /// move: that is the sweep's ([`Self::make_ready`]). A tenant found moved
+    /// is remembered for the process; one found not moved, or whose marker
+    /// could not be read, for [`NOT_MOVED_FOR`], so a busy screen does not
+    /// ask the model on every read.
+    async fn ready(&self, ctx: &SecurityContext) -> bool {
+        let tenant = ctx.subject_tenant_id();
+        if self.is_moved(tenant) {
+            return true;
+        }
+        let asked_lately = self
+            .not_moved
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&tenant).copied())
+            .is_some_and(|at| at.elapsed() < NOT_MOVED_FOR);
+        if asked_lately {
+            return false;
+        }
+        // A marker that could not be read is not a marker that is absent:
+        // this read answers from the old store, as for "not yet".
+        let marked = match self.marked(ctx).await {
+            Ok(marked) => marked,
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the move marker could not be read; reads stay on the old store");
+                false
+            }
+        };
         if marked {
             if let Ok(mut m) = self.moved.lock() {
                 m.insert(tenant);
             }
             return true;
         }
+        if let Ok(mut m) = self.not_moved.lock() {
+            m.insert(tenant, std::time::Instant::now());
+        }
+        false
+    }
+
+    /// Move this tenant's artifacts into the model if they have not moved:
+    /// the sweep's step, as this gear's service identity in the tenant
+    /// (`ctx`), which may declare the model's types. Waits for the move.
+    /// `Ok(true)` once moved; `Ok(false)` when the move is not tried now
+    /// (another is running, or a failed one waits for its retry).
+    pub(super) async fn make_ready(&self, ctx: &SecurityContext) -> anyhow::Result<bool> {
+        let tenant = ctx.subject_tenant_id();
+        if self.is_moved(tenant) {
+            return Ok(true);
+        }
+        let waiting = self
+            .failed
+            .lock()
+            .ok()
+            .and_then(|f| f.get(&tenant).copied())
+            .is_some_and(|(_, not_before)| std::time::Instant::now() < not_before);
+        if waiting {
+            return Ok(false);
+        }
+        // An unreadable marker is not an absent one: no move on it.
+        if self.marked(ctx).await? {
+            if let Ok(mut m) = self.moved.lock() {
+                m.insert(tenant);
+            }
+            return Ok(true);
+        }
         let claimed = self
             .moving
             .lock()
             .map(|mut m| m.insert(tenant))
             .unwrap_or(false);
-        if claimed {
-            let this = Arc::clone(self);
-            let ctx = ctx.clone();
-            tokio::spawn(async move {
-                match this.move_tenant(&ctx).await {
-                    Ok(()) => {
-                        if let Ok(mut m) = this.moved.lock() {
-                            m.insert(ctx.subject_tenant_id());
-                        }
-                    }
-                    Err(e) => {
-                        warn!(error = %format!("{e:#}"), "studio-artifact-ingest: moving the artifacts into the domain model failed — reads stay on the old store");
-                    }
-                }
-                if let Ok(mut m) = this.moving.lock() {
-                    m.remove(&ctx.subject_tenant_id());
-                }
-            });
+        if !claimed {
+            return Ok(false);
         }
-        false
+        #[cfg(test)]
+        self.moves_started
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let result = self.move_tenant(ctx).await;
+        if let Ok(mut m) = self.moving.lock() {
+            m.remove(&tenant);
+        }
+        match result {
+            Ok(()) => {
+                if let Ok(mut m) = self.moved.lock() {
+                    m.insert(tenant);
+                }
+                if let Ok(mut f) = self.failed.lock() {
+                    f.remove(&tenant);
+                }
+                Ok(true)
+            }
+            Err(e) => {
+                let mut retry_in = MOVE_RETRY_FIRST;
+                if let Ok(mut f) = self.failed.lock() {
+                    let failures = f.get(&tenant).map_or(0, |(n, _)| *n).saturating_add(1);
+                    retry_in = MOVE_RETRY_FIRST
+                        .saturating_mul(1u32 << failures.saturating_sub(1).min(4))
+                        .min(MOVE_RETRY_MAX);
+                    f.insert(tenant, (failures, std::time::Instant::now() + retry_in));
+                }
+                warn!(error = %format!("{e:#}"), %tenant, retry_in_s = retry_in.as_secs(), "studio-artifact-ingest: moving the artifacts into the domain model failed — reads stay on the old store until the sweep moves them");
+                Err(e)
+            }
+        }
     }
 
     async fn move_tenant(&self, ctx: &SecurityContext) -> anyhow::Result<()> {
@@ -530,20 +634,140 @@ impl ModelGraphStore {
         type_filter: Option<&str>,
         where_: Option<Value>,
     ) -> anyhow::Result<Vec<GtsNode>> {
+        let answers = self
+            .query_types(ctx, type_filter, |entity| {
+                let mut body = json!({"type": entity});
+                if let Some(w) = &where_ {
+                    body["where"] = w.clone();
+                }
+                body
+            })
+            .await?;
+        Ok(answers
+            .into_iter()
+            .flat_map(|(_, nodes, _)| nodes)
+            .collect())
+    }
+
+    /// One query per listable type `type_filter` names, all at once: each is
+    /// its own access check and read-model query, and the default listing
+    /// names four types, which one after another cost four round trips.
+    /// Answers each type's nodes and its total, in the types' order.
+    async fn query_types(
+        &self,
+        ctx: &SecurityContext,
+        type_filter: Option<&str>,
+        body_of: impl Fn(&str) -> Value,
+    ) -> anyhow::Result<Vec<(&'static str, Vec<GtsNode>, usize)>> {
         let port = self.port()?;
-        let mut out = Vec::new();
-        for artifact_type in gts::resolve_listable_types(type_filter) {
-            let Some(entity) = entity_of(artifact_type) else {
-                continue;
-            };
-            let mut body = json!({"type": entity});
-            if let Some(w) = &where_ {
-                body["where"] = w.clone();
-            }
-            let (rows, _) = port.query(ctx, body).await?;
-            out.extend(rows.into_iter().map(|o| Self::to_node(artifact_type, o)));
+        let reads = gts::resolve_listable_types(type_filter)
+            .into_iter()
+            .filter_map(|t| entity_of(t).map(|e| (t, e)))
+            .map(|(artifact_type, entity)| {
+                let port = Arc::clone(&port);
+                let body = body_of(entity);
+                async move {
+                    let (rows, total) = port.query(ctx, body).await?;
+                    let nodes: Vec<GtsNode> = rows
+                        .into_iter()
+                        .map(|o| Self::to_node(artifact_type, o))
+                        .collect();
+                    anyhow::Ok((artifact_type, nodes, total))
+                }
+            });
+        futures_util::future::try_join_all(reads).await
+    }
+
+    /// One page of a scope's artifacts, narrowed, ordered and sliced by the
+    /// model, so a page of 50 reads 50 rows and a count instead of every
+    /// artifact of the scope (a synced project holds thousands of files).
+    ///
+    /// The same rules as [`page_of_nodes`]: newest `updated_at` first with
+    /// ties by id, else by id, an absent date last. The model breaks ties by
+    /// object id, which is the artifact id behind one shared prefix, so the
+    /// order is the same. Over several types each answers the first
+    /// `offset + limit` of its own, and the page is cut from their merge.
+    async fn page_in_model(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+        q: &NodePageQuery<'_>,
+        offset: usize,
+    ) -> anyhow::Result<NodePage> {
+        let types = gts::resolve_listable_types(q.type_filter);
+        let single = types.len() == 1;
+        let mut where_ = scope_where(scope);
+        if let Some(repo) = q.repo {
+            where_["repo"] = json!({"_eq": repo});
         }
-        Ok(out)
+        let order = if q.by_updated {
+            json!([{"field": "updated_at", "direction": "desc"}])
+        } else {
+            json!([])
+        };
+        let answers = self
+            .query_types(ctx, q.type_filter, |entity| {
+                let mut body = json!({"type": entity, "where": where_, "order_by": order});
+                if single {
+                    body["offset"] = json!(offset);
+                    body["limit"] = json!(q.limit);
+                } else {
+                    body["limit"] = json!(offset.saturating_add(q.limit));
+                }
+                body
+            })
+            .await?;
+        let total: usize = answers.iter().map(|(_, _, n)| *n).sum();
+        let start = offset.min(total);
+        let mut nodes: Vec<GtsNode> = answers.into_iter().flat_map(|(_, n, _)| n).collect();
+        if !single {
+            sort_as_listed(&mut nodes, q.by_updated);
+            nodes = nodes.into_iter().skip(start).take(q.limit).collect();
+        }
+        nodes.truncate(q.limit);
+        Ok(NodePage {
+            nodes,
+            total: u64::try_from(total).unwrap_or(u64::MAX),
+            start: u64::try_from(start).unwrap_or(u64::MAX),
+        })
+    }
+}
+
+/// The artifacts whose payload names `scope` as their workspace or project.
+fn scope_where(scope: &str) -> Value {
+    json!({"_or": [{"workspace_id": {"_eq": scope}}, {"project_id": {"_eq": scope}}]})
+}
+
+/// [`scope_where`] for any of several projects.
+///
+/// Sent with `project_ids`, which narrows by the indexed `scope` column
+/// first: an artifact's scope is its project, else its workspace
+/// ([`scope_of`]), so every artifact naming one of these projects is in
+/// it, and so is one whose workspace field names it without a project. What
+/// the column leaves out is an artifact whose workspace field names one of
+/// these projects while its project field names another: a project is never
+/// a workspace, so no sync writes one.
+fn projects_where(projects: &[String]) -> Value {
+    json!({"_or": [{"workspace_id": {"_in": projects}}, {"project_id": {"_in": projects}}]})
+}
+
+/// The listing's order ([`page_of_nodes`]): newest `updated_at` first, an
+/// absent one last, ties by id; or by id alone.
+fn sort_as_listed(nodes: &mut [GtsNode], by_updated: bool) {
+    if by_updated {
+        fn updated(n: &GtsNode) -> &str {
+            n.value
+                .get("updated_at")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+        }
+        nodes.sort_by(|a, b| {
+            updated(b)
+                .cmp(updated(a))
+                .then_with(|| a.instance_id.cmp(&b.instance_id))
+        });
+    } else {
+        nodes.sort_by(|a, b| a.instance_id.cmp(&b.instance_id));
     }
 }
 
@@ -714,8 +938,7 @@ impl GraphStore for ModelGraph {
         if !s.ready(ctx).await {
             return s.legacy.list_in_scope(ctx, type_filter, scope).await;
         }
-        let w = json!({"_or": [{"workspace_id": {"_eq": scope}}, {"project_id": {"_eq": scope}}]});
-        s.read(ctx, type_filter, Some(w)).await
+        s.read(ctx, type_filter, Some(scope_where(scope))).await
     }
 
     async fn count_in_scope(
@@ -724,8 +947,95 @@ impl GraphStore for ModelGraph {
         type_filter: Option<&str>,
         scope: &str,
     ) -> anyhow::Result<u64> {
-        let n = self.list_in_scope(ctx, type_filter, scope).await?.len();
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.count_in_scope(ctx, type_filter, scope).await;
+        }
+        // The model counts; one row each is all that is read.
+        let answers = s
+            .query_types(
+                ctx,
+                type_filter,
+                |entity| json!({"type": entity, "where": scope_where(scope), "limit": 1}),
+            )
+            .await?;
+        let n: usize = answers.iter().map(|(_, _, n)| *n).sum();
         Ok(u64::try_from(n).unwrap_or(u64::MAX))
+    }
+
+    async fn list_in_projects(
+        &self,
+        ctx: &SecurityContext,
+        type_filter: Option<&str>,
+        projects: &[String],
+    ) -> anyhow::Result<HashMap<String, Vec<GtsNode>>> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.list_in_projects(ctx, type_filter, projects).await;
+        }
+        // One query per type for every project, by the indexed `scope`
+        // column, then split here by the same rule `scope_where` asks.
+        let answers = s
+            .query_types(ctx, type_filter, |entity| {
+                json!({"type": entity, "project_ids": projects, "where": projects_where(projects)})
+            })
+            .await?;
+        let mut out: HashMap<String, Vec<GtsNode>> =
+            projects.iter().map(|p| (p.clone(), Vec::new())).collect();
+        for node in answers.into_iter().flat_map(|(_, nodes, _)| nodes) {
+            for p in projects {
+                if super::rest::node_in_scope(&node.value, Some(p))
+                    && let Some(list) = out.get_mut(p)
+                {
+                    list.push(node.clone());
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    async fn count_in_projects(
+        &self,
+        ctx: &SecurityContext,
+        type_filter: Option<&str>,
+        projects: &[String],
+    ) -> anyhow::Result<HashMap<String, u64>> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.count_in_projects(ctx, type_filter, projects).await;
+        }
+        let port = s.port()?;
+        // One `GROUP BY` per type for every project: no row is read.
+        let reads = gts::resolve_listable_types(type_filter)
+            .into_iter()
+            .filter_map(entity_of)
+            .map(|entity| {
+                let port = Arc::clone(&port);
+                let body = json!({
+                    "type": entity,
+                    "project_ids": projects,
+                    "where": projects_where(projects),
+                    "aggregate": {"group_by": ["project_id", "workspace_id"]},
+                    "limit": 0,
+                });
+                async move { port.aggregate(ctx, body).await }
+            });
+        let mut out: HashMap<String, u64> = projects.iter().map(|p| (p.clone(), 0)).collect();
+        for (groups, _) in futures_util::future::try_join_all(reads).await? {
+            for (key, count) in groups {
+                let names = |i: usize, p: &str| key.get(i).and_then(Value::as_str) == Some(p);
+                for p in projects {
+                    // The same rule as `scope_where`: its project or its
+                    // workspace, counted once when it is both.
+                    if (names(0, p) || names(1, p))
+                        && let Some(n) = out.get_mut(p)
+                    {
+                        *n = n.saturating_add(count);
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     async fn files_in_scope(
@@ -749,6 +1059,21 @@ impl GraphStore for ModelGraph {
         let s = &self.0;
         if !s.ready(ctx).await {
             return s.legacy.page(ctx, query).await;
+        }
+        // `subject` is no field of the model's types, and the text search
+        // spans fields the model does not index: those pages are still cut
+        // here, as is a page after a cursor (an id, not a position).
+        if let (Some(scope), None, None, PageStart::Offset(offset)) =
+            (query.scope, query.subject, query.needle, query.start)
+        {
+            match s.page_in_model(ctx, scope, query, offset).await {
+                Ok(page) => return Ok(page),
+                // A model whose types lack a field the page orders by
+                // still answers, the slow way.
+                Err(e) => {
+                    warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the model could not cut the page; reading the scope whole");
+                }
+            }
         }
         let nodes = match query.scope {
             Some(scope) => self.list_in_scope(ctx, query.type_filter, scope).await?,
@@ -946,9 +1271,15 @@ impl crate::model_sweep::TenantMover for ArtifactMover {
         if self.returning {
             self.store.back_to_graph(ctx).await;
         } else {
-            self.store.ready(ctx).await;
+            // The one place the move runs: a request never starts it.
+            self.store.make_ready(ctx).await?;
         }
         Ok(())
+    }
+    /// Again every period: a move that failed (a deadline under the load of
+    /// a start) is retried here, with its back-off, not by requests.
+    fn periodic(&self) -> bool {
+        !self.returning
     }
 }
 

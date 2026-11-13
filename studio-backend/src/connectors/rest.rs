@@ -81,6 +81,31 @@ impl Connectors {
 #[derive(Clone)]
 pub struct People(pub Option<Arc<dyn crate::user_profile::PersonResolver>>);
 
+/// studio-user's answer to "is this person a platform administrator", for the
+/// `platform_auth` guard (#1094). `None` when studio-user is not in this
+/// deployment, and then nobody may turn `platform_auth` on or off.
+#[derive(Clone)]
+pub struct Admins(pub Option<Arc<dyn crate::user_profile::OrganizationReader>>);
+
+/// The reason a caller who is not a platform administrator is refused a
+/// `platform_auth` change with (403), for the screen to say so.
+pub const PLATFORM_ADMIN_REQUIRED: &str = "PLATFORM_ADMIN_REQUIRED";
+
+/// A refused create or edit: 403 when it was the `platform_auth` guard, 400
+/// in the provider's own words for everything else.
+fn connection_write_error(e: &anyhow::Error) -> CanonicalError {
+    if e.downcast_ref::<super::service::PlatformAuthRefused>()
+        .is_some()
+    {
+        return StudioConnectorError::permission_denied()
+            .with_reason(PLATFORM_ADMIN_REQUIRED)
+            .create();
+    }
+    StudioConnectorError::invalid_argument()
+        .with_constraint(format!("{e:#}"))
+        .create()
+}
+
 /// The type exists in both builds so `register_routes` keeps one signature;
 /// without the `graph` feature it carries nothing and no route reads it.
 #[cfg(feature = "graph")]
@@ -321,6 +346,10 @@ pub struct ConnectionDto {
     /// own connections are listed on their profile, a tenant's shared ones on
     /// the tenant. The creator is not said otherwise.
     pub mine: bool,
+    /// Held above the tenant the list was asked for (`owner_tenant_id` names
+    /// where): the organization's, or a workspace's, seen from a project.
+    /// Such a row is used from here and edited where it is held.
+    pub inherited: bool,
 }
 
 #[derive(Debug)]
@@ -563,6 +592,18 @@ pub struct ScopeQuery {
     tenant: Option<Uuid>,
 }
 
+/// The list's query: the scope, and whether to reach past the tenant's own.
+#[derive(Debug, Deserialize)]
+pub struct ListConnectionsQuery {
+    #[serde(default)]
+    tenant: Option<Uuid>,
+    /// The tenant's own connections together with those of every tenant
+    /// above it up to its organization, each once and marked `inherited`.
+    /// Without it, the nearest tenant that has a catalogue answers alone.
+    #[serde(default)]
+    with_ancestors: bool,
+}
+
 /// A filtered listing through a connection — repositories, or notification
 /// channels. One struct: the three parameters mean the same thing for both,
 /// and the providers differ only in whether the filtering happens server-side.
@@ -601,9 +642,11 @@ pub struct TenantQuery {
     tenant: Option<Uuid>,
 }
 
-fn to_dto(c: Connection, mine: bool) -> ConnectionDto {
+/// A connection as `viewed` sees it: `inherited` when it is held above.
+fn to_dto(c: Connection, mine: bool, viewed: Option<Uuid>) -> ConnectionDto {
     ConnectionDto {
         mine,
+        inherited: viewed.is_some_and(|v| v != c.owner_tenant_id),
         id: c.id,
         owner_tenant_id: c.owner_tenant_id,
         provider: c.provider,
@@ -625,9 +668,14 @@ fn check_dto(c: super::driver::DriverCheck) -> ConnectionTestCheckDto {
     }
 }
 
-fn to_test_dto(c: Connection, id: DriverIdentity, mine: bool) -> ConnectionTestDto {
+fn to_test_dto(
+    c: Connection,
+    id: DriverIdentity,
+    mine: bool,
+    viewed: Option<Uuid>,
+) -> ConnectionTestDto {
     ConnectionTestDto {
-        connection: to_dto(c, mine),
+        connection: to_dto(c, mine, viewed),
         account: id.account,
         display_name: id.display_name,
         checks: id.checks.into_iter().map(check_dto).collect(),
@@ -686,26 +734,25 @@ async fn list_connections(
     Extension(ctx): Extension<SecurityContext>,
     Extension(connectors): Extension<Connectors>,
     Extension(people): Extension<People>,
-    Query(q): Query<ScopeQuery>,
+    Query(q): Query<ListConnectionsQuery>,
 ) -> ApiResult<JsonBody<ConnectionListDto>> {
     let svc = connectors.get()?;
-    let items = svc
-        .list(&ctx, q.tenant.unwrap_or_else(|| ctx.subject_tenant_id()))
-        .await
-        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
-    // Whose each row is, side by side: one identity lookup per row whose
-    // creator is not the caller's current sign-in.
-    let mine = futures_util::future::join_all(
-        items
-            .iter()
-            .map(|c| super::service::same_person(&ctx, &c.created_by, people.0.as_deref())),
-    )
-    .await;
+    let tenant = q.tenant.unwrap_or_else(|| ctx.subject_tenant_id());
+    let items = if q.with_ancestors {
+        svc.list_with_ancestors(&ctx, tenant).await
+    } else {
+        svc.list(&ctx, tenant).await
+    }
+    .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    // Whose each row is: one identity lookup per distinct creator that is not
+    // the caller's current sign-in, and the caller resolved once (#1077).
+    let created_by: Vec<&str> = items.iter().map(|c| c.created_by.as_str()).collect();
+    let mine = super::service::mine_of(&ctx, &created_by, people.0.as_deref()).await;
     Ok(Json(ConnectionListDto {
         items: items
             .into_iter()
             .zip(mine)
-            .map(|(c, mine)| to_dto(c, mine.unwrap_or(false)))
+            .map(|(c, mine)| to_dto(c, mine, Some(tenant)))
             .collect(),
     }))
 }
@@ -714,6 +761,7 @@ async fn patch_connection(
     Extension(ctx): Extension<SecurityContext>,
     Extension(connectors): Extension<Connectors>,
     Extension(people): Extension<People>,
+    Extension(admins): Extension<Admins>,
     Path(id): Path<Uuid>,
     Query(q): Query<ScopeQuery>,
     Json(req): Json<PatchConnectionRequest>,
@@ -726,6 +774,7 @@ async fn patch_connection(
             tenant,
             id,
             people.0.as_deref(),
+            admins.0.as_deref(),
             ConnectionEdit {
                 label: req.label.as_deref(),
                 base_url: req.base_url.as_deref(),
@@ -736,29 +785,28 @@ async fn patch_connection(
         .await
         // A rejected credential, an unknown installation or an attempt to edit
         // an inherited row are all the caller's problem, reported in the
-        // provider's own words.
-        .map_err(|e| {
-            StudioConnectorError::invalid_argument()
-                .with_constraint(format!("{e:#}"))
-                .create()
-        })?;
+        // provider's own words; a `platform_auth` change by somebody other
+        // than a platform administrator is a 403.
+        .map_err(|e| connection_write_error(&e))?;
     // Whose it is, by the rule the list uses: another sign-in of the same
     // person counts as theirs.
     let mine = super::service::same_person(&ctx, &connection.created_by, people.0.as_deref())
         .await
         .unwrap_or(false);
-    Ok(Json(to_test_dto(connection, identity, mine)))
+    Ok(Json(to_test_dto(connection, identity, mine, Some(tenant))))
 }
 
 async fn create_connection(
     Extension(ctx): Extension<SecurityContext>,
     Extension(connectors): Extension<Connectors>,
+    Extension(admins): Extension<Admins>,
     Json(req): Json<CreateConnectionRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<ConnectionTestDto>)> {
     let svc = connectors.get()?;
     let (connection, identity) = svc
         .create(
             &ctx,
+            admins.0.as_deref(),
             NewConnection {
                 owner_tenant: req
                     .owner_tenant_id
@@ -773,15 +821,13 @@ async fn create_connection(
         )
         .await
         // A rejected credential or an unknown provider is the caller's
-        // problem, not ours — 400 with the provider's own words.
-        .map_err(|e| {
-            StudioConnectorError::invalid_argument()
-                .with_constraint(format!("{e:#}"))
-                .create()
-        })?;
+        // problem, not ours — 400 with the provider's own words; a
+        // `platform_auth` connection made by somebody other than a platform
+        // administrator is a 403.
+        .map_err(|e| connection_write_error(&e))?;
     Ok((
         StatusCode::CREATED,
-        Json(to_test_dto(connection, identity, true)),
+        Json(to_test_dto(connection, identity, true, None)),
     ))
 }
 
@@ -855,7 +901,7 @@ async fn confirm_sign_in(
         })?;
     Ok((
         StatusCode::CREATED,
-        Json(to_test_dto(connection, identity, true)),
+        Json(to_test_dto(connection, identity, true, None)),
     ))
 }
 
@@ -884,7 +930,7 @@ async fn test_connection(
     let mine = super::service::same_person(&ctx, &connection.created_by, people.0.as_deref())
         .await
         .unwrap_or(false);
-    Ok(Json(to_test_dto(connection, identity, mine)))
+    Ok(Json(to_test_dto(connection, identity, mine, Some(tenant))))
 }
 
 /// Publish one file into a repository through a connection.
@@ -1152,6 +1198,7 @@ pub fn register_routes(
     openapi: &dyn OpenApiRegistry,
     service: Option<Arc<ConnectorService>>,
     people: People,
+    admins: Admins,
     graph: GraphSink,
 ) -> Router {
     router = OperationBuilder::get("/studio-connector/v1/providers")
@@ -1175,11 +1222,23 @@ pub fn register_routes(
         .summary("List connections visible to the caller")
         .description(
             "The caller's own tenant catalogue, or the nearest ancestor's when the \
-             tenant has none of its own (organization-scoped connections).",
+             tenant has none of its own (organization-scoped connections). With \
+             `with_ancestors=true`, the tenant's own connections together with its \
+             workspace's and its organization's (never one held above the \
+             organization, which it may not use), each once, nearest first, each \
+             marked `inherited` when it is held above the tenant asked for. A \
+             project's Sources reads it so a repository attached through the \
+             project's own connection and one through the organization's both \
+             resolve.",
         )
         .tag("StudioConnectors")
         .authenticated()
         .require_license_features::<License>([])
+        .query_param(
+            "with_ancestors",
+            false,
+            "`true`: the tenant's own connections and those held above it up to its organization, each marked `inherited`",
+        )
         .handler(list_connections)
         .json_response_with_schema::<ConnectionListDto>(openapi, StatusCode::OK, "Connections")
         .error_401(openapi)
@@ -1206,6 +1265,8 @@ pub fn register_routes(
         )
         .error_400(openapi)
         .error_401(openapi)
+        // `platform_auth` set by somebody other than a platform administrator.
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -1482,6 +1543,8 @@ pub fn register_routes(
         )
         .error_400(openapi)
         .error_401(openapi)
+        // `platform_auth` changed by somebody other than a platform administrator.
+        .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
@@ -1547,6 +1610,7 @@ pub fn register_routes(
     router
         .layer(Extension(Connectors(service)))
         .layer(Extension(people))
+        .layer(Extension(admins))
         .layer(Extension(graph))
 }
 

@@ -35,6 +35,9 @@ mod mcp;
 pub(crate) use mcp::tools as mcp_tools;
 #[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod kept_by_gear_tests;
+mod kit_overlay;
 mod migrations;
 mod mirror;
 mod mutate;
@@ -45,6 +48,8 @@ mod rehome;
 mod rest;
 mod service;
 mod store;
+#[cfg(all(test, feature = "graph"))]
+mod store_graph_tests;
 mod tenant_objects;
 pub(crate) mod validate;
 

@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 use credstore_sdk::{CredStoreClientV1, SecretRef};
+use secrecy::ExposeSecret;
 use toolkit_security::SecurityContext;
 
 use super::comment_threads;
@@ -144,7 +145,7 @@ pub struct KeptRepo {
 }
 
 /// What a prune forgot.
-#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PruneSummary {
     /// Repository nodes.
     pub repos: usize,
@@ -228,6 +229,26 @@ impl SyncSummary {
     }
 }
 
+/// Put `repository` (the repository node's `full_path`) on each hit whose
+/// `repo` names one of `repos`.
+pub fn name_repositories(hits: &mut [GtsNode], repos: &[GtsNode]) {
+    for hit in hits {
+        let Some(repo) = hit.value.get("repo").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let name = repos
+            .iter()
+            .find(|r| r.instance_id == repo)
+            .and_then(|r| r.value.get("full_path"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        if let (Some(name), Some(obj)) = (name, hit.value.as_object_mut()) {
+            obj.entry("repository".to_string())
+                .or_insert(serde_json::Value::String(name));
+        }
+    }
+}
+
 pub struct IngestService {
     credstore: Arc<dyn CredStoreClientV1>,
     /// provider key (`github`, …) → driver.
@@ -256,6 +277,13 @@ pub struct IngestService {
     /// reads with (`connectors::sdk::ownership`). `None` refuses every
     /// sync that names a token: nothing could say it is the organization's.
     connectors: Option<crate::connectors::sdk::Connectors>,
+    platform: Option<PlatformClient>,
+}
+
+pub struct PlatformClient {
+    /// The configured OAuth client; the Studio PDP recognises the sync by it.
+    pub identity: Arc<super::mirror_identity::MirrorSyncIdentity>,
+    pub mirror_base_url: String,
 }
 
 /// Why a sync may not read with the token it names.
@@ -331,6 +359,51 @@ impl IngestService {
             work_root_failure: None,
             clone_failures: std::sync::Mutex::new(HashMap::new()),
             connectors: None,
+            platform: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_platform(mut self, platform: Option<PlatformClient>) -> Self {
+        self.platform = platform;
+        self
+    }
+
+    pub async fn platform_auth(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        secret_ref: &str,
+    ) -> bool {
+        match self.connectors.as_ref().and_then(|c| c.get()) {
+            Some(connectors) => connectors.platform_auth(ctx, tenant, secret_ref).await,
+            None => false,
+        }
+    }
+
+    pub async fn platform_token(&self) -> anyhow::Result<String> {
+        let platform = self.platform.as_ref().ok_or_else(|| {
+            anyhow!(
+                "the connection reads with a platform token, but studio-artifact-ingest has no \
+                 client_credentials configured"
+            )
+        })?;
+        platform
+            .identity
+            .exchange()
+            .await?
+            .bearer_token()
+            .map(|t| t.expose_secret().to_string())
+            .ok_or_else(|| anyhow!("the client credentials exchange returned no bearer token"))
+    }
+
+    pub fn platform_base_url(&self) -> anyhow::Result<String> {
+        match self.platform.as_ref() {
+            Some(p) if !p.mirror_base_url.is_empty() => Ok(p.mirror_base_url.clone()),
+            _ => Err(anyhow!(
+                "the connection reads with a platform token, but studio-artifact-ingest has no \
+                 mirror_base_url configured; the platform token is sent nowhere else"
+            )),
         }
     }
 
@@ -447,6 +520,7 @@ impl IngestService {
         repo_full_path: &str,
         since: Option<&str>,
         token: &str,
+        platform_token: Option<&str>,
         workspace_id: Option<&str>,
         project_id: Option<&str>,
         repo_dir: Option<&str>,
@@ -463,6 +537,14 @@ impl IngestService {
         };
         let auth = ConnectionAuth {
             base_url: base_url.clone(),
+            token: platform_token.unwrap_or(token).to_string(),
+        };
+        let clone_base_url = match platform_token {
+            Some(_) => driver.default_base_url(),
+            None => base_url.as_str(),
+        };
+        let download_auth = ConnectionAuth {
+            base_url: clone_base_url.to_string(),
             token: token.to_string(),
         };
 
@@ -613,7 +695,7 @@ impl IngestService {
         // errors, leaves the metric unset and costs the sync nothing else.
         progress.set("reading review threads…");
         let threads = match driver
-            .open_review_threads(&auth, repo_full_path, MAX_THREAD_PULLS)
+            .open_review_threads(&download_auth, repo_full_path, MAX_THREAD_PULLS)
             .await
         {
             Ok(v) => v,
@@ -784,7 +866,7 @@ impl IngestService {
                     work_root,
                     connector_id,
                     repo_full_path,
-                    &base_url,
+                    clone_base_url,
                     token,
                 )
                 .await
@@ -902,7 +984,10 @@ impl IngestService {
             None => {
                 // No checkout available — fall back to connector metadata.
                 progress.set("listing files…");
-                match driver.list_files(&auth, repo_full_path, None).await {
+                match driver
+                    .list_files(&download_auth, repo_full_path, None)
+                    .await
+                {
                     Ok(listing) => {
                         let blobs: Vec<_> =
                             listing.files.into_iter().filter(|f| !f.is_dir).collect();
@@ -1348,7 +1433,7 @@ impl IngestService {
             self.record_pipeline_builds(
                 ctx,
                 driver.as_ref(),
-                &auth,
+                &download_auth,
                 repo_full_path,
                 project,
                 workspace_id,
@@ -1912,6 +1997,25 @@ impl IngestService {
         .await
     }
 
+    /// Forget one repository of a project, by its path, through whichever
+    /// connection it was synced: the second half of detaching a source
+    /// (`artifact.source_detach`). The path is matched without regard to case,
+    /// as providers treat it.
+    pub async fn prune_repository(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        repo_full_path: &str,
+    ) -> anyhow::Result<PruneSummary> {
+        self.prune_repos(ctx, None, Some(project_id), |repo| {
+            repo.value
+                .get("full_path")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|p| p.eq_ignore_ascii_case(repo_full_path))
+        })
+        .await
+    }
+
     /// After a sync of `repo_full_path`: forget the same repository as it was
     /// synced in this scope through any OTHER connection.
     ///
@@ -2347,13 +2451,31 @@ impl IngestService {
     /// retrieval — it embeds the query with the same provider that embedded
     /// the nodes and fuses the vector and lexical arms; the in-memory fallback
     /// matches text.
+    /// Each hit that names its repository node (`repo`, an id) also carries
+    /// the repository's name, `repository` (`owner/name`, the node's
+    /// `full_path`), so a reader with checkouts opens the file in the right
+    /// one instead of looking for the path in every checkout.
     pub async fn search(
         &self,
         ctx: &SecurityContext,
         text: &str,
         limit: u32,
     ) -> anyhow::Result<Vec<GtsNode>> {
-        self.graph.search(ctx, text, limit).await
+        let mut hits = self.graph.search(ctx, text, limit).await?;
+        if hits.iter().any(|n| {
+            n.value
+                .get("repo")
+                .is_some_and(serde_json::Value::is_string)
+        }) {
+            // The repository nodes are few, and the listing is cached.
+            match self.graph.list(ctx, Some(super::gts::REPO_TYPE)).await {
+                Ok(repos) => name_repositories(&mut hits, &repos),
+                Err(error) => {
+                    tracing::warn!("artifact search: repository names not read: {error:#}");
+                }
+            }
+        }
+        Ok(hits)
     }
 
     /// Register a user-uploaded or Studio-generated project artifact after its
@@ -2863,6 +2985,28 @@ impl super::port::ArtifactCounter for IngestService {
             .await?;
         Ok(u32::try_from(n).unwrap_or(u32::MAX))
     }
+
+    async fn count_nodes_in_projects(
+        &self,
+        ctx: &SecurityContext,
+        type_leaf: &str,
+        projects: &[String],
+    ) -> HashMap<String, u32> {
+        match self
+            .graph
+            .count_in_projects(ctx, Some(type_leaf), projects)
+            .await
+        {
+            Ok(counts) => counts
+                .into_iter()
+                .map(|(p, n)| (p, u32::try_from(n).unwrap_or(u32::MAX)))
+                .collect(),
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' counts could not be read");
+                HashMap::new()
+            }
+        }
+    }
 }
 
 /// A project's work, from the same scoped reads: one indexed query per kind.
@@ -2947,17 +3091,82 @@ impl super::port::ProjectSignalSource for IngestService {
         let comments = entries(comments);
         let pulls = values(pulls);
         let repos = values(repos);
-        let now = i64::try_from(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0),
-        )
-        .unwrap_or(0);
         Ok(super::activity::project_signals(
-            &findings, &comments, &pulls, &repos, now, days,
+            &findings,
+            &comments,
+            &pulls,
+            &repos,
+            now_ms(),
+            days,
         ))
     }
+
+    async fn project_signals_in(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+        days: usize,
+    ) -> HashMap<String, super::port::ProjectSignals> {
+        // The same four reads, each once for every project.
+        let read = async {
+            tokio::try_join!(
+                self.graph
+                    .list_in_projects(ctx, Some("spec_finding"), projects),
+                self.graph.list_in_projects(ctx, Some("comment"), projects),
+                self.graph
+                    .list_in_projects(ctx, Some("pull_request"), projects),
+                self.graph.list_in_projects(ctx, Some("repo"), projects),
+            )
+        };
+        let (findings, comments, pulls, repos) = match read.await {
+            Ok(read) => read,
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' signals could not be read");
+                return HashMap::new();
+            }
+        };
+        // One instant for every row of the table.
+        let now = now_ms();
+        let entries = |nodes: Option<Vec<GtsNode>>| -> Vec<(String, serde_json::Value)> {
+            nodes
+                .unwrap_or_default()
+                .into_iter()
+                .map(|n| (n.instance_id, n.value))
+                .collect()
+        };
+        let values = |nodes: Option<Vec<GtsNode>>| -> Vec<serde_json::Value> {
+            nodes
+                .unwrap_or_default()
+                .into_iter()
+                .map(|n| n.value)
+                .collect()
+        };
+        projects
+            .iter()
+            .map(|p| {
+                let signals = super::activity::project_signals(
+                    &entries(findings.get(p).cloned()),
+                    &entries(comments.get(p).cloned()),
+                    &values(pulls.get(p).cloned()),
+                    &values(repos.get(p).cloned()),
+                    now,
+                    days,
+                );
+                (p.clone(), signals)
+            })
+            .collect()
+    }
+}
+
+/// Now, in epoch milliseconds.
+fn now_ms() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+    )
+    .unwrap_or(0)
 }
 
 /// The files, offered to the gear that decides what each one is.
@@ -2979,6 +3188,28 @@ impl super::port::BuildRecords for IngestService {
             .into_iter()
             .find(|n| n.instance_id == instance)
             .map(|n| super::port::BuildRecord::of(&n.value)))
+    }
+
+    async fn builds(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<super::port::BuildRecord>> {
+        let mut nodes: Vec<serde_json::Value> = self
+            .graph
+            .list_in_scope(ctx, Some(super::gts::BUILD_TYPE), project_id)
+            .await?
+            .into_iter()
+            .map(|n| n.value)
+            .filter(|v| v.get("action").and_then(|a| a.as_str()) != Some("run"))
+            .collect();
+        nodes.sort_by_key(|v| std::cmp::Reverse(build_time(v)));
+        Ok(nodes
+            .iter()
+            .take(limit)
+            .map(super::port::BuildRecord::of)
+            .collect())
     }
 
     async fn record(
@@ -3015,6 +3246,16 @@ impl super::port::BuildRecords for IngestService {
             .map(|_| ())
             .map_err(|e| anyhow!("the build could not be recorded: {e:?}"))
     }
+}
+
+/// When a build node last moved, RFC 3339 (which sorts as text): its end,
+/// else its start, else nothing, which sorts last.
+fn build_time(v: &serde_json::Value) -> String {
+    ["finished_at", "started_at", "updated_at"]
+        .iter()
+        .find_map(|k| v.get(*k).and_then(|t| t.as_str()))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// The same store read and the same scope rule as the count beside it — the
@@ -3066,34 +3307,61 @@ impl super::port::OpenPullRequests for IngestService {
         ctx: &SecurityContext,
         scope: &str,
     ) -> anyhow::Result<Vec<super::port::OpenPull>> {
-        let pulls: Vec<(String, serde_json::Value)> = self
-            .list_in_scope(ctx, Some("pull_request"), scope)
-            .await?
-            .into_iter()
-            .map(|n| (n.instance_id, n.value))
-            .collect();
+        let pulls = self.list_in_scope(ctx, Some("pull_request"), scope).await?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
-        Ok(super::pull_request_waits::waiting_pulls(&pulls, now)
-            .into_iter()
-            .map(|w| {
-                let mut reviewers = w.facts.requested_reviewers.clone();
-                for r in w.facts.reviews.iter().flatten() {
-                    if !reviewers.contains(&r.login) {
-                        reviewers.push(r.login.clone());
-                    }
-                }
-                super::port::OpenPull {
-                    project_id: w.project_id,
-                    author: w.facts.author,
-                    waiting: w.verdict.waiting.as_str().to_owned(),
-                    waiting_on: w.verdict.on,
-                    reviewers,
-                    days_open: w.days_open,
-                    days_since_update: w.days_since_update,
-                }
-            })
-            .collect())
+        Ok(open_pulls_of(pulls, now))
     }
+
+    async fn open_pulls_in(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+    ) -> Vec<super::port::OpenPull> {
+        let mut by_project = match self
+            .graph
+            .list_in_projects(ctx, Some("pull_request"), projects)
+            .await
+        {
+            Ok(found) => found,
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' pull requests could not be read");
+                return Vec::new();
+            }
+        };
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
+        projects
+            .iter()
+            .flat_map(|p| open_pulls_of(by_project.remove(p).unwrap_or_default(), now))
+            .collect()
+    }
+}
+
+/// The pull requests among `nodes` that are open, with who each waits on.
+fn open_pulls_of(nodes: Vec<GtsNode>, now: i64) -> Vec<super::port::OpenPull> {
+    let pulls: Vec<(String, serde_json::Value)> = nodes
+        .into_iter()
+        .map(|n| (n.instance_id, n.value))
+        .collect();
+    super::pull_request_waits::waiting_pulls(&pulls, now)
+        .into_iter()
+        .map(|w| {
+            let mut reviewers = w.facts.requested_reviewers.clone();
+            for r in w.facts.reviews.iter().flatten() {
+                if !reviewers.contains(&r.login) {
+                    reviewers.push(r.login.clone());
+                }
+            }
+            super::port::OpenPull {
+                project_id: w.project_id,
+                author: w.facts.author,
+                waiting: w.verdict.waiting.as_str().to_owned(),
+                waiting_on: w.verdict.on,
+                reviewers,
+                days_open: w.days_open,
+                days_since_update: w.days_since_update,
+            }
+        })
+        .collect()
 }
 
 #[async_trait::async_trait]
@@ -3175,6 +3443,30 @@ impl super::port::RepoFileReader for IngestService {
         repo_dir: &str,
     ) -> anyhow::Result<Vec<(String, String)>> {
         IngestService::read_repo_files(self, workspace_id, repo_dir).await
+    }
+
+    async fn checkout_revision(
+        &self,
+        workspace_id: &str,
+        repo_dir: &str,
+    ) -> Option<super::port::GitRevision> {
+        let dir = self.shared_checkout_dir(Some(workspace_id), Some(repo_dir))?;
+        revision_of(dir).await
+    }
+
+    async fn synced_clone_revision(
+        &self,
+        secret_ref: &str,
+        repo_full_path: &str,
+    ) -> Option<super::port::GitRevision> {
+        let dir = self
+            .work_root
+            .as_ref()?
+            .join(git_checkout::checkout_key(secret_ref, repo_full_path));
+        if !dir.join(".git").is_dir() {
+            return None;
+        }
+        revision_of(dir).await
     }
 
     async fn read_synced_clone(
@@ -3272,6 +3564,20 @@ fn text_only(listing: Vec<(String, Option<String>)>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The commit and branch a checkout is at, off the async runtime.
+async fn revision_of(dir: PathBuf) -> Option<super::port::GitRevision> {
+    tokio::task::spawn_blocking(move || {
+        let commit = git_checkout::head_commit(&dir)?;
+        Some(super::port::GitRevision {
+            commit,
+            git_ref: git_checkout::head_ref(&dir),
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 /// [`git_checkout::read_text_file`] off the async runtime.
 async fn read_one(dir: PathBuf, path: &str) -> anyhow::Result<Option<String>> {
     let path = path.to_owned();
@@ -3308,6 +3614,36 @@ fn item_link_edges(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod search_hit_tests {
+    use super::super::graph::GtsNode;
+    use serde_json::json;
+
+    #[test]
+    fn a_search_hit_says_which_repository_its_file_is_in() {
+        let repos = vec![GtsNode {
+            type_id: super::super::gts::REPO_TYPE,
+            instance_id: "r1".into(),
+            value: json!({"full_path": "acme/web"}),
+        }];
+        let mut hits = vec![
+            GtsNode {
+                type_id: super::super::gts::FILE_TYPE,
+                instance_id: "f1".into(),
+                value: json!({"repo": "r1", "path": "docs/a.md"}),
+            },
+            GtsNode {
+                type_id: super::super::gts::FILE_TYPE,
+                instance_id: "f2".into(),
+                value: json!({"path": "uploaded.md"}),
+            },
+        ];
+        super::name_repositories(&mut hits, &repos);
+        assert_eq!(hits[0].value["repository"], "acme/web");
+        assert!(hits[1].value.get("repository").is_none());
+    }
 }
 
 #[cfg(test)]
@@ -3700,6 +4036,7 @@ mod prune_tests {
                 "acme/app",
                 None,
                 "token",
+                None,
                 Some(WS),
                 Some("p1"),
                 None,
@@ -3991,6 +4328,42 @@ mod prune_tests {
             *classifier.forgot.lock().expect("forgot"),
             vec![(Some(Uuid::parse_str(PROJECT).expect("uuid")), forgotten)]
         );
+    }
+
+    #[tokio::test]
+    async fn detaching_forgets_one_repository_through_every_connection_and_nothing_else() {
+        let (svc, graph, _) = service();
+        let mut nodes = Vec::new();
+        let current = synced(&mut nodes, Some(PROJECT), "conn-new", "org/studio-web");
+        let older = synced(&mut nodes, Some(PROJECT), "conn-old", "org/studio-web");
+        let other = synced(&mut nodes, Some(PROJECT), "conn-new", "org/other");
+        let sibling = synced(
+            &mut nodes,
+            Some(OTHER_PROJECT),
+            "conn-new",
+            "org/studio-web",
+        );
+        graph.upsert_nodes(&ctx(), &nodes).await.expect("upsert");
+
+        let summary = svc
+            .prune_repository(&ctx(), PROJECT, "Org/Studio-Web")
+            .await
+            .expect("prune");
+
+        assert_eq!((summary.repos, summary.nodes), (2, 2));
+        let left = ids(&graph).await;
+        for id in [&other.0, &other.1, &sibling.0, &sibling.1] {
+            assert!(left.contains(id), "{id} should have stayed");
+        }
+        for id in [&current.0, &current.1, &older.0, &older.1] {
+            assert!(!left.contains(id), "{id} should be gone");
+        }
+        // Asked again (a retried run), there is nothing left to forget.
+        let again = svc
+            .prune_repository(&ctx(), PROJECT, "org/studio-web")
+            .await
+            .expect("prune");
+        assert_eq!(again, PruneSummary::default());
     }
 
     #[tokio::test]
