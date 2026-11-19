@@ -28,7 +28,9 @@ pub(crate) use super::manifest::{
 };
 pub use super::owners::{KitOwners, MarkOn, Rehome};
 use super::service::KitRegistryService;
-pub use super::service::{CONSTRUCTOR_RESEARCH_KIT, GEARS_MATCHER_KIT, SPEC_MAPPING_KIT};
+pub use super::service::{
+    CONSTRUCTOR_RESEARCH_KIT, GEARS_MATCHER_KIT, SPEC_GRAPH_KIT, SPEC_MAPPING_KIT,
+};
 
 /// A way of assembling a product that a kit provides (ADR-0074): its
 /// manifest's `assembly_strategy`.
