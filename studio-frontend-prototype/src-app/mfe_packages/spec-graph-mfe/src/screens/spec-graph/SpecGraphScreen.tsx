@@ -24,16 +24,18 @@ import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { Decision, DocumentFindings, Finding, SpecGraphProject } from '../../api/types';
 import { counts, documentsInOrder, place, without } from '../../model/findings';
 import { useSpecGraphTranslations } from '../../i18n';
+import { PullsView } from './PullsView';
 import styles from './SpecGraphScreen.module.css';
 
 const DARK_HOST_THEMES = ['dark', 'dracula', 'dracula-large'];
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
-type View = 'now' | 'stored';
+type View = 'now' | 'stored' | 'pulls';
+type FindingsView = Exclude<View, 'pulls'>;
 
 /** One reading of the project, for one view and one ask. */
 interface Reading {
-  view: View;
+  view: FindingsView;
   asked: number;
   docs: DocumentFindings[] | null;
   revision?: string;
@@ -100,7 +102,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   }, [api, projectId]);
 
   useEffect(() => {
-    if (!setup?.registered) return undefined;
+    if (!setup?.registered || view === 'pulls') return undefined;
     let live = true;
     const reading: Promise<Reading> =
       view === 'now'
@@ -128,7 +130,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
     };
   }, [api, projectId, setup?.registered, view, asked]);
 
-  const busy = !!setup?.registered && (result?.view !== view || result.asked !== asked);
+  const busy = !!setup?.registered && view !== 'pulls' && (result?.view !== view || result.asked !== asked);
   const current = result && result.view === view ? result : null;
   const docs = current?.docs ?? null;
 
@@ -181,16 +183,24 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           <Button variant={view === 'stored' ? undefined : 'outline'} onClick={() => setView('stored')}>
             {t('view_stored')}
           </Button>
-          <Button variant="ghost" disabled={busy} onClick={() => setAsked((n) => n + 1)}>
+          <Button variant={view === 'pulls' ? undefined : 'outline'} onClick={() => setView('pulls')}>
+            {t('view_pulls')}
+          </Button>
+          <Button variant="ghost" disabled={busy || view === 'pulls'} onClick={() => setAsked((n) => n + 1)}>
             {busy ? t('reading') : t('refresh')}
           </Button>
         </div>
       </header>
-      <p className={styles.muted}>{view === 'now' ? t('now_hint') : t('stored_hint')}</p>
+      <p className={styles.muted}>
+        {view === 'now' ? t('now_hint') : view === 'stored' ? t('stored_hint') : t('pulls_hint')}
+      </p>
+      {view === 'pulls' && (
+        <PullsView projectId={projectId} defaultBase={setup.project?.repository?.ref ?? 'main'} t={t} />
+      )}
       {error && <p className={styles.error}>{error}</p>}
-      {busy && !docs && <Skeleton className={styles.skeleton} />}
-      {docs && shown.length === 0 && <p className={styles.muted}>{t('nothing')}</p>}
-      {shown.map((d) => (
+      {view !== 'pulls' && busy && !docs && <Skeleton className={styles.skeleton} />}
+      {view !== 'pulls' && docs && shown.length === 0 && <p className={styles.muted}>{t('nothing')}</p>}
+      {(view === 'pulls' ? [] : shown).map((d) => (
         <Card key={d.path ?? '(corpus)'} className={styles.document}>
           <CardHeader>
             <CardTitle className={styles.path}>{d.path ?? t('corpus')}</CardTitle>

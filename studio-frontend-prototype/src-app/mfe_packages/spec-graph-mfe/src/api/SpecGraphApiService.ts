@@ -4,7 +4,15 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
-import type { Decision, SpecGraphCheck, SpecGraphFindingList, SpecGraphProject } from './types';
+import type {
+  Decision,
+  OpenPullRequest,
+  Review,
+  Run,
+  SpecGraphCheck,
+  SpecGraphFindingList,
+  SpecGraphProject,
+} from './types';
 
 const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
 const BASE = '/studio-spec-graph/v1';
@@ -48,4 +56,22 @@ export class SpecGraphApiService extends BaseApiService {
       { decision: Decision; rule: string; note?: string }
     >('POST', `${BASE}/findings/${encodeURIComponent(fingerprint)}/decision?${q({ project_id: projectId })}`);
   }
+
+  /** The project's open pull requests (Studio's sync of its repositories). */
+  readonly openPullRequests = this.protocol(RestEndpointProtocol).queryWith<
+    { items: OpenPullRequest[]; total: number },
+    { projectId: string }
+  >(({ projectId }) => `/studio-artifact-ingest/v1/open-pull-requests?${q({ project_id: projectId, limit: '200' })}`);
+
+  /** A pull request's findings and threads; with the model, a run whose result holds them. */
+  review(projectId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<
+      { review: Review | null; run: Run | null },
+      { base: string; head: string; model: boolean }
+    >('POST', `${BASE}/reviews?${q({ project_id: projectId })}`);
+  }
+
+  readonly run = this.protocol(RestEndpointProtocol).queryWith<{ run: Run }, { projectId: string; runId: string }>(
+    ({ projectId, runId }) => `${BASE}/runs/${encodeURIComponent(runId)}?${q({ project_id: projectId, wait: '25' })}`
+  );
 }
