@@ -39,5 +39,18 @@
   "cost": "model ${usd}",
   "review_hint": "Studio does not post these on the pull request yet: they are what CI posts, one thread per rule and lines.",
   "review_clean": "The pull request brings no finding.",
-  "outside_diff": "Findings outside the changed lines:"
+  "outside_diff": "Findings outside the changed lines:",
+  "view_graph": "Graph",
+  "graph_view_hint": "The project's spec graph around one node: what points at it on the left, what it points at on the right, a judge's conclusion as a dashed line. Choose a neighbour to centre on it.",
+  "graph_search": "Find a node",
+  "graph_find": "Find",
+  "graph_back": "Back",
+  "graph_hint": "Find a node (a requirement, a section, a decision), or open one from a finding with Show in graph.",
+  "graph_truncated": "more edges than shown",
+  "graph_map": "The node and its neighbours",
+  "graph_more_one": "+{count} more",
+  "graph_more": "+{count} more",
+  "graph_legend": "Left: what points at this node. Right: what it points at. Solid: stated in the documents. Dashed: a judge's conclusion.",
+  "graph_judged": "Judges' conclusions",
+  "show_in_graph": "Show in graph"
 }

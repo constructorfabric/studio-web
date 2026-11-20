@@ -6,6 +6,9 @@
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
 import type {
   Decision,
+  GraphNode,
+  Neighbors,
+  SearchHit,
   OpenPullRequest,
   Review,
   Run,
@@ -74,4 +77,21 @@ export class SpecGraphApiService extends BaseApiService {
   readonly run = this.protocol(RestEndpointProtocol).queryWith<{ run: Run }, { projectId: string; runId: string }>(
     ({ projectId, runId }) => `${BASE}/runs/${encodeURIComponent(runId)}?${q({ project_id: projectId, wait: '25' })}`
   );
+
+  /** Search the project's graph (full text and vectors). */
+  search(projectId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<
+      { answer: SearchHit[] | { hits?: SearchHit[] } },
+      { query: string; limit?: number }
+    >('POST', `${BASE}/graph/search?${q({ project_id: projectId })}`);
+  }
+
+  readonly node = this.protocol(RestEndpointProtocol).queryWith<{ answer: GraphNode }, { projectId: string; key: string }>(
+    ({ projectId, key }) => `${BASE}/graph/node?${q({ project_id: projectId, key })}`
+  );
+
+  readonly neighbors = this.protocol(RestEndpointProtocol).queryWith<
+    { answer: Neighbors },
+    { projectId: string; key: string }
+  >(({ projectId, key }) => `${BASE}/graph/neighbors?${q({ project_id: projectId, key })}`);
 }
