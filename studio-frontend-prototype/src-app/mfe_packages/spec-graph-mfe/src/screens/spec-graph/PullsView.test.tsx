@@ -35,7 +35,7 @@ describe('PullsView', () => {
   it('reviews a pull request against the base and shows its threads', async () => {
     const reviewCall = vi.fn((..._a: unknown[]) => Promise.resolve({ review, run: null }));
     service.review = (projectId: string) => ({ fetch: (body: unknown) => reviewCall(projectId, body) });
-    render(<PullsView projectId="p1" defaultBase="main" t={t} />);
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
     fireEvent.change(await screen.findByDisplayValue('main'), { target: { value: 'spec-quality-demo' } });
     fireEvent.click(screen.getByText('review'));
     await waitFor(() =>
@@ -65,15 +65,38 @@ describe('PullsView', () => {
         });
       },
     });
-    render(<PullsView projectId="p1" defaultBase="spec-quality-demo" t={t} />);
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="spec-quality-demo" t={t} />);
     fireEvent.click(await screen.findByText('review_model'));
     expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
     expect(screen.getByText(/0\.038/)).toBeTruthy();
   });
 
+  it('lists only the repository the graph reads, so the same branch elsewhere is not reviewed', async () => {
+    const other = { ...pull, id: 'pr9', repo: 'acme/other', number: 9, title: 'the same branch in another repository' };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [other, pull], total: 2 }) });
+    const reviewCall = vi.fn((..._a: unknown[]) => Promise.resolve({ review, run: null }));
+    service.review = (projectId: string) => ({ fetch: (body: unknown) => reviewCall(projectId, body) });
+    render(<PullsView projectId="p1" repository="O/R" defaultBase="main" t={t} />);
+    expect(await screen.findByText('#6')).toBeTruthy();
+    expect(screen.queryByText('#9')).toBeNull();
+    expect(screen.getByText(/pulls_other_repos/)).toBeTruthy();
+    // One pull request listed: one Review button, and it reviews #6's branch.
+    expect(screen.getAllByText('review')).toHaveLength(1);
+    fireEvent.click(screen.getByText('review'));
+    await waitFor(() =>
+      expect(reviewCall).toHaveBeenCalledWith('p1', { base: 'main', head: 'demo-broken-link', model: false })
+    );
+  });
+
+  it('lists none when the repository the graph reads is not known', async () => {
+    render(<PullsView projectId="p1" repository={null} defaultBase="main" t={t} />);
+    expect(await screen.findByText('pulls_no_repository')).toBeTruthy();
+    expect(screen.queryByText('#6')).toBeNull();
+  });
+
   it('says so when the project has no open pull request', async () => {
     service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [], total: 0 }) });
-    render(<PullsView projectId="p1" defaultBase="main" t={t} />);
-    expect(await screen.findByText('no_pulls')).toBeTruthy();
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText(/no_pulls/)).toBeTruthy();
   });
 });

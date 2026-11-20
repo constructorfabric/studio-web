@@ -5680,6 +5680,7 @@ response	GET /studio-spec-graph/v1/metrics	answer	Value	always
 response	GET /studio-spec-graph/v1/project	project	Value	always
 response	GET /studio-spec-graph/v1/project	project_id	String	always
 response	GET /studio-spec-graph/v1/project	registered	bool	always
+response	GET /studio-spec-graph/v1/project	repository	String	optional
 response	GET /studio-spec-graph/v1/project	service	Value	always
 response	GET /studio-spec-graph/v1/runs/{}	run	Value	always
 response	GET /studio-spec-mapping/v1/capabilities	items	Vec<{}>	always
@@ -9007,6 +9008,7 @@ response	PUT /studio-spec-graph/v1/findings/{}/label	label	Value	always
 response	PUT /studio-spec-graph/v1/project	project	Value	always
 response	PUT /studio-spec-graph/v1/project	project_id	String	always
 response	PUT /studio-spec-graph/v1/project	registered	bool	always
+response	PUT /studio-spec-graph/v1/project	repository	String	optional
 response	PUT /studio-spec-graph/v1/project	service	Value	always
 response	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	always
 response	PUT /studio-usage/v1/budgets	budgets.monthly	f64	always

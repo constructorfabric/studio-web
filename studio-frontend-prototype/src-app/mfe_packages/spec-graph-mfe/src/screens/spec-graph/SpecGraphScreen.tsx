@@ -19,7 +19,7 @@ import {
   FRONTX_SHARED_PROPERTY_THEME,
 } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
-import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT } from '@constructor-studio/mfe-shared';
+import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { Decision, DocumentFindings, Finding, SpecGraphProject } from '../../api/types';
 import { counts, documentsInOrder, place, without } from '../../model/findings';
@@ -33,6 +33,13 @@ const DARK_HOST_THEMES = ['dark', 'dracula', 'dracula-large'];
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 type View = 'now' | 'stored' | 'pulls' | 'graph';
+
+/**
+ * The domain type the Pull requests view shows (`sectionNeeds` in mfe.json):
+ * project-git's `pull-request` (ADR-0071 §5). Without it the view is not
+ * offered; the rest of the screen does not need it.
+ */
+export const PULL_REQUEST_TYPE = 'gts.cf.studio.domain.pull_request.v1~';
 type FindingsView = Exclude<View, 'pulls' | 'graph'>;
 
 /** One reading of the project, for one view and one ask. */
@@ -85,7 +92,10 @@ export const SpecGraphScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }
 const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [setup, setSetup] = useState<SpecGraphProject | null>(null);
-  const [view, setView] = useState<View>('now');
+  const [chosen, setView] = useState<View>('now');
+  // Unknown counts as installed, as on Tests.
+  const pullsShown = useScreenAvailability().type(PULL_REQUEST_TYPE);
+  const view: View = chosen === 'pulls' && !pullsShown ? 'now' : chosen;
   // The node Graph opens on: a finding's, when it was opened from one.
   const [graphStart, setGraphStart] = useState<string | null>(null);
   // Each read is numbered: "Read again" asks for the next one.
@@ -188,9 +198,11 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           <Button variant={view === 'stored' ? undefined : 'outline'} onClick={() => setView('stored')}>
             {t('view_stored')}
           </Button>
-          <Button variant={view === 'pulls' ? undefined : 'outline'} onClick={() => setView('pulls')}>
-            {t('view_pulls')}
-          </Button>
+          {pullsShown && (
+            <Button variant={view === 'pulls' ? undefined : 'outline'} onClick={() => setView('pulls')}>
+              {t('view_pulls')}
+            </Button>
+          )}
           <Button variant={view === 'graph' ? undefined : 'outline'} onClick={() => setView('graph')}>
             {t('view_graph')}
           </Button>
@@ -209,7 +221,12 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
               : t('graph_view_hint')}
       </p>
       {view === 'pulls' && (
-        <PullsView projectId={projectId} defaultBase={setup.project?.repository?.ref ?? 'main'} t={t} />
+        <PullsView
+          projectId={projectId}
+          repository={setup.repository ?? null}
+          defaultBase={setup.project?.repository?.ref ?? 'main'}
+          t={t}
+        />
       )}
       {view === 'graph' && <GraphView key={graphStart ?? ''} projectId={projectId} start={graphStart} t={t} />}
       {error && <p className={styles.error}>{error}</p>}

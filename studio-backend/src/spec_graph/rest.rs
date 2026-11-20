@@ -2,9 +2,9 @@
 //! checks, reviews, runs and findings, through the spec-graph service.
 //!
 //! Every route takes `?project_id=` and first shows that the caller reaches the
-//! project (the documents gear's `SpecNeeds::project_workspace`); the reads then
-//! ask that the Spec graph kit applies there, and the writes are refused by the
-//! kit registry's shared check when it does not (ADR-0071 §4). The service is
+//! project (the documents gear's `SpecNeeds::project_workspace`). The reads stay
+//! open to whoever reaches it; the writes are refused by the kit registry's
+//! shared check where the Spec graph kit does not apply (ADR-0071 §4). The service is
 //! called with its own key; a call that reads the project's repository passes
 //! the caller's `Authorization` header on, for the service to fetch the
 //! project's sources through this backend's Git proxy.
@@ -94,7 +94,9 @@ fn parse_project(raw: &str) -> ApiResult<Uuid> {
 }
 
 /// The project, after showing the caller reaches it: one answer for a project
-/// that does not exist and one that is not theirs.
+/// that does not exist and one that is not theirs. This is every route's
+/// check: the reads stay open to whoever reaches the project (ADR-0071 §4),
+/// and the kit claims the writes and the MCP tools (`with_claimed_routes`).
 async fn reach(st: &State, ctx: &SecurityContext, raw: &str) -> ApiResult<Uuid> {
     let project_id = parse_project(raw)?;
     let docs = st
@@ -112,18 +114,37 @@ async fn reach(st: &State, ctx: &SecurityContext, raw: &str) -> ApiResult<Uuid> 
     Ok(project_id)
 }
 
-/// A read is the Spec graph kit's: `KIT_NOT_INSTALLED` where it does not apply.
-async fn reach_with_kit(st: &State, ctx: &SecurityContext, raw: &str) -> ApiResult<Uuid> {
-    let project_id = reach(st, ctx, raw).await?;
-    crate::kit_registry::port::require_kit(
-        &st.hub,
-        ctx,
-        project_id,
-        crate::kit_registry::port::SPEC_GRAPH_KIT,
-    )
-    .await
-    .map_err(|r| r.problem())?;
-    Ok(project_id)
+/// The Git source a registered project reads: the last segment of its clone
+/// URL (`…/sources/{name}`), else the name it was registered under.
+fn source_name(project: &Value) -> Option<&str> {
+    project
+        .pointer("/repository/url")
+        .and_then(Value::as_str)
+        .and_then(|u| u.trim_end_matches('/').rsplit_once("/sources/"))
+        .map(|(_, name)| name)
+        .filter(|n| !n.is_empty() && !n.contains('/'))
+        .or_else(|| project.get("name").and_then(Value::as_str))
+}
+
+/// `owner/name` of the project's source the graph reads (`ProjectSource::dir`
+/// is the source's name in the Git proxy). Best effort: `None` when the
+/// project is not registered, the source is gone, or the config is not read.
+async fn repository_of(
+    st: &State,
+    ctx: &SecurityContext,
+    project_id: Uuid,
+    project: &Value,
+) -> Option<String> {
+    let name = source_name(project)?;
+    let am = st
+        .hub
+        .get::<dyn account_management_sdk::AccountManagementClient>()
+        .ok()?;
+    let sources = crate::project_sources::read(am.as_ref(), ctx, project_id).await?;
+    sources
+        .into_iter()
+        .find(|s| s.dir == name)
+        .map(|s| s.full_path)
 }
 
 fn caller(headers: &HeaderMap) -> Option<HeaderValue> {
@@ -217,6 +238,10 @@ pub struct SpecGraphProjectDto {
     pub registered: bool,
     /// `{tenant, name, repository {url, ref}, scope}`, or null.
     pub project: Value,
+    /// The repository the graph reads, as the provider names it (`owner/name`),
+    /// from the project's source; null when the source is no longer among the
+    /// project's. A pull request of another repository is not this graph's.
+    pub repository: Option<String>,
     /// The service's `/v1/info`: its version and capabilities.
     pub service: Value,
 }
@@ -341,7 +366,7 @@ async fn get_project(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<JsonBody<SpecGraphProjectDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     let none = CallHeaders::default();
     let service = st
         .client
@@ -357,10 +382,12 @@ async fn get_project(
         Err(UpstreamError::Refused(404, _)) => Value::Null,
         Err(e) => return Err(upstream(e)),
     };
+    let repository = repository_of(&st, &ctx, project_id, &project).await;
     Ok(Json(SpecGraphProjectDto {
         project_id: project_id.to_string(),
         registered: !project.is_null(),
         project,
+        repository,
         service,
     }))
 }
@@ -451,10 +478,12 @@ async fn upsert_project(
         .call(Method::GET, "/v1/info", &[], None, &CallHeaders::default())
         .await
         .map_err(upstream)?;
+    let repository = repository_of(&st, &ctx, project_id, &project).await;
     Ok(Json(SpecGraphProjectDto {
         project_id: project_id.to_string(),
         registered: true,
         project,
+        repository,
         service,
     }))
 }
@@ -500,7 +529,7 @@ async fn list_findings(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<FindingsQuery>,
 ) -> ApiResult<JsonBody<SpecGraphFindingListDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     let limit = q.limit.unwrap_or(200).min(500).to_string();
     let v = st
         .client
@@ -607,7 +636,7 @@ async fn get_run(
     Path(run_id): Path<String>,
     Query(q): Query<RunQuery>,
 ) -> ApiResult<JsonBody<SpecGraphRunDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     let wait = q.wait.unwrap_or(0).min(MAX_WAIT).to_string();
     let run = st
         .client
@@ -744,7 +773,7 @@ async fn get_calibration(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<CalibrationQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     let query: Vec<(&str, String)> = q.rule.into_iter().map(|r| ("rule", r)).collect();
     let answer = st
         .client
@@ -783,7 +812,7 @@ async fn search_graph(
     Query(q): Query<ProjectQuery>,
     Json(req): Json<SpecGraphSearchRequest>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     let mut args = json!({"query": req.query, "limit": req.limit.unwrap_or(10).min(50)});
     if let Some(t) = req.types {
         args["types"] = json!(t);
@@ -798,7 +827,7 @@ async fn get_graph_node(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<KeyQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     Ok(Json(SpecGraphAnswerDto {
         answer: tool(&st, "node", project_id, json!({"key": q.key})).await?,
     }))
@@ -809,7 +838,7 @@ async fn get_graph_neighbors(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<NodeQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     let mut args = json!({"key": q.key});
     if let Some(d) = q.direction {
         args["direction"] = json!(d);
@@ -824,7 +853,7 @@ async fn get_metrics(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<ProjectQuery>,
 ) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
-    let project_id = reach_with_kit(&st, &ctx, &q.project_id).await?;
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
     // The runs store the project's findings under its id (specq.runs).
     let args = json!({"repo": project_id.to_string()});
     Ok(Json(SpecGraphAnswerDto {
@@ -841,8 +870,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .summary("Whether a project is set up for the spec graph, and the service's state")
     .description(
         "The project as the spec-graph service holds it (`registered`, and its repository, branch \
-         and scope), with the service's version and capabilities. The Spec graph kit's: \
-         `KIT_NOT_INSTALLED` where it does not apply to the project.",
+         and scope), the repository it reads as the provider names it (`repository`, \
+         `owner/name`), and the service's version and capabilities.",
     )
     .tag("StudioSpecGraph")
     .authenticated()
@@ -908,8 +937,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .description(
             "What the project's runs stored in its graph: contradictions confirmed by the judges, \
          with both passages, and the other rules' findings. One entry per document; dismissed \
-         findings left out and counted. The Spec graph kit's: `KIT_NOT_INSTALLED` where it does \
-         not apply to the project.",
+         findings left out and counted.",
         )
         .tag("StudioSpecGraph")
         .authenticated()
@@ -1187,6 +1215,15 @@ mod tests {
         assert!(own_run(json!({"project": p.to_string()}), p).is_ok());
         assert!(own_run(json!({"project": Uuid::new_v4().to_string()}), p).is_err());
         assert!(own_run(json!({}), p).is_err());
+    }
+
+    #[test]
+    fn the_source_is_named_by_its_clone_url_first() {
+        let p = json!({"name": "other", "repository": {
+            "url": "http://gw/cf/studio-git/v1/workspaces/w/sources/gears-rust", "ref": "main"}});
+        assert_eq!(source_name(&p), Some("gears-rust"));
+        assert_eq!(source_name(&json!({"name": "api"})), Some("api"));
+        assert_eq!(source_name(&Value::Null), None);
     }
 
     #[test]

@@ -39,6 +39,8 @@ export interface SpecGraphProject {
     scope?: string;
     repository?: { url: string; ref: string };
   } | null;
+  /** The repository the graph reads, as the provider names it (`owner/name`); null when unknown. */
+  repository?: string | null;
   service: { server?: { version?: string } } | null;
 }
 

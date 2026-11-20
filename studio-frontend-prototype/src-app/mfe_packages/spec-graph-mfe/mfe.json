@@ -30,7 +30,8 @@
         "order": 32,
         "level": "project",
         "experimental": true,
-        "kit": "spec-graph"
+        "kit": "spec-graph",
+        "sectionNeeds": ["gts.cf.studio.domain.pull_request.v1~"]
       }
     }
   ]

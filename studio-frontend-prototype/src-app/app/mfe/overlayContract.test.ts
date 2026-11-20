@@ -284,6 +284,13 @@ describe('generated MFE manifest', () => {
         'gts.cf.studio.domain.pull_request.v1~',
       ]);
     });
+
+    it("declares Spec graph's Pull requests view on project-git's pull-request", () => {
+      const specGraph = extensions.find((ext) => ext.presentation?.route === '/spec-graph');
+      expect((specGraph?.presentation as { sectionNeeds?: string[] } | undefined)?.sectionNeeds).toEqual([
+        'gts.cf.studio.domain.pull_request.v1~',
+      ]);
+    });
   });
 
   describe('docked kit panels (sidebar)', () => {

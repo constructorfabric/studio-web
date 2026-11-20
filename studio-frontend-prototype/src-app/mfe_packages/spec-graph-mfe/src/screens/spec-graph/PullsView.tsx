@@ -5,6 +5,10 @@
  * view follows to its end. Either way the answer is the findings the pull
  * request brings and the threads CI would post on its head, shown here: Studio
  * does not post them on the pull request yet.
+ *
+ * Only the pull requests of the repository the graph reads are listed: a review
+ * names branches, not a repository, so another repository's pull request with
+ * the same branch name would be reviewed against the wrong code.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -13,6 +17,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } fro
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { OpenPullRequest, Review, Run } from '../../api/types';
 import { place, plainThread } from '../../model/findings';
+import { pullsOf } from '../../model/pulls';
 import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
 
@@ -29,11 +34,13 @@ interface Pending {
   model: boolean;
 }
 
-export const PullsView: React.FC<{ projectId: string; defaultBase: string; t: Text }> = ({
-  projectId,
-  defaultBase,
-  t,
-}) => {
+export const PullsView: React.FC<{
+  projectId: string;
+  /** The repository the graph reads (`owner/name`), as `GET …/project` names it. */
+  repository: string | null;
+  defaultBase: string;
+  t: Text;
+}> = ({ projectId, repository, defaultBase, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [pulls, setPulls] = useState<OpenPullRequest[] | null>(null);
   const [base, setBase] = useState(defaultBase);
@@ -85,6 +92,7 @@ export const PullsView: React.FC<{ projectId: string; defaultBase: string; t: Te
   };
 
   if (pulls === null) return <Skeleton className={styles.skeleton} />;
+  const { mine, others } = pullsOf(pulls, repository);
   return (
     <>
       <label className={styles.baseField}>
@@ -92,9 +100,16 @@ export const PullsView: React.FC<{ projectId: string; defaultBase: string; t: Te
         <input className={styles.input} value={base} onChange={(e) => setBase(e.target.value)} />
       </label>
       {error && <p className={styles.error}>{error}</p>}
-      {pulls.length === 0 && <p className={styles.muted}>{t('no_pulls')}</p>}
+      {!repository ? (
+        <p className={styles.muted}>{t('pulls_no_repository')}</p>
+      ) : (
+        <>
+          {mine.length === 0 && <p className={styles.muted}>{t('no_pulls', { repository })}</p>}
+          {others > 0 && <p className={styles.muted}>{t('pulls_other_repos', { count: others, repository })}</p>}
+        </>
+      )}
       <div className={styles.list}>
-        {pulls.map((p) => (
+        {mine.map((p) => (
           <div key={p.id} className={styles.pull}>
             <div className={styles.findingHead}>
               <strong>#{p.number}</strong>

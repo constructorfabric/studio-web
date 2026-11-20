@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { translations, service, scope } = vi.hoisted(() => ({
   translations: vi.fn(),
-  scope: { project: 'p1' as string | null },
+  scope: { project: 'p1' as string | null, available: null as unknown },
   service: {} as Record<string, unknown>,
 }));
 
@@ -14,7 +14,8 @@ vi.mock('../../i18n', () => ({ useSpecGraphTranslations: translations }));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: { getService: () => service },
-  useSharedProperty: (id: string) => (id.includes('context.project.') ? scope.project : null),
+  useSharedProperty: (id: string) =>
+    id.includes('context.project.') ? scope.project : id.includes('screens.available') ? scope.available : null,
 }));
 
 import { SpecGraphScreen } from './SpecGraphScreen';
@@ -51,6 +52,7 @@ describe('SpecGraphScreen', () => {
       loading: false,
     });
     scope.project = 'p1';
+    scope.available = null;
     for (const k of Object.keys(service)) delete service[k];
   });
 
@@ -136,5 +138,23 @@ describe('SpecGraphScreen', () => {
     fireEvent.click(screen.getByText('view_stored'));
     expect(await screen.findByText('contradiction.value title')).toBeTruthy();
     expect(findings).toHaveBeenCalled();
+  });
+
+  it("offers Pull requests only where project-git's pull-request is installed", async () => {
+    Object.assign(service, {
+      project: query({ project_id: 'p1', registered: true, project: null, repository: 'o/r', service: null }),
+      check: () => ({ fetch: () => Promise.resolve({ revision: 'r', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
+    });
+    scope.available = { routes: ['/spec-graph'], kits: ['spec-graph'], types: [] };
+    const { unmount } = render(<SpecGraphScreen bridge={bridge()} />);
+    await screen.findByText('nothing');
+    expect(screen.queryByText('view_pulls')).toBeNull();
+    expect(screen.getByText('view_graph')).toBeTruthy();
+    unmount();
+
+    scope.available = { routes: ['/spec-graph'], kits: ['spec-graph'], types: ['gts.cf.studio.domain.pull_request.v1~'] };
+    render(<SpecGraphScreen bridge={bridge()} />);
+    await screen.findByText('nothing');
+    expect(screen.getByText('view_pulls')).toBeTruthy();
   });
 });
