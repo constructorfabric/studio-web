@@ -23,15 +23,17 @@ import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT } from '@constructor-studio/mfe-
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { Decision, DocumentFindings, Finding, SpecGraphProject } from '../../api/types';
 import { counts, documentsInOrder, place, without } from '../../model/findings';
+import { findingNode } from '../../model/graph';
 import { useSpecGraphTranslations } from '../../i18n';
+import { GraphView } from './GraphView';
 import { PullsView } from './PullsView';
 import styles from './SpecGraphScreen.module.css';
 
 const DARK_HOST_THEMES = ['dark', 'dracula', 'dracula-large'];
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
-type View = 'now' | 'stored' | 'pulls';
-type FindingsView = Exclude<View, 'pulls'>;
+type View = 'now' | 'stored' | 'pulls' | 'graph';
+type FindingsView = Exclude<View, 'pulls' | 'graph'>;
 
 /** One reading of the project, for one view and one ask. */
 interface Reading {
@@ -84,6 +86,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   const api = apiRegistry.getService(SpecGraphApiService);
   const [setup, setSetup] = useState<SpecGraphProject | null>(null);
   const [view, setView] = useState<View>('now');
+  // The node Graph opens on: a finding's, when it was opened from one.
+  const [graphStart, setGraphStart] = useState<string | null>(null);
   // Each read is numbered: "Read again" asks for the next one.
   const [asked, setAsked] = useState(0);
   const [result, setResult] = useState<Reading | null>(null);
@@ -102,7 +106,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   }, [api, projectId]);
 
   useEffect(() => {
-    if (!setup?.registered || view === 'pulls') return undefined;
+    if (!setup?.registered || view === 'pulls' || view === 'graph') return undefined;
     let live = true;
     const reading: Promise<Reading> =
       view === 'now'
@@ -130,7 +134,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
     };
   }, [api, projectId, setup?.registered, view, asked]);
 
-  const busy = !!setup?.registered && view !== 'pulls' && (result?.view !== view || result.asked !== asked);
+  const findingsView = view === 'now' || view === 'stored';
+  const busy = !!setup?.registered && findingsView && (result?.view !== view || result.asked !== asked);
   const current = result && result.view === view ? result : null;
   const docs = current?.docs ?? null;
 
@@ -186,28 +191,48 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           <Button variant={view === 'pulls' ? undefined : 'outline'} onClick={() => setView('pulls')}>
             {t('view_pulls')}
           </Button>
-          <Button variant="ghost" disabled={busy || view === 'pulls'} onClick={() => setAsked((n) => n + 1)}>
+          <Button variant={view === 'graph' ? undefined : 'outline'} onClick={() => setView('graph')}>
+            {t('view_graph')}
+          </Button>
+          <Button variant="ghost" disabled={busy || !findingsView} onClick={() => setAsked((n) => n + 1)}>
             {busy ? t('reading') : t('refresh')}
           </Button>
         </div>
       </header>
       <p className={styles.muted}>
-        {view === 'now' ? t('now_hint') : view === 'stored' ? t('stored_hint') : t('pulls_hint')}
+        {view === 'now'
+          ? t('now_hint')
+          : view === 'stored'
+            ? t('stored_hint')
+            : view === 'pulls'
+              ? t('pulls_hint')
+              : t('graph_view_hint')}
       </p>
       {view === 'pulls' && (
         <PullsView projectId={projectId} defaultBase={setup.project?.repository?.ref ?? 'main'} t={t} />
       )}
+      {view === 'graph' && <GraphView key={graphStart ?? ''} projectId={projectId} start={graphStart} t={t} />}
       {error && <p className={styles.error}>{error}</p>}
-      {view !== 'pulls' && busy && !docs && <Skeleton className={styles.skeleton} />}
-      {view !== 'pulls' && docs && shown.length === 0 && <p className={styles.muted}>{t('nothing')}</p>}
-      {(view === 'pulls' ? [] : shown).map((d) => (
+      {findingsView && busy && !docs && <Skeleton className={styles.skeleton} />}
+      {findingsView && docs && shown.length === 0 && <p className={styles.muted}>{t('nothing')}</p>}
+      {(findingsView ? shown : []).map((d) => (
         <Card key={d.path ?? '(corpus)'} className={styles.document}>
           <CardHeader>
             <CardTitle className={styles.path}>{d.path ?? t('corpus')}</CardTitle>
           </CardHeader>
           <CardContent className={styles.list}>
             {d.findings.map((f) => (
-              <FindingRow key={f.id} path={d.path} finding={f} t={t} onDecide={decide} />
+              <FindingRow
+                key={f.id}
+                path={d.path}
+                finding={f}
+                t={t}
+                onDecide={decide}
+                onShow={(node) => {
+                  setGraphStart(node);
+                  setView('graph');
+                }}
+              />
             ))}
           </CardContent>
         </Card>
@@ -221,7 +246,9 @@ const FindingRow: React.FC<{
   finding: Finding;
   t: Text;
   onDecide: (f: Finding, d: Decision) => Promise<void>;
-}> = ({ path, finding: f, t, onDecide }) => {
+  onShow: (node: string) => void;
+}> = ({ path, finding: f, t, onDecide, onShow }) => {
+  const node = findingNode(path, f);
   const [deciding, setDeciding] = useState(false);
   const act = async (d: Decision) => {
     setDeciding(true);
@@ -264,6 +291,11 @@ const FindingRow: React.FC<{
         <Button size="sm" variant="ghost" disabled={deciding} onClick={() => void act('dismissed')}>
           {t('dismiss')}
         </Button>
+        {node && (
+          <Button size="sm" variant="link" onClick={() => onShow(node)}>
+            {t('show_in_graph')}
+          </Button>
+        )}
       </div>
     </div>
   );
