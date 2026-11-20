@@ -52,6 +52,7 @@ export function plainThread(body: string): string {
     .replace(/<details><summary>([\s\S]*?)<\/summary>/g, '$1:')
     .replace(/<\/?details>/g, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/```suggestion\n([\s\S]*?)\n```/g, '$1')
     .replace(/\*\*/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

@@ -62,6 +62,9 @@ describe('a review thread on the screen', () => {
       '',
       '</details>',
       '',
+      '```suggestion',
+      'Body size hard limit: 100MB.',
+      '```',
       '<sub>specq · cloud-strong · `fp1`</sub>',
       '<!-- specq:fp1 -->',
     ].join('\n');
@@ -69,6 +72,7 @@ describe('a review thread on the screen', () => {
     expect(text).toContain('Advisory · model judgment · Two passages give different values (`contradiction.value`)');
     expect(text).toContain('- `a.md:3` — 100MB');
     expect(text).toContain('Why the judges think so:');
-    expect(text).not.toMatch(/<|specq:|\*\*|https:/);
+    expect(text).toContain('Body size hard limit: 100MB.');
+    expect(text).not.toMatch(/<|specq:|\*\*|https:|```/);
   });
 });
