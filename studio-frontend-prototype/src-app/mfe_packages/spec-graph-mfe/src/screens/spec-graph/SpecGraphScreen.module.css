@@ -169,3 +169,81 @@
   gap: var(--space-1);
   max-width: 28rem;
 }
+
+.hits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.hit {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.graphScroll {
+  overflow-x: auto;
+}
+
+.graph {
+  display: block;
+  font-size: 12px;
+}
+
+.graphNode {
+  cursor: pointer;
+}
+
+.graphNode rect {
+  fill: var(--muted);
+  stroke: var(--border);
+}
+
+.graphNode:hover rect,
+.graphNode:focus rect {
+  stroke: var(--primary);
+}
+
+/* A spec item (requirement, component, decision): framed, not filled, so its text stays legible. */
+.graphNode[data-kind='item'] rect {
+  fill: var(--background);
+  stroke: var(--primary);
+}
+
+.graphNode text {
+  fill: var(--foreground);
+}
+
+.graphEdge {
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+/* A judge's conclusion: told apart by the dash, not by colour alone. */
+.graphJudged {
+  stroke: var(--primary);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.graphEdgeLabel {
+  fill: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.graphCenter rect {
+  fill: var(--primary);
+}
+
+.graphCenter text {
+  fill: var(--primary-foreground);
+  font-weight: 600;
+}

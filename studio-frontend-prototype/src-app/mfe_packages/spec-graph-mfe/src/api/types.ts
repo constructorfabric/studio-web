@@ -100,3 +100,50 @@ export interface Run {
   error: string | null;
   result: (Partial<Review> & { stats?: { model_cost_usd?: number } }) | null;
 }
+
+/** A node of the project's spec graph (the service's `node` tool). */
+export interface GraphNode {
+  key: string;
+  name?: string | null;
+  type?: string | null;
+  payload?: {
+    path?: string;
+    line?: number;
+    quote?: string;
+    text?: string;
+    kind?: string;
+    gear?: string;
+    title?: string;
+  } | null;
+}
+
+/** A judge's conclusion on an edge: an analysis edge with its provenance. */
+export interface JudgedEdge {
+  edge: string;
+  from?: string;
+  to?: string;
+  path?: string;
+  lines?: string;
+  quote?: string;
+  realized?: string;
+  built?: string;
+  by?: { method?: string; model?: string; at?: string };
+}
+
+/** The edges at a node, by type and direction (the service's `neighbors` tool). */
+export interface Neighbors {
+  key: string;
+  in: Record<string, string[]>;
+  out: Record<string, string[]>;
+  judged: JudgedEdge[];
+  truncated?: boolean;
+}
+
+export interface SearchHit {
+  key: string;
+  name?: string | null;
+  type?: string | null;
+  path?: string;
+  line?: number;
+  score?: number;
+}
