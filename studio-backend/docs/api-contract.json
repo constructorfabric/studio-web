@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 256,
+  "open_violations": 255,
   "operations": [
     {
       "method": "DELETE",
@@ -306,6 +306,51 @@
       "operation_id": "studio_kits.delete_base_kit",
       "tag": "StudioKits",
       "summary": "Stop a kit being installed for every organization",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-kits/v1/mna/findings/{finding_id}",
+      "operation_id": "studio_kits.delete_mna_finding",
+      "tag": "StudioKits",
+      "summary": "Delete a finding of a deal (M&A due diligence)",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-kits/v1/mna/open-questions/{question_id}",
+      "operation_id": "studio_kits.delete_mna_open_question",
+      "tag": "StudioKits",
+      "summary": "Delete an open question of a deal (M&A due diligence)",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-kits/v1/mna/risks/{risk_id}",
+      "operation_id": "studio_kits.delete_mna_risk",
+      "tag": "StudioKits",
+      "summary": "Delete a risk of a deal (M&A due diligence)",
       "authenticated": true,
       "errors": [
         "400",
@@ -3221,6 +3266,91 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/mna/deal",
+      "operation_id": "studio_kits.get_mna_deal",
+      "tag": "StudioKits",
+      "summary": "A deal: the M&A project's attributes and sign-off (M&A due diligence)",
+      "authenticated": true,
+      "responses": [
+        "MnaDealDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/mna/evidence",
+      "operation_id": "studio_kits.get_mna_evidence",
+      "tag": "StudioKits",
+      "summary": "What Studio already holds about a deal's target (M&A due diligence)",
+      "authenticated": true,
+      "responses": [
+        "MnaEvidenceDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/mna/findings",
+      "operation_id": "studio_kits.list_mna_findings",
+      "tag": "StudioKits",
+      "summary": "A deal's findings (M&A due diligence)",
+      "authenticated": true,
+      "responses": [
+        "MnaFindingListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/mna/open-questions",
+      "operation_id": "studio_kits.list_mna_open_questions",
+      "tag": "StudioKits",
+      "summary": "A deal's open questions (M&A due diligence)",
+      "authenticated": true,
+      "responses": [
+        "MnaQuestionListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/mna/risks",
+      "operation_id": "studio_kits.list_mna_risks",
+      "tag": "StudioKits",
+      "summary": "A deal's risk ledger (M&A due diligence)",
+      "authenticated": true,
+      "responses": [
+        "MnaRiskListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-kits/v1/organization-shelf",
       "operation_id": "studio_kits.list_organization_shelf",
       "tag": "StudioKits",
@@ -3524,6 +3654,7 @@
       ],
       "errors": [
         "401",
+        "404",
         "500"
       ]
     },
@@ -4960,6 +5091,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/studio-kits/v1/mna/deal",
+      "operation_id": "studio_kits.patch_mna_deal",
+      "tag": "StudioKits",
+      "summary": "Change a deal's attributes (M&A due diligence)",
+      "authenticated": true,
+      "request": "MnaDealPatchDto",
+      "responses": [
+        "MnaDealDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -6891,6 +7041,81 @@
     },
     {
       "method": "POST",
+      "path": "/studio-kits/v1/mna/deal/sign-off",
+      "operation_id": "studio_kits.confirm_mna_deal_sign_off",
+      "tag": "StudioKits",
+      "summary": "Sign a deal's recommendation off, as its deal lead (M&A due diligence)",
+      "authenticated": true,
+      "responses": [
+        "MnaDealDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/mna/findings",
+      "operation_id": "studio_kits.create_mna_finding",
+      "tag": "StudioKits",
+      "summary": "Record a finding of a deal (M&A due diligence)",
+      "authenticated": true,
+      "request": "MnaFindingBodyDto",
+      "responses": [
+        "MnaFindingDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/mna/open-questions",
+      "operation_id": "studio_kits.create_mna_open_question",
+      "tag": "StudioKits",
+      "summary": "Ask an open question in a deal (M&A due diligence)",
+      "authenticated": true,
+      "request": "MnaQuestionBodyDto",
+      "responses": [
+        "MnaQuestionDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/mna/risks",
+      "operation_id": "studio_kits.create_mna_risk",
+      "tag": "StudioKits",
+      "summary": "Record a risk of a deal (M&A due diligence)",
+      "authenticated": true,
+      "request": "MnaRiskBodyDto",
+      "responses": [
+        "MnaRiskDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-kits/v1/organization-shelf",
       "operation_id": "studio_kits.create_organization_shelf_kit",
       "tag": "StudioKits",
@@ -8580,6 +8805,63 @@
     },
     {
       "method": "PUT",
+      "path": "/studio-kits/v1/mna/findings/{finding_id}",
+      "operation_id": "studio_kits.update_mna_finding",
+      "tag": "StudioKits",
+      "summary": "Replace a finding of a deal (M&A due diligence)",
+      "authenticated": true,
+      "request": "MnaFindingBodyDto",
+      "responses": [
+        "MnaFindingDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/mna/open-questions/{question_id}",
+      "operation_id": "studio_kits.update_mna_open_question",
+      "tag": "StudioKits",
+      "summary": "Replace an open question of a deal (M&A due diligence)",
+      "authenticated": true,
+      "request": "MnaQuestionBodyDto",
+      "responses": [
+        "MnaQuestionDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/mna/risks/{risk_id}",
+      "operation_id": "studio_kits.update_mna_risk",
+      "tag": "StudioKits",
+      "summary": "Replace a risk of a deal (M&A due diligence)",
+      "authenticated": true,
+      "request": "MnaRiskBodyDto",
+      "responses": [
+        "MnaRiskDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
       "path": "/studio-kits/v1/organization-kits/{kit_slug}",
       "operation_id": "studio_kits.upsert_organization_kit",
       "tag": "StudioKits",
@@ -8638,7 +8920,7 @@
     {
       "method": "PUT",
       "path": "/studio-organizations/v1/access-config",
-      "operation_id": "studio_organizations.save_access_config",
+      "operation_id": "studio_organizations.update_access_config",
       "tag": "StudioOrganizations",
       "summary": "Save an organization's access settings at a known version",
       "authenticated": true,
