@@ -474,6 +474,10 @@ describe('generated MFE manifest', () => {
         // right after Specs, as in the prototype — it is made of the specs.
         // Not the Studio domain model (Admin › Domain model, ADR-0066).
         'Project domain model',
+        // The Spec graph kit's screen (spec-graph-mfe, order 32): right after
+        // the Project domain model it extends; shown only where that opt-in kit
+        // is installed.
+        'Spec graph',
         // The Tests kit's own screen (ADR-0069), between the shell's sections.
         'Tests',
         // The Product kit's two (product-mfe): Product and the project's
