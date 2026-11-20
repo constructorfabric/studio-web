@@ -212,8 +212,10 @@
   stroke: var(--primary);
 }
 
+/* A spec item (requirement, component, decision): framed, not filled, so its text stays legible. */
 .graphNode[data-kind='item'] rect {
-  fill: var(--accent);
+  fill: var(--background);
+  stroke: var(--primary);
 }
 
 .graphNode text {
