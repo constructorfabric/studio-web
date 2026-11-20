@@ -12,7 +12,7 @@ import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
 import type { OpenPullRequest, Review, Run } from '../../api/types';
-import { place } from '../../model/findings';
+import { place, plainThread } from '../../model/findings';
 import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
 
@@ -87,7 +87,7 @@ export const PullsView: React.FC<{ projectId: string; defaultBase: string; t: Te
   if (pulls === null) return <Skeleton className={styles.skeleton} />;
   return (
     <>
-      <label className={styles.label}>
+      <label className={styles.baseField}>
         {t('review_base')}
         <input className={styles.input} value={base} onChange={(e) => setBase(e.target.value)} />
       </label>
@@ -168,7 +168,7 @@ const ReviewCard: React.FC<{ pull: OpenPullRequest; review: Review; cost?: numbe
             <code>{place(th.path, { section: null, line_start: th.start_line ?? th.line, line_end: th.line, quote: null })}</code>
             <code className={styles.rule}>{th.rule}</code>
           </div>
-          <pre className={styles.thread}>{th.body}</pre>
+          <pre className={styles.thread}>{plainThread(th.body)}</pre>
         </div>
       ))}
       {review.outside_diff.length > 0 && (

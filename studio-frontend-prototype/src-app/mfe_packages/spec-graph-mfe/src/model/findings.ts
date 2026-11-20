@@ -39,3 +39,20 @@ export function counts(docs: DocumentFindings[]): { total: number; blocking: num
 export function without(docs: DocumentFindings[], fingerprint: string): DocumentFindings[] {
   return docs.map((d) => ({ ...d, findings: d.findings.filter((f) => f.id !== fingerprint) }));
 }
+
+/**
+ * A review thread's body as text to read on the screen: the Markdown CI posts,
+ * without its machine parts (the `specq:` markers, the footer, the HTML of the
+ * folded reasons) and with links reduced to their text.
+ */
+export function plainThread(body: string): string {
+  return body
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<sub>[\s\S]*?<\/sub>/g, '')
+    .replace(/<details><summary>([\s\S]*?)<\/summary>/g, '$1:')
+    .replace(/<\/?details>/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}

@@ -161,3 +161,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The base branch: a field of its own width, not grown like the setup form's. */
+.baseField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 28rem;
+}
