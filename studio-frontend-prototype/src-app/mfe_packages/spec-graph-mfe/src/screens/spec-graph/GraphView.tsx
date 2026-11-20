@@ -20,10 +20,11 @@ import styles from './SpecGraphScreen.module.css';
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const fit = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const ROW = 34;
-const WIDTH = 960;
-const BOX_W = 250;
+const WIDTH = 1040;
+const BOX_W = 300;
 const CENTER_W = 300;
 
 interface Centred {
@@ -146,10 +147,11 @@ const GraphMap: React.FC<{ centred: Centred; onOpen: (key: string) => void; t: T
         />
         <rect x={x} y={y - 13} width={BOX_W} height={26} rx={6} />
         <text x={x + 8} y={y + 4}>
-          {label(s.key)}
+          {fit(label(s.key), 28)}
         </text>
-        <text x={x < cx ? x + BOX_W + 6 : x - 6} y={y - 4} className={styles.graphEdgeLabel} textAnchor={x < cx ? 'start' : 'end'}>
-          {s.edge}
+        {/* the edge's type inside the box, so it never crosses a line */}
+        <text x={x + BOX_W - 6} y={y + 4} className={styles.graphEdgeLabel} textAnchor="end">
+          {fit(s.edge, 18)}
         </text>
       </g>
     );
