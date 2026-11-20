@@ -23,5 +23,21 @@
   "setup_title": "Set the project up for the spec graph",
   "setup_hint": "The spec-graph service reads the project's first Git source through Studio's Git proxy, at its branch. Say which documents: gear directories (gears/a gears/b), or every Markdown file under one directory (--docs-root docs --name LABEL .).",
   "setup_scope": "Documents",
-  "setup_submit": "Set up"
+  "setup_submit": "Set up",
+  "view_pulls": "Pull requests",
+  "pulls_hint": "Review an open pull request as the spec-graph CI does: the findings it brings (its head against the base below) and the threads CI would post. Review is the deterministic rules, in seconds; With model adds the model's rules (contradictions), minutes and model cost.",
+  "review_base": "Base branch",
+  "no_pulls": "No open pull requests in the project's repositories (as Studio last synced them).",
+  "review": "Review",
+  "review_model": "With model",
+  "reviewing": "Reviewing…",
+  "reviewing_model": "Reviewing with the model: a run of a few minutes…",
+  "review_failed": "The review run ended {state}.",
+  "review_of": "#{number}: {head} against {base}",
+  "threads_one": "{count} thread",
+  "threads_many": "{count} threads",
+  "cost": "model ${usd}",
+  "review_hint": "Studio does not post these on the pull request yet: they are what CI posts, one thread per rule and lines.",
+  "review_clean": "The pull request brings no finding.",
+  "outside_diff": "Findings outside the changed lines:"
 }

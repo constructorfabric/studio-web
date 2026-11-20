@@ -57,3 +57,46 @@ export interface SpecGraphFindingList {
 }
 
 export type Decision = 'confirmed' | 'dismissed';
+
+/** An open pull request of the project, as Studio's sync keeps it. */
+export interface OpenPullRequest {
+  id: string;
+  repo: string | null;
+  number: number;
+  title: string;
+  url: string | null;
+  /** The branch it would merge. */
+  source_branch?: string | null;
+}
+
+/** A review thread to post on the pull request's head. */
+export interface ReviewThread {
+  path: string;
+  line: number;
+  start_line?: number;
+  rule: string;
+  gate: 'block' | 'advise';
+  fingerprints: string[];
+  /** Markdown, as CI posts it. */
+  body: string;
+}
+
+/** What a pull request brings, and the threads to post. */
+export interface Review {
+  base: string;
+  head: string;
+  count: number;
+  blocking: number;
+  dismissed: number;
+  threads: ReviewThread[];
+  outside_diff: Finding[];
+  fingerprints: string[];
+}
+
+export interface Run {
+  id: string;
+  job: string;
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
+  error: string | null;
+  result: (Partial<Review> & { stats?: { model_cost_usd?: number } }) | null;
+}
