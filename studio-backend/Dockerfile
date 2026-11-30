@@ -13,16 +13,27 @@
 # model artifacts are deployment data, not image content: the Helm chart's
 # init container fetches them into an emptyDir (see deploy/helm).
 FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS onnxruntime
+# GitHub has answered 404 for the whole microsoft/onnxruntime repository since
+# 2026-11-27, so the library comes from the NuGet package of the same release:
+# its runtimes/linux-x64/native/libonnxruntime.so is byte-for-byte the one the
+# GitHub .tgz carried (sha256 5715f06d...). ONNXRUNTIME_URL lets a mirror
+# (Harbor, Nexus) serve the file; a .tgz of the GitHub layout works as well
+# (pass its ONNXRUNTIME_SHA256 with it).
 ARG ONNXRUNTIME_VERSION=1.29.0
-ARG ONNXRUNTIME_SHA256=c3fddc4f139a045b0c4902c57410f0694f1c2fdf9b6939fbe38b1aeae7cd14ba
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+ARG ONNXRUNTIME_URL=https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ONNXRUNTIME_VERSION}/microsoft.ml.onnxruntime.${ONNXRUNTIME_VERSION}.nupkg
+ARG ONNXRUNTIME_SHA256=4557021fec4da3924e2e12ff44b1cc50b176de0d2c5c7daa89ab11c208b3a454
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip \
  && rm -rf /var/lib/apt/lists/* \
- && curl -sSL --fail -o /tmp/onnxruntime.tgz \
-      "https://github.com/microsoft/onnxruntime/releases/download/v${ONNXRUNTIME_VERSION}/onnxruntime-linux-x64-${ONNXRUNTIME_VERSION}.tgz" \
- && echo "${ONNXRUNTIME_SHA256}  /tmp/onnxruntime.tgz" | sha256sum --check \
- && mkdir -p /opt/onnxruntime \
- && tar xzf /tmp/onnxruntime.tgz -C /opt/onnxruntime --strip-components=1 \
- && rm /tmp/onnxruntime.tgz
+ && curl -sSL --fail -o /tmp/onnxruntime.pkg "${ONNXRUNTIME_URL}" \
+ && echo "${ONNXRUNTIME_SHA256}  /tmp/onnxruntime.pkg" | sha256sum --check \
+ && mkdir -p /opt/onnxruntime/lib \
+ && case "${ONNXRUNTIME_URL}" in \
+      *.tgz|*.tar.gz) tar xzf /tmp/onnxruntime.pkg -C /opt/onnxruntime --strip-components=1 ;; \
+      *) unzip -j -o /tmp/onnxruntime.pkg runtimes/linux-x64/native/libonnxruntime.so -d /opt/onnxruntime/lib \
+         && ln -s libonnxruntime.so /opt/onnxruntime/lib/libonnxruntime.so.1 ;; \
+    esac \
+ && test -s /opt/onnxruntime/lib/libonnxruntime.so \
+ && rm /tmp/onnxruntime.pkg
 
 # Helm, for deploys to an organization's environments (environments/deploy.rs,
 # ADR-0043): the server installs a product's generated chart with the
