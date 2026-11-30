@@ -144,6 +144,11 @@ const DESK_LOCK: &str = "studio-build/.studio-desk-lock";
 /// A lock not written again for this long belongs to a build that is gone.
 const DESK_LOCK_STALE: Duration = Duration::from_secs(20 * 60);
 
+/// The least wait between writing the desk lock and reading it back: longer
+/// than another build's read-then-write, so its overwrite shows. A real
+/// pace waits three polls (15-30 s).
+const DESK_LOCK_SETTLE: Duration = Duration::from_millis(50);
+
 /// How often a build that holds the desk writes its lock again.
 const DESK_LOCK_REFRESH: Duration = Duration::from_secs(4 * 60);
 
@@ -2234,7 +2239,11 @@ impl ResearchApi {
                 _ => {
                     self.write_desk_lock(&desk.id, name).await?;
                     // Two builds that read an empty lock at once: the later
-                    // write wins, and the other one waits.
+                    // write wins, and the other one waits. Read back only
+                    // after a pause: read at once, the earlier writer still
+                    // sees its own lock, the later one then overwrites it,
+                    // and both build in one desk (a CI failure, 2026-11-30).
+                    tokio::time::sleep((pace.poll * 3).max(DESK_LOCK_SETTLE)).await;
                     match self.desk_holder(&desk.id).await? {
                         Some(holder) if holder != name => continue,
                         _ => return Ok((true, started)),
