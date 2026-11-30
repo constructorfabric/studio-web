@@ -496,9 +496,11 @@ jobs:
 
           # A surge with a ReadWriteOnce claim mounted (the artifact-clones
           # claim is on by default) hangs the rollout when the new Pod lands
-          # on another node; without the claim the surge renders.
-          refuses --set backend.rollingUpdate.maxSurge=1 --set backend.rollingUpdate.maxUnavailable=0
-          helm template guard "$chart" "${base[@]}" \
+          # on another node; without the claim the surge renders. One replica
+          # and no autoscaler, so only the claim guard can refuse it.
+          one=(--set backend.autoscaling.enabled=false --set backend.replicas=1)
+          refuses "${one[@]}" --set backend.rollingUpdate.maxSurge=1 --set backend.rollingUpdate.maxUnavailable=0
+          helm template guard "$chart" "${base[@]}" "${one[@]}" \
             --set backend.artifactClone.persistence.enabled=false \
             --set backend.rollingUpdate.maxSurge=1 --set backend.rollingUpdate.maxUnavailable=0 >/dev/null
 

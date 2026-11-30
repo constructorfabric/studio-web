@@ -29,13 +29,22 @@ ARG PGVECTOR_REF=5219575
 # postgresql-server-dev-19 on to the next beta while the base image stays on
 # its pinned one, and a pgvector built against another beta's structs fails at
 # run time ("index access method handler ... did not return an IndexAmRoutine").
+# Once the repository has moved on (19.0 GA replaced 19~beta3 on 2026-11-27),
+# that version is only in the pgdg archive's pool, so it comes from there.
 USER root
 RUN set -eux; \
     server_version="$(dpkg-query -W -f='${Version}' postgresql-19)"; \
     apt-get update; \
-    apt-get install -y --no-install-recommends \
-        build-essential ca-certificates git \
-        "postgresql-server-dev-19=${server_version}"; \
+    apt-get install -y --no-install-recommends build-essential ca-certificates curl git; \
+    if apt-cache madison postgresql-server-dev-19 | grep -qF " ${server_version} "; then \
+        apt-get install -y --no-install-recommends "postgresql-server-dev-19=${server_version}"; \
+    else \
+        deb="postgresql-server-dev-19_${server_version}_$(dpkg --print-architecture).deb"; \
+        curl -fsSL -o "/tmp/${deb}" \
+            "https://apt-archive.postgresql.org/pub/repos/apt/pool/19/p/postgresql-19/$(printf '%s' "${deb}" | sed 's/+/%2B/g')"; \
+        apt-get install -y --no-install-recommends "/tmp/${deb}"; \
+        rm -f "/tmp/${deb}"; \
+    fi; \
     git clone https://github.com/pgvector/pgvector.git /tmp/pgvector; \
     cd /tmp/pgvector; \
     git checkout "${PGVECTOR_REF}"; \
