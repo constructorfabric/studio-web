@@ -121,12 +121,23 @@ impl TaskHandler for GearMatchTask {
             None => {
                 ctx.progress("submitting the specifications to the gears-matcher")
                     .await;
-                let body: Value = match serde_json::from_str(&row.request) {
+                let mut body: Value = match serde_json::from_str(&row.request) {
                     Ok(b) => b,
                     Err(e) => {
                         return fail(format!("the prepared request is unreadable: {e}")).await;
                     }
                 };
+                // The organization's own gears join the matcher's catalogue for
+                // this run (its own is the platform's gears-rust alone). Added
+                // here rather than when the match was asked for: after a restart
+                // the projects' roots take longer than a request may.
+                if body.get("gears").is_none() {
+                    ctx.progress("reading the organization's gears").await;
+                    let own = self.matches.organization_gears(&ctx.security, tenant).await;
+                    if !own.is_empty() {
+                        body["gears"] = Value::Array(own);
+                    }
+                }
                 match matcher.submit(&row.idempotency_key, &body).await {
                     Ok(run) => {
                         let Some(rid) = run["id"].as_str().map(str::to_owned) else {

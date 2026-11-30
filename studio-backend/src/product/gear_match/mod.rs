@@ -183,15 +183,15 @@ pub fn matcher_gears(catalogue: &Value, platform: &str) -> Vec<Value> {
     out
 }
 
-/// How long a match waits for the projects' roots after a restart.
-const PROJECT_ROOTS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long a run waits for the projects' roots after a restart.
+pub(super) const PROJECT_ROOTS_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 impl GearMatches {
     /// The organization's gears for the matcher ([`matcher_gears`]), read
     /// from the engine as the organization's scope sees it. None when the
     /// engine is off or its catalogue cannot be read: the match runs on the
     /// matcher's own catalogue, as before.
-    async fn organization_gears(&self, ctx: &SecurityContext, org: Uuid) -> Vec<Value> {
+    pub(super) async fn organization_gears(&self, ctx: &SecurityContext, org: Uuid) -> Vec<Value> {
         let Some(gearbox) = super::port::engine(&self.hub) else {
             tracing::info!(%org, "studio-product: the matcher gets no organization gears: the engine is off");
             return Vec::new();
@@ -202,8 +202,8 @@ impl GearMatches {
                 .await;
         // Right after a restart the projects' roots are read in the background,
         // and a catalogue read before they land lacks a project's own gears --
-        // the match started first after a restart sent none. Waited for, a
-        // little: the match starts inside a request.
+        // the match started first after a restart sent none. Waited for in the
+        // run, which has the time.
         let deadline = std::time::Instant::now() + PROJECT_ROOTS_WAIT;
         while super::gear_roots::projects_still_reading(&gearbox, org)
             && std::time::Instant::now() < deadline
@@ -533,13 +533,10 @@ impl GearMatches {
             "own_gears": request.own_gears,
             "documents": body_docs,
         });
-        // The organization's own gears join the matcher's catalogue for this
-        // run: its own is the platform's gears-rust alone, and a product made
-        // of the organization's gears had nothing to be matched to.
-        let own = self.organization_gears(ctx, org).await;
-        if !own.is_empty() {
-            body["gears"] = Value::Array(own);
-        }
+        // The organization's own gears are added by the run, before it
+        // submits (`task.rs`): reading them can wait for the projects' roots
+        // after a restart, which a request cannot (Dev, 2026-11-30: 504 after
+        // 12 s).
         if !options.is_empty() {
             body["options"] = Value::Object(options);
         }
