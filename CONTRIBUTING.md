@@ -77,8 +77,7 @@ locally for each component you changed:
 | Component | Checks |
 |---|---|
 | `studio-backend/` | `scripts/backend-gate.sh` — fmt, clippy and tests in one container with CI's toolchain and features; `scripts/backend-check.sh <gate>` for build or a single gate; only Docker is needed |
-| `studio-frontend/` | `npm ci && npm run build`, then `npm run lint`, `npm run type-check` and `npm run test:unit` |
-| `studio-frontend-prototype/` | `npm ci && npm test && npm run build` |
+| `studio-frontend/` | `npm ci`, `npm run lint`, then `npm run build` (the suites read its output) and `npm test` — what CI's `test-frontend` runs |
 | `theia/` | `npm test`; for an IDE change, rebuild with `docker compose build session-image` and try it in a session |
 | `keycloak/` | the account-takeover tests against the running Compose Keycloak — [`keycloak/README.md`](keycloak/README.md) has the command |
 | `deploy/` | `helm lint deploy/helm/studio-web -f deploy/helm/values-dev.example.yaml`, and the same for `values-test.example.yaml` |
@@ -115,6 +114,14 @@ record to the index table.
 A new document under `docs/` goes into that index. `node scripts/check-docs.mjs`
 checks all of this and CI runs it.
 Update the README of a component when you change how it is built or run.
+
+**The platform release.** gears-rust and the Gearbox engine are pinned once, in
+[`platform-release.toml`](platform-release.toml)
+([ADR-0075](docs/adr/0075-one-platform-release-pins-gears-rust-and-gearbox.md)).
+Change a version there, never in a Dockerfile, a values file or `product.gdl`:
+`node scripts/platform-release.mjs --write` rewrites the derived pins, and
+`node scripts/check-platform-release.mjs`, which CI runs, fails when any of them
+disagrees.
 
 **Desktop Studio.** Changes to `theia/electron-app` or the desktop half of
 `theia/studio` follow [`docs/desktop-contributing.md`](docs/desktop-contributing.md);

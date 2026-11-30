@@ -18,6 +18,7 @@ pub mod client;
 pub mod config;
 pub mod report;
 pub mod services;
+pub mod settings;
 pub mod store;
 pub mod task;
 pub mod usage;
@@ -118,7 +119,126 @@ pub struct LiveInfo {
     pub answer: Result<Value, String>,
 }
 
+/// The engine's catalogue gears a matcher cannot see: every gear of a root
+/// other than the platform's `platform` root (the organization's gear
+/// repositories, its projects' own), as `gears` of `POST /v1/runs`. A gear
+/// whose ids do not fit the matcher's `<source>/<gear id>` is left out, and
+/// texts are cut to the matcher's bounds.
+pub fn matcher_gears(catalogue: &Value, platform: &str) -> Vec<Value> {
+    const MAX_GEARS: usize = 1000;
+    let source_ok = |s: &str| {
+        s.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    let id_ok = |s: &str| {
+        s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    };
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    fn text<'a>(g: &'a Value, k: &str) -> Option<&'a str> {
+        g.get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+    }
+    let Some(gears) = catalogue.get("gears").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Value> = gears
+        .values()
+        .filter_map(|g| {
+            let id = text(g, "id")?;
+            let source = text(g, "source")?;
+            if source == platform || !source_ok(source) || !id_ok(id) {
+                return None;
+            }
+            let caps: Vec<String> = g
+                .get("runtime_caps")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|c| !c.is_empty())
+                        .take(50)
+                        .map(|c| cut(c, 100))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(json!({
+                "id": format!("{source}/{id}"),
+                "name": cut(text(g, "display_name").unwrap_or(id), 200),
+                "category": text(g, "category").map(|c| cut(c, 100)),
+                "description": text(g, "description").map(|d| cut(d, 4000)),
+                "capabilities": caps,
+                "crate": g.pointer("/package/crate_name").and_then(Value::as_str).map(|c| cut(c, 200)),
+                "path": text(g, "gdl_path").map(|p| cut(p, 300)),
+            }))
+        })
+        .collect();
+    out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    out.truncate(MAX_GEARS);
+    out
+}
+
+/// How long a match waits for the projects' roots after a restart.
+const PROJECT_ROOTS_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 impl GearMatches {
+    /// The organization's gears for the matcher ([`matcher_gears`]), read
+    /// from the engine as the organization's scope sees it. None when the
+    /// engine is off or its catalogue cannot be read: the match runs on the
+    /// matcher's own catalogue, as before.
+    async fn organization_gears(&self, ctx: &SecurityContext, org: Uuid) -> Vec<Value> {
+        let Some(gearbox) = super::port::engine(&self.hub) else {
+            tracing::info!(%org, "studio-product: the matcher gets no organization gears: the engine is off");
+            return Vec::new();
+        };
+        let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&self.hub));
+        let scope =
+            super::gear_roots::scope_for(&gearbox, &connectors, &self.hub, ctx, Some(org), false)
+                .await;
+        // Right after a restart the projects' roots are read in the background,
+        // and a catalogue read before they land lacks a project's own gears --
+        // the match started first after a restart sent none. Waited for, a
+        // little: the match starts inside a request.
+        let deadline = std::time::Instant::now() + PROJECT_ROOTS_WAIT;
+        while super::gear_roots::projects_still_reading(&gearbox, org)
+            && std::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        if super::gear_roots::projects_still_reading(&gearbox, org) {
+            tracing::info!(%org, "studio-product: the projects' gears are still being read; the matcher gets the organization's gear repositories only");
+        }
+        match gearbox.catalogue_json(scope).await {
+            Ok((raw, _)) => {
+                let platform = gearbox.corpus_source_id(scope);
+                let gears = matcher_gears(&raw, &platform);
+                // Counted here: inside the macro `Value` is tracing's.
+                let in_catalogue = raw
+                    .get("gears")
+                    .and_then(Value::as_object)
+                    .map_or(0, |m| m.len());
+                tracing::info!(
+                    %org,
+                    scope = ?scope,
+                    platform = %platform,
+                    catalogue = in_catalogue,
+                    sent = gears.len(),
+                    "studio-product: organization gears for the matcher"
+                );
+                gears
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "studio-product: the matcher gets no organization gears: the engine's catalogue could not be read");
+                Vec::new()
+            }
+        }
+    }
+
     pub fn new(
         config: MatcherConfig,
         matcher: Arc<dyn Matcher>,
@@ -155,14 +275,28 @@ impl GearMatches {
         org: Uuid,
         strategy: &str,
     ) -> Result<Arc<dyn Matcher>, Refusal> {
+        self.service_for(ctx, org, strategy).await.map(|(m, _)| m)
+    }
+
+    /// The same, saying whose service it is: the organization's own
+    /// connection, or the deployment's, which every organization shares.
+    pub async fn service_for(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        strategy: &str,
+    ) -> Result<(Arc<dyn Matcher>, settings::ServiceScope), Refusal> {
         match self.directory.connected(ctx, org, strategy).await {
-            Ok(Some(m)) => return Ok(m),
+            Ok(Some(m)) => return Ok((m, settings::ServiceScope::Organization)),
             Ok(None) => {}
             Err(why) => tracing::warn!(%org, strategy, "studio-product: {why}"),
         }
         if strategy == SHIPPED_STRATEGY {
             return match self.matcher.missing() {
-                None => Ok(Arc::clone(&self.matcher)),
+                None => Ok((
+                    Arc::clone(&self.matcher),
+                    settings::ServiceScope::Deployment,
+                )),
                 Some(why) => Err(Refusal::Unavailable(why)),
             };
         }
@@ -214,6 +348,20 @@ impl GearMatches {
         };
         cache.insert(key, (std::time::Instant::now(), info.clone()));
         Some(info)
+    }
+
+    /// Forget what the service said when last asked, so the next live check
+    /// asks again: its run settings changed, and with them its models. The
+    /// deployment's service is every organization's, so its answer is
+    /// forgotten for all of them.
+    pub async fn forget_info(&self, org: Uuid, strategy: &str, scope: settings::ServiceScope) {
+        let mut cache = self.info_cache.lock().await;
+        match scope {
+            settings::ServiceScope::Organization => {
+                cache.remove(&(org, strategy.to_owned()));
+            }
+            settings::ServiceScope::Deployment => cache.retain(|(_, s), _| s != strategy),
+        }
     }
 
     pub fn store(&self) -> Result<&Arc<MatchStore>, Refusal> {
@@ -385,6 +533,13 @@ impl GearMatches {
             "own_gears": request.own_gears,
             "documents": body_docs,
         });
+        // The organization's own gears join the matcher's catalogue for this
+        // run: its own is the platform's gears-rust alone, and a product made
+        // of the organization's gears had nothing to be matched to.
+        let own = self.organization_gears(ctx, org).await;
+        if !own.is_empty() {
+            body["gears"] = Value::Array(own);
+        }
         if !options.is_empty() {
             body["options"] = Value::Object(options);
         }
@@ -800,6 +955,46 @@ mod strategy_service_tests;
 mod tests {
     use super::*;
     use crate::documents::port::SpecText;
+
+    /// The stand's catalogue in short: gears-rust is the matcher's own, the
+    /// organization's studio-web gears are what it could not see.
+    #[test]
+    fn the_matcher_gets_every_gear_but_the_platforms() {
+        let catalogue = json!({"gears": {
+            "authn-resolver": {"id": "authn-resolver", "source": "gears-rust", "display_name": "AuthN Resolver"},
+            "studio-artifact-ingest": {
+                "id": "studio-artifact-ingest", "source": "studio-backend",
+                "display_name": "Studio Artifact Ingest", "category": "core-functionality",
+                "description": "Pull issues, pull requests and files.", "runtime_caps": ["db", "rest"],
+                "package": {"crate_name": "cf-studio-backend"}, "gdl_path": "src/artifact_ingest/gear.gdl"
+            },
+            "later": {"id": "later", "source": "studio-backend", "description": "Described, not built."},
+            "Bad Id": {"id": "Bad Id", "source": "studio-backend"},
+            "odd-source": {"id": "x", "source": "Studio_Backend"}
+        }});
+        let gears = matcher_gears(&catalogue, "gears-rust");
+        let ids: Vec<&str> = gears.iter().filter_map(|g| g["id"].as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "studio-backend/later",
+                "studio-backend/studio-artifact-ingest"
+            ]
+        );
+        let ingest = &gears[1];
+        assert_eq!(ingest["name"], "Studio Artifact Ingest");
+        assert_eq!(ingest["capabilities"], json!(["db", "rest"]));
+        assert_eq!(ingest["crate"], "cf-studio-backend");
+        // A gear with no crate is described, not usable: said by its missing crate.
+        assert!(gears[0]["crate"].is_null());
+        assert_eq!(gears[0]["name"], "later");
+        // The matcher's pick is the engine's own id.
+        assert_eq!(
+            report::pick_of("studio-backend/studio-artifact-ingest"),
+            "studio-artifact-ingest"
+        );
+        assert!(matcher_gears(&json!({}), "gears-rust").is_empty());
+    }
 
     fn doc(path: &str, doc_type: Option<&str>) -> SpecText {
         SpecText {

@@ -88,6 +88,15 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub owner: String,
+    /// Research's "Deployment" setting of the project: off, it refuses to
+    /// build images ("Deployment is not enabled for this project"). On in
+    /// every project the emulator makes; a test turns it off with a `PATCH`.
+    #[serde(default = "on")]
+    pub deployment_enabled: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -222,6 +231,14 @@ pub struct State {
     pub calls: VecDeque<Call>,
     /// The next image build fails, whatever its Dockerfile says.
     pub fail_next_build: bool,
+    /// How many of the next desk file calls the gateway answers 502 "no
+    /// healthy upstream", as Research DEV did now and then (2026-11-19).
+    #[serde(default)]
+    pub dav_hiccups: u32,
+    /// How many of the next file parts arrive damaged: answered
+    /// `409 Checksum mismatch` whatever their X-CheckSum says.
+    #[serde(default)]
+    pub corrupt_next_parts: u32,
 }
 
 impl State {
@@ -316,6 +333,7 @@ impl State {
                     id: pid,
                     name: format!("{who}'s project"),
                     owner: id.clone(),
+                    deployment_enabled: true,
                 },
             );
         }

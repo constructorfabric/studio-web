@@ -12,26 +12,37 @@ mod access_config; // the Studio access-config document: one shape, one reader, 
 mod api_contract; // the mechanical half of docs/api-conventions.md, as a ratchet
 mod artifact_ingest; // pull issues/PRs from a connector source into the graph as GTS nodes
 mod assembly; // studio-assembly: the gears this process linked, its build, its session image
+mod audit; // the audit port: who did what, where and when, recorded through the audit kit's recorder
 mod catalog_graph; // the catalogue graph: node vocabulary + store, shared by the catalogue and the product
+mod clone_outcomes; // how a clone of a project's source went: a core port its writers record through (#1071)
 mod components_catalog; // connector to crates.io: catalogue our published gears + versions in the graph
+mod composition; // which kits run in this deployment: the composition switch (ADR-0079 §5)
 mod connectors; // source connectors: driver plugins + tenant connection catalogue
 mod credstore_pg; // persistent credstore value store (issue #66)
 mod data_places; // where each gear keeps its records, as the architecture page shows it
 mod database_bootstrap; // config-discovered PostgreSQL provisioning + migrations
+mod derived_view; // what a gear computes from a project's synced repositories, kept until they move
 mod documents; // document management: types + templates + section-checklist validation
 mod domain_model; // store the Studio domain model as GTS types in the graph; create/extend objects
 mod environments; // studio-environments: an organization's deployment environments and deploys (ADR-0043)
+mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
 mod gears_matcher; // the gears-matcher on the Studio side: the id mapping so far (ADR-0071)
 mod git_proxy; // studio-git: the Git remote a desktop session clones from (ADR-0027)
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
 mod gts_inventory; // every GTS document the assembly registers, built offline for the drift test
+mod ide_bridge; // a workspace's IDE as the core reaches it: a port the IDE kit's gear fills (ADR-0079)
+mod ide_runtime; // the IDE a session runs: image, port, control endpoint, capabilities; a port IDE kits fill (ADR-0080)
+mod ide_theia; // the ide-theia kit's runtime: the Theia session image (ADR-0080)
+mod ide_vscode; // the ide-vscode kit's runtime: openvscode-server with the studio-bridge extension (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
 mod insight; // integration seam to Constructor Insight (external decision-intelligence service)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
+mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
+mod mna;
 mod model_metadata; // tenant documents a gear keeps (account-management metadata), held as domain objects
-mod model_sweep; // moves every tenant's records into (or back out of) the domain model at start
+mod model_sweep; // moves every tenant's records into (or back out of) the domain model at start // M&A due diligence's function: a kit gear on the kit-runtime port (ADR-0079)
 // keycloak-idp-plugin is the official cf-gears-keycloak-idp-plugin (linked in
 // registered_gears.rs). The former in-crate implementation was removed once the
 // official plugin went green — see docs/keycloak-idp-migration.md.
@@ -43,11 +54,17 @@ mod org_scope; // `?organization_id=`: a request acts in the organization it nam
 mod organizations; // studio-organizations: a person creates an organization and owns it (ADR-0018)
 mod outbox_repair; // bring pre-0.16 toolkit-db outboxes up to the schema 0.16 expects (gears-rust#5044)
 mod pagination; // one ?offset=&limit= contract + total for every list endpoint
+mod pg_text; // text PostgreSQL can store: no U+0000 in a jsonb or text column
+mod plural; // "1 document", "2 documents": a count with its noun, never "document(s)"
 mod presence; // studio-presence: who is in Studio now, and a note to reach them
 mod product; // studio-product: a project's product, its gear repository, and the Gearbox engine
+mod project_checkout; // a project's one checkout of each source, as the last sync left it: a core port the syncing kit fills
+mod project_lifecycle; // Project lifecycle's function, a project's phase: a kit gear on the kit-runtime port (ADR-0079)
+mod project_path; // a project's one path, sources to running product: the stages every tab draws
 mod project_sources; // a project's repositories: one record, project.config sources[]
 mod registered_gears;
 mod reports; // studio-reports: report definitions, sources and drawing (ADR-0033)
+mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
 mod research_emulator; // `research-emulator`: a stand-in for Constructor Research until Studio can reach one (ADR-0049)
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
@@ -57,7 +74,8 @@ mod spec_quality; // studio-spec-quality: authenticated wrapper over the externa
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
 mod studio_events; // studio-events: the assembly's one push channel to the portal (SSE + replay)
 mod studio_session; // Studio's own gear: per-workspace Theia IDE containers
-#[cfg(feature = "theia-bridge")]
+// The IDE kit's gear is behind `theia-bridge`; the module always is, for the
+// kit's registrations (`studio_theia/mod.rs`).
 mod studio_theia; // ADR-0022: backend-to-backend bridge to the Theia node backend (opt-in)
 mod tasks; // studio-tasks: durable background runs (queue + history + cancel)
 #[cfg(test)]
@@ -144,60 +162,11 @@ enum Commands {
     /// listener. Regenerates `docs/gts-types.json`, which `cargo test`
     /// drift-checks (see `gts_inventory`).
     GtsTypes,
-    /// One step of a build in an organization's cluster (ADR-0048 §9): clone
-    /// the product's repository and gear sources, generate the profile and
-    /// make the tree buildable. Run by the build Job, not by people.
-    BuildPrepare {
-        #[arg(long)]
-        work: std::path::PathBuf,
-        #[arg(long)]
-        repo_url: String,
-        #[arg(long = "ref")]
-        git_ref: Option<String>,
-        /// Take only the product file from this ref (a `product/…` branch);
-        /// the code is `--ref`'s (ADR-0053 §4).
-        #[arg(long)]
-        description_ref: Option<String>,
-        /// The Studio revision whose text is in `STUDIO_PRODUCT_DESCRIPTION`
-        /// (ADR-0053 §2); for the log.
-        #[arg(long)]
-        description_revision: Option<i64>,
-        #[arg(long)]
-        product_file: String,
-        #[arg(long)]
-        profile: String,
-        /// A build of the repository's own Dockerfiles and chart, as JSON
-        /// (ADR-0054 §7); without it the product description is built.
-        #[arg(long)]
-        own: Option<String>,
-        /// `id=ref`: the description's `git(...)` source `id`, one of the
-        /// project's repositories, fetched at `ref` (ADR-0060 §3).
-        #[arg(long = "source-ref")]
-        source_refs: Vec<String>,
-        /// `dev` builds the profile as a development one (ADR-0060 §5).
-        #[arg(long)]
-        strictness: Option<String>,
-    },
-    /// The last step of a build in an organization's cluster: push the chart
-    /// beside the images and leave the manifest as the termination message.
-    BuildPublish {
-        #[arg(long)]
-        work: std::path::PathBuf,
-        #[arg(long)]
-        prefix: String,
-        #[arg(long)]
-        registry_config: std::path::PathBuf,
-    },
     /// Print the gears this binary links (JSON) and exit.
     ///
     /// Built from the code alone, like `gts-types`. `scripts/product-gdl.mjs`
     /// gives the list to the Gearbox engine, which writes `product.gdl`.
     Gears,
-    /// Serve a stand-in for Constructor Research (ADR-0049): its sign-in,
-    /// account API, desk files and build logs, as Studio calls them. For a
-    /// deployment that cannot reach a real Research yet; see
-    /// `docs/research-emulator.md`.
-    ResearchEmulator(research_emulator::Args),
     /// Audit a running deployment: diff both live registries against the
     /// inventory this binary would register, and exit non-zero on any
     /// disagreement (ADR-0013 §6.3).
@@ -217,9 +186,39 @@ enum Commands {
     },
 }
 
+/// A command a kit's gear brings to the `studio-backend` command line, the
+/// command-line port (ADR-0079 §4): registered in the gear's own module with
+/// `inventory::submit! { crate::CliCommand { … } }`. It runs before the
+/// configuration is read: no profile, no database, no listener (the build
+/// Job's steps).
+pub(crate) struct CliCommand {
+    /// Where it is listed among the kits' commands, lowest first.
+    pub order: u16,
+    /// The command as clap reads it: its name, arguments and help.
+    pub command: fn() -> clap::Command,
+    /// Run it with what was parsed.
+    pub run: fn(&clap::ArgMatches) -> Result<()>,
+}
+
+inventory::collect!(CliCommand);
+
 /// The `studio-backend` command line: parse it and run what it asks for.
 pub async fn run_cli() -> Result<()> {
-    let cli = Cli::parse();
+    use clap::{CommandFactory, FromArgMatches};
+    let mut kits: Vec<&CliCommand> = inventory::iter::<CliCommand>.into_iter().collect();
+    kits.sort_by_key(|k| k.order);
+    let mut command = Cli::command();
+    for kit in &kits {
+        command = command.subcommand((kit.command)());
+    }
+    let matches = command.get_matches();
+    // A kit's command: no profile, no database, no listener.
+    if let Some((name, args)) = matches.subcommand()
+        && let Some(kit) = kits.iter().find(|k| (k.command)().get_name() == name)
+    {
+        return (kit.run)(args);
+    }
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
 
     // Emitted from the code alone, so it runs before the config is loaded: an
     // offline emit has to work in a checkout with no deployment profile, and
@@ -227,59 +226,6 @@ pub async fn run_cli() -> Result<()> {
     if matches!(cli.command, Some(Commands::Gears)) {
         println!("{}", assembly::gears_json()?);
         return Ok(());
-    }
-    // The build Job's steps: no profile, no database, no listener.
-    if let Some(Commands::BuildPrepare {
-        work,
-        repo_url,
-        git_ref,
-        description_ref,
-        description_revision,
-        product_file,
-        profile,
-        own,
-        source_refs,
-        strictness,
-    }) = &cli.command
-    {
-        // Studio's revision when the Job carries one (ADR-0053 §2), else only
-        // the file of a product branch (§4), else the checkout's own.
-        let studio_text = std::env::var(environments::build::DESCRIPTION_ENV)
-            .ok()
-            .filter(|t| !t.trim().is_empty());
-        let description = match (studio_text.as_deref(), description_ref.as_deref()) {
-            (Some(text), _) => environments::build::DescriptionFrom::Text {
-                revision: *description_revision,
-                text,
-            },
-            (None, Some(r)) => environments::build::DescriptionFrom::Ref(r),
-            (None, None) => environments::build::DescriptionFrom::Checkout,
-        };
-        return environments::build::prepare(
-            work,
-            repo_url,
-            git_ref.as_deref(),
-            &description,
-            product_file,
-            profile,
-            own.as_deref(),
-            &environments::build::SourceOptions::parse(source_refs, strictness.as_deref())?,
-        )
-        .inspect_err(environments::build::say_failure);
-    }
-    if let Some(Commands::BuildPublish {
-        work,
-        prefix,
-        registry_config,
-    }) = &cli.command
-    {
-        return environments::build::publish(work, prefix, registry_config)
-            .map(|_| ())
-            .inspect_err(environments::build::say_failure);
-    }
-    // A process of its own: no profile, no database.
-    if let Some(Commands::ResearchEmulator(args)) = &cli.command {
-        return research_emulator::run(args).await;
     }
     if matches!(cli.command, Some(Commands::GtsTypes)) {
         print!("{}", gts_inventory::to_pretty_json()?);
@@ -327,6 +273,9 @@ pub async fn run_cli() -> Result<()> {
     // -> CLI overrides.
     let mut config = load_config(cli.config.as_ref())?;
     config.apply_cli_overrides(cli.verbose);
+    // Which kits start is the deployment's choice (ADR-0079 §5), fixed
+    // before any gear does.
+    composition::configure(&config)?;
 
     if cli.print_config {
         println!("Effective configuration:\n{}", config.to_yaml()?);
@@ -353,11 +302,8 @@ pub async fn run_cli() -> Result<()> {
         Commands::Bootstrap { apply } => database_bootstrap::run(config, apply).await,
         // Both handled above, before the config was loaded.
         Commands::ApiContract { .. }
-        | Commands::BuildPrepare { .. }
-        | Commands::BuildPublish { .. }
         | Commands::GtsTypes
         | Commands::Gears
-        | Commands::ResearchEmulator(_)
         | Commands::GtsAudit { .. } => Ok(()),
     }
 }

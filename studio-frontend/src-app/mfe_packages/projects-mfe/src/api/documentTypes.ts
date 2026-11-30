@@ -84,6 +84,21 @@ export type DecideBindingDto =
   | { action: 'confirm' | 'reject' | 'reset' }
   | { action: 'set'; type_key: string };
 
+/** Mirrors `ConfirmTypesDto`: the bindings whose proposed type a person accepts. */
+export interface ConfirmTypesDto {
+  project_id: string;
+  binding_ids: string[];
+}
+
+/** Why a bulk confirmation left a binding as it was (`ConfirmTypesSkippedDto.reason`). */
+export type ConfirmSkipReason = 'not_found' | 'other_project' | 'not_proposed';
+
+/** Mirrors `ConfirmTypesResultDto`. */
+export interface ConfirmTypesResultDto {
+  confirmed: DocumentBindingDto[];
+  skipped: { id: string; reason: string }[];
+}
+
 /** The detectors `POST …/quality/{detector}` accepts (`quality::Detector::parse`). */
 export type QualityDetector = 'purpose' | 'leak' | 'bloat' | 'traceability';
 
@@ -141,6 +156,11 @@ export interface SpecRowDto {
   /** The type's confidence: meaningful while `detected`, `1.0` for `manual`. */
   confidence: number | null;
   /**
+   * The project's spec pipeline confirmed the type, its proposal having scored
+   * at or over the project's threshold. Absent from a server before it.
+   */
+  auto_confirmed?: boolean;
+  /**
    * RFC 3339 time of the newest verdict from ANY detector, `bloat` and
    * `traceability` included. Null with `findings > 0` means checked before
    * verdicts were dated: read `findings` first.
@@ -183,6 +203,11 @@ export interface SpecsPerSourceDto {
   repo: string;
   /** Files somebody decided are documents. */
   specs: number;
+  /**
+   * Its doc files, whatever they turned out to be: a documentation extension, outside tool
+   * configuration and a kit's templates. Absent from a server that does not count them.
+   */
+  doc_files?: number;
 }
 
 /** Mirrors `SpecsPerSourceListDto`. A repository it does not list has none. */
@@ -191,4 +216,35 @@ export interface SpecsPerSourceListDto {
   total: number;
   /** False: every count is missing rather than zero, rendered `—`. */
   files_known: boolean;
+}
+
+/** One step of a project's automatic spec pipeline (`GET /spec-pipeline`). */
+export interface SpecPipelineStepDto {
+  step: 'specs' | 'domain_model' | 'mapping' | 'product' | string;
+  state: 'done' | 'unchanged' | 'running' | 'waiting' | 'stopped' | 'off' | string;
+  summary: string | null;
+  /** Why it waits or stopped. */
+  reason: string | null;
+  at: string | null;
+  /** The gear match id of the `product` step. */
+  link: string | null;
+}
+
+/** A project's automatic spec pipeline: its settings and how each step last went. */
+export interface SpecPipelineDto {
+  project_id: string;
+  enabled: boolean;
+  auto_confirm_threshold: number;
+  /** `computing`, `ready`, `failed`; null before the first run. */
+  status: string | null;
+  computed_at: string | null;
+  requested_at: string | null;
+  error: string | null;
+  steps: SpecPipelineStepDto[];
+}
+
+export interface SpecPipelineSettingsRequest {
+  project_id: string;
+  enabled?: boolean;
+  auto_confirm_threshold?: number;
 }

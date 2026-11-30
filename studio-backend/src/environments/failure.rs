@@ -69,7 +69,8 @@ pub struct FailureCause {
     /// `GEAR_BUILD_FAILED`, `SECRET_MISSING`, `QUOTA_OR_HARDWARE_LIMIT`,
     /// `RESEARCH_SIGN_IN_EXPIRED`, `IMAGE_PULL_FAILED`,
     /// `CLUSTER_UNREACHABLE`, `CONNECTION_UNREADABLE`, `APP_CRASHED`,
-    /// `SOURCE_REF_MISSING`, `PRODUCT_NOT_COMPOSED`, `RESEARCH_UNAVAILABLE`, `UNKNOWN`.
+    /// `SOURCE_REF_MISSING`, `PRODUCT_NOT_COMPOSED`, `RESEARCH_UNAVAILABLE`,
+    /// `RESEARCH_DEPLOY_DISABLED`, `UNKNOWN`.
     pub code: &'static str,
     /// One sentence: what went wrong.
     pub summary: String,
@@ -387,29 +388,103 @@ pub fn explain(of: Of, text: &str, step: Option<&str>, research: bool) -> Failur
         );
     }
 
-    // Research's own services refused while running (a desk's file storage
-    // with "no healthy upstream", a gateway's 502/503/504): nothing in the
-    // product or in Studio is wrong, and nothing here fixes it but time or
-    // Research's team.
+    // The Research project the build went to does not allow deployments
+    // (Research DEV, 2026-11-23: "Deployment is not enabled for this
+    // project" when the desk asked to build the first image). A setting of
+    // that project, not a fault of the product or of Research's service.
+    if research && has(text, &["deployment is not enabled"]) {
+        return cause(
+            "RESEARCH_DEPLOY_DISABLED",
+            "The Research project this build went to does not allow deployments: turn on              Deployment in that project's settings in Constructor Research, or build into              another Research project."
+                .to_owned(),
+            vec![
+                FailureAction::new("retry", retry_label),
+                FailureAction::new("open_log", "Open the log"),
+            ],
+        );
+    }
+
+    // The network between Studio and Research failed (a refused or broken
+    // connection, a request that could not be sent): asked again a few
+    // times already, so a later try is the action. Before the cluster's
+    // cause below, which "did not answer" would otherwise read as.
     if research
         && has(
             text,
             &[
-                "no healthy upstream",
-                "refused removing",
-                "502 bad gateway",
-                "503 service unavailable",
-                "504 gateway timeout",
+                "constructor research could not be reached",
+                "error sending request",
+                "constructor research (",
             ],
         )
-        && has(text, &["constructor research refused"])
+        && has(
+            text,
+            &[
+                "could not be reached",
+                "cannot be reached",
+                "did not answer",
+                "error sending request",
+                "connection refused",
+                "connection reset",
+                "timed out",
+            ],
+        )
     {
         return cause(
             "RESEARCH_UNAVAILABLE",
-            "Constructor Research's own service did not answer (its desk's file storage, or \
-             its gateway): nothing in the product is wrong. Try again later; if it keeps \
-             failing, tell the Research team which project and desk."
-                .to_owned(),
+            "Constructor Research could not be reached; try again.".to_owned(),
+            vec![
+                FailureAction::new("retry", retry_label),
+                FailureAction::new("open_log", "Open the log"),
+            ],
+        );
+    }
+
+    // Research's own services refused while running (a desk's file storage
+    // with "no healthy upstream", a gateway's 502/503/504): nothing in the
+    // product or in Studio is wrong, and nothing here fixes it but time or
+    // Research's team.
+    // Studio asks each desk call again for minutes before it gives up, so
+    // what reaches here kept failing. The step says where: a build's
+    // `images` is the desk (its start, its files, the image builds).
+    let at = match step {
+        Some("images") => " while it put the product on the desk and built its images",
+        Some(s) if !s.is_empty() => " in this step",
+        _ => "",
+    };
+    let gateway = has(
+        text,
+        &[
+            "no healthy upstream",
+            "502 bad gateway",
+            "503 service unavailable",
+            "504 gateway timeout",
+        ],
+    ) && has(text, &["constructor research refused"]);
+    let desk_down = has(
+        text,
+        &[
+            "the desk did not start within",
+            "file service did not start within",
+        ],
+    );
+    let desk_busy = has(text, &["stayed in use by build"]);
+    if research && (gateway || desk_down || desk_busy) {
+        let what = if desk_busy {
+            "Another Studio build kept the Research project's desk for hours, and this one \
+             stopped waiting for it"
+        } else if desk_down {
+            "Constructor Research did not start the project's desk in time"
+        } else {
+            "Constructor Research's own service kept refusing (its gateway or the desk's file \
+             storage answered 5xx)"
+        };
+        return cause(
+            "RESEARCH_UNAVAILABLE",
+            format!(
+                "{what}{at}: nothing in the product is wrong. Build again in a while; if it \
+                 keeps failing, tell the Research team the project and the desk the log names."
+            ),
             vec![
                 FailureAction::new("retry", retry_label),
                 FailureAction::new("open_log", "Open the log"),
@@ -547,6 +622,15 @@ mod tests {
             gbx.summary
         );
         assert_eq!(gbx.actions[0].kind, "open_log");
+        // Research DEV, 2026-11-23: the chosen Research project allows no deployments.
+        let off = explain(
+            Of::Build,
+            "Constructor Research refused building image gbx-api-gateway: Invalid parameters:              Deployment is not enabled for this project",
+            Some("images"),
+            true,
+        );
+        assert_eq!(off.code, "RESEARCH_DEPLOY_DISABLED");
+        assert!(off.summary.contains("turn on"));
         // Seen last: Research's desk storage was down.
         let down = explain(
             Of::Build,
@@ -557,6 +641,42 @@ mod tests {
         );
         assert_eq!(down.code, "RESEARCH_UNAVAILABLE");
         assert_eq!(down.actions[0].kind, "retry");
+        assert!(down.summary.contains("on the desk"), "{}", down.summary);
+        // And on 2026-11-19: a write of one file of thousands, then a desk
+        // that did not start while the first build held it.
+        for (text, says) in [
+            (
+                "Constructor Research refused writing studio-build/research-ea7ac5911378/.gearbox/\
+                 out/frontend/i18n/fa.json to the desk: 502 Bad Gateway",
+                "kept refusing",
+            ),
+            (
+                "the desk did not start within 10 minutes (Research reports it stopped)",
+                "did not start the project's desk",
+            ),
+            (
+                "the desk's file service did not start within 10 minutes after it answered \
+                 502/503 (Research reports it starting)",
+                "did not start the project's desk",
+            ),
+            (
+                "desk studio of this Research project stayed in use by build research-1 for 3 \
+                 hours",
+                "kept the Research project's desk",
+            ),
+        ] {
+            let c = explain(Of::Build, text, Some("images"), true);
+            assert_eq!(c.code, "RESEARCH_UNAVAILABLE", "{text}");
+            assert!(c.summary.contains(says), "{}", c.summary);
+        }
+        // Only Research's own 5xx: a refusal of another kind is not this.
+        let refused = explain(
+            Of::Build,
+            "Constructor Research refused removing x from the desk: Forbidden",
+            Some("images"),
+            true,
+        );
+        assert_ne!(refused.code, "RESEARCH_UNAVAILABLE");
         // A deploy is never about a branch.
         assert_ne!(
             explain(Of::Deploy, "unknown revision", None, false).code,
@@ -668,6 +788,26 @@ mod tests {
         assert_eq!(u.code, "UNKNOWN");
         assert_eq!(u.lines, ["helm said no"]);
         assert_eq!(u.actions[0].kind, "open_log");
+    }
+
+    #[test]
+    fn a_network_blip_on_the_way_to_research_is_research_unavailable_not_unknown() {
+        // The stand, 2026-11-23: a poll of an image build that never left.
+        for text in [
+            "Constructor Research (the image's state) at dev-constructor.dev did not answer:              error sending request for url (https://dev-constructor.dev/api/platform-account/v1/images/x)",
+            "Constructor Research could not be reached at dev-constructor.dev (the image's              state), asked again and again; try again in a while: error sending request",
+        ] {
+            let c = explain(Of::Build, text, Some("images"), true);
+            assert_eq!(c.code, "RESEARCH_UNAVAILABLE", "{text}");
+            assert_eq!(
+                c.summary,
+                "Constructor Research could not be reached; try again."
+            );
+            assert_eq!(c.actions[0].kind, "retry");
+        }
+        // A cluster build's own "did not answer" stays the cluster's.
+        let cluster = explain(Of::Build, "the cluster did not answer: x", None, false);
+        assert_eq!(cluster.code, "CLUSTER_UNREACHABLE");
     }
 
     #[test]

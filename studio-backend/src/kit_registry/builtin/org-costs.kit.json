@@ -5,8 +5,21 @@
   "name": "Costs",
   "description": "What an organization's model calls and IDE sessions cost, its price list and monthly budgets.",
   "publisher": "Constructor Fabric",
+  "editions": [
+    "studio",
+    "glasshouse"
+  ],
   "levels": [
     "organization"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "organization",
+      "label": "Costs",
+      "route": "/costs",
+      "mfe": "costs-mfe"
+    }
   ],
   "model": {
     "properties": [

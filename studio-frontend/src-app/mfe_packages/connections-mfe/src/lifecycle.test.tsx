@@ -1,4 +1,3 @@
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { withOwnQueryCache } from '@frontx-test-utils/withOwnQueryCache';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
@@ -16,6 +15,10 @@ import {
 import { STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION } from '@constructor-studio/mfe-shared';
 import { CONNECTION_LIST_NAMESPACE } from './i18n';
 import en from './screens/connection-list/i18n/en.json';
+import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+
+// The list's DataGrid measures its table.
+stubResizeObserver();
 
 type BridgeFixture = ReturnType<typeof createMfeBridgeFixture>;
 type TestBridge = BridgeFixture['bridge'];
@@ -75,7 +78,6 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
 
 describe('connections-mfe lifecycle', () => {
   beforeEach(() => {
-    stubResizeObserver();
     // `useConnectionList` reads `listing.key`/`listing.fetch` at the call
     // site — evaluated even though `useQuery` itself is mocked below — so the
     // fake service has to return descriptor-shaped objects, not bare strings.
@@ -147,10 +149,10 @@ describe('connections-mfe lifecycle', () => {
       </FrontXProvider>
     );
 
-    // The scaffold's HomeScreen is gone; the header, the search and the empty
-    // state are what prove the lifecycle now mounts the connections list instead.
-    expect(screen.getByRole('heading', { level: 2, name: en.title })).toBeTruthy();
-    expect(screen.getByRole('button', { name: en.connect_source })).toBeTruthy();
+    // The scaffold's HomeScreen is gone; the toolbar and the empty state are
+    // what prove the lifecycle now mounts the connections list instead. The
+    // grid (its search box, its empty state) loads its rows asynchronously.
+    expect(screen.getByRole('heading', { name: en.title })).toBeTruthy();
     expect(await screen.findByPlaceholderText(en.search_placeholder)).toBeTruthy();
     expect(await screen.findByText(en.empty_title)).toBeTruthy();
   });

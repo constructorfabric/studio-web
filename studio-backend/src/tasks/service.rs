@@ -72,6 +72,12 @@ pub struct NewRun<'a> {
 pub struct RunQuery {
     pub state: Option<RunState>,
     pub task_type: Option<String>,
+    /// Only the runs whose payload names this project (`payload.project_id`):
+    /// the key every producer of a project's work writes, as a sync does. The
+    /// gear still does not understand a payload; it matches one key of it, so
+    /// a project's Sources tab can show each repository's last sync without
+    /// paging through the whole organization's history.
+    pub project_id: Option<Uuid>,
     /// Zero-based index of the first row of the page. Pushed into the SQL, not
     /// applied to a materialised list.
     pub offset: u64,
@@ -388,6 +394,29 @@ impl TaskService {
             .await?)
     }
 
+    /// Run `id` if `subject` asked for it, in whichever tenant it is filed:
+    /// for a caller polling its own run without naming the tenant. A gear
+    /// files a project's run under the project's organization, which for a
+    /// platform administrator is not their home tenant. The caller still has
+    /// to reach that tenant ([`super::rest`] checks).
+    pub async fn get_requested(
+        &self,
+        subject: Uuid,
+        id: Uuid,
+    ) -> anyhow::Result<Option<entity::Model>> {
+        let conn = self.db.conn()?;
+        Ok(entity::Entity::find()
+            .secure()
+            .scope_with(&AccessScope::allow_all())
+            .filter(
+                Condition::all()
+                    .add(entity::Column::Id.eq(id))
+                    .add(entity::Column::RequestedBy.eq(subject)),
+            )
+            .one(&conn)
+            .await?)
+    }
+
     /// A run of `task_type` on `partition_key` with this very payload that has
     /// not started yet, if there is one — see [`NewRun::coalesce_queued`].
     async fn find_waiting(
@@ -463,7 +492,7 @@ impl TaskService {
         }
     }
 
-    async fn find_by_idempotency_key(
+    pub(super) async fn find_by_idempotency_key(
         &self,
         tenant: Uuid,
         key: &str,
@@ -497,6 +526,12 @@ impl TaskService {
         }
         if let Some(task_type) = query.task_type.as_deref() {
             filter = filter.add(entity::Column::TaskType.eq(task_type));
+        }
+        if let Some(project) = query.project_id {
+            filter = filter.add(Expr::cust_with_values(
+                "(payload ->> 'project_id') = $1",
+                [project.to_string()],
+            ));
         }
         let conn = self.db.conn()?;
         // One scoped query, used twice: the clone keeps the tenant scope and

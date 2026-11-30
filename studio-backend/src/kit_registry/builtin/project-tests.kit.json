@@ -5,8 +5,36 @@
   "name": "Tests",
   "description": "The project's Tests tab: its test runs and their results.",
   "publisher": "Constructor Fabric",
+  "editions": [
+    "studio",
+    "glasshouse"
+  ],
   "levels": [
     "project"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Tests",
+      "route": "/tests",
+      "mfe": "tests-mfe"
+    },
+    {
+      "kind": "section",
+      "level": "project",
+      "label": "Open pull requests",
+      "route": "/tests",
+      "slot": "tests",
+      "needs": [
+        "gts.cf.studio.domain.pull_request.v1~"
+      ],
+      "mfe": "tests-mfe"
+    }
+  ],
+  "requires": [
+    "project-git",
+    "project-specs"
   ],
   "model": {
     "types": [

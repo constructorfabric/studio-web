@@ -23,7 +23,8 @@ export interface WorkspaceProjects {
   projects: Tenant[];
   loading: boolean;
   failed: boolean;
-  refetch: () => void;
+  /** Reads the projects again after a failed read; absent where there is nothing to read. */
+  retry?: () => void;
 }
 
 const EMPTY: WorkspaceProjects = {
@@ -32,7 +33,6 @@ const EMPTY: WorkspaceProjects = {
   projects: [],
   loading: true,
   failed: false,
-  refetch: () => undefined,
 };
 
 const ProjectsContext = createContext<WorkspaceProjects>(EMPTY);
@@ -68,7 +68,7 @@ const WithWorkspace: React.FC<{
       projects: data?.items ?? [],
       loading: isLoading,
       failed: isError,
-      refetch: () => void refetch(),
+      retry: () => void refetch(),
     };
   }, [org, workspace, data, isLoading, isError, refetch]);
 

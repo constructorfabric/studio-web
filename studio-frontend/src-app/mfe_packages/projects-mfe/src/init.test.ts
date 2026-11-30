@@ -33,6 +33,12 @@ vi.mock('./api/DocumentsApiService', () => ({
   DocumentsApiService: class DocumentsApiService {},
 }));
 
+vi.mock('./api/ProjectStatusApiService', () => ({
+  ProjectStatusApiService: class ProjectStatusApiService {},
+  ProjectPhaseApiService: class ProjectPhaseApiService {},
+  ProjectDeliveryApiService: class ProjectDeliveryApiService {},
+}));
+
 vi.mock('./api/SpecQualityApiService', () => ({
   SpecQualityApiService: class SpecQualityApiService {},
 }));
@@ -45,6 +51,7 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   ConnectorsApiService: class ConnectorsApiService {},
   StudioTasksApiService: class StudioTasksApiService {},
   StudioEventsApiService: class StudioEventsApiService {},
+  DomainModelApiService: class DomainModelApiService {},
   authShared,
 }));
 
@@ -100,6 +107,14 @@ vi.mock('./effects/sourcesConnectEffects', () => ({
   initSourcesConnectEffects: vi.fn(),
 }));
 
+vi.mock('./slices/sourceShareSlice', () => ({
+  sourceShareSlice: { name: 'projects/sourceShare' },
+}));
+
+vi.mock('./effects/sourceShareEffects', () => ({
+  initSourceShareEffects: vi.fn(),
+}));
+
 vi.mock('./effects/typeDecisionEffects', () => ({
   initTypeDecisionEffects: vi.fn(),
 }));
@@ -129,12 +144,15 @@ describe('projects-mfe init', () => {
     const { initSpecsCheckEffects } = await import('./effects/specsCheckEffects');
     const module = await import('./init');
 
-    // Seven gears: account-management, studio-connector, studio-artifact-ingest,
+    // Eight gears: account-management, studio-connector, studio-artifact-ingest,
     // studio-tasks (the run each repository's sync is), studio-events (the
     // stream those runs are announced on), studio-documents (the journey-stage
-    // catalogue the create wizard reads, and the project's specs) and
-    // studio-spec-quality (whether those specs can be checked).
-    expect(register).toHaveBeenCalledTimes(7);
+    // catalogue the create wizard reads, and the project's specs),
+    // studio-spec-quality (whether those specs can be checked) and
+    // studio-organizations (the project status Overview draws) and
+    // studio-domain-model (a next step waiting on a project field), and
+    // studio-environments (the path's stages 5-9 from an older status).
+    expect(register).toHaveBeenCalledTimes(11);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(createFrontX).toHaveBeenCalledTimes(1);
     expect(effects).toHaveBeenCalledTimes(1);
@@ -177,6 +195,11 @@ describe('projects-mfe init', () => {
     // Connect source's slice, for the fourth entry; its effect writes the config.
     expect(registerSlice).toHaveBeenCalledWith(
       { name: 'projects/sources-connect' },
+      expect.any(Function)
+    );
+    // A source's Changes; its effect writes the config on the app.
+    expect(registerSlice).toHaveBeenCalledWith(
+      { name: 'projects/sourceShare' },
       expect.any(Function)
     );
     // The Specs list's type decisions; the effect drops cached counts on the app.

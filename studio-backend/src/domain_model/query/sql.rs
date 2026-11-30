@@ -14,6 +14,9 @@
 //!   list. Case folding is Postgres's `lower`, which follows the database's
 //!   ctype: the same as Rust's for ASCII, and for other letters only under a
 //!   UTF-8 ctype.
+//! * `_ilike` / `_nilike` are `lower(value) LIKE lower(pattern)` with a
+//!   backslash as the escape, over a string or a number's JSON text; the
+//!   pattern is a parameter like every other value.
 //!
 //! Every comparison is wrapped so it is `TRUE` or `FALSE`, never `NULL`, so
 //! `_not` turns a non-match into a match the way it does in memory. A cast
@@ -22,17 +25,35 @@
 //!
 //! Field names travel as bound parameters (`payload -> $1 -> $2`), never as
 //! SQL text.
+//!
+//! Equality with a string or a boolean is asked as containment instead,
+//! `payload @> '{"field": "value"}'`: the same answer (containment of a
+//! scalar under a key is equality of kind and value, and a list holding the
+//! value does not contain it), read from the payload once rather than four
+//! times through `jsonb_typeof` and `#>>`, and one the GIN index on
+//! `payload` can answer when the value is rare. Numbers keep the cast, which
+//! compares them as `f64` the way the in-memory reading does.
 
 use sea_orm::sea_query::{Expr as SqlExpr, Value as SqlValue};
 use sea_orm::{Condition, Order};
 use serde_json::Value;
 
-use super::{Direction, Expr, Op};
+use uuid::Uuid;
+
+use super::{Direction, Expr, Fold, GroupKey, Kind, Metric, Op, RelatedHop, TIMESTAMP_SHAPE};
+
+/// The longest `_in` list asked as one containment per value; a longer one
+/// is one list test ([`Sql::contained`]).
+const OR_LIST_MAX: usize = 16;
 
 /// SQL text and the parameters its `$n` placeholders name, numbered from 1.
 #[derive(Default)]
 struct Sql {
     params: Vec<SqlValue>,
+    /// The related types a filter on related objects may read, each with
+    /// the owners whose objects of it it may read (`None`: every owner);
+    /// a type not listed is not read. `None` is every type and owner.
+    related_owners: Option<Vec<(String, Option<Vec<Uuid>>)>>,
 }
 
 impl Sql {
@@ -170,10 +191,87 @@ impl Sql {
         })
     }
 
-    fn any_of(&mut self, v: &str, arg: &Value) -> String {
+    /// `payload @> {path: arg}` for a string or a boolean `arg`: what
+    /// [`Sql::eq`] answers for those, on the payload as a whole. `None` for
+    /// any other value, which keeps the typed reading.
+    fn contains_at(&mut self, path: &[String], arg: &Value) -> Option<String> {
+        if !matches!(arg, Value::String(_) | Value::Bool(_)) {
+            return None;
+        }
+        let mut doc = arg.clone();
+        for seg in path.iter().rev() {
+            let mut m = serde_json::Map::new();
+            m.insert(seg.clone(), doc);
+            doc = Value::Object(m);
+        }
+        let p = self.param(SqlValue::Json(Some(Box::new(doc))));
+        Some(format!("(payload @> {p}::jsonb)"))
+    }
+
+    /// The value at `path` (read as `v`) equals `arg`: containment where it
+    /// answers, [`Sql::eq`] otherwise.
+    fn eq_at(&mut self, path: &[String], v: &str, arg: &Value) -> String {
+        self.contains_at(path, arg)
+            .unwrap_or_else(|| self.eq(v, arg))
+    }
+
+    /// `_eq` / `_in` when every value is a string or a boolean: containment
+    /// alone, never NULL and outside any `COALESCE`, so the planner sees
+    /// each `@>` and can answer it from the GIN index. `None` otherwise.
+    ///
+    /// A list longer than [`OR_LIST_MAX`] is one test instead, the list
+    /// containing the field's value (`$list @> jsonb_build_array(v)`): one
+    /// parameter and one read of the payload however long it is, where a
+    /// chunk lookup by thousands of owner ids would otherwise plan thousands
+    /// of clauses. The same answer: a list of scalars contains `[v]` only
+    /// when `v` is one of them, never when `v` is a list, an object, another
+    /// kind or absent (`[null]`).
+    fn contained(&mut self, path: &[String], op: &Op, arg: &Value) -> Option<String> {
+        let scalar = |a: &Value| matches!(a, Value::String(_) | Value::Bool(_));
+        match op {
+            Op::Eq if scalar(arg) => self.contains_at(path, arg),
+            Op::In => {
+                let list = arg.as_array()?;
+                if list.is_empty() || !list.iter().all(scalar) {
+                    return None;
+                }
+                if list.len() > OR_LIST_MAX {
+                    let v = self.value_at(path);
+                    let p = self.param(SqlValue::Json(Some(Box::new(arg.clone()))));
+                    return Some(format!("({p}::jsonb @> jsonb_build_array({v}))"));
+                }
+                let items: Vec<String> = list
+                    .iter()
+                    .filter_map(|a| self.contains_at(path, a))
+                    .collect();
+                Some(format!("({})", items.join(" OR ")))
+            }
+            _ => None,
+        }
+    }
+
+    /// `_ilike`: a string, or a number by its JSON text, matches the pattern
+    /// as a whole, ignoring case; any other value matches nothing. The
+    /// pattern is a bound parameter, and so is its escape character, the
+    /// backslash the in-memory reading uses ([`super::like_pattern`]); the
+    /// planner has refused a pattern that ends with one.
+    fn ilike(&mut self, v: &str, arg: &Value) -> String {
+        let Some(pattern) = arg.as_str() else {
+            return "FALSE".to_string();
+        };
+        let p = self.param(SqlValue::String(Some(pattern.to_string())));
+        let esc = self.param(SqlValue::String(Some("\\".to_string())));
+        format!(
+            "CASE WHEN jsonb_typeof({v}) = 'string' THEN lower({v} #>> '{{}}') LIKE lower({p}) ESCAPE {esc} \
+             WHEN jsonb_typeof({v}) = 'number' THEN ({v} #>> '{{}}') LIKE lower({p}) ESCAPE {esc} \
+             ELSE FALSE END"
+        )
+    }
+
+    fn any_of(&mut self, path: &[String], v: &str, arg: &Value) -> String {
         let items: Vec<String> = arg
             .as_array()
-            .map(|l| l.iter().map(|a| self.eq(v, a)).collect())
+            .map(|l| l.iter().map(|a| self.eq_at(path, v, a)).collect())
             .unwrap_or_default();
         if items.is_empty() {
             "FALSE".to_string()
@@ -195,10 +293,36 @@ impl Sql {
                 format!("({})", parts.join(" OR "))
             }
             Expr::Not(e) => format!("(NOT {})", self.expr(e)),
+            Expr::TypeIs {
+                type_ids, negate, ..
+            } => {
+                // The column, unqualified: inside a filter on related objects
+                // it is the related object's, as `payload` is.
+                let is = if type_ids.is_empty() {
+                    "FALSE".to_string()
+                } else {
+                    let list = Value::Array(type_ids.iter().cloned().map(Value::String).collect());
+                    let p = self.param(SqlValue::Json(Some(Box::new(list))));
+                    format!("type_id = ANY(ARRAY(SELECT jsonb_array_elements_text({p}::jsonb)))")
+                };
+                if *negate {
+                    format!("(NOT ({is}))")
+                } else {
+                    format!("({is})")
+                }
+            }
+            Expr::Related { hop, filter, .. } => match hop {
+                Some(hop) => self.related(hop, filter),
+                // The planner resolves every relation; one it did not is no match.
+                None => "FALSE".to_string(),
+            },
             Expr::Cmp { path, op, arg } => {
                 if is_id(path)
                     && let Some(sql) = self.id_cmp(op, arg)
                 {
+                    return sql;
+                }
+                if let Some(sql) = self.contained(path, op, arg) {
                     return sql;
                 }
                 let v = self.value_at(path);
@@ -211,18 +335,18 @@ impl Sql {
                             format!("(NOT {absent})")
                         }
                     }
-                    Op::Eq => self.eq(&v, arg),
+                    Op::Eq => self.eq_at(path, &v, arg),
                     Op::Neq => {
-                        let eq = self.eq(&v, arg);
+                        let eq = self.eq_at(path, &v, arg);
                         format!("(NOT {absent} AND NOT ({eq}))")
                     }
                     Op::Gt => self.ordered(&v, ">", arg),
                     Op::Gte => self.ordered(&v, ">=", arg),
                     Op::Lt => self.ordered(&v, "<", arg),
                     Op::Lte => self.ordered(&v, "<=", arg),
-                    Op::In => self.any_of(&v, arg),
+                    Op::In => self.any_of(path, &v, arg),
                     Op::Nin => {
-                        let any = self.any_of(&v, arg);
+                        let any = self.any_of(path, &v, arg);
                         format!("(NOT {absent} AND NOT ({any}))")
                     }
                     Op::Contains => {
@@ -243,11 +367,93 @@ impl Sql {
                             ),
                         }
                     }
+                    Op::Ilike => self.ilike(&v, arg),
+                    Op::Nilike => {
+                        let like = self.ilike(&v, arg);
+                        format!("(NOT {absent} AND NOT ({like}))")
+                    }
                 };
                 format!("COALESCE(({body}), FALSE)")
             }
         }
     }
+}
+
+impl Sql {
+    /// Some object one relation away from the row matches `filter`: an
+    /// `EXISTS` over the edges by the row's end (the primary key reads it
+    /// forwards, `studio_domain_edges_dst` backwards), joined to the objects.
+    ///
+    /// Inside the subquery the related object is the only table with
+    /// `payload` and `instance_id`, so `filter` compiles as it does for the
+    /// root and reads the related object; the row itself is named by table.
+    fn related(&mut self, hop: &RelatedHop, filter: &Expr) -> String {
+        let (near, far) = if hop.reverse {
+            ("dst", "src")
+        } else {
+            ("src", "dst")
+        };
+        let edge_type = self.param(SqlValue::String(Some(hop.edge_type_id.clone())));
+        let relation = self.param(SqlValue::String(Some(hop.relation.clone())));
+        let types = Value::Array(
+            hop.node_type_ids
+                .iter()
+                .cloned()
+                .map(Value::String)
+                .collect(),
+        );
+        let types = self.param(SqlValue::Json(Some(Box::new(types))));
+        let owners = match self.related_owners.clone() {
+            None => String::new(),
+            Some(readable) => {
+                let mut either = Vec::new();
+                for (type_id, owners) in readable {
+                    let t = self.param(SqlValue::String(Some(type_id)));
+                    match owners {
+                        None => either.push(format!("ro.type_id = {t}")),
+                        Some(list) if list.is_empty() => {}
+                        Some(list) => {
+                            let list = Value::Array(
+                                list.iter().map(|o| Value::String(o.to_string())).collect(),
+                            );
+                            let p = self.param(SqlValue::Json(Some(Box::new(list))));
+                            either.push(format!(
+                                "(ro.type_id = {t} AND ro.owner_id::text IN (SELECT jsonb_array_elements_text({p}::jsonb)))"
+                            ));
+                        }
+                    }
+                }
+                if either.is_empty() {
+                    " AND FALSE".to_string()
+                } else {
+                    format!(" AND ({})", either.join(" OR "))
+                }
+            }
+        };
+        let inner = self.expr(filter);
+        format!(
+            "EXISTS (SELECT 1 FROM studio_domain_edges AS re \
+             JOIN studio_domain_objects AS ro \
+             ON ro.tenant_id = re.tenant_id AND ro.instance_id = re.{far} \
+             WHERE re.tenant_id = studio_domain_objects.tenant_id \
+             AND re.{near} = studio_domain_objects.instance_id \
+             AND re.edge_type_id = {edge_type} AND re.relation IN ({relation}, '') \
+             AND ro.type_id IN (SELECT jsonb_array_elements_text({types}::jsonb)){owners} \
+             AND {inner})"
+        )
+    }
+}
+
+/// A `where` as one SQL condition, its filters on related objects reading
+/// only the types `readable` lists, each of the owners listed with it (the
+/// PDP's answer for each related type).
+pub(super) fn condition_owned_by(e: &Expr, readable: &[(String, Option<Vec<Uuid>>)]) -> Condition {
+    let mut sql = Sql {
+        related_owners: Some(readable.to_vec()),
+        ..Sql::default()
+    };
+    let text = sql.expr(e);
+    Condition::all().add(sql.done(text))
 }
 
 /// The object's own id, not a payload field.
@@ -388,14 +594,74 @@ pub(super) fn after(keys: &[(Vec<String>, Direction)], at: &[Option<Value>], id:
 }
 
 /// The grouping key of an aggregate: the grouped values as one JSON array,
-/// `null` where a field is absent.
-pub(super) fn group_key(paths: &[Vec<String>]) -> SqlExpr {
+/// `null` where a field is absent. A bucketed key is the first day of its
+/// bucket as `YYYY-MM-DD` text, `null` where the value is not a timestamp.
+pub(super) fn group_key(keys: &[GroupKey]) -> SqlExpr {
     let mut sql = Sql::default();
-    let parts: Vec<String> = paths
+    let parts: Vec<String> = keys
         .iter()
-        .map(|p| {
-            let v = sql.value_at(p);
-            format!("CASE WHEN jsonb_typeof({v}) = 'null' THEN NULL ELSE {v} END")
+        .map(|k| {
+            let v = sql.value_at(&k.path);
+            match k.bucket {
+                None => format!("CASE WHEN jsonb_typeof({v}) = 'null' THEN NULL ELSE {v} END"),
+                Some(b) => {
+                    let shape = sql.param(SqlValue::String(Some(TIMESTAMP_SHAPE.to_string())));
+                    bucket(&v, &shape, b.unit())
+                }
+            }
+        })
+        .collect();
+    sql.done(format!("jsonb_build_array({})", parts.join(", ")))
+}
+
+/// The bucket the timestamp at `v` falls in, as JSON text, or SQL `NULL`.
+///
+/// Nothing is cast that could fail: the text must have `shape` first
+/// ([`TIMESTAMP_SHAPE`]), and then a day the month has (the shape lets
+/// `02-30` through). Each test is a `CASE` of its own, which Postgres
+/// evaluates in order. The fraction of a second goes before the cast: it
+/// never moves the day, and rounded to microseconds it could.
+fn bucket(v: &str, shape: &str, unit: &str) -> String {
+    let t = format!("({v} #>> '{{}}')");
+    let month_days = format!(
+        "EXTRACT(DAY FROM ((substr({t}, 1, 7) || '-01')::date + INTERVAL '1 month' - INTERVAL '1 day'))::int"
+    );
+    let day = format!(
+        "(CASE WHEN length({t}) = 10 THEN {t}::date \
+         ELSE (upper(regexp_replace({t}, '[.][0-9]+', ''))::timestamptz AT TIME ZONE 'UTC')::date END)"
+    );
+    format!(
+        "(CASE WHEN jsonb_typeof({v}) = 'string' AND {t} ~ {shape} THEN \
+         CASE WHEN substr({t}, 9, 2)::int <= {month_days} THEN \
+         to_jsonb(to_char(date_trunc('{unit}', {day}::timestamp), 'YYYY-MM-DD')) END END)"
+    )
+}
+
+/// An aggregate's folds, one per metric in order, as a JSON array of text
+/// (`null` where a group has no value of the kind): numbers folded as
+/// `numeric`, exactly, and handed over as text so no float rounding sits
+/// between Postgres and the answer; timestamps as text by code point, the
+/// order `order_by` gives them.
+pub(super) fn folds(metrics: &[Metric]) -> SqlExpr {
+    let mut sql = Sql::default();
+    let parts: Vec<String> = metrics
+        .iter()
+        .map(|m| {
+            let v = sql.value_at(std::slice::from_ref(&m.field));
+            let f = match m.fold {
+                Fold::Sum => "SUM",
+                Fold::Avg => "AVG",
+                Fold::Min => "MIN",
+                Fold::Max => "MAX",
+            };
+            match m.kind {
+                Kind::Number => format!(
+                    "({f}(CASE WHEN jsonb_typeof({v}) = 'number' THEN ({v} #>> '{{}}')::numeric END))::text"
+                ),
+                Kind::Time => format!(
+                    "{f}(CASE WHEN jsonb_typeof({v}) = 'string' THEN ({v} #>> '{{}}') COLLATE \"C\" END)"
+                ),
+            }
         })
         .collect();
     sql.done(format!("jsonb_build_array({})", parts.join(", ")))
@@ -408,35 +674,189 @@ mod tests {
     use super::super::{Expr, Op};
     use super::Sql;
 
-    fn compiled(op: Op, arg: serde_json::Value) -> (String, usize) {
+    /// The text and the parameters a comparison on `path` compiles to.
+    fn compiled_at(
+        path: &[&str],
+        op: Op,
+        arg: serde_json::Value,
+    ) -> (String, Vec<sea_orm::sea_query::Value>) {
         let mut sql = Sql::default();
         let text = sql.expr(&Expr::Cmp {
-            path: vec!["id".to_string()],
+            path: path.iter().map(|s| (*s).to_string()).collect(),
             op,
             arg,
         });
+        (text, sql.params)
+    }
+
+    fn json_param(v: &sea_orm::sea_query::Value) -> serde_json::Value {
+        match v {
+            sea_orm::sea_query::Value::Json(Some(j)) => (**j).clone(),
+            other => panic!("not a JSON parameter: {other:?}"),
+        }
+    }
+
+    /// Equality with a string or a boolean is one containment of the field's
+    /// path, bare (no `COALESCE`, no cast) so the GIN index can answer it.
+    #[test]
+    fn a_string_or_boolean_equality_is_containment() {
+        let (eq, params) = compiled_at(&["project_id"], Op::Eq, json!("p1"));
+        assert_eq!(eq, "(payload @> $1::jsonb)");
+        assert_eq!(params.len(), 1);
+        assert_eq!(json_param(&params[0]), json!({"project_id": "p1"}));
+
+        let (nested, params) = compiled_at(&["source", "kind"], Op::Eq, json!(true));
+        assert_eq!(nested, "(payload @> $1::jsonb)");
+        assert_eq!(json_param(&params[0]), json!({"source": {"kind": true}}));
+
+        // `_in` of scalars: one containment each, joined by OR.
+        let (any, params) = compiled_at(&["impact"], Op::In, json!(["high", "low"]));
+        assert_eq!(any, "((payload @> $1::jsonb) OR (payload @> $2::jsonb))");
+        assert_eq!(json_param(&params[1]), json!({"impact": "low"}));
+        // A long list is one test of the list, one parameter for its values.
+        let many: Vec<String> = (0..40).map(|i| format!("o{i}")).collect();
+        let (long, params) = compiled_at(&["owner"], Op::In, json!(many));
+        assert_eq!(
+            long,
+            "($2::jsonb @> jsonb_build_array((payload -> $1::text)))"
+        );
+        assert_eq!(params.len(), 2);
+        assert_eq!(json_param(&params[1]), json!(many));
+
+        for text in [&eq, &nested, &any] {
+            assert!(!text.contains("jsonb_typeof"), "{text}");
+            assert!(!text.contains("COALESCE"), "{text}");
+        }
+    }
+
+    /// What containment cannot say keeps the typed reading: numbers (compared
+    /// as `f64`), a list with a number in it, and the negations, which still
+    /// ask that the field is present.
+    #[test]
+    fn numbers_and_negations_keep_the_typed_reading() {
+        let (num, _) = compiled_at(&["score"], Op::Eq, json!(2));
+        assert!(num.contains("::float8"), "{num}");
+        assert!(!num.contains("@>"), "{num}");
+
+        let (mixed, _) = compiled_at(&["score"], Op::In, json!(["unknown", 2]));
+        assert!(mixed.starts_with("COALESCE("), "{mixed}");
+        assert!(mixed.contains("(payload @> $"), "{mixed}");
+        assert!(mixed.contains("::float8"), "{mixed}");
+
+        let (neq, _) = compiled_at(&["status"], Op::Neq, json!("closed"));
+        assert!(neq.contains("jsonb_typeof"), "{neq}");
+        assert!(neq.contains("NOT ((payload @> $"), "{neq}");
+
+        // Every `$n` the text names is a parameter it binds, and no more.
+        let cases = [
+            compiled_at(&["status"], Op::Neq, json!("closed")),
+            compiled_at(&["score"], Op::In, json!(["unknown", 2])),
+            compiled_at(&["status"], Op::Nin, json!(["a", "b"])),
+        ];
+        for (text, params) in cases {
+            let n = params.len();
+            for i in 1..=n {
+                assert!(text.contains(&format!("${i}")), "${i} unused in {text}");
+            }
+            assert!(!text.contains(&format!("${}", n + 1)), "{text}");
+        }
+    }
+
+    fn related(
+        reverse: bool,
+        owners: Option<Vec<(String, Option<Vec<uuid::Uuid>>)>>,
+    ) -> (String, usize) {
+        use super::super::RelatedHop;
+        let hop = RelatedHop {
+            edge_type_id: "gts.cf.studio.domainrel.delivers.v1~".to_string(),
+            relation: "delivers".to_string(),
+            reverse,
+            node_type_ids: vec!["a".to_string(), "b".to_string()],
+        };
+        let filter = Expr::Cmp {
+            path: vec!["status".to_string()],
+            op: Op::Eq,
+            arg: json!("active"),
+        };
+        let mut sql = Sql {
+            related_owners: owners,
+            ..Sql::default()
+        };
+        let text = sql.related(&hop, &filter);
         (text, sql.params.len())
     }
 
-    /// `id` reads the key column, so the primary key answers it, and a list
-    /// is one parameter however long it is.
+    /// A filter on a related object is one correlated `EXISTS` over the
+    /// edges, by the row's end of them; the type list is one parameter.
     #[test]
-    fn an_id_is_compared_on_the_key_column() {
-        let (eq, n) = compiled(Op::Eq, json!("a"));
-        assert_eq!(eq, "(instance_id = $1)");
-        assert_eq!(n, 1);
-        let (any, n) = compiled(Op::In, json!(["a", "b", "c"]));
-        assert!(any.starts_with("(instance_id = ANY("), "{any}");
-        assert_eq!(n, 1);
-        let (nin, _) = compiled(Op::Nin, json!(["a"]));
-        assert!(nin.starts_with("(NOT (instance_id = ANY("), "{nin}");
-        for text in [&eq, &any, &nin] {
-            assert!(!text.contains("to_jsonb"), "{text}");
-        }
-        // Nothing to match: no parameter, no row.
-        assert_eq!(compiled(Op::In, json!([])), ("(FALSE)".to_string(), 0));
-        assert_eq!(compiled(Op::Eq, json!(7)), ("(FALSE)".to_string(), 0));
-        // Orderings keep the JSON reading.
-        assert!(compiled(Op::Gt, json!("a")).0.contains("to_jsonb"));
+    fn a_related_filter_is_an_exists_over_the_edges() {
+        let (forwards, n) = related(false, None);
+        assert!(
+            forwards.starts_with("EXISTS (SELECT 1 FROM studio_domain_edges AS re"),
+            "{forwards}"
+        );
+        assert!(forwards.contains("ro.instance_id = re.dst"), "{forwards}");
+        assert!(
+            forwards.contains("re.src = studio_domain_objects.instance_id"),
+            "{forwards}"
+        );
+        assert!(forwards.contains("re.relation IN ($2, '')"), "{forwards}");
+        assert!(!forwards.contains("owner_id"), "{forwards}");
+        // edge type, relation, types, then the inner filter's one containment value
+        assert_eq!(n, 4);
+        let (backwards, _) = related(true, None);
+        assert!(backwards.contains("ro.instance_id = re.src"), "{backwards}");
+        assert!(
+            backwards.contains("re.dst = studio_domain_objects.instance_id"),
+            "{backwards}"
+        );
+        // Each related type's grant narrows its objects by owner, a type
+        // readable whole is read whole, and none reads none.
+        let (owned, n) = related(
+            false,
+            Some(vec![
+                ("a".to_string(), Some(vec![uuid::Uuid::nil()])),
+                ("b".to_string(), None),
+            ]),
+        );
+        assert!(
+            owned.contains("(ro.type_id = $4 AND ro.owner_id::text IN"),
+            "{owned}"
+        );
+        assert!(owned.contains(" OR ro.type_id = $6"), "{owned}");
+        assert_eq!(n, 7);
+        let (nobody, _) = related(false, Some(vec![]));
+        assert!(nobody.contains(" AND FALSE "), "{nobody}");
+        let (refused, _) = related(false, Some(vec![("a".to_string(), Some(vec![]))]));
+        assert!(refused.contains(" AND FALSE "), "{refused}");
+    }
+
+    /// A bucket casts nothing before the text has a timestamp's shape and a
+    /// day its month has; the shape travels as a parameter.
+    #[test]
+    fn a_bucket_casts_only_a_checked_timestamp() {
+        use super::super::{Bucket, GroupKey};
+        let mut sql = Sql::default();
+        let v = sql.value_at(&["started_at".to_string()]);
+        let shape = sql.param(sea_orm::sea_query::Value::String(Some(
+            super::TIMESTAMP_SHAPE.to_string(),
+        )));
+        let text = super::bucket(&v, &shape, Bucket::Week.unit());
+        let checked = text.find(" ~ $2").expect("the shape test");
+        let cast = text.find("::timestamptz").expect("the cast");
+        assert!(checked < cast, "{text}");
+        assert!(text.find("substr(").unwrap() < cast, "{text}");
+        assert!(text.contains("date_trunc('week'"), "{text}");
+        // group_key compiles a plain and a bucketed key side by side.
+        let _ = super::group_key(&[
+            GroupKey {
+                path: vec!["status".to_string()],
+                bucket: None,
+            },
+            GroupKey {
+                path: vec!["started_at".to_string()],
+                bucket: Some(Bucket::Month),
+            },
+        ]);
     }
 }

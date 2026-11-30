@@ -544,10 +544,18 @@ ADR-0070's phases:
 **Project lifecycle** is the first built-in kit that brings a model: the type
 `project-lifecycle-phase`, the fields `project.phase`
 (`idea | discovery | build | run`), `project.phase_owner` and
-`project.phase_since`, the tab `project.phases`, and the phase lifecycle
+`project.phase_since`, and the phase lifecycle
 (idea → discovery → build → run, back from discovery or build to idea and
-from run to build). Until kit functions run in Studio's function runtime
-(ADR-0068 §9), its function is compiled into this gear (`phase.rs`):
+from run to build). It brings no project tab: the phase is a field of the
+project, shown as the Phase column of the workspace's projects list (each
+rollup row carries it, `GET /studio-organizations/v1/rollups`, through
+studio-kits' `ProjectPhases` port), beside a project's name in the
+organization's Workspaces tree, and moved on the project's Overview. The
+`phases` tab it once brought listed the `phase` type's objects, which nothing
+writes; an organization's model that still carries it loses it at its next
+reconciliation. Until kit functions run in Studio's function runtime
+(ADR-0068 §9), its function is compiled in (`src/project_lifecycle`, served
+on this gear through the kit-runtime port, `kit_registry/runtime.rs`):
 
 | Method | Path | Who |
 | --- | --- | --- |
@@ -678,7 +686,7 @@ stay in the portal's build (`generated-mfe-manifests.json`).
 `mfe-manifest.json` (the FrontX manifest, entries, extensions, schemas — the
 same file the portal's build-time generator reads), `remoteEntry.js`,
 `assets/…` and `shared/…`. The passport is read by the same literal-only
-reader as every `kit.gdl` (`components_catalog/kit_gdl.rs`); `path("…")` reads
+reader as every `kit.gdl` (`kit_registry/kit_gdl.rs`); `path("…")` reads
 as the string it names.
 
 **Where the bytes come from.** A `BundleSource` (`bundles.rs`). Today:
@@ -701,7 +709,7 @@ its installed version, each package: `kit_slug`, `version`, `package`,
 and `config` (its `mfe-manifest.json`), or `config: null` with `error` when it
 does not read (not built, not JSON, not a FrontX build).
 
-**The shell** (`studio-frontend-prototype/src-app/app/mfe/runtimeKits.ts`,
+**The shell** (`studio-frontend/src-app/app/mfe/runtimeKits.ts`,
 `layout/RuntimeKits.tsx`) reads the list after the installed kits, and again
 whenever their slugs or versions change, turns each package into the config
 the build-time generator would write (the public path from `base_path`, the
@@ -746,7 +754,7 @@ the screen that the person can dismiss; the rest of the shell goes on.
 slot the shell owns, never into a domain of its own (a package naming a domain
 the shell has not registered is refused). Each slot is a FrontX extension
 domain with the concurrent mount strategy
-(`studio-frontend-prototype/src-app/app/mfe/slots.ts`); a contribution is an
+(`studio-frontend/src-app/app/mfe/slots.ts`); a contribution is an
 extension of `gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~`
 whose `presentation` carries `label`, `order` (ascending, then id), `kit`
 (set by the shell for a runtime package), and optionally `level` and `screen`
@@ -808,7 +816,7 @@ screen would have to host a domain in its shadow root.
 - Same origin: the shell loads them through the gateway (`/cf/…`), so neither
   the portal's nginx nor the browser needs another origin allowed.
 - Content Security Policy: the portal sets none today
-  (`studio-frontend-prototype/nginx.conf.template`). One that is added must
+  (`studio-frontend/nginx.conf.template`). One that is added must
   keep `script-src 'self' blob:` (the loader evaluates every chunk, built-in
   or kit, from a `blob:` URL after rewriting its imports), `style-src 'self'
   'unsafe-inline'` (each screen's styles go into its shadow root) and
@@ -987,7 +995,8 @@ built in memory within those limits, then sent.
 
 ADR-0071 §6 cut the built-in kits by function, and step 5 merged four of
 them under other slugs. For one release the old slugs are aliases
-(`kit_registry/aliases.rs`, the portal's mirror `mfe-shared` `kitAliases`):
+(`kit_registry/aliases.rs`; the portal keeps no table of its own, it reads
+the retired slugs from `effective`, below):
 
 | Retired slug | Resolves to |
 | --- | --- |
@@ -1017,7 +1026,9 @@ loses it. Catalogue (`components`) writes no connection any more.
   every tenant's. A request naming a retired slug acts on what it resolves to.
 - **Old clients.** `GET /installed-kits` and `KitPresence` list a retired
   slug in `effective` (`retired: true`) wherever everything it resolves to
-  applies.
+  applies. The portal reads it there: a screen whose manifest still names a
+  retired slug shows where `effective` lists it (ADR-0079: the shell names
+  no kit, so it keeps no alias table).
 - **The model.** The `kit-rename` sweep (`DomainObjects::rename_kit_marks`,
   run first and last in every kit reconciliation and once per organization
   at start) moves `meta.kit`, `left_by.kit`, a property's and a lifecycle's
@@ -1029,9 +1040,9 @@ loses it. Catalogue (`components`) writes no connection any more.
 - **Removal (step 7, #1089).** One release after step 5 reached every
   environment — the sweep has run in every organization and no portal,
   desktop, Theia or script reads or sends a retired slug — the table, its
-  readers (the store's migration, `with_retired`, the request mapping, the
-  portal's `kitIn`) and the old slugs in tests and docs go. Until then
-  `aliases_tests.rs` and `kitAliases.test.ts` list every alias with that
+  readers (the store's migration, `with_retired`, the request mapping) and
+  the old slugs in tests and docs go. Until then
+  `aliases_tests.rs` lists every alias with that
   note, and the backend test fails on a Studio version past `REMOVE_AFTER`;
   `no_code_names_a_retired_slug_outside_the_alias_readers` holds every other
   backend file free of a quoted retired slug, and the portal's contract test
@@ -1053,9 +1064,7 @@ loses it. Catalogue (`components`) writes no connection any more.
   2. Keep the `kit-rename` sweep (`sweep.rs`, `rename_kit_marks`) only if
      another merge is planned; it is idempotent and costs one model read per
      reconciliation.
-  3. In the portal: `mfe-shared` `kitAliases.ts` and its test, `kitIn` in
-     `screenShows` and `kitAvailable` (back to `has`).
-  4. The retired slugs in tests (`MAY_NAME_A_RETIRED_SLUG`), fixtures and
+  3. The retired slugs in tests (`MAY_NAME_A_RETIRED_SLUG`), fixtures and
      docs (this section's table becomes history in ADR-0071).
 
 ### 3.16 The M&A due diligence kit
@@ -1071,7 +1080,7 @@ findings, risks and open questions as the kit's own types
 (`gts.cf.studio.kit.mna.*`). It creates a project in `modernize` mode taking
 `sources` only; its next steps connect the target's repositories, fill in the
 thesis (`done_when: field:thesis`) and review the evidence. Its function is
-compiled into this gear (`kit_registry/mna.rs`, routes under
+compiled in (`src/mna`, a kit gear on the kit-runtime port; routes under
 `/studio-kits/v1/mna/`, MCP `mna_*`), its screen is `mna-mfe`'s Project ›
 Deal; the deal lead who signs off is the project's owner. The design, the
 evidence summary and the follow-ups: [`mna-kit.md`](mna-kit.md)
@@ -1080,7 +1089,7 @@ evidence summary and the follow-ups: [`mna-kit.md`](mna-kit.md)
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the
-prototype slice: the user flow in `studio-frontend-prototype`, the installation
+prototype slice: the user flow in `studio-frontend`, the installation
 boundary inside the session, and how the session image pins `cfs`.
 
 ## 5. Traceability

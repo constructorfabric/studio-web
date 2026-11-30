@@ -7,6 +7,12 @@
 event	desktop_session.command_sent	desktop_session
 event	domain.model_changed	domain_model
 event	domain.objects_changed	domain_type
+event	ide.audit	workspace
+event	ide.open-artifact	workspace
+event	ide.operation	workspace
+event	ide.repositories-changed	workspace
+event	ide.workspace-activity	workspace
+event	ide.workspace-snapshot-changed	workspace
 event	kit.installed	kit
 event	kit.uninstalled	kit
 event	review_request.cancelled	review_request
@@ -36,6 +42,42 @@ event-field	domain.model_changed	version
 event-field	domain.objects_changed	count
 event-field	domain.objects_changed	entity
 event-field	domain.objects_changed	op
+event-field	ide.audit	event
+event-field	ide.audit	ide
+event-field	ide.audit	runtime
+event-field	ide.audit	sequence
+event-field	ide.audit	session_id
+event-field	ide.audit	workspace_id
+event-field	ide.open-artifact	event
+event-field	ide.open-artifact	ide
+event-field	ide.open-artifact	runtime
+event-field	ide.open-artifact	sequence
+event-field	ide.open-artifact	session_id
+event-field	ide.open-artifact	workspace_id
+event-field	ide.operation	event
+event-field	ide.operation	ide
+event-field	ide.operation	runtime
+event-field	ide.operation	sequence
+event-field	ide.operation	session_id
+event-field	ide.operation	workspace_id
+event-field	ide.repositories-changed	event
+event-field	ide.repositories-changed	ide
+event-field	ide.repositories-changed	runtime
+event-field	ide.repositories-changed	sequence
+event-field	ide.repositories-changed	session_id
+event-field	ide.repositories-changed	workspace_id
+event-field	ide.workspace-activity	event
+event-field	ide.workspace-activity	ide
+event-field	ide.workspace-activity	runtime
+event-field	ide.workspace-activity	sequence
+event-field	ide.workspace-activity	session_id
+event-field	ide.workspace-activity	workspace_id
+event-field	ide.workspace-snapshot-changed	event
+event-field	ide.workspace-snapshot-changed	ide
+event-field	ide.workspace-snapshot-changed	runtime
+event-field	ide.workspace-snapshot-changed	sequence
+event-field	ide.workspace-snapshot-changed	session_id
+event-field	ide.workspace-snapshot-changed	workspace_id
 event-field	kit.installed	kit_slug
 event-field	kit.installed	level
 event-field	kit.installed	organization_id
@@ -407,6 +449,8 @@ request	POST /studio-documents/v1/delivery-scopes/{}/limits	depends_on	String	op
 request	POST /studio-documents/v1/delivery-scopes/{}/limits	kind	String	required
 request	POST /studio-documents/v1/delivery-scopes/{}/limits	project_id	String	required
 request	POST /studio-documents/v1/delivery-scopes/{}/limits	text	String	required
+request	POST /studio-documents/v1/document-bindings/confirm	binding_ids	Vec<Uuid>	required
+request	POST /studio-documents/v1/document-bindings/confirm	project_id	Uuid	required
 request	POST /studio-documents/v1/organizations/{}/capabilities	contracts	Vec<String>	optional
 request	POST /studio-documents/v1/organizations/{}/capabilities	hidden	bool	optional
 request	POST /studio-documents/v1/organizations/{}/capabilities	key	String	required
@@ -583,6 +627,7 @@ request	POST /studio-documents/v1/spec-model/sentences/proposals	path	String	req
 request	POST /studio-documents/v1/spec-model/sentences/proposals	revision	String	required
 request	POST /studio-documents/v1/spec-model/sentences/proposals	sentence	String	required
 request	POST /studio-documents/v1/spec-model/sentences/proposals	why	String	optional
+request	POST /studio-documents/v1/spec-pipeline/runs	project_id	String	required
 request	POST /studio-documents/v1/workspaces/{}/capabilities	contracts	Vec<String>	optional
 request	POST /studio-documents/v1/workspaces/{}/capabilities	hidden	bool	optional
 request	POST /studio-documents/v1/workspaces/{}/capabilities	key	String	required
@@ -667,7 +712,12 @@ request	POST /studio-domain-model/v1/objects	type	String	required
 request	POST /studio-domain-model/v1/objects	validate	String	optional
 request	POST /studio-domain-model/v1/objects	value	Value	required
 request	POST /studio-domain-model/v1/query	aggregate	{}	optional
+request	POST /studio-domain-model/v1/query	aggregate.avg	Vec<String>	optional
+request	POST /studio-domain-model/v1/query	aggregate.bucket	BTreeMap<String,String>	optional
 request	POST /studio-domain-model/v1/query	aggregate.group_by	Vec<String>	optional
+request	POST /studio-domain-model/v1/query	aggregate.max	Vec<String>	optional
+request	POST /studio-domain-model/v1/query	aggregate.min	Vec<String>	optional
+request	POST /studio-domain-model/v1/query	aggregate.sum	Vec<String>	optional
 request	POST /studio-domain-model/v1/query	cursor	String	optional
 request	POST /studio-domain-model/v1/query	fields	Vec<String>	optional
 request	POST /studio-domain-model/v1/query	include	Value	optional
@@ -677,6 +727,7 @@ request	POST /studio-domain-model/v1/query	order_by	Vec<{}>	optional
 request	POST /studio-domain-model/v1/query	order_by.direction	String	optional
 request	POST /studio-domain-model/v1/query	order_by.field	String	optional
 request	POST /studio-domain-model/v1/query	project_id	String	optional
+request	POST /studio-domain-model/v1/query	project_ids	Vec<String>	optional
 request	POST /studio-domain-model/v1/query	type	String	required
 request	POST /studio-domain-model/v1/query	where	Value	optional
 request	POST /studio-domain-model/v1/relations	from	String	required
@@ -701,10 +752,13 @@ request	POST /studio-environments/v1/builds	environment_id	Uuid	required
 request	POST /studio-environments/v1/builds	product_file	String	optional
 request	POST /studio-environments/v1/builds	profile	String	optional
 request	POST /studio-environments/v1/builds	ref	String	optional
+request	POST /studio-environments/v1/builds	then_deploy	bool	optional
 request	POST /studio-environments/v1/builds/plan	environment_id	Uuid	required
 request	POST /studio-environments/v1/builds/plan	product_file	String	optional
 request	POST /studio-environments/v1/builds/plan	profile	String	optional
 request	POST /studio-environments/v1/builds/plan	ref	String	optional
+request	POST /studio-environments/v1/builds/plan	then_deploy	bool	optional
+request	POST /studio-environments/v1/builds/{}/deploy	environment_id	Uuid	required
 request	POST /studio-environments/v1/deployments	action	String	optional
 request	POST /studio-environments/v1/deployments	build	String	optional
 request	POST /studio-environments/v1/deployments	chart	String	optional
@@ -934,6 +988,8 @@ request	POST /studio-product/v1/gearbox/brings	gears	Vec<String>	required
 request	POST /studio-product/v1/gearbox/complete	config	Value	optional
 request	POST /studio-product/v1/gearbox/complete	gears	Vec<String>	required
 request	POST /studio-product/v1/gearbox/config-schema	gears	Vec<String>	required
+request	POST /studio-product/v1/product-check-runs	profile	String	optional
+request	POST /studio-product/v1/product-check-runs	strictness	String	optional
 request	POST /studio-product/v1/product-description-checks	profile	String	optional
 request	POST /studio-product/v1/product-description-checks	revision	i64	optional
 request	POST /studio-product/v1/product-description-checks	strictness	String	optional
@@ -1048,6 +1104,7 @@ request	POST /studio-spec-mapping/v1/conformance	decisions.gear	String	optional
 request	POST /studio-spec-mapping/v1/conformance	decisions.gear_version	String	optional
 request	POST /studio-spec-mapping/v1/conformance	nonfunctional	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/conformance	project_id	String	required
+request	POST /studio-spec-mapping/v1/conformance	refresh	bool	optional
 request	POST /studio-spec-mapping/v1/conformance	terms	BTreeMap<String,Vec<String>>	optional
 request	POST /studio-spec-mapping/v1/decisions	capability	String	required
 request	POST /studio-spec-mapping/v1/decisions	decision	String	required
@@ -1072,6 +1129,10 @@ request	POST /studio-spec-mapping/v1/plan	requirements	Vec<String>	optional
 request	POST /studio-spec-mapping/v1/plan	terms	BTreeMap<String,Vec<String>>	optional
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	required
 request	POST /studio-theia/v1/desktop-sessions/{}/commands	params	Value	optional
+request	POST /studio-theia/v1/workspaces/{}/documents/open	content	String	optional
+request	POST /studio-theia/v1/workspaces/{}/documents/open	document_id	String	required
+request	POST /studio-theia/v1/workspaces/{}/documents/open	title	String	optional
+request	POST /studio-theia/v1/workspaces/{}/documents/open	workspace_id	String	required
 request	POST /studio-user/v1/me	avatar_url	String	optional
 request	POST /studio-user/v1/me	display_name	String	optional
 request	POST /studio-user/v1/me	email	String	optional
@@ -1082,10 +1143,19 @@ request	POST /studio-user/v1/me/aliases/revoke	external_id	String	required
 request	POST /studio-user/v1/me/aliases/revoke	kind	String	required
 request	POST /studio-user/v1/me/invitations/accept	invitation_id	String	optional
 request	POST /studio-user/v1/me/invitations/accept	token	String	optional
+request	POST /studio-user/v1/me/terms/acceptances	audience	String	required
+request	POST /studio-user/v1/me/terms/acceptances	organization_id	String	required
+request	POST /studio-user/v1/me/terms/acceptances	version	i32	required
 request	POST /studio-user/v1/merge	from_user_id	String	required
 request	POST /studio-user/v1/merge	into_user_id	String	required
 request	POST /studio-user/v1/organizations/{}/invitations	email	String	required
 request	POST /studio-user/v1/organizations/{}/invitations	role	String	required
+request	POST /studio-user/v1/platform/grants	kind	String	required
+request	POST /studio-user/v1/platform/grants	organization_id	String	required
+request	POST /studio-user/v1/platform/grants	resource	String	required
+request	POST /studio-user/v1/platform/terms	audience	String	required
+request	POST /studio-user/v1/platform/terms	body	String	required
+request	POST /studio-user/v1/platform/terms	title	String	required
 request	POST /studio-user/v1/resolve	display_name	String	optional
 request	POST /studio-user/v1/resolve	email	String	optional
 request	POST /studio-user/v1/resolve	provider	String	required
@@ -1133,6 +1203,9 @@ request	PUT /studio-documents/v1/application-parts	project_id	String	required
 request	PUT /studio-documents/v1/application-parts	reference	String	required
 request	PUT /studio-documents/v1/application-parts	related	Vec<String>	optional
 request	PUT /studio-documents/v1/application-parts	repo	String	required
+request	PUT /studio-documents/v1/spec-pipeline/settings	auto_confirm_threshold	f64	optional
+request	PUT /studio-documents/v1/spec-pipeline/settings	enabled	bool	optional
+request	PUT /studio-documents/v1/spec-pipeline/settings	project_id	String	required
 request	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	action	String	required
 request	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	confidence	f64	optional
 request	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	content	String	optional
@@ -1317,6 +1390,12 @@ request	PUT /studio-product/v1/gear-match-decisions	decision	String	required
 request	PUT /studio-product/v1/gear-match-decisions	gear_id	String	required
 request	PUT /studio-product/v1/gear-match-decisions	match_id	Uuid	optional
 request	PUT /studio-product/v1/gear-match-decisions	requirement_id	String	required
+request	PUT /studio-product/v1/gears-matcher-settings	overrides	{}	required
+request	PUT /studio-product/v1/gears-matcher-settings	overrides.max_calls	u64	optional
+request	PUT /studio-product/v1/gears-matcher-settings	overrides.max_extract_calls	u64	optional
+request	PUT /studio-product/v1/gears-matcher-settings	overrides.models	Vec<String>	optional
+request	PUT /studio-product/v1/gears-matcher-settings	overrides.provider	String	optional
+request	PUT /studio-product/v1/gears-matcher-settings	version	u64	required
 request	PUT /studio-product/v1/product-infra	base_revision	i64	optional
 request	PUT /studio-product/v1/product-infra	items	Vec<Value>	required
 request	PUT /studio-product/v1/product-kind	kind	String	required
@@ -1412,6 +1491,7 @@ request	PUT /studio-user/v1/me/inbox-marks	item_key	String	required
 request	PUT /studio-user/v1/me/inbox-marks	state	String	required
 request	PUT /studio-user/v1/me/inbox-marks	until	String	optional
 request	PUT /studio-user/v1/me/ui-preferences	preferences	BTreeMap<String,String>	required
+request	PUT /studio-user/v1/platform/roles/{}	roles	Vec<String>	required
 request	PUT /studio-user/v1/users/{}/memberships/{}	directory	{}	optional
 request	PUT /studio-user/v1/users/{}/memberships/{}	directory.affiliation	String	optional
 request	PUT /studio-user/v1/users/{}/memberships/{}	directory.department	String	optional
@@ -1887,6 +1967,15 @@ response	GET /studio-components-catalog/v1/project-components	unreadable	{}	alwa
 response	GET /studio-components-catalog/v1/project-components	unreadable.sources	Vec<{}>	always
 response	GET /studio-components-catalog/v1/project-components	unreadable.sources.reason	String	always
 response	GET /studio-components-catalog/v1/project-components	unreadable.sources.source	String	always
+response	GET /studio-components-catalog/v1/project-components	view	{}	optional
+response	GET /studio-components-catalog/v1/project-components	view.computed_at	String	optional
+response	GET /studio-components-catalog/v1/project-components	view.error	String	optional
+response	GET /studio-components-catalog/v1/project-components	view.inputs	Vec<{}>	optional
+response	GET /studio-components-catalog/v1/project-components	view.inputs.commit	String	optional
+response	GET /studio-components-catalog/v1/project-components	view.inputs.note	String	optional
+response	GET /studio-components-catalog/v1/project-components	view.inputs.source	String	optional
+response	GET /studio-components-catalog/v1/project-components	view.requested_at	String	optional
+response	GET /studio-components-catalog/v1/project-components	view.status	String	optional
 response	GET /studio-components-catalog/v1/publications	items	Vec<{}>	always
 response	GET /studio-components-catalog/v1/publications	items.artifact	{}	optional
 response	GET /studio-components-catalog/v1/publications	items.artifact.kind	String	optional
@@ -2331,8 +2420,24 @@ response	GET /studio-connector/v1/providers	items.credential_hint	String	always
 response	GET /studio-connector/v1/providers	items.credential_label	String	always
 response	GET /studio-connector/v1/providers	items.default_base_url	String	always
 response	GET /studio-connector/v1/providers	items.display_name	String	always
+response	GET /studio-connector/v1/providers	items.fields	Vec<{}>	always
+response	GET /studio-connector/v1/providers	items.fields.choices	Vec<{}>	always
+response	GET /studio-connector/v1/providers	items.fields.choices.label	String	always
+response	GET /studio-connector/v1/providers	items.fields.choices.value	String	always
+response	GET /studio-connector/v1/providers	items.fields.format	String	optional
+response	GET /studio-connector/v1/providers	items.fields.hint	String	always
+response	GET /studio-connector/v1/providers	items.fields.kind	String	always
+response	GET /studio-connector/v1/providers	items.fields.label	String	always
+response	GET /studio-connector/v1/providers	items.fields.max_length	u32	optional
+response	GET /studio-connector/v1/providers	items.fields.name	String	always
+response	GET /studio-connector/v1/providers	items.fields.pattern	String	optional
+response	GET /studio-connector/v1/providers	items.fields.placeholder	String	always
+response	GET /studio-connector/v1/providers	items.fields.required	bool	always
 response	GET /studio-connector/v1/providers	items.fixed_target	bool	always
+response	GET /studio-connector/v1/providers	items.holder	String	always
+response	GET /studio-connector/v1/providers	items.holder_fixed	bool	always
 response	GET /studio-connector/v1/providers	items.instance_id	String	always
+response	GET /studio-connector/v1/providers	items.pasted_key	bool	always
 response	GET /studio-connector/v1/providers	items.provider	String	always
 response	GET /studio-connector/v1/providers	items.sign_in	bool	always
 response	GET /studio-connector/v1/providers	items.token_optional	bool	always
@@ -3273,7 +3378,22 @@ response	GET /studio-documents/v1/spec-pipeline	items.type_name	String	always
 response	GET /studio-documents/v1/spec-pipeline	items.untouched	bool	always
 response	GET /studio-documents/v1/spec-pipeline	items.valid	u32	always
 response	GET /studio-documents/v1/spec-pipeline	total	u32	always
+response	GET /studio-documents/v1/spec-pipeline/state	auto_confirm_threshold	f64	always
+response	GET /studio-documents/v1/spec-pipeline/state	computed_at	String	optional
+response	GET /studio-documents/v1/spec-pipeline/state	enabled	bool	always
+response	GET /studio-documents/v1/spec-pipeline/state	error	String	optional
+response	GET /studio-documents/v1/spec-pipeline/state	project_id	String	always
+response	GET /studio-documents/v1/spec-pipeline/state	requested_at	String	optional
+response	GET /studio-documents/v1/spec-pipeline/state	status	String	optional
+response	GET /studio-documents/v1/spec-pipeline/state	steps	Vec<{}>	always
+response	GET /studio-documents/v1/spec-pipeline/state	steps.at	String	optional
+response	GET /studio-documents/v1/spec-pipeline/state	steps.link	String	optional
+response	GET /studio-documents/v1/spec-pipeline/state	steps.reason	String	optional
+response	GET /studio-documents/v1/spec-pipeline/state	steps.state	String	always
+response	GET /studio-documents/v1/spec-pipeline/state	steps.step	String	always
+response	GET /studio-documents/v1/spec-pipeline/state	steps.summary	String	optional
 response	GET /studio-documents/v1/spec-rows	items	Vec<{}>	always
+response	GET /studio-documents/v1/spec-rows	items.auto_confirmed	bool	always
 response	GET /studio-documents/v1/spec-rows	items.checked_at	String	optional
 response	GET /studio-documents/v1/spec-rows	items.confidence	f64	optional
 response	GET /studio-documents/v1/spec-rows	items.conforms	bool	optional
@@ -3300,6 +3420,7 @@ response	GET /studio-documents/v1/spec-rows	sources.reviews_known	bool	always
 response	GET /studio-documents/v1/spec-rows	total	u32	always
 response	GET /studio-documents/v1/specs-per-source	files_known	bool	always
 response	GET /studio-documents/v1/specs-per-source	items	Vec<{}>	always
+response	GET /studio-documents/v1/specs-per-source	items.doc_files	u32	always
 response	GET /studio-documents/v1/specs-per-source	items.repo	String	always
 response	GET /studio-documents/v1/specs-per-source	items.specs	u32	always
 response	GET /studio-documents/v1/specs-per-source	total	u32	always
@@ -3313,6 +3434,7 @@ response	GET /studio-documents/v1/workspaces/{}/capabilities	items.owner	String	
 response	GET /studio-documents/v1/workspaces/{}/capabilities	items.owner_tenant_id	Uuid	optional
 response	GET /studio-documents/v1/workspaces/{}/capabilities	items.terms	Vec<String>	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items	Vec<{}>	always
+response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.auto_confirmed	bool	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.candidates	Vec<{}>	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.candidates.confidence	f64	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.candidates.type_key	String	always
@@ -3383,6 +3505,7 @@ response	GET /studio-documents/v1/workspaces/{}/projects/{}/analyses	items.task_
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/analyses	items.updated_at	String	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/analyses	total	u32	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items	Vec<{}>	always
+response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.auto_confirmed	bool	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.candidates	Vec<{}>	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.candidates.confidence	f64	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.candidates.type_key	String	always
@@ -3602,6 +3725,9 @@ response	GET /studio-environments/v1/builds/{}	cause.summary	String	optional
 response	GET /studio-environments/v1/builds/{}	chart_ref	String	optional
 response	GET /studio-environments/v1/builds/{}	chart_version	String	optional
 response	GET /studio-environments/v1/builds/{}	commit	String	optional
+response	GET /studio-environments/v1/builds/{}	deploy_failure	String	optional
+response	GET /studio-environments/v1/builds/{}	deployment_id	String	optional
+response	GET /studio-environments/v1/builds/{}	deploys_to	String	optional
 response	GET /studio-environments/v1/builds/{}	environment	String	optional
 response	GET /studio-environments/v1/builds/{}	environment_id	String	optional
 response	GET /studio-environments/v1/builds/{}	failure	String	optional
@@ -3620,6 +3746,14 @@ response	GET /studio-environments/v1/builds/{}	source_connection	String	optional
 response	GET /studio-environments/v1/builds/{}	source_connection_id	String	optional
 response	GET /studio-environments/v1/builds/{}	status	String	always
 response	GET /studio-environments/v1/builds/{}	where	String	optional
+response	GET /studio-environments/v1/builds/{}/images	items	Vec<{}>	always
+response	GET /studio-environments/v1/builds/{}/images	items.app	String	always
+response	GET /studio-environments/v1/builds/{}/images	items.image	String	always
+response	GET /studio-environments/v1/builds/{}/images	items.message	String	optional
+response	GET /studio-environments/v1/builds/{}/images	items.name	String	optional
+response	GET /studio-environments/v1/builds/{}/images	items.research_id	String	optional
+response	GET /studio-environments/v1/builds/{}/images	items.status	String	always
+response	GET /studio-environments/v1/builds/{}/images	total	usize	always
 response	GET /studio-environments/v1/builds/{}/log	build_id	String	always
 response	GET /studio-environments/v1/builds/{}/log	environment	String	always
 response	GET /studio-environments/v1/builds/{}/log	namespace	String	always
@@ -3968,6 +4102,35 @@ response	GET /studio-environments/v1/inbox/deploys-awaiting-approval	items.proje
 response	GET /studio-environments/v1/inbox/deploys-awaiting-approval	items.title	String	always
 response	GET /studio-environments/v1/inbox/deploys-awaiting-approval	items.url	String	optional
 response	GET /studio-environments/v1/inbox/deploys-awaiting-approval	total	u32	always
+response	GET /studio-environments/v1/infra-plans	items	Vec<{}>	always
+response	GET /studio-environments/v1/infra-plans	items.configuration	Vec<{}>	always
+response	GET /studio-environments/v1/infra-plans	items.configuration.code	String	always
+response	GET /studio-environments/v1/infra-plans	items.configuration.field	String	always
+response	GET /studio-environments/v1/infra-plans	items.configuration.gear	String	always
+response	GET /studio-environments/v1/infra-plans	items.configuration.key	String	always
+response	GET /studio-environments/v1/infra-plans	items.configuration.message	String	always
+response	GET /studio-environments/v1/infra-plans	items.configuration.refuses	bool	always
+response	GET /studio-environments/v1/infra-plans	items.environment_id	Uuid	always
+response	GET /studio-environments/v1/infra-plans	items.environment_name	String	always
+response	GET /studio-environments/v1/infra-plans	items.items	Vec<{}>	always
+response	GET /studio-environments/v1/infra-plans	items.items.chart	String	optional
+response	GET /studio-environments/v1/infra-plans	items.items.image	String	optional
+response	GET /studio-environments/v1/infra-plans	items.items.install	String	always
+response	GET /studio-environments/v1/infra-plans	items.items.notes	Vec<String>	always
+response	GET /studio-environments/v1/infra-plans	items.items.placement	String	always
+response	GET /studio-environments/v1/infra-plans	items.items.provides	Vec<{}>	always
+response	GET /studio-environments/v1/infra-plans	items.items.provides.capability	String	always
+response	GET /studio-environments/v1/infra-plans	items.items.provides.variable	String	always
+response	GET /studio-environments/v1/infra-plans	items.items.refusal	String	optional
+response	GET /studio-environments/v1/infra-plans	items.items.refusal_code	String	optional
+response	GET /studio-environments/v1/infra-plans	items.items.route	String	optional
+response	GET /studio-environments/v1/infra-plans	items.items.service	String	always
+response	GET /studio-environments/v1/infra-plans	items.items.warnings	Vec<{}>	always
+response	GET /studio-environments/v1/infra-plans	items.items.warnings.code	String	always
+response	GET /studio-environments/v1/infra-plans	items.items.warnings.message	String	always
+response	GET /studio-environments/v1/infra-plans	items.namespace	String	always
+response	GET /studio-environments/v1/infra-plans	items.placement	String	always
+response	GET /studio-environments/v1/infra-plans	total	u32	always
 response	GET /studio-environments/v1/infra-services	items	Vec<{}>	always
 response	GET /studio-environments/v1/infra-services	items.args	Vec<String>	always
 response	GET /studio-environments/v1/infra-services	items.chart_ref	String	optional
@@ -4134,6 +4297,19 @@ response	GET /studio-environments/v1/project-path	running_in	Vec<{}>	always
 response	GET /studio-environments/v1/project-path	running_in.environment_id	Uuid	always
 response	GET /studio-environments/v1/project-path	running_in.environment_name	String	always
 response	GET /studio-environments/v1/project-path	running_in.url	String	optional
+response	GET /studio-environments/v1/project-path	stages	Vec<{}>	always
+response	GET /studio-environments/v1/project-path	stages.action	{}	optional
+response	GET /studio-environments/v1/project-path	stages.action.kind	String	optional
+response	GET /studio-environments/v1/project-path	stages.action.label	String	optional
+response	GET /studio-environments/v1/project-path	stages.cause	String	always
+response	GET /studio-environments/v1/project-path	stages.focus	bool	always
+response	GET /studio-environments/v1/project-path	stages.id	String	always
+response	GET /studio-environments/v1/project-path	stages.kit	String	optional
+response	GET /studio-environments/v1/project-path	stages.number	u32	always
+response	GET /studio-environments/v1/project-path	stages.object	String	optional
+response	GET /studio-environments/v1/project-path	stages.state	String	always
+response	GET /studio-environments/v1/project-path	stages.tab	String	always
+response	GET /studio-environments/v1/project-path	stages.title	String	always
 response	GET /studio-environments/v1/project-path	steps	Vec<{}>	always
 response	GET /studio-environments/v1/project-path	steps.action	{}	optional
 response	GET /studio-environments/v1/project-path	steps.action.build_id	String	optional
@@ -4319,6 +4495,7 @@ response	GET /studio-environments/v1/research/inbox/sign-in	items.url	String	opt
 response	GET /studio-environments/v1/research/inbox/sign-in	total	u32	always
 response	GET /studio-environments/v1/research/my-projects	connection_id	Uuid	always
 response	GET /studio-environments/v1/research/my-projects	items	Vec<{}>	always
+response	GET /studio-environments/v1/research/my-projects	items.deployment_enabled	bool	optional
 response	GET /studio-environments/v1/research/my-projects	items.id	String	always
 response	GET /studio-environments/v1/research/my-projects	items.name	String	always
 response	GET /studio-environments/v1/research/my-projects	total	u32	always
@@ -4328,6 +4505,7 @@ response	GET /studio-environments/v1/research/my-projects/{}/hardware	items.name
 response	GET /studio-environments/v1/research/my-projects/{}/hardware	items.trial	bool	always
 response	GET /studio-environments/v1/research/my-projects/{}/hardware	total	u32	always
 response	GET /studio-environments/v1/research/projects	items	Vec<{}>	always
+response	GET /studio-environments/v1/research/projects	items.deployment_enabled	bool	optional
 response	GET /studio-environments/v1/research/projects	items.id	String	always
 response	GET /studio-environments/v1/research/projects	items.name	String	always
 response	GET /studio-environments/v1/research/projects	total	u32	always
@@ -4443,7 +4621,118 @@ response	GET /studio-insight/v1/health	detail	String	optional
 response	GET /studio-insight/v1/health	instance_id	String	always
 response	GET /studio-insight/v1/health	probe_ms	u64	optional
 response	GET /studio-insight/v1/health	reachable	bool	always
+response	GET /studio-kits/v1/catalog	details	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents	{}	optional
+response	GET /studio-kits/v1/catalog	details.contents.docs	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.functions	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.functions.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.functions.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.functions.runtime	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.gears	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.gears.gear	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.gears.mcp_tools	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.gears.note	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.gears.routes	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.gears.sync_only_with_kit	bool	optional
+response	GET /studio-kits/v1/catalog	details.contents.gears.types	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.inbox	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.inbox.destination	{}	optional
+response	GET /studio-kits/v1/catalog	details.contents.inbox.destination.mcp_tool	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.inbox.destination.route	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.inbox.id	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.inbox.label	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.kinds	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.material	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.material.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.material.path	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.mcp_tools	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.mcp_tools.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.mcp_tools.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.mfe	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.model	{}	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.fields	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.fields.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.fields.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.fields.on	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.fields.origin	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.fields.required	bool	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.fields.type	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.relations	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.relations.label	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.relations.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.relations.on	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.relations.origin	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.relations.target	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.relations.verb	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.tabs	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.tabs.label	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.tabs.level	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.tabs.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.model.tabs.target	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.permissions	{}	optional
+response	GET /studio-kits/v1/catalog	details.contents.permissions.listens	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.permissions.reads	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.permissions.writes	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.requires	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.rules	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.rules.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.rules.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.screens	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.screens.kind	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.screens.label	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.screens.level	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.screens.needs	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.contents.screens.route	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.screens.slot	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.services	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.services.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.services.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.adopts	bool	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.fields	Vec<{}>	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.fields.description	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.fields.name	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.fields.on	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.fields.origin	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.fields.required	bool	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.fields.type	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.gts	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.id	String	optional
+response	GET /studio-kits/v1/catalog	details.contents.types.name	String	optional
+response	GET /studio-kits/v1/catalog	details.gdl_rendered_from	String	optional
+response	GET /studio-kits/v1/catalog	details.kit	{}	optional
+response	GET /studio-kits/v1/catalog	details.kit.available_in_deployment	bool	optional
+response	GET /studio-kits/v1/catalog	details.kit.brings	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.kit.default_version	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.description	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.icon	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.icon_url	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.kind	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.levels	Vec<String>	optional
+response	GET /studio-kits/v1/catalog	details.kit.manifest_path	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.name	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.publisher	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.repository_url	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.shelf	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.slug	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.source	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.visibility	String	optional
+response	GET /studio-kits/v1/catalog	details.manifest	String	optional
+response	GET /studio-kits/v1/catalog	details.origin	{}	optional
+response	GET /studio-kits/v1/catalog	details.origin.added_at	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.added_by	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.commit	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.connection_id	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.git_ref	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.manifest_file	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.path	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.provider	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.refreshed_at	String	optional
+response	GET /studio-kits/v1/catalog	details.origin.repository	String	optional
+response	GET /studio-kits/v1/catalog	details.source_manifest	String	optional
 response	GET /studio-kits/v1/catalog	items	Vec<{}>	always
+response	GET /studio-kits/v1/catalog	items.available_in_deployment	bool	always
 response	GET /studio-kits/v1/catalog	items.brings	Vec<String>	always
 response	GET /studio-kits/v1/catalog	items.default_version	String	always
 response	GET /studio-kits/v1/catalog	items.description	String	always
@@ -4540,6 +4829,7 @@ response	GET /studio-kits/v1/catalog/{}	contents.types.id	String	always
 response	GET /studio-kits/v1/catalog/{}	contents.types.name	String	always
 response	GET /studio-kits/v1/catalog/{}	gdl_rendered_from	String	optional
 response	GET /studio-kits/v1/catalog/{}	kit	{}	always
+response	GET /studio-kits/v1/catalog/{}	kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/catalog/{}	kit.brings	Vec<String>	always
 response	GET /studio-kits/v1/catalog/{}	kit.default_version	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.description	String	always
@@ -4584,6 +4874,7 @@ response	GET /studio-kits/v1/inbox-sources	items.title	String	optional
 response	GET /studio-kits/v1/inbox-sources	items.workspace_field	String	optional
 response	GET /studio-kits/v1/inbox-sources	total	u32	always
 response	GET /studio-kits/v1/installed-kits	base	Vec<{}>	always
+response	GET /studio-kits/v1/installed-kits	base.available_in_deployment	bool	always
 response	GET /studio-kits/v1/installed-kits	base.by_default	bool	always
 response	GET /studio-kits/v1/installed-kits	base.icon	String	optional
 response	GET /studio-kits/v1/installed-kits	base.icon_url	String	optional
@@ -4596,6 +4887,7 @@ response	GET /studio-kits/v1/installed-kits	base.retired	bool	always
 response	GET /studio-kits/v1/installed-kits	base.shelf	String	always
 response	GET /studio-kits/v1/installed-kits	base.version	String	always
 response	GET /studio-kits/v1/installed-kits	effective	Vec<{}>	always
+response	GET /studio-kits/v1/installed-kits	effective.available_in_deployment	bool	always
 response	GET /studio-kits/v1/installed-kits	effective.by_default	bool	always
 response	GET /studio-kits/v1/installed-kits	effective.icon	String	optional
 response	GET /studio-kits/v1/installed-kits	effective.icon_url	String	optional
@@ -4608,6 +4900,7 @@ response	GET /studio-kits/v1/installed-kits	effective.retired	bool	always
 response	GET /studio-kits/v1/installed-kits	effective.shelf	String	always
 response	GET /studio-kits/v1/installed-kits	effective.version	String	always
 response	GET /studio-kits/v1/installed-kits	organization	Vec<{}>	always
+response	GET /studio-kits/v1/installed-kits	organization.available_in_deployment	bool	always
 response	GET /studio-kits/v1/installed-kits	organization.by_default	bool	always
 response	GET /studio-kits/v1/installed-kits	organization.icon	String	optional
 response	GET /studio-kits/v1/installed-kits	organization.icon_url	String	optional
@@ -4621,6 +4914,7 @@ response	GET /studio-kits/v1/installed-kits	organization.shelf	String	always
 response	GET /studio-kits/v1/installed-kits	organization.version	String	always
 response	GET /studio-kits/v1/installed-kits	organization_id	String	always
 response	GET /studio-kits/v1/installed-kits	project	Vec<{}>	always
+response	GET /studio-kits/v1/installed-kits	project.available_in_deployment	bool	always
 response	GET /studio-kits/v1/installed-kits	project.by_default	bool	always
 response	GET /studio-kits/v1/installed-kits	project.icon	String	optional
 response	GET /studio-kits/v1/installed-kits	project.icon_url	String	optional
@@ -4792,6 +5086,7 @@ response	GET /studio-kits/v1/organization-shelf	items.contents.types.id	String	a
 response	GET /studio-kits/v1/organization-shelf	items.contents.types.name	String	always
 response	GET /studio-kits/v1/organization-shelf	items.gdl_rendered_from	String	optional
 response	GET /studio-kits/v1/organization-shelf	items.kit	{}	always
+response	GET /studio-kits/v1/organization-shelf	items.kit.available_in_deployment	bool	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.brings	Vec<String>	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.default_version	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.description	String	always
@@ -4900,41 +5195,84 @@ response	GET /studio-organizations/v1/organization-requests	items.requester_emai
 response	GET /studio-organizations/v1/organization-requests	items.requester_name	String	optional
 response	GET /studio-organizations/v1/organization-requests	items.status	String	always
 response	GET /studio-organizations/v1/organization-requests	total	u32	always
-response	GET /studio-organizations/v1/overview	costs	String	always
-response	GET /studio-organizations/v1/overview	decisions	{}	optional
-response	GET /studio-organizations/v1/overview	decisions.candidates	u32	optional
-response	GET /studio-organizations/v1/overview	decisions.published	u32	optional
-response	GET /studio-organizations/v1/overview	decisions.registered	u32	optional
-response	GET /studio-organizations/v1/overview	decisions.undecided	u32	optional
-response	GET /studio-organizations/v1/overview	delivery	{}	always
-response	GET /studio-organizations/v1/overview	delivery.median_wait_days	f64	optional
-response	GET /studio-organizations/v1/overview	delivery.merged	u32	optional
-response	GET /studio-organizations/v1/overview	delivery.open	u32	optional
-response	GET /studio-organizations/v1/overview	delivery.window_days	u32	always
+response	GET /studio-organizations/v1/overview	blocks	Vec<{}>	always
+response	GET /studio-organizations/v1/overview	blocks.data	Value	always
+response	GET /studio-organizations/v1/overview	blocks.id	String	always
+response	GET /studio-organizations/v1/overview	blocks.kit	String	always
+response	GET /studio-organizations/v1/overview	blocks.needs	Vec<{}>	always
+response	GET /studio-organizations/v1/overview	blocks.needs.action	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.action.label	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.action.project_id	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.action.route	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.action.view	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.action.workspace_id	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.detail	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.detail.args	BTreeMap<String,{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.detail.args.currency	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.detail.args.kind	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.detail.args.text	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.detail.args.value	f64	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.detail.text	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details.label	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details.rows	Vec<{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details.rows.href	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details.rows.note	Vec<{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details.rows.note.args	BTreeMap<String,{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details.rows.note.text	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.details.rows.text	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.key	String	always
+response	GET /studio-organizations/v1/overview	blocks.needs.sentence	{}	always
+response	GET /studio-organizations/v1/overview	blocks.needs.sentence.args	BTreeMap<String,{}>	always
+response	GET /studio-organizations/v1/overview	blocks.needs.sentence.args.currency	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.sentence.args.kind	String	always
+response	GET /studio-organizations/v1/overview	blocks.needs.sentence.args.text	String	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.sentence.args.value	f64	optional
+response	GET /studio-organizations/v1/overview	blocks.needs.sentence.text	Words	always
+response	GET /studio-organizations/v1/overview	blocks.needs.tone	String	always
+response	GET /studio-organizations/v1/overview	blocks.order	u16	always
+response	GET /studio-organizations/v1/overview	blocks.tile	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.label	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows	Vec<{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.link	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.link.label	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.link.project_id	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.link.route	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.link.view	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.link.workspace_id	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.text	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.text.args	BTreeMap<String,{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.items.rows.text.text	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.lines	Vec<{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.lines.args	BTreeMap<String,{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.lines.args.currency	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.lines.args.kind	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.lines.args.text	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.lines.args.value	f64	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.lines.text	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.link	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.link.label	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.link.project_id	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.link.route	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.link.view	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.link.workspace_id	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.title	Words	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.value	{}	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.value.args	BTreeMap<String,{}>	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.value.args.currency	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.value.args.kind	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.value.args.text	String	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.value.args.value	f64	optional
+response	GET /studio-organizations/v1/overview	blocks.tile.value.text	Words	optional
+response	GET /studio-organizations/v1/overview	currency	String	optional
 response	GET /studio-organizations/v1/overview	growth_alert	f64	always
 response	GET /studio-organizations/v1/overview	kits	Vec<String>	optional
-response	GET /studio-organizations/v1/overview	money	Vec<{}>	optional
-response	GET /studio-organizations/v1/overview	money.group_by	String	optional
-response	GET /studio-organizations/v1/overview	money.include_personal	bool	optional
-response	GET /studio-organizations/v1/overview	money.rows	Vec<{}>	optional
-response	GET /studio-organizations/v1/overview	money.rows.cost	f64	optional
-response	GET /studio-organizations/v1/overview	money.rows.key	String	optional
-response	GET /studio-organizations/v1/overview	money.rows.label	String	optional
-response	GET /studio-organizations/v1/overview	money.rows.previous	f64	optional
-response	GET /studio-organizations/v1/overview	money.rows.unpriced	bool	optional
 response	GET /studio-organizations/v1/overview	name	String	always
 response	GET /studio-organizations/v1/overview	needs	Vec<{}>	always
-response	GET /studio-organizations/v1/overview	needs.components	u32	optional
-response	GET /studio-organizations/v1/overview	needs.current	f64	optional
-response	GET /studio-organizations/v1/overview	needs.forecast	f64	optional
-response	GET /studio-organizations/v1/overview	needs.grower	String	optional
 response	GET /studio-organizations/v1/overview	needs.kind	String	always
-response	GET /studio-organizations/v1/overview	needs.kit	String	optional
-response	GET /studio-organizations/v1/overview	needs.people	u32	optional
-response	GET /studio-organizations/v1/overview	needs.previous	f64	optional
 response	GET /studio-organizations/v1/overview	needs.projects	Vec<String>	always
 response	GET /studio-organizations/v1/overview	needs.provider	String	optional
-response	GET /studio-organizations/v1/overview	needs.pulls	u32	optional
 response	GET /studio-organizations/v1/overview	needs.repos	u32	optional
 response	GET /studio-organizations/v1/overview	needs.runs	u32	optional
 response	GET /studio-organizations/v1/overview	needs.status	String	optional
@@ -4945,46 +5283,17 @@ response	GET /studio-organizations/v1/overview	people.active	u32	optional
 response	GET /studio-organizations/v1/overview	people.idle	Vec<{}>	optional
 response	GET /studio-organizations/v1/overview	people.idle.name	String	optional
 response	GET /studio-organizations/v1/overview	people.idle.person_id	String	optional
-response	GET /studio-organizations/v1/overview	people.per_person	f64	optional
-response	GET /studio-organizations/v1/overview	people.with_spend	u32	optional
 response	GET /studio-organizations/v1/overview	period_from	String	always
 response	GET /studio-organizations/v1/overview	period_to	String	always
 response	GET /studio-organizations/v1/overview	previous_from	String	always
 response	GET /studio-organizations/v1/overview	previous_to	String	always
-response	GET /studio-organizations/v1/overview	pulls_without_reviewers	Vec<{}>	optional
-response	GET /studio-organizations/v1/overview	pulls_without_reviewers.id	String	optional
-response	GET /studio-organizations/v1/overview	pulls_without_reviewers.number	i64	optional
-response	GET /studio-organizations/v1/overview	pulls_without_reviewers.project	String	optional
-response	GET /studio-organizations/v1/overview	pulls_without_reviewers.quiet_days	u32	optional
-response	GET /studio-organizations/v1/overview	pulls_without_reviewers.title	String	optional
-response	GET /studio-organizations/v1/overview	pulls_without_reviewers.url	String	optional
 response	GET /studio-organizations/v1/overview	quiet_days	u32	always
 response	GET /studio-organizations/v1/overview	recent_failures	Vec<{}>	optional
 response	GET /studio-organizations/v1/overview	recent_failures.created_at	String	optional
 response	GET /studio-organizations/v1/overview	recent_failures.id	String	optional
 response	GET /studio-organizations/v1/overview	recent_failures.task_type	String	optional
 response	GET /studio-organizations/v1/overview	recent_failures.tenant_id	String	optional
-response	GET /studio-organizations/v1/overview	specs	{}	always
-response	GET /studio-organizations/v1/overview	specs.failing	u32	optional
-response	GET /studio-organizations/v1/overview	specs.open_findings	u32	optional
-response	GET /studio-organizations/v1/overview	specs.specs	u32	optional
-response	GET /studio-organizations/v1/overview	spend	{}	optional
-response	GET /studio-organizations/v1/overview	spend.attributed	f64	optional
-response	GET /studio-organizations/v1/overview	spend.currency	String	optional
-response	GET /studio-organizations/v1/overview	spend.current	f64	optional
-response	GET /studio-organizations/v1/overview	spend.forecast	f64	optional
-response	GET /studio-organizations/v1/overview	spend.has_prices	bool	optional
-response	GET /studio-organizations/v1/overview	spend.own_keys	f64	optional
-response	GET /studio-organizations/v1/overview	spend.previous	f64	optional
-response	GET /studio-organizations/v1/overview	spend.sessions	f64	optional
-response	GET /studio-organizations/v1/overview	spend.unattributed	f64	optional
-response	GET /studio-organizations/v1/overview	spend.unpriced	Vec<String>	optional
 response	GET /studio-organizations/v1/overview	stuck_days	u32	always
-response	GET /studio-organizations/v1/overview	waiting_on	Vec<{}>	optional
-response	GET /studio-organizations/v1/overview	waiting_on.count	u32	optional
-response	GET /studio-organizations/v1/overview	waiting_on.oldest_days	u32	optional
-response	GET /studio-organizations/v1/overview	waiting_on.person_id	String	optional
-response	GET /studio-organizations/v1/overview	waiting_on.who	String	optional
 response	GET /studio-organizations/v1/overview	workspaces	Vec<{}>	always
 response	GET /studio-organizations/v1/overview	workspaces.id	String	always
 response	GET /studio-organizations/v1/overview	workspaces.name	String	always
@@ -4994,6 +5303,7 @@ response	GET /studio-organizations/v1/overview	workspaces.projects.broken	bool	a
 response	GET /studio-organizations/v1/overview	workspaces.projects.id	String	always
 response	GET /studio-organizations/v1/overview	workspaces.projects.name	String	always
 response	GET /studio-organizations/v1/overview	workspaces.projects.open_findings	u32	optional
+response	GET /studio-organizations/v1/overview	workspaces.projects.phase	String	optional
 response	GET /studio-organizations/v1/overview	workspaces.projects.previous	f64	optional
 response	GET /studio-organizations/v1/overview	workspaces.projects.quiet_days	u32	optional
 response	GET /studio-organizations/v1/overview	workspaces.projects.reasons	Vec<{}>	always
@@ -5036,6 +5346,7 @@ response	GET /studio-organizations/v1/project-creations/{}	steps.detail	String	o
 response	GET /studio-organizations/v1/project-creations/{}	steps.key	String	always
 response	GET /studio-organizations/v1/project-creations/{}	steps.state	String	always
 response	GET /studio-organizations/v1/project-creations/{}	workspace_id	String	always
+response	GET /studio-organizations/v1/project-status	computed_at	String	optional
 response	GET /studio-organizations/v1/project-status	kits	Vec<String>	optional
 response	GET /studio-organizations/v1/project-status	label	String	always
 response	GET /studio-organizations/v1/project-status	more	u32	always
@@ -5060,6 +5371,19 @@ response	GET /studio-organizations/v1/project-status	signals.key	String	always
 response	GET /studio-organizations/v1/project-status	signals.kit	String	optional
 response	GET /studio-organizations/v1/project-status	signals.level	String	always
 response	GET /studio-organizations/v1/project-status	signals.phrase	String	always
+response	GET /studio-organizations/v1/project-status	stages	Vec<{}>	always
+response	GET /studio-organizations/v1/project-status	stages.action	{}	optional
+response	GET /studio-organizations/v1/project-status	stages.action.kind	String	optional
+response	GET /studio-organizations/v1/project-status	stages.action.label	String	optional
+response	GET /studio-organizations/v1/project-status	stages.cause	String	always
+response	GET /studio-organizations/v1/project-status	stages.focus	bool	always
+response	GET /studio-organizations/v1/project-status	stages.id	String	always
+response	GET /studio-organizations/v1/project-status	stages.kit	String	optional
+response	GET /studio-organizations/v1/project-status	stages.number	u32	always
+response	GET /studio-organizations/v1/project-status	stages.object	String	optional
+response	GET /studio-organizations/v1/project-status	stages.state	String	always
+response	GET /studio-organizations/v1/project-status	stages.tab	String	always
+response	GET /studio-organizations/v1/project-status	stages.title	String	always
 response	GET /studio-organizations/v1/project-status	unread	Vec<String>	always
 response	GET /studio-organizations/v1/project-status	verdict	String	always
 response	GET /studio-organizations/v1/project-types	own	{}	optional
@@ -5085,6 +5409,7 @@ response	GET /studio-organizations/v1/rollups	items.name	String	always
 response	GET /studio-organizations/v1/rollups	items.open_comments	u32	optional
 response	GET /studio-organizations/v1/rollups	items.open_findings	u32	optional
 response	GET /studio-organizations/v1/rollups	items.parent_id	String	optional
+response	GET /studio-organizations/v1/rollups	items.phase	String	optional
 response	GET /studio-organizations/v1/rollups	items.project_kind	String	optional
 response	GET /studio-organizations/v1/rollups	items.projects	u32	optional
 response	GET /studio-organizations/v1/rollups	items.pull_days	Vec<u32>	optional
@@ -5423,6 +5748,35 @@ response	GET /studio-product/v1/gearbox/extension-points	items.sdk	String	always
 response	GET /studio-product/v1/gearbox/extension-points	items.spec	String	always
 response	GET /studio-product/v1/gearbox/extension-points	items.trait_ident	String	always
 response	GET /studio-product/v1/gearbox/extension-points	total	u32	always
+response	GET /studio-product/v1/gears-matcher-settings	ceilings	{}	always
+response	GET /studio-product/v1/gears-matcher-settings	ceilings.max_calls	u64	optional
+response	GET /studio-product/v1/gears-matcher-settings	ceilings.max_extract_calls	u64	optional
+response	GET /studio-product/v1/gears-matcher-settings	config	{}	always
+response	GET /studio-product/v1/gears-matcher-settings	config.max_calls	u64	always
+response	GET /studio-product/v1/gears-matcher-settings	config.max_extract_calls	u64	always
+response	GET /studio-product/v1/gears-matcher-settings	config.models	Vec<String>	always
+response	GET /studio-product/v1/gears-matcher-settings	config.provider	String	always
+response	GET /studio-product/v1/gears-matcher-settings	effective	{}	always
+response	GET /studio-product/v1/gears-matcher-settings	effective.max_calls	u64	always
+response	GET /studio-product/v1/gears-matcher-settings	effective.max_extract_calls	u64	always
+response	GET /studio-product/v1/gears-matcher-settings	effective.models	Vec<String>	always
+response	GET /studio-product/v1/gears-matcher-settings	effective.provider	String	always
+response	GET /studio-product/v1/gears-matcher-settings	may_change	bool	always
+response	GET /studio-product/v1/gears-matcher-settings	overrides	{}	always
+response	GET /studio-product/v1/gears-matcher-settings	overrides.max_calls	u64	optional
+response	GET /studio-product/v1/gears-matcher-settings	overrides.max_extract_calls	u64	optional
+response	GET /studio-product/v1/gears-matcher-settings	overrides.models	Vec<String>	optional
+response	GET /studio-product/v1/gears-matcher-settings	overrides.provider	String	optional
+response	GET /studio-product/v1/gears-matcher-settings	problem	String	optional
+response	GET /studio-product/v1/gears-matcher-settings	providers	Vec<{}>	always
+response	GET /studio-product/v1/gears-matcher-settings	providers.available	bool	always
+response	GET /studio-product/v1/gears-matcher-settings	providers.id	String	always
+response	GET /studio-product/v1/gears-matcher-settings	providers.reason	String	optional
+response	GET /studio-product/v1/gears-matcher-settings	scope	String	always
+response	GET /studio-product/v1/gears-matcher-settings	strategy	String	always
+response	GET /studio-product/v1/gears-matcher-settings	updated_at	String	optional
+response	GET /studio-product/v1/gears-matcher-settings	updated_by	String	optional
+response	GET /studio-product/v1/gears-matcher-settings	version	u64	always
 response	GET /studio-product/v1/inbox/gear-match-questions	items	Vec<{}>	always
 response	GET /studio-product/v1/inbox/gear-match-questions	items.detail	String	optional
 response	GET /studio-product/v1/inbox/gear-match-questions	items.id	String	always
@@ -5803,6 +6157,10 @@ response	GET /studio-session/v1/desktop-sessions	total	u32	always
 response	GET /studio-session/v1/sessions	items	Vec<{}>	always
 response	GET /studio-session/v1/sessions	items.created_at_epoch_secs	u64	always
 response	GET /studio-session/v1/sessions	items.id	Uuid	always
+response	GET /studio-session/v1/sessions	items.ide	{}	optional
+response	GET /studio-session/v1/sessions	items.ide.capabilities	Vec<String>	optional
+response	GET /studio-session/v1/sessions	items.ide.id	String	optional
+response	GET /studio-session/v1/sessions	items.ide.label	String	optional
 response	GET /studio-session/v1/sessions	items.ready_run_id	String	optional
 response	GET /studio-session/v1/sessions	items.sources	Vec<String>	always
 response	GET /studio-session/v1/sessions	items.state	String	always
@@ -5810,6 +6168,10 @@ response	GET /studio-session/v1/sessions	items.url	String	always
 response	GET /studio-session/v1/sessions	items.workspace_id	Uuid	always
 response	GET /studio-session/v1/sessions/{}	created_at_epoch_secs	u64	always
 response	GET /studio-session/v1/sessions/{}	id	Uuid	always
+response	GET /studio-session/v1/sessions/{}	ide	{}	optional
+response	GET /studio-session/v1/sessions/{}	ide.capabilities	Vec<String>	optional
+response	GET /studio-session/v1/sessions/{}	ide.id	String	optional
+response	GET /studio-session/v1/sessions/{}	ide.label	String	optional
 response	GET /studio-session/v1/sessions/{}	ready_run_id	String	optional
 response	GET /studio-session/v1/sessions/{}	sources	Vec<String>	always
 response	GET /studio-session/v1/sessions/{}	state	String	always
@@ -6167,6 +6529,16 @@ response	GET /studio-user/v1/me/memberships	items.source	String	always
 response	GET /studio-user/v1/me/memberships	items.status	String	always
 response	GET /studio-user/v1/me/memberships	items.updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/me/memberships	items.user_id	String	always
+response	GET /studio-user/v1/me/platform-roles	administrator	bool	always
+response	GET /studio-user/v1/me/platform-roles	roles	Vec<String>	always
+response	GET /studio-user/v1/me/terms	items	Vec<{}>	always
+response	GET /studio-user/v1/me/terms	items.audience	String	always
+response	GET /studio-user/v1/me/terms	items.body	String	always
+response	GET /studio-user/v1/me/terms	items.published_at_epoch_ms	i64	always
+response	GET /studio-user/v1/me/terms	items.published_by	String	always
+response	GET /studio-user/v1/me/terms	items.title	String	always
+response	GET /studio-user/v1/me/terms	items.version	i32	always
+response	GET /studio-user/v1/me/terms	total	u32	always
 response	GET /studio-user/v1/me/ui-preferences	preferences	BTreeMap<String,String>	always
 response	GET /studio-user/v1/organizations/{}/invitations	items	Vec<{}>	always
 response	GET /studio-user/v1/organizations/{}/invitations	items.accepted_at_epoch_ms	i64	optional
@@ -6176,6 +6548,12 @@ response	GET /studio-user/v1/organizations/{}/invitations	items.id	String	always
 response	GET /studio-user/v1/organizations/{}/invitations	items.org_id	String	always
 response	GET /studio-user/v1/organizations/{}/invitations	items.role	String	always
 response	GET /studio-user/v1/organizations/{}/members	items	Vec<{}>	always
+response	GET /studio-user/v1/organizations/{}/members	items.aliases	Vec<{}>	optional
+response	GET /studio-user/v1/organizations/{}/members	items.aliases.added_at_epoch_ms	i64	optional
+response	GET /studio-user/v1/organizations/{}/members	items.aliases.attributes	bool	optional
+response	GET /studio-user/v1/organizations/{}/members	items.aliases.confidence	String	optional
+response	GET /studio-user/v1/organizations/{}/members	items.aliases.external_id	String	optional
+response	GET /studio-user/v1/organizations/{}/members	items.aliases.kind	String	optional
 response	GET /studio-user/v1/organizations/{}/members	items.avatar_url	String	optional
 response	GET /studio-user/v1/organizations/{}/members	items.created_at_epoch_ms	i64	always
 response	GET /studio-user/v1/organizations/{}/members	items.directory	{}	always
@@ -6211,6 +6589,26 @@ response	GET /studio-user/v1/organizations/{}/members/{}/identities	logins.provi
 response	GET /studio-user/v1/organizations/{}/members/{}/identities	logins.subject	String	always
 response	GET /studio-user/v1/organizations/{}/members/{}/identities	logins.verified	bool	always
 response	GET /studio-user/v1/organizations/{}/members/{}/identities	user_id	String	always
+response	GET /studio-user/v1/platform/grants	items	Vec<{}>	always
+response	GET /studio-user/v1/platform/grants	items.granted_at_epoch_ms	i64	always
+response	GET /studio-user/v1/platform/grants	items.granted_by	String	always
+response	GET /studio-user/v1/platform/grants	items.id	String	always
+response	GET /studio-user/v1/platform/grants	items.kind	String	always
+response	GET /studio-user/v1/platform/grants	items.organization_id	String	always
+response	GET /studio-user/v1/platform/grants	items.resource	String	always
+response	GET /studio-user/v1/platform/grants	total	u32	always
+response	GET /studio-user/v1/platform/roles	items	Vec<{}>	always
+response	GET /studio-user/v1/platform/roles	items.person_id	String	always
+response	GET /studio-user/v1/platform/roles	items.roles	Vec<String>	always
+response	GET /studio-user/v1/platform/roles	total	u32	always
+response	GET /studio-user/v1/platform/terms	items	Vec<{}>	always
+response	GET /studio-user/v1/platform/terms	items.audience	String	always
+response	GET /studio-user/v1/platform/terms	items.body	String	always
+response	GET /studio-user/v1/platform/terms	items.published_at_epoch_ms	i64	always
+response	GET /studio-user/v1/platform/terms	items.published_by	String	always
+response	GET /studio-user/v1/platform/terms	items.title	String	always
+response	GET /studio-user/v1/platform/terms	items.version	i32	always
+response	GET /studio-user/v1/platform/terms	total	u32	always
 response	GET /studio-user/v1/users/{}	avatar_url	String	optional
 response	GET /studio-user/v1/users/{}	created_at_epoch_ms	i64	always
 response	GET /studio-user/v1/users/{}	display_name	String	optional
@@ -6235,6 +6633,7 @@ response	GET /studio-user/v1/users/{}/memberships	items.status	String	always
 response	GET /studio-user/v1/users/{}/memberships	items.updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/users/{}/memberships	items.user_id	String	always
 response	PATCH /studio-connector/v1/connections/{}	account	String	always
+response	PATCH /studio-connector/v1/connections/{}	avatar_url	String	optional
 response	PATCH /studio-connector/v1/connections/{}	checks	Vec<{}>	always
 response	PATCH /studio-connector/v1/connections/{}	checks.detail	String	always
 response	PATCH /studio-connector/v1/connections/{}	checks.name	String	always
@@ -6458,6 +6857,8 @@ response	POST /studio-components-catalog/v1/platform/sync	run_id	String	always
 response	POST /studio-components-catalog/v1/platform/sync	status	String	always
 response	POST /studio-components-catalog/v1/project-catalogue/sync	run_id	String	always
 response	POST /studio-components-catalog/v1/project-catalogue/sync	status	String	always
+response	POST /studio-components-catalog/v1/project-components/refresh	run_id	String	always
+response	POST /studio-components-catalog/v1/project-components/refresh	status	String	always
 response	POST /studio-components-catalog/v1/publications	artifact	{}	optional
 response	POST /studio-components-catalog/v1/publications	artifact.kind	String	optional
 response	POST /studio-components-catalog/v1/publications	artifact.reference	String	optional
@@ -6655,6 +7056,7 @@ response	POST /studio-components-catalog/v1/screen-previews	width	u32	optional
 response	POST /studio-components-catalog/v1/sync	run_id	String	always
 response	POST /studio-components-catalog/v1/sync	status	String	always
 response	POST /studio-connector/v1/connections	account	String	always
+response	POST /studio-connector/v1/connections	avatar_url	String	optional
 response	POST /studio-connector/v1/connections	checks	Vec<{}>	always
 response	POST /studio-connector/v1/connections	checks.detail	String	always
 response	POST /studio-connector/v1/connections	checks.name	String	always
@@ -6702,6 +7104,7 @@ response	POST /studio-connector/v1/connections/{}/messages	message_id	String	opt
 response	POST /studio-connector/v1/connections/{}/messages	provider	String	always
 response	POST /studio-connector/v1/connections/{}/messages	target	String	always
 response	POST /studio-connector/v1/connections/{}/test	account	String	always
+response	POST /studio-connector/v1/connections/{}/test	avatar_url	String	optional
 response	POST /studio-connector/v1/connections/{}/test	checks	Vec<{}>	always
 response	POST /studio-connector/v1/connections/{}/test	checks.detail	String	always
 response	POST /studio-connector/v1/connections/{}/test	checks.name	String	always
@@ -6721,6 +7124,7 @@ response	POST /studio-connector/v1/connections/{}/test	connection.scope	String	a
 response	POST /studio-connector/v1/connections/{}/test	connection.secret_ref	String	always
 response	POST /studio-connector/v1/connections/{}/test	display_name	String	optional
 response	POST /studio-connector/v1/oauth/complete	account	String	always
+response	POST /studio-connector/v1/oauth/complete	avatar_url	String	optional
 response	POST /studio-connector/v1/oauth/complete	checks	Vec<{}>	always
 response	POST /studio-connector/v1/oauth/complete	checks.detail	String	always
 response	POST /studio-connector/v1/oauth/complete	checks.name	String	always
@@ -6741,6 +7145,7 @@ response	POST /studio-connector/v1/oauth/complete	connection.secret_ref	String	a
 response	POST /studio-connector/v1/oauth/complete	display_name	String	optional
 response	POST /studio-connector/v1/oauth/start	authorize_url	String	always
 response	POST /studio-connector/v1/probe	account	String	always
+response	POST /studio-connector/v1/probe	avatar_url	String	optional
 response	POST /studio-connector/v1/probe	checks	Vec<{}>	always
 response	POST /studio-connector/v1/probe	checks.detail	String	always
 response	POST /studio-connector/v1/probe	checks.name	String	always
@@ -6797,6 +7202,40 @@ response	POST /studio-documents/v1/delivery-scopes/{}/limits	resolved_at	String	
 response	POST /studio-documents/v1/delivery-scopes/{}/limits	resolved_by	String	optional
 response	POST /studio-documents/v1/delivery-scopes/{}/limits	scope_id	String	always
 response	POST /studio-documents/v1/delivery-scopes/{}/limits	text	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed	Vec<{}>	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.auto_confirmed	bool	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.candidates	Vec<{}>	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.candidates.confidence	f64	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.candidates.type_key	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.candidates.why	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.capabilities	Vec<String>	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.confidence	f64	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.conforms	bool	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.content_sha	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.created_at	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.id	Uuid	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.inherited	bool	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.node_id	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.path	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.project_id	Uuid	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.source	DetectionSource	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.state	BindingState	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.tenant_id	Uuid	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.type_key	String	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.updated_at	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation	{}	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.conforms	bool	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.issues	Vec<String>	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.sections	Vec<{}>	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.sections.key	String	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.sections.ok	bool	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.sections.present	bool	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.sections.required	bool	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.sections.title	String	optional
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.validation.sections.word_count	i64	optional
+response	POST /studio-documents/v1/document-bindings/confirm	skipped	Vec<{}>	always
+response	POST /studio-documents/v1/document-bindings/confirm	skipped.id	Uuid	always
+response	POST /studio-documents/v1/document-bindings/confirm	skipped.reason	String	always
 response	POST /studio-documents/v1/organizations/{}/capabilities	contracts	Vec<String>	always
 response	POST /studio-documents/v1/organizations/{}/capabilities	hidden	bool	always
 response	POST /studio-documents/v1/organizations/{}/capabilities	key	String	always
@@ -7130,6 +7569,7 @@ response	POST /studio-documents/v1/spec-model/sentences/proposals	branch	String	
 response	POST /studio-documents/v1/spec-model/sentences/proposals	commit_sha	String	always
 response	POST /studio-documents/v1/spec-model/sentences/proposals	path	String	always
 response	POST /studio-documents/v1/spec-model/sentences/proposals	pr_url	String	optional
+response	POST /studio-documents/v1/spec-pipeline/runs	run_id	String	always
 response	POST /studio-documents/v1/workspaces/{}/capabilities	contracts	Vec<String>	always
 response	POST /studio-documents/v1/workspaces/{}/capabilities	hidden	bool	always
 response	POST /studio-documents/v1/workspaces/{}/capabilities	key	String	always
@@ -7139,6 +7579,7 @@ response	POST /studio-documents/v1/workspaces/{}/capabilities	owner	String	alway
 response	POST /studio-documents/v1/workspaces/{}/capabilities	owner_tenant_id	Uuid	optional
 response	POST /studio-documents/v1/workspaces/{}/capabilities	terms	Vec<String>	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items	Vec<{}>	always
+response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.auto_confirmed	bool	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.candidates	Vec<{}>	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.candidates.confidence	f64	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.candidates.type_key	String	always
@@ -7194,6 +7635,7 @@ response	POST /studio-documents/v1/workspaces/{}/documents/{}/validate	sections.
 response	POST /studio-documents/v1/workspaces/{}/documents/{}/validate	sections.title	String	always
 response	POST /studio-documents/v1/workspaces/{}/documents/{}/validate	sections.word_count	i64	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items	Vec<{}>	always
+response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.auto_confirmed	bool	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.candidates	Vec<{}>	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.candidates.confidence	f64	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.candidates.type_key	String	always
@@ -7305,8 +7747,12 @@ response	POST /studio-domain-model/v1/objects	violations.field	String	always
 response	POST /studio-domain-model/v1/objects	violations.kind	String	always
 response	POST /studio-domain-model/v1/query	complete	bool	always
 response	POST /studio-domain-model/v1/query	groups	Vec<{}>	optional
+response	POST /studio-domain-model/v1/query	groups.avg	Value	optional
 response	POST /studio-domain-model/v1/query	groups.count	u64	optional
 response	POST /studio-domain-model/v1/query	groups.key	Vec<Value>	optional
+response	POST /studio-domain-model/v1/query	groups.max	Value	optional
+response	POST /studio-domain-model/v1/query	groups.min	Value	optional
+response	POST /studio-domain-model/v1/query	groups.sum	Value	optional
 response	POST /studio-domain-model/v1/query	items	Vec<Value>	always
 response	POST /studio-domain-model/v1/query	next_cursor	String	optional
 response	POST /studio-domain-model/v1/query	source	String	always
@@ -7359,6 +7805,55 @@ response	POST /studio-environments/v1/builds/plan	sources.repository	String	alwa
 response	POST /studio-environments/v1/builds/plan	strictness	String	always
 response	POST /studio-environments/v1/builds/plan	warning_codes	Vec<String>	always
 response	POST /studio-environments/v1/builds/plan	warnings	Vec<String>	always
+response	POST /studio-environments/v1/builds/{}/deploy	action	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	build	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause	{}	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.actions	Vec<{}>	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.actions.gear	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.actions.key	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.actions.kind	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.actions.label	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.code	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.gear	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.key	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.lines	Vec<String>	optional
+response	POST /studio-environments/v1/builds/{}/deploy	cause.summary	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	chart_ref	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	chart_sha256	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	chart_version	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	commit	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	decided_at	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	decided_by	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	decided_by_name	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	environment_id	Uuid	always
+response	POST /studio-environments/v1/builds/{}/deploy	environment_name	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	id	Uuid	always
+response	POST /studio-environments/v1/builds/{}/deploy	images	Vec<{}>	always
+response	POST /studio-environments/v1/builds/{}/deploy	images.app	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	images.image	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	lock_hash	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	namespace	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	outcome	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	preview	{}	optional
+response	POST /studio-environments/v1/builds/{}/deploy	preview.expires_at	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	preview.host	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	preview.name	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	preview.removal_error	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	preview.removed_at	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	product	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	profile	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	project_id	Uuid	always
+response	POST /studio-environments/v1/builds/{}/deploy	project_name	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	public_url	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	reason	String	optional
+response	POST /studio-environments/v1/builds/{}/deploy	redeploy_of	Uuid	optional
+response	POST /studio-environments/v1/builds/{}/deploy	requested_at	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	requested_by	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	requested_by_name	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	research	bool	always
+response	POST /studio-environments/v1/builds/{}/deploy	run_id	Uuid	optional
+response	POST /studio-environments/v1/builds/{}/deploy	state	String	always
+response	POST /studio-environments/v1/builds/{}/deploy	warnings	Vec<String>	always
 response	POST /studio-environments/v1/deployments	action	String	always
 response	POST /studio-environments/v1/deployments	build	String	optional
 response	POST /studio-environments/v1/deployments	cause	{}	optional
@@ -7714,6 +8209,7 @@ response	POST /studio-kits/v1/organization-shelf	contents.types.id	String	always
 response	POST /studio-kits/v1/organization-shelf	contents.types.name	String	always
 response	POST /studio-kits/v1/organization-shelf	gdl_rendered_from	String	optional
 response	POST /studio-kits/v1/organization-shelf	kit	{}	always
+response	POST /studio-kits/v1/organization-shelf	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf	kit.brings	Vec<String>	always
 response	POST /studio-kits/v1/organization-shelf	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.description	String	always
@@ -7822,6 +8318,7 @@ response	POST /studio-kits/v1/organization-shelf/preview	contents.types.id	Strin
 response	POST /studio-kits/v1/organization-shelf/preview	contents.types.name	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	gdl_rendered_from	String	optional
 response	POST /studio-kits/v1/organization-shelf/preview	kit	{}	always
+response	POST /studio-kits/v1/organization-shelf/preview	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.brings	Vec<String>	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.description	String	always
@@ -7930,6 +8427,7 @@ response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.types.id	St
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	contents.types.name	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	gdl_rendered_from	String	optional
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit	{}	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.available_in_deployment	bool	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.brings	Vec<String>	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.default_version	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.description	String	always
@@ -8157,6 +8655,9 @@ response	POST /studio-product/v1/gearbox/config-schema	items.fields.required	boo
 response	POST /studio-product/v1/gearbox/config-schema	items.gear	String	always
 response	POST /studio-product/v1/gearbox/config-schema	items.id	String	optional
 response	POST /studio-product/v1/gearbox/config-schema	total	u32	always
+response	POST /studio-product/v1/product-check-runs	profile	String	always
+response	POST /studio-product/v1/product-check-runs	run_id	String	always
+response	POST /studio-product/v1/product-check-runs	state	String	always
 response	POST /studio-product/v1/product-description-checks	applications	Vec<{}>	always
 response	POST /studio-product/v1/product-description-checks	applications.anchor	String	optional
 response	POST /studio-product/v1/product-description-checks	applications.gears	Vec<String>	always
@@ -8332,6 +8833,10 @@ response	POST /studio-session/v1/desktop-sessions	started_at_epoch_secs	u64	alwa
 response	POST /studio-session/v1/desktop-sessions	workspace_id	Uuid	always
 response	POST /studio-session/v1/sessions	created_at_epoch_secs	u64	always
 response	POST /studio-session/v1/sessions	id	Uuid	always
+response	POST /studio-session/v1/sessions	ide	{}	optional
+response	POST /studio-session/v1/sessions	ide.capabilities	Vec<String>	optional
+response	POST /studio-session/v1/sessions	ide.id	String	optional
+response	POST /studio-session/v1/sessions	ide.label	String	optional
 response	POST /studio-session/v1/sessions	ready_run_id	String	optional
 response	POST /studio-session/v1/sessions	sources	Vec<String>	always
 response	POST /studio-session/v1/sessions	state	String	always
@@ -8349,7 +8854,11 @@ response	POST /studio-spec-graph/v1/reviews	review	Value	always
 response	POST /studio-spec-graph/v1/reviews	run	Value	always
 response	POST /studio-spec-graph/v1/runs	run	Value	always
 response	POST /studio-spec-graph/v1/runs/{}/cancel	run	Value	always
+response	POST /studio-spec-mapping/v1/conformance	code_commits	Vec<{}>	always
+response	POST /studio-spec-mapping/v1/conformance	code_commits.commit	String	always
+response	POST /studio-spec-mapping/v1/conformance	code_commits.repo	String	always
 response	POST /studio-spec-mapping/v1/conformance	components_in_code	Vec<String>	always
+response	POST /studio-spec-mapping/v1/conformance	computed_at	String	optional
 response	POST /studio-spec-mapping/v1/conformance	gearbox	Vec<{}>	always
 response	POST /studio-spec-mapping/v1/conformance	gearbox.added	bool	always
 response	POST /studio-spec-mapping/v1/conformance	gearbox.gear	String	always
@@ -8467,6 +8976,7 @@ response	POST /studio-tasks/v1/runs/{}/retry	updated_at	String	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command	String	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	command_id	Uuid	always
 response	POST /studio-theia/v1/desktop-sessions/{}/commands	desktop_session_id	Uuid	always
+response	POST /studio-theia/v1/workspaces/{}/documents/open	opened	bool	always
 response	POST /studio-user/v1/grants/backfill	failed	u32	always
 response	POST /studio-user/v1/grants/backfill	organizations	u32	always
 response	POST /studio-user/v1/grants/backfill	rewritten	u32	always
@@ -8529,6 +9039,18 @@ response	POST /studio-user/v1/organizations/{}/invitations	invitation.id	String	
 response	POST /studio-user/v1/organizations/{}/invitations	invitation.org_id	String	always
 response	POST /studio-user/v1/organizations/{}/invitations	invitation.role	String	always
 response	POST /studio-user/v1/organizations/{}/invitations	token	String	always
+response	POST /studio-user/v1/platform/grants	granted_at_epoch_ms	i64	always
+response	POST /studio-user/v1/platform/grants	granted_by	String	always
+response	POST /studio-user/v1/platform/grants	id	String	always
+response	POST /studio-user/v1/platform/grants	kind	String	always
+response	POST /studio-user/v1/platform/grants	organization_id	String	always
+response	POST /studio-user/v1/platform/grants	resource	String	always
+response	POST /studio-user/v1/platform/terms	audience	String	always
+response	POST /studio-user/v1/platform/terms	body	String	always
+response	POST /studio-user/v1/platform/terms	published_at_epoch_ms	i64	always
+response	POST /studio-user/v1/platform/terms	published_by	String	always
+response	POST /studio-user/v1/platform/terms	title	String	always
+response	POST /studio-user/v1/platform/terms	version	i32	always
 response	POST /studio-user/v1/resolve	user_id	String	always
 response	POST /studio-user/v1/users/{}/aliases	aliases	Vec<{}>	always
 response	POST /studio-user/v1/users/{}/aliases	aliases.added_at_epoch_ms	i64	always
@@ -8603,6 +9125,21 @@ response	PUT /studio-documents/v1/application-parts	related	Vec<String>	always
 response	PUT /studio-documents/v1/application-parts	repo	String	always
 response	PUT /studio-documents/v1/application-parts	updated_at	String	optional
 response	PUT /studio-documents/v1/application-parts	updated_by	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	auto_confirm_threshold	f64	always
+response	PUT /studio-documents/v1/spec-pipeline/settings	computed_at	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	enabled	bool	always
+response	PUT /studio-documents/v1/spec-pipeline/settings	error	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	project_id	String	always
+response	PUT /studio-documents/v1/spec-pipeline/settings	requested_at	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	status	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	steps	Vec<{}>	always
+response	PUT /studio-documents/v1/spec-pipeline/settings	steps.at	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	steps.link	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	steps.reason	String	optional
+response	PUT /studio-documents/v1/spec-pipeline/settings	steps.state	String	always
+response	PUT /studio-documents/v1/spec-pipeline/settings	steps.step	String	always
+response	PUT /studio-documents/v1/spec-pipeline/settings	steps.summary	String	optional
+response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	auto_confirmed	bool	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	candidates	Vec<{}>	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	candidates.confidence	f64	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	candidates.type_key	String	always
@@ -8828,6 +9365,7 @@ response	PUT /studio-environments/v1/project-environments/{}	updated_at	String	a
 response	PUT /studio-environments/v1/project-environments/{}	updated_by	String	always
 response	PUT /studio-environments/v1/project-environments/{}	warning_codes	Vec<String>	always
 response	PUT /studio-environments/v1/project-environments/{}	warnings	Vec<String>	always
+response	PUT /studio-kits/v1/base-kits/{}	available_in_deployment	bool	always
 response	PUT /studio-kits/v1/base-kits/{}	by_default	bool	always
 response	PUT /studio-kits/v1/base-kits/{}	icon	String	optional
 response	PUT /studio-kits/v1/base-kits/{}	icon_url	String	optional
@@ -8868,6 +9406,7 @@ response	PUT /studio-kits/v1/mna/risks/{}	owner	String	optional
 response	PUT /studio-kits/v1/mna/risks/{}	status	String	always
 response	PUT /studio-kits/v1/mna/risks/{}	title	String	always
 response	PUT /studio-kits/v1/mna/risks/{}	updated_at	String	optional
+response	PUT /studio-kits/v1/organization-kits/{}	available_in_deployment	bool	always
 response	PUT /studio-kits/v1/organization-kits/{}	by_default	bool	always
 response	PUT /studio-kits/v1/organization-kits/{}	icon	String	optional
 response	PUT /studio-kits/v1/organization-kits/{}	icon_url	String	optional
@@ -8879,6 +9418,7 @@ response	PUT /studio-kits/v1/organization-kits/{}	removable_by_organization	bool
 response	PUT /studio-kits/v1/organization-kits/{}	retired	bool	always
 response	PUT /studio-kits/v1/organization-kits/{}	shelf	String	always
 response	PUT /studio-kits/v1/organization-kits/{}	version	String	always
+response	PUT /studio-kits/v1/project-kits/{}	available_in_deployment	bool	always
 response	PUT /studio-kits/v1/project-kits/{}	by_default	bool	always
 response	PUT /studio-kits/v1/project-kits/{}	icon	String	optional
 response	PUT /studio-kits/v1/project-kits/{}	icon_url	String	optional
@@ -8955,6 +9495,35 @@ response	PUT /studio-product/v1/gear-match-decisions	gear_id	String	optional
 response	PUT /studio-product/v1/gear-match-decisions	subject	String	always
 response	PUT /studio-product/v1/gear-match-decisions	updated_at	String	always
 response	PUT /studio-product/v1/gear-match-decisions	value	String	optional
+response	PUT /studio-product/v1/gears-matcher-settings	ceilings	{}	always
+response	PUT /studio-product/v1/gears-matcher-settings	ceilings.max_calls	u64	optional
+response	PUT /studio-product/v1/gears-matcher-settings	ceilings.max_extract_calls	u64	optional
+response	PUT /studio-product/v1/gears-matcher-settings	config	{}	always
+response	PUT /studio-product/v1/gears-matcher-settings	config.max_calls	u64	always
+response	PUT /studio-product/v1/gears-matcher-settings	config.max_extract_calls	u64	always
+response	PUT /studio-product/v1/gears-matcher-settings	config.models	Vec<String>	always
+response	PUT /studio-product/v1/gears-matcher-settings	config.provider	String	always
+response	PUT /studio-product/v1/gears-matcher-settings	effective	{}	always
+response	PUT /studio-product/v1/gears-matcher-settings	effective.max_calls	u64	always
+response	PUT /studio-product/v1/gears-matcher-settings	effective.max_extract_calls	u64	always
+response	PUT /studio-product/v1/gears-matcher-settings	effective.models	Vec<String>	always
+response	PUT /studio-product/v1/gears-matcher-settings	effective.provider	String	always
+response	PUT /studio-product/v1/gears-matcher-settings	may_change	bool	always
+response	PUT /studio-product/v1/gears-matcher-settings	overrides	{}	always
+response	PUT /studio-product/v1/gears-matcher-settings	overrides.max_calls	u64	optional
+response	PUT /studio-product/v1/gears-matcher-settings	overrides.max_extract_calls	u64	optional
+response	PUT /studio-product/v1/gears-matcher-settings	overrides.models	Vec<String>	optional
+response	PUT /studio-product/v1/gears-matcher-settings	overrides.provider	String	optional
+response	PUT /studio-product/v1/gears-matcher-settings	problem	String	optional
+response	PUT /studio-product/v1/gears-matcher-settings	providers	Vec<{}>	always
+response	PUT /studio-product/v1/gears-matcher-settings	providers.available	bool	always
+response	PUT /studio-product/v1/gears-matcher-settings	providers.id	String	always
+response	PUT /studio-product/v1/gears-matcher-settings	providers.reason	String	optional
+response	PUT /studio-product/v1/gears-matcher-settings	scope	String	always
+response	PUT /studio-product/v1/gears-matcher-settings	strategy	String	always
+response	PUT /studio-product/v1/gears-matcher-settings	updated_at	String	optional
+response	PUT /studio-product/v1/gears-matcher-settings	updated_by	String	optional
+response	PUT /studio-product/v1/gears-matcher-settings	version	u64	always
 response	PUT /studio-product/v1/product-infra	items	Vec<Value>	always
 response	PUT /studio-product/v1/product-infra	revision	i64	optional
 response	PUT /studio-product/v1/product-infra	services	Vec<{}>	always
@@ -9288,6 +9857,8 @@ response	PUT /studio-user/v1/me/inbox-marks	state	String	always
 response	PUT /studio-user/v1/me/inbox-marks	until	String	optional
 response	PUT /studio-user/v1/me/inbox-marks	updated_at	String	always
 response	PUT /studio-user/v1/me/ui-preferences	preferences	BTreeMap<String,String>	always
+response	PUT /studio-user/v1/platform/roles/{}	person_id	String	always
+response	PUT /studio-user/v1/platform/roles/{}	roles	Vec<String>	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	created_at_epoch_ms	i64	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	org_id	String	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	org_name	String	optional
@@ -9336,12 +9907,14 @@ route	DELETE /studio-session/v1/sessions/{}
 route	DELETE /studio-user/v1/me/avatar
 route	DELETE /studio-user/v1/me/memberships/{}
 route	DELETE /studio-user/v1/organizations/{}/invitations/{}
+route	DELETE /studio-user/v1/platform/grants/{}
 route	DELETE /studio-user/v1/users/{}/memberships/{}
 route	GET /studio-artifact-ingest/v1/activity
 route	GET /studio-artifact-ingest/v1/edges
 route	GET /studio-artifact-ingest/v1/nodes
 route	GET /studio-artifact-ingest/v1/open-pull-requests
 route	GET /studio-artifact-ingest/v1/outputs
+route	GET /studio-artifact-ingest/v1/outputs/{}/content
 route	GET /studio-artifact-ingest/v1/outputs/{}/download
 route	GET /studio-artifact-ingest/v1/repo-files
 route	GET /studio-artifact-ingest/v1/runs
@@ -9433,6 +10006,7 @@ route	GET /studio-documents/v1/spec-model/term-drift
 route	GET /studio-documents/v1/spec-model/trace
 route	GET /studio-documents/v1/spec-model/work
 route	GET /studio-documents/v1/spec-pipeline
+route	GET /studio-documents/v1/spec-pipeline/state
 route	GET /studio-documents/v1/spec-rows
 route	GET /studio-documents/v1/specs-per-source
 route	GET /studio-documents/v1/workspaces/{}/capabilities
@@ -9456,6 +10030,7 @@ route	GET /studio-domain-model/v1/types
 route	GET /studio-domain-model/v1/types/{}
 route	GET /studio-domain-model/v1/types/{}/conformance
 route	GET /studio-environments/v1/builds/{}
+route	GET /studio-environments/v1/builds/{}/images
 route	GET /studio-environments/v1/builds/{}/log
 route	GET /studio-environments/v1/config-secrets
 route	GET /studio-environments/v1/deployments
@@ -9469,6 +10044,7 @@ route	GET /studio-environments/v1/image-retention
 route	GET /studio-environments/v1/images
 route	GET /studio-environments/v1/images/{}
 route	GET /studio-environments/v1/inbox/deploys-awaiting-approval
+route	GET /studio-environments/v1/infra-plans
 route	GET /studio-environments/v1/infra-services
 route	GET /studio-environments/v1/infra-services/{}/keycloak-realm
 route	GET /studio-environments/v1/namespace-assignments
@@ -9544,6 +10120,7 @@ route	GET /studio-product/v1/gearbox/catalogue
 route	GET /studio-product/v1/gearbox/corpus/info/refs
 route	GET /studio-product/v1/gearbox/corpus/{}/info/refs
 route	GET /studio-product/v1/gearbox/extension-points
+route	GET /studio-product/v1/gears-matcher-settings
 route	GET /studio-product/v1/inbox/gear-match-questions
 route	GET /studio-product/v1/organizations/{}/gearbox/corpus/{}/info/refs
 route	GET /studio-product/v1/product-description
@@ -9607,10 +10184,15 @@ route	GET /studio-user/v1/me/inbox/count
 route	GET /studio-user/v1/me/invitations
 route	GET /studio-user/v1/me/logins
 route	GET /studio-user/v1/me/memberships
+route	GET /studio-user/v1/me/platform-roles
+route	GET /studio-user/v1/me/terms
 route	GET /studio-user/v1/me/ui-preferences
 route	GET /studio-user/v1/organizations/{}/invitations
 route	GET /studio-user/v1/organizations/{}/members
 route	GET /studio-user/v1/organizations/{}/members/{}/identities
+route	GET /studio-user/v1/platform/grants
+route	GET /studio-user/v1/platform/roles
+route	GET /studio-user/v1/platform/terms
 route	GET /studio-user/v1/users/{}
 route	GET /studio-user/v1/users/{}/memberships
 route	GET <dynamic@src/studio_session/rest.rs>
@@ -9633,6 +10215,7 @@ route	POST /studio-components-catalog/v1/gearbox/corpus/git-upload-pack
 route	POST /studio-components-catalog/v1/platform/publication-requests/{}/decisions
 route	POST /studio-components-catalog/v1/platform/sync
 route	POST /studio-components-catalog/v1/project-catalogue/sync
+route	POST /studio-components-catalog/v1/project-components/refresh
 route	POST /studio-components-catalog/v1/publications
 route	POST /studio-components-catalog/v1/publications/{}/decisions
 route	POST /studio-components-catalog/v1/registry/gear-repository/create
@@ -9654,6 +10237,7 @@ route	POST /studio-connector/v1/sources/{}/pull-requests
 route	POST /studio-documents/v1/decisions
 route	POST /studio-documents/v1/delivery-scopes
 route	POST /studio-documents/v1/delivery-scopes/{}/limits
+route	POST /studio-documents/v1/document-bindings/confirm
 route	POST /studio-documents/v1/organizations/{}/capabilities
 route	POST /studio-documents/v1/organizations/{}/stages
 route	POST /studio-documents/v1/organizations/{}/types
@@ -9688,6 +10272,7 @@ route	POST /studio-documents/v1/spec-model/glossary/proposals
 route	POST /studio-documents/v1/spec-model/issues
 route	POST /studio-documents/v1/spec-model/reviews
 route	POST /studio-documents/v1/spec-model/sentences/proposals
+route	POST /studio-documents/v1/spec-pipeline/runs
 route	POST /studio-documents/v1/workspaces/{}/capabilities
 route	POST /studio-documents/v1/workspaces/{}/document-bindings/classify
 route	POST /studio-documents/v1/workspaces/{}/documents
@@ -9710,6 +10295,7 @@ route	POST /studio-domain-model/v1/types/{}/tabs
 route	POST /studio-environments/v1/build-workflows
 route	POST /studio-environments/v1/builds
 route	POST /studio-environments/v1/builds/plan
+route	POST /studio-environments/v1/builds/{}/deploy
 route	POST /studio-environments/v1/deployments
 route	POST /studio-environments/v1/deployments/{}/decisions
 route	POST /studio-environments/v1/environments
@@ -9761,6 +10347,7 @@ route	POST /studio-product/v1/gearbox/config-schema
 route	POST /studio-product/v1/gearbox/corpus/git-upload-pack
 route	POST /studio-product/v1/gearbox/corpus/{}/git-upload-pack
 route	POST /studio-product/v1/organizations/{}/gearbox/corpus/{}/git-upload-pack
+route	POST /studio-product/v1/product-check-runs
 route	POST /studio-product/v1/product-description-checks
 route	POST /studio-product/v1/product-description-edits
 route	POST /studio-product/v1/product-description-outlines
@@ -9794,6 +10381,7 @@ route	POST /studio-tasks/v1/runs/{}/cancel
 route	POST /studio-tasks/v1/runs/{}/retry
 route	POST /studio-theia/v1/desktop-sessions/{}/commands
 route	POST /studio-theia/v1/desktop-sessions/{}/events
+route	POST /studio-theia/v1/workspaces/{}/documents/open
 route	POST /studio-theia/v1/workspaces/{}/open
 route	POST /studio-theia/v1/workspaces/{}/operations
 route	POST /studio-theia/v1/workspaces/{}/operations/{}/retry
@@ -9803,8 +10391,11 @@ route	POST /studio-user/v1/me/aliases
 route	POST /studio-user/v1/me/aliases/confirm
 route	POST /studio-user/v1/me/aliases/revoke
 route	POST /studio-user/v1/me/invitations/accept
+route	POST /studio-user/v1/me/terms/acceptances
 route	POST /studio-user/v1/merge
 route	POST /studio-user/v1/organizations/{}/invitations
+route	POST /studio-user/v1/platform/grants
+route	POST /studio-user/v1/platform/terms
 route	POST /studio-user/v1/resolve
 route	POST /studio-user/v1/users/{}/aliases
 route	POST <dynamic@src/studio_session/rest.rs>
@@ -9818,6 +10409,7 @@ route	PUT /studio-components-catalog/v1/registry/gear-repository
 route	PUT /studio-components-catalog/v1/sources
 route	PUT /studio-components-catalog/v1/types/{}/component
 route	PUT /studio-documents/v1/application-parts
+route	PUT /studio-documents/v1/spec-pipeline/settings
 route	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}
 route	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}/analyses/{}
 route	PUT /studio-documents/v1/workspaces/{}/documents/{}
@@ -9848,6 +10440,7 @@ route	PUT /studio-product/v1/assembly-strategy
 route	PUT /studio-product/v1/gear-explanations/{}
 route	PUT /studio-product/v1/gear-match-answers
 route	PUT /studio-product/v1/gear-match-decisions
+route	PUT /studio-product/v1/gears-matcher-settings
 route	PUT /studio-product/v1/product-infra
 route	PUT /studio-product/v1/product-kind
 route	PUT /studio-product/v1/project-assembly-strategy
@@ -9869,4 +10462,5 @@ route	PUT /studio-user/v1/me/avatar
 route	PUT /studio-user/v1/me/home-organization
 route	PUT /studio-user/v1/me/inbox-marks
 route	PUT /studio-user/v1/me/ui-preferences
+route	PUT /studio-user/v1/platform/roles/{}
 route	PUT /studio-user/v1/users/{}/memberships/{}

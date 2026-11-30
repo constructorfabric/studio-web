@@ -3,28 +3,27 @@ import { Plug } from 'lucide-react';
 import { useAppSelector, useMfeBridge } from '@gears-frontx/react';
 import {
   Button,
+  DataGrid,
   DataGridEmptyStatePlugin,
   DataGridPaginationPlugin,
   DataGridTextSearchPlugin,
   Empty,
   EmptyActions,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
   useDataGrid,
+  type DataGridTextSearchPluginApi,
 } from '@gears-frontx/ui-kit';
-import {
-  LIST_PAGE_LIMITS,
-  ListGrid,
-  ListNoMatch,
-  useThemedRoot,
-} from '@constructor-studio/mfe-shared';
 import { useSourcesText } from '../../../../i18n';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
 import { ReadFailed, SectionSkeleton } from '../../../../components/SectionStates';
-import { activityScale, type SourcesTableRow } from '../../../../model/sourceRows';
+import { activityScale, cloneFailures, neverSynced, syncingNow, type SourcesTableRow } from '../../../../model/sourceRows';
+import { SOURCE_SHARE_SLICE_KEY } from '../../../../slices/sourceShareSlice';
 import { useSourcesLoad } from '../../../../shared/useSourcesLoad';
 import { useSourceRowActions } from '../../../../shared/useSourceRowActions';
+import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
 import { NAV_SLICE_KEY } from '../../../../slices/navSlice';
 import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
 import { UploadPanel } from '../../upload/UploadPanel';
@@ -32,6 +31,8 @@ import { sourceColumns } from './sourceColumns';
 import { SourcesFooter } from './SourcesFooter';
 import styles from './SourcesSection.module.css';
 import empty from '../../../../components/EmptyState.module.css';
+
+const PAGE_LIMITS = [25, 50, 100];
 
 const SourcesEmpty: React.FC = () => {
   const t = useSourcesText();
@@ -41,7 +42,21 @@ const SourcesEmpty: React.FC = () => {
   const projectId = useAppSelector((state) => state[NAV_SLICE_KEY].projectId);
 
   if (filtered) {
-    return <ListNoMatch message={t('no_match')} clearLabel={t('clear_search')} />;
+    return (
+      <Empty className={styles.empty}>
+        <EmptyHeader>
+          <EmptyDescription>{t('no_match')}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyActions>
+          <Button
+            variant="link"
+            onClick={() => grid.getPlugin<DataGridTextSearchPluginApi>('textSearch')?.setSearch('')}
+          >
+            {t('clear_search')}
+          </Button>
+        </EmptyActions>
+      </Empty>
+    );
   }
   return (
     <Empty className={styles.empty}>
@@ -77,14 +92,25 @@ export const SourcesTable: React.FC<SourcesTableProps> = ({
   workspaceId,
 }) => {
   const t = useSourcesText();
-  const sources = useSourcesLoad(projectId, workspaceId, orgId, t('uploads_name'));
+  const sources = useSourcesLoad(projectId, workspaceId, t('uploads_name'), orgId);
   const actions = useSourceRowActions(projectId, workspaceId, orgId);
   const [container, findThemedRoot] = useThemedRoot();
 
+  const shareSaves = useAppSelector((state) => state[SOURCE_SHARE_SLICE_KEY].saves);
+
   const scale = React.useMemo(() => activityScale(sources.rows), [sources.rows]);
+  const unsynced = React.useMemo(
+    () => ({
+      repositories: sources.rows.filter((row) => row.kind === 'repository').length,
+      neverSynced: neverSynced(sources.rows),
+      syncing: syncingNow(sources.rows),
+      cloneFailed: cloneFailures(sources.rows),
+    }),
+    [sources.rows]
+  );
   const columns = React.useMemo(
-    () => sourceColumns({ t, windowDays: sources.windowDays, actions, scale, container }),
-    [t, sources.windowDays, actions, scale, container]
+    () => sourceColumns({ t, windowDays: sources.windowDays, actions, scale, container, shareSaves }),
+    [t, sources.windowDays, actions, scale, container, shareSaves]
   );
 
   if (!sources.ready) return <SectionSkeleton />;
@@ -99,20 +125,20 @@ export const SourcesTable: React.FC<SourcesTableProps> = ({
     <div ref={findThemedRoot} className={styles.section}>
       <UploadPanel projectId={projectId} projectName={projectName} className={styles.upload} />
       <div className={styles.grid}>
-        <ListGrid<SourcesTableRow>
+        <DataGrid<SourcesTableRow>
           key={projectId}
           name="project-sources"
           persistent="memory"
           load={sources.load}
           columns={columns}
-          footer={<SourcesFooter footer={sources.footer} />}
         >
           <DataGridTextSearchPlugin placeholder={t('search')} />
-          <DataGridPaginationPlugin defaultLimit={LIST_PAGE_LIMITS[0]} limits={LIST_PAGE_LIMITS} autoHide />
+          <DataGridPaginationPlugin defaultLimit={PAGE_LIMITS[0]} limits={PAGE_LIMITS} autoHide />
           <DataGridEmptyStatePlugin component={SourcesEmpty} />
           {sources.rowsBridge}
-        </ListGrid>
+        </DataGrid>
       </div>
+      <SourcesFooter footer={sources.footer} synced={unsynced} />
     </div>
   );
 };

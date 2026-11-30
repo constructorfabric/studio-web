@@ -86,6 +86,13 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0072](0072-gears-matcher-is-a-kit-and-a-product-is-assembled-by-a-strategy.md) | The gears matcher is a kit of its own, and a product is assembled by a strategy | proposed | 2026-11-18 |
 | [0073](0073-a-project-type-is-a-kits-subtype-of-project.md) | A project type is a kit's subtype of Project | proposed | 2026-11-19 |
 | [0074](0074-spec-mapping-is-a-kit-and-strategies-come-from-kits.md) | Spec mapping is a kit too, and the assembly strategies come from the installed kits | proposed | 2026-11-19 |
+| [0075](0075-one-platform-release-pins-gears-rust-and-gearbox.md) | One platform release pins gears-rust and Gearbox | proposed | 2026-11-23 |
+| [0076](0076-the-gears-matcher-runs-as-a-python-service-beside-the-backend.md) | The gears-matcher runs as a Python service beside the backend, built and deployed with it | proposed | 2026-11-10 |
+| [0077](0077-a-kit-gear-runs-beside-studio-and-joins-it-through-the-directory.md) | A kit's gear runs beside Studio and joins it through the directory; an organization's kit code runs as its own service | proposed | 2026-11-23 |
+| [0078](0078-gears-are-published-packages-and-a-platform-release-is-a-bom-version.md) | Gears are published packages; a platform release is a BOM version | proposed | 2026-11-23 |
+| [0079](0079-core-knows-no-kit-kits-contribute-through-core-ports.md) | The core knows no kit, and kits contribute to it through the core's ports | proposed | 2026-11-25 |
+| [0080](0080-the-ide-is-a-kit-behind-a-core-port-theia-or-vs-code.md) | The IDE is a kit behind a core port, so a deployment runs Theia or VS Code | proposed | 2026-11-27 |
+| [0081](0081-platform-roles-grants-to-an-organization-and-accepted-terms.md) | The platform has roles of its own, grants resources to an organization, and asks people to accept its terms | proposed | 2026-11-27 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites

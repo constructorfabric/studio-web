@@ -20,7 +20,8 @@ This README is what you need to work in the directory.
   entry must be a kit the IDE's installer allow-lists (`sdlc`, `compete`),
   from that kit's own repository: the installer installs by slug.
 - Materialize, reconcile and the repository list call the project's session
-  through [`../studio_theia`](../studio_theia), so they need a backend built
+  through the core's IDE port (`ide_bridge.rs`, filled by
+  [`../studio_theia`](../studio_theia)), so they need a backend built
   with the `theia-bridge` feature and a running session; without either they
   answer 503.
 - A project's installations are one tenant-metadata document,
@@ -52,9 +53,11 @@ This README is what you need to work in the directory.
   own kit at its pin); a strategy a service runs declares
   `service: {contract: "gears-matcher/v1"}` and requires `gears-matcher`
   (ADR-0074 amendment). A feature ported into the portal is added here,
-  with its screens in `contents.rs` (a route only once the portal has one)
-  and everything else in its compiled-in `builtin/<slug>.kit.json` — every
-  built-in kit has one, `studio-api-docs` too: its model, what it claims
+  with everything in its compiled-in `builtin/<slug>.kit.json` — every
+  built-in kit has one, `studio-api-docs` too: its `screens` (a route only
+  once the portal has one; `mfe`, the package that draws it, whose
+  `mfe.json` names the kit as `presentation.kit`, which a test holds both
+  ways; a built-in kit may put a screen on the `platform` level), its model, what it claims
   (`gears`) and, in `permissions`, the routes its screens call — a test
   holds every one to `docs/api-contract.json`.
 - What a kit claims of the gears (ADR-0071 §1–§3, step 1), `claims.rs`: the
@@ -160,8 +163,7 @@ This README is what you need to work in the directory.
   `kit` or `core`); `model` lists the fields and relations it adds on other
   types and the tabs it shows (`shows` relations), all by model id
   (`manifest.rs`, `model_contents`). Where it comes from, in `manifest`:
-  - `built-in`: the screens in `builtin_contents()` and the rest from its
-    compiled-in `kit.json`, only what Studio has today (the tab, its route,
+  - `built-in`: everything from its compiled-in `kit.json`, only what Studio has today (the tab, its route,
     the gears' routes its screen calls). Change it when the screen changes.
   - `.cf-studio-kit.toml`: an official kit, read from the copy of its
     manifest in `manifests/` at the commit `official_catalogue()` pins
@@ -274,7 +276,8 @@ This README is what you need to work in the directory.
 - `project-lifecycle` is the first built-in kit with a model: the type
   `project-lifecycle-phase`, `project.phase` / `phase_owner` / `phase_since`,
   the tab `project.phases` and the phase lifecycle. Its function is
-  `phase.rs`: `GET`/`PUT /project-phase?project_id=` (moves only along a
+  `src/project_lifecycle` (a kit gear on the kit-runtime port, `runtime.rs`):
+  `GET`/`PUT /project-phase?project_id=` (moves only along a
   declared transition, `NO_SUCH_TRANSITION`; `KIT_NOT_INSTALLED` where it
   does not apply; written as the caller, `DOMAIN_EDIT_REQUIRED` when the PDP
   refuses) and `GET /project-phases?organization_id=`. MCP: `project_phase`,
@@ -309,7 +312,7 @@ This README is what you need to work in the directory.
   by `grant`, an HMAC of slug and version under `STUDIO_KIT_BUNDLE_KEY` (else a
   key drawn at start: set it when there is more than one replica). Only a
   bundle's own file types, never HTML, hidden files or anything outside the
-  package. The demo is `studio-frontend-prototype/examples/kits/hello-kit`;
+  package. The demo is `studio-frontend/examples/kits/hello-kit`;
   the design is `docs/design/studio-kits.md` §3.12.
 - The prototype flow and the installer inside the session are in the
   repository-root [`docs/kit-registry-prototype.md`](../../../docs/kit-registry-prototype.md).

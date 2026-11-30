@@ -22,6 +22,14 @@
 //! One exception: the GitHub mirror's resources (`github_mirror.*`) belong to
 //! the artifact sync's service identity alone and are refused to every person
 //! (#1094); the sync itself still gets only the tenant clamp.
+//!
+//! A request about a tenant the PEP names (`context_tenant_id`; graph-storage
+//! does it for `?tenant=`) is answered for that tenant alone, and only when
+//! the caller reaches it: the target, or a tenant above it, is one of their
+//! organizations, or their home when that is not a root. Before this, the
+//! named target was taken as the caller's own tenant, so any token reached any
+//! tenant's graph by naming it. A service a gear vouches for (`rules`, the
+//! ADR-0079 access-rules port) is answered by its rule alone.
 //! The metadata read is itself PEP-gated, so a recursion guard short-circuits
 //! authorizing reads of AM tenant-metadata to the tenant clamp.
 //!
@@ -52,6 +60,9 @@ use toolkit_security::pep_properties;
 use tracing::{info, warn};
 use types_registry_sdk::GtsId;
 use uuid::Uuid;
+
+mod rules;
+pub use rules::{GearHeldMetadata, MirrorSyncSubject, ServiceRule};
 
 pub(crate) const INSTANCE_ID: &str = "cf.studio.authz_resolver.plugin.v1";
 /// AM tenant-metadata type holding the org access config (portal writes it).
@@ -172,6 +183,17 @@ impl AccessConfig {
         })
     }
 
+    /// Does a role the caller's membership projects carry `privilege` here?
+    /// See [`crate::access_config::projected_role_carries`].
+    fn membership_carries(&self, role: &str, privilege: &str) -> bool {
+        let defined = self
+            .roles
+            .iter()
+            .find(|r| r.key == role)
+            .map(|r| r.privileges.as_slice());
+        crate::access_config::projected_role_carries(defined, role, privilege)
+    }
+
     /// Does anybody own this organization?
     fn has_an_owner(&self) -> bool {
         self.grants.iter().any(|g| {
@@ -248,7 +270,27 @@ pub struct Service {
     cache: Mutex<MembershipCache>,
     /// Organization access configs the role path read, by organization.
     configs: Mutex<HashMap<Uuid, CachedConfig>>,
+    /// Each tenant's parent, as account-management answered it. A tenant does
+    /// not move, so an answer is kept; a failed read is not.
+    parents: Mutex<HashMap<Uuid, Option<Uuid>>>,
+    /// Whether a service rule's kit applies where a target tenant is, by
+    /// (tenant, kit). Short-lived: an uninstall stops the service within it.
+    kits: crate::ttl_cache::TtlCache<(Uuid, &'static str), Option<bool>>,
 }
+
+/// How long a kit's presence in a tenant is reused for a service rule.
+const KIT_PRESENCE_TTL: Duration = Duration::from_secs(30);
+
+/// The platform root: a membership of it is a platform administrator's, and
+/// projects no role into an organization's access config.
+const PLATFORM_ROOT: Uuid = Uuid::from_u128(1);
+
+/// How many tenants up a target is followed looking for one the caller
+/// reaches: a project sits under a workspace, an organization and the root.
+const MAX_TENANT_DEPTH: usize = 8;
+
+/// More parents than this and the map starts over.
+const MAX_PARENTS_KEPT: usize = 10_000;
 
 /// How long an organization's access config is reused by the role path.
 ///
@@ -293,7 +335,140 @@ impl Service {
             organizations: OnceLock::new(),
             cache: Mutex::new(HashMap::new()),
             configs: Mutex::new(HashMap::new()),
+            parents: Mutex::new(HashMap::new()),
+            kits: crate::ttl_cache::TtlCache::new(KIT_PRESENCE_TTL, 1024),
         }
+    }
+
+    /// The tenants the clamp admits for this request. A request that names a
+    /// target tenant other than the caller's home (`?tenant=` on
+    /// graph-storage) is about that tenant alone; [`Self::evaluate`] has
+    /// already checked the caller reaches it.
+    async fn clamp_tenants(&self, request: &EvaluationRequest, tid: Uuid) -> Vec<Uuid> {
+        if foreign_target(request).is_some() {
+            return vec![tid];
+        }
+        self.reachable_tenants(request, tid).await
+    }
+
+    /// Does the caller reach `target`: is it, or one of the tenants above it,
+    /// the caller's home or an organization they are a member of?
+    ///
+    /// This is the platform's own visibility rule, the one account-management
+    /// answers `get_tenant` by (a tenant sees its subtree). Before it, the
+    /// target a request named was taken as the caller's tenant, so any token
+    /// reached any tenant's graph by naming it.
+    async fn reaches_target(&self, request: &EvaluationRequest, target: Uuid) -> bool {
+        let Some(home) = home_tenant(request) else {
+            return false;
+        };
+        let mut reach: Vec<Uuid> = self.memberships(request).await.to_vec();
+        // The home counts unless it is a root (no parent, or unreadable): every
+        // service account's token names the platform root, whose subtree is
+        // every tenant. A platform administrator reaches through their
+        // membership of the root instead; a service through a rule (`rules`),
+        // or not at all.
+        if !reach.contains(&home) && self.parent_of(request, home).await.is_some() {
+            reach.push(home);
+        }
+        target_reached(target, &reach, |t| self.parent_of(request, t)).await
+    }
+
+    /// `tenant`'s parent; `None` for the root, or when it cannot be read.
+    ///
+    /// Read as a service scoped to that tenant: the read is about the tree,
+    /// not about what the caller may see, and the caller is not yet known to
+    /// reach it.
+    async fn parent_of(&self, request: &EvaluationRequest, tenant: Uuid) -> Option<Uuid> {
+        if let Ok(parents) = self.parents.lock()
+            && let Some(parent) = parents.get(&tenant)
+        {
+            return *parent;
+        }
+        let ctx = SecurityContext::builder()
+            .subject_id(request.subject.id)
+            .subject_type("service")
+            .subject_tenant_id(tenant)
+            .token_scopes(vec!["*".to_owned()])
+            .build()
+            .ok()?;
+        match self.am.get_tenant(&ctx, tenant).await {
+            Ok(info) => {
+                let parent = info.parent_id.map(|p| p.0);
+                if let Ok(mut parents) = self.parents.lock() {
+                    if parents.len() >= MAX_PARENTS_KEPT {
+                        parents.clear();
+                    }
+                    parents.insert(tenant, parent);
+                }
+                parent
+            }
+            Err(error) => {
+                warn!(%tenant, %error, "studio-authz: cannot read a tenant's parent");
+                None
+            }
+        }
+    }
+
+    /// A service rule's answer: the target alone, where the rule's kit
+    /// applies; nothing anywhere else.
+    async fn decide_service_rule(
+        &self,
+        request: &EvaluationRequest,
+        rule: &'static rules::ServiceRule,
+    ) -> EvaluationResponse {
+        let target = foreign_target(request);
+        let rules::RuleDecision::IfKit { target } = rules::decide(rule, request, target) else {
+            info!(
+                gear = rule.gear,
+                resource_type = %request.resource.resource_type,
+                action = %request.action.name,
+                "studio-authz: refused a service outside its rule (resource, or no target tenant)"
+            );
+            return deny();
+        };
+        if self.kit_applies(target, rule.kit).await {
+            tenant_clamp(request, &[target])
+        } else {
+            info!(
+                gear = rule.gear,
+                %target,
+                kit = rule.kit,
+                "studio-authz: refused a service where its kit does not apply"
+            );
+            deny()
+        }
+    }
+
+    /// Whether `kit` applies where `tenant` is, as studio-kits reads it.
+    /// Unreadable is a refusal, retried by the next request.
+    async fn kit_applies(&self, tenant: Uuid, kit: &'static str) -> bool {
+        let hub = Arc::clone(&self.hub);
+        self.kits
+            .get_or_compute(
+                (tenant, kit),
+                0,
+                || async move {
+                    let presence = hub.get::<dyn crate::kit_registry::port::KitPresence>().ok()?;
+                    let ctx = SecurityContext::builder()
+                        .subject_id(Uuid::nil())
+                        .subject_type("service")
+                        .subject_tenant_id(tenant)
+                        .token_scopes(vec!["*".to_owned()])
+                        .build()
+                        .ok()?;
+                    match presence.applies(&ctx, tenant, kit).await {
+                        Ok(applies) => Some(applies),
+                        Err(error) => {
+                            warn!(%tenant, kit, %error, "studio-authz: cannot read a kit's presence");
+                            None
+                        }
+                    }
+                },
+                Option::is_some,
+            )
+            .await
+            .unwrap_or(false)
     }
 
     /// The reader, looked up once.
@@ -330,16 +505,38 @@ impl Service {
     /// stops working — including service accounts, which have a tenant and no
     /// memberships. Dropping it is a separate step, after the things that still
     /// depend on it are gone (ADR-0018 §3).
+    ///
+    /// Except the platform root, whose subtree is every organization: as the
+    /// home of anyone but a service it counts no more here than in
+    /// [`Self::reaches_target`]. A platform administrator reaches it through
+    /// their membership of the root; anyone else whose token names the root
+    /// reaches only the organizations they are a member of.
     async fn reachable_tenants(&self, request: &EvaluationRequest, tid: Uuid) -> Vec<Uuid> {
-        let mut tids = vec![tid];
+        let memberships = self.memberships(request).await;
+        // The sync's token arrives untyped through the gateway (see
+        // `could_be_the_sync`); only then is it worth asking who the sync is.
+        let is_sync = tid == PLATFORM_ROOT
+            && !memberships.contains(&tid)
+            && request.subject.subject_type.is_none()
+            && self.mirror_sync_subject().await == Some(request.subject.id);
+        let mut tids = Vec::new();
+        if home_in_reach(tid, request.subject.subject_type.as_deref(), is_sync) {
+            tids.push(tid);
+        }
+        extend_unique(&mut tids, &memberships);
+        tids
+    }
+
+    /// The organizations the caller is a member of; none when `studio-user`
+    /// is not here or the read fails.
+    async fn memberships(&self, request: &EvaluationRequest) -> Arc<Vec<Uuid>> {
         let Some(reader) = self.organization_reader() else {
-            return tids;
+            return Arc::default();
         };
         let subject = request.subject.id;
         let generation = reader.membership_generation();
         if let Some(cached) = self.cached(subject, generation) {
-            extend_unique(&mut tids, &cached);
-            return tids;
+            return cached;
         }
         match reader.organizations_of(&subject.to_string()).await {
             Ok(orgs) => {
@@ -354,16 +551,16 @@ impl Service {
                         },
                     );
                 }
-                extend_unique(&mut tids, &orgs);
+                orgs
             }
             Err(error) => {
                 // Not fatal, and not a denial: the caller keeps the reach they
                 // had before memberships were consulted. Failing closed here
                 // would make a database hiccup look like a revoked membership.
                 warn!(%subject, "studio-authz: cannot read memberships: {error:#}");
+                Arc::default()
             }
         }
-        tids
     }
 
     /// A cached answer is good while it is young *and* nothing has changed
@@ -413,6 +610,34 @@ impl Service {
             b = b.bearer_token(tok.clone());
         }
         b.build().unwrap_or_else(|_| SecurityContext::anonymous())
+    }
+
+    /// The role the caller's active membership of the organization `tenant`
+    /// lies in projects into its access config, if any
+    /// ([`crate::access_config::projected_role`]). Read at every decision,
+    /// never kept: a demotion or a membership that ends takes the role away
+    /// on the next request. A membership of the platform root projects
+    /// nothing into an organization's document — a platform administrator's
+    /// reach is their own arm, not an organization's role.
+    async fn membership_role_in(
+        &self,
+        request: &EvaluationRequest,
+        tenant: Uuid,
+    ) -> Option<String> {
+        let reader = self.organization_reader()?;
+        let subject = request.subject.id.to_string();
+        let memberships = match reader.memberships_of_subject(&subject).await {
+            Ok(m) => m,
+            Err(error) => {
+                // Not a denial of what explicit grants allow: the projection
+                // only adds, so an unreadable membership adds nothing.
+                warn!(%subject, "studio-authz: cannot read memberships for the role projection: {error:#}");
+                return None;
+            }
+        };
+        projected_membership_role(&memberships, tenant, |t| self.parent_of(request, t))
+            .await
+            .map(str::to_owned)
     }
 
     /// Every key a grant may name the caller's person by — the person id and
@@ -471,7 +696,7 @@ impl Service {
         if let Some(reader) = self.organization_reader()
             && reader.is_platform_admin(&subject).await.unwrap_or(false)
         {
-            let tids = self.reachable_tenants(request, tid).await;
+            let tids = self.clamp_tenants(request, tid).await;
             return tenant_clamp(request, &tids);
         }
 
@@ -482,9 +707,13 @@ impl Service {
             ConfigRead::Unreadable => false,
             ConfigRead::Found(cfg) if !cfg.has_an_owner() => true,
             ConfigRead::Found(cfg) => {
+                let membership = self.membership_role_in(request, organization).await;
                 let eligible = cfg.owns(&subjects)
                     || (cfg.model == "roles"
-                        && cfg.grants_org_privilege(&subjects, "access.manage"));
+                        && (cfg.grants_org_privilege(&subjects, "access.manage")
+                            || membership
+                                .as_deref()
+                                .is_some_and(|r| cfg.membership_carries(r, "access.manage"))));
                 if !eligible {
                     false
                 } else if let Some(reader) = self.organization_reader() {
@@ -500,7 +729,7 @@ impl Service {
 
         if allowed {
             ACCESS_CONFIG_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            let tids = self.reachable_tenants(request, tid).await;
+            let tids = self.clamp_tenants(request, tid).await;
             tenant_clamp(request, &tids)
         } else {
             warn!(
@@ -515,14 +744,10 @@ impl Service {
     /// The subject the artifact sync's OAuth client resolves to, or `None`
     /// when this deployment configures no client (then nobody is the sync).
     ///
-    /// Looked up per request rather than held: studio-artifact-ingest
+    /// Looked up per request rather than held: the gear running the sync
     /// publishes it in its REST phase, after this gear has initialized.
     async fn mirror_sync_subject(&self) -> Option<Uuid> {
-        let identity = self
-            .hub
-            .get::<crate::artifact_ingest::sdk::MirrorSyncIdentity>()
-            .ok()?;
-        identity.subject_id().await
+        registered_sync_subject(&self.hub).await
     }
 
     /// [`Self::read_access_config`] through the cache. An unreadable answer is
@@ -616,11 +841,26 @@ enum RoleDecision {
 /// testing it meant standing up an account-management double — so it had no
 /// tests at all, while the helpers around it had many. Everything here is a
 /// decision; the caller does the I/O and builds the response.
+#[cfg(test)]
 fn decide(
     subjects: &[String],
     read: &ConfigRead,
     subject_teams: &[String],
     privilege: &str,
+) -> RoleDecision {
+    decide_as(subjects, read, subject_teams, privilege, None)
+}
+
+/// [`decide`], with the role the caller's active membership of the
+/// organization projects (`crate::access_config::projected_role`): an
+/// `admin` member holds the `admin` role organization-wide without a stored
+/// grant, and loses it the moment the membership changes.
+fn decide_as(
+    subjects: &[String],
+    read: &ConfigRead,
+    subject_teams: &[String],
+    privilege: &str,
+    membership: Option<&str>,
 ) -> RoleDecision {
     let cfg = match read {
         // We do not know what this organization decided, so we do not act on a
@@ -633,6 +873,9 @@ fn decide(
     };
     if cfg.model != "roles" {
         return RoleDecision::Clamp;
+    }
+    if membership.is_some_and(|role| cfg.membership_carries(role, privilege)) {
+        return RoleDecision::Tenant;
     }
 
     // Walk the subject's grants that carry this privilege. An org-scoped grant
@@ -741,21 +984,25 @@ fn is_access_config_write(request: &EvaluationRequest) -> bool {
             .is_some_and(|type_id| type_id == ACCESS_METADATA_TYPE)
 }
 
-/// Metadata documents only their gear writes: it checks who may change them,
-/// then writes as the service. The generic metadata route answers a write
-/// with the tenant clamp -- "you are a member" -- so without this a member
-/// could unprotect a production environment, or forge a deployment record,
-/// by writing the document directly (ADR-0043).
-const GEAR_HELD_METADATA: [&str; 7] = [
-    crate::environments::ENVIRONMENTS_METADATA_TYPE,
-    crate::usage::PRICES_METADATA_TYPE,
-    crate::usage::BUDGETS_METADATA_TYPE,
-    crate::environments::DEPLOYMENTS_METADATA_TYPE,
-    crate::organizations::LOGO_METADATA_TYPE,
-    crate::product::EXPLANATIONS_METADATA_TYPE,
-    // Base kits (on the root) and an organization's kits (ADR-0069 §4).
-    crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
-];
+// Metadata documents only their gear writes: it checks who may change them,
+// then writes as the service. The generic metadata route answers a write
+// with the tenant clamp -- "you are a member" -- so without this a member
+// could unprotect a production environment, or forge a deployment record,
+// by writing the document directly (ADR-0043).
+//
+// The core's own documents are listed here; a kit's gear registers its own
+// in its module (`GearHeldMetadata`, ADR-0079 §4), and
+// `rules::is_gear_held` reads every registration.
+inventory::submit! {
+    GearHeldMetadata {
+        gear: "studio-core",
+        type_ids: &[
+            crate::organizations::LOGO_METADATA_TYPE,
+            // Base kits (on the root) and an organization's kits (ADR-0069 §4).
+            crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
+        ],
+    }
+}
 
 /// Is this a caller's own write to a document only its gear writes?
 fn is_gear_held_write(request: &EvaluationRequest) -> bool {
@@ -766,7 +1013,7 @@ fn is_gear_held_write(request: &EvaluationRequest) -> bool {
             .properties
             .get(AM_TYPE_ID_PROPERTY)
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|type_id| GEAR_HELD_METADATA.contains(&type_id))
+            .is_some_and(rules::is_gear_held)
 }
 
 /// The tenant that OWNS the resource under decision, as the PEP declared it.
@@ -843,6 +1090,13 @@ fn decide_mirror(request: &EvaluationRequest, sync: Option<Uuid>) -> MirrorDecis
     } else {
         MirrorDecision::Deny
     }
+}
+
+/// The subject of whichever gear registered itself as the artifact sync
+/// ([`MirrorSyncSubject`], ADR-0079 §4); `None` when none did.
+async fn registered_sync_subject(hub: &ClientHub) -> Option<Uuid> {
+    let identity = hub.get::<dyn MirrorSyncSubject>().ok()?;
+    identity.subject_id().await
 }
 
 /// The family a GTS type id belongs to: everything before the first `~`.
@@ -969,10 +1223,27 @@ impl AuthZResolverPluginClient for Service {
         &self,
         request: EvaluationRequest,
     ) -> Result<EvaluationResponse, AuthZResolverError> {
+        // A service a gear vouches for answers by its rule and nothing else:
+        // its token's tenant is the root, whose subtree is everything.
+        if let Some(rule) = rules::rule_for(&request) {
+            return Ok(self.decide_service_rule(&request, rule).await);
+        }
+        // A target tenant the caller named is theirs only if they reach it.
+        if let Some(target) = foreign_target(&request)
+            && !self.reaches_target(&request, target).await
+        {
+            info!(
+                subject = %request.subject.id,
+                %target,
+                resource_type = %request.resource.resource_type,
+                "studio-authz: refused a request about a tenant the caller does not reach"
+            );
+            return Ok(deny());
+        }
         let (tid, privilege) = match Plan::for_request(&request) {
             Plan::Deny => return Ok(deny()),
             Plan::Clamp(tid) => {
-                let tids = self.reachable_tenants(&request, tid).await;
+                let tids = self.clamp_tenants(&request, tid).await;
                 return Ok(tenant_clamp(&request, &tids));
             }
             Plan::AccessConfigWrite { tid, organization } => {
@@ -990,7 +1261,7 @@ impl AuthZResolverPluginClient for Service {
                 };
                 return Ok(match decide_mirror(&request, sync) {
                     MirrorDecision::Clamp => {
-                        let tids = self.reachable_tenants(&request, tid).await;
+                        let tids = self.clamp_tenants(&request, tid).await;
                         tenant_clamp(&request, &tids)
                     }
                     MirrorDecision::Deny => {
@@ -1017,9 +1288,16 @@ impl AuthZResolverPluginClient for Service {
         // TODO(step 4): resolve the subject's Teams (RG groups) for team grants.
         let subject_teams: Vec<String> = Vec::new();
 
-        let project_scopes = match decide(&subjects, &read, &subject_teams, privilege) {
+        let membership = self.membership_role_in(&request, tid).await;
+        let project_scopes = match decide_as(
+            &subjects,
+            &read,
+            &subject_teams,
+            privilege,
+            membership.as_deref(),
+        ) {
             RoleDecision::Clamp => {
-                let tids = self.reachable_tenants(&request, tid).await;
+                let tids = self.clamp_tenants(&request, tid).await;
                 return Ok(tenant_clamp(&request, &tids));
             }
             RoleDecision::Tenant => return Ok(tenant_clamp(&request, &[tid])),
@@ -1065,6 +1343,75 @@ impl AuthZResolverPluginClient for Service {
 }
 
 /* ── Helpers ── */
+
+/// The caller's home tenant: the one their token names
+/// (`subject.properties["tenant_id"]`, put there by every PEP).
+fn home_tenant(request: &EvaluationRequest) -> Option<Uuid> {
+    request
+        .subject
+        .properties
+        .get("tenant_id")
+        .and_then(|v| v.as_str())
+        .and_then(|s| Uuid::parse_str(s).ok())
+}
+
+/// The tenant a request is about when the PEP named one that is not the
+/// caller's home (`AccessRequest::context_tenant_id`; graph-storage does it
+/// for `?tenant=`). `None` for the ordinary request, about the caller's own.
+fn foreign_target(request: &EvaluationRequest) -> Option<Uuid> {
+    let target = request.context.tenant_context.as_ref()?.root_id?;
+    (home_tenant(request) != Some(target)).then_some(target)
+}
+
+/// Is `target`, or a tenant above it, one of `reach`? `parent_of` walks up;
+/// a tenant it cannot place ends the walk, and the answer is no.
+async fn target_reached<F, Fut>(target: Uuid, reach: &[Uuid], parent_of: F) -> bool
+where
+    F: Fn(Uuid) -> Fut,
+    Fut: std::future::Future<Output = Option<Uuid>>,
+{
+    let mut tenant = target;
+    for _ in 0..MAX_TENANT_DEPTH {
+        if reach.contains(&tenant) {
+            return true;
+        }
+        match parent_of(tenant).await {
+            Some(parent) if parent != tenant => tenant = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The role the nearest organization at or above `tenant` that `memberships`
+/// holds actively projects ([`crate::access_config::projected_role`]). The
+/// platform root never counts. `parent_of` walks up; a tenant it cannot
+/// place ends the walk with nothing.
+async fn projected_membership_role<F, Fut>(
+    memberships: &[crate::user_profile::SubjectMembership],
+    tenant: Uuid,
+    parent_of: F,
+) -> Option<&'static str>
+where
+    F: Fn(Uuid) -> Fut,
+    Fut: std::future::Future<Output = Option<Uuid>>,
+{
+    let root = PLATFORM_ROOT;
+    let mut at = tenant;
+    for _ in 0..MAX_TENANT_DEPTH {
+        if at == root {
+            return None;
+        }
+        if let Some(m) = memberships.iter().find(|m| m.org_id == at) {
+            return crate::access_config::projected_role(&m.role, &m.status);
+        }
+        match parent_of(at).await {
+            Some(parent) if parent != at => at = parent,
+            _ => return None,
+        }
+    }
+    None
+}
 
 /// The tenant-isolation constraint set: owner-tenant is `tid`, plus the
 /// hierarchy subtree branches when the caller supports them. Returned as a bare
@@ -1129,6 +1476,20 @@ fn tenant_constraints(request: &EvaluationRequest, tids: &[Uuid]) -> Vec<Constra
 
 /// static-authz behaviour: allow, clamped to the context tenant (+ subtree).
 /// Append the ones that are not already there, preserving order.
+/// Does the tenant a request arrived with join the clamp?
+///
+/// Any tenant but the platform root does. The root does for a service — a
+/// gear acting as itself, a client-credentials token — and for the artifact
+/// sync, which has a tenant and no memberships. For anyone else the root's
+/// subtree, every organization, is reached through a membership of the root
+/// (a platform administrator) or not at all: an organization's objects need
+/// its membership.
+fn home_in_reach(tid: Uuid, subject_type: Option<&str>, is_sync: bool) -> bool {
+    tid != PLATFORM_ROOT
+        || is_sync
+        || matches!(subject_type, Some("service" | SERVICE_SUBJECT_TYPE))
+}
+
 fn extend_unique(into: &mut Vec<Uuid>, more: &[Uuid]) {
     for id in more {
         if !into.contains(id) {
@@ -1138,6 +1499,11 @@ fn extend_unique(into: &mut Vec<Uuid>, more: &[Uuid]) {
 }
 
 fn tenant_clamp(request: &EvaluationRequest, tids: &[Uuid]) -> EvaluationResponse {
+    // No tenant at all reaches nothing a tenant owns; a resource that
+    // declares no tenant property is not narrowed by one either way.
+    if tids.is_empty() && !tenant_constraints(request, &[Uuid::nil()]).is_empty() {
+        return deny();
+    }
     EvaluationResponse {
         decision: true,
         context: EvaluationResponseContext {
@@ -1188,7 +1554,7 @@ mod tests {
     const TENANT: Uuid = Uuid::from_u128(0x7e1a);
     const SUBJECT: Uuid = Uuid::from_u128(0x5ab1);
 
-    fn request(resource_type: &str) -> EvaluationRequest {
+    pub(super) fn request(resource_type: &str) -> EvaluationRequest {
         EvaluationRequest {
             subject: Subject {
                 id: SUBJECT,
@@ -1527,7 +1893,18 @@ mod tests {
     /// through, and reading them stays a member's right.
     #[test]
     fn environments_and_deployments_are_written_by_their_gear_alone() {
-        for type_id in GEAR_HELD_METADATA {
+        // Every document that was gear-held before the access-rules port
+        // (ADR-0079 §4), whether the core or a kit's gear registers it now.
+        let held = [
+            crate::environments::ENVIRONMENTS_METADATA_TYPE,
+            crate::usage::PRICES_METADATA_TYPE,
+            crate::usage::BUDGETS_METADATA_TYPE,
+            crate::environments::DEPLOYMENTS_METADATA_TYPE,
+            crate::organizations::LOGO_METADATA_TYPE,
+            crate::product::EXPLANATIONS_METADATA_TYPE,
+            crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
+        ];
+        for type_id in held {
             for action in ["write", "delete"] {
                 assert_eq!(
                     Plan::for_request(&metadata_request(action, type_id, Some(ORG))),
@@ -1551,6 +1928,62 @@ mod tests {
             Plan::for_request(&metadata_request("write", bindings, Some(ORG))),
             Plan::Clamp(TENANT)
         );
+    }
+
+    struct FixedSync(Uuid);
+
+    #[async_trait]
+    impl MirrorSyncSubject for FixedSync {
+        async fn subject_id(&self) -> Option<Uuid> {
+            Some(self.0)
+        }
+    }
+
+    /// The sync is whoever registered as it: nobody before a registration,
+    /// the registered subject after.
+    #[tokio::test]
+    async fn the_registered_sync_subject_is_consulted() {
+        let hub = ClientHub::new();
+        assert_eq!(registered_sync_subject(&hub).await, None);
+        let sync = Uuid::from_u128(0x5e_c0de);
+        hub.register::<dyn MirrorSyncSubject>(Arc::new(FixedSync(sync)));
+        assert_eq!(registered_sync_subject(&hub).await, Some(sync));
+    }
+
+    /// A test gear's registration, to prove the PDP reads registrations
+    /// rather than a list of its own.
+    const TEST_HELD_TYPE: &str =
+        "gts.cf.core.am.tenant_metadata.v1~cf.studio.test.authz_port_held.v1~";
+    inventory::submit! {
+        GearHeldMetadata {
+            gear: "studio-authz-port-test",
+            type_ids: &[TEST_HELD_TYPE],
+        }
+    }
+
+    /// A gear-held type registered by a gear the core does not name is
+    /// consulted: a member's write is refused, a read is clamped, and the
+    /// gear's service write goes through.
+    #[test]
+    fn a_gear_registered_held_type_is_consulted() {
+        assert!(rules::is_gear_held(TEST_HELD_TYPE));
+        for action in ["write", "delete"] {
+            assert_eq!(
+                Plan::for_request(&metadata_request(action, TEST_HELD_TYPE, Some(ORG))),
+                Plan::Deny
+            );
+        }
+        assert_eq!(
+            Plan::for_request(&metadata_request("read", TEST_HELD_TYPE, Some(ORG))),
+            Plan::Clamp(TENANT)
+        );
+        let mut service = metadata_request("write", TEST_HELD_TYPE, Some(ORG));
+        service.context.token_scopes = vec!["*".to_owned()];
+        service.subject.subject_type = Some(SERVICE_SUBJECT_TYPE.to_owned());
+        assert_eq!(Plan::for_request(&service), Plan::Clamp(TENANT));
+        assert!(!rules::is_gear_held(
+            "gts.cf.core.am.tenant_metadata.v1~cf.studio.test.unregistered.v1~"
+        ));
     }
 
     /// The barrier is for one document, not for tenant metadata at large.
@@ -1758,6 +2191,52 @@ mod tests {
             decide(&one("ada"), &cfg, &[], "access.manage"),
             RoleDecision::Deny,
             "ADR-0011 §7: a role is denied operations outside its privilege set"
+        );
+    }
+
+    /// Dev 2026-11-26: an `admin` member of an organization on the `roles`
+    /// model held no stored grant and was refused every domain object (kits,
+    /// the domain query, the gear documents). Their membership projects the
+    /// `admin` role; demoted to `member`, it projects nothing again.
+    #[test]
+    fn an_admin_membership_reads_and_writes_domain_objects_until_it_is_demoted() {
+        // The organization's own ladder, as Dev's c31da936 has it: `admin`
+        // carries `*.view` and `*.edit` privileges, which imply the domain's.
+        let cfg = found(
+            "roles",
+            serde_json::json!([{ "key": "admin", "privileges": ["project.view", "project.edit", "people.view"] }]),
+            serde_json::json!([org_grant("someone-else", "owner")]),
+        );
+        let admin = crate::access_config::projected_role("admin", "active");
+        for privilege in ["domain.view", "domain.edit"] {
+            assert_eq!(
+                decide_as(&one("ada"), &cfg, &[], privilege, admin),
+                RoleDecision::Tenant,
+                "{privilege}"
+            );
+            let demoted = crate::access_config::projected_role("member", "active");
+            assert_eq!(
+                decide_as(&one("ada"), &cfg, &[], privilege, demoted),
+                RoleDecision::Deny,
+                "{privilege} after demotion"
+            );
+            let suspended = crate::access_config::projected_role("admin", "suspended");
+            assert_eq!(
+                decide_as(&one("ada"), &cfg, &[], privilege, suspended),
+                RoleDecision::Deny,
+                "{privilege} while suspended"
+            );
+        }
+        // What the organization's ladder leaves out, the administrator lacks.
+        assert_eq!(
+            decide_as(&one("ada"), &cfg, &[], "access.manage", admin),
+            RoleDecision::Deny
+        );
+        // The tenant model is untouched by the projection.
+        let tenant = found("tenant", serde_json::json!([]), serde_json::json!([]));
+        assert_eq!(
+            decide_as(&one("ada"), &tenant, &[], "domain.view", admin),
+            RoleDecision::Clamp
         );
     }
 
@@ -2048,3 +2527,157 @@ mod selection_tests {
         }
     }
 }
+
+/// A target tenant the request names (`?tenant=`), and service rules.
+#[cfg(test)]
+mod target_tests {
+    use authz_resolver_sdk::{EvaluationRequest, TenantContext};
+    use uuid::Uuid;
+
+    use super::tests::request;
+    use super::*;
+
+    /* ── A target tenant the request names (`?tenant=`) ── */
+
+    const HOME: Uuid = Uuid::from_u128(0x40e);
+    const ORG: Uuid = Uuid::from_u128(0x0e6);
+    const WORKSPACE: Uuid = Uuid::from_u128(0x3e5);
+    const PROJECT: Uuid = Uuid::from_u128(0x9e0);
+    const ROOT: Uuid = Uuid::from_u128(1);
+
+    fn with_home(mut r: EvaluationRequest, home: Uuid, target: Option<Uuid>) -> EvaluationRequest {
+        r.subject
+            .properties
+            .insert("tenant_id".into(), serde_json::json!(home.to_string()));
+        r.context.tenant_context = target.map(|t| TenantContext {
+            root_id: Some(t),
+            ..TenantContext::default()
+        });
+        r
+    }
+
+    /// root ← org ← workspace ← project; HOME hangs off the root on its own.
+    async fn parent(t: Uuid) -> Option<Uuid> {
+        match t {
+            t if t == PROJECT => Some(WORKSPACE),
+            t if t == WORKSPACE => Some(ORG),
+            t if t == ORG || t == HOME => Some(ROOT),
+            _ => None,
+        }
+    }
+
+    fn membership(org: Uuid, role: &str, status: &str) -> crate::user_profile::SubjectMembership {
+        crate::user_profile::SubjectMembership {
+            org_id: org,
+            role: role.to_owned(),
+            status: status.to_owned(),
+        }
+    }
+
+    /// The projection finds the organization a project or workspace lies in,
+    /// and nothing else: not another organization's membership, not a
+    /// suspended one, not the platform root's.
+    #[tokio::test]
+    async fn a_membership_projects_its_role_into_the_tenants_of_its_organization_only() {
+        let admin = [membership(ORG, "admin", "active")];
+        for at in [ORG, WORKSPACE, PROJECT] {
+            assert_eq!(
+                projected_membership_role(&admin, at, parent).await,
+                Some("admin")
+            );
+        }
+        assert_eq!(projected_membership_role(&admin, HOME, parent).await, None);
+        let elsewhere = [membership(HOME, "admin", "active")];
+        assert_eq!(
+            projected_membership_role(&elsewhere, PROJECT, parent).await,
+            None
+        );
+        let suspended = [membership(ORG, "admin", "suspended")];
+        assert_eq!(
+            projected_membership_role(&suspended, PROJECT, parent).await,
+            None
+        );
+        let member = [membership(ORG, "member", "active")];
+        assert_eq!(
+            projected_membership_role(&member, PROJECT, parent).await,
+            None
+        );
+        let platform = [membership(ROOT, "owner", "active")];
+        assert_eq!(
+            projected_membership_role(&platform, PROJECT, parent).await,
+            None
+        );
+    }
+
+    #[test]
+    fn a_target_is_foreign_only_when_it_is_not_the_callers_home() {
+        let node = "gts.cf.core.graph.node.v1~";
+        assert_eq!(foreign_target(&with_home(request(node), HOME, None)), None);
+        assert_eq!(
+            foreign_target(&with_home(request(node), HOME, Some(HOME))),
+            None
+        );
+        assert_eq!(
+            foreign_target(&with_home(request(node), HOME, Some(PROJECT))),
+            Some(PROJECT)
+        );
+    }
+
+    /// The hole this closes: a token reached any tenant's graph by naming it.
+    /// A member of the organization reaches its projects; nobody else does.
+    #[tokio::test]
+    async fn a_target_is_reached_only_through_a_tenant_above_it() {
+        assert!(target_reached(PROJECT, &[HOME, ORG], parent).await);
+        assert!(target_reached(ORG, &[HOME, ORG], parent).await);
+        assert!(!target_reached(PROJECT, &[HOME], parent).await);
+        // A home under the root does not reach its siblings.
+        assert!(!target_reached(ORG, &[HOME], parent).await);
+        // A tenant nobody can place is not reached.
+        assert!(!target_reached(Uuid::from_u128(0xdead), &[HOME], parent).await);
+        // The root's subtree is everything, as account-management says.
+        assert!(target_reached(PROJECT, &[ROOT], parent).await);
+    }
+
+    #[tokio::test]
+    async fn a_cycle_in_the_tree_ends_in_no() {
+        let looped = |t: Uuid| async move { Some(if t == ORG { PROJECT } else { ORG }) };
+        assert!(!target_reached(PROJECT, &[HOME], looped).await);
+    }
+
+    /* ── Service rules (ADR-0079 access-rules port) ── */
+
+    const SERVICE: Uuid = Uuid::from_u128(0x5e6a);
+
+    static RULE: rules::ServiceRule = rules::ServiceRule {
+        gear: "test",
+        subject: || Some(SERVICE),
+        resource_types: &["gts.cf.core.graph.node.v1~"],
+        kit: "test-kit",
+    };
+
+    #[test]
+    fn a_service_rule_admits_its_resources_in_a_named_target_only() {
+        let node = "gts.cf.core.graph.node.v1~";
+        let r = with_home(request(node), ROOT, Some(PROJECT));
+        assert_eq!(
+            rules::decide(&RULE, &r, foreign_target(&r)),
+            rules::RuleDecision::IfKit { target: PROJECT }
+        );
+        // Its home is the root: without a target it has nothing to do.
+        let r = with_home(request(node), ROOT, None);
+        assert_eq!(
+            rules::decide(&RULE, &r, foreign_target(&r)),
+            rules::RuleDecision::Deny
+        );
+        // Anything the rule does not list, AM tenants included, is refused.
+        let r = with_home(request("gts.cf.core.am.tenant.v1~"), ROOT, Some(PROJECT));
+        assert_eq!(
+            rules::decide(&RULE, &r, foreign_target(&r)),
+            rules::RuleDecision::Deny
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "root_home_tests.rs"]
+mod root_home_tests;

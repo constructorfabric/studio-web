@@ -179,7 +179,13 @@ fn shape(o: &Outcome) -> Value {
         "items": o.rows.items.iter().map(|r| r.to_json()).collect::<Vec<_>>(),
         "total": o.rows.total,
         "complete": o.rows.complete,
-        "groups": o.groups.as_ref().map(|gs| gs.iter().map(|g| json!({"key": g.key, "count": g.count})).collect::<Vec<_>>()),
+        "groups": o.groups.as_ref().map(|gs| gs.iter().map(|g| {
+            let mut out = json!({"key": g.key, "count": g.count});
+            for (k, v) in &g.folds {
+                out[k] = v.clone();
+            }
+            out
+        }).collect::<Vec<_>>()),
     })
 }
 
@@ -232,11 +238,58 @@ async fn files_and_their_subtypes_share_fields_in_both_readers() {
         {"op":"upsert", "type":"repository-file", "key":"readme", "value":{"name":"README.md", "media_type":"text/markdown", "revision":"abc"}}
     ])).await;
     p.fill().await;
-    for ty in ["file", "repository-file"] {
+    // `file` reads what extends it too; the subtype only itself.
+    for (ty, total) in [("file", 2), ("repository-file", 1)] {
         let result = p.same(ty, json!({"fields":["name", "media_type"], "order_by":[{"field":"name", "direction":"asc"}]})).await;
-        assert_eq!(result["total"], 1);
+        assert_eq!(result["total"], total, "{ty}");
         assert!(result["items"][0]["value"]["media_type"].is_string());
     }
+    // `_type` narrows by the concrete type, in SQL as in memory.
+    for (w, want) in [
+        (
+            json!({"_type": {"_eq": "repository-file"}}),
+            vec!["README.md"],
+        ),
+        (
+            json!({"_type": {"_nin": ["repository-file"]}}),
+            vec!["interview.txt"],
+        ),
+        (
+            json!({"_or": [{"_type": {"_eq": "file"}}, {"name": {"_eq": "README.md"}}]}),
+            vec!["README.md", "interview.txt"],
+        ),
+        (json!({"_type": {"_in": []}}), vec![]),
+    ] {
+        let result = p
+            .same("file", json!({"where": w, "order_by":[{"field":"name"}]}))
+            .await;
+        assert_eq!(names(&result), want, "{w}");
+    }
+}
+
+/// `project_ids` reads several projects in one statement, the same as the
+/// graph reads them one by one.
+#[tokio::test]
+async fn several_projects_answer_the_same_from_postgres() {
+    let p = Pair::new(Uuid::new_v4()).await;
+    let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    p.write(json!([
+        {"op": "upsert", "type": "team", "key": "x", "project_id": a.to_string(), "value": {"name": "in a"}},
+        {"op": "upsert", "type": "team", "key": "y", "project_id": b.to_string(), "value": {"name": "in b"}},
+        {"op": "upsert", "type": "team", "key": "z", "project_id": c.to_string(), "value": {"name": "in c"}},
+    ]))
+    .await;
+    p.fill().await;
+    let q = Query::from_json(
+        json!({"type": "team", "project_ids": [a.to_string(), c.to_string()],
+        "order_by": [{"field": "name"}]}),
+    )
+    .expect("query");
+    let g = p.graph.query(&p.ctx, &q).await.unwrap();
+    let s = p.sql.query(&p.ctx, &q).await.unwrap();
+    assert_eq!(s.source, "read_model");
+    assert_eq!(shape(&g), shape(&s));
+    assert_eq!(names(&shape(&s)), ["in a", "in c"]);
 }
 
 #[tokio::test]
@@ -259,10 +312,35 @@ async fn filters_answer_the_same_from_postgres_as_from_the_graph() {
         json!({"status": {"_gt": "identified"}}),
         json!({"title": {"_contains": "db"}}),
         json!({"title": {"_contains": "OUTAGE"}}),
+        json!({"title": {"_ilike": "%DB%"}}),
+        json!({"title": {"_ilike": "db%"}}),
+        json!({"title": {"_nilike": "%outage%"}}),
+        json!({"impact": {"_ilike": "h_gh"}}),
+        json!({"status": {"_nilike": "C%"}}),
+        json!({"score": {"_ilike": "0.%"}}),
+        json!({"score": {"_nilike": "%5"}}),
         json!({"_or": [{"impact": {"_eq": "low"}}, {"score": {"_gte": 0.9}}]}),
         json!({"_and": [{"impact": {"_eq": "high"}}, {"_not": {"status": {"_is_null": true}}}]}),
         json!({"score": {"_eq": "unknown"}}),
         json!({"score": {"_gt": "a"}}),
+        // Equality as containment, mixed with the typed reading: a string
+        // never equals a number, nor a number a string.
+        json!({"score": {"_in": ["unknown", 2]}}),
+        json!({"score": {"_nin": ["unknown", 2]}}),
+        json!({"score": {"_neq": "unknown"}}),
+        json!({"impact": {"_in": ["high", 2]}}),
+        json!({"_or": [{"impact": {"_eq": "low"}}, {"status": {"_eq": "closed"}}]}),
+    ] {
+        p.same("risk", json!({"where": w, "limit": 200})).await;
+    }
+    // A list past the OR form's length is one test of the list.
+    let mut long: Vec<Value> = (0..30).map(|i| json!(format!("level-{i}"))).collect();
+    long.push(json!("high"));
+    long.push(json!("unknown"));
+    for w in [
+        json!({"impact": {"_in": long}}),
+        json!({"score": {"_in": long}}),
+        json!({"impact": {"_nin": long}}),
     ] {
         p.same("risk", json!({"where": w, "limit": 200})).await;
     }
@@ -275,6 +353,15 @@ async fn filters_answer_the_same_from_postgres_as_from_the_graph() {
         json!({"aliases": {"_contains": "kernel"}}),
         json!({"aliases": {"_contains": "KERNEL"}}),
         json!({"name": {"_contains": "or"}}),
+        json!({"name": {"_ilike": "c%"}}),
+        json!({"name": {"_ilike": "C_RE"}}),
+        json!({"aliases": {"_ilike": "%"}}),
+        json!({"aliases": {"_nilike": "%"}}),
+        // A list holding a value does not equal it, in either reader.
+        json!({"aliases": {"_eq": "kernel"}}),
+        json!({"aliases": {"_in": ["kernel", "base"]}}),
+        json!({"aliases": {"_neq": "kernel"}}),
+        json!({"name": {"_in": ["Core", "Nobody"]}}),
     ] {
         p.same("team", json!({"where": w})).await;
     }
@@ -638,6 +725,59 @@ async fn a_project_grant_narrows_the_sql_root_its_total_and_its_relations() {
         .await
         .unwrap();
     assert_eq!(out.rows.items[0].relations["delivers"].total, 1);
+}
+
+/// The caller may read every type but `project`.
+struct NoProjects;
+#[async_trait::async_trait]
+impl ObjectPolicy for NoProjects {
+    async fn access(
+        &self,
+        ctx: &SecurityContext,
+        _action: &str,
+        entity: Option<&str>,
+    ) -> Result<Access, AccessError> {
+        if entity == Some("project") {
+            return Err(AccessError::Denied);
+        }
+        Ok(Access::new(ctx, AccessScope::allow_all(), None))
+    }
+}
+
+/// A related type the caller may not read is left out of a filter on
+/// related objects and of `include` in SQL too, with a warning.
+#[tokio::test]
+async fn a_related_type_is_read_under_its_own_grant_in_sql() {
+    let p = seeded().await;
+    let narrowed = DomainModelService::new(Arc::new(IndexedDomainStore::new(
+        p.inner.clone(),
+        p.mirror.clone(),
+    )))
+    .with_policy(Arc::new(NoProjects));
+    let q = query(
+        "team",
+        json!({"where": {"delivers": {"status": {"_eq": "active"}}}}),
+    );
+    assert_eq!(p.sql.query(&p.ctx, &q).await.unwrap().rows.total, 1);
+    let out = narrowed.query(&p.ctx, &q).await.unwrap();
+    assert_eq!(out.source, "read_model");
+    assert_eq!(out.rows.total, 0);
+    assert!(
+        out.warnings.iter().any(|w| w.contains("`project`")),
+        "{:?}",
+        out.warnings
+    );
+    let out = narrowed
+        .query(&p.ctx, &query("team", json!({"include": {"delivers": {}}})))
+        .await
+        .unwrap();
+    assert_eq!(out.rows.total, 2);
+    assert!(
+        out.rows
+            .items
+            .iter()
+            .all(|r| r.relations["delivers"].total == 0)
+    );
 }
 
 /// The SQL reader counts only when its page cannot say how many match: the
@@ -1332,4 +1472,347 @@ async fn a_project_subtype_is_a_project_in_both_readers_and_the_counts() {
     let counts = p.sql.type_counts(&p.ctx).await.unwrap().expect("filled");
     assert_eq!(counts.get("deals-project"), Some(&1));
     assert_eq!(counts.get("project"), Some(&1));
+}
+
+/// Project lifecycle's read of every project's phase (what the projects
+/// list's rollups carry) answers the same from Postgres as from the graph,
+/// and finds a project stored as a kit's subtype of Project (studio-web#1118).
+#[tokio::test]
+async fn every_project_s_phase_answers_the_same_from_postgres_and_finds_subtypes() {
+    let p = Pair::new(Uuid::new_v4()).await;
+    let kit: Value = serde_json::from_str(include_str!(
+        "../kit_registry/builtin/gears-project.kit.json"
+    ))
+    .expect("gears-project kit.json");
+    let overlay: super::super::kit_overlay::KitOverlay =
+        serde_json::from_value(kit["model"].clone()).expect("its model");
+    for service in [&p.sql, &p.graph] {
+        service
+            .sync_kit_model(&p.ctx, "gears-project", "1", Some(&overlay))
+            .await
+            .expect("the subtype");
+    }
+    let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    p.write(json!([
+        {"op": "upsert", "type": "project", "key": "a", "value": {"name": "A", "tenant_id": a.to_string(), "phase": "build", "phase_since": "2026-11-01T00:00:00Z"}},
+        {"op": "upsert", "type": "gears-project-project", "key": "b", "value": {"name": "B", "tenant_id": b.to_string(), "phase": "idea", "gear_repository": "acme/gears"}},
+        {"op": "upsert", "type": "project", "key": "c", "value": {"name": "C", "tenant_id": c.to_string()}},
+    ]))
+    .await;
+    p.fill().await;
+    let mut body = crate::project_lifecycle::phase::phases_query();
+    let ty = body
+        .as_object_mut()
+        .and_then(|o| o.remove("type"))
+        .and_then(|t| t.as_str().map(str::to_owned))
+        .expect("the query names its type");
+    let result = p.same(&ty, body).await;
+    let mut phases: Vec<(String, String)> = result["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["value"]["tenant_id"].as_str().unwrap().to_owned(),
+                r["value"]["phase"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    phases.sort();
+    let mut want = vec![
+        (a.to_string(), "build".to_owned()),
+        (b.to_string(), "idea".to_owned()),
+    ];
+    want.sort();
+    assert_eq!(phases, want, "a project without a phase is not listed");
+}
+
+/// A fill that keeps failing is not tried every minute for good: each failure
+/// in a row doubles the wait, up to an hour, and a success starts over.
+#[test]
+fn a_fill_that_keeps_failing_waits_longer_each_time() {
+    use std::time::{Duration, Instant};
+    let wait = super::fill_retry_after;
+    assert_eq!(wait(1), Duration::from_secs(60));
+    assert_eq!(wait(2), Duration::from_secs(120));
+    assert_eq!(wait(4), Duration::from_secs(480));
+    assert_eq!(wait(7), Duration::from_secs(3600), "capped at an hour");
+    assert_eq!(wait(u32::MAX), Duration::from_secs(3600));
+
+    let fills = FillState::default();
+    let tenant = Uuid::new_v4();
+    let back_date = |by: u64| {
+        fills.failed_at.lock().unwrap().get_mut(&tenant).unwrap().0 =
+            Instant::now() - Duration::from_secs(by);
+    };
+    assert!(fills.claim(tenant));
+    fills.release(tenant, true);
+    assert!(!fills.claim(tenant), "a failed fill waits");
+    back_date(61);
+    assert!(
+        fills.claim(tenant),
+        "and is tried again after the first wait"
+    );
+    fills.release(tenant, true);
+    back_date(61);
+    assert!(!fills.claim(tenant), "the second wait is longer");
+    back_date(121);
+    assert!(fills.claim(tenant));
+    fills.release(tenant, false);
+    assert!(fills.claim(tenant), "a success clears the count");
+}
+
+/// A gear's read of every match by a field is read unordered and ordered in
+/// process: the same rows in the same order as Postgres's `ORDER BY` gives a
+/// page of them, mixed kinds and absent values included.
+#[tokio::test]
+async fn a_read_of_every_match_orders_as_the_sql_does() {
+    let p = seeded().await;
+    for order in [
+        json!([{"field": "title"}]),
+        json!([{"field": "title", "direction": "desc"}]),
+        json!([{"field": "impact"}, {"field": "title", "direction": "desc"}]),
+        // Numbers, text, `null` and absent in one key, both ways.
+        json!([{"field": "score"}]),
+        json!([{"field": "score", "direction": "desc"}]),
+        json!([{"field": "status", "direction": "desc"}, {"field": "score"}]),
+    ] {
+        let every = Query::from_json(json!({"type": "risk", "order_by": order})).expect("query");
+        // With a limit the read model pages with its `ORDER BY`.
+        let paged = Query::from_json(json!({"type": "risk", "order_by": order, "limit": 1000}))
+            .expect("query");
+        let a = p.sql.query_bulk(&p.ctx, &every).await.expect("every match");
+        let b = p.sql.query_bulk(&p.ctx, &paged).await.expect("a page");
+        assert_eq!(a.source, "read_model");
+        assert_eq!(shape(&a), shape(&b), "order {order}");
+        assert_eq!(a.rows.total, 7);
+    }
+    // Where every value is of one kind, the graph's order is the same.
+    p.same_bulk(json!({"type": "risk", "order_by": [{"field": "title"}]}))
+        .await;
+    p.same_bulk(json!({"type": "risk", "where": {"_not": {"score": {"_eq": "unknown"}}}, "order_by": [{"field": "score", "direction": "desc"}]}))
+        .await;
+}
+
+// ── Filters on related objects, folds and buckets ─────────────────────────
+
+#[tokio::test]
+async fn relation_filters_answer_the_same() {
+    let p = seeded().await;
+    let order = json!([{"field": "name"}]);
+    for (ty, w) in [
+        ("team", json!({"delivers": {"status": {"_eq": "paused"}}})),
+        ("team", json!({"delivers": {"status": {"_eq": "active"}}})),
+        (
+            "team",
+            json!({"_not": {"delivers": {"status": {"_eq": "active"}}}}),
+        ),
+        (
+            "team",
+            json!({"delivers": {"_or": [{"name": {"_eq": "Apollo"}}, {"name": {"_eq": "Gemini"}}]}}),
+        ),
+        ("team", json!({"delivers": {"id": {"_in": []}}})),
+        (
+            "team",
+            json!({"name": {"_eq": "Edge"}, "delivers": {"name": {"_contains": "gem"}}}),
+        ),
+        ("project", json!({"~delivers": {"name": {"_eq": "Core"}}})),
+        (
+            "project",
+            json!({"~delivers": {"aliases": {"_contains": "kernel"}}}),
+        ),
+        (
+            "project",
+            json!({"_or": [{"status": {"_eq": "active"}}, {"~delivers": {"name": {"_eq": "Edge"}}}]}),
+        ),
+    ] {
+        p.same(ty, json!({"where": w, "order_by": order})).await;
+    }
+    let teams = p
+        .same(
+            "team",
+            json!({"where": {"delivers": {"status": {"_eq": "paused"}}}, "order_by": order}),
+        )
+        .await;
+    assert_eq!(names(&teams), ["Core", "Edge"]);
+    let projects = p
+        .same(
+            "project",
+            json!({"where": {"~delivers": {"name": {"_eq": "Core"}}}, "order_by": order}),
+        )
+        .await;
+    assert_eq!(names(&projects), ["Apollo", "Gemini"]);
+
+    // A cursor over a relation filter walks the same pages.
+    let first = p
+        .same(
+            "project",
+            json!({"where": {"~delivers": {"name": {"_eq": "Core"}}}, "order_by": order, "limit": 1}),
+        )
+        .await;
+    assert_eq!(names(&first), ["Apollo"]);
+}
+
+#[tokio::test]
+async fn a_relation_filter_reads_only_what_the_caller_may_in_sql() {
+    let org = Org::new();
+    let (mine, theirs) = (org.mine, org.theirs);
+    let p = Pair::new(org.org).await;
+    p.write(json!([
+        {"op": "upsert", "type": "team", "key": "core", "project_id": mine.to_string(), "value": {"name": "core"}, "as": "core"},
+        {"op": "upsert", "type": "project", "key": "apollo", "project_id": mine.to_string(), "value": {"name": "apollo"}, "as": "a"},
+        {"op": "upsert", "type": "project", "key": "gemini", "project_id": theirs.to_string(), "value": {"name": "gemini"}, "as": "g"},
+        {"op": "link", "relation": "team.delivers", "from": "$core", "to": "$a"},
+        {"op": "link", "relation": "team.delivers", "from": "$core", "to": "$g"},
+    ]))
+    .await;
+    p.fill().await;
+    let narrowed = DomainModelService::new(Arc::new(IndexedDomainStore::new(
+        p.inner.clone(),
+        p.mirror.clone(),
+    )))
+    .with_policy(Arc::new(OneProject(org)));
+    let (narrowed, ctx) = (&narrowed, &p.ctx);
+    let total = move |name: &'static str| async move {
+        let out = narrowed
+            .query(
+                ctx,
+                &query(
+                    "team",
+                    json!({"where": {"delivers": {"name": {"_eq": name}}}}),
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.source, "read_model");
+        out.rows.total
+    };
+    assert_eq!(total("apollo").await, 1);
+    assert_eq!(total("gemini").await, 0, "a hidden object does not match");
+}
+
+/// Projects with versions (numbers, a decimal, a word, none) and start
+/// times (offsets, a bare date, a word, an impossible day).
+async fn versioned() -> Pair {
+    let p = Pair::new(Uuid::new_v4()).await;
+    p.write(json!([
+        {"op": "upsert", "type": "project", "key": "a", "value": {"name": "a", "status": "active", "version": 3, "started_at": "2026-03-02T10:00:00Z"}},
+        {"op": "upsert", "type": "project", "key": "b", "value": {"name": "b", "status": "active", "version": 5, "started_at": "2026-03-08T23:30:00-02:00"}},
+        {"op": "upsert", "type": "project", "key": "c", "value": {"name": "c", "status": "paused", "version": 1.5, "started_at": "2026-01-31"}},
+        {"op": "upsert", "type": "project", "key": "d", "value": {"name": "d", "status": "active", "version": "seven", "started_at": "not a date"}},
+        {"op": "upsert", "type": "project", "key": "e", "value": {"name": "e", "status": "paused", "version": null, "started_at": "2026-02-30T00:00:00Z"}},
+        {"op": "upsert", "type": "project", "key": "f", "value": {"name": "f", "status": "planned", "version": 0.1, "started_at": "2026-03-04t01:00:00.1234567+03:00"}},
+        {"op": "upsert", "type": "project", "key": "g", "value": {"name": "g", "status": "planned", "version": 0.2}},
+    ]))
+    .await;
+    p.fill().await;
+    p
+}
+
+#[tokio::test]
+async fn folds_and_buckets_answer_the_same() {
+    let p = versioned().await;
+    let all = json!({"sum": ["version"], "avg": ["version"], "min": ["version", "started_at"], "max": ["version", "started_at"]});
+    let with = |group_by: Value| {
+        let mut a = all.clone();
+        a["group_by"] = group_by;
+        json!({"aggregate": a})
+    };
+    let by_status = p.same("project", with(json!(["status"]))).await;
+    assert_eq!(
+        by_status["groups"][0],
+        json!({"key": ["active"], "count": 3,
+            "sum": {"version": 8}, "avg": {"version": 4},
+            "min": {"version": 3, "started_at": "2026-03-02T10:00:00Z"},
+            "max": {"version": 5, "started_at": "not a date"}})
+    );
+    // 0.1 + 0.2 is 0.3 in decimals, which both readers fold in.
+    let planned = by_status["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["key"] == json!(["planned"]))
+        .cloned()
+        .unwrap();
+    assert_eq!(planned["sum"], json!({"version": 0.3}));
+    assert_eq!(planned["avg"], json!({"version": 0.15}));
+
+    let bucketed = |mut body: Value, bucket: &str| {
+        body["aggregate"]["bucket"] = json!({"started_at": bucket});
+        body
+    };
+    for bucket in ["day", "week", "month"] {
+        p.same("project", bucketed(with(json!(["started_at"])), bucket))
+            .await;
+        p.same(
+            "project",
+            bucketed(with(json!(["status", "started_at"])), bucket),
+        )
+        .await;
+    }
+    let by_month = p
+        .same(
+            "project",
+            json!({"aggregate": {"group_by": ["started_at"], "bucket": {"started_at": "month"}}}),
+        )
+        .await;
+    let mut keys: Vec<(String, u64)> = by_month["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| (g["key"][0].to_string(), g["count"].as_u64().unwrap()))
+        .collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            ("\"2026-01-01\"".to_string(), 1),
+            ("\"2026-03-01\"".to_string(), 3),
+            ("null".to_string(), 3),
+        ]
+    );
+
+    // No group: the whole match folded at once, and under a filter.
+    p.same("project", with(json!([]))).await;
+    let mut filtered = with(json!([]));
+    filtered["where"] = json!({"status": {"_neq": "paused"}});
+    p.same("project", filtered).await;
+    let mut none = with(json!(["status"]));
+    none["where"] = json!({"status": {"_eq": "archived"}});
+    let none = p.same("project", none).await;
+    assert_eq!(none["groups"], json!([]));
+}
+
+#[tokio::test]
+async fn folds_answer_the_same_without_rows_over_several_scopes() {
+    let p = Pair::new(Uuid::new_v4()).await;
+    let (a, b) = (SCOPE_A.to_string(), SCOPE_B.to_string());
+    p.write(json!([
+        {"op": "upsert", "type": "project", "key": "a1", "project_id": a, "value": {"name": "a1", "status": "active", "version": 2, "created_at": "2026-05-01T00:00:00Z"}},
+        {"op": "upsert", "type": "project", "key": "a2", "project_id": a, "value": {"name": "a2", "status": "active", "version": 4, "created_at": "2026-05-20T00:00:00Z"}},
+        {"op": "upsert", "type": "project", "key": "b1", "project_id": b, "value": {"name": "b1", "status": "paused", "version": 10, "created_at": "2026-06-02T00:00:00Z"}},
+        {"op": "upsert", "type": "project", "key": "c1", "project_id": SCOPE_C.to_string(), "value": {"name": "c1", "status": "active", "version": 100}},
+    ]))
+    .await;
+    p.fill().await;
+    let out = p
+        .same_bulk(json!({
+            "type": "project",
+            "project_ids": [a, b],
+            "limit": 0,
+            "aggregate": {
+                "group_by": ["created_at"], "bucket": {"created_at": "month"},
+                "sum": ["version"], "max": ["created_at"],
+            },
+        }))
+        .await;
+    assert_eq!(out["items"], json!([]));
+    assert_eq!(out["total"], json!(3));
+    assert_eq!(
+        out["groups"],
+        json!([
+            {"key": ["2026-05-01"], "count": 2, "sum": {"version": 6}, "max": {"created_at": "2026-05-20T00:00:00Z"}},
+            {"key": ["2026-06-01"], "count": 1, "sum": {"version": 10}, "max": {"created_at": "2026-06-02T00:00:00Z"}},
+        ])
+    );
 }

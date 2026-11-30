@@ -14,13 +14,40 @@ mod component_detail;
 mod cratesio;
 pub(crate) mod field_schema;
 mod frontx_gdl;
-mod gdl_literal;
 mod history;
-mod kit_gdl;
-pub(crate) use kit_gdl::{FILE as KIT_GDL_FILE, read as read_kit_gdl};
 mod memo;
+/// The Decisions block of an organization's Overview (ADR-0079 §4).
+pub mod overview_block;
+// What this gear registers, contributed to the offline GTS inventory
+// (`crate::gts_inventory`, ADR-0079 §4).
+inventory::submit! {
+    crate::gts_inventory::GtsSchemas {
+        gear: "studio-components-catalog",
+        schemas: inventory_entries,
+    }
+}
+
+/// This gear's documents as the inventory records them: the catalogue
+/// graph's, in both registries.
+fn inventory_entries() -> Vec<serde_json::Value> {
+    use crate::catalog_graph::gts;
+    use crate::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
+    let gear = "studio-components-catalog";
+    let mut out: Vec<serde_json::Value> = gts::type_schemas()
+        .into_iter()
+        .map(|s| entry(TYPES_REGISTRY, gear, BOOT_FAILS, s))
+        .collect();
+    for s in gts::graph_node_type_schemas()
+        .into_iter()
+        .chain(gts::graph_edge_type_schemas())
+    {
+        out.push(entry(GRAPH_STORAGE, gear, BOOT_FAILS, s));
+    }
+    out
+}
 mod ownership;
 pub mod port;
+mod project_components; // a project's components, derived when its repositories sync
 mod project_gears;
 mod quality;
 pub(crate) mod reference;
@@ -54,6 +81,7 @@ pub(crate) mod values;
 pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
     let mut out = crate::catalog_graph::needs_of("studio-components-catalog");
     out.push(registry_curation::request_need());
+    out.extend(project_components::VIEW.needs());
     out
 }
 
@@ -104,6 +132,10 @@ pub struct StudioComponentsCatalogGear {
 #[async_trait]
 impl Gear for StudioComponentsCatalogGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start.
+        if crate::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         // Register the catalog GTS type schemas (idempotent). The graph store is
         // resolved later, in the REST phase, where every gear is initialized.
         let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
@@ -122,6 +154,9 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
         let keyword = std::env::var("STUDIO_COMPONENTS_CATALOG_KEYWORD")
             .ok()
             .map(|s| s.trim().to_string())
@@ -167,6 +202,14 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         // The registry walk (ADR-0041): an organization's projects, read for
         // the components they declare. Resolved through the hub when it runs.
         service.set_hub(ctx.client_hub());
+        // A project's components beyond its gears, derived when one of its
+        // repositories is synced and kept (`crate::derived_view`): the
+        // Components tab reads them instead of the provider.
+        crate::tasks::sdk::register(Arc::new(crate::derived_view::DeriveTask::new(
+            Arc::new(project_components::ProjectComponents::new(ctx.client_hub())),
+            ctx.client_hub(),
+        )))?;
+        crate::derived_view::RecomputeOnSync::register(ctx.client_hub(), &project_components::VIEW);
         let config: CatalogConfig = ctx.config_or_default()?;
         crate::data_places::note(
             "studio-components-catalog",
@@ -244,3 +287,14 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         })
     }
 }
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
+// the core lists no kit's domain (`crate::api_contract`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-components-catalog",
+        kit: "components",
+    }
+}
+inventory::submit! { crate::api_contract::ApiDomain("studio-components-catalog") }

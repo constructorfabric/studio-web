@@ -4,12 +4,14 @@ import {
   ARTIFACT_NODE_TYPES,
   type ArtifactNodeDto,
   type SourceActivityListDto,
+  type SourceCloneStatusDto,
 } from '../api/artifactTypes';
 import type { SpecsPerSourceListDto } from '../api/documentTypes';
 import {
   activityScale,
   buildSourceRows,
   filterSourceRows,
+  neverSynced,
   sourcesFooter,
   type SourceImportLine,
   type SourceRow,
@@ -51,7 +53,11 @@ const line = (repo: string, overrides: Partial<SourceImportLine> = {}): SourceIm
   ...overrides,
 });
 
-const CONNECTIONS = [connection('c-github', 'github'), connection('c-gitlab', 'gitlab')];
+const CONNECTIONS = [
+  connection('c-github', 'github'),
+  connection('c-gitlab', 'gitlab'),
+  connection('c-bitbucket', 'bitbucket'),
+];
 
 const ACTIVITY: SourceActivityListDto = {
   items: [{ repo: 'n-api', open: 3, merged: 4, commits: 9, days: [0, 1, 0, 2, 0, 0, 1] }],
@@ -59,7 +65,11 @@ const ACTIVITY: SourceActivityListDto = {
   days: 7,
 };
 
-const SPECS: SpecsPerSourceListDto = { items: [{ repo: 'n-api', specs: 12 }], total: 1, files_known: true };
+const SPECS: SpecsPerSourceListDto = {
+  items: [{ repo: 'n-api', specs: 12, doc_files: 40 }],
+  total: 1,
+  files_known: true,
+};
 
 function answers(overrides: Partial<SourcesAnswers> = {}): SourcesAnswers {
   return {
@@ -90,12 +100,17 @@ describe('a source in the config is a row', () => {
       name: 'api',
       fullPath: 'acme/api',
       cloneUrl: 'https://example.test/acme/api.git',
+      baseUrl: null,
       branch: 'main',
+      shareMode: 'branch',
       nodeId: 'n-api',
       specs: 12,
+      docFiles: 40,
       activity: { open: 3, merged: 4, commits: 9, days: [0, 1, 0, 2, 0, 0, 1] },
       lastSync: { kind: 'synced', at: '2026-10-14T10:52:00Z' },
       sync: { kind: 'none' },
+      syncRun: null,
+      clone: { kind: 'unknown' },
     });
   });
 
@@ -111,6 +126,24 @@ describe('a source in the config is a row', () => {
 
   it('shows the branch only when the config has one', () => {
     expect(only(answers({ sources: [source('acme/api')] })).branch).toBeNull();
+  });
+
+  it('carries how shared edits land, a branch when the config says nothing', () => {
+    expect(only(answers({ sources: [{ ...source('acme/api'), share_mode: 'pull_request' }] })).shareMode).toBe(
+      'pull_request'
+    );
+    expect(only(answers({ sources: [source('acme/api')] })).shareMode).toBe('branch');
+  });
+
+  it('counts the repositories that could sync and never have', () => {
+    const rows = buildSourceRows(
+      answers({
+        sources: [source('acme/api'), source('acme/web'), source('acme/gone', 'c-missing')],
+        nodes: [repoNode('n-api', 'acme/api', { synced_at: '2026-10-14T10:52:00Z' })],
+      })
+    );
+    // acme/web: never synced; acme/gone: its connection is gone, Sync would not help.
+    expect(neverSynced(rows)).toBe(1);
   });
 
   it('with no repository node reads Not synced, its numbers missing, the provider its connection’s', () => {
@@ -129,10 +162,16 @@ describe('a source in the config is a row', () => {
     });
   });
 
-  it('on GitLab or Bitbucket reads that its provider cannot sync', () => {
+  it('on Bitbucket reads that its provider cannot sync', () => {
+    const row = only(answers({ sources: [source('lab/tool', 'c-bitbucket')], nodes: [] }));
+    expect(row.provider).toBe('bitbucket');
+    expect(row.lastSync).toEqual({ kind: 'unavailable', provider: 'bitbucket' });
+  });
+
+  it('on GitLab reads Not synced until a sync pulls it in', () => {
     const row = only(answers({ sources: [source('lab/tool', 'c-gitlab')], nodes: [] }));
     expect(row.provider).toBe('gitlab');
-    expect(row.lastSync).toEqual({ kind: 'unavailable', provider: 'gitlab' });
+    expect(row.lastSync).toEqual({ kind: 'not_synced' });
   });
 
   it('whose connection is gone reads Not connected, and still shows what its node holds', () => {
@@ -167,14 +206,118 @@ describe('a source in the config is a row', () => {
   });
 });
 
+describe('whether a source could be cloned (#1071)', () => {
+  const status = (
+    full_path: string,
+    overrides: Partial<SourceCloneStatusDto> = {}
+  ): SourceCloneStatusDto => ({
+    clone_url: `https://example.test/${full_path}.git`,
+    full_path,
+    state: 'never',
+    ...overrides,
+  });
+
+  it('is unknown when the clone status could not be read', () => {
+    expect(only(answers({ clones: null })).clone).toEqual({ kind: 'unknown' });
+  });
+
+  it('was never cloned when nothing is recorded, or the status does not list it', () => {
+    expect(only(answers({ clones: [status('acme/api')] })).clone).toEqual({ kind: 'never' });
+    expect(only(answers({ clones: [] })).clone).toEqual({ kind: 'never' });
+  });
+
+  it('was cloned, with when and by what', () => {
+    const clones = [status('acme/api', { state: 'cloned', at: '2026-11-12T09:30:00Z', by: 'desktop' })];
+    expect(only(answers({ clones })).clone).toEqual({
+      kind: 'cloned',
+      at: '2026-11-12T09:30:00Z',
+      by: 'desktop',
+    });
+  });
+
+  it('failed, with its cause, the action that fixes it and the detail', () => {
+    const clones = [
+      status('acme/api', {
+        state: 'failed',
+        at: '2026-11-12T09:30:00Z',
+        by: 'ide_session',
+        cause: 'connection_not_found',
+        cause_text: 'The connection was not found.',
+        action: 'reconnect',
+        action_text: 'Reconnect it.',
+        detail: null,
+      }),
+    ];
+    expect(only(answers({ clones })).clone).toEqual({
+      kind: 'failed',
+      at: '2026-11-12T09:30:00Z',
+      by: 'ide_session',
+      cause: 'connection_not_found',
+      causeText: 'The connection was not found.',
+      action: 'reconnect',
+      actionText: 'Reconnect it.',
+      detail: null,
+    });
+  });
+
+  it('keeps a cause or a channel it does not know as no code, with the sentence', () => {
+    const clones = [
+      status('acme/api', { state: 'failed', by: 'robot', cause: 'new_cause', cause_text: 'New.' }),
+    ];
+    expect(only(answers({ clones })).clone).toMatchObject({
+      kind: 'failed',
+      by: null,
+      cause: null,
+      causeText: 'New.',
+      action: null,
+    });
+  });
+
+  it('is matched by clone URL, else by path on the same host whatever its case', () => {
+    const clones = [
+      { ...status('ACME/API', { state: 'cloned', by: 'desktop' }), clone_url: 'https://EXAMPLE.test/old-name.git' },
+    ];
+    expect(only(answers({ clones })).clone.kind).toBe('cloned');
+  });
+
+  it('is not matched by path on another provider host', () => {
+    const clones = [
+      {
+        ...status('acme/api', { state: 'failed', cause: 'provider_refused', cause_text: 'Refused.' }),
+        clone_url: 'https://other.test/acme/api.git',
+      },
+    ];
+    expect(only(answers({ clones })).clone).toEqual({ kind: 'never' });
+  });
+});
+
 describe('a missing number is not zero', () => {
   it('specs are missing for every row when the files are not known, or the read failed', () => {
     expect(only(answers({ specs: { ...SPECS, files_known: false } })).specs).toBeNull();
     expect(only(answers({ specs: null })).specs).toBeNull();
+    // And so are the doc files they are a share of.
+    expect(only(answers({ specs: { ...SPECS, files_known: false } })).docFiles).toBeNull();
+    expect(only(answers({ specs: null })).docFiles).toBeNull();
+    expect(only(answers({ nodes: [] })).docFiles).toBeNull();
   });
 
   it('a node the specs per source does not list has none', () => {
-    expect(only(answers({ specs: { items: [], total: 0, files_known: true } })).specs).toBe(0);
+    const row = only(answers({ specs: { items: [], total: 0, files_known: true } }));
+    expect(row.specs).toBe(0);
+    expect(row.docFiles).toBe(0);
+  });
+
+  it('doc files are missing, not zero, from a server that does not count them', () => {
+    const row = only(answers({ specs: { items: [{ repo: 'n-api', specs: 3 }], total: 1, files_known: true } }));
+    expect(row.specs).toBe(3);
+    expect(row.docFiles).toBeNull();
+  });
+
+  it('a repository with doc files and no specs says both', () => {
+    const row = only(
+      answers({ specs: { items: [{ repo: 'n-api', specs: 0, doc_files: 68 }], total: 1, files_known: true } })
+    );
+    expect([row.specs, row.docFiles]).toEqual([0, 68]);
   });
 
   it('pull requests and commits are missing when the activity could not be read', () => {

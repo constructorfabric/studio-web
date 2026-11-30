@@ -17,8 +17,62 @@ use std::time::{Duration, Instant};
 use axum::http::HeaderValue;
 use serde_json::{Map, Value, json};
 
+/// A gear's tools, registered by the gear itself (the core's MCP port,
+/// ADR-0079): `inventory::submit! { crate::mcp::sdk::ToolSet { … } }` in the
+/// gear's own module. studio-mcp names no gear; it collects every set.
+pub struct ToolSet {
+    /// The gear that serves the tools (`studio-documents`).
+    pub gear: &'static str,
+    /// Where the set stands in `tools/list`, lowest first. Two sets never
+    /// share an order: what an agent reads first is decided here, not by
+    /// link order.
+    pub order: u16,
+    pub tools: fn() -> Vec<Tool>,
+}
+
+inventory::collect!(ToolSet);
+
+/// What a gear's tools are for, as one phrase of the server's
+/// `instructions` (`Constructor Studio: <phrases>. …`), registered by the gear
+/// beside its [`ToolSet`] (ADR-0079 §4).
+pub struct Instruction {
+    /// The gear whose tools it names, for readers of the registry.
+    pub gear: &'static str,
+    /// Where the phrase stands in the list, lowest first.
+    pub order: u16,
+    /// A noun phrase: `the spec-quality detectors`.
+    pub phrase: &'static str,
+}
+
+inventory::collect!(Instruction);
+
+/// What the server says of itself after the gears' phrases.
+const INSTRUCTIONS_TAIL: &str = "Every call acts as the person whose token this is, with exactly \
+what they may do in the Studio portal. A project is named by `project_id`, the id in the portal's \
+address of that project. Text you send is checked as you send it: nothing is read from your disk \
+or your repository.";
+
+/// The server's `instructions`: what its tools are for, as the gears
+/// registered it, then how every call acts.
+pub fn instructions() -> String {
+    let mut found: Vec<&Instruction> = inventory::iter::<Instruction>
+        .into_iter()
+        .filter(|i| crate::composition::contributes(i.gear))
+        .collect();
+    found.sort_by_key(|i| (i.order, i.phrase));
+    let phrases: Vec<&str> = found.iter().map(|i| i.phrase).collect();
+    let list = match phrases.as_slice() {
+        [] => return format!("Constructor Studio. {INSTRUCTIONS_TAIL}"),
+        [one] => (*one).to_owned(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    };
+    format!("Constructor Studio: {list}. {INSTRUCTIONS_TAIL}")
+}
+
 /// One tool an agent can call. The gear that owns the routes it uses declares
-/// it, next to them (`<gear>/mcp.rs`); `studio-mcp` only collects them.
+/// it, next to them (`<gear>/mcp.rs`), and registers it as part of its
+/// [`ToolSet`]; `studio-mcp` only collects them.
 pub struct Tool {
     /// The name the agent calls it by: `<area>_<what>`, snake case.
     pub name: &'static str,

@@ -5,9 +5,32 @@
   "name": "Builds, releases & environments",
   "description": "From a build to a running environment: the places an organization holds and the environments on them, a project's builds, images, its own environments and deploys up the ladder.",
   "publisher": "Constructor Fabric",
+  "editions": [
+    "studio",
+    "glasshouse"
+  ],
   "levels": [
     "organization",
     "project"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "organization",
+      "label": "Infrastructure",
+      "route": "/infrastructure",
+      "mfe": "infrastructure-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Releases",
+      "route": "/releases",
+      "mfe": "releases-mfe"
+    }
+  ],
+  "requires": [
+    "project-git"
   ],
   "model": {
     "properties": [
@@ -71,6 +94,7 @@
       "GET /studio-environments/v1/research/my-projects",
       "GET /studio-environments/v1/research/my-projects/{research_project}/hardware",
       "GET /studio-environments/v1/environments/{environment_id}/infra-plan",
+      "GET /studio-environments/v1/infra-plans",
       "GET /studio-environments/v1/project-environments",
       "GET /studio-environments/v1/infra-services",
       "GET /studio-environments/v1/project-build",
@@ -158,6 +182,7 @@
         "infra_services",
         "infra_services_set",
         "infra_plan",
+        "infra_plans",
         "infra_keycloak_realm",
         "infra_service_public_url_set",
         "image_import",

@@ -7,19 +7,17 @@
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-gaps:p1
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-search:p1
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-footer:p1
-import {
-  matchesSearch,
-  type ConnectionDto,
-  type ProjectSource,
-  type Refusal,
-} from '@constructor-studio/mfe-shared';
+import type { ConnectionDto, ProjectSource, Refusal, StudioRun } from '@constructor-studio/mfe-shared';
 import type {
   ArtifactNodeDto,
   RepoActivityDto,
   SourceActivityListDto,
+  SourceCloneStatusDto,
 } from '../api/artifactTypes';
 import type { DocumentDto, SpecsPerSourceListDto } from '../api/documentTypes';
+import { repositoryHost } from './projectSources';
 import { canCancel, canRetry, inFlight, type RepoImportStatus } from './repoImport';
+import { lastSyncRuns, sourceSyncRun, type SourceSyncRun } from './sourceSyncRun';
 import { SYNCABLE_PROVIDERS, pathKey, repoNodeOf } from './syncRequest';
 
 export type SourceLastSync =
@@ -38,6 +36,49 @@ export type SourceSync =
       canRetry: boolean;
     };
 
+/** The causes a failed clone names; anything else is shown by the backend's own sentence. */
+export const CLONE_CAUSES = [
+  'no_connection',
+  'connection_not_found',
+  'connection_personal',
+  'held_outside',
+  'token_unreadable',
+  'provider_refused',
+  'repository_not_found',
+  'unreachable',
+  'provider_error',
+  'not_http',
+  'branch_not_found',
+] as const;
+export type CloneCause = (typeof CLONE_CAUSES)[number];
+
+/** What fixes a failed clone. */
+export const CLONE_ACTIONS = ['connect', 'reconnect', 'ask_admin', 'check_repository', 'retry', 'pick_branch'] as const;
+export type CloneAction = (typeof CLONE_ACTIONS)[number];
+
+/** Who cloned: a desktop through Studio's Git remote, an IDE session's launch, or the server's sync of the shared checkout. */
+export type CloneChannel = 'desktop' | 'ide_session' | 'sync' | null;
+
+/**
+ * The last clone or fetch of a source (#1071). `unknown` when the clone
+ * status could not be read: it says nothing about the source.
+ */
+export type SourceClone =
+  | { kind: 'unknown' }
+  | { kind: 'never' }
+  | { kind: 'cloned'; at: string | null; by: CloneChannel }
+  | {
+      kind: 'failed';
+      at: string | null;
+      by: CloneChannel;
+      cause: CloneCause | null;
+      /** The backend's sentence, for a cause this screen has no words for. */
+      causeText: string | null;
+      action: CloneAction | null;
+      actionText: string | null;
+      detail: string | null;
+    };
+
 export interface SourceActivity {
   open: number;
   merged: number;
@@ -53,12 +94,24 @@ export interface SourceRow {
   name: string;
   fullPath: string;
   cloneUrl: string;
+  /** The connection's base URL (may be an API one); `null` when the connection is unknown or names none. */
+  baseUrl: string | null;
   branch: string | null;
+  /** How "Share with the team" in the IDE lands edits here; `branch` when the config says nothing. */
+  shareMode: 'branch' | 'pull_request';
   nodeId: string | null;
   specs: number | null;
+  /**
+   * The repository's doc files — what `specs` is a share of: prose outside tool configuration,
+   * whatever it turned out to be. `null` when unknown, or when the server does not count them.
+   */
+  docFiles: number | null;
   activity: SourceActivity | null;
   lastSync: SourceLastSync;
   sync: SourceSync;
+  /** The source's last sync run: its status, what it said, its tries; `null` when none is known. */
+  syncRun: SourceSyncRun | null;
+  clone: SourceClone;
 }
 
 /** The project's own Studio documents (#693), as the design's "Uploaded files" row. */
@@ -78,6 +131,12 @@ export interface SourceImportLine {
   status: RepoImportStatus;
   reason: Refusal | null;
   cancelling: boolean;
+  /** The phase the run last reported. */
+  phase?: string | null;
+  /** What it did, once it succeeded. */
+  summary?: string | null;
+  /** Its last error, also while it waits for another attempt. */
+  lastError?: string | null;
 }
 
 export interface SourcesAnswers {
@@ -89,6 +148,10 @@ export interface SourcesAnswers {
   lines: readonly SourceImportLine[];
   /** The project's own Studio documents; `null` when they could not be read. */
   uploads: readonly Pick<DocumentDto, 'created_at'>[] | null;
+  /** The last clone of each source; `null` when it could not be read. */
+  clones?: readonly SourceCloneStatusDto[] | null;
+  /** The project's sync runs, newest first; `null` (or left out) when they could not be read. */
+  runs?: readonly StudioRun[] | null;
 }
 
 export interface SourcesFooter {
@@ -148,6 +211,64 @@ function syncOf(line: SourceImportLine | undefined): SourceSync {
   return NO_SYNC;
 }
 
+function syncRunOf(
+  repo: string,
+  listed: StudioRun | undefined,
+  line: SourceImportLine | undefined
+): SourceSyncRun | null {
+  return sourceSyncRun(
+    repo,
+    listed,
+    line && {
+      ...line,
+      reasonText: line.reason?.kind === 'provider' ? line.reason.text : null,
+    }
+  );
+}
+
+function oneOf<T extends string>(known: readonly T[], value: string | null | undefined): T | null {
+  return value != null && (known as readonly string[]).includes(value) ? (value as T) : null;
+}
+
+function channelOf(by: string | null | undefined): CloneChannel {
+  return by === 'desktop' || by === 'ide_session' || by === 'sync' ? by : null;
+}
+
+/**
+ * A source's clone as the clone status reports it, matched by clone URL, else
+ * by path on the same provider host: `acme/api` on another host is another
+ * repository.
+ */
+export function cloneOf(
+  clones: SourcesAnswers['clones'],
+  source: Pick<ProjectSource, 'clone_url' | 'full_path'>
+): SourceClone {
+  if (!clones) return { kind: 'unknown' };
+  const host = repositoryHost(source.clone_url);
+  const status =
+    clones.find((item) => item.clone_url === source.clone_url) ??
+    clones.find(
+      (item) =>
+        host !== null &&
+        repositoryHost(item.clone_url) === host &&
+        pathKey(item.full_path) === pathKey(source.full_path)
+    );
+  if (!status || status.state === 'never') return { kind: 'never' };
+  const at = status.at ?? null;
+  const by = channelOf(status.by);
+  if (status.state === 'cloned') return { kind: 'cloned', at, by };
+  return {
+    kind: 'failed',
+    at,
+    by,
+    cause: oneOf(CLONE_CAUSES, status.cause),
+    causeText: status.cause_text ?? null,
+    action: oneOf(CLONE_ACTIONS, status.action),
+    actionText: status.action_text ?? null,
+    detail: status.detail ?? null,
+  };
+}
+
 function uploadsRow(uploads: SourcesAnswers['uploads']): UploadsRow | null {
   if (!uploads?.length) return null;
   const lastAt = uploads.reduce<string | null>(
@@ -163,9 +284,10 @@ function uploadsRow(uploads: SourcesAnswers['uploads']): UploadsRow | null {
 export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
   const connections = answers.connections && new Map(answers.connections.map((c) => [c.id, c]));
   const specsKnown = answers.specs?.files_known === true;
-  const specsByNode = new Map(answers.specs?.items.map((item) => [item.repo, item.specs]));
+  const specsByNode = new Map(answers.specs?.items.map((item) => [item.repo, item]));
   const activityByNode = new Map(answers.activity?.items.map((item) => [item.repo, item]));
   const lines = new Map(answers.lines.map((line) => [pathKey(line.repo), line]));
+  const runs = lastSyncRuns(answers.runs ?? []);
 
   const rows: SourcesTableRow[] = [];
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-1
@@ -180,7 +302,10 @@ export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
     const provider = node?.value.provider ?? connection?.provider ?? null;
     // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-4
     // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-6
-    const specs = specsKnown && node ? (specsByNode.get(node.instance_id) ?? 0) : null;
+    const counted = specsKnown && node ? specsByNode.get(node.instance_id) : undefined;
+    const specs = specsKnown && node ? (counted?.specs ?? 0) : null;
+    // Unlisted is none of either; a listed repository without the field is a server that does not count them.
+    const docFiles = specsKnown && node ? (counted ? (counted.doc_files ?? null) : 0) : null;
     // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-6
     // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-7
     const activity =
@@ -197,10 +322,13 @@ export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
       name: nameOf(source.full_path),
       fullPath: source.full_path,
       cloneUrl: source.clone_url,
+      baseUrl: connection?.base_url || null,
       branch: source.branch ?? null,
       // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-5
+      shareMode: source.share_mode === 'pull_request' ? 'pull_request' : 'branch',
       nodeId: node?.instance_id ?? null,
       specs,
+      docFiles,
       activity,
       // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-8
       // Connections that could not be read say nothing about this one.
@@ -209,6 +337,12 @@ export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
       // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-9
       sync: syncOf(lines.get(pathKey(source.full_path))),
       // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-9
+      syncRun: syncRunOf(
+        source.full_path,
+        runs.get(pathKey(source.full_path)),
+        lines.get(pathKey(source.full_path))
+      ),
+      clone: cloneOf(answers.clones, source),
     });
   }
   // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-1
@@ -224,8 +358,10 @@ export function filterSourceRows(
   search: string,
   uploadsName: string
 ): SourcesTableRow[] {
+  const needle = search.trim().toLowerCase();
+  if (!needle) return [...rows];
   return rows.filter((row) =>
-    matchesSearch(search, row.kind === 'uploads' ? uploadsName : row.fullPath)
+    (row.kind === 'uploads' ? uploadsName : row.fullPath).toLowerCase().includes(needle)
   );
 }
 
@@ -266,4 +402,23 @@ export function sourcesFooter(
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-footer:p2:inst-5
   return footer;
   // @cpt-end:cpt-studiofrontend-algo-project-sources-footer:p2:inst-5
+}
+
+/**
+ * The repositories that could sync and never have — the prototype's "N never
+ * synced" beside the sources. A source whose connection is gone or whose
+ * provider cannot sync is not counted: Sync would not help it.
+ */
+export function neverSynced(rows: readonly SourcesTableRow[]): number {
+  return rows.filter((row) => row.kind === 'repository' && row.lastSync.kind === 'not_synced').length;
+}
+
+/** The repositories syncing now: the footer says so rather than "all synced" beside a "Syncing…" row. */
+export function syncingNow(rows: readonly SourcesTableRow[]): number {
+  return rows.filter((row) => row.kind === 'repository' && row.sync.kind === 'in_flight').length;
+}
+
+/** The repositories whose last clone failed: synced on the server, yet nobody can open them in an IDE. */
+export function cloneFailures(rows: readonly SourcesTableRow[]): number {
+  return rows.filter((row) => row.kind === 'repository' && row.clone.kind === 'failed').length;
 }

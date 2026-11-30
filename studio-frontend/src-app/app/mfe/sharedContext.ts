@@ -11,6 +11,10 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
   STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_LIVE_EVENT,
+  STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
+  type AvailableScreens,
+  type StudioEvent,
 } from '@constructor-studio/mfe-shared';
 import { readAppContext } from '@/app/slices/appContextSlice';
 import { readSessionProfile } from '@/app/slices/appSessionSlice';
@@ -72,6 +76,15 @@ export function publishFrameUrl(app: FrontXApp, url: string | null): void {
   publish(app, STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL, url);
 }
 
+/**
+ * The last frame of the shell's live channel (`app/live/liveChannel.ts`), or
+ * `null` before one. A parameter, like the frame address: the events stay out
+ * of the store.
+ */
+export function publishLiveEvent(app: FrontXApp, event: StudioEvent | null): void {
+  publish(app, STUDIO_SHARED_PROPERTY_LIVE_EVENT, event);
+}
+
 export function publishStudioContext(app: FrontXApp): void {
   publishSelectedOrganization(app);
   publishSelectedWorkspace(app);
@@ -79,4 +92,12 @@ export function publishStudioContext(app: FrontXApp): void {
   publishSelectedSection(app);
   publishSelectedArtifact(app);
   publishSessionProfile(app);
+}
+
+/**
+ * Which screens the micro-frontends may send the person to now
+ * (`app/layout/AvailableScreens.tsx`), or `null` before the shell knows.
+ */
+export function publishAvailableScreens(app: FrontXApp, available: AvailableScreens | null): void {
+  publish(app, STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE, available);
 }

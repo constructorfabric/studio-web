@@ -1,137 +1,56 @@
-import { act, render, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { type ConnectionDto } from '@constructor-studio/mfe-shared';
+import { TEXT_SEARCH_FILTER_KEY, shownRows } from '@constructor-studio/mfe-shared/grid';
+import { CONNECTION_GRID_OPTIONS } from '../screens/connection-list/components/ConnectionsGrid';
+import { type ConnectionRow } from './useConnectionList';
 
-type Query = { data?: unknown; isLoading: boolean; isError: boolean };
-
-const { connections, providers, org, invalidate, triggerLoad } = vi.hoisted(() => ({
-  connections: { current: {} as Query },
-  providers: { current: {} as Query },
-  org: { current: { id: 'org-1', name: 'Fabric' } as { id: string; name: string } | null },
-  invalidate: vi.fn(),
-  triggerLoad: vi.fn(() => ({ promise: Promise.resolve() })),
-}));
-
-vi.mock('@tanstack/react-query', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useQuery: () => connections.current,
-}));
-vi.mock('@gears-frontx/react', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@gears-frontx/react')>()),
-  apiRegistry: {
-    getService: () => ({
-      providers: { key: ['providers'] },
-      connections: ({ tenantId }: { tenantId: string }) => ({
-        key: ['connections', tenantId],
-        fetch: vi.fn(),
-      }),
-    }),
-  },
-  useApiQuery: () => providers.current,
-  useQueryCache: () => ({ invalidate }),
-}));
-vi.mock('@gears-frontx/ui-kit', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@gears-frontx/ui-kit')>()),
-  useDataGrid: () => ({ triggerLoad, getPlugin: () => undefined }),
-}));
-vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
-  useOrganization: () => ({ org: org.current, loading: false }),
-}));
-
-import { useConnectionList } from './useConnectionList';
-
-const answered = (data: unknown): Query => ({ data, isLoading: false, isError: false });
-
-const dto = (id: string, label: string, provider = 'github'): ConnectionDto => ({
-  id,
-  owner_tenant_id: 'org-1',
-  provider,
-  label,
-  account: 'constructorfabric',
-  base_url: 'https://api.github.com',
-  scope: 'organization',
-  secret_ref: 'ref',
-  created_at_epoch_secs: 1_700_000_000,
-});
-
-const ITEMS = [dto('c-1', 'Platform GitHub'), dto('c-2', 'Docs GitHub'), dto('c-3', 'Lab', 'gitlab')];
-
-/** The hook, and its bridge rendered as the grid would. */
-function mount() {
-  const hook = renderHook(() => useConnectionList());
-  const grid = render(hook.result.current.rowsBridge);
-  return {
-    get view() {
-      return hook.result.current;
-    },
-    rerender() {
-      hook.rerender();
-      grid.rerender(hook.result.current.rowsBridge);
-    },
+/**
+ * The search is the only logic around the list worth isolating: the two reads
+ * are query calls with nothing of ours in them, and the matching rule is what
+ * a member notices when it is wrong. It runs as the grid runs it.
+ */
+function row(over: Partial<ConnectionDto>, providerName = 'GitHub'): ConnectionRow {
+  const connection: ConnectionDto = {
+    id: 'c-1',
+    owner_tenant_id: 'org-1',
+    provider: 'gh',
+    label: 'Platform GitHub',
+    account: 'constructorfabric',
+    base_url: 'https://api.github.com',
+    scope: 'organization',
+    secret_ref: 'ref',
+    created_at_epoch_secs: 1_700_000_000,
+    ...over,
   };
+  return { id: connection.id, connection, providerName };
 }
 
-describe('useConnectionList', () => {
-  beforeEach(() => {
-    org.current = { id: 'org-1', name: 'Fabric' };
-    providers.current = answered({ items: [{ provider: 'github', display_name: 'GitHub' }] });
-    connections.current = answered({ items: ITEMS });
-    invalidate.mockReset();
-    triggerLoad.mockClear();
+const matches = (candidate: ConnectionRow, query: string): boolean =>
+  shownRows([candidate], { filters: { [TEXT_SEARCH_FILTER_KEY]: { value: query } } } as never, CONNECTION_GRID_OPTIONS)
+    .length === 1;
+
+describe('the connections search', () => {
+  it('keeps every row when nothing is typed', () => {
+    expect(matches(row({}), '   ')).toBe(true);
   });
 
-  it("names a row's provider by its display name, or by its key when it has none", async () => {
-    const list = mount();
-
-    const all = await act(() => list.view.load({}));
-    expect(all.results.map((row) => row.providerName)).toEqual(['GitHub', 'GitHub', 'gitlab']);
-    expect(list.view.total).toBe(3);
+  it('matches the connection name, whatever the case', () => {
+    expect(matches(row({}), 'PLATFORM')).toBe(true);
   });
 
-  it('searches and pages the rows in memory, and counts what the search found', async () => {
-    const list = mount();
-    expect(list.view.found).toBeNull();
-
-    let searched = await act(() => list.view.load({ filters: { textSearch: { value: 'github' } } }));
-    expect(searched.results.map((row) => row.id)).toEqual(['c-1', 'c-2']);
-    expect(searched.total).toBe(2);
-    expect(list.view.found).toBe(2);
-
-    searched = await act(() => list.view.load({ filters: { textSearch: { value: 'lab' } } }));
-    expect(searched.results.map((row) => row.providerName)).toEqual(['gitlab']);
-
-    const second = await act(() => list.view.load({ pagination: { page: 2, limit: 2 } }));
-    expect(second.results.map((row) => row.id)).toEqual(['c-3']);
-    expect(second.total).toBe(3);
-    expect(list.view.found).toBe(3);
+  it('matches the account, which is what tells two GitHub rows apart', () => {
+    expect(matches(row({ label: 'A' }), 'constructorfabric')).toBe(true);
   });
 
-  it("reads the organization's connections again on retry", () => {
-    const { view } = mount();
-
-    view.retry();
-    expect(invalidate.mock.calls.map(([query]) => query.key)).toEqual([['connections', 'org-1']]);
+  it('matches the provider by its display name', () => {
+    expect(matches(row({ label: 'A', account: 'b' }), 'hub')).toBe(true);
   });
 
-  it('loads the grid again when the rows change, but not for its first load', () => {
-    const list = mount();
-    expect(triggerLoad).not.toHaveBeenCalled();
-
-    list.rerender();
-    expect(triggerLoad).not.toHaveBeenCalled();
-
-    connections.current = answered({ items: [...ITEMS, dto('c-4', 'New GitLab', 'gitlab')] });
-    list.rerender();
-    expect(triggerLoad).toHaveBeenCalledTimes(1);
-    expect(list.view.total).toBe(4);
+  it('matches the provider by its wire key', () => {
+    expect(matches(row({ label: 'A', account: 'b' }), 'gh')).toBe(true);
   });
 
-  it('fails when the connections cannot be read, and keeps the rows it has', () => {
-    connections.current = { data: { items: ITEMS }, isLoading: false, isError: true };
-    const { view } = mount();
-
-    expect(view.failed).toBe(true);
-    expect(view.total).toBe(3);
+  it('drops a row nothing in it matches', () => {
+    expect(matches(row({}), 'gitlab')).toBe(false);
   });
 });

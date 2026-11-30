@@ -2,8 +2,8 @@
 #
 #   Full stack (postgres + keycloak + backend built from source + frontend):
 #     docker compose up --build -d
-#     → portal:  http://localhost:8080   ("Continue with Constructor ID",
-#                                         admin/studio or demo/studio)
+#     → portal:  http://localhost:8081 (also :8080; admin/studio or
+#                                         demo/studio)
 #     → api/docs: http://localhost:8090/cf/docs
 #
 # Login goes through the bundled Keycloak (config/docker.yaml selects
@@ -43,6 +43,8 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.7@sha256:ff4257d0d64efbe99ed1ddfaf07765cc3c36dc7518bf8324d41961327f441c54
     container_name: studio-keycloak
+    # Comes back after a reboot like the backend that depends on it (2026-11-24).
+    restart: unless-stopped
     command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
@@ -133,6 +135,30 @@ services:
       research-emulator:
         condition: service_healthy
 
+  # Signing in with a GitLab account (keycloak/GITLAB_SSO.md): writes the
+  # realm's `gitlab` broker through the admin API once Keycloak answers, then
+  # exits. Optional: with no STUDIO_GITLAB_IDP_CLIENT_ID and _CLIENT_SECRET in
+  # .env it creates nothing (and switches a broker an earlier run wrote off).
+  # GITLAB_IDP_REMOVE=1 deletes it. The same script runs as a Job in the Helm
+  # chart.
+  keycloak-gitlab-idp:
+    image: quay.io/keycloak/keycloak:26.7@sha256:ff4257d0d64efbe99ed1ddfaf07765cc3c36dc7518bf8324d41961327f441c54
+    container_name: studio-keycloak-gitlab-idp
+    entrypoint: ["bash", "/scripts/gitlab-idp.sh"]
+    restart: "no"
+    environment:
+      KC_SERVER: http://keycloak:8080
+      KC_ADMIN_USER: admin
+      KC_ADMIN_PASSWORD: admin
+      GITLAB_IDP_BASE_URL: ${STUDIO_GITLAB_IDP_BASE_URL:-https://gitlab.com}
+      GITLAB_IDP_CLIENT_ID: ${STUDIO_GITLAB_IDP_CLIENT_ID:-}
+      GITLAB_IDP_CLIENT_SECRET: ${STUDIO_GITLAB_IDP_CLIENT_SECRET:-}
+    volumes:
+      - ./deploy/helm/studio-web/files/keycloak/gitlab-idp.sh:/scripts/gitlab-idp.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
   # The Theia session image, as a service — so Compose builds it.
   #
   # It is not something the stack runs: the backend launches this image through
@@ -170,6 +196,7 @@ services:
     build:
       context: studio-backend/docker/graph-postgres
     container_name: studio-graph-pg
+    restart: unless-stopped
     # The single instance for the whole assembly (Variant B). User/db renamed to
     # `studio` is the application owner. The backend bootstrap discovers and
     # creates any missing gear database from effective config on every start.
@@ -210,6 +237,9 @@ services:
     restart: unless-stopped
     environment:
       STUDIO_PG_PASSWORD: ${STUDIO_PG_PASSWORD:-studio}
+      # Repository syncs at once (1..=8). The stand has the memory for three;
+      # each sync adds its own peak (#561/#563).
+      STUDIO_INGEST_PARALLEL: ${STUDIO_INGEST_PARALLEL:-3}
       # Ask AI / mini-chat's provider key. Empty is a valid state: the feature
       # stays off and says so. The IDE's agents and chat take no key from the
       # environment: each person's own (profile or AI connection) is used.
@@ -219,6 +249,10 @@ services:
       # (studio-spec-quality.config.api_key_env); without it the wrapper reports
       # "not configured" and every Spec Quality run fails. Value lives in .env.
       STUDIO_SPEC_QUALITY_API_KEY: ${STUDIO_SPEC_QUALITY_API_KEY:-}
+      # Which kits start (ADR-0079 §5; config/docker.yaml `vendor.studio.kits`).
+      STUDIO_EDITION: ${STUDIO_EDITION:-studio}
+      STUDIO_KITS_ENABLED: ${STUDIO_KITS_ENABLED:-all}
+      STUDIO_KITS_DISABLED: ${STUDIO_KITS_DISABLED:-}
       # Constructor Insight instance token (studio-insight gear). The gear has
       # base_url in config/docker.yaml and reads the TOKEN from this env var
       # (studio-insight.config.api_key_env); without it every Insight call
@@ -240,6 +274,8 @@ services:
       STUDIO_SPEC_GRAPH_URL: ${STUDIO_SPEC_GRAPH_URL:-}
       STUDIO_SPEC_GRAPH_SECRET: ${STUDIO_SPEC_GRAPH_SECRET:-}
       STUDIO_SPEC_GRAPH_GIT_URL: ${STUDIO_SPEC_GRAPH_GIT_URL:-}
+      # The realm file fixes the spec-graph client's service account id.
+      STUDIO_SPEC_GRAPH_SUBJECT: ${STUDIO_SPEC_GRAPH_SUBJECT:-00000000-0000-4000-8000-000005ec9a4f}
       # Encryption key for credstore secret VALUES at rest (issue #66, base64,
       # 32 bytes). Without it the backend falls back to the in-memory value
       # store and every secret typed into the portal — source PATs, connector
@@ -253,6 +289,9 @@ services:
       # screen says "identity directory is not configured".
       STUDIO_IDP_ADMIN_BASE_URL: ${STUDIO_IDP_ADMIN_BASE_URL:-http://keycloak:8080}
       STUDIO_IDP_ADMIN_SECRET: ${STUDIO_IDP_ADMIN_SECRET:-studio-admin-dev-secret}
+      # The GitLab keycloak-gitlab-idp brokers sign-ins from: where a GitLab
+      # sign-in's photo is looked up (studio-user.gitlab_url).
+      STUDIO_GITLAB_URL: ${STUDIO_GITLAB_IDP_BASE_URL:-https://gitlab.com}
       # Knowledge-graph embeddings (graph-storage gear). ONE provider per
       # deployment — switching it over a populated graph blocks vector search
       # until the graph is re-embedded, and the backend says so at boot.
@@ -292,11 +331,12 @@ services:
       STUDIO_WORKSPACES_ROOT: /srv/cf-studio-workspaces
       # Product previews through the Gearbox engine (components_catalog/
       # gearbox.rs): the gear-corpus checkout lives here, refreshed at most
-      # every STUDIO_GEARBOX_REFRESH_SECS. The corpus is the branch that carries
-      # gear.gdl descriptors until constructorfabric/gears-rust#4793 merges.
+      # every STUDIO_GEARBOX_REFRESH_SECS. The corpus is platform-release.toml's
+      # gears-rust commit (ADR-0075), written here by scripts/platform-release.mjs:
+      # a commit, not a branch, which can outrun the engine.
       STUDIO_GEARBOX_WORKDIR: /var/lib/studio/gearbox
-      STUDIO_GEARBOX_CORPUS_URL: ${STUDIO_GEARBOX_CORPUS_URL:-https://github.com/MikeFalcon77/gears-rust.git}
-      STUDIO_GEARBOX_CORPUS_REF: ${STUDIO_GEARBOX_CORPUS_REF:-feature/gearbox}
+      STUDIO_GEARBOX_CORPUS_URL: ${STUDIO_GEARBOX_CORPUS_URL:-https://github.com/AndrejK666/gears-rust.git}
+      STUDIO_GEARBOX_CORPUS_REF: ${STUDIO_GEARBOX_CORPUS_REF:-75f5d9eaffe1a78552e004dfed0aab14cbb266d7}
       # The source id descriptions name the corpus by; unset takes the corpus
       # repository's name (gears-rust here).
       # STUDIO_GEARBOX_CORPUS_ID: gears-rust
@@ -471,6 +511,10 @@ services:
       - studio_models:/models
       - ./studio-backend/docker/fetch-embedding-model.sh:/usr/local/bin/fetch-embedding-model.sh:ro
 
+  # The one frontend (studio-frontend/: the FrontX shell and its kits,
+  # ADR-0069). Context = repo root; the image runs npm ci and the full build
+  # (packages, every MFE, the MFE manifests). nginx proxies /cf/ and /studio/
+  # to the backend (BACKEND_HOST, studio-backend:8090 by default).
   frontend:
     build:
       context: .
@@ -479,45 +523,29 @@ services:
     # Wait for the backend to be healthy and restart together with it, so the
     # portal comes up on its own once the backend is ready — no manual start.
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8080:8080"   # image is nginx-unprivileged: listens on 8080
-    depends_on:
-      backend:
-        condition: service_healthy
-        # Restart the frontend whenever the backend is restarted (compose v2.17+),
-        # so a backend recovery brings the portal back without intervention.
-        restart: true
-    # nginx.conf proxies /cf/ to http://studio-backend:8090 — the service's
-    # container_name above must stay in sync with it.
-
-  # Prototype portal: since ADR-0069 the FrontX app in studio-frontend-prototype/
-  # growing to the old prototype's features as kits (the old prototype is the
-  # unbuilt archive studio-frontend-poc/). Same build pattern as `frontend`
-  # (context = repo root; npm ci and the full build: packages, every MFE, the
-  # MFE manifests); BACKEND_HOST is
-  # baked into its image, and nginx proxies /cf/ to the backend. Published on
-  # 8081 so it can run alongside the main portal on 8080. Part of the compose
-  # project now, so `--remove-orphans` no longer deletes it.
-  frontend-prototype:
-    build:
-      context: .
-      dockerfile: studio-frontend-prototype/Dockerfile.src
-    container_name: studio-frontend-prototype
-    restart: unless-stopped
-    # The portal (the FrontX app, ADR-0069) signs in from the browser, so it
-    # needs the issuer the browser reaches: docker/10-runtime-env.sh writes
-    # these into env.js at start, as helm does on a cluster.
+    # The portal signs in from the browser, so it needs the issuer the browser
+    # reaches: docker/10-runtime-env.sh writes these into env.js at start, as
+    # helm does on a cluster.
     environment:
       STUDIO_OIDC_ISSUER: ${STUDIO_OIDC_ISSUER_PUBLIC:-https://localhost:8443/realms/studio}
       STUDIO_OIDC_CLIENT_ID: ${STUDIO_OIDC_PORTAL_CLIENT_ID:-studio-portal}
       # The sign-in screen offers Constructor where keycloak-constructor-idp
       # brokers it: the same issuer, so an empty one turns both off.
       STUDIO_CONSTRUCTOR_SIGN_IN: ${STUDIO_CONSTRUCTOR_IDP_ISSUER-http://research.localhost:8095/idp}
+      # GitLab where keycloak-gitlab-idp brokers it: it needs the secret, so
+      # an empty secret turns both off.
+      STUDIO_GITLAB_SIGN_IN: ${STUDIO_GITLAB_IDP_CLIENT_SECRET:+true}
+    # The same portal on both ports (nginx-unprivileged listens on 8080
+    # inside): 8081 is where the stand has always been reached, 8080 where
+    # the end-to-end suite and the README expect it. The realm allows both.
     ports:
-      - "127.0.0.1:8081:8080"   # nginx-unprivileged listens on 8080 inside
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8080"
     depends_on:
       backend:
         condition: service_healthy
+        # Restart the frontend whenever the backend is restarted (compose v2.17+),
+        # so a backend recovery brings the portal back without intervention.
         restart: true
 
 volumes:

@@ -562,6 +562,20 @@ impl CatalogService {
         ctx: &SecurityContext,
         occ: &super::registry::OccurrenceRecord,
     ) -> Option<std::path::PathBuf> {
+        // A project's code: the project's one checkout of the source, as the
+        // last sync left it. Never fetched here.
+        if let Some(project) = occ.project_id {
+            let dirs = self.clone_dirs(ctx, &project.to_string()).await;
+            if let Some(found) = dirs.get(&occ.repo.trim().to_ascii_lowercase()) {
+                if found.is_none() {
+                    tracing::warn!(repo = %occ.repo, %project, "components-catalog: the project source has not been synced to the server; the readiness check cannot read it");
+                }
+                return found.clone();
+            }
+        }
+        // Not a project source (an organization's gear repository): the
+        // engine's clone of it as the catalogue's background sync left it,
+        // without fetching on this request.
         let gearbox = self.gearbox.get()?;
         let source = RepoSource {
             tenant: occ.tenant?,
@@ -570,17 +584,12 @@ impl CatalogService {
             git_ref: occ.git_ref.clone().unwrap_or_default(),
             mode: "gears".into(),
         };
-        let mut corpus = self.corpus_source(ctx, &source).await?;
-        // No ref is the repository's default branch, as the API reads it --
-        // not `main`, which `corpus_source` assumes for a catalogue source.
-        corpus.git_ref = source.git_ref.trim().to_owned();
-        match gearbox.checkout(&corpus).await {
-            Ok(dir) => Some(dir),
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), repo = %occ.repo, "components-catalog: no checkout for the readiness check; reading through the API");
-                None
-            }
+        let corpus = self.corpus_source(ctx, &source).await?;
+        let found = gearbox.checkout_as_is(&corpus);
+        if found.is_none() {
+            tracing::warn!(repo = %occ.repo, "components-catalog: no clone of the gear repository on the server yet; the readiness check reads through the API");
         }
+        found
     }
 
     /// The catalogue's gears repository as a place the engine can check out:
@@ -617,6 +626,7 @@ impl CatalogService {
             username,
             token,
             git_ref,
+            local: None,
         })
     }
 
@@ -1933,7 +1943,7 @@ impl CatalogService {
         // The repositories are read side by side, then judged in their order,
         // so an owned repository that cannot be read still fails the call
         // the way it did when they were read one after another.
-        let enrichers = self.enrichers(repos)?;
+        let enrichers = self.enrichers_on_clones(ctx, project_id, repos).await?;
         // A loop rather than a closure over `iter()`: a closure borrowing
         // each pair is not general enough for the `Send` the async trait
         // asks of this future.
@@ -1983,7 +1993,7 @@ impl CatalogService {
         if repos.is_empty() {
             return Ok(out);
         }
-        for (target, enricher) in self.enrichers(repos)? {
+        for (target, enricher) in self.enrichers_on_clones(ctx, project_id, repos).await? {
             match enricher.project_gears(ctx, &self.project_gears).await {
                 Ok(found) => {
                     for gear in found.iter() {
@@ -2027,6 +2037,84 @@ impl CatalogService {
             }
         }
         Ok(out)
+    }
+
+    /// [`Self::enrichers`], each reading the server's one checkout of its
+    /// repository (`artifact_ingest::port::ProjectCheckout`): its tree is
+    /// `git ls-tree`, its files are read from disk and its history is
+    /// `git log`, so the provider is not asked. A project source no sync has
+    /// cloned yet fails as "not synced" rather than being read through the
+    /// provider. Only a gear repository recorded apart from the sources --
+    /// not a project source, so it has no project checkout -- is still read
+    /// through its connection.
+    pub(super) async fn enrichers_on_clones(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        repos: Vec<ProjectRepo>,
+    ) -> anyhow::Result<Vec<(ProjectRepo, RepoEnricher)>> {
+        let enrichers = self.enrichers(repos)?;
+        let dirs = self.clone_dirs(ctx, project_id).await;
+        let mut out = Vec::with_capacity(enrichers.len());
+        for (target, enricher) in enrichers {
+            let enricher = match dirs.get(&target.repo.trim().to_ascii_lowercase()) {
+                Some(Some(dir)) => enricher.with_checkout(dir.clone()).offline(),
+                Some(None) => enricher.offline(),
+                None => enricher,
+            };
+            out.push((target, enricher));
+        }
+        Ok(out)
+    }
+
+    /// `(owner/repo, commit)` of the server's checkout of each project
+    /// source, sorted: the commit the last sync read, which the code is read
+    /// at.
+    pub async fn clone_commits(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .project_checkouts(ctx, project_id)
+            .await
+            .into_iter()
+            .filter_map(|(s, c)| Some((s.full_path.trim().to_ascii_lowercase(), c?.commit)))
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// `owner/repo` (lowercase) -> the server's checkout of each project
+    /// source, `None` for a source no sync has cloned yet.
+    async fn clone_dirs(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> std::collections::HashMap<String, Option<std::path::PathBuf>> {
+        self.project_checkouts(ctx, project_id)
+            .await
+            .into_iter()
+            .map(|(s, c)| (s.full_path.trim().to_ascii_lowercase(), c.map(|c| c.dir)))
+            .collect()
+    }
+
+    /// The project's sources with the server's checkout of each.
+    async fn project_checkouts(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> Vec<(
+        crate::project_sources::ProjectSource,
+        Option<crate::artifact_ingest::port::SourceCheckout>,
+    )> {
+        let (Some(hub), Ok(project)) = (self.hub.get(), Uuid::parse_str(project_id.trim())) else {
+            return Vec::new();
+        };
+        let Ok(checkouts) = hub.get::<dyn crate::artifact_ingest::port::ProjectCheckout>() else {
+            return Vec::new();
+        };
+        checkouts.project_checkouts(ctx, project).await
     }
 
     /// Where the project's code is: the gear repository when one is

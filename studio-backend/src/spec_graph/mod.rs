@@ -21,7 +21,26 @@
 mod client;
 pub mod config;
 mod mcp;
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-spec-graph",
+        order: 40,
+        tools: mcp::tools,
+    }
+}
+// The service's own identity in the PDP (ADR-0079 access-rules port): it
+// indexes a project's documents in the background, as itself, so its
+// client-credentials token reaches graph-storage in a project's tenant
+// (`?tenant=`) where the Spec graph kit applies, and nothing else.
+inventory::submit! {
+    crate::studio_authz_plugin::ServiceRule {
+        gear: "studio-spec-graph",
+        subject: config::service_subject,
+        resource_types: &config::GRAPH_RESOURCES,
+        kit: "spec-graph",
+    }
+}
 mod rest;
 
 use std::sync::{Arc, OnceLock};
@@ -45,7 +64,23 @@ pub struct SpecGraphGear {
 #[async_trait]
 impl Gear for SpecGraphGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start.
+        if crate::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         let cfg: SpecGraphConfig = ctx.config_or_default()?;
+        match cfg.resolve_service_subject() {
+            Ok(Some(subject)) => {
+                config::set_service_subject(subject);
+                info!(%subject, "studio-spec-graph: the service's own identity is configured");
+            }
+            Ok(None) => {}
+            Err(error) => warn!(
+                %error,
+                "studio-spec-graph: STUDIO_SPEC_GRAPH_SUBJECT is not a subject id; \
+                 the service's own token reaches nothing"
+            ),
+        }
         let (url, secret, git) = (
             cfg.resolve_base_url(),
             cfg.resolve_secret(),
@@ -77,6 +112,9 @@ impl RestApiCapability for SpecGraphGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
         let cfg = self.config.get().cloned().unwrap_or_default();
         // A check or a review answers in seconds; a run is submitted and
         // followed, and a wait is at most 25 s, so 60 s bounds every call.
@@ -99,3 +137,14 @@ impl RestApiCapability for SpecGraphGear {
         ))
     }
 }
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
+// the core lists no kit's domain (`crate::api_contract`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-spec-graph",
+        kit: "spec-graph",
+    }
+}
+inventory::submit! { crate::api_contract::ApiDomain("studio-spec-graph") }

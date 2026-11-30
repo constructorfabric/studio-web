@@ -30,7 +30,8 @@ use uuid::Uuid;
 use super::database;
 use super::model::{ChartRef, DatabaseMode, DeployImage, DeploymentAction};
 use super::preflight;
-use crate::connectors::sdk::{ClusterAccess, Connectors, RegistryAccess, same_registry};
+use crate::connectors::sdk::{Connectors, RegistryAccess, same_registry};
+use crate::environments::cluster_driver::ClusterAccess;
 use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 
 // Installing a product's infra services before its release (ADR-0064 §5).
@@ -39,6 +40,14 @@ mod infra_install;
 
 /// Task type. A wire contract: stored on every queued run.
 pub const TASK_TYPE: &str = "environments.deploy";
+
+/// Attempts a cluster deploy gets: a cluster that did not answer gets one
+/// more try; a chart the cluster refused will refuse again, so `run` says
+/// Failed for that.
+const CLUSTER_ATTEMPTS: i16 = 2;
+
+/// Attempts a Research deploy gets (see [`DeployTask::max_attempts`]).
+const RESEARCH_ATTEMPTS: i16 = 6;
 
 /// How long `helm upgrade --wait` waits for the release to come up. Under the
 /// task lease (15 minutes), so a slow rollout fails as itself rather than as a
@@ -249,10 +258,12 @@ impl TaskHandler for DeployTask {
         TASK_TYPE
     }
 
-    /// Two: a cluster that did not answer gets one more try; a chart the
-    /// cluster refused will refuse again, so `run` says Failed for that.
+    /// A Research deploy hands its services' start over from attempt to
+    /// attempt (`research::deploy`): enough for Research's fifteen minutes
+    /// of start and the readiness watch, with room for an attempt a restart
+    /// cut short. A cluster deploy still gets two (`CLUSTER_ATTEMPTS`).
     fn max_attempts(&self) -> i16 {
-        2
+        RESEARCH_ATTEMPTS
     }
 
     async fn run(&self, ctx: &TaskContext) -> TaskOutcome {
@@ -265,10 +276,35 @@ impl TaskHandler for DeployTask {
             }
         };
         if let Some(research) = &payload.research {
+            use super::research::Deployed;
             return match super::research::deploy(&self.hub, ctx, &payload, research).await {
-                Ok(at) => TaskOutcome::done_with(at.clone(), serde_json::json!({ "output": at })),
+                Ok(Deployed::Done(at)) => {
+                    TaskOutcome::done_with(at.clone(), serde_json::json!({ "output": at }))
+                }
+                Ok(Deployed::Later) if ctx.cancelled() && ctx.stop_requested().await => {
+                    TaskOutcome::Failed("the deploy was cancelled".into())
+                }
+                Ok(Deployed::Later) if ctx.attempt >= self.max_attempts() => {
+                    TaskOutcome::Failed(format!(
+                        "the services had not all started in Constructor Research after {}                          attempts",
+                        ctx.attempt
+                    ))
+                }
+                // Handed over, or a shutdown: the next attempt follows the
+                // services this one started.
+                Ok(Deployed::Later) => TaskOutcome::Retry(
+                    "the services are still starting in Constructor Research; the next attempt                      follows them"
+                        .into(),
+                ),
                 Err(e) => TaskOutcome::Failed(format!("{e:#}")),
             };
+        }
+        // A cluster deploy that outlived its two attempts: given up on as
+        // before the Research deploy needed more.
+        if ctx.attempt > CLUSTER_ATTEMPTS {
+            return TaskOutcome::Failed(format!(
+                "the deploy did not finish in {CLUSTER_ATTEMPTS} attempts"
+            ));
         }
         ctx.progress("reading the cluster's access").await;
         let (reader, from) = match super::build::connection_reader(
@@ -308,6 +344,9 @@ impl TaskHandler for DeployTask {
             .await;
         let client = match access.client().await {
             Ok(client) => client,
+            Err(e) if ctx.attempt >= CLUSTER_ATTEMPTS => {
+                return TaskOutcome::Failed(format!("{e:#}"));
+            }
             Err(e) => return TaskOutcome::Retry(format!("{e:#}")),
         };
         if let Err(e) = ensure_namespace(&client, &payload).await {
@@ -636,7 +675,7 @@ async fn make_namespace(
             "the cluster connection may not read namespace {namespace}, so whether it exists \
              cannot be told: a cluster administrator applies {}, or gives the connection's \
              account admin in {namespace} ({})",
-            crate::connectors::sdk::BOOTSTRAP_FILE,
+            crate::environments::cluster_driver::BOOTSTRAP_FILE,
             status.message
         )),
         Err(e) => Err(anyhow!("the cluster did not answer: {e}")),
@@ -1054,9 +1093,14 @@ pub fn secret_unread(rendered: &str, p: &DeployPayload) -> Option<String> {
     let name = super::model::config_secret_name(&p.release);
     (!p.secret_keys.is_empty() && !rendered.contains(&name)).then(|| {
         format!(
-            "the chart reads no configuration secret {name}, so {} reach(es) no application: \
+            "the chart reads no configuration secret {name}, so {} {} no application: \
              set where the chart reads it (the build's values paths)",
-            p.secret_keys.join(", ")
+            p.secret_keys.join(", "),
+            if p.secret_keys.len() == 1 {
+                "reaches"
+            } else {
+                "reach"
+            }
         )
     })
 }

@@ -14,7 +14,11 @@ interface TestUser {
   avatarUrl?: string;
 }
 
-const { mockAuth, mockDispatch, mockEventBus, headerState, mockApiRegistry } = vi.hoisted(() => ({
+const { mockAuth, mockDispatch, mockEventBus, headerState, mockApiRegistry, screens, theme } = vi.hoisted(() => ({
+  /** The shell's theme, as `useTheme` answers. */
+  theme: { currentTheme: 'default' as string | undefined, themes: [], setTheme: vi.fn() },
+  /** The screens registered in the shell: what decides the Platform and Admin entries. */
+  screens: [] as Array<{ id: string; presentation: { label: string; route: string; level?: string } }>,
   mockApiRegistry: { has: vi.fn(() => false), getService: vi.fn() },
   mockAuth: { logout: vi.fn() },
   mockEventBus: { emit: vi.fn() },
@@ -33,6 +37,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
     selector({ 'layout/header': headerState }),
   eventBus: mockEventBus,
   apiRegistry: mockApiRegistry,
+  useDomainExtensions: () => screens,
+  useTheme: () => theme,
 }));
 
 vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
@@ -101,6 +107,63 @@ describe('UserMenu', () => {
     expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', {
       level: 'organization',
     });
+  });
+
+  it('offers the platform only once a platform screen is registered', async () => {
+    screens.length = 0;
+    const { unmount } = render(<UserMenu />);
+    openMenu();
+    await screen.findByText('Organization');
+    expect(screen.queryByText('Platform')).toBeNull();
+    unmount();
+
+    screens.push({ id: 'kits', presentation: { label: 'Kits', route: '/kits', level: 'platform' } });
+    render(<UserMenu />);
+    openMenu();
+    fireEvent.click(await screen.findByText('Platform'));
+    expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', { level: 'platform' });
+    screens.length = 0;
+  });
+
+  it('opens Profile, the hidden screen at /profile, the way a tab click asks for a screen', async () => {
+    screens.length = 0;
+    const { unmount } = render(<UserMenu />);
+    openMenu();
+    await screen.findByText('Organization');
+    // Without the screen registered there is nothing to open.
+    expect(screen.queryByText('Profile')).toBeNull();
+    unmount();
+
+    screens.push({ id: 'profile-ext', presentation: { label: 'Profile', route: '/profile', level: 'organization' } });
+    render(<UserMenu />);
+    openMenu();
+    fireEvent.click(await screen.findByText('Profile'));
+    expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/screen/requested', { extensionId: 'profile-ext' });
+    screens.length = 0;
+  });
+
+  it('switches to the dark theme and remembers it as the prototype did (app.theme)', async () => {
+    window.localStorage.removeItem('studio.ui-preferences.v1');
+    theme.currentTheme = 'default';
+    render(<UserMenu />);
+    openMenu();
+    fireEvent.click(await screen.findByText('Dark theme'));
+    expect(theme.setTheme).toHaveBeenCalledWith('dark');
+    expect(JSON.parse(window.localStorage.getItem('studio.ui-preferences.v1') ?? '{}')).toMatchObject({ 'app.theme': 'dark' });
+  });
+
+  it('switches the layout to the sidebar and back, and remembers it (shell.layout)', async () => {
+    window.localStorage.removeItem('studio.ui-preferences.v1');
+    render(<UserMenu />);
+    openMenu();
+    const top = await screen.findByText('Top bar');
+    expect(top.closest('[role="menuitemradio"]')?.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(await screen.findByText('Sidebar'));
+    expect(JSON.parse(window.localStorage.getItem('studio.ui-preferences.v1') ?? '{}')).toMatchObject({ 'shell.layout': 'sidebar' });
+    openMenu();
+    fireEvent.click(await screen.findByText('Top bar'));
+    // The default is stored as nothing.
+    expect(JSON.parse(window.localStorage.getItem('studio.ui-preferences.v1') ?? '{}')).not.toHaveProperty('shell.layout');
   });
 
   it('sign-out clears the user and logs out via the auth runtime', async () => {

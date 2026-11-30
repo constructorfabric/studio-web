@@ -431,6 +431,11 @@ pub struct IdentityService {
     hub: OnceLock<Arc<toolkit::client_hub::ClientHub>>,
     /// The Inbox's facts, kept a few seconds per (person, organization).
     inbox_reads: InboxReads,
+    /// The GitLab the realm brokers sign-ins from (`studio-user.gitlab_url`),
+    /// asked for a GitLab account's picture. `https://gitlab.com` unset.
+    gitlab_url: OnceLock<String>,
+    /// For that one public lookup.
+    http: reqwest::Client,
 }
 
 /// How long the Inbox's facts are reused. The owner accepted 30 s: the badge,
@@ -478,6 +483,8 @@ impl IdentityService {
             realm_read: Mutex::new(HashMap::new()),
             hub: OnceLock::new(),
             inbox_reads: InboxReads::default(),
+            gitlab_url: OnceLock::new(),
+            http: reqwest::Client::new(),
         }
     }
 
@@ -617,6 +624,50 @@ impl IdentityService {
         let _ = self.first_login_join.set(join);
     }
 
+    /// The GitLab the realm brokers sign-ins from, when it is not gitlab.com.
+    pub fn set_gitlab_url(&self, url: Option<String>) {
+        if let Some(url) = url.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()) {
+            let _ = self.gitlab_url.set(url);
+        }
+    }
+
+    fn gitlab_url(&self) -> &str {
+        self.gitlab_url
+            .get()
+            .map(String::as_str)
+            .unwrap_or("https://gitlab.com")
+    }
+
+    /// Give a profile with no photo its GitLab account's picture
+    /// ([`super::gitlab_avatar`]). Asked only while the profile has none, and
+    /// never fatal: a GitLab that does not answer leaves the profile as it is.
+    async fn fill_gitlab_avatar(
+        &self,
+        user_id: &str,
+        base: &str,
+        account_id: Option<&str>,
+        username: &str,
+    ) {
+        let blank = match self.store.get_user(user_id).await {
+            Ok(Some(p)) => p.avatar_url.as_deref().is_none_or(|s| s.trim().is_empty()),
+            _ => false,
+        };
+        if !blank {
+            return;
+        }
+        match super::gitlab_avatar::avatar_url(&self.http, base, account_id, username).await {
+            Ok(Some(url)) => {
+                if let Err(error) = self.fill_blank_avatar(user_id, &url).await {
+                    tracing::warn!(user = %user_id, "studio-user: could not take a GitLab photo: {error:#}");
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::debug!(user = %user_id, "studio-user: GitLab did not give a photo: {error:#}");
+            }
+        }
+    }
+
     /// Hand the service its view of the IdP's brokered logins.
     ///
     /// Separate from `new` for the same reason as `attach_connectors`: the
@@ -742,13 +793,18 @@ impl IdentityService {
         org_id: Uuid,
         privilege: &str,
     ) -> bool {
-        if !self.caller_is_active_member(ctx, org_id).await {
+        let Some(role) = self.caller_active_role(ctx, org_id).await else {
             return false;
-        }
+        };
         let cfg = crate::access_config::read(self.am.as_ref(), ctx, org_id).await;
         let keys = self.caller_grant_keys(ctx).await;
+        // The membership's own role counts as a grant it projects (an
+        // `admin` member administers), read now and never stored, so a
+        // demotion takes it away at once — the same rule the PDP applies.
+        let projected = crate::access_config::projected_role(&role, "active")
+            .is_some_and(|r| cfg.projected_role_carries(r, privilege));
         cfg.grants_ownership_to(&keys)
-            || (cfg.is_roles_model() && cfg.grants_privilege_to(&keys, privilege))
+            || (cfg.is_roles_model() && (cfg.grants_privilege_to(&keys, privilege) || projected))
     }
 
     /// May the caller dispose of `org_id` — hand it over or delete it?
@@ -766,6 +822,16 @@ impl IdentityService {
         }
         let cfg = crate::access_config::read(self.am.as_ref(), ctx, org_id).await;
         cfg.grants_ownership_to(&self.caller_grant_keys(ctx).await)
+    }
+
+    /// The role of the caller's active membership of `org_id`, if they hold one.
+    async fn caller_active_role(&self, ctx: &SecurityContext, org_id: Uuid) -> Option<String> {
+        self.memberships_of_subject(&ctx.subject_id().to_string())
+            .await
+            .ok()?
+            .into_iter()
+            .find(|m| m.org_id == org_id && m.status == "active")
+            .map(|m| m.role)
     }
 
     async fn caller_is_active_member(&self, ctx: &SecurityContext, org_id: Uuid) -> bool {
@@ -1014,10 +1080,22 @@ impl IdentityService {
                 tracing::warn!(user = %user_id, "studio-user: could not record a brokered login: {error:#}");
             }
         }
-        if let Some(url) = brokered.iter().find_map(brokered_avatar_url)
-            && let Err(error) = self.fill_blank_avatar(user_id, &url).await
+        if let Some(url) = brokered.iter().find_map(brokered_avatar_url) {
+            if let Err(error) = self.fill_blank_avatar(user_id, &url).await {
+                tracing::warn!(user = %user_id, "studio-user: could not take a photo from a brokered login: {error:#}");
+            }
+        } else if let Some(account) = brokered
+            .iter()
+            .find(|a| a.provider.eq_ignore_ascii_case("gitlab"))
         {
-            tracing::warn!(user = %user_id, "studio-user: could not take a photo from a brokered login: {error:#}");
+            // GitLab's picture is at no address its id makes: asked for.
+            self.fill_gitlab_avatar(
+                user_id,
+                self.gitlab_url(),
+                Some(&account.user_id),
+                &account.user_name,
+            )
+            .await;
         }
     }
 
@@ -1433,16 +1511,27 @@ impl IdentityService {
     /// see what had been attributed to them. Self-service needs it.
     pub async fn list_aliases(&self, user_id: &str) -> Result<Vec<AliasRecord>> {
         let mut out = self.store.aliases_of(user_id).await?;
-        out.sort_by(|a, b| {
-            let strength = |record: &AliasRecord| {
-                Confidence::parse(&record.confidence).map_or(0, Confidence::strength)
-            };
-            strength(b)
-                .cmp(&strength(a))
-                .then_with(|| a.kind.cmp(&b.kind))
-                .then_with(|| a.external_id.cmp(&b.external_id))
-        });
+        sort_aliases(&mut out);
         Ok(out)
+    }
+
+    /// Each of these people's attributed identities, in one query whatever
+    /// their number, each list in [`Self::list_aliases`]' order.
+    pub async fn aliases_of_people(
+        &self,
+        user_ids: &[String],
+    ) -> Result<HashMap<String, Vec<AliasRecord>>> {
+        let mut by_person: HashMap<String, Vec<AliasRecord>> = HashMap::new();
+        for alias in self.store.aliases_of_many(user_ids).await? {
+            by_person
+                .entry(alias.user_id.clone())
+                .or_default()
+                .push(alias);
+        }
+        for list in by_person.values_mut() {
+            sort_aliases(list);
+        }
+        Ok(by_person)
     }
 
     /// The caller says an external identity is theirs, with nothing behind it
@@ -1598,7 +1687,21 @@ impl IdentityService {
                     ));
                 }
                 AliasOutcome::AlreadyHeld => report.already_confirmed += 1,
-                AliasOutcome::Refused(reason) => report.refused.push(reason.to_owned()),
+                AliasOutcome::Refused(reason) => {
+                    report.refused.push(reason.to_owned());
+                    continue;
+                }
+            }
+            // A GitLab account the person proved brings its picture, from the
+            // GitLab the connection points at.
+            if connection.provider.eq_ignore_ascii_case("gitlab") {
+                let base = if connection.base_url.trim().is_empty() {
+                    self.gitlab_url().to_owned()
+                } else {
+                    connection.base_url.clone()
+                };
+                self.fill_gitlab_avatar(user_id, &base, None, &connection.account)
+                    .await;
             }
         }
         Ok(())
@@ -2652,6 +2755,19 @@ impl IdentityService {
         memberships_changed();
         Ok(result)
     }
+}
+
+/// Strongest first, then by kind and id: the order every alias list is shown in.
+fn sort_aliases(out: &mut [AliasRecord]) {
+    out.sort_by(|a, b| {
+        let strength = |record: &AliasRecord| {
+            Confidence::parse(&record.confidence).map_or(0, Confidence::strength)
+        };
+        strength(b)
+            .cmp(&strength(a))
+            .then_with(|| a.kind.cmp(&b.kind))
+            .then_with(|| a.external_id.cmp(&b.external_id))
+    });
 }
 
 impl IdentityService {

@@ -29,23 +29,16 @@
 //! specs project-specs', findings (Open questions) and the project domain model
 //! project-domain-model's (ADR-0071 step 4), the product project-product's,
 //! builds and deploys delivery's, comment threads and quiet projects
-//! project-git's (ADR-0071 step 5). A signal or step
+//! project-git's (ADR-0071 step 5). The kits declare what they own
+//! (`kit_parts.rs`, ADR-0079); this module names none. A signal or step
 //! whose kit does not apply to the project is left out ([`Kits`]) and the
 //! verdict is computed from the rest; the repository connection and the IDE
 //! are the shell's and always stay.
 
+use crate::plural::plural;
+
 /// A pull request quiet this many days or more is stuck.
 pub const QUIET_DAYS: u32 = 7;
-
-/// The kits a project's status reads for (`kit_registry/builtin`).
-pub const GIT_KIT: &str = "project-git";
-pub const SPECS_KIT: &str = "project-specs";
-pub const DOMAIN_MODEL_KIT: &str = "project-domain-model";
-/// What the product is made of (ADR-0071 §6; product-releases' Product).
-pub const PRODUCT_KIT: &str = "project-product";
-/// Builds, releases and environments (ADR-0071 §6; product-releases'
-/// Releases and org-infrastructure).
-pub const DELIVERY_KIT: &str = "delivery";
 
 /// The kits that apply to a project: `All` where they cannot be told (an
 /// assembly without studio-kits, or its answer could not be read), so
@@ -61,14 +54,19 @@ impl Kits {
     /// always does.
     pub fn has(&self, kit: Option<&str>) -> bool {
         match (self, kit) {
-            (_, None) | (Kits::All, _) => true,
+            (_, None) => true,
+            // A kit this deployment does not run shows nowhere (ADR-0079 §5).
+            (_, Some(k)) if !crate::composition::kit_on(k) => false,
+            (Kits::All, _) => true,
             (Kits::Only(kits), Some(k)) => kits.iter().any(|x| x == k),
         }
     }
 }
 
-fn plural(n: u32, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+/// The tab a step or signal opens, as the kit that holds it says; the
+/// project's Overview when no running kit does (the part is then hidden too).
+fn opens(part: &str) -> &'static str {
+    super::kit_parts::opens(part).unwrap_or("overview")
 }
 
 fn plural_s(n: u32, one: &str) -> String {
@@ -183,14 +181,7 @@ pub struct Step {
 
 /// The kit a step of the path is done in.
 pub fn step_kit(id: &str) -> Option<&'static str> {
-    match id {
-        "types" => Some(SPECS_KIT),
-        "model" => Some(DOMAIN_MODEL_KIT),
-        "findings" => Some(DOMAIN_MODEL_KIT),
-        "kind" | "product" => Some(PRODUCT_KIT),
-        "build" => Some(DELIVERY_KIT),
-        _ => None,
-    }
+    super::kit_parts::step_kit(id)
 }
 
 struct Draft {
@@ -375,7 +366,7 @@ fn kind(k: Option<&KindFacts>) -> Draft {
         draft(
             "kind",
             "Decide what the product is",
-            "components",
+            opens("kind"),
             "Open Product",
             done,
             status,
@@ -392,7 +383,7 @@ fn product(f: &PathFacts) -> Draft {
         draft(
             "product",
             "Compose the product",
-            "components",
+            opens("product"),
             "Open Product",
             done,
             status,
@@ -418,7 +409,7 @@ fn product(f: &PathFacts) -> Draft {
         Some(false) => d(
             Some(false),
             format!(
-                "{gears}, does not resolve ({}).",
+                "{gears} as configured, does not resolve ({}).",
                 plural_s(p.errors, "error")
             ),
         ),
@@ -555,16 +546,7 @@ pub struct Signal {
 
 /// The kit a signal belongs to, by its key.
 pub fn signal_kit(key: &str) -> Option<&'static str> {
-    match key {
-        "stuck" | "nobody" => Some(GIT_KIT),
-        "specs" => Some(SPECS_KIT),
-        "findings" => Some(DOMAIN_MODEL_KIT),
-        "product" => Some(PRODUCT_KIT),
-        "build" | "deploy" => Some(DELIVERY_KIT),
-        // Activity is Git collaboration's (ADR-0071 §6).
-        "threads" | "quiet" => Some(GIT_KIT),
-        _ => None,
-    }
+    super::kit_parts::signal_kit(key)
 }
 
 /// An open pull request as the signals read it.
@@ -720,7 +702,7 @@ pub fn project_signals(f: &Facts) -> Vec<Signal> {
             "product does not resolve".into(),
             Some(plural_s(product.errors, "error")),
             "Open Product",
-            "components",
+            opens("product"),
         ));
     }
     if let Some(BuildFacts::Last { status, sha }) = p.and_then(|p| p.build.as_ref())
@@ -838,7 +820,7 @@ pub fn project_signals(f: &Facts) -> Vec<Signal> {
             ),
             Some("answered in the IDE, on the text each is about".into()),
             "Open IDE",
-            "ide",
+            super::kit_parts::opens("threads-me").unwrap_or("activity"),
         ));
     } else if let Some(n) = f.open_comments.filter(|n| *n > 0) {
         out.push(signal(

@@ -101,9 +101,38 @@ fn connection_write_error(e: &anyhow::Error) -> CanonicalError {
             .with_reason(PLATFORM_ADMIN_REQUIRED)
             .create();
     }
+    if let Some(refused) = catalogue_refused(e) {
+        return refused;
+    }
     StudioConnectorError::invalid_argument()
         .with_constraint(format!("{e:#}"))
         .create()
+}
+
+/// The reason a catalogue refused to the caller is answered with (403).
+pub const CATALOGUE_REFUSED: &str = "CONNECTION_CATALOGUE_REFUSED";
+
+/// A catalogue the caller may not read or write: a tenant they do not reach
+/// is not found (404), as account-management answers it, and a refusal is
+/// forbidden (403). Neither is the server's fault.
+fn catalogue_refused(e: &anyhow::Error) -> Option<CanonicalError> {
+    let refusal = super::service::catalogue_refusal(e)?;
+    Some(match refusal {
+        CanonicalError::NotFound { .. } => {
+            StudioConnectorError::not_found("No connection catalogue for this tenant")
+                .with_resource("connection-catalogue".to_owned())
+                .create()
+        }
+        _ => StudioConnectorError::permission_denied()
+            .with_reason(CATALOGUE_REFUSED)
+            .create(),
+    })
+}
+
+/// A list that failed: a refusal as [`catalogue_refused`] says, anything else
+/// the server's.
+fn connection_read_error(e: &anyhow::Error) -> CanonicalError {
+    catalogue_refused(e).unwrap_or_else(|| CanonicalError::internal(format!("{e:#}")).create())
 }
 
 /// The type exists in both builds so `register_routes` keeps one signature;
@@ -189,6 +218,83 @@ pub struct ProviderDto {
     /// `true` when a connection is made by signing in (`POST /oauth/start`)
     /// rather than with a pasted credential: Constructor Research.
     pub sign_in: bool,
+    /// `true` when a connection may be made with a pasted credential
+    /// (`POST /connections`). Every provider that does not sign in; one that
+    /// does when it also takes its own access key, so a client offers both:
+    /// Constructor Research takes an `rk-` key a member made in Research.
+    pub pasted_key: bool,
+    /// The form a connection of this provider is made with, in the order a
+    /// client draws it: the address, the credential and the provider's
+    /// options. A client renders it as it is, with no code per provider.
+    pub fields: Vec<FormFieldDto>,
+    /// Who may hold a connection: `any` (the organization or a person),
+    /// `organization` (only the organization: a person's own profile does not
+    /// offer it) or `personal` (a person's own account, offered first).
+    pub holder: String,
+    /// `true` when `holder` is the only one: the form offers no choice and
+    /// sends it as the `scope`.
+    pub holder_fixed: bool,
+}
+
+/// One field of the form a connection is made with.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct FormFieldDto {
+    /// Where the value goes: `base_url`, `token`, or else the name of one of
+    /// the connection's `options`.
+    pub name: String,
+    /// What the field is called above it.
+    pub label: String,
+    /// `text` | `secret` (hidden while typed) | `url` | `select` (one of
+    /// `choices`).
+    pub kind: String,
+    /// The connection cannot be saved without it.
+    pub required: bool,
+    /// A sentence beside the field; empty when there is none.
+    pub hint: String,
+    /// What the empty field shows.
+    pub placeholder: String,
+    /// A shape the value comes in that a client may help with: `kubeconfig`
+    /// (a file or pasted YAML whose cluster server is the address).
+    #[serde(default)]
+    pub format: Option<String>,
+    /// A regular expression the whole value matches.
+    #[serde(default)]
+    pub pattern: Option<String>,
+    #[serde(default)]
+    pub max_length: Option<u32>,
+    /// A `select`'s choices.
+    #[serde(default)]
+    pub choices: Vec<FieldChoiceDto>,
+}
+
+/// One choice of a `select` field.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct FieldChoiceDto {
+    pub value: String,
+    pub label: String,
+}
+
+impl From<super::driver::FormField> for FormFieldDto {
+    fn from(f: super::driver::FormField) -> Self {
+        Self {
+            name: f.name,
+            label: f.label,
+            kind: f.kind.as_str().to_owned(),
+            required: f.required,
+            hint: f.hint,
+            placeholder: f.placeholder,
+            format: f.format.map(str::to_owned),
+            pattern: f.pattern.map(str::to_owned),
+            max_length: f.max_length,
+            choices: f
+                .choices
+                .into_iter()
+                .map(|(value, label)| FieldChoiceDto { value, label })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -303,6 +409,9 @@ pub struct IdentityDto {
     /// Account the credential belongs to, as reported by the provider.
     pub account: String,
     pub display_name: Option<String>,
+    /// The account's picture, when the provider reports one.
+    #[serde(default)]
+    pub avatar_url: Option<String>,
     /// What else the test looked at: for a cluster, each right the bootstrap
     /// manifest gives (ADR-0043). Reported only; the test passed regardless.
     #[serde(default)]
@@ -365,6 +474,9 @@ pub struct ConnectionTestDto {
     /// Account the credential belongs to, as reported by the provider.
     pub account: String,
     pub display_name: Option<String>,
+    /// The account's picture, when the provider reports one.
+    #[serde(default)]
+    pub avatar_url: Option<String>,
     /// See [`IdentityDto::checks`].
     #[serde(default)]
     pub checks: Vec<ConnectionTestCheckDto>,
@@ -678,6 +790,7 @@ fn to_test_dto(
         connection: to_dto(c, mine, viewed),
         account: id.account,
         display_name: id.display_name,
+        avatar_url: id.avatar_url,
         checks: id.checks.into_iter().map(check_dto).collect(),
     }
 }
@@ -725,6 +838,10 @@ async fn list_providers(
                 fixed_target: p.fixed_target,
                 token_optional: p.token_optional,
                 sign_in: p.sign_in,
+                pasted_key: p.pasted_key,
+                fields: p.fields.into_iter().map(FormFieldDto::from).collect(),
+                holder: p.holder.to_owned(),
+                holder_fixed: p.holder_fixed,
             })
             .collect(),
     }))
@@ -743,7 +860,7 @@ async fn list_connections(
     } else {
         svc.list(&ctx, tenant).await
     }
-    .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    .map_err(|e| connection_read_error(&e))?;
     // Whose each row is: one identity lookup per distinct creator that is not
     // the caller's current sign-in, and the caller resolved once (#1077).
     let created_by: Vec<&str> = items.iter().map(|c| c.created_by.as_str()).collect();
@@ -850,6 +967,7 @@ async fn probe_connection(
     Ok(Json(IdentityDto {
         account: identity.account,
         display_name: identity.display_name,
+        avatar_url: identity.avatar_url,
         checks: identity.checks.into_iter().map(check_dto).collect(),
     }))
 }
@@ -1242,6 +1360,10 @@ pub fn register_routes(
         .handler(list_connections)
         .json_response_with_schema::<ConnectionListDto>(openapi, StatusCode::OK, "Connections")
         .error_401(openapi)
+        // The catalogue refused to the caller.
+        .error_403(openapi)
+        // A tenant the caller does not reach.
+        .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -1265,8 +1387,11 @@ pub fn register_routes(
         )
         .error_400(openapi)
         .error_401(openapi)
-        // `platform_auth` set by somebody other than a platform administrator.
+        // `platform_auth` set by somebody other than a platform administrator,
+        // or the catalogue refused to the caller.
         .error_403(openapi)
+        // An owner tenant the caller does not reach.
+        .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -1749,6 +1874,15 @@ async fn graph_sync(
             .create()
     })?;
 
+    // Filed, and written, in the organization the import is for (its
+    // project's, else the tenant's), read as the caller: a platform
+    // administrator's home is the root, where nobody in the organization
+    // sees the run or the graph. The connection is still looked up from
+    // `tenant`. A scope under no organization stays where it was.
+    let run_tenant = svc
+        .organization_of(&ctx, body.project_id.unwrap_or(tenant))
+        .await
+        .unwrap_or(tenant);
     let payload = serde_json::to_value(SyncPayload {
         connection_id: id,
         repo_full_path: repo_full_path.clone(),
@@ -1757,6 +1891,7 @@ async fn graph_sync(
         max_contributors: body.max_contributors,
         project_id: body.project_id,
         project_name: body.project_name,
+        connection_tenant: Some(tenant),
     })
     .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
 
@@ -1764,7 +1899,7 @@ async fn graph_sync(
         .enqueue(
             &ctx,
             crate::tasks::sdk::NewRun {
-                tenant,
+                tenant: run_tenant,
                 task_type: GRAPH_SYNC_TASK_TYPE,
                 payload,
                 // One repository's imports never run concurrently with each
@@ -1788,7 +1923,7 @@ async fn graph_sync(
         })?;
 
     if body.wait {
-        return wait_for_import(&queue, tenant, run_id, repo_full_path).await;
+        return wait_for_import(&queue, run_tenant, run_id, repo_full_path).await;
     }
 
     Ok((
@@ -1874,4 +2009,61 @@ fn sync_outcome_of(result: serde_json::Value) -> Option<SyncOutcome> {
     serde_json::from_value(result)
         .inspect_err(|e| tracing::warn!("studio-connector: unreadable import result: {e}"))
         .ok()
+}
+
+#[cfg(test)]
+mod catalogue_refusal_tests {
+    //! A catalogue refused to the caller is the caller's answer, not a 500:
+    //! Dev answered "permission denied" from the model as an internal error.
+
+    use super::*;
+    use crate::connectors::service::catalogue_error;
+
+    const READ: &str = "cannot read the connection catalogue";
+
+    #[test]
+    fn a_tenant_the_caller_does_not_reach_is_not_found() {
+        let e = catalogue_error(
+            StudioConnectorError::not_found("no tenant")
+                .with_resource("t".to_owned())
+                .create(),
+            READ,
+        );
+        assert!(format!("{e:#}").starts_with(READ), "{e:#}");
+        assert!(matches!(
+            connection_read_error(&e),
+            CanonicalError::NotFound { .. }
+        ));
+        assert!(matches!(
+            connection_write_error(&e),
+            CanonicalError::NotFound { .. }
+        ));
+    }
+
+    #[test]
+    fn a_refused_catalogue_is_forbidden() {
+        let e = catalogue_error(
+            StudioConnectorError::permission_denied()
+                .with_reason("TEST")
+                .create(),
+            READ,
+        );
+        assert!(matches!(
+            connection_read_error(&e),
+            CanonicalError::PermissionDenied { .. }
+        ));
+        assert!(matches!(
+            connection_write_error(&e),
+            CanonicalError::PermissionDenied { .. }
+        ));
+    }
+
+    #[test]
+    fn anything_else_stays_the_servers() {
+        let e = catalogue_error(CanonicalError::internal("store down").create(), READ);
+        assert!(matches!(
+            connection_read_error(&e),
+            CanonicalError::Internal { .. }
+        ));
+    }
 }

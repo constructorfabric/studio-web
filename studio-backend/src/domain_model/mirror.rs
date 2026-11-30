@@ -56,8 +56,22 @@ use super::store::{
 const ROWS_PER_STATEMENT: usize = 500;
 /// Ids per `IN (…)` list.
 const IDS_PER_STATEMENT: usize = 1_000;
-/// How long a tenant whose fill failed waits before a read retries it.
+/// How long a tenant whose fill failed waits before a read retries it, the
+/// first time; each failure in a row doubles it, up to [`FILL_RETRY_MAX`].
 const FILL_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// The longest a tenant waits between fills. A fill reads every object and
+/// walks every one's edges: on the stand (2026-11-24) an organization of
+/// 82 000 objects whose fill could never succeed was refilled every minute,
+/// and kept graph-storage's Postgres at 430 % CPU for good.
+const FILL_RETRY_MAX: Duration = Duration::from_secs(60 * 60);
+
+/// How long a tenant waits after `failures` failed fills in a row.
+fn fill_retry_after(failures: u32) -> Duration {
+    let doublings = failures.saturating_sub(1).min(16);
+    FILL_RETRY_AFTER
+        .saturating_mul(1u32 << doublings)
+        .min(FILL_RETRY_MAX)
+}
 
 const OBJECT_TYPE_PREFIX: &str = "gts.cf.studio.domain.";
 const RELATION_TYPE_PREFIX: &str = "gts.cf.studio.domainrel.";
@@ -85,15 +99,23 @@ pub struct RootSelect {
     pub owners: Option<Vec<Uuid>>,
 }
 
-/// One group of an aggregate: the grouping values in order, and how many.
-#[derive(Debug, Clone, PartialEq)]
+/// One group of an aggregate: the grouping values in order, how many, and the
+/// folds asked for (`{"sum": {"field": 12}, "max": {...}}`).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Group {
     pub key: Vec<Value>,
     pub count: u64,
+    pub folds: serde_json::Map<String, Value>,
 }
 
 #[derive(Debug, FromQueryResult)]
 struct OwnerRow {
+    owner_id: Uuid,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct TypeOwnerRow {
+    type_id: String,
     owner_id: Uuid,
 }
 
@@ -107,6 +129,7 @@ struct TypeCountRow {
 struct GroupRow {
     key: Value,
     n: i64,
+    folds: Value,
 }
 
 /// The Postgres half: rows in, answers out. Knows nothing about the graph.
@@ -370,6 +393,29 @@ impl DomainMirror {
         Ok(rows.into_iter().map(|r| r.owner_id).collect())
     }
 
+    /// [`Self::owners`] per type: each `(type_id, owner)` pair the tenant
+    /// holds objects of, for a decision per type rather than one for all.
+    pub async fn owners_by_type(
+        &self,
+        tenant: Uuid,
+        type_ids: &[String],
+    ) -> anyhow::Result<Vec<(String, Uuid)>> {
+        let conn = self.db.conn()?;
+        let rows: Vec<TypeOwnerRow> = object::Entity::find()
+            .secure()
+            .scope_with(&AccessScope::for_tenant(tenant))
+            .filter(Condition::all().add(object::Column::TypeId.is_in(type_ids.iter().cloned())))
+            .project_all(&conn, |q| {
+                q.select_only()
+                    .column(object::Column::TypeId)
+                    .column(object::Column::OwnerId)
+                    .distinct()
+                    .into_model::<TypeOwnerRow>()
+            })
+            .await?;
+        Ok(rows.into_iter().map(|r| (r.type_id, r.owner_id)).collect())
+    }
+
     /// One page of a query's root, and how many match across every page.
     /// `after` is the cursor's condition; it narrows the page, not the count.
     pub async fn root(
@@ -421,6 +467,28 @@ impl DomainMirror {
         Ok((rows.into_iter().map(to_node).collect(), total))
     }
 
+    /// Up to `limit` of a query's matches in no order: what a read of every
+    /// match asks, ordering them itself. Postgres sorting the whole rows of a
+    /// large read spills them to disk (on the stand, 6,500 bindings of 1 KB
+    /// sorted through 6 MB of temporary files, most of the statement's time);
+    /// sorting the keys after is a few milliseconds.
+    pub async fn matches(
+        &self,
+        tenant: Uuid,
+        q: &RootSelect,
+        limit: u64,
+    ) -> anyhow::Result<Vec<ObjectNode>> {
+        let conn = self.db.conn()?;
+        let rows = object::Entity::find()
+            .secure()
+            .scope_with(&AccessScope::for_tenant(tenant))
+            .filter(Self::root_condition(q))
+            .limit(limit)
+            .all(&conn)
+            .await?;
+        Ok(rows.into_iter().map(to_node).collect())
+    }
+
     /// How many objects match a query's root: one `COUNT`, no page.
     pub async fn count(&self, tenant: Uuid, q: &RootSelect) -> anyhow::Result<u64> {
         let conn = self.db.conn()?;
@@ -453,13 +521,15 @@ impl DomainMirror {
     }
 
     /// Counts per distinct `key` (a `jsonb_build_array` of the grouped
-    /// fields) over a query's root.
+    /// fields) over a query's root, each with its `folds` (one aggregate
+    /// expression over the group's rows): `(key, count, folds)`.
     pub async fn groups(
         &self,
         tenant: Uuid,
         q: &RootSelect,
         key: Expr,
-    ) -> anyhow::Result<Vec<Group>> {
+        folds: Expr,
+    ) -> anyhow::Result<Vec<(Vec<Value>, u64, Value)>> {
         let conn = self.db.conn()?;
         let rows: Vec<GroupRow> = object::Entity::find()
             .secure()
@@ -472,18 +542,22 @@ impl DomainMirror {
                 s.select_only()
                     .column_as(key, "key")
                     .column_as(Expr::cust("COUNT(*)"), "n")
+                    .column_as(folds, "folds")
                     .group_by(Expr::cust("1"))
                     .into_model::<GroupRow>()
             })
             .await?;
         Ok(rows
             .into_iter()
-            .map(|r| Group {
-                key: match r.key {
-                    Value::Array(items) => items,
-                    other => vec![other],
-                },
-                count: u64::try_from(r.n).unwrap_or(0),
+            .map(|r| {
+                (
+                    match r.key {
+                        Value::Array(items) => items,
+                        other => vec![other],
+                    },
+                    u64::try_from(r.n).unwrap_or(0),
+                    r.folds,
+                )
             })
             .collect())
     }
@@ -668,7 +742,8 @@ fn now_ms() -> i64 {
 #[derive(Default)]
 struct FillState {
     running: Mutex<HashSet<Uuid>>,
-    failed_at: Mutex<HashMap<Uuid, Instant>>,
+    /// When a tenant's last fill failed, and how many failed in a row.
+    failed_at: Mutex<HashMap<Uuid, (Instant, u32)>>,
     /// Bumped whenever a mirror write fails or a delete lands: a fill that
     /// started under an older generation may have read the graph before the
     /// change, so it must not declare the tenant complete.
@@ -693,7 +768,7 @@ impl FillState {
         if let Ok(failed) = self.failed_at.lock()
             && failed
                 .get(&tenant)
-                .is_some_and(|at| at.elapsed() < FILL_RETRY_AFTER)
+                .is_some_and(|(at, n)| at.elapsed() < fill_retry_after(*n))
         {
             return false;
         }
@@ -709,7 +784,8 @@ impl FillState {
         }
         if let Ok(mut f) = self.failed_at.lock() {
             if failed {
-                f.insert(tenant, Instant::now());
+                let n = f.get(&tenant).map_or(0, |(_, n)| *n);
+                f.insert(tenant, (Instant::now(), n.saturating_add(1)));
             } else {
                 f.remove(&tenant);
             }

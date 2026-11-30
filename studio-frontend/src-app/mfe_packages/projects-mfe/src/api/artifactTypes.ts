@@ -1,6 +1,8 @@
-import type { StudioArtifactKind } from '@constructor-studio/mfe-shared';
-
-/** `GET /nodes`. Keyed by the shell's artifact kinds but a Studio document, which is no node: a missing or extra one does not compile. */
+/**
+ * `GET /nodes`, keyed by the artifact kind each node type opens as. The kinds
+ * are this package's to name (ADR-0079: the shell takes any one camelCase
+ * word); a Studio document, which is no node, opens as `document`.
+ */
 export const ARTIFACT_NODE_TYPES = {
   repo: 'gts.cf.studio.artifact.repo.v1~',
   file: 'gts.cf.studio.artifact.file.v1~',
@@ -10,7 +12,7 @@ export const ARTIFACT_NODE_TYPES = {
   commit: 'gts.cf.studio.artifact.commit.v1~',
   comment: 'gts.cf.studio.artifact.comment.v1~',
   user: 'gts.cf.studio.artifact.user.v1~',
-} as const satisfies Record<Exclude<StudioArtifactKind, 'document'>, string>;
+} as const satisfies Record<string, string>;
 
 export type ArtifactKind = keyof typeof ARTIFACT_NODE_TYPES;
 
@@ -76,6 +78,17 @@ export interface SyncEnqueuedDto {
   status: string;
 }
 
+/** Mirrors `DetachSourceRequest`: the source of `?project_id=` to detach. */
+export interface DetachSourceBody {
+  clone_url: string;
+}
+
+/** Mirrors `SourceDetachQueued`: the `artifact.source_detach` run. */
+export interface SourceDetachQueuedDto {
+  run_id: string;
+  status: string;
+}
+
 /** Mirrors `RepoActivityDto`: one repository's movement over the window. */
 export interface RepoActivityDto {
   /** The repo node's instance id. */
@@ -96,6 +109,32 @@ export interface SourceActivityListDto {
   total: number;
   /** The window, in days. */
   days: number;
+}
+
+/**
+ * Mirrors `SourceCloneStatusDto` (#1071): the last clone or fetch of one
+ * project source, by a desktop through Studio's Git remote or by an IDE
+ * session's launch.
+ */
+export interface SourceCloneStatusDto {
+  clone_url: string;
+  full_path: string;
+  state: 'cloned' | 'failed' | 'never';
+  at?: string | null;
+  /** `desktop` or `ide_session`. */
+  by?: string | null;
+  cause?: string | null;
+  cause_text?: string | null;
+  action?: string | null;
+  action_text?: string | null;
+  upstream_status?: number | null;
+  detail?: string | null;
+}
+
+/** Mirrors `SourceCloneStatusListDto`. */
+export interface SourceCloneStatusListDto {
+  items: SourceCloneStatusDto[];
+  total: number;
 }
 
 /** Mirrors `AttachedRepo`: the pair a sync of the repository is sent. */

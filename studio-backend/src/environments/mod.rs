@@ -34,6 +34,11 @@
 //! are built and pushed before a deploy, by CI or by the desktop.
 
 pub(crate) mod build; // a product built by Studio in the organization's cluster (ADR-0048 §9)
+mod build_records; // a project's build records, kept in its organization's model
+mod cli; // the build Job's steps on the command line (the command-line port, ADR-0079)
+/// A cluster connection's driver, contributed through studio-connector's
+/// connector-driver port (ADR-0079).
+pub(crate) mod cluster_driver;
 mod database;
 mod deploy;
 mod failure; // why a build or a deploy failed, and the action that fixes it (#1054)
@@ -41,12 +46,21 @@ mod gear_overrides; // a configuration secret that sets a gear's field the descr
 mod image_tasks; // delete, copy (promote, import) and sweep of image records
 pub(crate) mod images; // a project's images and charts as records (ADR-0062 §4)
 pub(crate) mod images_sink; // a pipeline's published images, recorded (ADR-0062 §4)
+mod inbox; // deploys awaiting approval in the Inbox tool (the Inbox port, ADR-0079)
 pub(crate) mod infra; // a product's infra services, placed and installed with it (ADR-0064)
 mod mcp;
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-environments",
+        order: 110,
+        tools: mcp::tools,
+    }
+}
+
 mod migrations;
 mod model;
-mod path; // a project's path from its product to running (#1050)
+pub(crate) mod path; // a project's path from its product to running (#1050)
 mod placement; // a project's slug, namespaces and registry path (ADR-0062 §3, §7)
 pub(crate) mod port; // what another gear asks of this one directly
 mod preflight; // what a deploy checks before and while it installs
@@ -56,11 +70,23 @@ mod realm; // the Keycloak realm a product's own Keycloak imports // what a buil
 mod records; // the gear's own tables (ADR-0062)
 mod research; // building and running on Constructor Research (ADR-0049 §3, §4)
 mod research_app; // a rendered chart as a Constructor Research application (ADR-0049 §4)
+mod research_envs; // one Research environment per Research project (#1053)
+pub(crate) mod research_images; // what Research says of each image of a build, now
+mod research_keys; // what a Research image is made of, so an unchanged one is reused
+mod research_progress; // how far a Research build and deploy are, counted (#1053)
 mod rest;
 mod secret_needs; // the configuration secrets a product needs in an environment
+mod secret_preflight; // a secret the description reads: made, or the deploy refused
 mod service;
+mod status_part; // its part of a project's status (ADR-0079)
 mod store;
 mod workflow; // the build workflow proposed to a product's repository (ADR-0048)
+
+// One module per plugin gear: `#[toolkit::gear]` aliases its dependencies at
+// module scope, so two gears in one module collide (see connectors/plugin.rs).
+/// Kubernetes — the cluster an organization's environments deploy into.
+#[path = "plugins/kubernetes/mod.rs"]
+mod kubernetes_connector_plugin;
 
 use std::sync::{Arc, OnceLock};
 
@@ -80,6 +106,16 @@ pub const BINDINGS_METADATA_TYPE: &str =
 /// The organization's deployment records.
 pub const DEPLOYMENTS_METADATA_TYPE: &str =
     "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~";
+
+// Only this gear writes the environments and the deployment records: it
+// checks who may, then writes as the service. The PDP refuses a caller's own
+// write (ADR-0043; ADR-0079 §4 access rules). Bindings stay a project's own.
+inventory::submit! {
+    crate::studio_authz_plugin::GearHeldMetadata {
+        gear: "studio-environments",
+        type_ids: &[ENVIRONMENTS_METADATA_TYPE, DEPLOYMENTS_METADATA_TYPE],
+    }
+}
 
 /// The documents this gear keeps as domain objects, each record of their
 /// lists an object (ADR-0066 §8a, `storage.metadata`).
@@ -144,6 +180,9 @@ pub struct StudioEnvironmentsGear {
 
 impl DatabaseCapability for StudioEnvironmentsGear {
     fn migrations(&self) -> Vec<Box<dyn toolkit_db::sea_orm_migration::MigrationTrait>> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Vec::new();
+        }
         use toolkit_db::sea_orm_migration::MigratorTrait;
         migrations::Migrator::migrations()
     }
@@ -152,6 +191,10 @@ impl DatabaseCapability for StudioEnvironmentsGear {
 #[async_trait]
 impl Gear for StudioEnvironmentsGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start.
+        if crate::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         let records = match ctx.db_required() {
             Ok(db) => Some(Arc::new(records::Records::new(db.db()))),
             Err(e) => {
@@ -191,6 +234,9 @@ impl RestApiCapability for StudioEnvironmentsGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
         let am = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()?;
@@ -207,6 +253,20 @@ impl RestApiCapability for StudioEnvironmentsGear {
         // A pipeline's manifest, read by studio-artifact-ingest, becomes image
         // records here too (ADR-0062 §4).
         images_sink::set(Arc::clone(&service));
+        // The Research environments the deploy dialog forked before #1053,
+        // merged once at start, per project, where nothing ran in them.
+        crate::model_sweep::register(Arc::new(service::ResearchMerges::new(Arc::clone(&service))));
+        // A project's deployments, for its status (studio-organizations).
+        ctx.client_hub()
+            .register::<dyn port::ProjectDeployments>(Arc::new(port::DeploymentsPort(Arc::clone(
+                &service,
+            ))));
+        // A project's stages from its product to running, for its status's
+        // whole path (`project_path.rs`).
+        ctx.client_hub()
+            .register::<dyn port::ProjectDeliveryStages>(Arc::new(port::DeliveryStagesPort(
+                Arc::clone(&service),
+            )));
         let router = rest::register_routes(router, openapi, service);
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
@@ -221,3 +281,27 @@ impl RestApiCapability for StudioEnvironmentsGear {
         Ok(router.layer(axum::Extension(access)))
     }
 }
+
+/// The code of the cause a Research build's failure `text` in `step` reads
+/// as: for a test elsewhere that makes a failure for real.
+#[cfg(test)]
+pub(crate) fn failure_code_for_tests(text: &str, step: &str) -> &'static str {
+    failure::explain(failure::Of::Build, text, Some(step), true).code
+}
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
+// the core lists no kit's domain (`crate::api_contract`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-environments",
+        kit: "delivery",
+    }
+}
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "kubernetes-connector-plugin",
+        kit: "delivery",
+    }
+}
+inventory::submit! { crate::api_contract::ApiDomain("studio-environments") }

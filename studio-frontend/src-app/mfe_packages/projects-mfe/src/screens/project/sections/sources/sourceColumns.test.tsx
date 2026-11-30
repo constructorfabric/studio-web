@@ -6,7 +6,12 @@ import en from './i18n/en.json';
 import ru from './i18n/ru.json';
 import projectEn from '../../i18n/en.json';
 import { sourceRow } from '../../../../model/sourceRows.fixture';
-import type { SourceRow } from '../../../../model/sourceRows';
+import {
+  CLONE_ACTIONS,
+  CLONE_CAUSES,
+  type SourceRow,
+  type SourcesTableRow,
+} from '../../../../model/sourceRows';
 import type { SourceRowActions } from '../../../../shared/useSourceRowActions';
 
 /** Each cell of the Sources table (#688). */
@@ -47,6 +52,11 @@ const actions: SourceRowActions = {
   cancelSync: vi.fn(),
   openSpecs: vi.fn(),
   openUploads: vi.fn(),
+  changeShareMode: vi.fn(),
+  changeBranch: vi.fn(async () => undefined),
+  detach: vi.fn(),
+  detaching: new Set<string>(),
+  openSyncRun: vi.fn(),
 };
 
 const WEEK = { open: 2, merged: 1, commits: 5, days: [0, 0, 1, 0, 0, 1, 0] };
@@ -73,14 +83,16 @@ afterEach(() => {
 });
 
 describe('the headers', () => {
-  it('name the seven columns, in order, with the activity window', () => {
+  it('name the nine columns, in order, with the activity window', () => {
     expect(columns().map((entry) => [entry.id, entry.label])).toEqual([
       ['source', 'Source'],
       ['role', 'Role'],
+      ['share', 'Changes'],
       ['specs', 'Specs'],
       ['pull_requests', 'Pull requests · 7 days'],
       ['commits', 'Commits · 7 days'],
       ['last_sync', 'Last sync'],
+      ['clone', 'Working copy'],
       ['actions', 'Actions'],
     ]);
   });
@@ -118,15 +130,18 @@ describe('the Source cell', () => {
 
     expect(screen.getByRole('img', { name: 'GitHub' }).getAttribute('title')).toBe('GitHub');
     expect(screen.getByText('api')).toBeTruthy();
-    expect(screen.getByText('acme/api · main')).toBeTruthy();
+    expect(container.querySelector('[title="acme/api · main"]')?.textContent).toBe('acme/api · main');
     expect(container.querySelector('.lucide-github')).not.toBeNull();
   });
 
   it('gives the name and the path in full as their titles, for when they are cut', () => {
-    cell('source', sourceRow({ fullPath: 'acme/a-long-repository-name', name: 'a-long-repository-name' }));
+    const { container } = cell(
+      'source',
+      sourceRow({ fullPath: 'acme/a-long-repository-name', name: 'a-long-repository-name' })
+    );
 
     expect(screen.getByText('a-long-repository-name').getAttribute('title')).toBe('a-long-repository-name');
-    expect(screen.getByText('acme/a-long-repository-name · main').getAttribute('title')).toBe(
+    expect(container.querySelector('[title="acme/a-long-repository-name · main"]')?.textContent).toBe(
       'acme/a-long-repository-name · main'
     );
   });
@@ -135,6 +150,61 @@ describe('the Source cell', () => {
     cell('source', sourceRow({ branch: null }));
 
     expect(screen.getByText('acme/api')).toBeTruthy();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('links the path to the repository and the branch to its page, each in a new tab', () => {
+    cell('source', sourceRow());
+
+    const repository = screen.getByRole('link', { name: 'Open acme/api in GitHub' });
+    expect(repository.getAttribute('href')).toBe('https://github.com/acme/api');
+    expect(repository.getAttribute('target')).toBe('_blank');
+    expect(repository.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(repository.textContent).toBe('acme/api');
+    const branch = screen.getByRole('link', { name: 'Open branch main of acme/api in GitHub' });
+    expect(branch.getAttribute('href')).toBe('https://github.com/acme/api/tree/main');
+    expect(branch.getAttribute('target')).toBe('_blank');
+    expect(branch.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it("opens a self-hosted GitLab repository and its branch from its connection's API base", () => {
+    cell(
+      'source',
+      sourceRow({
+        provider: 'gitlab',
+        name: 'platform-api',
+        fullPath: 'platform/aps/platform-api',
+        cloneUrl: 'git@gitlab.constr.dev:platform/aps/platform-api.git',
+        baseUrl: 'https://gitlab.constr.dev/api/v4',
+      })
+    );
+
+    expect(
+      screen.getByRole('link', { name: 'Open platform/aps/platform-api in GitLab' }).getAttribute('href')
+    ).toBe('https://gitlab.constr.dev/platform/aps/platform-api');
+    expect(
+      screen
+        .getByRole('link', { name: 'Open branch main of platform/aps/platform-api in GitLab' })
+        .getAttribute('href')
+    ).toBe('https://gitlab.constr.dev/platform/aps/platform-api/-/tree/main');
+  });
+
+  it('keeps a click on a link from reaching the row', () => {
+    const onRow = vi.fn();
+    const { render: draw } = column('source');
+    render(<div onClick={onRow}>{typeof draw === 'function' ? draw(sourceRow()) : draw}</div>);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open acme/api in GitHub' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Open branch main of acme/api in GitHub' }));
+
+    expect(onRow).not.toHaveBeenCalled();
+  });
+
+  it('shows the path as text when nothing says where the repository lives', () => {
+    cell('source', sourceRow({ cloneUrl: 'git@github.com:acme/api.git' }));
+
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('acme/api · main')).toBeTruthy();
   });
 
   it('draws a provider it has no mark for as a cloud, and no provider without a name', () => {
@@ -164,6 +234,58 @@ describe('the Role cell', () => {
   });
 });
 
+describe('the Changes cell', () => {
+  const shareCell = (row: SourceRow, saves: Record<string, { mode: 'branch' | 'pull_request'; failed: boolean }> = {}) => {
+    const entry = sourceColumns({ t: dictionaryText(en), windowDays: 7, actions, scale: 3, shareSaves: saves }).find(
+      (c) => c.id === 'share'
+    ) as DataGridTableColumn<SourceRow>;
+    return render(<>{typeof entry.render === 'function' ? entry.render(row) : null}</>);
+  };
+
+  it("shows the source's share mode and writes a change", () => {
+    const row = sourceRow();
+    shareCell(row);
+    const select = screen.getByRole('combobox', { name: 'How changes to api are shared' }) as HTMLSelectElement;
+    expect(select.value).toBe('branch');
+    fireEvent.change(select, { target: { value: 'pull_request' } });
+    expect(actions.changeShareMode).toHaveBeenCalledWith(row, 'pull_request');
+  });
+
+  it('offers a pull request only on GitHub, keeping one already chosen', () => {
+    shareCell(sourceRow({ provider: 'gitlab' }));
+    const option = screen.getByRole('option', { name: 'Through a pull request (GitHub only)' }) as HTMLOptionElement;
+    expect(option.disabled).toBe(true);
+    cleanup();
+
+    shareCell(sourceRow({ provider: 'gitlab', shareMode: 'pull_request' }));
+    expect((screen.getByRole('option', { name: 'Through a pull request (GitHub only)' }) as HTMLOptionElement).disabled).toBe(
+      false
+    );
+  });
+
+  it('shows the mode being saved, disabled, and says when it was not saved', () => {
+    const row = sourceRow();
+    shareCell(row, { [row.id]: { mode: 'pull_request', failed: false } });
+    const select = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(select.value).toBe('pull_request');
+    expect(select.disabled).toBe(true);
+    expect(screen.getByText('Saving…')).toBeTruthy();
+    cleanup();
+
+    shareCell(row, { [row.id]: { mode: 'pull_request', failed: true } });
+    expect((screen.getByRole('combobox') as HTMLSelectElement).disabled).toBe(false);
+    expect(screen.getByRole('status').textContent).toBe('Not saved');
+  });
+
+  it('is a dash on the uploaded files', () => {
+    const entry = columns().find((c) => c.id === 'share') as DataGridTableColumn<SourcesTableRow>;
+    const { container } = render(
+      <>{typeof entry.render === 'function' ? entry.render({ kind: 'uploads', id: 'uploads', specs: 1, lastAt: null }) : null}</>
+    );
+    expect(container.textContent).toBe('—');
+  });
+});
+
 describe('the Specs cell', () => {
   it('opens the specs from a count above zero, as the menu does', () => {
     const row = sourceRow({ specs: 12 });
@@ -185,9 +307,60 @@ describe('the Specs cell', () => {
     expect(screen.getByText('—')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  it('says the specs as a share of the doc files once those are known', () => {
+    const row = sourceRow({ specs: 23, docFiles: 154 });
+    const { container } = cell('specs', row);
+
+    expect(container.textContent).toBe('23 specs · 154 doc files');
+    fireEvent.click(screen.getByRole('button', { name: '23 specs' }));
+    expect(actions.openSpecs).toHaveBeenCalledWith(row);
+  });
+
+  it('reads no specs among doc files plainly, with nothing to open', () => {
+    const { container } = cell('specs', sourceRow({ specs: 0, docFiles: 68 }));
+    expect(container.textContent).toBe('0 specs · 68 doc files');
+    expect(screen.queryByRole('button')).toBeNull();
+    cleanup();
+
+    expect(cell('specs', sourceRow({ specs: 1, docFiles: 1 })).container.textContent).toBe(
+      '1 spec · 1 doc file'
+    );
+  });
+
+  it('is a dash, with no doc files, when the specs are missing', () => {
+    const { container } = cell('specs', sourceRow({ specs: null, docFiles: 12 }));
+    expect(container.textContent).toBe('—');
+  });
+
+  it('has the Russian plural forms of both counts', () => {
+    const t = dictionaryText(ru, 'ru');
+    expect(t.count('cell_specs', 0)).toBe('0 спецификаций');
+    expect(t.count('cell_specs', 2)).toBe('2 спецификации');
+    expect(t.count('cell_doc_files', 1)).toBe('1 файл документации');
+    expect(t.count('cell_doc_files', 68)).toBe('68 файлов документации');
+  });
 });
 
+/** The week's chart once its lazy chunk has arrived. */
+async function loadedChart(container: HTMLElement): Promise<HTMLElement> {
+  // The first test to ask transforms Recharts: well over waitFor's default second.
+  await waitFor(() => expect(container.querySelector('.recharts-wrapper')).not.toBeNull(), { timeout: 10_000 });
+  return container.querySelector('.recharts-wrapper') as HTMLElement;
+}
+
 describe('the Pull requests cell', () => {
+  it('keeps the chart box and its name while the chart loads', async () => {
+    const { container } = cell('pull_requests', sourceRow({ activity: WEEK }));
+    const name = 'Pull requests per day, oldest first: 0, 0, 1, 0, 0, 1, 0';
+
+    expect(container.querySelector('[data-sparkline-pending]')).not.toBeNull();
+    expect(screen.getByRole('img', { name })).toBeTruthy();
+    await waitFor(() => expect(container.querySelector('[data-sparkline-pending]')).toBeNull(), { timeout: 10_000 });
+    expect(container.querySelector('[data-chart]')).not.toBeNull();
+    expect(screen.getByRole('img', { name })).toBeTruthy();
+  });
+
   it('shows the open and merged counts beside the week', () => {
     cell('pull_requests', sourceRow({ activity: WEEK }));
 
@@ -207,7 +380,7 @@ describe('the Pull requests cell', () => {
       return { x: 0, y: 0, top: 0, left: 0, width: 96, height: 24, right: 96, bottom: 24 } as DOMRect;
     });
     const { container } = cell('pull_requests', sourceRow({ activity: WEEK }));
-    const chart = container.querySelector('.recharts-wrapper') as HTMLElement;
+    const chart = await loadedChart(container);
 
     // Seven bars across 96px: the fourth from the end is three days back.
     fireEvent.mouseMove(chart, { clientX: 48, clientY: 12 });
@@ -222,9 +395,10 @@ describe('the Pull requests cell', () => {
       x: 0, y: 0, top: 0, left: 0, width: 96, height: 24, right: 96, bottom: 24,
     } as DOMRect);
     const { container } = cell('pull_requests', sourceRow({ activity: WEEK }), root);
+    const chart = await loadedChart(container);
 
     fireEvent.pointerEnter(container.querySelector('[data-chart]') as HTMLElement);
-    fireEvent.mouseMove(container.querySelector('.recharts-wrapper') as HTMLElement, {
+    fireEvent.mouseMove(chart, {
       clientX: 94,
       clientY: 12,
     });
@@ -310,6 +484,174 @@ describe('the Last sync cell', () => {
     expect(
       stopped({ kind: 'stopped', status: 'cancelled', reason: null, canRetry: true })
     ).toEqual(['Last attempt cancelled', null]);
+  });
+
+  const syncRun = (overrides: Partial<NonNullable<SourceRow['syncRun']>> = {}) => ({
+    runId: 'r-1',
+    status: 'succeeded' as const,
+    detail: '10269 pull requests, 9187 files, 3261 comments, 5000 commits',
+    attempts: 1,
+    createdAt: '2026-11-26T07:00:00Z',
+    startedAt: '2026-11-26T07:00:00Z',
+    finishedAt: '2026-11-26T07:13:00Z',
+    ...overrides,
+  });
+  const status = (row: SourceRow) => {
+    const trigger = cell('last_sync', row).container.querySelector('[data-sync-status]');
+    return [trigger?.getAttribute('data-sync-status'), trigger?.textContent];
+  };
+
+  it.each<[Partial<NonNullable<SourceRow['syncRun']>>, string, string]>([
+    [{}, 'succeeded', 'Synced10269 pull requests, 9187 files, 3261 comments, 5000 commits'],
+    [
+      { status: 'running', attempts: 2, detail: 'linking merge requests to files: 7495 of 10269 linked' },
+      'running',
+      'Syncing · attempt 2linking merge requests to files: 7495 of 10269 linked',
+    ],
+    [{ status: 'running', attempts: 1, detail: null }, 'running', 'Syncing'],
+    [
+      { status: 'partial', detail: 'partial -- linked 7495 of 10269, 2774 left' },
+      'partial',
+      'Partial · continues next attemptpartial -- linked 7495 of 10269, 2774 left',
+    ],
+    [
+      { status: 'retrying', detail: 'the provider answered 502' },
+      'retrying',
+      'Attempt failed · will retrythe provider answered 502',
+    ],
+    [
+      { status: 'failed', detail: 'attempt 1 never reported back (its lease ran out)' },
+      'failed',
+      'Failedattempt 1 never reported back (its lease ran out)',
+    ],
+    [{ status: 'cancelled', detail: null }, 'cancelled', 'Cancelled'],
+  ])('shows the run %j as %s, with what it said', (overrides, state, text) => {
+    expect(status(sourceRow({ syncRun: syncRun(overrides) }))).toEqual([state, text]);
+  });
+
+  it('says Cancelling… over the status while a cancel is asked for', () => {
+    expect(
+      status(
+        sourceRow({
+          sync: { kind: 'in_flight', cancelling: true, canCancel: false },
+          syncRun: syncRun({ status: 'running', detail: null }),
+        })
+      )
+    ).toEqual(['running', 'Cancelling…']);
+  });
+
+  it('opens the details: everything the run said, its tries and times, and the way to its task', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    vi.mocked(actions.openSyncRun).mockReset();
+    const view = cell(
+      'last_sync',
+      sourceRow({
+        syncRun: syncRun({ status: 'failed', attempts: 3, detail: 'attempt 1 never reported back' }),
+      }),
+      container
+    );
+    fireEvent.click(
+      view.getByRole('button', { name: 'Last sync of acme/api: Failed. Show the details' })
+    );
+    const details = await waitFor(() => {
+      const found = document.querySelector('[data-sync-details="r-1"]');
+      if (!found) throw new Error('no details yet');
+      return found as HTMLElement;
+    });
+    expect(within(details).getByText('attempt 1 never reported back')).toBeTruthy();
+    expect(
+      [...details.querySelectorAll('dt')].map((term) => [
+        term.textContent,
+        term.nextElementSibling?.textContent,
+      ])
+    ).toEqual([
+      ['Tries', '3'],
+      ['Started', 'day 2026-11-26T07:00:00.000Z'],
+      ['Took', '13 min'],
+      ['Finished', 'day 2026-11-26T07:13:00.000Z'],
+    ]);
+    fireEvent.click(within(details).getByRole('button', { name: 'Open the sync task' }));
+    expect(actions.openSyncRun).toHaveBeenCalledWith('r-1');
+    container.remove();
+  });
+});
+
+describe('the Clone cell', () => {
+  const lines = (row: SourceRow) =>
+    [...cell('clone', row).container.querySelectorAll('span')].map((line) => line.textContent);
+
+  it('says nothing when the clone status was not read', () => {
+    expect(lines(sourceRow())).toEqual(['—']);
+  });
+
+  it('says a source nobody opened in an IDE was not opened yet', () => {
+    expect(cell('clone', sourceRow({ clone: { kind: 'never' } })).container.textContent).toBe(
+      'Not opened in an IDE yet'
+    );
+  });
+
+  it('shows a clone with when and by what', () => {
+    expect(
+      lines(sourceRow({ clone: { kind: 'cloned', at: '2026-11-12T09:30:00Z', by: 'desktop' } }))
+    ).toEqual(['Cloned', 'day 2026-11-12T09:30:00.000Z · desktop']);
+  });
+
+  // #1067: the session cloned a private source without its token.
+  it('shows a failed clone with its cause and the action that fixes it, and the detail as its title', () => {
+    const { container } = cell(
+      'clone',
+      sourceRow({
+        clone: {
+          kind: 'failed',
+          at: '2026-11-12T09:30:00Z',
+          by: 'ide_session',
+          cause: 'connection_not_found',
+          causeText: 'ignored',
+          action: 'reconnect',
+          actionText: 'ignored',
+          detail: 'the host answered 401',
+        },
+      })
+    );
+
+    expect([...container.querySelectorAll('span')].map((line) => line.textContent)).toEqual([
+      'Clone failed',
+      'day 2026-11-12T09:30:00.000Z · IDE session',
+      en.clone_cause_connection_not_found,
+      en.clone_action_reconnect,
+    ]);
+    expect(container.querySelector('div')?.getAttribute('title')).toBe('the host answered 401');
+  });
+
+  it("falls back to the backend's sentences for a cause it has no words for", () => {
+    expect(
+      lines(
+        sourceRow({
+          clone: {
+            kind: 'failed',
+            at: null,
+            by: null,
+            cause: null,
+            causeText: 'Something new went wrong.',
+            action: null,
+            actionText: 'Do the new thing.',
+            detail: null,
+          },
+        })
+      )
+    ).toEqual(['Clone failed', 'Something new went wrong.', 'Do the new thing.']);
+  });
+
+  it('has a sentence for every cause and action the backend names', () => {
+    const words = en as Record<string, string>;
+    for (const cause of CLONE_CAUSES) expect(words[`clone_cause_${cause}`]).toBeTruthy();
+    for (const action of CLONE_ACTIONS) expect(words[`clone_action_${action}`]).toBeTruthy();
+    const clone = (keys: object) =>
+      Object.keys(keys)
+        .filter((key) => key.startsWith('clone_') || key === 'col_clone')
+        .sort();
+    expect(clone(ru)).toEqual(clone(en));
   });
 });
 

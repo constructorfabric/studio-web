@@ -5,6 +5,7 @@
 //! the chart generated from its passport -- unless the database step makes
 //! it or a shared place runs it.
 
+use crate::plural::plural;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -13,7 +14,8 @@ use anyhow::{Context, anyhow};
 use toolkit::client_hub::ClientHub;
 
 use super::{DeployPayload, HELM_TIMEOUT, PULL_SECRET, Scratch, helm};
-use crate::connectors::sdk::{ClusterAccess, RegistryAccess, same_registry};
+use crate::connectors::sdk::{RegistryAccess, same_registry};
+use crate::environments::cluster_driver::ClusterAccess;
 use crate::environments::infra::{self, InfraInstall, Install};
 use crate::environments::model;
 use crate::tasks::sdk::TaskContext;
@@ -215,8 +217,8 @@ pub(super) async fn bring(
             Install::Database => {}
             Install::Shared => {
                 ctx.progress(format!(
-                    "{name}: the organization's shared place, {} value(s) for the product",
-                    values.len()
+                    "{name}: the organization's shared place, {} for the product",
+                    plural(values.len(), "value", "values")
                 ))
                 .await;
             }

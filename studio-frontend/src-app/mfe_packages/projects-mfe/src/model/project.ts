@@ -10,38 +10,6 @@ export function isProject(tenant: Tenant): boolean {
   return tenant.tenant_type === TENANT_TYPES.project;
 }
 
-/** The list's sort, applied entirely on the client. */
-
-export type ProjectSortOption = 'recent' | 'oldest' | 'alphabetical';
-
-export const DEFAULT_SORT_OPTION: ProjectSortOption = 'recent';
-
-export const SORT_OPTIONS: readonly ProjectSortOption[] = [
-  'recent',
-  'oldest',
-  'alphabetical',
-];
-
-/**
- * Row order for a chosen sort. One rule and no tie-breaker by tenant type: every
- * row is a project now that the list is rooted at a workspace.
- */
-export function tenantComparator(
-  option: ProjectSortOption
-): (a: Tenant, b: Tenant) => number {
-  return (a, b) => {
-    switch (option) {
-      case 'alphabetical':
-        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-      case 'oldest':
-        return a.updated_at.localeCompare(b.updated_at);
-      case 'recent':
-      default:
-        return b.updated_at.localeCompare(a.updated_at);
-    }
-  };
-}
-
 /**
  * The project's own status comes from its config metadata; the tenant's
  * `status` is a lifecycle flag (active/suspended/deleted) and only overrides it

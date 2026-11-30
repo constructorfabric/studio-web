@@ -23,6 +23,16 @@
 {{- if ge (int .Values.backend.preStopDrainSeconds) (int .Values.backend.terminationGracePeriodSeconds) }}
 {{- fail "backend.preStopDrainSeconds must be smaller than backend.terminationGracePeriodSeconds (the drain runs inside the grace period, not beside it)" }}
 {{- end }}
+{{- /*
+  The artifact-clones and gearbox claims are ReadWriteOnce. A surged Pod that
+  lands on another node cannot attach them while the old Pod holds them, and
+  with maxUnavailable 0 the old Pod waits for the new one to be Ready: the
+  rollout hangs until its deadline. With a claim, the old Pod goes first.
+*/}}
+{{- $rwoClaim := or (and .Values.backend.artifactClone.enabled .Values.backend.artifactClone.persistence.enabled) (and .Values.backend.gearbox.enabled .Values.backend.gearbox.persistence.enabled) }}
+{{- if and $rwoClaim (not (has (toString .Values.backend.rollingUpdate.maxSurge) (list "0" "0%"))) }}
+{{- fail "backend.rollingUpdate.maxSurge must be 0 while the backend mounts a ReadWriteOnce claim (backend.artifactClone.persistence / backend.gearbox.persistence): a surged Pod on another node cannot attach it" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -205,6 +215,13 @@ spec:
             # Knowledge-graph embeddings: one provider per deployment
             # (backend.embedding.provider). `remote` reads its key from the
             # `embed_api_key` app secret; `onnx` needs the init container above.
+            # Which kits start (backend.kits; config/k8s.yaml vendor.studio.kits).
+            - name: STUDIO_EDITION
+              value: {{ .Values.backend.kits.edition | default "studio" | quote }}
+            - name: STUDIO_KITS_ENABLED
+              value: {{ if kindIs "slice" .Values.backend.kits.enabled }}{{ join "," .Values.backend.kits.enabled | quote }}{{ else }}{{ .Values.backend.kits.enabled | default "all" | quote }}{{ end }}
+            - name: STUDIO_KITS_DISABLED
+              value: {{ join "," (.Values.backend.kits.disabled | default list) | quote }}
             - name: STUDIO_EMBEDDING_PROVIDER
               value: {{ .Values.backend.embedding.provider | quote }}
             - name: STUDIO_EMBED_BASE_URL
@@ -225,6 +242,13 @@ spec:
             # reads as null.
             - name: STUDIO_ORG_MAX_OWNED
               value: {{ .Values.backend.organizations.maxOwned | quote }}
+            # The GitLab the realm brokers sign-ins from: where studio-user
+            # looks a GitLab user's photo up (`studio-user.gitlab_url`). Unset,
+            # the gear asks gitlab.com.
+            {{- if and .Values.keycloak.gitlabIdp.enabled .Values.keycloak.gitlabIdp.baseUrl }}
+            - name: STUDIO_GITLAB_URL
+              value: {{ .Values.keycloak.gitlabIdp.baseUrl | quote }}
+            {{- end }}
             # Unset keeps the subject fixed in the realm files (ADR-0030). Set
             # only when given: the config keeps an empty variable as a value,
             # and an empty subject left shared sessions without an actor.
@@ -233,9 +257,10 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- if .Values.backend.artifactClone.enabled }}
-            # Turns on artifact-ingest's own shallow clones. Unset, the gear
-            # reads whatever checkout it can find and otherwise falls back to
-            # the connector's tree API — metadata with no file content.
+            # The root of the project checkouts when STUDIO_WORKSPACES_ROOT
+            # is unset (`{root}/{project_id}/{dir}`, whole history), and of
+            # the legacy shallow clones. Unset too, a sync falls back to the
+            # connector's tree API — metadata with no file content.
             - name: STUDIO_ARTIFACT_WORKDIR
               value: {{ .Values.backend.artifactClone.mountPath | quote }}
             {{- end }}
@@ -292,6 +317,10 @@ spec:
             - name: STUDIO_NODE_NAME
               valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
             {{- end }}
+            # Repository syncs at once; config/k8s.yaml expands it into the
+            # artifact-ingest gear's `ingest.parallel`.
+            - name: STUDIO_INGEST_PARALLEL
+              value: {{ .Values.backend.ingest.parallel | default 1 | quote }}
             # OpenTelemetry switches. The backend config expands these textually
             # into its `opentelemetry` block before parsing the YAML, so "true"
             # here becomes a real boolean there — which is why they are plain
@@ -369,6 +398,8 @@ spec:
               value: {{ .Values.backend.specGraph.url | default "" | quote }}
             - name: STUDIO_SPEC_GRAPH_GIT_URL
               value: {{ .Values.backend.specGraph.gitUrl | default "" | quote }}
+            - name: STUDIO_SPEC_GRAPH_SUBJECT
+              value: {{ .Values.backend.specGraph.serviceSubject | default "" | quote }}
             - name: STUDIO_SPEC_GRAPH_SECRET
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: spec_graph_secret, optional: true } }
             - name: GITHUB_TOKEN
@@ -414,8 +445,9 @@ spec:
             # which is all of them.
             - name: STUDIO_CREDSTORE_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: credstore_key, optional: true } }
-            # Constructor Research (ADR-0049). Without a client id the driver is
-            # not registered; the secret is optional for the same reason.
+            # Constructor Research (ADR-0049). Without api_url the driver is not
+            # registered; without a client id it takes pasted rk- keys only, so the
+            # secret is optional.
             {{- if .Values.researchEmulator.enabled }}
             # The Research emulator stands in (docs/research-emulator.md); its
             # client secret guards nothing, so it is a plain value.
@@ -533,11 +565,12 @@ spec:
             sizeLimit: 512Mi
         {{- end }}
         {{- if .Values.backend.artifactClone.enabled }}
-        # Shallow, single-branch clones for artifact ingest. Disposable: a
-        # restart re-clones, which is the trade this emptyDir makes against a
-        # per-environment claim. The pod's fsGroup (1000) makes the emptyDir
-        # writable by a container that runs as uid 1000; the claim is handed
-        # over by `claim-owner` once (backend.claimOwner): fsGroup misses some.
+        # The project checkouts (`{project_id}/{dir}`, whole history) when no
+        # workspaces root is shared, beside the legacy shallow clones. On the
+        # claim they outlive the Pod; on the emptyDir every restart leaves
+        # them to the next sync. The claim is handed over by `claim-owner`
+        # once (backend.claimOwner): the pod's fsGroup (1000) misses some
+        # claims, and only reaches the emptyDir.
         - name: artifact-clones
           {{- if .Values.backend.artifactClone.persistence.enabled }}
           persistentVolumeClaim:

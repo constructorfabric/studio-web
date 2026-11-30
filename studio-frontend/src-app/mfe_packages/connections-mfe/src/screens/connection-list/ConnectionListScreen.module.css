@@ -1,19 +1,47 @@
 .screen {
   display: flex;
   flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
   min-height: 100%;
-  background: var(--card);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-heading-1-size);
+  line-height: var(--text-heading-1-line-height);
+  font-weight: var(--text-heading-1-weight);
+  letter-spacing: var(--text-heading-1-tracking);
+}
+
+.titleSkeleton {
+  width: 8rem;
+  height: var(--text-heading-1-line-height);
 }
 
 .body {
-  padding: 0 var(--space-6) var(--space-6);
+  min-width: 0;
 }
 
 .nameCell {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0;
+  min-width: 0;
 }
 
 .rowGlyph {
@@ -42,12 +70,14 @@
   font-weight: var(--text-label-weight);
 }
 
-.subtitle,
-.updated,
-.noData {
+.subtitle {
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line-height);
   color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 28rem;
 }
 
 .loadFailed {
@@ -73,13 +103,6 @@
   border: 0;
 }
 
-.subtitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 28rem;
-}
-
 .rowsSkeleton {
   display: flex;
   flex-direction: column;
@@ -89,15 +112,4 @@
 
 .rowSkeleton {
   height: var(--space-6);
-}
-
-.state {
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-
-.empty {
-  margin-inline: auto;
-  border: 0;
-  white-space: normal;
 }

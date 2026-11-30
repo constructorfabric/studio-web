@@ -2,7 +2,7 @@
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu:p1
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-open-in:p1
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-disconnect:p1
-import { repositoryWebUrl } from './projectSources';
+import { sourceWebUrls } from './projectSources';
 import type { SourceLastSync, SourceRow, SourceSync } from './sourceRows';
 
 export type SyncDisabled =
@@ -18,7 +18,13 @@ export type SourceMenuItem =
   | { kind: 'open_specs' }
   | { kind: 'open_in'; url: string; provider: string }
   | { kind: 'open_uploads' }
-  | { kind: 'disconnect' };
+  /** The branch a session checks out and a build takes (`sources[].branch`). */
+  | { kind: 'change_branch' }
+  /**
+   * A repository detaches through the backend's one durable run (#1042);
+   * the uploaded files are no source and cannot be.
+   */
+  | { kind: 'disconnect'; disabled: boolean };
 
 function cancelSyncItem(sync: Extract<SourceSync, { kind: 'in_flight' }>): SourceMenuItem {
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-2
@@ -75,13 +81,14 @@ export function sourceRowMenu(row: SourceRow, connectionsRead: boolean): SourceM
   items.push({ kind: 'open_specs' });
   // @cpt-end:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-8
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-9
-  const url = repositoryWebUrl(row.cloneUrl);
+  const url = sourceWebUrls(row)?.repository ?? null;
   if (row.provider !== null && url !== null) {
     items.push({ kind: 'open_in', url, provider: row.provider });
   }
   // @cpt-end:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-9
+  items.push({ kind: 'change_branch' });
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-10
-  items.push({ kind: 'disconnect' });
+  items.push({ kind: 'disconnect', disabled: false });
   // @cpt-end:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-10
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-11
   return items;
@@ -89,5 +96,5 @@ export function sourceRowMenu(row: SourceRow, connectionsRead: boolean): SourceM
 }
 
 export function uploadsRowMenu(): SourceMenuItem[] {
-  return [{ kind: 'open_uploads' }, { kind: 'disconnect' }];
+  return [{ kind: 'open_uploads' }, { kind: 'disconnect', disabled: true }];
 }

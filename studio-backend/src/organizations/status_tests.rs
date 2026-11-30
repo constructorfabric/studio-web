@@ -4,6 +4,13 @@
 
 use super::*;
 
+// The kits as they declare the parts they own (`kit_parts.rs`).
+const GIT_KIT: &str = "project-git";
+const SPECS_KIT: &str = "project-specs";
+const DOMAIN_MODEL_KIT: &str = "project-domain-model";
+const PRODUCT_KIT: &str = "project-product";
+const DELIVERY_KIT: &str = "delivery";
+
 fn empty() -> PathFacts {
     PathFacts {
         repositories: Some(0),
@@ -136,7 +143,7 @@ fn the_steps_word_what_is_left() {
     });
     assert_eq!(
         project_path(&f)[4].status,
-        "3 gears, does not resolve (2 errors)."
+        "3 gears as configured, does not resolve (2 errors)."
     );
     f.product = Some(ProductFacts {
         gears: 1,

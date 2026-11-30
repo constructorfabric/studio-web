@@ -1,0 +1,722 @@
+/*
+ * Project › Releases over ui-kit semantic tokens (see theme.css in
+ * @gears-frontx/ui-kit). No Tailwind: inside the shadow root the re-anchored
+ * kit tokens shadow the shell's HSL triplets.
+ */
+
+.screen {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--foreground);
+  height: 100%;
+  min-height: 0;
+}
+
+/* The kit's theme.css paints `[data-theme]`; the shell's screen keeps its own. */
+.screen[data-theme] {
+  background: transparent;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.cardTitle {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.subTitle {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.about {
+  margin: 0;
+  max-width: 60rem;
+  color: var(--muted-foreground);
+}
+
+.muted {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.warn {
+  color: var(--warning, #b45309);
+  font-size: 0.8125rem;
+}
+
+.error {
+  color: var(--destructive);
+  font-size: 0.8125rem;
+}
+
+.pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--accent);
+  font-size: 0.875rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--card);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.headRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.formRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex-basis: 100%;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rows > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wrapRow {
+  flex-wrap: wrap;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick {
+  padding: var(--space-2) 0;
+}
+
+.section {
+  font-size: 0.875rem;
+}
+
+.summary {
+  cursor: pointer;
+}
+
+.section[open] > .summary {
+  margin-bottom: var(--space-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 0.25rem);
+  margin-top: var(--space-2);
+}
+
+.mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.75rem;
+}
+
+.link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.outcome,
+.log {
+  margin: var(--space-1, 0.25rem) 0 0;
+  max-height: 20rem;
+  overflow: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-md, 8px);
+  background: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.75rem;
+}
+
+.progress {
+  display: grid;
+  gap: 2px;
+  margin: var(--space-1, 0.25rem) 0;
+}
+
+.progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--primary);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px var(--space-2);
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.list {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: 0.8125rem;
+}
+
+.stages {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1, 0.25rem);
+  white-space: nowrap;
+}
+
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  font-size: 0.8125rem;
+  background: var(--accent);
+}
+
+.next_done {
+  background: color-mix(in srgb, var(--success, #16a34a) 14%, transparent);
+}
+
+.next_failed {
+  background: color-mix(in srgb, var(--destructive) 14%, transparent);
+}
+
+.next_todo {
+  background: var(--accent);
+}
+
+/* The project's path to running (#1050): one row of steps, the current one
+ * open under it with its reason, checklist and action. */
+
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+}
+
+.cause {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--destructive) 40%, var(--border));
+  border-radius: var(--radius-md, 8px);
+}
+
+.targets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+}
+
+/* ── Deploy to… (#1053): compact, the Research target first, the
+   environments one row each in a scroll area of their own ── */
+
+.deployDialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: min(88vh, 52rem);
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .deployDialog {
+    max-width: min(46rem, calc(100vw - 2rem));
+  }
+}
+
+.researchTarget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  flex-shrink: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+}
+
+.researchForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .researchForm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.researchLog {
+  max-height: 7.5rem;
+}
+
+.targetsSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.targetsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.targetSearch {
+  margin-left: auto;
+  width: min(16rem, 100%);
+}
+
+/* The list scrolls, the dialog does not: the Research run and every row's
+   Deploy stay in view. */
+.targetsScroll {
+  min-height: 3rem;
+  max-height: min(48vh, 26rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+}
+
+.targetList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.targetRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 2.5rem;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.targetRow[data-deploy-target-focused] {
+  background: var(--accent);
+}
+
+.targetRow[data-deploy-target-quiet] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 2.25rem;
+  color: var(--muted-foreground);
+}
+
+.targetName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.targetName b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.targetState,
+.targetAction {
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.targetError {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+  .targetRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .targetAction {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+.foldLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.foldLine:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.foldMark {
+  width: 1ch;
+}
+
+/* ── How far a Research build is (#1053) ── */
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.progressTrack {
+  position: relative;
+  height: 0.375rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.4s ease;
+}
+
+.progressIndeterminate {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  border-radius: inherit;
+  background: var(--primary);
+  opacity: 0.7;
+  animation: progress-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(290%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressIndeterminate {
+    animation: none;
+    width: 100%;
+    opacity: 0.35;
+  }
+}
+
+.progressSteps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.progressSteps li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progressSteps li[data-progress-state='done'] {
+  color: var(--foreground);
+}
+
+.progressSteps li[data-progress-state='now'] {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.progressStep {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Where each environment runs: the Kubernetes and Constructor Research
+ * groups, each row's place, and the sections' own heads and empty states. */
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.groupText {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.targetIcon {
+  flex-shrink: 0;
+}
+
+.targetCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 20rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.targetMain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md, 8px);
+}
+
+.emptyState p {
+  margin: 0;
+}
+
+.noProduct {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warning, #b45309);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  font-size: 0.875rem;
+}
+
+/* ── A stage ── */
+
+.pathNote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--info);
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--info) 8%, var(--card));
+  font-size: 0.875rem;
+}
+
+.pathNote[data-path-state='failed'] {
+  border-left-color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 8%, var(--card));
+}
+
+.pathNote[data-path-state='blocked'] {
+  border-left-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, var(--card));
+}
+
+/* The Deploy stage's plan: these images → that environment, then Deploy. */
+.plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.planPart {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--muted);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.planPart:hover {
+  border-color: var(--primary);
+}
+
+.planPart b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planArrow {
+  align-self: center;
+  color: var(--muted-foreground);
+  font-size: 1.25rem;
+}
+
+.planGo {
+  display: flex;
+  align-items: center;
+}
+
+/* A stage's controls above its list: the build picker, its state, where it can go. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.toolbarField {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.stackTight {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The environment chosen for the deploy, in the shared grid. */
+tr:has([data-ladder-selected]) > td {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+
+/* A chip with a sentence in a grid cell: it wraps instead of running into the next column. */
+.wrapBadge {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+}

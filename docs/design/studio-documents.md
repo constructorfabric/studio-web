@@ -131,7 +131,9 @@ type, and so does one Spec Quality typed: that answer cost an LLM round trip,
 and the offline scoring already had its turn and did not settle it. Only the
 conformance is refreshed against the current text. A file whose front matter
 declares its type and whose text passes that type's template is bound as
-`confirmed` without a person; either one missing, it stays a proposal.
+`confirmed` without a person; either one missing, it stays a proposal. A file a
+spec layout names (below) is the same kind of declaration and is bound as
+`confirmed` too, on every project, pipeline or not.
 
 #### The server joins the specs and their text
 
@@ -164,9 +166,43 @@ storage and does not need the registry to work.
 `classify.rs` uses nothing but the file and the type definitions: a winner
 needs a score of at least `0.45` and a lead of `0.08` over the runner-up, and
 anything else comes back undetermined with its candidates. Only prose paths
-(`md`, `markdown`, `txt`, `rst`, `adoc`, `asciidoc`, outside `.cf-studio`,
-`.claude` and `.github`, and not `CLAUDE.md` or `AGENTS.md`) can be
-documents; any other path is recorded as `not_a_document`. Asking the
+(`md`, `markdown`, `txt`, `rst`, `adoc`, `asciidoc`, outside the tooling
+directories `.cf-studio`, `.claude`, `.github`, `.cypilot`, `.cursor`,
+`.windsurf`, `.agents` and `.drover` at any depth, and not a root `CLAUDE.md`
+or `AGENTS.md`) can be documents; any other path is recorded as
+`not_a_document`.
+
+Between the front matter and the scoring sits the **convention table**
+(`classify::CONVENTIONS`): a spec layout declares a file's type by where it
+sits, so a repository written to it is read as written. A rule names the
+layout's directory (matched at any depth, e.g. `UI/openspec/`), a path pattern
+under it and a verdict; the first match wins. A layout's type is a
+declaration as explicit as a front matter's, so it is bound at once as
+`confirmed` with `confirmed_by: convention`, with no person and no pipeline;
+the template check is recorded (`conforms`) but does not gate it, since a
+layout keeps its own headings. The source stays `heuristic` (a `CHECK` on the
+table and the contract's enum close the set), the confidence is `0.9`, and the
+candidate's reason names the rule (e.g. "OpenSpec layout: a living spec").
+"Not a spec" binds the file `not_a_document` with source `heuristic`. OpenSpec
+today:
+
+| Path under `openspec/` | Verdict |
+|---|---|
+| `changes/archive/**` | not a spec (history) |
+| `specs/**/spec.md` | `feature` (a living spec) |
+| `changes/<id>/proposal.md` | `prd` (the catalogue has no change-proposal type) |
+| `changes/<id>/design.md` | `design` |
+| `changes/<id>/tasks.md` | not a spec (a plan) |
+
+A front-matter declaration still outranks the layout, and a layout type the
+workspace's catalogue lacks falls through to scoring. A re-scan re-reads
+`unknown` and `detected` bindings, a Spec Quality guess on a path a layout
+names, a `not_a_document` the scan wrote itself, a layout's own confirmation
+(`convention`, so a changed rule or a moved file does not keep its type) and a
+pipeline confirmation (`auto`) on a path a layout names, which is how an
+archive file an earlier pipeline run confirmed becomes "not a spec". A
+person's ruling (`manual`, a rejection, a confirmation by `person`, or a
+confirmation from before `confirmed_by` existed) is never re-guessed. Asking the
 `purpose` detector about the leftover set is the caller's step, recorded with
 source `spec_quality`.
 The margin is there because two types that score alike are ambiguous, and
@@ -280,7 +316,9 @@ recorded `spec_finding` verdicts by the same rule as the rollup's
 `open_findings` — the binding's `confidence` and the repository's
 `repo_full_path`; `/spec-pipeline`
 answers what a project has of each type it declares; `/specs-per-source`
-counts per repository. `port::DocumentCounter` gives the portfolio rollup the
+counts per repository: `specs` (bindings `confirmed` or `manual`) and
+`doc_files` (bindings whose path the classifier reads as prose, whatever
+their state). `port::DocumentCounter` gives the portfolio rollup the
 same counts.
 
 ##### Responsibility boundaries
@@ -324,6 +362,7 @@ before that are swept by each repository sync of the project.
 | `POST` | `/workspaces/{workspace_id}/document-bindings/classify`, `/workspaces/{workspace_id}/projects/{project_id}/document-bindings/classify` | Classify the files given in the body | unstable |
 | `GET` | `/workspaces/{workspace_id}/document-bindings`, `/workspaces/{workspace_id}/projects/{project_id}/document-bindings` | List bindings | unstable |
 | `PUT` `DELETE` | `/workspaces/{workspace_id}/document-bindings/{id}` | Confirm, correct, reject or reset; forget | unstable |
+| `POST` | `/workspaces/{workspace_id}/projects/{project_id}/document-bindings/confirm` | Confirm many proposed types at once; skips the rest, saying why | unstable |
 | `GET` | `/document-bindings/{id}/text?project_id=` | A bound file's text, from the checkout | unstable |
 | `POST` | `/workspaces/{workspace_id}/projects/{project_id}/quality/{detector}` | Queue a detector over named bindings, documents and inline texts | unstable |
 | `GET` | `/spec-rows`, `/spec-pipeline`, `/specs-per-source` | The folded spec views | unstable |
@@ -569,6 +608,7 @@ the `CHECK` and `UNIQUE` constraints are kept verbatim.
 | `requirements` | TEXT | JSON list of the file's non-functional statements (`m0013`) |
 | `inferred_capabilities` | TEXT | JSON list of what its functional requirements imply, with the requirements behind each, when its front matter declares none (`m0014`) |
 | `content_sha` | TEXT | digest, so a stale verdict is distinguishable |
+| `confirmed_by` | TEXT | who confirmed a `confirmed` binding: `person`, `auto` (the project's pipeline) or `convention` (a spec layout's rule); `NULL` for a front matter's or one from before `m0031` |
 | `created_at`, `updated_at` | TIMESTAMPTZ | |
 
 **PK**: `id`
@@ -833,6 +873,43 @@ explains why a binding is kept instead of a copy of the file, and
 reach the editor. [`docs/project-domain-model.md`](../project-domain-model.md) is the
 planned domain model read from a project's documents and the disagreements
 found in it.
+
+### The automatic spec pipeline
+
+After every repository sync a project's specs go on without anybody pressing a
+button (`documents/pipeline.rs`). It is a derived view (`crate::derived_view`):
+`RecomputeOnSync` queues one `documents.spec-pipeline` run per project after
+each sync, joined when one is waiting, and the steps are kept as its rows
+(`spec-pipeline-step`, `spec-pipeline-view`, claimed by the Specs kit). Each
+step runs only when the one before it passed, and once per input digest:
+
+1. **Specs.** The sync classified the files, confirmed the proposals at or over
+   the project's threshold (`confirmed_by: auto`) and queued every Spec Quality
+   detector (`purpose`, `leak`, `bloat`, `traceability`) on the typed documents
+   that are new, changed or never analysed. The run sweeps the proposals an
+   older sync left below a threshold since lowered. No bound document: the
+   chain waits for a person.
+2. **Domain model.** When the digest of the bound documents at their revisions
+   changed, a build of the project domain model starts on the **organization's
+   AI connection**: the run's worker acting in the organization has no profile
+   key, so the key resolution (`llm_proxy/keys.rs`) reaches the workspace's or
+   the organization's connection and the organization's budget pays. The build
+   runs spawned, as a person's does, and asks for the pipeline again when it
+   ends; that run records `done`, or `stopped` with the reason (no usable
+   connection, most often). A stopped step stays stopped for the same input
+   until a person presses Run (`POST /spec-pipeline/runs`).
+3. **Mapping.** The capabilities the bound documents declare and imply, which
+   `studio-spec-mapping` reads its plan from, recorded with their digest.
+4. **Product.** A gear match of the project's specifications through
+   `product::port::ProductProposals`, keyed by the digest of the two steps
+   before it, so the same input never matches twice. The matcher service's own
+   model configuration pays for it. Nothing in the product changes; a member
+   adds a proposed gear.
+
+`GET /spec-pipeline?project_id=` answers the settings and the steps (state,
+summary, reason, when); `PUT /spec-pipeline/settings` changes `enabled` and
+`auto_confirm_threshold` in `project.config` `spec_pipeline`. Off, nothing is
+confirmed automatically and every step reads `off`.
 
 ## 5. Traceability
 

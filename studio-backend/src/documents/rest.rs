@@ -449,6 +449,8 @@ pub struct DocumentBindingDto {
     /// Digest of the content these verdicts were computed from, so a caller can
     /// tell a current verdict from one that predates a re-sync.
     pub content_sha: String,
+    /// True when the project's spec pipeline confirmed the type, not a person.
+    pub auto_confirmed: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -498,6 +500,40 @@ pub struct DecideBindingDto {
     pub confidence: Option<f64>,
     /// The file's current text, to re-check conformance in the same call.
     pub content: Option<String>,
+}
+
+/// The most bindings one bulk confirmation takes.
+const CONFIRM_TYPES_MAX: usize = 1000;
+
+/// Bindings whose proposed type a person accepts in one go.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ConfirmTypesDto {
+    /// The project whose bindings are confirmed, its own and the workspace's it inherits.
+    pub project_id: Uuid,
+    /// The bindings to confirm, at most 1000. One whose type is settled, or
+    /// that has no proposal, is skipped and named in the answer.
+    pub binding_ids: Vec<Uuid>,
+}
+
+/// A binding a bulk confirmation left as it was.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ConfirmTypesSkippedDto {
+    pub id: Uuid,
+    /// `not_found` — no such binding in the workspace; `other_project` — it
+    /// is another project's; `not_proposed` — its type is settled already, or
+    /// it has none to confirm.
+    pub reason: String,
+}
+
+/// What a bulk confirmation did.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ConfirmTypesResultDto {
+    /// The bindings now `confirmed`.
+    pub confirmed: Vec<DocumentBindingDto>,
+    pub skipped: Vec<ConfirmTypesSkippedDto>,
 }
 
 // ── conversions ──────────────────────────────────────────────────────────────
@@ -1749,6 +1785,7 @@ fn binding_dto(b: DocumentBinding, inherited: bool) -> DocumentBindingDto {
         validation: b.validation.map(Into::into),
         capabilities: b.capabilities,
         content_sha: b.content_sha,
+        auto_confirmed: b.auto_confirmed,
         created_at: b.created_at,
         updated_at: b.updated_at,
     }
@@ -2260,6 +2297,52 @@ async fn decide_binding(
         .await
         .map_err(invalid)?;
     Ok(Json(binding_dto(binding, false)))
+}
+
+/// The Specs list's bulk *Confirm*: every named binding with a proposed type
+/// gets it confirmed; the rest are skipped and said why, not refused.
+pub(super) async fn confirm_types(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Arc<DocumentsService>>,
+    Json(body): Json<ConfirmTypesDto>,
+) -> ApiResult<JsonBody<ConfirmTypesResultDto>> {
+    let project_id = body.project_id;
+    let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
+    service
+        .authorize(&ctx, project_id)
+        .await
+        .map_err(no_tenant)?;
+    if body.binding_ids.len() > CONFIRM_TYPES_MAX {
+        return Err(DocumentsError::invalid_argument()
+            .with_field_violation(
+                "binding_ids",
+                format!("at most {CONFIRM_TYPES_MAX} per call"),
+                "TOO_MANY",
+            )
+            .create());
+    }
+    let outcome = service
+        .confirm_proposed_types(&ctx, workspace_id, project_id, &body.binding_ids)
+        .await
+        .map_err(internal)?;
+    Ok(Json(ConfirmTypesResultDto {
+        confirmed: outcome
+            .confirmed
+            .into_iter()
+            .map(|b| {
+                let inherited = b.project_id.is_none();
+                binding_dto(b, inherited)
+            })
+            .collect(),
+        skipped: outcome
+            .skipped
+            .into_iter()
+            .map(|(id, reason)| ConfirmTypesSkippedDto {
+                id,
+                reason: reason.as_str().to_owned(),
+            })
+            .collect(),
+    }))
 }
 
 /// The text of a bound repository file, read from the same checkout the
@@ -3315,7 +3398,8 @@ async fn start_spec_model_build(
     let project_id = parse_project_id(&body.project_id)?;
     let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
     let reader = quality.reader()?;
-    let models = quality.models()?;
+    // A deployment without a model answers 503 now, not from the build.
+    let _ = quality.models()?;
     let (sources, _, coverage) =
         spec_model_state(&service, &ctx, workspace_id, project_id, reader.as_ref()).await?;
     let paths = body.paths.clone().unwrap_or_default();
@@ -3339,6 +3423,70 @@ async fn start_spec_model_build(
         s.path.clone_from(&body.path);
         s.paths = selected;
     });
+    tokio::spawn(run_spec_model_build(
+        Arc::clone(&service),
+        quality,
+        ctx,
+        workspace_id,
+        project_id,
+        pending,
+        sources,
+    ));
+    Ok((StatusCode::ACCEPTED, Json(build::state(project_id).into())))
+}
+
+/// Everything a build does once [`super::spec_model::build::begin`] marked
+/// it started: read `pending` on `ctx`'s key, judge the new candidates,
+/// record the findings and finish -- then hand the project's spec pipeline
+/// its next turn (`super::pipeline`), which reads the model this built. The
+/// reason it stopped, when it did not finish (no key, most often).
+///
+/// The `ctx` decides whose key: a person's for the build they asked for, the
+/// organization's AI connection for the one the pipeline starts as the
+/// task worker acting in the organization.
+pub(super) async fn run_spec_model_build(
+    service: Arc<DocumentsService>,
+    quality: Quality,
+    ctx: SecurityContext,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    pending: Vec<super::spec_model::SourceText>,
+    sources: super::spec_model::Sources,
+) -> Option<String> {
+    use super::spec_model::build;
+    let reason = match quality.models() {
+        Ok(models) => {
+            read_judge_record(
+                &service,
+                &quality,
+                &models,
+                &ctx,
+                workspace_id,
+                project_id,
+                pending,
+                sources,
+            )
+            .await
+        }
+        Err(e) => Some(format!("{e}")),
+    };
+    build::finish(project_id, reason.clone());
+    super::pipeline::after_build(&quality.hub, &ctx, project_id).await;
+    reason
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn read_judge_record(
+    service: &Arc<DocumentsService>,
+    quality: &Quality,
+    models: &Arc<dyn crate::llm_proxy::port::ModelProviders>,
+    ctx: &SecurityContext,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    pending: Vec<super::spec_model::SourceText>,
+    sources: super::spec_model::Sources,
+) -> Option<String> {
+    use super::spec_model::build;
     let findings_writer = quality.findings();
     let sources_for_record = super::spec_model::Sources {
         documents: sources.documents.clone(),
@@ -3349,52 +3497,279 @@ async fn start_spec_model_build(
         unread_because: sources.unread_because,
     };
     let documents = sources.documents;
-    tokio::spawn(async move {
-        let service_ref = &service;
-        let ctx_ref = &ctx;
-        let read = build::read_all(
-            project_id,
-            models.as_ref(),
-            &ctx,
-            pending,
-            move |doc, read| async move {
-                if let Err(error) = service_ref
-                    .put_spec_extraction(ctx_ref, workspace_id, project_id, &doc, &read)
-                    .await
-                {
-                    tracing::warn!(%error, path = %doc.path, "project domain model: an extraction could not be kept");
-                }
-            },
-        )
-        .await;
-        if let Err(build::Stop(reason)) = read {
-            build::finish(project_id, Some(reason));
-            return;
-        }
-        let reason = judge_new_candidates(
-            &service,
-            &models,
-            &ctx,
-            workspace_id,
-            project_id,
-            &documents,
-        )
+    let read = build::read_all(
+        project_id,
+        models.as_ref(),
+        ctx,
+        pending,
+        move |doc, read| async move {
+            if let Err(error) = service
+                .put_spec_extraction(ctx, workspace_id, project_id, &doc, &read)
+                .await
+            {
+                tracing::warn!(%error, path = %doc.path, "project domain model: an extraction could not be kept");
+            }
+        },
+    )
+    .await;
+    if let Err(build::Stop(reason)) = read {
+        return Some(reason);
+    }
+    let reason = judge_new_candidates(service, models, ctx, workspace_id, project_id, &documents)
         .await
         .err();
-        if let Some(writer) = findings_writer {
-            record_spec_model_findings(
-                &service,
-                writer.as_ref(),
-                &ctx,
-                workspace_id,
-                project_id,
-                &sources_for_record,
-            )
-            .await;
+    if let Some(writer) = findings_writer {
+        record_spec_model_findings(
+            service,
+            writer.as_ref(),
+            ctx,
+            workspace_id,
+            project_id,
+            &sources_for_record,
+        )
+        .await;
+    }
+    reason
+}
+
+/// What a build of the project's model would read now, for the spec
+/// pipeline: the sources, the documents not read at their revision, and a
+/// digest of every document the model is read from at its revision -- the
+/// same digest means the same input, whatever was read of it.
+pub(super) struct BuildPlan {
+    pub sources: super::spec_model::Sources,
+    pub pending: Vec<super::spec_model::SourceText>,
+    pub documents: usize,
+    pub digest: String,
+}
+
+pub(super) async fn plan_spec_model_build(
+    service: &Arc<DocumentsService>,
+    quality: &Quality,
+    ctx: &SecurityContext,
+    workspace_id: Uuid,
+    project_id: Uuid,
+) -> Result<BuildPlan, String> {
+    let reader = quality.reader().map_err(|e| format!("{e}"))?;
+    let (sources, _, coverage) =
+        spec_model_state(service, ctx, workspace_id, project_id, reader.as_ref())
+            .await
+            .map_err(|e| format!("the project's documents could not be read: {e}"))?;
+    let none: Vec<String> = Vec::new();
+    let pending = spec_model_pending(
+        &sources,
+        &coverage,
+        super::spec_model::select::Selection {
+            path: None,
+            paths: &none,
+            glob: None,
+        },
+    )
+    .map_err(|e| format!("{e}"))?;
+    let digest = super::pipeline::digest(
+        coverage
+            .iter()
+            .map(|c| format!("{}@{}", c.path, c.revision)),
+    );
+    Ok(BuildPlan {
+        documents: coverage.len(),
+        sources,
+        pending,
+        digest,
+    })
+}
+
+/// The ports a build reads through, for a caller outside the routes.
+pub(super) fn quality_of(hub: Arc<toolkit::client_hub::ClientHub>) -> Quality {
+    Quality { hub }
+}
+
+// ── the spec pipeline (`super::pipeline`) ────────────────────────────────────
+
+/// A project's automatic spec pipeline: its settings, and how each step last
+/// went.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SpecPipelineDto {
+    pub project_id: String,
+    /// Whether the pipeline runs after a sync, auto-confirmation included.
+    pub enabled: bool,
+    /// A proposed type at or over it is confirmed automatically; `1.0`
+    /// confirms nothing.
+    pub auto_confirm_threshold: f64,
+    /// `computing`, `ready` or `failed`; null before the first run.
+    pub status: Option<String>,
+    /// When the steps were last recorded (RFC 3339).
+    pub computed_at: Option<String>,
+    /// When the run now going on was asked for.
+    pub requested_at: Option<String>,
+    /// Why the last run failed as a whole; a step that stopped says so on
+    /// the step instead.
+    pub error: Option<String>,
+    /// `specs`, `domain_model`, `mapping`, `product`, in that order; the ones
+    /// never run are absent.
+    pub steps: Vec<SpecPipelineStepDto>,
+}
+
+/// One step of the pipeline as it last went.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SpecPipelineStepDto {
+    /// `specs`, `domain_model`, `mapping` or `product`.
+    pub step: String,
+    /// `done`, `unchanged` (its input is what it last ran on), `running`,
+    /// `waiting` (for the step before, or a person), `stopped` (see
+    /// `reason`), `off`.
+    pub state: String,
+    pub summary: Option<String>,
+    /// Why it waits or stopped: no bound document, no usable AI connection
+    /// of the organization, no gear matcher.
+    pub reason: Option<String>,
+    /// When it last ran (RFC 3339).
+    pub at: Option<String>,
+    /// What it made: the gear match id of the `product` step.
+    pub link: Option<String>,
+}
+
+/// The project whose pipeline to run.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct SpecPipelineRunRequest {
+    pub project_id: String,
+}
+
+/// The run queued.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SpecPipelineRunDto {
+    pub run_id: String,
+}
+
+/// The settings to change; what is absent stays as it is.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct SpecPipelineSettingsRequest {
+    pub project_id: String,
+    pub enabled: Option<bool>,
+    /// From 0 to 1; `1.0` turns auto-confirmation off.
+    pub auto_confirm_threshold: Option<f64>,
+}
+
+async fn spec_pipeline_dto(
+    ctx: &SecurityContext,
+    service: &DocumentsService,
+    quality: &Quality,
+    project_id: Uuid,
+) -> ApiResult<SpecPipelineDto> {
+    use super::pipeline::{STEPS, VIEW, steps_of};
+    let settings = service.pipeline_settings(ctx, project_id).await;
+    let (state, rows) = match crate::derived_view::port(&quality.hub) {
+        Some(port) => {
+            let org = crate::derived_view::in_org_of(&quality.hub, ctx, project_id).await;
+            VIEW.read(port.as_ref(), &org, project_id)
+                .await
+                .map_err(internal)?
         }
-        build::finish(project_id, reason);
-    });
-    Ok((StatusCode::ACCEPTED, Json(build::state(project_id).into())))
+        None => (None, Vec::new()),
+    };
+    let by_step = steps_of(rows);
+    let steps = STEPS
+        .iter()
+        .filter_map(|s| by_step.get(*s))
+        .map(|s| SpecPipelineStepDto {
+            step: s.step.clone(),
+            state: s.state.as_str().to_owned(),
+            summary: s.summary.clone(),
+            reason: s.reason.clone(),
+            at: s.at.clone(),
+            link: s.link.clone(),
+        })
+        .collect();
+    Ok(SpecPipelineDto {
+        project_id: project_id.to_string(),
+        enabled: settings.enabled,
+        auto_confirm_threshold: f64::from(settings.auto_confirm_threshold),
+        status: state.as_ref().and_then(|st| {
+            serde_json::to_value(st.status)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+        }),
+        computed_at: state.as_ref().and_then(|st| st.computed_at.clone()),
+        requested_at: state.as_ref().and_then(|st| st.requested_at.clone()),
+        error: state.and_then(|st| st.error),
+        steps,
+    })
+}
+
+async fn get_spec_pipeline(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Arc<DocumentsService>>,
+    Extension(quality): Extension<Quality>,
+    Query(query): Query<SpecScopeQuery>,
+) -> ApiResult<JsonBody<SpecPipelineDto>> {
+    let project_id = parse_project_id(&query.project_id)?;
+    parent_workspace(&service, &ctx, project_id).await?;
+    Ok(Json(
+        spec_pipeline_dto(&ctx, &service, &quality, project_id).await?,
+    ))
+}
+
+async fn run_spec_pipeline(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Arc<DocumentsService>>,
+    Extension(quality): Extension<Quality>,
+    Json(body): Json<SpecPipelineRunRequest>,
+) -> ApiResult<(StatusCode, JsonBody<SpecPipelineRunDto>)> {
+    let project_id = parse_project_id(&body.project_id)?;
+    parent_workspace(&service, &ctx, project_id).await?;
+    let run = super::pipeline::run_again(&quality.hub, &ctx, project_id)
+        .await
+        .map_err(|e| {
+            CanonicalError::service_unavailable()
+                .with_detail(format!("the spec pipeline could not be queued: {e:#}"))
+                .create()
+        })?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(SpecPipelineRunDto {
+            run_id: run.to_string(),
+        }),
+    ))
+}
+
+async fn put_spec_pipeline_settings(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Arc<DocumentsService>>,
+    Extension(quality): Extension<Quality>,
+    Json(body): Json<SpecPipelineSettingsRequest>,
+) -> ApiResult<JsonBody<SpecPipelineDto>> {
+    let project_id = parse_project_id(&body.project_id)?;
+    parent_workspace(&service, &ctx, project_id).await?;
+    #[allow(clippy::cast_possible_truncation)]
+    let threshold = body.auto_confirm_threshold.map(|t| t as f32);
+    if threshold.is_some_and(|t| !super::pipeline::valid_threshold(t)) {
+        return Err(DocumentsError::invalid_argument()
+            .with_field_violation(
+                "auto_confirm_threshold",
+                "must be a number from 0 to 1".to_owned(),
+                "INVALID",
+            )
+            .create());
+    }
+    let settings = service
+        .put_pipeline_settings(&ctx, project_id, body.enabled, threshold)
+        .await
+        .map_err(internal)?;
+    // Turned on, or a threshold lowered: the proposals waiting are swept now
+    // rather than at the next sync. Best-effort.
+    if settings.enabled
+        && let Err(e) = super::pipeline::request(&quality.hub, &ctx, project_id).await
+    {
+        tracing::warn!(%project_id, error = %format!("{e:#}"), "spec pipeline: not queued after its settings changed");
+    }
+    Ok(Json(
+        spec_pipeline_dto(&ctx, &service, &quality, project_id).await?,
+    ))
 }
 
 /// The documents a build reads: every one not read at its revision, or the
@@ -4805,33 +5180,27 @@ async fn list_domain_experts(
         String,
         (u32, std::collections::BTreeSet<String>, Option<String>),
     > = std::collections::BTreeMap::new();
-    if let Some(connectors) = crate::connectors::sdk::Connectors::new(quality.hub.clone()).get() {
-        for source in service.project_repositories(&ctx, project_id).await {
-            let Some(connection_id) = source.connection_id else {
-                continue;
-            };
-            let Some(tenant) = connectors.locate(&ctx, project_id, connection_id).await else {
-                continue;
-            };
-            let Ok(repo) = crate::connectors::sdk::Repository::open(
-                &connectors,
-                &ctx,
-                tenant,
-                Some(connection_id),
-                "github",
-                &source.full_path,
-                source.branch.as_deref(),
-            )
-            .await
-            else {
+    // Who changed the documents, from the server's one checkout of each
+    // project source (`ProjectCheckout`): `git log`, never the provider.
+    if let Ok(checkouts) = quality
+        .hub
+        .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+    {
+        for (_, checkout) in checkouts.project_checkouts(&ctx, project_id).await {
+            let Some(checkout) = checkout else {
                 continue;
             };
             for path in &documents {
-                let Ok(commits) = repo.history(path, EXPERT_COMMITS).await else {
+                let Ok(commits) = checkout
+                    .log(Some(path.as_str()), EXPERT_COMMITS as usize)
+                    .await
+                else {
                     continue;
                 };
+                // A commit of another source that never had this path names
+                // nobody: `git log -- <path>` answers only its own.
                 for c in commits {
-                    let Some(who) = c.author.clone().or(c.author_name.clone()) else {
+                    let Some(who) = c.author_name.clone() else {
                         continue;
                     };
                     if is_bot_author(&who) {
@@ -4840,7 +5209,7 @@ async fn list_domain_experts(
                     let entry = people.entry(who).or_default();
                     entry.0 += 1;
                     entry.1.insert(path.clone());
-                    let at = c.committed_at.or(c.created_at);
+                    let at = c.committed_at.clone();
                     if at > entry.2 {
                         entry.2 = at;
                     }
@@ -5997,48 +6366,33 @@ pub struct ReviewBriefDto {
     pub model: String,
 }
 
-/// The document's text at `base_ref`, or before its latest commit, through
-/// the project's repository connection. `None` when nothing reaches it.
+/// The document's text at `base_ref`, or before its latest commit, from the
+/// server's one checkout of each project source (`ProjectCheckout`), never the
+/// provider. `None` when no checkout holds it -- a `base_ref` pushed since the
+/// last sync, say.
 async fn base_text(
-    service: &DocumentsService,
+    _service: &DocumentsService,
     quality: &Quality,
     ctx: &SecurityContext,
     project_id: Uuid,
     path: &str,
     base_ref: Option<&str>,
 ) -> Option<(String, String)> {
-    let connectors = crate::connectors::sdk::Connectors::new(quality.hub.clone()).get()?;
-    for source in service.project_repositories(ctx, project_id).await {
-        let Some(connection_id) = source.connection_id else {
+    let checkouts = quality
+        .hub
+        .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        .ok()?;
+    for (_, checkout) in checkouts.project_checkouts(ctx, project_id).await {
+        let Some(checkout) = checkout else {
             continue;
-        };
-        let Some(tenant) = connectors.locate(ctx, project_id, connection_id).await else {
-            continue;
-        };
-        let open = |git_ref: Option<String>| {
-            let connectors = connectors.clone();
-            let repo = source.full_path.clone();
-            async move {
-                crate::connectors::sdk::Repository::open(
-                    &connectors,
-                    ctx,
-                    tenant,
-                    Some(connection_id),
-                    "github",
-                    &repo,
-                    git_ref.as_deref(),
-                )
-                .await
-                .ok()
-            }
         };
         let base = match base_ref {
-            Some(r) => r.to_string(),
+            Some(r) => match checkout.resolve(r).await {
+                Some(found) => found,
+                None => continue,
+            },
             None => {
-                let Some(head) = open(source.branch.clone()).await else {
-                    continue;
-                };
-                let Ok(history) = head.history(path, 2).await else {
+                let Ok(history) = checkout.log(Some(path), 2).await else {
                     continue;
                 };
                 let Some(previous) = history.get(1) else {
@@ -6047,11 +6401,8 @@ async fn base_text(
                 previous.sha.clone()
             }
         };
-        let Some(at_base) = open(Some(base.clone())).await else {
-            continue;
-        };
-        if let Ok(Some(file)) = at_base.read_file(path).await {
-            return Some((base, file.text));
+        if let Ok(Some(text)) = checkout.read_file_at(&base, path).await {
+            return Some((base, text));
         }
     }
     None
@@ -8481,6 +8832,10 @@ pub struct SpecRowDto {
     /// binding keeps the classifier's number. Null for an authored row, a file
     /// nothing has classified, and a classifier that gave none.
     pub confidence: Option<f64>,
+    /// True when the project's spec pipeline confirmed the type (`state`
+    /// `confirmed`), its proposal having scored at or over the project's
+    /// threshold; a person may still change it. False otherwise.
+    pub auto_confirmed: bool,
     /// RFC 3339 time of the newest verdict recorded for this document, from
     /// ANY detector — `bloat` and `traceability`, which a sync runs over every
     /// typed document as a set, included. So it says that something looked,
@@ -8628,7 +8983,66 @@ async fn list_spec_rows(
 ) -> ApiResult<JsonBody<SpecRowListDto>> {
     let project_id = parse_project_id(&query.project_id)?;
     let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
+    let (rows, files_known, reviews_known, repos_known) =
+        spec_rows_of(&ctx, &service, &quality, workspace_id, project_id).await?;
+    let counts = super::spec_rows::counts(&rows)
+        .into_iter()
+        .map(|(queue, count)| SpecCountDto {
+            queue: queue.as_str().to_owned(),
+            count,
+        })
+        .collect();
 
+    let items: Vec<SpecRowDto> = rows
+        .into_iter()
+        .map(|r| SpecRowDto {
+            queues: super::spec_rows::queues_of(&r)
+                .into_iter()
+                .map(|q| q.as_str().to_owned())
+                .collect(),
+            id: r.id,
+            origin: r.origin.as_str().to_owned(),
+            name: r.name,
+            path: r.path,
+            type_key: r.type_key,
+            node_id: r.node_id,
+            state: r.state.map(|s| s.as_str().to_owned()),
+            status: r.status,
+            conforms: r.conforms,
+            updated_at: r.updated_at,
+            repo: r.repo,
+            repo_full_path: r.repo_full_path,
+            confidence: r.confidence.map(f64::from),
+            auto_confirmed: r.auto_confirmed,
+            checked_at: r.review.checked_at,
+            findings: r.review.findings,
+        })
+        .collect();
+
+    Ok(Json(SpecRowListDto {
+        total: u32::try_from(items.len()).unwrap_or(u32::MAX),
+        items,
+        sources: SpecRowsSourcesDto {
+            files_known,
+            reviews_known,
+            repos_known,
+            counts,
+        },
+    }))
+}
+
+/// A project's spec rows, and which of the ingest gear's reads they could
+/// use (`files_known`, `reviews_known`, `repos_known`): what `/spec-rows`
+/// answers, and what a project's status counts its queues from.
+async fn spec_rows_of(
+    ctx: &SecurityContext,
+    service: &Arc<DocumentsService>,
+    quality: &Quality,
+    workspace_id: Uuid,
+    project_id: Uuid,
+) -> ApiResult<(Vec<super::spec_rows::SpecRow>, bool, bool, bool)> {
+    let ctx = ctx.clone();
+    let service = Arc::clone(service);
     // The project's documents and its members' decisions are independent
     // reads: asked together, the screen waits for the slower, not the sum.
     let (both, decisions) = tokio::join!(
@@ -8703,49 +9117,94 @@ async fn list_spec_rows(
     };
 
     let rows = super::spec_rows::rows(&bindings, &authored, &candidates, &known);
-    let counts = super::spec_rows::counts(&rows)
-        .into_iter()
-        .map(|(queue, count)| SpecCountDto {
-            queue: queue.as_str().to_owned(),
-            count,
-        })
-        .collect();
+    Ok((rows, files_known, reviews_known, repos_known))
+}
 
-    let items: Vec<SpecRowDto> = rows
-        .into_iter()
-        .map(|r| SpecRowDto {
-            queues: super::spec_rows::queues_of(&r)
-                .into_iter()
-                .map(|q| q.as_str().to_owned())
-                .collect(),
-            id: r.id,
-            origin: r.origin.as_str().to_owned(),
-            name: r.name,
-            path: r.path,
-            type_key: r.type_key,
-            node_id: r.node_id,
-            state: r.state.map(|s| s.as_str().to_owned()),
-            status: r.status,
-            conforms: r.conforms,
-            updated_at: r.updated_at,
-            repo: r.repo,
-            repo_full_path: r.repo_full_path,
-            confidence: r.confidence.map(f64::from),
-            checked_at: r.review.checked_at,
-            findings: r.review.findings,
-        })
-        .collect();
+/// What a project's status reads of its documents (`port::ProjectStatusFacts`),
+/// in process and as whoever asks: the same reads `/spec-rows`,
+/// `/project-domain-model` and its `/findings` make, folded to counts.
+pub struct StatusFactsPort {
+    pub service: Arc<DocumentsService>,
+    pub hub: Arc<toolkit::client_hub::ClientHub>,
+}
 
-    Ok(Json(SpecRowListDto {
-        total: u32::try_from(items.len()).unwrap_or(u32::MAX),
-        items,
-        sources: SpecRowsSourcesDto {
-            files_known,
-            reviews_known,
-            repos_known,
-            counts,
-        },
-    }))
+#[async_trait::async_trait]
+impl super::port::ProjectStatusFacts for StatusFactsPort {
+    async fn status_facts(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> anyhow::Result<super::port::DocumentStatusFacts> {
+        let quality = Quality {
+            hub: Arc::clone(&self.hub),
+        };
+        let workspace_id = parent_workspace(&self.service, ctx, project_id)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        let queues = spec_rows_of(ctx, &self.service, &quality, workspace_id, project_id)
+            .await
+            .ok()
+            .map(|(rows, ..)| {
+                super::spec_rows::counts(&rows)
+                    .into_iter()
+                    .map(|(queue, count)| (queue.as_str().to_owned(), count))
+                    .collect()
+            });
+        let (model, findings) = match quality.reader() {
+            Ok(reader) => {
+                let model = spec_model_state(
+                    &self.service,
+                    ctx,
+                    workspace_id,
+                    project_id,
+                    reader.as_ref(),
+                )
+                .await
+                .ok()
+                .map(|(_, facts, coverage)| super::port::ModelCounts {
+                    documents: u32::try_from(coverage.len()).unwrap_or(u32::MAX),
+                    extracted: u32::try_from(
+                        coverage.iter().filter(|c| c.state == "extracted").count(),
+                    )
+                    .unwrap_or(u32::MAX),
+                    facts: u32::try_from(facts.len()).unwrap_or(u32::MAX),
+                    running: super::spec_model::build::state(project_id).running,
+                });
+                let findings = match self
+                    .service
+                    .spec_model_sources(ctx, workspace_id, project_id, reader.as_ref())
+                    .await
+                {
+                    Ok(sources) => {
+                        spec_model_findings(ctx, &self.service, workspace_id, project_id, &sources)
+                            .await
+                            .ok()
+                            .map(|(findings, decisions)| {
+                                let open: Vec<_> = findings
+                                    .iter()
+                                    .filter(|f| !decisions.contains_key(&f.fingerprint))
+                                    .collect();
+                                super::port::FindingCounts {
+                                    open: u32::try_from(open.len()).unwrap_or(u32::MAX),
+                                    high: u32::try_from(
+                                        open.iter().filter(|f| f.severity == "high").count(),
+                                    )
+                                    .unwrap_or(u32::MAX),
+                                }
+                            })
+                    }
+                    Err(_) => None,
+                };
+                (model, findings)
+            }
+            Err(_) => (None, None),
+        };
+        Ok(super::port::DocumentStatusFacts {
+            queues,
+            model,
+            findings,
+        })
+    }
 }
 
 /// What the project has of each declared type.
@@ -8827,6 +9286,7 @@ async fn read_both(
             type_key: b.type_key,
             conforms: b.conforms,
             confidence: b.confidence,
+            auto_confirmed: b.auto_confirmed,
             updated_at: b.updated_at,
         })
         .collect();
@@ -9034,6 +9494,14 @@ pub struct SpecsPerSourceDto {
     /// Files in it that somebody DECIDED are documents. A scanner's guess is
     /// not a spec, and `not_a_document` is a decision that it never was.
     pub specs: u32,
+    /// Files in it that are writing at all, whatever they turned out to be:
+    /// a documentation extension (`md`, `markdown`, `txt`, `rst`, `adoc`,
+    /// `asciidoc`), outside tool configuration (`.claude/`, `.github/`,
+    /// `.cursor/` and the like, the root `CLAUDE.md`/`AGENTS.md`) and outside
+    /// a kit's templates and examples — the paths the classifier reads. What
+    /// `specs` is a share of: "0 specs · 68 doc files" says the writing is
+    /// there and none of it is bound yet.
+    pub doc_files: u32,
 }
 
 #[derive(Debug)]
@@ -9075,26 +9543,26 @@ async fn specs_per_source(
     // A workspace counts its projects' bindings too. A repository's files are
     // bound in the project that synced them, so the workspace's own rows alone
     // made every source on the workspace's Sources table read "0 specs".
-    let bindings = match service.parent_of(&ctx, scope_id).await {
-        Ok(Some(parent)) => service.all_bindings(&ctx, parent, Some(scope_id)).await,
-        _ => service.every_binding_under(&ctx, scope_id).await,
+    //
+    // Read as `(node_id, path, state)` groups, never as whole rows: the
+    // count needs nothing else, and reading 13k bindings whole took ten
+    // seconds under a repository sync and timed the Sources tab out.
+    let keys = match service.parent_of(&ctx, scope_id).await {
+        Ok(Some(parent)) => service.binding_keys(&ctx, parent, Some(scope_id)).await,
+        _ => service.binding_keys(&ctx, scope_id, None).await,
     }
     .map_err(internal)?;
-    // Only a file somebody decided about counts.
-    let decided: Vec<String> = bindings
-        .into_iter()
-        .filter(|b| matches!(b.state.as_str(), "confirmed" | "manual"))
-        .map(|b| b.node_id)
-        .collect();
+    // Only a file somebody decided about counts as a spec. Every file the
+    // classifier reads counts as a doc file (see `SpecsPerSourceDto::doc_files`),
+    // once however many scopes bound it. No file listing, no content.
+    let counting = super::service::SourceCounting::of(&keys);
 
     // Which repository each of those files came from, asked for those files
     // alone: the scope's whole file listing used to be read to join it here.
     // Absent means the count is UNKNOWN — a screen must not draw that as
     // zero, because "no specs here" and "nobody could tell me" are different
     // sentences.
-    let mut ids: Vec<String> = decided.clone();
-    ids.sort();
-    ids.dedup();
+    let ids = counting.files();
     let (repo_of, files_known) = match quality.files() {
         Some(files) => match files.repos_of_files(&ctx, scope, &ids).await {
             Ok(found) => (found, true),
@@ -9103,16 +9571,16 @@ async fn specs_per_source(
         None => (std::collections::HashMap::new(), false),
     };
 
-    let mut counts: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-    for node_id in decided {
-        if let Some(repo) = repo_of.get(&node_id) {
-            *counts.entry(repo.clone()).or_insert(0) += 1;
-        }
-    }
+    // (specs, doc files) per repository.
+    let counts = counting.per_repository(&repo_of);
 
     let items: Vec<SpecsPerSourceDto> = counts
         .into_iter()
-        .map(|(repo, specs)| SpecsPerSourceDto { repo, specs })
+        .map(|(repo, (specs, doc_files))| SpecsPerSourceDto {
+            repo,
+            specs,
+            doc_files,
+        })
         .collect();
     Ok(Json(SpecsPerSourceListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
@@ -9225,6 +9693,67 @@ pub fn register_routes(
         .error_404(openapi)
         .error_500(openapi)
         .error_503(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-documents/v1/spec-pipeline/state")
+        .operation_id("studio_documents.get_spec_pipeline")
+        .summary("A project's automatic spec pipeline: its settings and how each step last went")
+        .description(
+            "After every repository sync a project's specs go on by themselves: proposed types \
+             at or over the project's threshold are confirmed (`auto_confirmed`), the project \
+             domain model is built on the organization's AI connection when the bound \
+             documents changed, what they need is recorded for the gear plan, and a gear match \
+             proposes the product. Each step runs once per input; one that stopped says why.",
+        )
+        .tag("StudioDocuments")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The project")
+        .handler(get_spec_pipeline)
+        .json_response_with_schema::<SpecPipelineDto>(openapi, StatusCode::OK, "The pipeline")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::post("/studio-documents/v1/spec-pipeline/runs")
+        .operation_id("studio_documents.run_spec_pipeline")
+        .summary("Run a project's spec pipeline now")
+        .description(
+            "Queues a run, joined to one already waiting. The steps that stopped run again for \
+             the same input -- after an AI connection was added to the organization, say.",
+        )
+        .tag("StudioDocuments")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<SpecPipelineRunRequest>(openapi, "The project")
+        .handler(run_spec_pipeline)
+        .json_response_with_schema::<SpecPipelineRunDto>(openapi, StatusCode::ACCEPTED, "The run")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::put("/studio-documents/v1/spec-pipeline/settings")
+        .operation_id("studio_documents.update_spec_pipeline_settings")
+        .summary("Turn a project's spec pipeline on or off, and set its auto-confirm threshold")
+        .description(
+            "Kept in the project's config (`spec_pipeline`). A threshold from 0 to 1; 1 confirms \
+             nothing automatically. Turned on, the pipeline runs at once.",
+        )
+        .tag("StudioDocuments")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<SpecPipelineSettingsRequest>(openapi, "The settings to change")
+        .handler(put_spec_pipeline_settings)
+        .json_response_with_schema::<SpecPipelineDto>(openapi, StatusCode::OK, "The pipeline")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::get("/studio-documents/v1/spec-model")
@@ -12304,6 +12833,37 @@ pub fn register_routes(
     .error_500(openapi)
     .register(router, openapi);
 
+    router = OperationBuilder::post("/studio-documents/v1/document-bindings/confirm")
+        .operation_id("studio_documents.confirm_binding_types")
+        .summary("Confirm the proposed types of many document bindings")
+        .description(
+            "The bulk form of `confirm` on `PUT …/document-bindings/{id}`: each named \
+         binding whose type a classifier proposed (`detected`) is confirmed, and \
+         joins the project's settled documentation -- the Bound list its domain \
+         model is read from. A binding whose type is already settled, that has no \
+         proposal, that is another project's, or that does not exist is skipped \
+         and named in `skipped` with its reason; it never fails the call. The \
+         project's own bindings and the workspace's it inherits qualify. At most \
+         1000 ids per call. Conformance is not re-checked: confirming keeps the \
+         type the last verdict was computed against.",
+        )
+        .tag("StudioDocuments")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<ConfirmTypesDto>(openapi, "The bindings to confirm")
+        .handler(confirm_types)
+        .json_response_with_schema::<ConfirmTypesResultDto>(
+            openapi,
+            StatusCode::OK,
+            "What was confirmed, and what was skipped and why",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
     router = OperationBuilder::delete(
         "/studio-documents/v1/workspaces/{workspace_id}/document-bindings/{id}",
     )
@@ -12325,6 +12885,12 @@ pub fn register_routes(
     .error_500(openapi)
     .register(router, openapi);
 
+    // What a project's status reads of its documents, for studio-organizations'
+    // kept status (computed as that gear, in the background).
+    hub.register::<dyn super::port::ProjectStatusFacts>(Arc::new(StatusFactsPort {
+        service: Arc::clone(&service),
+        hub: Arc::clone(&hub),
+    }));
     router
         .layer(Extension(Quality { hub }))
         .layer(Extension(service))

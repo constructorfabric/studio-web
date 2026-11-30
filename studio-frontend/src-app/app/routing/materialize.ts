@@ -11,9 +11,19 @@
  */
 import { screenDomain, type FrontXApp, type MfeRegistry } from '@gears-frontx/react';
 import { TENANT_TYPES, errorMessage, isStudioArtifactKind, type StudioArtifact } from '@constructor-studio/mfe-shared';
-import { entryPointOf, levelOf, sectionOf, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import {
+  answersSection,
+  entryPointOf,
+  isAboveWorkspace,
+  levelOf,
+  sectionOf,
+  type ArtifactAddress,
+  type ScreenLevel,
+  type StudioScreenExtension,
+} from '@/app/mfe/screenLevels';
 import { occupancyOf } from '@/app/mfe/domainOccupancy';
 import { mountScreen } from '@/app/mfe/mountScreen';
+import { runtimeKitsOf, runtimeScopeKey } from '@/app/mfe/runtimeKits';
 import { publishStudioContext } from '@/app/mfe/sharedContext';
 import {
   closeContextProject,
@@ -27,9 +37,43 @@ import {
 } from '@/app/slices/appContextSlice';
 import type { ContextCatalogs } from '@/app/effects/contextCatalogs';
 import type { EditorSession } from '@/app/effects/editorSessionEffects';
-import { EDITOR_SCREEN_TOKEN, routesEqual, type ShellRoute } from './route';
-import { groupOfExtension, groupOfToken, type ScreenGroup } from './screenTokens';
+import { routesEqual, type ShellRoute } from './route';
+import { editorGroupOf, editorOpens, groupOfExtension, groupOfToken, type ScreenGroup } from './screenTokens';
 import type { ShellNavigation } from './navigation';
+import { unresolvedScreenOf } from './unresolvedScreen';
+
+/** How long an address waits for the kits of its scope before it is called unknown anyway. */
+export const RUNTIME_SCREEN_WAIT_MS = 20_000;
+
+/** The level an address implies when no screen answers to it: as deep as it names. */
+function impliedLevel(route: ShellRoute): ScreenLevel {
+  if (route.project) return 'project';
+  if (route.workspace) return 'workspace';
+  return 'organization';
+}
+
+/**
+ * The screen an address of `group` opens. A group's members usually share one
+ * micro-frontend, which switches by the published section, and the group's
+ * owner is mounted for all of them. A kit may add a tab under a token another
+ * micro-frontend owns (project-activity's `/projects/activity`,
+ * project-team's `/projects/team`): that member is mounted itself, or the
+ * owner would draw a section it has never heard of.
+ */
+export function screenFor(
+  group: ScreenGroup,
+  level: ScreenLevel,
+  section: string | undefined
+): StudioScreenExtension {
+  const target =
+    section === undefined
+      ? undefined
+      : group.members.find((member) => levelOf(member) === level && answersSection(member, section));
+  return target && target.entry !== group.owner.entry ? target : group.owner;
+}
+
+/** What a screen that is not the editor opens: nothing. */
+const NOTHING_OPENS: ReadonlyMap<string, ArtifactAddress> = new Map();
 
 // @cpt-dod:cpt-studiofrontend-dod-shell-levels-artifact-address:p1
 function artifactOf(route: ShellRoute): StudioArtifact | null {
@@ -59,6 +103,16 @@ export interface MaterializerDeps {
   catalogs: ContextCatalogs;
   warn?: (message: string) => void;
   session?: Pick<EditorSession, 'sync'>;
+  /**
+   * The kits' screens registered at run time (`mfe/runtimeKits.ts`). With it,
+   * an address no screen answers to keeps its place: it waits until the kits
+   * of its scope are registered, then is shown as unknown (`unresolvedScreen.ts`).
+   * Without it no screen can arrive later, and such an address falls back to
+   * the organization's entry point.
+   */
+  runtime?: { isSettled(scope: string): boolean };
+  /** {@link RUNTIME_SCREEN_WAIT_MS} unless a test says otherwise. */
+  waitMs?: number;
 }
 
 export interface Materializer {
@@ -95,6 +149,12 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
   let fallbackTo: string | null = null;
   /** The visit whose editor had nothing to open and nowhere to go, so that is said once per address. */
   let editorStrandedIn: number | null = null;
+  /** The visit an unanswered address started waiting in, so its time limit is set once. */
+  let waitingIn: number | null = null;
+  /** The visit whose wait ran out: its address is unknown even if the kits never settle. */
+  let waitedOutIn: number | null = null;
+  /** The visit whose address was found unknown, so that is said once per address. */
+  let unknownIn: number | null = null;
 
   const screensOf = (registry: MfeRegistry): StudioScreenExtension[] =>
     registry.getExtensionsForDomain(screenDomain.id) as StudioScreenExtension[];
@@ -108,7 +168,7 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     const route: ShellRoute = { token: group.token };
     const org = from?.org ?? context.org?.id;
     if (org) route.org = org;
-    if (level !== 'organization') {
+    if (!isAboveWorkspace(level)) {
       const workspace = from?.workspace ?? context.workspace?.id;
       if (workspace) route.workspace = workspace;
     }
@@ -164,25 +224,46 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     });
   };
 
-  const isMounted = (registry: MfeRegistry, group: ScreenGroup): boolean => {
+  /**
+   * Whether the screen domain already shows `target`: the extension itself,
+   * or another member of its group in the same micro-frontend, which switches
+   * by the section it is published (the owner answers its group's sections).
+   */
+  const isMounted = (registry: MfeRegistry, group: ScreenGroup, target: StudioScreenExtension): boolean => {
     const [mountedId] = occupancyOf(registry).mounted(screenDomain.id);
-    return groupOfExtension(deps.groups(), mountedId)?.token === group.token;
+    if (!mountedId) return false;
+    if (mountedId === target.id) return true;
+    const mounted = group.members.find((member) => member.id === mountedId);
+    return mounted !== undefined && mounted.entry === target.entry;
   };
 
   // @cpt-begin:cpt-studiofrontend-flow-shell-levels-descend:p1:inst-7
-  const mountFailed = (registry: MfeRegistry, group: ScreenGroup, reason: string): void => {
+  const mountFailed = (
+    registry: MfeRegistry,
+    group: ScreenGroup,
+    target: StudioScreenExtension,
+    reason: string
+  ): void => {
     // The requests of one visit join one runtime entry and fail together: the
     // first has already said so and stuck the visit or moved the address.
     if (stuckIn === visit || navigation.currentRoute()?.token !== group.token) return;
     // The runtime keeps the cause to itself, so this names what was asked for.
-    const { id, presentation } = group.owner;
+    const { id, presentation } = target;
+    // A kit's screen loaded at run time (ADR-0068 phase 5) says so on its tile.
+    runtimeKitsOf(registry).mountFailed(id, reason);
     warn(
       `Screen "${group.token}" (${id} at ${presentation.route}) did not mount (${reason}); not trying again until the address changes`
     );
     // @cpt-begin:cpt-studiofrontend-flow-shell-levels-descend:p1:inst-8
-    const fallback =
-      fallbackTo === group.token ? null : entryRoute(registry, levelOf(group.owner), navigation.currentRoute());
-    if (!fallback || fallback.token === group.token) {
+    const current = navigation.currentRoute();
+    const level = levelOf(target);
+    const fallback = fallbackTo === group.token ? null : entryRoute(registry, level, current);
+    // A project's screen falls back to the project's entry point, in the
+    // project: not to the workspace's list with the project dropped.
+    if (fallback && level === 'project' && current?.project) fallback.project = current.project;
+    // Under the same token the entry point is another screen only when the
+    // one that failed is a kit's tab in a micro-frontend of its own.
+    if (!fallback || (fallback.token === group.token && target.id === group.owner.id)) {
       // The level's entry point did not mount either, or there is none to fall
       // back to: nothing is mounted, the warning above has said so, and this
       // visit is not tried again. The next address starts afresh.
@@ -200,23 +281,24 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
   // @cpt-end:cpt-studiofrontend-flow-shell-levels-descend:p1:inst-7
 
   // @cpt-begin:cpt-studiofrontend-algo-shell-levels-click:p1:inst-7
-  const mount = (registry: MfeRegistry, group: ScreenGroup): void => {
+  const mount = (registry: MfeRegistry, group: ScreenGroup, target: StudioScreenExtension): void => {
     if (stuckIn === visit) return;
     const startedIn = visit;
-    void mountScreen(registry, group.owner).then(
+    void mountScreen(registry, target).then(
       () => {
         // A mount from a visit the person has left, done or replaced, says
         // nothing about this one: the current address only gets its own pass.
         if (startedIn !== visit) return materialize();
-        if (isMounted(registry, group)) {
+        if (isMounted(registry, group, target)) {
           fallbackTo = null;
           stuckIn = null;
           materialize();
           return;
         }
-        mountFailed(registry, group, 'the actions chain did not complete');
+        mountFailed(registry, group, target, 'the actions chain did not complete');
       },
-      (error: unknown) => (startedIn !== visit ? materialize() : mountFailed(registry, group, errorMessage(error)))
+      (error: unknown) =>
+        startedIn !== visit ? materialize() : mountFailed(registry, group, target, errorMessage(error))
     );
   };
   // @cpt-end:cpt-studiofrontend-algo-shell-levels-click:p1:inst-7
@@ -235,6 +317,46 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     pass(true);
   };
 
+  /** Whether a kit's screen may still be registered for `route`'s scope in this visit. */
+  const mayStillArrive = (route: ShellRoute): boolean => {
+    if (!deps.runtime || waitedOutIn === visit) return false;
+    const scope = runtimeScopeKey({ project: route.project, org: route.org });
+    return scope !== null && !deps.runtime.isSettled(scope);
+  };
+
+  /**
+   * An address no registered screen answers to, with runtime kits about
+   * (issue #1006). While the kits of its scope are still being registered it
+   * waits — a cold deep link to a kit's screen lands here before the kit's
+   * screens are registered, and opens once they are (the registration makes
+   * `startRouting` apply the address again). Once they are registered, or the
+   * wait runs out, it is unknown. Either way the address is kept: installing
+   * the kit and coming back, or reloading, opens it.
+   */
+  const holdUnresolved = (registry: MfeRegistry, route: ShellRoute, level: ScreenLevel): void => {
+    const store = unresolvedScreenOf(registry);
+    const scope = runtimeScopeKey({ project: route.project, org: route.org });
+    const settled = scope !== null && deps.runtime?.isSettled(scope) === true;
+    if (!settled && waitedOutIn !== visit) {
+      store.set({ token: route.token, status: 'waiting', level });
+      if (waitingIn !== visit) {
+        waitingIn = visit;
+        const startedIn = visit;
+        setTimeout(() => {
+          if (visit !== startedIn) return;
+          waitedOutIn = startedIn;
+          materialize();
+        }, deps.waitMs ?? RUNTIME_SCREEN_WAIT_MS);
+      }
+      return;
+    }
+    if (unknownIn !== visit) {
+      unknownIn = visit;
+      warn(`No screen answers to "${route.token}" here: no installed kit brings it`);
+    }
+    store.set({ token: route.token, status: 'unknown', level });
+  };
+
   /** One pass over the address; `remount` asks for its screen even while that counts as mounted. */
   const pass = (remount: boolean): void => {
     const registry = app.mfeRegistry;
@@ -246,7 +368,7 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     const address = navigation.currentRoute();
     let route = address;
     let group = route ? groupOfToken(groups, route.token) : undefined;
-    if (!route || !group) {
+    if (!route || (!group && !deps.runtime)) {
       if (route) warn(`No screen answers to "${route.token}"; opening the organization level instead`);
       // Substituted, not written yet: the pass below fills the defaults and
       // writes the whole normalized route once, and mounts in the same pass.
@@ -254,10 +376,13 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
       group = route ? groupOfToken(groups, route.token) : undefined;
       if (!route || !group) return;
     }
+    // From here `group` is undefined only for an address a kit's screen may
+    // still answer (issue #1006): its context is applied like any other, and
+    // the screen waits for the kits of that scope (`holdUnresolved`).
 
     const wanted: ShellRoute = { ...route };
     const next: ShellRoute = { token: route.token };
-    const ownerLevel = levelOf(group.owner);
+    const ownerLevel = group ? levelOf(group.owner) : impliedLevel(route);
 
     // Organization: validated only once the person's list is known.
     let context = readAppContext(app);
@@ -284,7 +409,7 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     // the preference the next descent starts from (ADR-0028). Either way it
     // is checked against the list once that is known, and defaulted from it —
     // the catalog reducers keep or drop a selection, they never pick one.
-    if (ownerLevel === 'organization') wanted.workspace = undefined;
+    if (isAboveWorkspace(ownerLevel)) wanted.workspace = undefined;
     if (context.workspacesStatus === 'ready') {
       if (wanted.workspace && !context.workspaces.some((workspace) => workspace.id === wanted.workspace)) {
         warn(`Workspace ${wanted.workspace} is not in this organization; opening the first one`);
@@ -298,7 +423,7 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
 
     // Project: only a screen below the organization carries it.
     // @cpt-begin:cpt-studiofrontend-algo-shell-levels-click:p1:inst-4
-    if (ownerLevel !== 'organization') {
+    if (!isAboveWorkspace(ownerLevel)) {
       if (wanted.workspace) next.workspace = wanted.workspace;
 
       context = readAppContext(app);
@@ -331,40 +456,58 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     // Section: of the level in scope, defaulting to that level's entry item.
     // @cpt-begin:cpt-studiofrontend-algo-shell-levels-click:p1:inst-2
     const levelInScope: ScreenLevel = next.project ? 'project' : ownerLevel;
-    const sections = group.members
-      .filter((member) => levelOf(member) === levelInScope)
+    const inScope = (group?.members ?? []).filter((member) => levelOf(member) === levelInScope);
+    const sections = inScope
       .map((member) => sectionOf(member))
       .filter((section): section is string => section !== undefined);
+    /** The address names a section a kit not registered yet may bring to this group: it waits for it. */
+    let sectionWaits = false;
     if (sections.length > 0) {
-      if (wanted.section && !sections.includes(wanted.section)) {
-        warn(`"${wanted.section}" is not a section of ${group.token}; opening its first one`);
-        wanted.section = undefined;
+      // A member may answer a family of sections (`type:` for the tabs the
+      // Studio domain model adds, ADR-0066).
+      const wantedSection = wanted.section;
+      if (wantedSection && !inScope.some((member) => answersSection(member, wantedSection))) {
+        if (mayStillArrive(next)) {
+          // A cold deep link to a kit's tab under a token the shell already
+          // has (`/projects/<kit section>`): kept until the kits of the scope
+          // are registered, then judged like any other section.
+          sectionWaits = true;
+        } else {
+          warn(`"${wanted.section}" is not a section of ${route.token}; opening its first one`);
+          wanted.section = undefined;
+        }
       }
-      const entry = entryPointOf(group.members, levelInScope);
+      const entry = entryPointOf(group?.members ?? [], levelInScope);
       next.section = wanted.section ?? (entry ? sectionOf(entry) : undefined) ?? sections[0];
-      if (readAppContext(app).section !== next.section) dispatch(setContextSection(next.section));
+      if (!sectionWaits && readAppContext(app).section !== next.section) dispatch(setContextSection(next.section));
+    } else if (!group && wanted.section) {
+      // Nobody can say yet whether it is a section of the screen being waited for: kept.
+      next.section = wanted.section;
     } else if (readAppContext(app).section !== null) {
       dispatch(setContextSection(null));
     }
 
-    // Artifact: only the editor, and only inside a project, carries one.
-    const artifact = next.project && group.token === EDITOR_SCREEN_TOKEN ? artifactOf(wanted) : null;
+    // A view (the failing specs, the components that need a decision) belongs
+    // to the section it was asked with: kept while that section is the one
+    // opened, dropped when the address lands elsewhere.
+    if (wanted.view && next.section === route.section) next.view = wanted.view;
+
+    // Artifact: only the editor, and only inside a project, carries one. The
+    // editor is the screen whose kit declares what it opens (ADR-0079).
+    const isEditor = group !== undefined && group === editorGroupOf(groups);
+    const artifact = next.project && isEditor ? artifactOf(wanted) : null;
     if (artifact) {
       next.artifact = artifact.artifactId;
       next.repository = artifact.repository;
       next.path = artifact.path;
       next.kind = artifact.kind;
-    } else if (group.token === EDITOR_SCREEN_TOKEN) {
-      const level: ScreenLevel = next.project ? 'project' : 'workspace';
-      const reason = !next.project
-        ? 'The editor needs a project'
-        : wanted.artifact && !artifactOf(wanted)
-          ? `Artifact ${wanted.artifact} is not one the editor can open`
-          : 'The editor has nothing to open';
+    } else if (group && isEditor && !next.project) {
+      // The IDE opens a project's workspace: without a project there is none.
+      const level: ScreenLevel = 'workspace';
+      const reason = 'The editor needs a project';
       const fallback = entryRoute(registry, level, next);
       if (fallback && fallback.token !== group.token) {
         warn(`${reason}; opening the ${level} entry point instead`);
-        if (next.project) fallback.project = next.project;
         navigation.navigate(fallback, 'replace');
         materialize();
         return;
@@ -373,8 +516,12 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
         warn(`${reason}, and the ${level} level has no entry point to fall back to`);
         editorStrandedIn = visit;
       }
+    } else if (group && isEditor && wanted.artifact) {
+      // The project's IDE tab: an artifact it cannot open is dropped, and the
+      // IDE opens on the project's workspace.
+      warn(`Artifact ${wanted.artifact} is not one the editor can open; opening the project's IDE without it`);
     } else if (wanted.artifact) {
-      warn(`Artifact ${wanted.artifact} belongs on the editor, not on ${group.token}; dropping it`);
+      warn(`Artifact ${wanted.artifact} belongs on the editor, not on ${route.token}; dropping it`);
     }
     if (!sameArtifact(readAppContext(app).artifact, artifact)) dispatch(setContextArtifact(artifact));
 
@@ -385,15 +532,23 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     deps.session?.sync({
       projectId: next.project ?? null,
       orgId: next.org ?? null,
-      editor: group.token === EDITOR_SCREEN_TOKEN && next.project !== undefined,
+      editor: isEditor && next.project !== undefined,
       artifact,
+      opens: isEditor ? editorOpens(group) : NOTHING_OPENS,
     });
 
     if (!routesEqual(next, address)) navigation.navigate(next, 'replace');
 
+    if (!group || sectionWaits) {
+      holdUnresolved(registry, next, group ? levelInScope : ownerLevel);
+      return;
+    }
+    unresolvedScreenOf(registry).set(null);
+
     // @cpt-begin:cpt-studiofrontend-algo-shell-levels-click:p1:inst-3
     // @cpt-begin:cpt-studiofrontend-algo-shell-levels-click:p1:inst-6
-    if (remount || !isMounted(registry, group)) mount(registry, group);
+    const target = screenFor(group, levelInScope, next.section);
+    if (remount || !isMounted(registry, group, target)) mount(registry, group, target);
     // @cpt-end:cpt-studiofrontend-algo-shell-levels-click:p1:inst-6
     // @cpt-end:cpt-studiofrontend-algo-shell-levels-click:p1:inst-3
   };

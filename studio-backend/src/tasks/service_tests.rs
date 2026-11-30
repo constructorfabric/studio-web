@@ -215,3 +215,220 @@ async fn a_keyed_request_joins_the_unkeyed_waiting_run() {
     assert_eq!(joined.id, unkeyed.id);
     handle.stop().await;
 }
+
+const GIVEN_UP_TYPE: &str = "test.outlives_its_lease";
+
+/// What the handler below was told by the queue.
+static TOLD: std::sync::Mutex<Vec<(Uuid, bool, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// A handler whose every attempt outlives the lease: the queue only ever
+/// gives up on it, and tells it so.
+struct OutlivesItsLease;
+
+#[async_trait]
+impl TaskHandler for OutlivesItsLease {
+    fn task_type(&self) -> &'static str {
+        GIVEN_UP_TYPE
+    }
+    fn max_attempts(&self) -> i16 {
+        1
+    }
+    async fn run(&self, _: &TaskContext) -> TaskOutcome {
+        TaskOutcome::done("never reached")
+    }
+    async fn ended_by_queue(&self, ended: &crate::tasks::registry::EndedByQueue<'_>) {
+        TOLD.lock()
+            .unwrap()
+            .push((ended.run_id, ended.cancelled, ended.reason.to_owned()));
+    }
+}
+
+/// research-faa4fdf8107a: a run given up on after a delivery that never
+/// reported back is failed, its handler is told (so the build's record can
+/// say so), and the run is found again by its key.
+#[tokio::test]
+async fn a_run_given_up_on_tells_its_handler_and_is_found_by_its_key() {
+    let _ = registry::register(Arc::new(OutlivesItsLease));
+    let (svc, db, handle) = service("tasks_given_up").await;
+    let tenant = Uuid::new_v4();
+    let ctx = ctx(tenant);
+    let row = svc
+        .enqueue(
+            &ctx,
+            NewRun {
+                task_type: GIVEN_UP_TYPE,
+                payload: json!({ "build_id": "research-1" }),
+                coalesce_queued: false,
+                ..run(tenant, Some("research-1"))
+            },
+        )
+        .await
+        .unwrap();
+    start(&db, tenant, row.id).await;
+
+    let ready = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let dispatcher = crate::tasks::dispatch::TaskDispatcher::new(
+        db.clone(),
+        tokio_util::sync::CancellationToken::new(),
+        ready,
+        Arc::new(toolkit::client_hub::ClientHub::new()),
+    );
+    // The second delivery: the first never reported back.
+    let msg = OutboxMessage {
+        partition_id: 0,
+        seq: 1,
+        payload: crate::tasks::encode_payload(tenant, row.id),
+        payload_type: crate::tasks::PAYLOAD_TYPE.to_owned(),
+        created_at: chrono::Utc::now(),
+        attempts: 1,
+    };
+    assert!(matches!(
+        dispatcher.handle(&msg).await,
+        MessageResult::Reject(_)
+    ));
+
+    let stored = svc.get(&ctx, tenant, row.id).await.unwrap().unwrap();
+    assert_eq!(stored.state, RunState::Failed.as_str());
+    let told = TOLD.lock().unwrap().clone();
+    let (id, cancelled, reason) = told
+        .iter()
+        .find(|(id, _, _)| *id == row.id)
+        .expect("the handler was told");
+    assert_eq!(*id, row.id);
+    assert!(!cancelled);
+    assert!(reason.contains("gave up after 1 deliveries"), "{reason}");
+
+    let found =
+        <TaskService as crate::tasks::TaskQueue>::run_by_key(svc.as_ref(), tenant, "research-1")
+            .await
+            .unwrap()
+            .expect("found by its key");
+    assert_eq!(found.id, row.id);
+    assert_eq!(found.view.state, RunState::Failed);
+    assert_eq!(found.payload["build_id"], "research-1");
+    handle.stop().await;
+}
+
+/// A platform administrator's sync of an organization's project is filed
+/// under the organization (2026-11-24), not their home, the root. Polled
+/// without the tenant it is still theirs to read, and nobody else's.
+#[tokio::test]
+async fn a_run_filed_under_an_organization_is_found_for_whoever_asked_for_it() {
+    let (svc, _db, handle) = service("tasks_requested_by").await;
+    let root = Uuid::from_u128(1);
+    let org = Uuid::new_v4();
+    let admin = ctx(root);
+
+    let row = svc.enqueue(&admin, run(org, None)).await.unwrap();
+    assert_eq!(row.tenant_id, org, "filed under the organization");
+    assert_eq!(
+        row.requested_by,
+        admin.subject_id(),
+        "asked by the administrator"
+    );
+
+    assert!(
+        svc.get(&admin, root, row.id).await.unwrap().is_none(),
+        "not in the administrator's home"
+    );
+    let theirs = svc.get_requested(admin.subject_id(), row.id).await.unwrap();
+    assert_eq!(theirs.map(|r| r.tenant_id), Some(org));
+    assert!(
+        svc.get_requested(Uuid::new_v4(), row.id)
+            .await
+            .unwrap()
+            .is_none(),
+        "somebody else's run is not found by its id"
+    );
+    handle.stop().await;
+}
+
+/// Cancel and retry act in the tenant the run is filed in, which the REST
+/// layer finds for the requester as GET does: the organization, not the
+/// administrator's home.
+#[tokio::test]
+async fn a_run_filed_under_an_organization_is_cancelled_and_retried_there() {
+    let (svc, _db, handle) = service("tasks_requested_control").await;
+    let root = Uuid::from_u128(1);
+    let org = Uuid::new_v4();
+    let admin = ctx(root);
+
+    let row = svc.enqueue(&admin, run(org, None)).await.unwrap();
+    assert!(
+        svc.cancel(&admin, root, row.id).await.is_err(),
+        "not in the administrator's home"
+    );
+    let filed = svc
+        .get_requested(admin.subject_id(), row.id)
+        .await
+        .unwrap()
+        .expect("found for its requester")
+        .tenant_id;
+    let cancelled = svc.cancel(&admin, filed, row.id).await.unwrap();
+    assert!(cancelled.cancel_requested);
+    let refused = svc.retry(&admin, filed, row.id).await.unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("has not given up yet"),
+        "found, and refused for its state, not for its tenant: {refused:#}"
+    );
+    handle.stop().await;
+}
+
+/// A project's Sources tab asks for the runs of that project only: the
+/// listing matches `payload.project_id` and leaves the organization's other
+/// runs, and runs that name no project, out.
+#[tokio::test]
+async fn the_listing_narrows_to_the_runs_that_name_a_project() {
+    let (svc, _db, handle) = service("tasks_list_by_project").await;
+    let org = Uuid::new_v4();
+    let caller = ctx(org);
+    let project = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let of = |project: Option<Uuid>, repo: &'static str| NewRun {
+        tenant: org,
+        task_type: TASK_TYPE,
+        payload: match project {
+            Some(p) => json!({ "project_id": p.to_string(), "repo_full_path": repo }),
+            None => json!({ "repo_full_path": repo }),
+        },
+        partition_key: Some(repo),
+        idempotency_key: None,
+        coalesce_queued: false,
+        notify_workspace_id: None,
+    };
+    let mine = svc
+        .enqueue(&caller, of(Some(project), "a/one"))
+        .await
+        .unwrap();
+    svc.enqueue(&caller, of(Some(other), "a/two"))
+        .await
+        .unwrap();
+    svc.enqueue(&caller, of(None, "a/three")).await.unwrap();
+
+    let query = RunQuery {
+        project_id: Some(project),
+        limit: 50,
+        ..RunQuery::default()
+    };
+    let (rows, total) = svc.list(&caller, &[org], &query).await.unwrap();
+    assert_eq!(total, 1);
+    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), vec![mine.id]);
+
+    let (all, total) = svc
+        .list(
+            &caller,
+            &[org],
+            &RunQuery {
+                limit: 50,
+                ..RunQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (all.len(), total),
+        (3, 3),
+        "unfiltered, every run is listed"
+    );
+    handle.stop().await;
+}

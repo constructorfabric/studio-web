@@ -1,8 +1,10 @@
 /**
  * Screen levels
  *
- * Constructor Studio has three levels — organization, workspace, project — and
- * the tabs show the items of the level in scope and nothing else. This module
+ * Constructor Studio has five levels (ADR-0069): the platform above every
+ * organization, the organization, a workspace, a project, and Admin — the
+ * administration beside them. The tabs show the items of the level in scope
+ * and nothing else. This module
  * is the whole of what the shell knows about that: how a screen extension
  * declares its level, and how the items of one level are ordered.
  */
@@ -10,22 +12,118 @@
 // @cpt-dod:cpt-studiofrontend-dod-shell-levels-declared:p1
 import type { ExtensionPresentation, ScreenExtension } from '@gears-frontx/react';
 
-export const SCREEN_LEVELS = ['organization', 'workspace', 'project'] as const;
+export const SCREEN_LEVELS = ['platform', 'organization', 'workspace', 'project', 'admin'] as const;
 
 export type ScreenLevel = (typeof SCREEN_LEVELS)[number];
+
+/**
+ * A level whose screens carry no workspace and no project: the platform, the
+ * organization and Admin. Below it the address names a workspace, and a
+ * project under it.
+ */
+export function isAboveWorkspace(level: ScreenLevel | undefined): boolean {
+  return level === 'platform' || level === 'organization' || level === 'admin';
+}
 
 /** The order of a screen that declares none: after every screen that does. */
 export const UNDECLARED_ORDER = 999;
 
 // 'hidden' is registered and mountable but never listed: a screen reached by
 // something other than the tabs, such as opening an artifact.
-export type ScreenPlacement = 'main' | 'settings' | 'hidden';
+// 'product' is listed in the product menu on the wordmark, never in the tabs.
+export type ScreenPlacement = 'main' | 'settings' | 'hidden' | 'product';
 
 export interface LeveledPresentation {
   level?: string;
+  /** The tab works but its place is not settled: drawn with an EXP mark. */
+  experimental?: boolean;
+  /** The kit that brings the screen; shown only where the kit is installed. */
+  kit?: string;
+  /**
+   * The domain types the screen shows that another kit brings (ADR-0070 §2),
+   * by GTS id (`gts.cf.studio.domain.<type>.v1~`, ADR-0071 §5): shown only
+   * where every one is installed.
+   */
+  needs?: readonly string[];
+  /**
+   * Domain types (GTS ids) a section inside the screen shows that another kit
+   * brings: the screen always shows; the shell publishes whether each is
+   * installed (screens available, `types`) and the screen hides the section.
+   */
+  sectionNeeds?: readonly string[];
   placement?: string;
   section?: string;
   parentSection?: string;
+  /**
+   * `section` is a prefix: the screen answers every section that starts with
+   * it (`type:` answers `type:reports`). How a generic screen takes the tabs
+   * the Studio domain model adds (ADR-0066), whose names no manifest knows.
+   */
+  sectionPrefix?: boolean;
+  /**
+   * The name of the `shows` relation on the level's type in the Studio domain
+   * model that this tab is (the prototype's tab id: `org` for the
+   * organization's Overview). Absent: the section, else the route's last
+   * segment. A relation of that name is this tab, not a generic one, and a
+   * level's `hidden_tabs` names the tab by it.
+   */
+  modelTab?: string;
+  /**
+   * Who the screen is for: `platform-admin` is offered only to a platform
+   * administrator (Admin › System, whose reads refuse anybody else, #1044).
+   * Absent: everybody the level is offered to. Not an authority: the gears
+   * behind the screen refuse for themselves.
+   */
+  audience?: string;
+  /**
+   * An organization tab the sidebar raises to its top list, beside Projects
+   * (the components kit's catalogue): the kit asks for it in its manifest, so
+   * the shell names no kit's screen.
+   */
+  sidebar?: boolean;
+  /**
+   * The artifact kinds this screen opens, and how its editor frame addresses
+   * each (`ArtifactAddress`). The screen that declares it is where an
+   * artifact opens: the kit that brings the editor says so in its manifest,
+   * so the shell names neither its screen nor the kinds (ADR-0079).
+   */
+  opens?: Readonly<Record<string, string>>;
+}
+
+/**
+ * How the editor's frame is told about an artifact it opens: `path`, a file
+ * in one of the project's checkouts; `workspace`, an item by its id in the
+ * workspace the project reads it from.
+ */
+export type ArtifactAddress = 'path' | 'workspace';
+
+const ARTIFACT_ADDRESSES: ReadonlySet<string> = new Set<ArtifactAddress>(['path', 'workspace']);
+
+/** The kinds a screen opens (`presentation.opens`), each with how it is addressed; empty for most screens. */
+export function opensOf(extension: StudioScreenExtension): ReadonlyMap<string, ArtifactAddress> {
+  const declared: unknown = extension.presentation.opens;
+  const out = new Map<string, ArtifactAddress>();
+  if (typeof declared !== 'object' || declared === null || Array.isArray(declared)) return out;
+  for (const [kind, address] of Object.entries(declared)) {
+    if (typeof address === 'string' && ARTIFACT_ADDRESSES.has(address)) out.set(kind, address as ArtifactAddress);
+  }
+  return out;
+}
+
+/** The audience a platform administrator's screen declares. */
+export const PLATFORM_ADMIN_AUDIENCE = 'platform-admin';
+
+/** Whether `extension` is offered to this person, by its `audience`. */
+export function offeredTo(extension: StudioScreenExtension, platformAdmin: boolean): boolean {
+  return extension.presentation.audience !== PLATFORM_ADMIN_AUDIENCE || platformAdmin;
+}
+
+/** Whether `extension` answers `section`: its own, or one under its prefix. */
+export function answersSection(extension: StudioScreenExtension, section: string): boolean {
+  const own = sectionOf(extension);
+  if (own === undefined) return false;
+  if (section === own) return true;
+  return extension.presentation.sectionPrefix === true && section.length > own.length && section.startsWith(own);
 }
 
 /**
@@ -63,7 +161,7 @@ export function parentSectionOf(extension: StudioScreenExtension): string | unde
 
 export function placementOf(extension: StudioScreenExtension): ScreenPlacement {
   const declared = extension.presentation.placement;
-  return declared === 'settings' || declared === 'hidden' ? declared : 'main';
+  return declared === 'settings' || declared === 'hidden' || declared === 'product' ? declared : 'main';
 }
 
 // @cpt-dod:cpt-studiofrontend-dod-shell-levels-entry-point:p1

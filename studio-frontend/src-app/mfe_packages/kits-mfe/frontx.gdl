@@ -9,14 +9,17 @@ mfe(
     name = "@constructor-studio/kits-mfe",
     version = "0.2.0-alpha.0",
 
-    # The backend gears its screens call, by gear id. None yet: its only API
-    # service is the scaffold's _BlankApiService (`/api/blank`), which is mocked.
-    requires = [],
+    # The backend gears its screens call, by gear id: the kit library reads
+    # the studio-kits catalogue; an organization picks the connection its own
+    # kit is read through from studio-connector. A kit's page shows the
+    # pictures builds took of its screens (studio-components-catalog) and the
+    # tabs the organization's model adds to a level (studio-domain-model).
+    requires = ["studio-kits", "studio-connector", "studio-components-catalog", "studio-domain-model"],
 
     # What it brings, as mfe.json says: the label of its screen, then the
     # route of its extension (presentation.route).
-    screens = ["Kits"],
-    mounts = ["/kits"],
+    screens = ["Kits", "Kits", "Kits"],
+    mounts = ["/kits", "/organization-kits", "/project-kits"],
 
     # The FrontX it is written against: its @gears-frontx/react pin. A shell
     # mounting it gives it the shell's own version, whatever this says.

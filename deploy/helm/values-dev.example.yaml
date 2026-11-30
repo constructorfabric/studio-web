@@ -1,5 +1,9 @@
 global:
   hostname: studio-dev.cfabric.org
+  # The -poc host served the prototype portal until the two portals became
+  # one; it now reaches the same frontend and backend as the main host.
+  customDomains:
+    - studio-dev-poc.cfabric.org
   environmentName: dev
   environmentType: dev
 
@@ -8,22 +12,29 @@ backend:
   # A subject id is per-installation, so this value cannot be shared with
   # another environment — this is `admin` in the studio realm of studio-dev.cfabric.org.
   platformAdmins: "46ac15da-3618-4fd2-9a8e-67699228c132"
-  # The gear catalogue in the IDE's Building mode. The corpus is the fork
-  # branch that carries gear.gdl descriptors until
-  # constructorfabric/gears-rust#4793 merges; named here so dev does not
-  # silently follow a change of the code's default.
-  #
-  # The branch again, not a commit: from 2026-10-23 dev was pinned to
-  # b90bea45, the branch's last commit the engine then in the Dockerfiles could
-  # read. The engine is now a constructorfabric/gearbox release
-  # (STUDIO_GEARBOX_RELEASE), which reads the branch's GDL (`deps` on
-  # `gear(...)`, `helm_chart(...)`) and reports an error in b90bea45 itself.
-  # Move this and the engine together: an engine older than the branch's GDL
-  # empties the catalogue (500 on /gearbox/catalogue).
+  # The spec-graph service, the Spec graph kit's engine: the release `spec-graph` of
+  # deploy/helm/spec-graph (values-dev.yaml there). gitUrl is this backend's gateway as that
+  # service reaches it: it clones a project's sources through the Git proxy there. Its key is
+  # appSecrets spec_graph_secret, the same value as the service's NS_API_KEY.
+  specGraph:
+    url: "http://spec-graph:8099"
+    gitUrl: "http://studio-studio-web-backend/cf"
+    # The id of the service account of the Keycloak client `spec-graph` in this realm
+    # (GET /auth/admin/realms/studio/users?username=service-account-spec-graph&exact=true).
+    # Per installation, like platformAdmins. Empty: the service's own token reaches nothing.
+    serviceSubject: ""
+  # The gear catalogue in the IDE's Building mode. The corpus is a commit of
+  # the fork branch that carries gear.gdl descriptors until
+  # constructorfabric/gears-rust#4793 merges, never the branch itself: a
+  # branch that moves on its own outran the engine (2026-10-17, 2026-10-23)
+  # and emptied the catalogue (500 on /gearbox/catalogue). Both values are
+  # platform-release.toml's (ADR-0075), released with the engine the images
+  # carry; scripts/platform-release.mjs --write keeps them here, and the real
+  # Dev values follow this file.
   gearbox:
     enabled: true
-    corpusUrl: "https://github.com/MikeFalcon77/gears-rust.git"
-    corpusRef: "feature/gearbox"
+    corpusUrl: "https://github.com/AndrejK666/gears-rust.git"
+    corpusRef: "75f5d9eaffe1a78552e004dfed0aab14cbb266d7"
     # The checkouts outlive a restart (#848), as the artifact clones do.
     persistence:
       enabled: true
@@ -40,8 +51,11 @@ backend:
   resources:
     requests: { cpu: 200m, memory: 256Mi }
     limits: { cpu: "2", memory: 4Gi }
-  # The clones outlive a restart (#835). One replica, rolled out in place
-  # (maxSurge 0 below), so ReadWriteOnce is enough.
+  # The project checkouts (whole history, the sync's synced commit) outlive a
+  # restart (#835): with no shared workspaces root they live on this claim.
+  # One replica, rolled out in place (maxSurge 0 below), so ReadWriteOnce is
+  # enough. The chart's 20Gi grows Dev's claim from 8Gi in place
+  # (cinder-default allows volume expansion).
   artifactClone:
     persistence:
       enabled: true
@@ -116,8 +130,8 @@ backend:
   research:
     issuer: "https://dev-constructor.dev/idp"
     clientId: "constructor-studio"
-    # The portal's callback first (the default), then the prototype's: each
-    # sign-in comes back to the portal it started from. The IdP client
+    # The main host's callback first (the default), then the -poc host's:
+    # each sign-in comes back to the host it started from. The IdP client
     # constructor-studio must allow both.
     redirectUri: "https://studio-dev.cfabric.org/connections/oauth/callback,https://studio-dev-poc.cfabric.org/connections/oauth/callback"
     apiUrl: "https://dev-constructor.dev/api/platform-account/v1"
@@ -139,13 +153,6 @@ frontend:
   autoscaling:
     enabled: false
 
-frontendPrototype:
-  enabled: true
-  hostname: studio-dev-poc.cfabric.org
-  image:
-    tag: "sha-REPLACE_ME"
-  rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
-
 keycloak:
   enabled: true
   replicas: 1
@@ -163,6 +170,15 @@ keycloak:
     enabled: false
     issuer: https://dev-constructor.dev/idp
     clientId: constructor-studio
+  # Signing in with a GitLab account (keycloak/GITLAB_SSO.md). The secret is
+  # the vault key studio_gitlab-client-secret in studio-web-keycloak-vault;
+  # clientId is the GitLab OAuth application's Application ID, whose redirect
+  # URI is https://studio-dev.cfabric.org/auth/realms/studio/broker/gitlab/endpoint.
+  # baseUrl also tells the backend where a GitLab user's photo is.
+  gitlabIdp:
+    enabled: false
+    baseUrl: https://gitlab.com
+    clientId: ""
 
 ingress:
   enabled: true

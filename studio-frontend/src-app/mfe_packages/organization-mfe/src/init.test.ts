@@ -42,6 +42,18 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   authShared,
 }));
 
+vi.mock('./api/BackgroundApiService', () => ({
+  BackgroundApiService: class BackgroundApiService {},
+}));
+
+vi.mock('./api/OrganizationSettingsApiService', () => ({
+  OrganizationSettingsApiService: class OrganizationSettingsApiService {},
+}));
+
+vi.mock('./api/OverviewApiService', () => ({
+  OverviewApiService: class OverviewApiService {},
+}));
+
 vi.mock('./api/_BlankApiService', () => ({
   _BlankApiService: class BlankApiService {
     static {
@@ -74,9 +86,9 @@ describe('organization-mfe init', () => {
     const { initHomeEffects } = await import('./effects/homeEffects');
     const module = await import('./init');
 
-    // Two services now: the scaffold's and the accounts client this MFE reads
-    // the organization's workspaces with.
-    expect(register).toHaveBeenCalledTimes(2);
+    // The scaffold's, the accounts client, the overview, background work and
+    // the person's Inbox, and the organization's settings.
+    expect(register).toHaveBeenCalledTimes(6);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(createFrontX).toHaveBeenCalledTimes(1);
     expect(effects).toHaveBeenCalledTimes(1);

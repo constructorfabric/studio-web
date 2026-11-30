@@ -127,6 +127,16 @@ impl TaskContext {
             .await;
     }
 
+    /// Record what the run is doing now and what it has counted so far: the
+    /// detail lands in the run's `result` and in the `task.progress` event,
+    /// as [`SyncReporter::set_with`]'s does. One UPDATE each, so a caller
+    /// that counts per item throttles first.
+    pub async fn progress_with(&self, phase: impl Into<String>, detail: Value) {
+        self.progress
+            .set(self.tenant, self.run_id, phase.into(), Some(detail))
+            .await;
+    }
+
     /// A progress handle for code that cannot await, and the task that drains
     /// it.
     ///
@@ -155,7 +165,21 @@ impl TaskContext {
                 sink.set(tenant, run_id, phase, detail).await;
             }
         });
-        (SyncReporter { tx }, drain)
+        (
+            SyncReporter {
+                tx,
+                stop: self.cancel.clone(),
+            },
+            drain,
+        )
+    }
+
+    /// Whether a person asked this run to stop -- read from the run, unlike
+    /// [`Self::cancelled`], which a shutdown of the process trips too. A
+    /// handler that can go on in a later attempt hands over on a shutdown
+    /// and stops for good only when this says so.
+    pub async fn stop_requested(&self) -> bool {
+        self.progress.stop_requested(self.tenant, self.run_id).await
     }
 
     /// Whether somebody has asked this run to stop.
@@ -202,6 +226,9 @@ impl TaskContext {
 #[derive(Clone)]
 pub struct SyncReporter {
     tx: mpsc::UnboundedSender<(String, Option<Value>)>,
+    /// The run's token ([`TaskContext::cancelled`]), for walks that hold
+    /// only the reporter and must stop at their next safe point.
+    stop: CancellationToken,
 }
 
 impl SyncReporter {
@@ -220,11 +247,30 @@ impl SyncReporter {
         self.send(phase.into(), Some(detail));
     }
 
+    /// Whether the run was asked to stop (a person's cancel or a shutdown).
+    /// A walk checks it where it checks its deadline -- between pages and
+    /// portions, never inside a write -- and stops as if out of time, so
+    /// what it stored stays consistent and the next attempt goes on.
+    pub fn stop_asked(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+
     /// A reporter nobody reads, for tests of code that reports progress.
     #[cfg(test)]
     pub fn detached() -> Self {
         let (tx, _rx) = mpsc::unbounded_channel();
-        Self { tx }
+        Self {
+            tx,
+            stop: CancellationToken::new(),
+        }
+    }
+
+    /// A [`Self::detached`] reporter whose run was asked to stop.
+    #[cfg(test)]
+    pub fn detached_stopped() -> Self {
+        let r = Self::detached();
+        r.stop.cancel();
+        r
     }
 
     fn send(&self, phase: String, detail: Option<Value>) {
@@ -242,6 +288,37 @@ pub(super) trait ProgressSink: Send + Sync + 'static {
     /// whatever is there alone, so a phase line does not erase counts an
     /// earlier one reported.
     async fn set(&self, tenant: Uuid, run_id: Uuid, phase: String, detail: Option<Value>);
+
+    /// Whether the run's cancel flag is set. Here because the sink is the
+    /// one handle a context has on its run's row.
+    async fn stop_requested(&self, _tenant: Uuid, _run_id: Uuid) -> bool {
+        false
+    }
+}
+
+/// A run the queue ended without its handler saying so: given up on after
+/// attempts that never reported back, out of attempts, or cancelled.
+pub struct EndedByQueue<'a> {
+    #[allow(
+        dead_code,
+        reason = "contract surface: a handler's diagnostics name the run's tenant"
+    )]
+    pub tenant: Uuid,
+    #[allow(
+        dead_code,
+        reason = "contract surface: which run ended, for a handler's own record"
+    )]
+    pub run_id: Uuid,
+    /// What the run was enqueued with.
+    pub payload: &'a Value,
+    /// What the run had recorded: its last progress detail.
+    pub recorded: Option<&'a Value>,
+    /// `true` when somebody cancelled it; `false` when it failed.
+    pub cancelled: bool,
+    /// Why, in words.
+    pub reason: &'a str,
+    /// The worker's identity in the run's tenant.
+    pub security: &'a SecurityContext,
 }
 
 /// One kind of background work.
@@ -271,6 +348,13 @@ pub trait TaskHandler: Send + Sync + 'static {
     fn max_attempts(&self) -> i16 {
         super::DEFAULT_MAX_ATTEMPTS
     }
+
+    /// The queue ended a run of this type without this handler saying how
+    /// it ended (see [`EndedByQueue`]). A handler that keeps a record of its
+    /// own work elsewhere -- a build's record that says `running` -- closes
+    /// it here, so the record never outlives the run. Called at most once
+    /// per ending, best-effort; must tolerate a record already closed.
+    async fn ended_by_queue(&self, _ended: &EndedByQueue<'_>) {}
 }
 
 /// The process-wide task-type → handler map.

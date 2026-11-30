@@ -3,12 +3,10 @@
 What more than one MFE of this repository needs, in one place: the host plumbing
 (theme, language, the organization in scope), the studio-connector client, the
 `studio-tasks` and `studio-events` clients with the run follower built on them,
-the parser for the gears' RFC 7807 refusals, `SectionHeader`, the kit's page
-header as a screen draws it, `ListGrid`, the kit's DataGrid as a list under that
-header, with its empty and failed states, `useListRows` for a DataGrid over
-rows read outside it, `matchesSearch`, the one rule a list's search matches
-its rows by, and `useThemedRoot` for popups that portal out of the
-shadow root.
+the parser for the gears' RFC 7807 refusals, and a list's state in the address
+(`lists/listState.ts`, the prototype's `list-state.ts`: search, filters, sort
+and page under a per-list prefix, the shell's own query entry kept byte for
+byte, and the list's part taken out when it leaves the screen).
 
 **This is source, not a built package.** `exports` points at `src/index.ts` and
 there is no `dist`: both consumers are bundlers (`moduleResolution: "bundler"`
@@ -50,3 +48,122 @@ The build scripts skip this directory on purpose: `EXCLUDED_PACKAGES` in
 `scripts/lib/mfe-tools.ts` holds the name `shared`, so `build:mfes` and
 `dev:all` never mistake it for an MFE. `scripts/run-mfe-type-checks.mjs` does
 pick it up, through the `type-check` script above.
+
+## Lists on DataGrid (#1076)
+
+Every list tab draws its rows with the kit's `DataGrid`, the way the project's
+Specs tab does. `lists/grid/` holds what they share, imported from its own
+entry, `@constructor-studio/mfe-shared/grid` (`src/grid.ts`): the package's
+main entry stays free of the kit's DataGrid, so the shell and the MFEs without
+a list do not load it (a test that re-imports the package per case would pay
+for it every time). It carries CSS modules:
+each MFE's build bundles them into its own stylesheet, as it does its own.
+
+- **`ListGrid`**: the grid with the plugins every list has, in one place: text
+  search (`search`, the placeholder; omit it for none), quick filters
+  (`filters`, `filterTagGroup` and friends), header sort (`unsortable` lists
+  the columns without one, `defaultOrder`), pages of `GRID_PAGE_LIMITS`
+  (25, 50, 100), the list's own empty state (`empty`, a module-level
+  component), state kept in memory, and every popup portalled into the
+  screen's themed root. Extra plugins (row select, row click, a second main
+  view) and bridges go in as children.
+- **`useLocalGridLoad(rows, options)`**: a `load` over rows already in memory,
+  for a list read whole: `search` names the texts the search box matches,
+  `filter` keeps a row under the other filters, `compare` sorts by column id.
+  Render its `reloadBridge` inside the grid; a new `rows` array is a reload, so
+  memoize it. `shownRows` and `pageOfRows` are the same rules as pure functions.
+  A list the server pages writes its own `load`, as Specs does; a list in
+  memory that answers a tree's branches apart (Workspaces and their projects)
+  writes its own too, with `useLocalGridReload(rows)` for the reload.
+- **`createGridCells(name)`**: a context for what cells need beyond their row
+  (callbacks, labels), so `columns` stays one array: the grid resets its
+  column state on a new one.
+- **Conventions**: column ids are snake_case (the kit throws otherwise); a
+  name column is `NameCell` (an icon and a name that opens the row); a cell
+  with nothing to show is `NoData`; `GridEmpty` says "nothing here yet" or
+  "nothing matched", with `GridClearFilters` (empties the search and drops
+  every filter) as its way back; a list that did not load is `GridFailed` with a retry;
+  the line under a list is `GridFooter`.
+- **Filters**: `TEXT_SEARCH_FILTER_KEY`, and `tagGroupChoice`, `listChoices`,
+  `searchQuery` read what a stored filter holds, whatever shape it has.
+- **Address**: a list that kept its search, one-choice filters and order in
+  the address (`useListState` with a prefix) keeps them there with
+  `GridAddress` (inside the grid: seeds it once from the address) and
+  `writeGridAddress` (called from its `load`: writes what the grid asks for).
+- **Theme**: `StudioMfeLifecycle` keeps `data-kit-theme` on the MFE's shadow
+  host in step with the portal theme, and `anchorKitThemeOnShadowHost` lets
+  the kit's light and dark palettes match it, so every node under the host
+  takes the portal's tokens, whatever its screen root carries (#1075).
+  `useThemedRoot` finds a popup's `container`: the screen's `[data-theme]`
+  root, or else the shadow root's top element.
+
+## Project tabs on one frame
+
+Every project tab, whichever MFE draws it, draws itself in `ProjectPage`, from
+its own entry `@constructor-studio/mfe-shared/page` (`src/page.ts`; CSS
+modules, bundled by each MFE like the `grid` entry's). So the titles of
+Overview, Tests, Product and the rest sit at the same place, in the same
+type, over the same rule, and their bodies have the same padding.
+
+- **`ProjectPage`**: the kit's `PageHeader` (an `h2` title on the Heading 1
+  role) over a body padded `--space-6` that scrolls on its own while the
+  header stays. `title` is the tab's name, as the tab bar says it, never the
+  name of what the tab shows (Product's product id is a chip). `chips` sit
+  beside the title: counts, states, a name. `actions` are the tab's buttons,
+  at the end. `help` is what the tab is for, a click away behind a "?" next to
+  the title, with `helpLabel` its accessible name: the paragraph a tab used to
+  open with goes there, not into the body. `description` is one short line
+  under the title, when a tab needs one. `busy` holds the title, chips and
+  actions back while the tab's words load. `section` is `data-section` on the
+  body, for a frame that holds several tabs.
+- **States of the body**: `PageLoading` (Skeleton blocks in a `status`
+  region; `label`, "Loading…", is said to a screen reader), `PageEmpty`
+  (icon, title, note, actions), `PageError` (the message and a retry). A
+  list's own states stay `GridEmpty`/`GridFailed` inside the grid.
+- **The MFE's root** keeps its `data-theme` and fonts but no padding: it is
+  `height: 100%`, and the frame pads. A tab that has not loaded its words yet
+  renders `<ProjectPage title={null} busy><PageLoading /></ProjectPage>`, so
+  the rule does not jump when the title arrives.
+
+## The project path
+
+One project path, from its sources to its running product, is drawn the same
+on Overview, Product and Releases: `ProjectPath` from its own entry,
+`@constructor-studio/mfe-shared/path` (`src/path.ts`; a stylesheet and a
+dictionary the main entry need not carry). The stages are the server's
+(studio-backend `project_path.rs`): `GET /studio-organizations/v1/project-status`
+answers all nine in `stages`, `GET /studio-environments/v1/project-path` stages
+5-9. A stage's number is its place on the whole path, so Product is 5 on every
+tab; `only` picks the stages a screen shows.
+
+- A chip's colour is its state (`done`, `current`, `blocked`, `todo`,
+  `running`, `failed`, `unknown`) over the portal's tokens; the focus — the
+  first stage neither done nor unknown — is outlined.
+- Its cause shows on hover and in the line under the strip, with the action
+  that moves it on (worded by its `kind` in the dictionary, the server's label
+  otherwise).
+- A click opens the tab that holds the evidence through `openScreen`, where
+  that screen and its kit are here; `onSelect` keeps a stage on its own screen
+  (Releases' stage panels — then `tabIdPrefix`/`panelId` make the chips its
+  tabs — and Product's save), `onAction` acts on a stage's action there.
+- Its words are in `src/path/i18n/{en,ru}.json`, counts through `t.count`.
+- A server before `stages` answered only its own steps: `stagesFromStatus`
+  and `stagesFromDelivery` say those as stages by the same rules, and
+  `joinStages` puts them in path order with the focus marked.
+
+## The Inbox count
+
+A screen that reads the person's open Inbox (`GET /studio-user/v1/me/inbox`)
+calls `reportInboxCount(bridge, total)` after each read (`null` when it
+failed), and declares `STUDIO_ACTION_INBOX_COUNT` in its entry's
+`domainActions`. The top bar shows that count and does not read the Inbox
+itself while such a screen is open (#1077): the server reads every source to
+answer, and the bar's read and the screen's used to go out together.
+
+## Remembered choices
+
+`useHostPreference('mfe.<name>')` reads and changes one of the person's UI
+choices in `/me/ui-preferences` (the Kits screen's table or tiles). The shell
+publishes the `mfe.` keys (`STUDIO_SHARED_PROPERTY_UI_PREFERENCES`) and writes
+one when asked (`STUDIO_ACTION_PREFERENCE_SET`), so its store stays the
+record's only writer. Declare both in the entry's `mfe.json`.

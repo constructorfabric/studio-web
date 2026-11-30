@@ -23,6 +23,7 @@ mod client;
 mod components;
 mod config;
 mod delivery;
+mod metrics_board; // its half of the metrics board (ADR-0079)
 pub mod port;
 mod rest;
 
@@ -54,6 +55,10 @@ pub struct StudioInsightGear {
 #[async_trait]
 impl Gear for StudioInsightGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start.
+        if crate::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         let cfg: InsightConfig = ctx.config_or_default()?;
         let base_url = cfg.resolve_base_url();
         let api_key = cfg.resolve_api_key();
@@ -126,6 +131,9 @@ impl RestApiCapability for StudioInsightGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
         let client = self
             .client
             .get()
@@ -134,3 +142,14 @@ impl RestApiCapability for StudioInsightGear {
         Ok(rest::register_routes(router, openapi, client))
     }
 }
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
+// the core lists no kit's domain (`crate::api_contract`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-insight",
+        kit: "insight",
+    }
+}
+inventory::submit! { crate::api_contract::ApiDomain("studio-insight") }

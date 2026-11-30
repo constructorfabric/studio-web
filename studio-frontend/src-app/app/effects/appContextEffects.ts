@@ -10,12 +10,24 @@
  * data, fetched in `contextCatalogs.ts` and stored before any navigation.
  */
 import { eventBus, screenDomain, type FrontXApp } from '@gears-frontx/react';
-import { levelOf, placementOf, sectionOf, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import {
+  answersSection,
+  isAboveWorkspace,
+  levelOf,
+  placementOf,
+  sectionOf,
+  type ScreenLevel,
+  type StudioScreenExtension,
+} from '@/app/mfe/screenLevels';
 import { createContextCatalogs } from '@/app/effects/contextCatalogs';
 import type { EditorSession } from '@/app/effects/editorSessionEffects';
 import { startRouting, type RoutingHandle } from '@/app/routing/startRouting';
-import { entryTokenOf, groupOfToken, tokenOf } from '@/app/routing/screenTokens';
-import { EDITOR_SCREEN_TOKEN, type ShellRoute } from '@/app/routing/route';
+import { editorGroupOf, entryTokenOf, groupOfToken, groupOpening, tokenOf } from '@/app/routing/screenTokens';
+import type { ShellRoute } from '@/app/routing/route';
+import { openOnMyDesktop } from '@/app/desktop/openOnMyDesktop';
+import { showNotice } from '@/app/mfe/notifyAction';
+import { readSessionProfile } from '@/app/slices/appSessionSlice';
+import { readEditorSession } from '@/app/slices/editorSessionSlice';
 import {
   addContextWorkspace,
   readAppContext,
@@ -55,7 +67,7 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
     const route: ShellRoute = { token };
     const org = overrides.org ?? current?.org ?? slice.org?.id;
     if (org) route.org = org;
-    if (level !== 'organization') {
+    if (!isAboveWorkspace(level)) {
       const workspace = overrides.workspace ?? current?.workspace ?? slice.workspace?.id;
       if (workspace) route.workspace = workspace;
     }
@@ -64,6 +76,7 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
       if (project) route.project = project;
     }
     if (overrides.section) route.section = overrides.section;
+    if (overrides.view) route.view = overrides.view;
     if (overrides.artifact) {
       route.artifact = overrides.artifact;
       route.repository = overrides.repository;
@@ -84,6 +97,23 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
     const current = routing?.navigation.currentRoute();
     const group = routing && current ? groupOfToken(routing.groups(), current.token) : undefined;
     return group ? levelOf(group.owner) : undefined;
+  };
+
+  /**
+   * The screen and section on screen, when they are `level`'s — what a move
+   * to another place of the same level keeps (the path's nested menus). The
+   * IDE is kept too: it opens the other project's workspace, without an
+   * artifact. `materialize` drops a section the place does not answer.
+   */
+  const screenToKeep = (level: ScreenLevel): { token: string; section?: string } | undefined => {
+    const current = routing?.navigation.currentRoute();
+    if (!current) return undefined;
+    const inScope = current.project ? 'project' : current.workspace ? 'workspace' : currentGroupLevel();
+    if (inScope !== level) return undefined;
+    if (current.token === editorGroupOf(routing?.groups() ?? [])?.token) return { token: current.token };
+    const token = tokenToKeep(current, level);
+    if (!token) return undefined;
+    return token === current.token && current.section ? { token, section: current.section } : { token };
   };
 
   const currentOrgId = (): string | null =>
@@ -114,13 +144,15 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
   });
 
   // @cpt-begin:cpt-studiofrontend-algo-shell-levels-click:p1:inst-1
-  eventBus.on('app/context/screen/requested', ({ extensionId }) => {
+  eventBus.on('app/context/screen/requested', ({ extensionId, section: asked, view }) => {
     if (!routing) return;
     const target = screens().find((candidate) => candidate.id === extensionId);
     const token = target ? tokenOf(target) : undefined;
     if (!target || !token) return;
-    const section = sectionOf(target);
-    routing.navigation.navigate(routeFor(token, levelOf(target), section ? { section } : {}), 'push');
+    // A section asked for by name only where the screen answers it: a tab the
+    // Studio domain model adds is a section under a generic screen's prefix.
+    const section = asked && answersSection(target, asked) ? asked : sectionOf(target);
+    routing.navigation.navigate(routeFor(token, levelOf(target), { section, view }), 'push');
   });
   // @cpt-end:cpt-studiofrontend-algo-shell-levels-click:p1:inst-1
 
@@ -143,7 +175,7 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
     if (!routing) return;
     if (staleScope(currentOrgId(), organizationId)) return;
     if (name !== undefined) dispatch(addContextWorkspace({ id: workspaceId, name }));
-    if (!enter && currentGroupLevel() === 'organization') {
+    if (!enter && isAboveWorkspace(currentGroupLevel())) {
       // Below the organization the address decides; at its level the workspace
       // is a preference the slice keeps for the next descent (ADR-0028).
       dispatch(setContextWorkspace(workspaceId));
@@ -161,7 +193,7 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
     if (staleScope(currentOrgId(), organizationId)) return;
     dispatch(addContextWorkspace({ id, name }));
     const current = routing.navigation.currentRoute();
-    if (current && currentGroupLevel() !== 'organization') {
+    if (current && !isAboveWorkspace(currentGroupLevel())) {
       routing.navigation.navigate(routeFor(current.token, 'workspace', { workspace: id }), 'push');
     } else {
       routing.materialize();
@@ -182,13 +214,29 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
   });
 
   // @cpt-dod:cpt-studiofrontend-dod-shell-levels-artifact-address:p1
-  eventBus.on('app/context/artifact/requested', ({ projectId, artifactId, repository, path, kind }) => {
+  eventBus.on('app/context/artifact/requested', async ({ projectId, artifactId, repository, path, kind }) => {
     if (!routing) return;
-    if (!groupOfToken(routing.groups(), EDITOR_SCREEN_TOKEN)) {
-      console.warn(`[shell] artifact open: no screen answers to "${EDITOR_SCREEN_TOKEN}"`);
+    // A file of a project the member has open on their own desktop opens there
+    // (ADR-0027 §5), unless this tab's editor already has the project up: that
+    // is the editor they are at, and the desktop is a minute faster than a session.
+    const editor = readEditorSession(app);
+    const editorUp = editor.phase === 'ready' && context().project?.id === projectId;
+    if (kind === 'file' && path && !editorUp) {
+      const device = await openOnMyDesktop(projectId, path, readSessionProfile(app)?.id);
+      if (device) {
+        showNotice({ kind: 'info', text: app.i18nRegistry.t('shell:editor_desktop_opened', { device }) });
+        return;
+      }
+      if (!routing) return;
+    }
+    // The screen an artifact opens on is the one whose kit declares it opens that kind (ADR-0079).
+    const opening = groupOpening(routing.groups(), kind);
+    if (!opening) {
+      // Said in the shell's own words: no kit's name, the kind is the request's (ADR-0080 §4).
+      showNotice({ kind: 'info', text: app.i18nRegistry.t('shell:artifact_open_unavailable', { kind }) });
       return;
     }
-    const route = routeFor(EDITOR_SCREEN_TOKEN, 'project', {
+    const route = routeFor(opening.token, 'project', {
       project: projectId,
       artifact: artifactId,
       repository,
@@ -231,7 +279,53 @@ export function registerAppContextEffects(app: FrontXApp, editorSession: EditorS
     routing.navigation.navigate(routeFor(token, 'workspace'), 'push');
   });
 
+  // A pin keeps a whole address, so opening one is a navigation like any
+  // other: the router reports it and `materialize` moves the slice, the
+  // switchers and the screen — or falls back, if the place is gone.
+  eventBus.on('app/pins/open', ({ route }) => {
+    if (!routing || !route.token) return;
+    routing.navigation.navigate({ ...route }, 'push');
+  });
+
+  // A place found elsewhere (Search): the whole address is known, so it is
+  // one navigation, and `materialize` resolves the names and the level.
+  eventBus.on('app/context/place/requested', ({ organizationId, workspaceId, projectId, route: asked, view, keep }) => {
+    if (!routing) return;
+    const level: ScreenLevel = projectId ? 'project' : workspaceId ? 'workspace' : 'organization';
+    const kept = keep ? screenToKeep(level) : undefined;
+    if (kept) {
+      const route: ShellRoute = { token: kept.token, org: organizationId };
+      if (workspaceId) route.workspace = workspaceId;
+      if (projectId) route.project = projectId;
+      if (kept.section) route.section = kept.section;
+      routing.navigation.navigate(route, 'push');
+      return;
+    }
+    const target = asked ? screens().find((screen) => screen.presentation?.route === asked && levelOf(screen) === level) : undefined;
+    const token = (target && tokenOf(target)) || entryTokenOf(screens(), level);
+    if (!token) return;
+    const route: ShellRoute = { token, org: organizationId };
+    if (workspaceId) route.workspace = workspaceId;
+    if (projectId) route.project = projectId;
+    if (target) {
+      const section = sectionOf(target);
+      if (section) route.section = section;
+      if (view) route.view = view;
+    }
+    routing.navigation.navigate(route, 'push');
+  });
+
   eventBus.on('app/editor/session/retry', () => editorSession.retry());
+  eventBus.on('app/editor/session/reload', () => editorSession.reload());
+  eventBus.on('app/editor/session/stop', ({ done }) => {
+    void editorSession.stop().then(
+      () => done?.(),
+      (error: unknown) => {
+        console.warn('[editor-session] stop failed:', error);
+        done?.();
+      }
+    );
+  });
 
   // @cpt-begin:cpt-studiofrontend-flow-shell-levels-section:p1:inst-4
   // @cpt-begin:cpt-studiofrontend-flow-shell-levels-section:p1:inst-5

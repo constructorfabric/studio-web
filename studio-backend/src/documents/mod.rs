@@ -16,19 +16,27 @@
 mod approvals;
 mod brief;
 mod classify;
+#[cfg(test)]
+mod confirm_types_tests;
+mod creation_steps; // its part of a project's creation (ADR-0079)
 mod data;
 #[cfg(test)]
 mod data_tests;
 mod delivery;
 mod entity;
 pub(crate) mod gts;
+mod inbox; // review requests in a person's Inbox (the Inbox port, ADR-0079)
 pub(crate) mod intake;
 mod mcp;
 mod migrations;
 pub(crate) mod model;
 mod model_table;
+/// The Specs block of an organization's Overview (ADR-0079 §4).
+pub mod overview_block;
 mod parts;
 mod paths;
+/// The automatic spec pipeline after a sync (specs → model → mapping → product).
+mod pipeline;
 pub(crate) mod port;
 mod pr_checks;
 mod process_store;
@@ -47,6 +55,7 @@ mod spec_model;
 mod spec_rows;
 mod spec_texts;
 mod stamp;
+mod status_part; // its part of a project's status (ADR-0079)
 #[cfg(test)]
 mod sync_analysis_tests;
 mod uploads;
@@ -67,7 +76,23 @@ use types_registry_sdk::{RegisterResult, TypesRegistryClient};
 use repo::DocumentsRepo;
 use service::{DocumentsService, SyncAnalysis};
 
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-documents",
+        order: 20,
+        tools: mcp::tools,
+    }
+}
+
+// What these tools are for, in studio-mcp's `instructions`.
+inventory::submit! {
+    crate::mcp::sdk::Instruction {
+        gear: "studio-documents",
+        order: 10,
+        phrase: "a project's domain model (what its documents say, `project_domain_model_*`)",
+    }
+}
 
 /// Every type this gear declares in the model, for the kits' claims test:
 /// its tables' rows, their chunks, the review records and the process's.
@@ -78,6 +103,7 @@ pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
     out.push(process_store::stage_need());
     out.push(process_store::capability_need());
     out.extend(review_store::needs());
+    out.extend(pipeline::VIEW.needs());
     out
 }
 
@@ -133,6 +159,10 @@ pub struct StudioDocumentsGear {
 impl toolkit::Gear for StudioDocumentsGear {
     #[tracing::instrument(skip_all, fields(module = "studio-documents"))]
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start.
+        if crate::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         // Stand down (rather than fail the whole boot) when no database is
         // configured, the same shape studio-credstore-pg uses when its key is
         // absent: the gear stays inert and registers no routes, so a profile
@@ -238,6 +268,17 @@ impl toolkit::Gear for StudioDocumentsGear {
                 ctx.client_hub(),
             )));
 
+        // The project's spec pipeline (`pipeline`): one run per project after
+        // each repository sync, through the derived-view mechanism.
+        crate::tasks::sdk::register(Arc::new(crate::derived_view::DeriveTask::new(
+            Arc::new(pipeline::SpecPipeline::new(
+                ctx.client_hub(),
+                service.clone(),
+            )),
+            ctx.client_hub(),
+        )))?;
+        crate::derived_view::RecomputeOnSync::register(ctx.client_hub(), &pipeline::VIEW);
+
         self.service
             .set(service)
             .map_err(|_| anyhow::anyhow!("studio-documents already initialized"))?;
@@ -248,6 +289,9 @@ impl toolkit::Gear for StudioDocumentsGear {
 
 impl DatabaseCapability for StudioDocumentsGear {
     fn migrations(&self) -> Vec<Box<dyn toolkit_db::sea_orm_migration::MigrationTrait>> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Vec::new();
+        }
         use toolkit_db::sea_orm_migration::MigratorTrait;
         migrations::Migrator::migrations()
     }
@@ -261,6 +305,9 @@ impl RestApiCapability for StudioDocumentsGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
         // Inert when no database was configured (see `init`): return the router
         // unchanged rather than failing the boot.
         let Some(service) = self.service.get().cloned() else {
@@ -277,3 +324,14 @@ impl RestApiCapability for StudioDocumentsGear {
         ))
     }
 }
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
+// the core lists no kit's domain (`crate::api_contract`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-documents",
+        kit: "project-specs",
+    }
+}
+inventory::submit! { crate::api_contract::ApiDomain("studio-documents") }

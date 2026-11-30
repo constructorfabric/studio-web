@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use super::graph::{NodePageQuery, PageStart};
 use super::ingest_task::{IngestPayload, TASK_TYPE};
+use super::read_access;
 use super::service::{IngestService, KeptRepo, ProjectArtifact};
 use crate::pagination::{PageQuery, page_of};
 
@@ -539,6 +540,14 @@ async fn sync(
         );
     }
 
+    // Filed under the project's organization, where the sync writes and the
+    // organization's Background work lists it; never the caller's home, which
+    // for a platform administrator is the root. The caller must reach the
+    // project; they stay the run's `requested_by`.
+    let org = svc
+        .run_tenant(&ctx, project_id.as_deref().or(workspace_id.as_deref()))
+        .await
+        .map_err(|e| scope_not_found(tenant, &e))?;
     let run = IngestPayload {
         provider,
         base_url: trimmed(req.base_url.as_deref()),
@@ -548,6 +557,8 @@ async fn sync(
         workspace_id,
         project_id: project_id.clone(),
         repo_dir: trimmed(req.repo_dir.as_deref()),
+        organization_id: Some(org),
+        requested_in: Some(caller),
     };
     let partition_key = run.partition_key();
     let payload = serde_json::to_value(run)
@@ -557,7 +568,7 @@ async fn sync(
         .enqueue(
             &ctx,
             crate::tasks::sdk::NewRun {
-                tenant: ctx.subject_tenant_id(),
+                tenant: org,
                 task_type: TASK_TYPE,
                 payload,
                 partition_key: Some(&partition_key),
@@ -598,6 +609,15 @@ fn sync_tenant(
                 .create()
         }),
     }
+}
+
+/// A project or workspace the caller does not reach (or whose organization
+/// cannot be read), as the API says it: 404, "not yours" and "not there"
+/// being one answer.
+fn scope_not_found(scope: Uuid, e: &anyhow::Error) -> CanonicalError {
+    StudioArtifactIngestError::not_found(format!("{e:#}"))
+        .with_resource(scope.to_string())
+        .create()
 }
 
 /// A sync refused for its token, as the API says it (400
@@ -965,15 +985,26 @@ async fn detach_source(
             workspace_id: None,
             project_id: Some(project_id.to_string()),
             repo_dir: None,
+            organization_id: None,
+            requested_in: None,
         }
         .partition_key(),
         None => format!("source_detach:{project_id}:{}", source.full_path),
     };
+    // The tenant a sync of the repository writes its nodes in: the
+    // project's organization.
+    let project = project_id.to_string();
+    let org = ingest
+        .get()?
+        .run_tenant(&ctx, Some(project.as_str()))
+        .await
+        .map_err(|e| scope_not_found(project_id, &e))?;
     let payload = serde_json::to_value(DetachPayload {
         project_id,
         clone_url: source.clone_url.clone(),
         full_path: source.full_path.clone(),
         asked_by: ctx.subject_id().to_string(),
+        organization_id: Some(org),
     })
     .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
 
@@ -981,8 +1012,7 @@ async fn detach_source(
         .enqueue(
             &ctx,
             crate::tasks::sdk::NewRun {
-                // The tenant a sync of the repository writes its nodes in.
-                tenant: ctx.subject_tenant_id(),
+                tenant: org,
                 task_type: DETACH_TASK_TYPE,
                 payload,
                 partition_key: Some(&partition_key),
@@ -1025,22 +1055,51 @@ async fn list_nodes(
         (None, Some(cursor)) => PageStart::After(cursor),
         (None, None) => PageStart::Offset(0),
     };
-    let page = svc
-        .page_nodes(
-            &ctx,
-            &NodePageQuery {
-                type_filter: filter.as_deref(),
-                scope: scope.as_deref(),
-                repo: repo.as_deref(),
-                subject: subject.as_deref(),
-                needle: needle.as_deref(),
-                by_updated: q.sort.as_deref() == Some("updated"),
-                start,
-                limit,
-            },
-        )
-        .await
-        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let query = NodePageQuery {
+        type_filter: filter.as_deref(),
+        scope: scope.as_deref(),
+        repo: repo.as_deref(),
+        subject: subject.as_deref(),
+        needle: needle.as_deref(),
+        by_updated: q.sort.as_deref() == Some("updated"),
+        start,
+        limit,
+    };
+    // What `domain.view` admits, asked where the scope's artifacts live: the
+    // answer `POST /query` gives the same caller (ADR-0035).
+    let asked_in = svc.read_ctx(&ctx, query.scope).await;
+    let access = read_access::ask(
+        &ingest.hub,
+        &asked_in,
+        read_access::entity_of(query.type_filter),
+    )
+    .await?;
+    let internal = |e: anyhow::Error| CanonicalError::internal(format!("{e:#}")).create();
+    let whole = access.is_unconstrained()
+        || match query.scope {
+            Some(scope) => read_access::admits_scope(&access, &asked_in, scope).await,
+            None => false,
+        };
+    let page = if whole {
+        // The store pages; the page is still narrowed, so a node owned by a
+        // project the scope holds but the grant does not name is never shown.
+        let mut page = svc.page_nodes(&ctx, &query).await.map_err(internal)?;
+        let listed = page.nodes.len();
+        page.nodes = read_access::retain(&access, &asked_in, page.nodes).await;
+        page.total = page
+            .total
+            .saturating_sub(u64::try_from(listed - page.nodes.len()).unwrap_or(u64::MAX));
+        page
+    } else {
+        // Only some of it is readable: narrowed before it is paged, so
+        // `total` and the pages count only what the caller may read.
+        let nodes = svc
+            .nodes_of(&ctx, query.type_filter, query.scope)
+            .await
+            .map_err(internal)?;
+        let nodes = read_access::retain(&access, &asked_in, nodes).await;
+        super::graph::page_of_nodes(&nodes, &query)
+    };
     let end = page.start + page.nodes.len() as u64;
     let next_cursor = (end < page.total)
         .then(|| page.nodes.last().map(|node| node.instance_id.clone()))
@@ -1093,7 +1152,7 @@ async fn list_edges(
         None => None,
     };
     let edges = svc
-        .list_relations(&ctx)
+        .list_relations(&ctx, scope)
         .await
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let mut edges: Vec<ArtifactEdgeDto> = edges
@@ -1928,16 +1987,26 @@ async fn list_ci_runs(
             .create());
     }
     let service = ingest.get()?;
-    let runs: Vec<super::ci_runs::CiRun> = scoped_entries(service, &ctx, "workflow_run", scope)
-        .await?
-        .iter()
-        .filter_map(|(id, v)| super::ci_runs::run_of(id, v))
-        .collect();
-    let jobs: Vec<super::ci_runs::CiJob> = scoped_entries(service, &ctx, "workflow_job", scope)
-        .await?
-        .iter()
-        .filter_map(|(id, v)| super::ci_runs::job_of(id, v))
-        .collect();
+    // What `domain.view` admits, asked as `POST /query` asks it (ADR-0035):
+    // runs and jobs of a project outside the caller's grants are not listed.
+    let asked_in = service.read_ctx(&ctx, Some(scope)).await;
+    let access = read_access::ask(&ingest.hub, &asked_in, Some("ci-run")).await?;
+    let mut runs = Vec::new();
+    for (id, v) in scoped_entries(service, &ctx, "workflow_run", scope).await? {
+        if read_access::admits(&access, &asked_in, &v).await
+            && let Some(run) = super::ci_runs::run_of(&id, &v)
+        {
+            runs.push(run);
+        }
+    }
+    let mut jobs = Vec::new();
+    for (id, v) in scoped_entries(service, &ctx, "workflow_job", scope).await? {
+        if read_access::admits(&access, &asked_in, &v).await
+            && let Some(job) = super::ci_runs::job_of(&id, &v)
+        {
+            jobs.push(job);
+        }
+    }
     let latest = super::ci_runs::latest_completed(&runs).map(|r| r.id.clone());
     let items: Vec<CiRunDto> =
         super::ci_runs::filter(runs, query.revision.as_deref(), query.branch.as_deref())
@@ -2111,7 +2180,6 @@ async fn get_output_download(
     axum::extract::Path(output_id): axum::extract::Path<String>,
     Query(query): Query<OutputDownloadQuery>,
 ) -> ApiResult<JsonBody<OutputDownloadDto>> {
-    use super::builds::BuildRefusal;
     let project_id = BuildQuery {
         project_id: query.project_id.clone(),
     }
@@ -2127,19 +2195,68 @@ async fn get_output_download(
             query.asset_id.as_deref(),
         )
         .await
-        .map_err(|e| match e {
-            BuildRefusal::NotFound(why) => StudioArtifactIngestError::not_found(why)
-                .with_resource(output_id.clone())
-                .create(),
-            BuildRefusal::Invalid(why) => StudioArtifactIngestError::failed_precondition()
-                .with_precondition_violation("output".to_owned(), why, "NOT_DOWNLOADABLE")
-                .create(),
-            BuildRefusal::Provider(why) => StudioArtifactIngestError::failed_precondition()
-                .with_precondition_violation("provider".to_owned(), why, "DOWNLOAD_REFUSED")
-                .create(),
-            other => build_problem(other),
-        })?;
+        .map_err(|e| output_refusal(e, &output_id))?;
     Ok(Json(OutputDownloadDto { url }))
+}
+
+/// A refused download as a problem.
+fn output_refusal(e: super::builds::BuildRefusal, output_id: &str) -> CanonicalError {
+    use super::builds::BuildRefusal;
+    match e {
+        BuildRefusal::NotFound(why) => StudioArtifactIngestError::not_found(why)
+            .with_resource(output_id.to_owned())
+            .create(),
+        BuildRefusal::Invalid(why) => StudioArtifactIngestError::failed_precondition()
+            .with_precondition_violation("output".to_owned(), why, "NOT_DOWNLOADABLE")
+            .create(),
+        BuildRefusal::Provider(why) => StudioArtifactIngestError::failed_precondition()
+            .with_precondition_violation("provider".to_owned(), why, "DOWNLOAD_REFUSED")
+            .create(),
+        other => build_problem(other),
+    }
+}
+
+/// One output's bytes, streamed through Studio, for a member of its project:
+/// where the provider serves the file itself and signs no link.
+async fn get_output_content(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(ingest): Extension<Ingest>,
+    axum::extract::Path(output_id): axum::extract::Path<String>,
+    Query(query): Query<OutputDownloadQuery>,
+) -> ApiResult<axum::response::Response> {
+    use axum::http::header;
+    let project_id = BuildQuery {
+        project_id: query.project_id.clone(),
+    }
+    .project()?;
+    let svc = ingest.get()?;
+    let (am, _) = reachable_project(&ingest, &ctx, project_id).await?;
+    let upstream = svc
+        .output_download(
+            &ctx,
+            am.as_ref(),
+            project_id,
+            output_id.trim(),
+            query.asset_id.as_deref(),
+        )
+        .await
+        .map_err(|e| output_refusal(e, &output_id))?;
+    let mut out = axum::response::Response::builder().status(StatusCode::OK);
+    for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH] {
+        if let Some(value) = upstream.headers().get(&name) {
+            out = out.header(name, value.clone());
+        }
+    }
+    let disposition = upstream
+        .headers()
+        .get(header::CONTENT_DISPOSITION)
+        .cloned()
+        .unwrap_or_else(|| header::HeaderValue::from_static("attachment"));
+    out.header(header::CONTENT_DISPOSITION, disposition)
+        .body(axum::body::Body::from_stream(upstream.bytes_stream()))
+        .map_err(|e| {
+            CanonicalError::internal(format!("could not answer the download: {e}")).create()
+        })
 }
 
 async fn scoped_entries(
@@ -2381,7 +2498,10 @@ pub fn register_routes(
              completed run on a mainline (main, master, trunk), else the newest completed run \
              — what a `tests` stage gate reads (issue #783). Each run carries the jobs of \
              the attempt it is at, with the step a failed job failed at, once a sync has \
-             read them. As fresh as the last sync.",
+             read them. As fresh as the last sync.\n\n\
+             Read as `POST /studio-domain-model/v1/query` reads: the caller needs \
+             `domain.view` (403 without it, 503 while it cannot be asked), and only \
+             runs of projects the grant admits are listed.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()
@@ -2393,6 +2513,7 @@ pub fn register_routes(
         .json_response_with_schema::<CiRunListDto>(openapi, StatusCode::OK, "The runs")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .error_503(openapi)
         .register(router, openapi);
@@ -2443,6 +2564,33 @@ pub fn register_routes(
         .query_param("asset_id", false, "For a release: which of its files")
         .handler(get_output_download)
         .json_response_with_schema::<OutputDownloadDto>(openapi, StatusCode::OK, "The link")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-artifact-ingest/v1/outputs/{output_id}/content")
+        .operation_id("studio_artifact_ingest.get_output_content")
+        .summary("One output's file, streamed through Studio")
+        .description(
+            "For a member of the project, where the provider serves the file itself and signs \
+             no link (a GitLab with its artifacts on local storage): `GET /outputs/{output_id}/\
+             download` then answers this route's path as `url`. Fetches the file through the \
+             connection of the project repository the output came from and streams it on with \
+             its type and `Content-Disposition: attachment`; the connection's token never \
+             reaches the browser. Call it with the bearer token and save the body. The same \
+             refusals as `/download`: 400 `NOT_DOWNLOADABLE`, 400 `DOWNLOAD_REFUSED`, 400 \
+             `CONNECTION_NOT_OWNED`; 404 for an output that is not the project's.",
+        )
+        .tag("StudioArtifactIngest")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("output_id", "An output id from /outputs")
+        .query_param("project_id", true, "The project")
+        .query_param("asset_id", false, "For a release: which of its files")
+        .handler(get_output_content)
+        .text_response(StatusCode::OK, "The file", "application/octet-stream")
         .error_400(openapi)
         .error_401(openapi)
         .error_404(openapi)
@@ -2516,7 +2664,10 @@ pub fn register_routes(
         .summary("List ingested artifact nodes")
         .description(
             "Reads back the artifact nodes upserted by /sync, optionally \
-             filtered to a type (issue, pull_request, repo).",
+             filtered to a type (issue, pull_request, repo).\n\n\
+             Read as `POST /studio-domain-model/v1/query` reads: the caller needs \
+             `domain.view` (403 without it, 503 while it cannot be asked), and only \
+             nodes of projects the grant admits are listed and counted.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()
@@ -2552,7 +2703,9 @@ pub fn register_routes(
             "Ingested nodes",
         )
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::get("/studio-artifact-ingest/v1/edges")
@@ -2672,3 +2825,7 @@ pub fn register_routes(
 
     router.layer(Extension(Ingest::new(service, hub)))
 }
+
+#[cfg(test)]
+#[path = "read_access_tests.rs"]
+mod read_access_tests;

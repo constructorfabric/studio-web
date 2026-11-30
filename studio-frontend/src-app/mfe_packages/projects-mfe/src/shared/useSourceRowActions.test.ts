@@ -4,16 +4,19 @@ import type { ConnectionDto } from '@constructor-studio/mfe-shared';
 
 /** What the row menu's items do (DoDs `...-sources-menu-sync`, `...-sources-menu-specs`). */
 
-const { connections, emit, dispatch, bridge, announceSection } = vi.hoisted(() => ({
+const { connections, emit, dispatch, bridge, announceSection, detachView } = vi.hoisted(() => ({
   connections: { current: { connections: [] as ConnectionDto[], loading: false, failed: false } },
   emit: vi.fn(),
   dispatch: vi.fn(),
   bridge: { id: 'bridge' },
   announceSection: vi.fn(),
+  detachView: { detach: () => undefined, detaching: new Set<string>() },
 }));
 
+const queryCache = { invalidate: vi.fn() };
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
+  useQueryCache: () => queryCache,
   eventBus: { emit },
   useAppDispatch: () => dispatch,
   useMfeBridge: () => bridge,
@@ -33,6 +36,9 @@ vi.mock('./useConnections', () => ({
   },
 }));
 vi.mock('../actions/projectsActions', () => ({ announceSection }));
+vi.mock('./useSourceDetach', () => ({
+  useSourceDetach: () => detachView,
+}));
 
 import { sourceRow } from '../model/sourceRows.fixture';
 import { showSourceSpecs } from '../slices/specsFilterSlice';
@@ -95,6 +101,20 @@ it('Open specs filters Specs to the path and asks the shell for the section', ()
   render().openSpecs(ROW);
   expect(dispatch).toHaveBeenCalledWith(showSourceSpecs('acme/api'));
   expect(announceSection).toHaveBeenCalledWith(bridge, 'specs');
+});
+
+it("Changes asks for the row's share mode to be written, and nothing when it is unchanged", () => {
+  render().changeShareMode(ROW, 'pull_request');
+  expect(emit).toHaveBeenCalledWith('mfe/projects/source-share-mode-requested', {
+    projectId: 'p-1',
+    rowId: 'c-github:acme/api',
+    connectionId: 'c-github',
+    fullPath: 'acme/api',
+    mode: 'pull_request',
+  });
+  emit.mockClear();
+  render().changeShareMode(ROW, 'branch');
+  expect(emit).not.toHaveBeenCalled();
 });
 
 it('says whether the connections were read', () => {

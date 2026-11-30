@@ -136,6 +136,16 @@ Disconnecting does not delete the key: `DELETE /access-keys/{id}` takes an
 identity provider token, not a key, and Research has no screen for keys yet.
 The key stays usable until its `expires_at`.
 
+*Amendment (2026-11-25): a pasted key.* A member may also paste an `rk-`
+access key made in Research itself. The connection stores it as it is, tests
+it with `GET /auth/session` like any pasted credential, and calls with it as
+it is; any other pasted text is refused before the test. A deployment that
+knows Research's `api_url` but has no `constructor-studio` client at that
+stand's identity provider offers Research key-only (no sign-in); one with the
+client offers both. `GET /providers` says which with `sign_in` and
+`pasted_key`. This is how a stand Studio is not registered with (the
+training stand) is reached.
+
 *Considered, first chosen, then replaced:* keep the refresh token
 (`offline_access`) and trade it for an access token on every call. Research
 does not need refresh tokens from this client, and a token from it is not
@@ -185,6 +195,35 @@ image's reference carries a digest of that; a deploy whose chart asks for
 something else refuses and asks for a new build. A database server's
 Postgres is built the same way, `FROM` the environment's database image with
 the script that creates its databases.
+
+An image build can take longer than the run queue's fifteen-minute lease
+(a Rust gear's, 20-40 minutes), so the build's run hands over rather than
+holds on, as a gear match does: each attempt follows the image builds for
+at most twelve minutes, keeps what it has -- the desk, each image's Research
+id, whether Studio started the desk -- on its run (`resume` in the run's
+result), and returns `Retry`; the next attempt goes on from there without
+preparing, uploading or building anything again. A run the queue still gives
+up on (or a cancelled one) tells the build, whose record turns `failed` (or
+`cancelled`) with the reason; a record read while it says `running` over a
+run that has ended is put right then. A call that does not reach Research
+is asked again a few times and fails as `RESEARCH_UNAVAILABLE`. A deploy
+hands over the same way: once its services are put and started, it keeps
+the application's and each service's Research id on its run, each attempt
+follows their start for at most eleven minutes, and the next goes on
+without preparing or putting them again; the deployment reads `running`
+between attempts.
+
+Each image is keyed by what it is made of: the Research project, the
+Dockerfile Studio laid out (with what it bakes in), its ignore file and the
+files of its context that ignore file lets through (the other images'
+Studio files left out). The record keeps the keys (`image_keys`); a later
+build reuses each earlier image whose key matches and that Research still
+has built, and builds only the others -- with nothing to build it uploads
+nothing and goes straight to its deploy. A failed build keeps the images it
+had asked for, and `POST /studio-environments/v1/builds/{id}/deploy`
+deploys a build's images once Research has built them all, building
+nothing: what continues such a build, redeploys an earlier one, and rolls
+back.
 
 Images built by CI or the desktop into the organization's registry
 (ADR-0048 §4, §5) may run in Research once Research accepts an image by

@@ -39,9 +39,12 @@ use toolkit_odata::ODataQuery;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use super::rollup_port::{
+    ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, RowSignals,
+    SpecSummary,
+};
 use crate::access_config::AccessConfig;
-use crate::artifact_ingest::port::{ArtifactCounter, ProjectSignalSource, ProjectSignals};
-use crate::documents::port::{DocumentCounter, ProjectDocumentCounts, SpecSummary};
+use crate::kit_registry::port::ProjectPhases;
 use crate::user_profile::{OrganizationRoster, RosterMember};
 
 /// Tenant type of a workspace, as account-management records it.
@@ -112,7 +115,7 @@ pub struct Rollup {
     pub specs: Option<SpecSummary>,
     /// Projects only: open findings and comments, pull requests over the last
     /// [`ACTIVITY_DAYS`] days, and the last thing that happened.
-    pub signals: Option<ProjectSignals>,
+    pub signals: Option<RowSignals>,
     /// Projects only: the people who may work in it — see [`team_of`] for
     /// what that means under each access model.
     pub team: Option<u32>,
@@ -120,6 +123,10 @@ pub struct Rollup {
     /// configuration (a project) or settings (a workspace). `None` when none
     /// was chosen: a portal draws the one its kind implies.
     pub icon: Option<(String, String)>,
+    /// Projects only: the phase Project lifecycle has it in (`project.phase`
+    /// in the organization's model). `None` when it has none, the kit does
+    /// not apply, or the phases could not be read.
+    pub phase: Option<String>,
 }
 
 impl Rollup {
@@ -140,6 +147,7 @@ impl Rollup {
             signals: None,
             team: None,
             icon,
+            phase: None,
         }
     }
 }
@@ -153,10 +161,13 @@ pub struct Sources {
     pub am: Arc<dyn AccountManagementClient>,
     pub documents: Option<Arc<dyn DocumentCounter>>,
     pub artifacts: Option<Arc<dyn ArtifactCounter>>,
-    pub signals: Option<Arc<dyn ProjectSignalSource>>,
+    pub signals: Option<Arc<dyn RowSignalSource>>,
     /// studio-user's memberships: who belongs to the organization, which is
     /// what a project's team is counted from (ADR-0011 §2).
     pub roster: Option<Arc<dyn OrganizationRoster>>,
+    /// studio-kits' Project lifecycle: every project's phase, read once per
+    /// workspace's organization.
+    pub phases: Option<Arc<dyn ProjectPhases>>,
 }
 
 /// A parent tenant's team basis and its workspaces, `(id, name)`.
@@ -374,15 +385,30 @@ impl Sources {
         };
         let signals = async {
             match &self.signals {
-                Some(source) => source.project_signals_in(ctx, &scopes, ACTIVITY_DAYS).await,
+                Some(source) => source.row_signals_in(ctx, &scopes, ACTIVITY_DAYS).await,
                 None => HashMap::new(),
             }
         };
-        let (documents, findings, signals) = tokio::join!(documents, findings, signals);
+        // The organization's phases, one read for the workspace: the model
+        // answers every project of the organization, and the rows below keep
+        // the ones listed here.
+        let phases = async {
+            let source = self.phases.as_ref()?;
+            match source.phases_in(ctx, org).await {
+                Ok(phases) => phases,
+                Err(e) => {
+                    tracing::warn!(organization_id = %org, error = %e, "studio-organizations: the projects' phases could not be read");
+                    None
+                }
+            }
+        };
+        let (documents, findings, signals, phases) =
+            tokio::join!(documents, findings, signals, phases);
         ProjectCounts {
             documents,
             findings,
             signals,
+            phases: phases.unwrap_or_default(),
         }
     }
 
@@ -495,7 +521,8 @@ impl Sources {
 struct ProjectCounts {
     documents: HashMap<Uuid, ProjectDocumentCounts>,
     findings: HashMap<String, u32>,
-    signals: HashMap<String, ProjectSignals>,
+    signals: HashMap<String, RowSignals>,
+    phases: HashMap<Uuid, String>,
 }
 
 /// One project's row, every part settled on its own: its counts out of what
@@ -541,6 +568,7 @@ fn project(
         signals,
         team,
         icon: icon_in(config.as_ref()),
+        phase: counts.phases.get(&project_id).cloned(),
     }
 }
 
