@@ -369,7 +369,9 @@ pub async fn in_org_of(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) ->
 }
 
 /// Make sure `ctx`'s model has the view's types, once per organization in
-/// this process.
+/// this process. Tests always register: each builds its own in-memory model,
+/// and one skipped because another test typed the same organization in its
+/// model failed CI by test order (2026-11-30). Registering is idempotent.
 pub async fn ensure_types(
     port: &dyn DomainObjects,
     ctx: &SecurityContext,
@@ -378,7 +380,7 @@ pub async fn ensure_types(
     static TYPED: OnceLock<Mutex<HashSet<(Uuid, &'static str)>>> = OnceLock::new();
     let typed = TYPED.get_or_init(Mutex::default);
     let key = (ctx.subject_tenant_id(), spec.state_entity);
-    if typed.lock().is_ok_and(|t| t.contains(&key)) {
+    if !cfg!(test) && typed.lock().is_ok_and(|t| t.contains(&key)) {
         return Ok(());
     }
     for need in spec.needs() {
