@@ -252,7 +252,15 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
         ids.map(async (strategy) => {
           try {
             const out = await assemble(strategy, true);
-            return 'note' in out ? { strategy, note: out.note } : { strategy, pending: out };
+            if (!('note' in out)) return { strategy, pending: out };
+            // Only weak candidates (no contract, declaration or confirmation):
+            // compared anyway, and marked, rather than an empty column
+            // (spec mapping on Dev, 2026-12-01: 8 categories, all weak).
+            if (out.skipped.some((s) => s.takeable)) {
+              const weak = await assemble(strategy, true, true);
+              if (!('note' in weak)) return { strategy, pending: weak, weak: true };
+            }
+            return { strategy, note: out.note };
           } catch (e) {
             return { strategy, note: errText(e) };
           }

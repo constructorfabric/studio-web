@@ -262,6 +262,30 @@ describe('AssemblyPanel', () => {
     expect(pending.querySelector('[data-product-assembly-removed="api-gateway"]')).toBeTruthy();
   });
 
+  it('compares a strategy with only weak candidates from those, and says so', async () => {
+    vi.spyOn(api, 'assemblyStrategy').mockResolvedValue(strategy());
+    vi.spyOn(api, 'projectPlan').mockResolvedValue({
+      items: [
+        {
+          capability: 'Tenancy',
+          gap: false,
+          unbuilt: false,
+          candidates: [{ name: 'tenant-resolver', kind: 'gear', step: 'evidence' as never, score: 1, why: [], built: 'built', composable: 'runs' }],
+        },
+      ],
+      total: 1,
+    });
+    vi.spyOn(api, 'gearMatches').mockResolvedValue({ items: [MATCH.summary], total: 1 } as never);
+    vi.spyOn(api, 'gearMatch').mockResolvedValue(MATCH);
+    vi.spyOn(api, 'completeProduct').mockImplementation(async (_org, gears) => ({ gears: [...gears], changes: [], config: {} }));
+    draw();
+    fireEvent.click(await found('[data-product-assembly-compare]'));
+    await found('[data-product-assembly-comparison]');
+    expect(document.querySelector('[data-product-assembly-compare-note="spec_mapping"]')).toBeNull();
+    expect(document.querySelector('[data-product-assembly-compare-weak="spec_mapping"]')).toBeTruthy();
+    expect(document.querySelector('[data-compare-row="tenant-resolver"]')?.textContent).toBe('tenant-resolver–●–');
+  });
+
   it('says what it found and left out, and takes the weak candidates when asked', async () => {
     vi.spyOn(api, 'assemblyStrategy').mockResolvedValue(strategy());
     vi.spyOn(api, 'projectPlan').mockResolvedValue({

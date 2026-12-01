@@ -21,7 +21,9 @@ export interface ComparedProduct {
 }
 
 export interface ComparisonView<P extends ComparedProduct> {
-  columns: { strategy: StrategyId; pending?: P; note?: string }[];
+  /** `weak`: the strategy had no strong candidate, so its column is built
+   *  from the weak ones (no contract, declaration or confirmation). */
+  columns: { strategy: StrategyId; pending?: P; note?: string; weak?: boolean }[];
   saved: string[];
   key: (gear: string) => string;
 }
@@ -113,6 +115,17 @@ export function ComparisonTable<P extends ComparedProduct>({
               })}
             </span>
           ))}
+        {shown
+          .filter((c) => c.weak)
+          .map((c) => (
+            <span
+              key={c.strategy}
+              className={`${page.small} ${page.muted}`}
+              data-product-assembly-compare-weak={c.strategy}
+            >
+              {t("compare_weak_note", { strategy: label(c.strategy) })}
+            </span>
+          ))}
         {shown.length > 0 && rows.length > differing.length && (
           <button
             type="button"
@@ -133,7 +146,10 @@ export function ComparisonTable<P extends ComparedProduct>({
                   <th>{t("compare_gear")}</th>
                   <th>{t("compare_now")}</th>
                   {shown.map((c) => (
-                    <th key={c.strategy}>{label(c.strategy)}</th>
+                    <th key={c.strategy}>
+                      {label(c.strategy)}
+                      {c.weak && ` · ${t("compare_weak")}`}
+                    </th>
                   ))}
                 </tr>
               </thead>

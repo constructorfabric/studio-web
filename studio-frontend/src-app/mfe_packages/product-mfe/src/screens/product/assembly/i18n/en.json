@@ -164,6 +164,8 @@
   "compare_hint": "Each strategy assembles the product from scratch; see them side by side with the product now, and use one.",
   "compare_intro": "Each strategy's product from scratch, beside the product now. Shown: the gears where they differ.",
   "compare_none": "{strategy}: no product to compare — {reason}",
+  "compare_weak": "weak candidates",
+  "compare_weak_note": "{strategy}: no strong candidate (a contract, a declaration or a confirmed decision), so its column holds the weak ones: the first gear found for each requirement. Confirm the right gears in Spec mapping to make it strong.",
   "compare_gear": "Gear",
   "compare_now": "Now",
   "compare_total": "Gears",
