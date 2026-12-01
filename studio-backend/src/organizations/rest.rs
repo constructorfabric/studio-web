@@ -553,7 +553,8 @@ async fn check_limit(
             .with_precondition_violation(
                 "organization".to_owned(),
                 format!(
-                    "you already own {owned} organization(s), the most this installation allows"
+                    "you already own {}, the most this installation allows",
+                    crate::plural::plural(owned, "organization", "organizations")
                 ),
                 "ORGANIZATION_LIMIT_REACHED",
             )
@@ -984,6 +985,11 @@ pub struct RollupDto {
     /// should not carry pictures.
     pub icon_glyph: Option<String>,
     pub icon_color: Option<String>,
+    /// Projects: the phase Project lifecycle has the project in (`idea`,
+    /// `discovery`, `build`, `run`: `project.phase` in the organization's
+    /// model). Null when it has none or the kit does not apply. Moved with
+    /// `PUT /studio-kits/v1/project-phase`.
+    pub phase: Option<String>,
 }
 
 /// A page of rollups.
@@ -1005,11 +1011,7 @@ pub struct RollupQuery {
 }
 
 fn rollup_dto(r: super::rollups::Rollup) -> RollupDto {
-    let pulls = r
-        .signals
-        .as_ref()
-        .filter(|s| s.pulls_known)
-        .map(|s| &s.pulls);
+    let pulls = r.signals.as_ref().and_then(|s| s.pulls.as_ref());
     let last = r.signals.as_ref().and_then(|s| s.last_event.as_ref());
     RollupDto {
         project_kind: r.project_kind,
@@ -1032,6 +1034,7 @@ fn rollup_dto(r: super::rollups::Rollup) -> RollupDto {
         last_at: last.and_then(|e| e.recorded.clone()),
         icon_glyph: r.icon.as_ref().map(|(glyph, _)| glyph.clone()),
         icon_color: r.icon.map(|(_, color)| color),
+        phase: r.phase,
         id: r.id.to_string(),
         name: r.name,
         kind: r.kind.as_str().to_string(),
@@ -1091,9 +1094,10 @@ async fn list_rollups(
 // ── The organization's overview ──────────────────────────────────────────────
 
 /// What an organization's leaders ask of it, for one organization, over the
-/// last 30 days against the same days a month earlier. Every money field is
-/// null unless the caller holds `cost.view`; every other null means that
-/// source could not be asked, never zero.
+/// last 30 days against the same days a month earlier. What a kit knows
+/// (spend, pull requests, specs, the component registry) is that kit's block
+/// in `blocks` (ADR-0079); a null means that source could not be asked,
+/// never zero.
 #[derive(Debug, Clone)]
 #[toolkit_macros::api_dto(response)]
 pub struct OrganizationOverviewDto {
@@ -1111,47 +1115,25 @@ pub struct OrganizationOverviewDto {
     pub stuck_days: u32,
     pub growth_alert: f64,
     pub quiet_days: u32,
-    /// `shown`, `hidden` (the caller may not see costs) or `unreadable`.
-    pub costs: String,
-    /// What waits on the organization's leaders, the most urgent first.
+    /// What waits on the organization's leaders and is the organization's
+    /// own (refused connections, failed runs), the most urgent first. A
+    /// kit's needs are in its block.
     pub needs: Vec<OverviewNeedDto>,
-    /// Null unless `costs` is `shown`.
-    pub spend: Option<OverviewSpendDto>,
-    pub delivery: OverviewDeliveryDto,
-    pub specs: OverviewSpecsDto,
+    /// The blocks of the kits installed for the organization, in their
+    /// order: each a tile, needs and the kit's figures.
+    pub blocks: Vec<super::blocks::OverviewBlockDto>,
     pub people: OverviewPeopleDto,
     /// The workspaces, the one in most trouble first, each with its projects.
     pub workspaces: Vec<OverviewWorkspaceDto>,
-    /// Where the money goes: every grouping, with and without people's own
-    /// keys, so a screen switches between them without asking again. Null
-    /// unless `costs` is `shown`.
-    pub money: Option<Vec<OverviewMoneyDto>>,
-    /// Who the stuck pull requests wait on, longest queue first. Null when no
-    /// pull request could be read.
-    pub waiting_on: Option<Vec<OverviewQueueDto>>,
-    /// The stuck pull requests in the queue without a reviewer.
-    pub pulls_without_reviewers: Option<Vec<OverviewPullDto>>,
+    /// The currency the workspaces' and projects' spend is in; null without spend.
+    pub currency: Option<String>,
     /// Failures from the same recent runs used to compute the alert.
     pub recent_failures: Option<Vec<OverviewRunFailureDto>>,
-    /// The component registry's open decisions. Null when it could not be read.
-    pub decisions: Option<OverviewDecisionsDto>,
     /// The kits installed for the whole organization that the answer was
-    /// computed for (ADR-0070 §7): a need of a kit not among them is not
-    /// listed, and without `project-git` the pull-request parts (`delivery`'s
-    /// counts, `waiting_on`, each place's `stuck`) are null or zero. Null when
-    /// the installed kits could not be read, and nothing was left out.
+    /// computed for (ADR-0070 §7): a block of a kit not among them is not
+    /// there. Null when the installed kits could not be read, and nothing
+    /// was left out.
     pub kits: Option<Vec<String>>,
-}
-
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewPullDto {
-    pub id: String,
-    pub number: i64,
-    pub title: String,
-    pub url: Option<String>,
-    pub project: Option<String>,
-    pub quiet_days: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -1163,10 +1145,9 @@ pub struct OverviewRunFailureDto {
     pub created_at: String,
 }
 
-/// One thing that waits on the organization's leaders. `kind` says which
-/// fields are set: `connection` (`provider`, `status`, `projects`, `repos`),
-/// `spend` (`current`, `previous`, `forecast`, `grower`), `pulls` (`pulls`,
-/// `people`), `components` (`components`), `runs` (`runs`).
+/// One thing that waits on the organization's leaders and is the
+/// organization's own. `kind` says which fields are set: `connection`
+/// (`provider`, `status`, `projects`, `repos`), `runs` (`runs`).
 #[derive(Debug, Clone, Default)]
 #[toolkit_macros::api_dto(response)]
 pub struct OverviewNeedDto {
@@ -1179,61 +1160,7 @@ pub struct OverviewNeedDto {
     /// The names of the projects a refused connection stops.
     pub projects: Vec<String>,
     pub repos: Option<u32>,
-    pub current: Option<f64>,
-    pub previous: Option<f64>,
-    pub forecast: Option<f64>,
-    /// The project whose spend grew the most.
-    pub grower: Option<String>,
-    pub pulls: Option<u32>,
-    pub people: Option<u32>,
-    pub components: Option<u32>,
     pub runs: Option<u32>,
-    /// The kit the need is read for and whose screen answers it
-    /// (`project-git` for stuck pull requests, `org-costs` for spend,
-    /// `components` for the registry's decisions); null for the shell's own
-    /// (a refused connection, failed runs). A need of a kit not installed for
-    /// the organization is not listed.
-    pub kit: Option<String>,
-}
-
-/// The organization's spend. People's own keys are never in it: `own_keys`
-/// says what they spent on top.
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewSpendDto {
-    pub currency: String,
-    pub has_prices: bool,
-    pub current: f64,
-    pub previous: f64,
-    /// Where this month ends at its pace so far.
-    pub forecast: f64,
-    pub own_keys: f64,
-    /// Of `current`: what members' sign-ins spent, what subjects no active
-    /// member signs in with spent, and IDE sessions, which name nobody.
-    pub attributed: f64,
-    pub unattributed: f64,
-    pub sessions: f64,
-    /// `provider/model` (or `session`) used without a price: counted, not priced.
-    pub unpriced: Vec<String>,
-}
-
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewDeliveryDto {
-    /// Pull requests merged over the last `window_days` days.
-    pub merged: Option<u32>,
-    pub window_days: u32,
-    pub open: Option<u32>,
-    /// The middle open pull request's age, in days, drafts left out.
-    pub median_wait_days: Option<f64>,
-}
-
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewSpecsDto {
-    pub specs: Option<u32>,
-    pub failing: Option<u32>,
-    pub open_findings: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -1241,12 +1168,9 @@ pub struct OverviewSpecsDto {
 pub struct OverviewPeopleDto {
     /// Active members.
     pub active: Option<u32>,
-    /// Members who used a model in the period. Null without costs.
-    pub with_spend: Option<u32>,
-    /// `spend.attributed` over `with_spend`. Null without costs.
-    pub per_person: Option<f64>,
-    /// Members with no model use and no open pull request they wrote or
-    /// review. Null without costs or members.
+    /// Members no kit's block saw at work in the period (no model use, no
+    /// open pull request they wrote or review). Null when no block watches
+    /// people, one could not tell, or the members could not be read.
     pub idle: Option<Vec<OverviewPersonDto>>,
 }
 
@@ -1289,6 +1213,9 @@ pub struct OverviewProjectDto {
     pub score: u32,
     /// What is wrong, worst first; empty when nothing is.
     pub reasons: Vec<OverviewReasonDto>,
+    /// The phase Project lifecycle has it in (`idea`, `discovery`, `build`,
+    /// `run`); null when it has none or the kit does not apply.
+    pub phase: Option<String>,
 }
 
 /// One thing wrong with a project: `refused`, `specs_failing` (`value` =
@@ -1299,51 +1226,6 @@ pub struct OverviewProjectDto {
 pub struct OverviewReasonDto {
     pub kind: String,
     pub value: Option<f64>,
-}
-
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewMoneyDto {
-    /// `project`, `person`, `model`, `source` or `payer`.
-    pub group_by: String,
-    pub include_personal: bool,
-    pub rows: Vec<OverviewMoneyRowDto>,
-}
-
-/// One row of a breakdown. By person, `key` is the member's person id,
-/// `unattributed` for subjects no active member signs in with, and empty for
-/// IDE sessions.
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewMoneyRowDto {
-    pub key: String,
-    /// The project's or person's name where the key is one.
-    pub label: Option<String>,
-    pub cost: f64,
-    pub previous: f64,
-    pub unpriced: bool,
-}
-
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewQueueDto {
-    /// The member, when the account is one of the organization's people.
-    pub person_id: Option<String>,
-    /// Their name, else the account; null for pull requests nobody was asked
-    /// to review.
-    pub who: Option<String>,
-    pub count: u32,
-    pub oldest_days: u32,
-}
-
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewDecisionsDto {
-    /// Candidates and declared entries: waiting for the organization to decide.
-    pub undecided: u32,
-    pub candidates: u32,
-    pub registered: u32,
-    pub published: u32,
 }
 
 async fn get_organization_overview(
@@ -1439,6 +1321,14 @@ pub struct ProjectStatusDto {
     /// Worst first.
     pub signals: Vec<ProjectSignalDto>,
     pub path: Vec<ProjectPathStepDto>,
+    /// The project's ONE path, from its sources to its running product, as
+    /// every tab draws it (`project_path.rs`): Sources, Documents, Domain
+    /// model, Findings, Product, Build, Images, Environment, Deploy, each
+    /// with its state, its cause, the tab that holds the evidence and what
+    /// moves it on; one of them the focus. A stage of a kit not installed
+    /// for the project is not on it. A status kept before this field was
+    /// added has none until it is computed again (at most 30 s).
+    pub stages: Vec<crate::project_path::ProjectStageDto>,
     /// The step to do next; absent when the path is done or unknown.
     pub next: Option<String>,
     /// The sources that could not be read: their part is not known, and
@@ -1448,23 +1338,32 @@ pub struct ProjectStatusDto {
     /// The kits installed for the project that the status was computed for;
     /// null when they could not be read, and nothing was left out.
     pub kits: Option<Vec<String>>,
+    /// When this status was computed: a kept one answers at once and is
+    /// computed again in the background once it is older than 30 s.
+    #[serde(default)]
+    pub computed_at: Option<String>,
 }
 
 /// `?project_id=`: the project whose status to read.
 #[derive(Debug, serde::Deserialize)]
 pub struct ProjectStatusQuery {
     pub project_id: String,
+    /// Compute it now rather than answer the kept one (the screen's ↻).
+    #[serde(default)]
+    pub refresh: bool,
 }
 
+/// The project's status: once the caller is shown to reach the project, the
+/// kept one at once, its recomputation queued when it is older than
+/// `status_view::FRESH_FOR`; computed now when nothing is kept or `refresh`
+/// asks. Always computed as this gear, never as the reader (`status_view.rs`).
 async fn get_project_status(
     Extension(ctx): Extension<SecurityContext>,
     Extension(sources): Extension<Option<Arc<super::rollups::Sources>>>,
     Extension(overview): Extension<Option<Arc<super::overview::Overview>>>,
-    headers: axum::http::HeaderMap,
     axum::extract::Query(query): axum::extract::Query<ProjectStatusQuery>,
-) -> ApiResult<JsonBody<ProjectStatusDto>> {
+) -> ApiResult<JsonBody<serde_json::Value>> {
     let project_id = query.project_id;
-    use super::status;
     let unavailable = || {
         CanonicalError::service_unavailable()
             .with_detail("account-management is not available, so nothing can be read")
@@ -1483,15 +1382,16 @@ async fn get_project_status(
             .with_resource(id.to_string())
             .create()
     };
+    // Whether the caller reaches the project, asked as the caller: the
+    // check this route always made. Nothing kept is read for one who does not.
     let tenant = sources
         .am
         .get_tenant(&ctx, id)
         .await
-        .map_err(|_| not_found())?;
-    if tenant.tenant_type.as_deref() != Some(super::sdk::PROJECT_TENANT_TYPE) {
-        return Err(not_found());
-    }
-    let org = match tenant.parent_id {
+        .ok()
+        .filter(|t| t.tenant_type.as_deref() == Some(super::sdk::PROJECT_TENANT_TYPE));
+    let reaches = tenant.is_some();
+    let org = match tenant.as_ref().and_then(|t| t.parent_id) {
         Some(ws) => sources
             .am
             .get_tenant(&ctx, ws.0)
@@ -1500,21 +1400,120 @@ async fn get_project_status(
             .and_then(|w| w.parent_id.map(|p| p.0)),
         None => None,
     };
-    let api = crate::mcp::api_as(headers.get(axum::http::header::AUTHORIZATION).cloned())
-        .ok_or_else(|| {
-            CanonicalError::service_unavailable()
-                .with_detail("studio-mcp is not running here, so the other gears cannot be read")
-                .create()
-        })?;
-    let project = id.to_string();
+    if !reaches {
+        return Err(not_found());
+    }
+    let Some(overview) = overview else {
+        return Err(CanonicalError::service_unavailable()
+            .with_detail("the organization overview is not available, so no status is kept")
+            .create());
+    };
+    let hub = Arc::clone(&overview.hub);
+    let org = org.ok_or_else(not_found)?;
+    let model_ctx = crate::derived_view::in_org_of(&hub, &ctx, id).await;
+    let port = crate::derived_view::port(&hub);
+    if let (Some(kept_in), false) = (&port, query.refresh)
+        && let Ok(shown) =
+            super::status_view::read_for(reaches, kept_in.as_ref(), &model_ctx, id).await
+    {
+        let (state, mut kept) = match shown {
+            super::status_view::Shown::NotReached => return Err(not_found()),
+            super::status_view::Shown::Kept(state, kept) => (state, kept),
+            super::status_view::Shown::Nothing => {
+                return compute_and_keep(&sources, &overview, &port, &model_ctx, id, org).await;
+            }
+        };
+        if super::status_view::stale(&state, time::OffsetDateTime::now_utc())
+            && let Err(e) = crate::derived_view::request(
+                &hub,
+                &model_ctx,
+                model_ctx.subject_tenant_id(),
+                &super::status_view::VIEW,
+                id,
+            )
+            .await
+        {
+            tracing::warn!(project = %id, error = %format!("{e:#}"), "project status: could not queue its recomputation");
+        }
+        kept["computed_at"] = serde_json::json!(state.computed_at);
+        if let Some(obj) = kept.as_object_mut() {
+            obj.remove("_scope");
+            obj.remove("project_id_scope");
+        }
+        return Ok(Json(kept));
+    }
+    compute_and_keep(&sources, &overview, &port, &model_ctx, id, org).await
+}
+
+/// Nothing kept yet, or ↻: the status computed now, as this gear's service
+/// identity in the project's organization, kept and answered.
+async fn compute_and_keep(
+    sources: &Arc<super::rollups::Sources>,
+    overview: &Arc<super::overview::Overview>,
+    port: &Option<Arc<dyn crate::domain_model::port::DomainObjects>>,
+    model_ctx: &SecurityContext,
+    id: Uuid,
+    org: Uuid,
+) -> ApiResult<JsonBody<serde_json::Value>> {
+    let service = super::status_read::service_ctx(org)
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let dto = compute_project_status(
+        service,
+        Arc::clone(sources),
+        Some(Arc::clone(overview)),
+        id,
+        org,
+    )
+    .await?;
+    let mut value = serde_json::to_value(&dto)
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    if let Some(port) = port {
+        match super::status_view::keep(port.as_ref(), model_ctx, id, value.clone()).await {
+            Ok(state) => value["computed_at"] = serde_json::json!(state.computed_at),
+            Err(e) => {
+                tracing::warn!(project = %id, error = %format!("{e:#}"), "project status: could not keep the status");
+            }
+        }
+    }
+    if value["computed_at"].is_null() {
+        value["computed_at"] = serde_json::json!(crate::derived_view::now_rfc3339());
+    }
+    Ok(Json(value))
+}
+
+/// The project's status, read now from the other gears through their ports
+/// as `ctx` -- this gear's service identity in the project's organization
+/// (`status_read::service_ctx`), never a reader's credentials.
+pub(super) async fn compute_project_status(
+    ctx: SecurityContext,
+    sources: Arc<super::rollups::Sources>,
+    overview: Option<Arc<super::overview::Overview>>,
+    id: Uuid,
+    org: Uuid,
+) -> ApiResult<ProjectStatusDto> {
+    use super::status;
+    let org = Some(org);
+    let not_found = || {
+        OrganizationError::not_found(format!("there is no project {id} for this caller"))
+            .with_resource(id.to_string())
+            .create()
+    };
+    let hub = overview.as_ref().map(|o| Arc::clone(&o.hub));
     // The project's rollup row beside the other gears' reads, not before
-    // them: the project was just read as the caller, and one after the other
-    // the status waited for the rollup (2-3 s on the local stand) and then
-    // for the slowest read (2026-11-18).
-    let (rollup, mut read) = tokio::join!(
-        sources.one_project(&ctx, id),
-        super::status_read::read(&api, &project, None)
-    );
+    // them: one after the other the status waited for the rollup (2-3 s on
+    // the local stand) and then for the slowest read (2026-11-18).
+    let reads = async {
+        match &hub {
+            Some(hub) => Some(super::status_read::read(hub, &ctx, id).await),
+            None => None,
+        }
+    };
+    let (rollup, read) = tokio::join!(sources.one_project(&ctx, id), reads);
+    let mut read = read.ok_or_else(|| {
+        CanonicalError::service_unavailable()
+            .with_detail("the organization overview is not available, so nothing can be read")
+            .create()
+    })?;
     let rollup = rollup.ok_or_else(not_found)?;
     read.path.repositories = rollup.repos;
     // This project's line of the overview, computed for it alone: building
@@ -1587,11 +1586,28 @@ async fn get_project_status(
             status::signal_kit("deploy"),
         ),
         ("organization health", health.is_none(), None),
+        (
+            "releases",
+            read.delivery.is_none(),
+            crate::project_path::stage_kit("deploy"),
+        ),
     ] {
         if missing && kits.has(kit) {
             unread.push(name.to_string());
         }
     }
+    // Stages 5-9 as Releases says them; when they could not be read, the
+    // same rules over what this status read itself (the product, the CI
+    // runs), the stages after the build not known.
+    let delivery = read.delivery.take().unwrap_or_else(|| {
+        crate::project_path::delivery_stages(&crate::project_path::DeliveryFacts {
+            product: read.path.product.as_ref(),
+            revision: read.product_revision,
+            check: read.product_check.as_ref(),
+            ci: read.path.build.as_ref(),
+            path: None,
+        })
+    });
     let facts = status::Facts {
         specs: rollup.specs.as_ref().map(|s| s.specs),
         specs_failing: rollup.specs.as_ref().map(|s| s.failing),
@@ -1614,7 +1630,13 @@ async fn get_project_status(
     let verdict = status::project_verdict(&signals, Some(&path));
     let next = status::next_step(&path).map(|s| s.id.to_string());
     let path_facts = facts.path.clone().unwrap_or_default();
-    Ok(Json(ProjectStatusDto {
+    let stages = crate::project_path::join(
+        crate::project_path::upstream(&path, &path_facts),
+        delivery,
+        &kits,
+    );
+    Ok(ProjectStatusDto {
+        stages: crate::project_path::stages_dto(&stages),
         project_id: id.to_string(),
         verdict: verdict.state.to_string(),
         label: verdict.label.to_string(),
@@ -1653,7 +1675,8 @@ async fn get_project_status(
             status::Kits::All => None,
             status::Kits::Only(kits) => Some(kits),
         },
-    }))
+        computed_at: None,
+    })
 }
 
 /// `?range=` and the narrower scope, if any.
@@ -2154,7 +2177,7 @@ Labels are deliberately \
              and attached repositories; its kind and brief; the short values of its \
              configuration (`attributes`), to filter by; open findings and open comments; \
              its specs, checked and failing; pull requests over the last `activity_days` days; \
-             its team; and the last event the Activity feed lists. `?project_id=` narrows it to \
+             its team; the last event the Activity feed lists; and its phase (Project              lifecycle, `phase`). `?project_id=` narrows it to \
              one project, `?workspace_id=` to one workspace and its projects.\n\n\
              Every count is NULLABLE, and the null is the point: it means that source could \
              not be asked, which is a different fact from a count of zero -- render `-` for \
@@ -2281,12 +2304,21 @@ Labels are deliberately \
              next. Computed from the same reads the portal made, as the caller, so it shows no \
              more than those routes would; a source that could not be read is named in \
              `unread` and never counted as nothing wrong or nothing done. 404 when the \
-             project is not the caller's to see.",
+             project is not the caller's to see. Computed by this gear as itself, from the \
+             other gears' in-process reads, and kept: once the caller is shown to reach the \
+             project a read answers the kept status at once with `computed_at`, and one older \
+             than 30 s is queued to be computed again for the next read; `refresh=true` \
+             computes it now.",
         )
         .tag("StudioOrganizations")
         .authenticated()
         .require_license_features::<License>([])
         .query_param("project_id", true, "The project's tenant id")
+        .query_param(
+            "refresh",
+            false,
+            "true: compute the status now rather than answer the kept one",
+        )
         .handler(get_project_status)
         .json_response_with_schema::<ProjectStatusDto>(openapi, StatusCode::OK, "The status")
         .error_400(openapi)

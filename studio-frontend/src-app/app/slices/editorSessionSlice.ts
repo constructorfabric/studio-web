@@ -6,6 +6,7 @@
  */
 
 import { createSlice, type FrontXApp, type ReducerPayload } from '@gears-frontx/react';
+import type { EditorRuntime } from '@/app/ports/editorPort';
 
 export type EditorSessionPhase = 'idle' | 'launching' | 'ready' | 'failed';
 
@@ -19,6 +20,8 @@ export type EditorSessionFailure =
   /** The readiness run failed or was cancelled. */
   | { kind: 'run'; error: string | null }
   | { kind: 'stopped' }
+  /** The person stopped it from the editor's bar; Try again starts a new one. */
+  | { kind: 'ended' }
   /** No run, and the record did not say running within one probe attempt. */
   | { kind: 'timeout' }
   /** The run or the record could not be read several times in a row (401, 403, 5xx); the console has the first. */
@@ -28,15 +31,38 @@ export type EditorSessionFailure =
   /** The portal itself threw while launching; the console has the error. */
   | { kind: 'unexpected' };
 
+/**
+ * A project source whose last clone or fetch failed (as the kit filling the shell's `editor.cloneProblems` port reports it, #1071): the IDE opens
+ * without it, or not at all, so the status over the editor says which and why while it waits.
+ */
+export interface EditorCloneProblem {
+  /** `owner/repo`. */
+  repository: string;
+  /** `branch_not_found`, `provider_refused`, …; the backend's sentence when the portal has no words for it. */
+  cause: string | null;
+  causeText: string | null;
+  action: string | null;
+  actionText: string | null;
+  /** The branch, for `branch_not_found`; the host's answer otherwise. */
+  detail: string | null;
+}
+
 export interface EditorSessionState {
   phase: EditorSessionPhase;
   failure: EditorSessionFailure | null;
   shown: boolean;
+  /** The project's sources that could not be cloned, as last read. */
+  clones: EditorCloneProblem[];
+  /**
+   * The IDE the session runs and what it can do (ADR-0080 §2), as its launch
+   * answered; `null` until then, and for a backend that does not say.
+   */
+  runtime: EditorRuntime | null;
 }
 
 const SLICE_KEY = 'app/editor-session' as const;
 
-const initialState: EditorSessionState = { phase: 'idle', failure: null, shown: false };
+const initialState: EditorSessionState = { phase: 'idle', failure: null, shown: false, clones: [], runtime: null };
 
 const {
   slice,
@@ -45,6 +71,8 @@ const {
   editorSessionReady,
   editorSessionFailed,
   editorSessionShown,
+  editorSessionClones,
+  editorSessionRuntime,
 } = createSlice({
   name: SLICE_KEY,
   initialState,
@@ -52,6 +80,14 @@ const {
     editorSessionReset: (state: EditorSessionState) => {
       state.phase = 'idle';
       state.failure = null;
+      state.clones = [];
+      state.runtime = null;
+    },
+    editorSessionRuntime: (state: EditorSessionState, action: ReducerPayload<EditorRuntime | null>) => {
+      state.runtime = action.payload;
+    },
+    editorSessionClones: (state: EditorSessionState, action: ReducerPayload<EditorCloneProblem[]>) => {
+      state.clones = action.payload;
     },
     editorSessionLaunching: (state: EditorSessionState) => {
       state.phase = 'launching';
@@ -85,6 +121,8 @@ export {
   editorSessionReady,
   editorSessionFailed,
   editorSessionShown,
+  editorSessionClones,
+  editorSessionRuntime,
 };
 export const EDITOR_SESSION_SLICE_KEY = SLICE_KEY;
 

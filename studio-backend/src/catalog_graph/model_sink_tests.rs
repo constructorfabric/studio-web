@@ -429,3 +429,51 @@ async fn a_v1_catalogue_can_return_to_graph_storage_without_needing_the_new_serv
     assert_eq!(forward.len(), 1);
     assert_eq!(forward[0].instance_id, original.instance_id);
 }
+
+/// Screen previews are kept in the graph store whatever the catalogue's
+/// storage. Before 2026-11-30 the model sink had no preview methods: the
+/// trait's defaults dropped every upload and read nothing back, so the
+/// product map never showed a picture.
+#[tokio::test]
+async fn screen_previews_are_kept_and_read_back_through_the_model_sink() {
+    let org = Uuid::new_v4();
+    let (sink, legacy, _port) = rig();
+    let picture = GtsNode {
+        type_id: cgts::SCREEN_PREVIEW_TYPE,
+        instance_id: format!("{}cf.studio.preview.people.v1", cgts::SCREEN_PREVIEW_TYPE),
+        value: json!({"component": "@acme/people-mfe", "commit": "abc", "route": "/people", "image": "data:,x"}),
+    };
+    sink.write_previews(&ctx(org), std::slice::from_ref(&picture))
+        .await
+        .unwrap();
+
+    let read = sink.previews(&ctx(org), "@acme/people-mfe").await.unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0]["route"], "/people");
+    // Kept in the graph store, not as a model object.
+    assert_eq!(
+        legacy
+            .previews(&ctx(org), "@acme/people-mfe")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    // Another organization sees none of them.
+    assert!(
+        sink.previews(&ctx(Uuid::new_v4()), "@acme/people-mfe")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    sink.delete_previews(&ctx(org), std::slice::from_ref(&picture.instance_id))
+        .await
+        .unwrap();
+    assert!(
+        sink.previews(&ctx(org), "@acme/people-mfe")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

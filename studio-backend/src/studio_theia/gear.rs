@@ -46,6 +46,10 @@ impl Default for StudioTheiaGear {
 #[async_trait]
 impl Gear for StudioTheiaGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start.
+        if crate::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         let cfg: StudioTheiaConfig = ctx.config_or_default()?;
         // Remember the path even when disabled, so REST still mounts the (503)
         // ingress at the configured location.
@@ -95,10 +99,15 @@ impl Gear for StudioTheiaGear {
 
         // Publish the in-process client so other gears can drive the IDE
         // without going through HTTP themselves.
+        let client: Arc<dyn TheiaControlClientV1> =
+            Arc::new(TheiaControlLocalClient::new(service.clone()));
         ctx.client_hub()
-            .register::<dyn TheiaControlClientV1>(Arc::new(TheiaControlLocalClient::new(
-                service.clone(),
-            )));
+            .register::<dyn TheiaControlClientV1>(Arc::clone(&client));
+        // The core's IDE port: what studio-notify and studio-kits ask of it.
+        ctx.client_hub()
+            .register::<dyn crate::ide_bridge::IdeBridge>(Arc::new(
+                crate::studio_theia::ide_bridge::TheiaIdeBridge(client),
+            ));
 
         self.service
             .set(service)
@@ -114,6 +123,9 @@ impl RestApiCapability for StudioTheiaGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
         let path = self
             .ingress_path
             .get()

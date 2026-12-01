@@ -75,7 +75,7 @@ pub enum ConnectorCategory {
     /// it, and only the server uses its credential.
     Registry,
     /// A platform that builds and runs products on hardware it allocates
-    /// (Constructor Research, ADR-0049). Signed in to, not pasted.
+    /// (Constructor Research, ADR-0049). Signed in to, or its own key pasted.
     Compute,
     /// A service an assembly strategy runs on (ADR-0074, amendment): an
     /// organization's kit names the strategy, the connection holds the
@@ -110,6 +110,10 @@ impl ConnectorCategory {
 pub struct DriverIdentity {
     pub account: String,
     pub display_name: Option<String>,
+    /// The account's picture, when the provider serves one with the
+    /// identity (GitLab's `/user` does). Shown beside the account so a
+    /// person recognises it; never fetched by Studio itself.
+    pub avatar_url: Option<String>,
     /// What else the test looked at, beside the credential working: a
     /// cluster's rights the bootstrap manifest gives (ADR-0043). Reported,
     /// never a failed test. Empty for most providers.
@@ -356,6 +360,11 @@ pub struct RemoteComment {
     pub id: String,
     /// Number of the issue/PR this comment is on.
     pub target_number: i64,
+    /// Whether it is on a pull request (`Some(true)`) or an issue
+    /// (`Some(false)`), for a provider that numbers the two separately
+    /// (GitLab: issue 5 and merge request 5 are different items). `None`
+    /// where one sequence of numbers covers both, as on GitHub.
+    pub target_is_pull_request: Option<bool>,
     pub author: Option<String>,
     pub body: Option<String>,
     pub url: Option<String>,
@@ -468,6 +477,29 @@ pub enum DownloadTarget {
     BuildArtifact(i64),
     ReleaseAsset(i64),
 }
+
+/// Why a provider gives no download link for a file it does have: it serves
+/// the file itself rather than through a signed link (a GitLab with its
+/// artifacts on local storage). The caller then fetches it with
+/// [`ConnectorDriver::download`], on the connection's credential, and
+/// streams it on: the credential never reaches the browser.
+#[derive(Debug, Clone)]
+pub struct DownloadNeedsProxy {
+    pub provider: &'static str,
+}
+
+impl std::fmt::Display for DownloadNeedsProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} serves this file itself rather than through a signed link; Studio \
+             downloads it on the caller's behalf",
+            self.provider
+        )
+    }
+}
+
+impl std::error::Error for DownloadNeedsProxy {}
 
 /// One CI workflow of a repository: what the sync reads its runs by. Its
 /// name comes with every run.
@@ -591,6 +623,166 @@ pub struct SentMessage {
     pub id: Option<String>,
 }
 
+/* ── The form a connection is made with ──
+ *
+ * What the portal draws when somebody adds a connection, said by the driver
+ * so a client needs no code of its own per provider: which fields, in which
+ * order, of what kind, and who may hold the connection.
+ */
+
+/// What kind of input a form field is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// One line of text.
+    Text,
+    /// A credential: hidden while typed, never shown back.
+    Secret,
+    /// An address.
+    Url,
+    /// One of [`FormField::choices`]. No driver offers a choice yet; the
+    /// kind is part of the form's vocabulary so a client draws one when it does.
+    #[allow(dead_code)]
+    Select,
+}
+
+impl FieldKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Secret => "secret",
+            Self::Url => "url",
+            Self::Select => "select",
+        }
+    }
+}
+
+/// One field of the form a connection is made with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormField {
+    /// Where the value goes: [`FormField::BASE_URL`], [`FormField::TOKEN`],
+    /// or else the name of one of the connection's options.
+    pub name: String,
+    /// What the field is called above it.
+    pub label: String,
+    pub kind: FieldKind,
+    /// Whether the connection cannot be saved without it.
+    pub required: bool,
+    /// A sentence beside the field; empty when there is none.
+    pub hint: String,
+    /// What the empty field shows.
+    pub placeholder: String,
+    /// A shape the value comes in that a client may help with: `kubeconfig`
+    /// (a file or pasted YAML whose cluster server is the address).
+    pub format: Option<&'static str>,
+    /// A regular expression the whole value matches.
+    pub pattern: Option<&'static str>,
+    pub max_length: Option<u32>,
+    /// A [`FieldKind::Select`]'s choices: value, then label.
+    pub choices: Vec<(String, String)>,
+}
+
+impl FormField {
+    /// The field whose value is the connection's address.
+    pub const BASE_URL: &'static str = "base_url";
+    /// The field whose value is the connection's credential.
+    pub const TOKEN: &'static str = "token";
+
+    fn new(name: &str, label: &str, kind: FieldKind) -> Self {
+        Self {
+            name: name.to_owned(),
+            label: label.to_owned(),
+            kind,
+            required: false,
+            hint: String::new(),
+            placeholder: String::new(),
+            format: None,
+            pattern: None,
+            max_length: None,
+            choices: Vec::new(),
+        }
+    }
+
+    /// The address, offered with the provider's default: required when it
+    /// has none.
+    pub fn base_url(default_base_url: &str) -> Self {
+        Self {
+            required: default_base_url.is_empty(),
+            placeholder: default_base_url.to_owned(),
+            ..Self::new(Self::BASE_URL, "Instance URL", FieldKind::Url)
+        }
+    }
+
+    /// The credential.
+    pub fn token(label: &str, placeholder: &str, required: bool) -> Self {
+        Self {
+            required,
+            placeholder: placeholder.to_owned(),
+            ..Self::new(Self::TOKEN, label, FieldKind::Secret)
+        }
+    }
+
+    /// One of the connection's options.
+    pub fn option(name: &str, label: &str, kind: FieldKind) -> Self {
+        Self::new(name, label, kind)
+    }
+
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+
+    pub fn hint(mut self, hint: &str) -> Self {
+        self.hint = hint.to_owned();
+        self
+    }
+
+    #[allow(
+        dead_code,
+        reason = "part of the form-field builder; no driver sets one yet"
+    )]
+    pub fn placeholder(mut self, placeholder: &str) -> Self {
+        self.placeholder = placeholder.to_owned();
+        self
+    }
+
+    pub fn format(mut self, format: &'static str) -> Self {
+        self.format = Some(format);
+        self
+    }
+
+    pub fn pattern(mut self, pattern: &'static str) -> Self {
+        self.pattern = Some(pattern);
+        self
+    }
+
+    pub fn max_length(mut self, max_length: u32) -> Self {
+        self.max_length = Some(max_length);
+        self
+    }
+}
+
+/// Who may hold a connection of a provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    /// The organization or a person: the form offers both.
+    Any,
+    /// Only the organization uses it (a cluster, a registry, a service): a
+    /// person's own profile does not offer it, and the form starts there.
+    Organization,
+    /// A person's own account (one signed in to): the form starts there.
+    Personal,
+}
+
+impl Holder {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Organization => "organization",
+            Self::Personal => "personal",
+        }
+    }
+}
+
 #[async_trait]
 pub trait ConnectorDriver: Send + Sync + 'static {
     /// Stable provider key used in the API and the UI (`gitlab`, `github`).
@@ -656,10 +848,27 @@ pub trait ConnectorDriver: Send + Sync + 'static {
      */
 
     /// Whether a connection is made by signing in rather than by pasting a
-    /// credential. A signed-in provider's connections are never created from
-    /// a pasted one: what it stores is not what a call is made with.
+    /// credential. A signed-in provider's connections are created from a
+    /// pasted one only when it also [takes a pasted key](Self::takes_pasted_key):
+    /// what a sign-in stores is otherwise not what a call is made with.
     fn signs_in(&self) -> bool {
         false
+    }
+
+    /// Whether a connection may be made with a pasted credential. Every
+    /// provider that does not sign in does; one that signs in may too, when
+    /// its own access key is a credential a call is made with as it is
+    /// (Constructor Research's `rk-` key).
+    fn takes_pasted_key(&self) -> bool {
+        !self.signs_in()
+    }
+
+    /// Refuse a pasted credential that cannot be this provider's, in a
+    /// sentence a person can act on, before it is tested. Most providers take
+    /// any text and let the test decide.
+    fn check_pasted_key(&self, token: &str) -> anyhow::Result<()> {
+        let _ = token;
+        Ok(())
     }
 
     /// Where to send the person to sign in, bound to `state` and the PKCE
@@ -753,6 +962,44 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         ""
     }
 
+    /// The form a connection of this provider is made with, in the order a
+    /// client draws it. By default the address (none for a
+    /// [fixed target](Self::fixed_target), whose credential is its whole
+    /// address) and the credential.
+    fn form_fields(&self) -> Vec<FormField> {
+        let mut fields = Vec::new();
+        if !self.fixed_target() {
+            fields.push(FormField::base_url(self.default_base_url()));
+        }
+        fields.push(FormField::token(
+            self.credential_label(),
+            self.credential_hint(),
+            !self.token_optional(),
+        ));
+        fields
+    }
+
+    /// Who may hold a connection of this provider. By default a signed-in
+    /// account is a person's own, and what only the server uses (a cluster,
+    /// a registry, a service) is the organization's.
+    fn holder(&self) -> Holder {
+        if self.signs_in() {
+            return Holder::Personal;
+        }
+        match self.category() {
+            ConnectorCategory::Cluster
+            | ConnectorCategory::Registry
+            | ConnectorCategory::Service => Holder::Organization,
+            _ => Holder::Any,
+        }
+    }
+
+    /// Whether the [holder](Self::holder) is the only one: the form then
+    /// offers no choice.
+    fn holder_fixed(&self) -> bool {
+        false
+    }
+
     /// Verify the credential and report whose it is.
     async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity>;
 
@@ -787,8 +1034,16 @@ pub trait ConnectorDriver: Send + Sync + 'static {
 
     /// Issues in one repository. `since` (RFC 3339) narrows to items updated at
     /// or after that instant for incremental sync; `page` is 1-based and
-    /// `per_page` caps one page — the caller pages until a short page comes
-    /// back. Defaulted so a non-source driver stays a small, local job.
+    /// `per_page` caps one page — the caller pages until an empty page comes
+    /// back ([`Self::list_issue_page`] says when an empty answer is not the
+    /// end). Defaulted so a non-source driver stays a small, local job.
+    ///
+    /// Ordered newest *created* first -- as are pull requests and the
+    /// repository-wide comments, and commits newest first. A sync out of time
+    /// stops at a page and the next attempt asks for that page again
+    /// (`artifact_ingest::listing_cursor`); that holds only while a page
+    /// boundary stays put as the repository changes, which an order by last
+    /// update does not give.
     async fn list_issues(
         &self,
         auth: &ConnectionAuth,
@@ -802,6 +1057,30 @@ pub trait ConnectorDriver: Send + Sync + 'static {
             "{} does not expose issues",
             self.display_name()
         ))
+    }
+
+    /// One page of [`Self::list_issues`], and whether the provider had
+    /// anything on that page at all.
+    ///
+    /// The two differ where the provider's issue listing holds more than
+    /// issues: GitHub's lists pull requests too, and the driver drops them, so
+    /// a page of nothing but pull requests answers no issues although the
+    /// listing goes on. The sync walks until this says the provider's page was
+    /// empty; walking until no issues came back stopped a repository's issues
+    /// at its first page of pull requests.
+    async fn list_issue_page(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<(Vec<RemoteIssue>, bool)> {
+        let issues = self
+            .list_issues(auth, repo_full_path, since, page, per_page)
+            .await?;
+        let more = !issues.is_empty();
+        Ok((issues, more))
     }
 
     /// Pull/merge requests in one repository. Same paging and `since` contract
@@ -832,6 +1111,47 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         number: i64,
     ) -> anyhow::Result<Vec<String>> {
         let _ = (auth, repo_full_path, number);
+        Ok(Vec::new())
+    }
+
+    /// How many reads about single items of one repository -- one pull
+    /// request's files, above -- a sync may keep in flight at once.
+    ///
+    /// One by default, which keeps a provider that asks for serial requests
+    /// (GitHub's secondary rate limits punish concurrency) as it was. A
+    /// driver that waits out a throttle for all of its requests together can
+    /// say more: a repository with thousands of pull requests is thousands of
+    /// round trips, and one after another they do not fit in a sync.
+    fn item_read_concurrency(&self) -> usize {
+        1
+    }
+
+    /// Whether this provider's comments are read item by item
+    /// ([`Self::list_item_comments`]) rather than as one repository-wide
+    /// listing ([`Self::list_comments`]).
+    ///
+    /// GitLab has no project-wide listing of notes: they hang off each merge
+    /// request and issue, one call per item. GitHub has one, but reads its
+    /// comments per item too, for the cursor below. The sync then reads them per
+    /// item, several in flight, and marks each item read at the state it was
+    /// read in, so a sync that runs out of time leaves a cursor the next one
+    /// goes on from (`artifact_ingest::item_comments`).
+    fn comments_per_item(&self) -> bool {
+        false
+    }
+
+    /// The comments on one issue (`is_pull_request` false) or pull request,
+    /// every one of them, for a driver whose [`Self::comments_per_item`] is
+    /// true. `since` narrows as in [`Self::list_comments`]. Defaulted to none.
+    async fn list_item_comments(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        is_pull_request: bool,
+        number: i64,
+    ) -> anyhow::Result<Vec<RemoteComment>> {
+        let _ = (auth, repo_full_path, since, is_pull_request, number);
         Ok(Vec::new())
     }
 
@@ -933,6 +1253,21 @@ pub trait ConnectorDriver: Send + Sync + 'static {
             "{} cannot hand out download links through this connection",
             self.display_name()
         ))
+    }
+
+    /// The file `target` names, as a response to read or stream: what a
+    /// server-side reader (a pipeline's manifest) and Studio's own download
+    /// route use, for a provider whose [`Self::download_link`] may answer
+    /// [`DownloadNeedsProxy`]. Defaulted to fetching the signed link, with no
+    /// credential, as it is meant to be fetched.
+    async fn download(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        target: DownloadTarget,
+    ) -> anyhow::Result<reqwest::Response> {
+        let url = self.download_link(auth, repo_full_path, target).await?;
+        Ok(reqwest::get(&url).await?.error_for_status()?)
     }
 
     /// The jobs of one CI run's latest attempt, by the provider's run id.

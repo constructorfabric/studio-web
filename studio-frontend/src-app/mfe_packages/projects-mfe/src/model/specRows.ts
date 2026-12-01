@@ -5,7 +5,6 @@
  * `shared/useSpecsLoad.tsx`.
  */
 
-import { matchesSearch } from '@constructor-studio/mfe-shared';
 import type {
   BindingState,
   DocumentTypeDto,
@@ -23,6 +22,8 @@ export interface SpecType {
   proposed: boolean;
   /** 0..1, only on a proposed type that came with one. */
   confidence: number | null;
+  /** Confirmed by the project's spec pipeline, not a person. */
+  auto: boolean;
 }
 
 export type SpecReview =
@@ -62,6 +63,8 @@ export interface SpecRow {
   typeEditable: boolean;
   /** What Check may send (#691): typed, and a binding or a Studio document. */
   checkable: boolean;
+  /** Its last validation verdict says it does not conform: what the Overview and the projects table count as failing. */
+  failing: boolean;
 }
 
 function folderOf(path: string): string {
@@ -109,6 +112,7 @@ export function buildSpecRows(
           name: names.get(row.type_key) ?? row.type_key,
           proposed,
           confidence: proposed ? row.confidence : null,
+          auto: row.state === 'confirmed' && row.auto_confirmed === true,
         }
       : null;
     const typeEditable = row.origin === 'repository' && !row.id.startsWith('candidate:');
@@ -127,6 +131,7 @@ export function buildSpecRows(
         type !== null &&
         row.state !== 'not_a_document' &&
         (row.origin === 'authored' || typeEditable),
+      failing: row.conforms === false,
     };
   });
 }
@@ -144,6 +149,10 @@ function keptBy(filter: SpecsFilter, row: SpecRow): boolean {
       return true;
     case 'with_findings':
       return row.review.kind === 'findings';
+    // The server's count (`spec_rows::summary`): a settled type and a verdict
+    // that does not conform, so the Overview's "N failing specs" opens N rows.
+    case 'failing':
+      return keptBy('type_confirmed', row) && row.failing;
     case 'check_needed':
       return row.review.kind === 'check_needed';
     case 'type_not_set':
@@ -162,11 +171,14 @@ export interface SpecsQuery {
 }
 
 export function filterSpecRows(rows: readonly SpecRow[], query: SpecsQuery): SpecRow[] {
+  const needle = query.search.trim().toLowerCase();
   return rows.filter(
     (row) =>
       keptBy(query.filter, row) &&
       (query.documentType === null || row.type?.key === query.documentType) &&
-      matchesSearch(query.search, row.name, row.location)
+      (!needle ||
+        row.name.toLowerCase().includes(needle) ||
+        row.location.toLowerCase().includes(needle))
   );
 }
 

@@ -32,3 +32,39 @@
   height: var(--icon-size-xs);
   color: var(--muted-foreground);
 }
+
+/* The level above the name, as the prototype's path names it. */
+.text {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.caps {
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.list .slot[aria-current='page'] {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+/* A row of the path's menus: a long name ends in an ellipsis. */
+.rowName {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A submenu: a long list scrolls inside it, and it never outgrows a phone. */
+.submenu {
+  max-height: min(20rem, 60vh);
+  max-width: calc(100vw - 2 * var(--space-4));
+  overflow-y: auto;
+}

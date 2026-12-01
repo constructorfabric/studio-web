@@ -19,22 +19,20 @@ export const ROUTE_NAME = /^[a-z][a-z0-9-]*$/;
 /** The root domain key the shell projects. A valid `name`; `route.test.ts` proves it. */
 export const SCREEN_DOMAIN_KEY = 'screen' as DomainKey;
 
-/** The editor's token: the project-level screen an artifact opens on */
-export const EDITOR_SCREEN_TOKEN = 'space';
-
 export interface ShellRoute {
   token: string;
   org?: string;
   workspace?: string;
   project?: string;
   section?: string;
+  view?: string;
   artifact?: string;
   repository?: string;
   path?: string;
   kind?: string;
 }
 
-const PARAM_ORDER = ['org', 'workspace', 'project', 'section', 'artifact', 'repository', 'path', 'kind'] as const;
+const PARAM_ORDER = ['org', 'workspace', 'project', 'section', 'view', 'artifact', 'repository', 'path', 'kind'] as const;
 type RouteParam = (typeof PARAM_ORDER)[number];
 
 export function routeToParams(route: ShellRoute): Param[] {

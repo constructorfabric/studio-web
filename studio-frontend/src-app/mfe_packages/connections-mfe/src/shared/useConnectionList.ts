@@ -1,54 +1,61 @@
 // @cpt-algo:cpt-studiofrontend-algo-connection-list-read:p2
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiRegistry, useApiQuery, useQueryCache } from '@gears-frontx/react';
-import {
-  ConnectorsApiService,
-  type ListRows,
-  type OrganizationRef,
-  useListRows,
-  useOrganization,
-} from '@constructor-studio/mfe-shared';
-import { matchesQuery, type ConnectionRow } from '../model/connection';
+import { apiRegistry, useApiQuery } from '@gears-frontx/react';
+import { type ConnectionDto, ConnectorsApiService, type OrganizationRef, useOrganization } from '@constructor-studio/mfe-shared';
 
-export interface ConnectionListView extends ListRows<ConnectionRow> {
+export interface ConnectionRow {
+  /** The connection's id: the grid's row key. */
+  id: string;
+  connection: ConnectionDto;
+  providerName: string;
+}
+
+export interface ConnectionListView {
+  /** Every connection of the organization: the grid searches and pages them. */
+  rows: ConnectionRow[];
   loading: boolean;
   failed: boolean;
   org: OrganizationRef | null;
-  total: number;
+  /** Reads the connections again, after a failed read. */
   retry: () => void;
 }
 
-function searchConnections(rows: readonly ConnectionRow[], query: string): readonly ConnectionRow[] {
-  // @cpt-begin:cpt-studiofrontend-algo-connection-list-read:p2:inst-4
-  return rows.filter((row) => matchesQuery(row, query));
-  // @cpt-end:cpt-studiofrontend-algo-connection-list-read:p2:inst-4
+// @cpt-begin:cpt-studiofrontend-algo-connection-list-read:p2:inst-4
+/**
+ * What the grid's search matches, case-insensitively, as a substring: the
+ * name, the account (what tells two GitHub rows apart), and the provider by
+ * its wire key and by its display name.
+ */
+export function connectionSearchTexts(row: ConnectionRow): string[] {
+  const { label, account, provider } = row.connection;
+  return [label, account, provider, row.providerName];
 }
+// @cpt-end:cpt-studiofrontend-algo-connection-list-read:p2:inst-4
 
 export function useConnectionList(): ConnectionListView {
   const connectors = apiRegistry.getService(ConnectorsApiService);
-  const cache = useQueryCache();
   const { org, loading: orgLoading } = useOrganization();
-  const tenantId = org?.id ?? '';
 
   // @cpt-begin:cpt-studiofrontend-algo-connection-list-read:p2:inst-2
   const { data: providerData, isLoading: providersLoading } = useApiQuery(connectors.providers);
   // @cpt-end:cpt-studiofrontend-algo-connection-list-read:p2:inst-2
 
   // @cpt-begin:cpt-studiofrontend-algo-connection-list-read:p2:inst-1
-  const listing = connectors.connections({ tenantId });
+  const listing = connectors.connections({ tenantId: org?.id ?? '' });
   const {
     data: connectionData,
     isLoading: connectionsLoading,
     isError: connectionsFailed,
+    refetch,
   } = useQuery({
     queryKey: listing.key,
     queryFn: ({ signal }) => listing.fetch({ signal }),
-    enabled: Boolean(tenantId),
+    enabled: Boolean(org?.id),
   });
   // @cpt-end:cpt-studiofrontend-algo-connection-list-read:p2:inst-1
 
-  const all = useMemo<ConnectionRow[]>(() => {
+  const rows = useMemo<ConnectionRow[]>(() => {
     const names = new Map(
       (providerData?.items ?? []).map((provider) => [provider.provider, provider.display_name])
     );
@@ -61,20 +68,13 @@ export function useConnectionList(): ConnectionListView {
     }));
   }, [providerData, connectionData]);
 
-  const rows = useListRows(all, searchConnections);
-
-  const retry = useCallback(() => {
-    void cache.invalidate(connectors.connections({ tenantId }));
-  }, [cache, connectors, tenantId]);
-
   // @cpt-begin:cpt-studiofrontend-algo-connection-list-read:p2:inst-6
   return {
+    rows,
     loading: orgLoading || providersLoading || connectionsLoading,
     failed: connectionsFailed,
     org,
-    total: all.length,
-    retry,
-    ...rows,
+    retry: () => void refetch(),
   };
   // @cpt-end:cpt-studiofrontend-algo-connection-list-read:p2:inst-6
 }

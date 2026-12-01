@@ -1,9 +1,6 @@
 //! What another gear uses of the artifact graph: the scrubbing every graph
-//! write needs, and the sync's identity to the GitHub mirror.
-
-/// Who the artifact sync is when it reads through the GitHub mirror; the
-/// Studio PDP lets only it reach the mirror (#1094).
-pub use super::mirror_identity::MirrorSyncIdentity;
+//! write needs. The sync's identity reaches the PDP through its port
+//! (`studio_authz_plugin::MirrorSyncSubject`), not from here.
 
 #[cfg(feature = "graph")]
-pub(crate) use super::graph_backend::{str_without_nul, without_nul};
+pub(crate) use super::graph_backend::without_nul;

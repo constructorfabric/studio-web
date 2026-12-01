@@ -1340,6 +1340,32 @@ pub fn traces_to_edge(from: &str, to: &str) -> GtsEdge {
     }
 }
 
+// What this gear registers, contributed to the offline GTS inventory
+// (`crate::gts_inventory`, ADR-0079 §4).
+inventory::submit! {
+    crate::gts_inventory::GtsSchemas {
+        gear: "studio-artifact-ingest",
+        schemas: inventory_entries,
+    }
+}
+
+/// This gear's documents as the inventory records them.
+fn inventory_entries() -> Vec<serde_json::Value> {
+    use crate::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
+    let gear = "studio-artifact-ingest";
+    let mut out: Vec<serde_json::Value> = type_schemas()
+        .into_iter()
+        .map(|s| entry(TYPES_REGISTRY, gear, BOOT_FAILS, s))
+        .collect();
+    for s in graph_node_type_schemas()
+        .into_iter()
+        .chain(graph_edge_type_schemas())
+    {
+        out.push(entry(GRAPH_STORAGE, gear, BOOT_FAILS, s));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -1451,6 +1477,7 @@ mod tests {
                 target: NumberRef {
                     repo: None,
                     number: 3,
+                    ..Default::default()
                 },
             },
             Mention {
@@ -1458,6 +1485,7 @@ mod tests {
                 target: NumberRef {
                     repo: Some("o/r".into()),
                     number: 9,
+                    ..Default::default()
                 },
             },
         ];

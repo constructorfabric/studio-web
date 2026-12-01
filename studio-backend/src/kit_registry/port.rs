@@ -11,6 +11,9 @@
 //!   decision 5: `KIT_NOT_INSTALLED`). studio-environments asks for the
 //!   Constructor Research kit ([`CONSTRUCTOR_RESEARCH_KIT`]), studio-product
 //!   for the Gears matcher kit ([`GEARS_MATCHER_KIT`]).
+//! - [`ProjectPhases`]: every project's phase in an organization (Project
+//!   lifecycle) -- what studio-organizations' rollups carry on a project's
+//!   row, so the projects list shows it without a request per row.
 
 use std::sync::Arc;
 
@@ -23,6 +26,8 @@ pub use super::gate::{
     KIT_NOT_INSTALLED, KitRefusal, require_kit, sync_wanted, tool_refusal, with_claimed_routes,
 };
 use super::installed::{KitInstaller, Refusal};
+/// A kit's passport (`kit.gdl`), which the component catalogue reads too.
+pub(crate) use super::kit_gdl;
 pub use super::manifest::STRATEGY_CONTRACTS;
 pub(crate) use super::manifest::{
     KitManifest, PROJECT_CREATION_STEPS, project_type_kit, project_type_kits,
@@ -158,7 +163,7 @@ impl ProjectKitRequests for KitRequests {
                 Refusal::Forbidden(reason) => {
                     anyhow::anyhow!("refused ({reason}): the run may only type its own new project")
                 }
-                other => anyhow::anyhow!("{other:?}"),
+                other => anyhow::anyhow!("{other}"),
             })
     }
 
@@ -166,7 +171,7 @@ impl ProjectKitRequests for KitRequests {
         self.installer
             .project_types(organization)
             .await
-            .map_err(|failure| anyhow::anyhow!("{failure:?}"))
+            .map_err(|failure| anyhow::anyhow!("{failure}"))
     }
 
     async fn requested(
@@ -275,7 +280,7 @@ impl KitPresence for InstalledKits {
         } else {
             self.installer.installed(ctx, tenant).await
         }
-        .map_err(|refusal| anyhow::anyhow!("the installed kits could not be read: {refusal:?}"))?;
+        .map_err(|refusal| anyhow::anyhow!("the installed kits could not be read: {refusal}"))?;
         // A retired slug applies where every kit it resolves to does
         // (ADR-0071 §8), for a gear that still asks by it.
         Ok(super::aliases::with_retired(&installed.effective)
@@ -294,7 +299,7 @@ impl KitPresence for InstalledKits {
         } else {
             self.installer.installed(ctx, tenant).await
         }
-        .map_err(|refusal| anyhow::anyhow!("the installed kits could not be read: {refusal:?}"))?;
+        .map_err(|refusal| anyhow::anyhow!("the installed kits could not be read: {refusal}"))?;
         let mut out = Vec::new();
         for k in &installed.effective {
             let manifest = if k.shelf == super::service::SHELF_ORGANIZATION {
@@ -316,4 +321,20 @@ impl KitPresence for InstalledKits {
         }
         Ok(out)
     }
+}
+
+/// Every project's phase in an organization: the projects of
+/// Project lifecycle's lifecycle (`project.phase`, ADR-0068 §7). The kit's
+/// function registers it on the hub, started through the
+/// kit-runtime port (ADR-0079).
+#[async_trait]
+pub trait ProjectPhases: Send + Sync + 'static {
+    /// The phase of each project of `org` that has one, by project id; `None`
+    /// where Project lifecycle does not apply to `org`. The caller acts in
+    /// `org` and has been shown to reach it.
+    async fn phases_in(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+    ) -> anyhow::Result<Option<std::collections::HashMap<Uuid, String>>>;
 }

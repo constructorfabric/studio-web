@@ -4,33 +4,36 @@ import {
   Alert,
   AlertDescription,
   Button,
+  DataGrid,
   DataGridEmptyStatePlugin,
   DataGridFiltersPlugin,
   DataGridOrderPlugin,
   DataGridPaginationPlugin,
   DataGridRowSelectPlugin,
   DataGridTextSearchPlugin,
-  Empty,
-  EmptyActions,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
   filterTagGroup,
   useDataGrid,
   type DataGridFiltersPluginApi,
   type DataGridTextSearchPluginApi,
 } from '@gears-frontx/ui-kit';
 import { FileText, Plug } from 'lucide-react';
-import { LIST_PAGE_LIMITS, ListGrid, useThemedRoot } from '@constructor-studio/mfe-shared';
 import { useSpecsText } from '../../../../i18n';
 import { requestOpenSpec } from '../../../../actions/artifactActions';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
 import { documentTypeOptions, specsFooter, type SpecRow } from '../../../../model/specRows';
 import { isSpecsFilter, SPECS_FILTERS } from '../../../../model/specsFilter';
-import { tagGroupChoice } from '../../../../shared/dataGridFilters';
+import {
+  GRID_PAGE_LIMITS,
+  GridEmpty,
+  GridFailed,
+  GridFooter,
+  tagGroupChoice,
+  useThemedRoot,
+} from '@constructor-studio/mfe-shared/grid';
 import { SPECS_FILTER_KEYS, useSpecsLoad } from '../../../../shared/useSpecsLoad';
 import { specsSelected, specsShown } from '../../../../slices/specsCheckSlice';
+import { proposedTypes } from '../../../../slices/typeDecisionSlice';
+import { proposedTargets } from '../../../../model/specsConfirm';
 import {
   SPECS_FILTER_SLICE_KEY,
   setSpecsDocumentType,
@@ -38,6 +41,7 @@ import {
   setSpecsSearch,
 } from '../../../../slices/specsFilterSlice';
 import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
+import { screenView } from '@constructor-studio/mfe-shared';
 import { UploadPanel } from '../../upload/UploadPanel';
 import { SpecsCellsContext, specsColumns, type SpecsCells } from './specsColumns';
 import styles from './SpecsTable.module.css';
@@ -61,7 +65,10 @@ const FiltersFromSlice: React.FC<{ read: boolean }> = ({ read }) => {
     throw new Error('FiltersFromSlice must come after DataGridTextSearchPlugin and DataGridFiltersPlugin');
   }
   const dispatch = useAppDispatch();
-  const [seed] = useState(useAppSelector((state) => state[SPECS_FILTER_SLICE_KEY]));
+  const saved = useAppSelector((state) => state[SPECS_FILTER_SLICE_KEY]);
+  const [seed] = useState(() => screenView(window.location.search) === 'failing-specs'
+    ? { search: '', filter: 'failing' as const, documentType: null }
+    : saved);
   const seeding = useRef(seed.search !== '' || seed.filter !== 'all' || seed.documentType !== null);
   const query = search.useQuery();
   const filter = tagGroupChoice(filters.useState(SPECS_FILTER_KEYS.filter));
@@ -94,32 +101,21 @@ const SpecsEmpty: React.FC = () => {
   const t = useSpecsText();
   const bridge = useMfeBridge();
   const cells = useContext(SpecsCellsContext);
-  const searching = useDataGrid().useStore((state) => state.hasActiveFilters);
-  if (searching) {
-    return (
-      <Empty className={styles.empty}>
-        <EmptyHeader>
-          <EmptyDescription>{t('no_matches')}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
   return (
-    <Empty className={styles.empty}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <FileText />
-        </EmptyMedia>
-        <EmptyTitle>{t('empty_title')}</EmptyTitle>
-        <EmptyDescription>{t('empty_note')}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyActions>
-        {cells && <UploadDocumentsButton projectId={cells.projectId} />}
-        <Button size="sm" icon={<Plug />} onClick={() => openSourcesConnect(bridge)}>
-          {t('empty_connect')}
-        </Button>
-      </EmptyActions>
-    </Empty>
+    <GridEmpty
+      noMatches={t('no_matches')}
+      icon={<FileText />}
+      title={t('empty_title')}
+      note={t('empty_note')}
+      actions={
+        <>
+          {cells && <UploadDocumentsButton projectId={cells.projectId} />}
+          <Button size="sm" icon={<Plug />} onClick={() => openSourcesConnect(bridge)}>
+            {t('empty_connect')}
+          </Button>
+        </>
+      }
+    />
   );
 };
 
@@ -169,6 +165,17 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
     if (snapshot) dispatch(specsShown(snapshot.shown));
   }, [dispatch, snapshot]);
 
+  // Bulk *Confirm* counts every proposed type of the project, whatever the filters show.
+  useEffect(() => {
+    if (rows) dispatch(proposedTypes(proposedTargets(rows)));
+  }, [dispatch, rows]);
+  useEffect(
+    () => () => {
+      dispatch(proposedTypes(null));
+    },
+    [dispatch]
+  );
+
   // Check takes the ticked rows when there are any (#879). Every load clears them, and the kit says
   // so only while the grid is mounted: ticks left behind by a switch of section would be checked unseen.
   const select = useCallback(
@@ -196,57 +203,46 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
 
   // The kit's own error view is English and has no retry, and a failed reload has none at all.
   if (snapshot?.failed) {
-    return (
-      <div className={styles.failed}>
-        <p className={styles.error} role="alert">
-          {t('read_failed')}
-        </p>
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          {t('retry')}
-        </Button>
-      </div>
-    );
+    return <GridFailed message={t('read_failed')} retry={t('retry')} onRetry={onRetry} />;
   }
 
   const footer =
     snapshot && specsFooter(snapshot.rows, snapshot.sources.reviews_known, snapshot.filter);
   return (
     <div ref={findThemedRoot} className={styles.section}>
-      <UploadPanel projectId={projectId} projectName={projectName} className={styles.notice} />
+      <UploadPanel projectId={projectId} projectName={projectName} />
       {snapshot && !snapshot.sources.files_known && (
         <Alert className={styles.notice}>
           <AlertDescription>{t('files_unknown')}</AlertDescription>
         </Alert>
       )}
       <SpecsCellsContext.Provider value={cells}>
-        <ListGrid
+        <DataGrid
           name="specs"
           persistent="memory"
           columns={columns}
           load={load}
           portalContainer={container ?? undefined}
-          footer={
-            snapshot && footer && footer.total > 0
-              ? [
-                  t.count('footer_of', footer.total, { shown: snapshot.shown.length }),
-                  footer.findings !== null && t.count('footer_findings', footer.findings),
-                  projectName,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              : null
-          }
         >
           <DataGridTextSearchPlugin placeholder={t('search')} />
           <DataGridFiltersPlugin entities={filterEntities} isAllFiltersOptionVisible={false} />
           <FiltersFromSlice read={snapshot !== null && !snapshot.failed} />
           <DataGridRowSelectPlugin<SpecRow> visible={checkable} onSelectionChange={select} />
           <DataGridOrderPlugin />
-          <DataGridPaginationPlugin defaultLimit={LIST_PAGE_LIMITS[0]} limits={LIST_PAGE_LIMITS} />
+          <DataGridPaginationPlugin defaultLimit={GRID_PAGE_LIMITS[0]} limits={[...GRID_PAGE_LIMITS]} />
           <DataGridEmptyStatePlugin component={SpecsEmpty} />
           {reloadBridge}
-        </ListGrid>
+        </DataGrid>
       </SpecsCellsContext.Provider>
+      {snapshot && footer && footer.total > 0 && (
+        <GridFooter
+          parts={[
+            t.count('footer_of', footer.total, { shown: snapshot.shown.length }),
+            footer.findings !== null && t.count('footer_findings', footer.findings),
+            projectName,
+          ]}
+        />
+      )}
     </div>
   );
 };

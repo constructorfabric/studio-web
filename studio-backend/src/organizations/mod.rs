@@ -12,14 +12,22 @@
 //! resumed (see `service`).
 
 mod access_grants;
+/// The core's Overview port: kits' blocks on an organization's Overview (ADR-0079).
+pub(crate) mod blocks;
 #[cfg(test)]
 pub(crate) use access_grants::{
     ChangeError as AccessChangeError, save_document as save_access_document,
 };
 mod creation;
+/// The project creation port: kits' steps and fields of a new project (ADR-0079).
+mod creation_port;
 mod events;
+/// Which kit owns which part of a project's status and path (ADR-0079).
+pub(crate) mod kit_parts;
 pub mod logo;
 mod mcp;
+/// The cost metering port: what kits meter of an organization's spend (ADR-0079).
+pub(crate) mod metering_port;
 mod metrics;
 mod overview;
 pub(crate) mod project_create;
@@ -29,15 +37,38 @@ pub mod project_types;
 pub use logo::LOGO_METADATA_TYPE;
 /// The subject the organization gear acts as (its project creation run, the logo).
 pub use logo::SERVICE_SUBJECT_ID;
-/// The project status tool (`crate::mcp`).
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+// Where a project stands.
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-organizations",
+        order: 50,
+        tools: mcp::tools,
+    }
+}
 pub mod port;
+/// The repository metrics port: the metrics board's repository half (ADR-0079).
+pub(crate) mod repository_metrics_port;
 mod rest;
+/// The rollup counts port: what kits count per project for its row (ADR-0079).
+mod rollup_port;
 pub mod rollups;
 pub mod sdk;
 mod service;
-mod status;
-mod status_read;
+pub(crate) mod status;
+/// The project status port: kits' facts about a project (ADR-0079).
+pub(crate) mod status_port;
+pub(crate) mod status_read;
+/// What the project path (`crate::project_path`) reads of a product record, the
+/// same way the project status does.
+pub use status_read::product_record_facts;
+mod status_view; // a project's status kept, computed again in the background
+
+/// The types the kept project status needs in the model, for the kits' claims test.
+#[cfg(test)]
+pub(crate) fn declared_view_types() -> Vec<crate::domain_model::port::TypeNeed> {
+    status_view::VIEW.needs()
+}
 
 use std::sync::{Arc, OnceLock};
 
@@ -189,23 +220,18 @@ impl RestApiCapability for StudioOrganizationsGear {
             .map(|am| {
                 Arc::new(rollups::Sources {
                     am,
-                    documents: ctx
-                        .client_hub()
-                        .get::<dyn crate::documents::port::DocumentCounter>()
-                        .ok(),
-                    artifacts: ctx
-                        .client_hub()
-                        .get::<dyn crate::artifact_ingest::port::ArtifactCounter>()
-                        .ok(),
-                    signals: ctx
-                        .client_hub()
-                        .get::<dyn crate::artifact_ingest::port::ProjectSignalSource>()
-                        .ok(),
+                    documents: ctx.client_hub().get::<dyn port::DocumentCounter>().ok(),
+                    artifacts: ctx.client_hub().get::<dyn port::ArtifactCounter>().ok(),
+                    signals: ctx.client_hub().get::<dyn port::RowSignalSource>().ok(),
                     roster: ctx
                         .client_hub()
                         .get_scoped::<dyn crate::user_profile::OrganizationRoster>(
                             &ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
                         )
+                        .ok(),
+                    phases: ctx
+                        .client_hub()
+                        .get::<dyn crate::kit_registry::port::ProjectPhases>()
                         .ok(),
                 })
             });
@@ -225,6 +251,19 @@ impl RestApiCapability for StudioOrganizationsGear {
                 project_lines: overview::Answers::default(),
             })
         });
+        // A project's status, computed as this gear and kept
+        // (`status_view.rs`): a run per project, queued by a read of a stale
+        // one and after every sync of one of its repositories.
+        if let (Some(sources), Some(overview)) = (&sources, &overview) {
+            crate::tasks::sdk::register(Arc::new(crate::derived_view::DeriveTask::new(
+                Arc::new(status_view::StatusDerive {
+                    sources: Arc::clone(sources),
+                    overview: Arc::clone(overview),
+                }),
+                ctx.client_hub(),
+            )))?;
+            crate::derived_view::RecomputeOnSync::register(ctx.client_hub(), &status_view::VIEW);
+        }
         // The metrics board reads through the overview's sources, and admits
         // a caller the same way.
         let metrics = overview
@@ -341,3 +380,7 @@ fn build_service(ctx: &GearCtx) -> Option<Arc<OrganizationService>> {
         .with_hub(ctx.client_hub()),
     ))
 }
+
+#[cfg(test)]
+#[path = "ports_tests.rs"]
+mod ports_tests;

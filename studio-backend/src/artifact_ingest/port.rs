@@ -26,6 +26,12 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 
 /// Reads the working copy a sync left on disk.
+///
+/// Its working tree, as it stands, by the workspace (or project) tenant and
+/// directory -- the older of the two readers. A new reader of a project's
+/// repository uses [`ProjectCheckout`], which reads the commit the last sync
+/// read; the `*_synced_clone*` methods here read the legacy
+/// `STUDIO_ARTIFACT_WORKDIR` layout and go when it does.
 #[async_trait]
 pub trait RepoFileReader: Send + Sync + 'static {
     /// Every text file of one repository's checkout, as `(path, text)`.
@@ -142,6 +148,19 @@ pub trait RepoFileReader: Send + Sync + 'static {
         None
     }
 
+    /// The history of the checkout [`Self::read_repo_files`] reads: the
+    /// newest `max` commits of its `HEAD`, each with the files it changed.
+    /// Local git only, never the provider. `None` when there is no such
+    /// checkout -- the default, for a reader that keeps none.
+    async fn checkout_history(
+        &self,
+        _workspace_id: &str,
+        _repo_dir: &str,
+        _max: usize,
+    ) -> anyhow::Result<Option<CheckoutHistory>> {
+        Ok(None)
+    }
+
     /// One text file of the checkout [`Self::read_repo_files`] reads, by its
     /// repo-relative `path`. `None` when the checkout does not hold it as text.
     ///
@@ -175,6 +194,21 @@ pub trait RepoFileReader: Send + Sync + 'static {
     }
 }
 
+/// What a checkout on the server says of its own history
+/// ([`RepoFileReader::checkout_history`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CheckoutHistory {
+    /// The full SHA of `HEAD`: what the history was read at.
+    pub commit: String,
+    /// Newest first.
+    pub commits: Vec<LoggedCommit>,
+    /// The checkout holds only part of its history (a `--depth` clone): an
+    /// author missing here may only be missing from the clone.
+    pub shallow: bool,
+}
+
+pub(crate) use crate::connectors::sdk::git_checkout::LoggedCommit;
+
 /// Where a checkout stands in its repository's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitRevision {
@@ -183,6 +217,8 @@ pub struct GitRevision {
     /// The branch checked out; `None` on a detached `HEAD`.
     pub git_ref: Option<String>,
 }
+
+pub use crate::project_checkout::{CheckoutLayout, ProjectCheckout, SourceCheckout};
 
 /// `listing` with the text of the `wanted` paths only.
 pub fn text_of(
@@ -198,58 +234,9 @@ pub fn text_of(
         .collect()
 }
 
-/// How much of the artifact graph belongs to one scope.
-///
-/// A second seam, added for the portfolio's per-project counts.
-///
-/// WHY NOT THE LISTING ENDPOINT. `GET /v1/nodes` answers the same question, and
-/// the portfolio used to ask it that way — once per row, with `limit=1`,
-/// reading `total`. That limit saves nothing: the projection cannot narrow by
-/// payload, so the endpoint walks the tenant's whole typed node set and slices
-/// it in this process. Measured on studio-dev: 28,717 nodes, 31 MB and 144
-/// sequential round trips per call, a p95 of 8.06 s. A table of ten projects
-/// asked for that ten times, from a browser.
-///
-/// Through here it is asked once per rollup, against the projection this
-/// process already holds, and the caller is handed a number rather than a page
-/// it has to count.
-#[async_trait]
-pub trait ArtifactCounter: Send + Sync + 'static {
-    /// Nodes of `type_leaf` (`spec_finding`, `issue`, `file`, …) whose payload
-    /// names `scope` as its workspace or its project.
-    ///
-    /// `Ok(n)` means n. An `Err` means the count is UNKNOWN, which a caller
-    /// must not render as zero: "this project has no findings" and "nobody
-    /// could tell me" are different sentences on a screen people use to decide
-    /// where to look next.
-    async fn count_nodes(
-        &self,
-        ctx: &toolkit_security::SecurityContext,
-        type_leaf: &str,
-        scope: &str,
-    ) -> anyhow::Result<u32>;
-
-    /// [`Self::count_nodes`] for several projects at once, as a table of
-    /// projects asks: one question per type, not one per type and project.
-    ///
-    /// A project missing from the answer is UNKNOWN, by the same rule as an
-    /// `Err` above. Defaulted to one count per project, which keeps the
-    /// projects whose count failed out of the answer.
-    async fn count_nodes_in_projects(
-        &self,
-        ctx: &toolkit_security::SecurityContext,
-        type_leaf: &str,
-        projects: &[String],
-    ) -> std::collections::HashMap<String, u32> {
-        let mut out = std::collections::HashMap::new();
-        for p in projects {
-            if let Ok(n) = self.count_nodes(ctx, type_leaf, p).await {
-                out.insert(p.clone(), n);
-            }
-        }
-        out
-    }
-}
+/// How much of the artifact graph belongs to one scope: the core's rollup
+/// counts port, which this gear answers (ADR-0079).
+pub use crate::organizations::port::ArtifactCounter;
 
 /// One ingested file, as a screen listing a project's specs needs it.
 ///
@@ -337,6 +324,29 @@ pub trait ArtifactFiles: Send + Sync + 'static {
         ctx: &toolkit_security::SecurityContext,
         scope: &str,
     ) -> anyhow::Result<std::collections::HashMap<String, String>>;
+
+    /// Every open pull request the sync kept in `scope`, with the files it
+    /// changes as the sync linked them (`modifies`): what is open against a
+    /// directory, answered from what was synced rather than asked of the
+    /// provider. An `Err` means it is UNKNOWN.
+    async fn open_pull_files(
+        &self,
+        _ctx: &toolkit_security::SecurityContext,
+        _scope: &str,
+    ) -> anyhow::Result<Vec<OpenPullFiles>> {
+        anyhow::bail!("open pull requests' files are not offered here")
+    }
+}
+
+/// One open pull request and the files it changes ([`ArtifactFiles::open_pull_files`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenPullFiles {
+    /// `owner/repo`.
+    pub repo: String,
+    pub number: i64,
+    /// Repo-relative paths of the files the sync linked it to: those it
+    /// changes that the repository's listing holds.
+    pub paths: Vec<String>,
 }
 
 pub use super::activity::{ProjectSignals, ReviewSummary};
@@ -587,6 +597,10 @@ pub struct BuildRecord {
     pub failure_step: Option<String>,
     /// Where it ran and with what, for a build Studio ran.
     pub place: BuildPlace,
+    /// When it started, RFC 3339: every record written says.
+    pub started_at: Option<String>,
+    /// The repository it built, `owner/name`.
+    pub repository: Option<String>,
 }
 
 /// Where a build Studio ran, and with what: the environment, the namespace,
@@ -612,11 +626,22 @@ pub struct BuildPlace {
     /// The commit of each source the build fetched, `id=commit` comma
     /// separated (ADR-0060 §3): what a dev build took from each branch.
     pub source_commits: Option<String>,
+    /// What each image of a Research build was made from, `app=key` comma
+    /// separated: a later build whose image has the same key reuses it
+    /// rather than building it again.
+    pub image_keys: Option<String>,
+    /// For "Build and run in Research": the environment the build deploys
+    /// to itself once its images are built.
+    pub deploys_to: Option<String>,
+    /// The deployment such a build started, once it did.
+    pub deployment_id: Option<String>,
+    /// Why such a build did not start its deploy.
+    pub deploy_failure: Option<String>,
 }
 
 impl BuildPlace {
     /// The keys a build's node keeps these under, with their values.
-    pub fn fields(&self) -> [(&'static str, Option<&str>); 9] {
+    pub fn fields(&self) -> [(&'static str, Option<&str>); 13] {
         [
             ("environment_id", self.environment_id.as_deref()),
             ("environment", self.environment.as_deref()),
@@ -627,6 +652,10 @@ impl BuildPlace {
             ("builder_image", self.builder_image.as_deref()),
             ("gearbox_version", self.gearbox_version.as_deref()),
             ("source_commits", self.source_commits.as_deref()),
+            ("image_keys", self.image_keys.as_deref()),
+            ("deploys_to", self.deploys_to.as_deref()),
+            ("deployment_id", self.deployment_id.as_deref()),
+            ("deploy_failure", self.deploy_failure.as_deref()),
         ]
     }
 
@@ -643,6 +672,10 @@ impl BuildPlace {
             builder_image: text("builder_image"),
             gearbox_version: text("gearbox_version"),
             source_commits: text("source_commits"),
+            image_keys: text("image_keys"),
+            deploys_to: text("deploys_to"),
+            deployment_id: text("deployment_id"),
+            deploy_failure: text("deploy_failure"),
         }
     }
 }
@@ -687,6 +720,8 @@ impl BuildRecord {
             failure: text("failure"),
             failure_step: text("failure_step"),
             place: BuildPlace::of(value),
+            started_at: text("started_at"),
+            repository: text("repository"),
         }
     }
 }
@@ -843,34 +878,10 @@ pub trait BuildRecords: Send + Sync + 'static {
     ) -> anyhow::Result<()>;
 }
 
-pub use super::clone_status::{CloneCause, CloneChannel, CloneFailure, CloneOutcome, clone_order};
+pub use crate::clone_outcomes::{
+    CloneCause, CloneChannel, CloneFailure, CloneOutcome, CloneOutcomes, clone_order,
+};
 
-/// Where the code paths that clone a project's sources say how it went
-/// (#1071): `studio-git` for a desktop's clone or fetch, `studio-session` for
-/// an IDE session's launch. Only the last outcome per (project, repository)
-/// is kept. Absent where the gear has no database; a writer that resolves
-/// nothing records nothing.
-#[async_trait]
-pub trait CloneOutcomes: Send + Sync + 'static {
-    /// Record the outcome of a clone or fetch of `clone_url`, a source of
-    /// `project`. The URL is reduced to host and path; no credential in it is
-    /// kept. An outcome older than the stored one (by `order`) is dropped.
-    async fn record(
-        &self,
-        project: uuid::Uuid,
-        clone_url: &str,
-        outcome: CloneOutcome,
-    ) -> anyhow::Result<()>;
-
-    /// Forget a failure `channel` recorded for `clone_url`, now that it no
-    /// longer holds. Anything else recorded is kept, and so is a failure
-    /// recorded after `order`: a [`clone_order`] taken when the caller learnt
-    /// that the failure no longer holds.
-    async fn clear_failure(
-        &self,
-        project: uuid::Uuid,
-        clone_url: &str,
-        channel: CloneChannel,
-        order: i64,
-    ) -> anyhow::Result<()>;
-}
+/// The last build on the main branch of a project's CI runs, as its status
+/// and its delivery path read it.
+pub use super::status_part::last_build;

@@ -223,9 +223,12 @@ impl DocumentsService {
             (quality::Detector::Purpose, changed.clone()),
             (quality::Detector::Leak, changed),
         ];
-        // Duplication needs something to be duplicated against.
+        // Duplication needs something to be duplicated against, and a
+        // reference somewhere to point: both judge the typed documents as a
+        // set, so every detector Spec Quality has runs on a sync.
         if typed.len() >= 2 {
-            runs.push((quality::Detector::Bloat, typed));
+            runs.push((quality::Detector::Bloat, typed.clone()));
+            runs.push((quality::Detector::Traceability, typed));
         }
 
         let mut queued = 0usize;
@@ -1455,17 +1458,101 @@ impl DocumentsService {
         rows.into_iter().map(binding_from_row).collect()
     }
 
-    /// Every binding under a workspace -- its own and all of its projects'.
-    pub async fn every_binding_under(
+    /// The project's spec pipeline settings (`project.config`
+    /// `spec_pipeline`), read as `ctx`. The defaults when the project has no
+    /// config, or it cannot be read: a pipeline that cannot read its switch
+    /// must not stop the sync that asked.
+    pub async fn pipeline_settings(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> super::pipeline::PipelineSettings {
+        match crate::project_sources::read_config(self.account_management.as_ref(), ctx, project_id)
+            .await
+        {
+            Some(config) => super::pipeline::PipelineSettings::from_config(&config),
+            None => super::pipeline::PipelineSettings::default(),
+        }
+    }
+
+    /// Change the project's spec pipeline settings, as `ctx` (who must be
+    /// allowed to write the project's config), and answer them as they now are.
+    pub async fn put_pipeline_settings(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        enabled: Option<bool>,
+        threshold: Option<f32>,
+    ) -> Result<super::pipeline::PipelineSettings> {
+        crate::project_sources::update_config(
+            self.account_management.as_ref(),
+            ctx,
+            project_id,
+            |config| super::pipeline::PipelineSettings::write(config, enabled, threshold),
+        )
+        .await?;
+        Ok(self.pipeline_settings(ctx, project_id).await)
+    }
+
+    /// Confirm every proposal of the project's own bindings that scores at or
+    /// over the threshold of `settings`, marking each as the pipeline's. For
+    /// the proposals a sync made before the setting was on, or before the
+    /// threshold was lowered; a sync confirms its own as it classifies.
+    /// Answers how many it confirmed.
+    pub async fn auto_confirm_proposals(
         &self,
         ctx: &SecurityContext,
         workspace_id: Uuid,
-    ) -> Result<Vec<DocumentBinding>> {
+        project_id: Option<Uuid>,
+        settings: &super::pipeline::PipelineSettings,
+    ) -> Result<usize> {
         let (rows, _) = self
             .data
-            .list_bindings(ctx, workspace_id, DocScope::Everything, 0, None)
+            .list_bindings(ctx, workspace_id, binding_scope(project_id), 0, None)
             .await?;
-        rows.into_iter().map(binding_from_row).collect()
+        let now = OffsetDateTime::now_utc();
+        let confirmed: Vec<document_binding::Model> = rows
+            .into_iter()
+            // Its own rows only: a workspace binding a project inherits is
+            // not the project's to confirm.
+            .filter(|row| row.project_id == project_id && row.type_key.is_some())
+            .filter_map(|mut row| {
+                let state = BindingState::parse(&row.state)?;
+                let (state, by) =
+                    super::pipeline::auto_settle(state, row.confidence, Some(settings));
+                if state != BindingState::Confirmed || by.is_none() {
+                    return None;
+                }
+                row.state = state.as_str().to_string();
+                row.confirmed_by = by;
+                row.updated_at = now;
+                Some(row)
+            })
+            .collect();
+        if confirmed.is_empty() {
+            return Ok(0);
+        }
+        self.data.upsert_bindings(ctx, &confirmed).await?;
+        self.sources_changed(workspace_id);
+        Ok(confirmed.len())
+    }
+
+    /// `(node_id, path, state)` of the bindings a scope counts, with how many
+    /// carry each: a project's own and what it inherits from `workspace_id`
+    /// ([`Self::all_bindings`]'s set), or with no project everything under
+    /// the workspace, its own and all of its projects'. For a count, which
+    /// needs no row whole.
+    pub async fn binding_keys(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Option<Uuid>,
+    ) -> Result<Vec<super::data::BindingKey>> {
+        let scope = match project_id {
+            Some(pid) => DocScope::Effective(pid),
+            None => DocScope::Everything,
+        };
+        self.data.binding_keys(ctx, workspace_id, scope).await
     }
 
     pub async fn all_documents(
@@ -2189,6 +2276,50 @@ pub struct BindingDecision {
     pub content: Option<String>,
 }
 
+/// Why a bulk confirmation left a binding as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmSkip {
+    /// No binding with that id in the workspace.
+    NotFound,
+    /// The binding belongs to another project of the workspace.
+    OtherProject,
+    /// Nothing waits to be confirmed: the type is settled already, or there
+    /// is no proposed type at all.
+    NotProposed,
+}
+
+impl ConfirmSkip {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConfirmSkip::NotFound => "not_found",
+            ConfirmSkip::OtherProject => "other_project",
+            ConfirmSkip::NotProposed => "not_proposed",
+        }
+    }
+}
+
+/// What [`DocumentsService::confirm_proposed_types`] did with each id.
+#[derive(Debug, Default)]
+pub struct ConfirmedTypes {
+    /// The bindings now `confirmed`, in the order they were named.
+    pub confirmed: Vec<DocumentBinding>,
+    /// The ones left as they were, and why.
+    pub skipped: Vec<(Uuid, ConfirmSkip)>,
+}
+
+/// Whether a project may confirm this binding's proposal: it is the
+/// project's own or the workspace's, and a classifier's proposal still waits
+/// for a person (`detected` with a type).
+fn confirm_skip(row: &document_binding::Model, project_id: Uuid) -> Option<ConfirmSkip> {
+    if row.project_id.is_some_and(|owner| owner != project_id) {
+        return Some(ConfirmSkip::OtherProject);
+    }
+    if row.type_key.is_none() || row.state != BindingState::Detected.as_str() {
+        return Some(ConfirmSkip::NotProposed);
+    }
+    None
+}
+
 impl DocumentsService {
     /// The text of the bindings a caller named, read from the checkouts a sync
     /// left on disk.
@@ -2462,6 +2593,7 @@ impl DocumentsService {
                 at: at.get(DOMAIN_DOC_PATH).cloned(),
             });
         let mut unread = Vec::new();
+        let rows = once_per_path(rows, |r| r.path.as_str());
         let documents: Vec<super::spec_model::SourceText> = rows
             .into_iter()
             .filter_map(|row| match by_path.remove(&row.path).flatten() {
@@ -3799,33 +3931,72 @@ fn checkout_tenants(
 ///   offline scoring already had its turn on this file and did not settle it.
 ///   Discarding the expensive answer to re-run the cheap one that failed is
 ///   strictly worse than keeping it — the proposal still waits for a person.
+///
+/// A `not_a_document` the scan wrote itself (source `heuristic`: the path was
+/// not prose, or a spec layout called the file a plan or history) is nobody's
+/// ruling, so it is read again like any guess — a layout rule or a tooling
+/// directory added later reaches the files it names.
+///
+/// And a Spec Quality guess gives way when a spec layout names the file
+/// ([`super::classify::convention_for`]): offline reading does settle it then,
+/// on firmer ground than the detector's.
+///
+/// A layout's own confirmation is read again too: the rule is the evidence,
+/// so a file that left the layout's place, or a rule since changed, does not
+/// keep a type nobody gave it. So is a type the pipeline confirmed on a file a
+/// layout names: the layout's answer is firmer than a score over a
+/// threshold, and for the layout's history (`changes/archive/`) it is "not a
+/// spec" where the pipeline had confirmed one.
 fn keep_existing_verdict(prior: &document_binding::Model) -> Option<BindingState> {
     let state = BindingState::parse(&prior.state)?;
+    let source = prior.source.as_deref().and_then(DetectionSource::parse);
+    if state == BindingState::NotADocument && source == Some(DetectionSource::Heuristic) {
+        return None;
+    }
+    if convention_confirmed(prior)
+        || (auto_confirmed(prior) && super::classify::convention_for(&prior.path).is_some())
+    {
+        return None;
+    }
     if state.is_settled() {
         return Some(state);
     }
-    let detected_by_llm = prior
-        .source
-        .as_deref()
-        .and_then(DetectionSource::parse)
-        .is_some_and(|s| matches!(s, DetectionSource::SpecQuality));
-    detected_by_llm.then_some(state)
+    let detected_by_llm = matches!(source, Some(DetectionSource::SpecQuality));
+    (detected_by_llm && super::classify::convention_for(&prior.path).is_none()).then_some(state)
 }
 
 /// Whether a person, rather than the classifier, settled this binding.
 ///
-/// `Confirmed` is written by both: by a person accepting a proposal, and by
-/// [`settle`] for a front matter that declares its type and conforms. The
-/// source tells them apart, since only the latter is `front_matter` and
-/// confirmed without anybody looking.
+/// `Confirmed` is written by a person accepting a proposal, and without
+/// anybody looking by [`settle`] for a front matter that declares its type
+/// and conforms, by a spec layout's rule, and by the project's pipeline. The
+/// source tells the front matter apart (`front_matter`), `confirmed_by` the
+/// other two (`convention`, `auto`).
 fn ruled_by_person(prior: &document_binding::Model) -> bool {
     let source = prior.source.as_deref().and_then(DetectionSource::parse);
     match BindingState::parse(&prior.state) {
         Some(BindingState::Manual) => true,
-        Some(BindingState::Confirmed) => source != Some(DetectionSource::FrontMatter),
+        Some(BindingState::Confirmed) => {
+            prior.confirmed_by.as_deref() == Some(super::pipeline::CONFIRMED_BY_PERSON)
+                || (source != Some(DetectionSource::FrontMatter)
+                    && !auto_confirmed(prior)
+                    && !convention_confirmed(prior))
+        }
         Some(BindingState::NotADocument) => source != Some(DetectionSource::Heuristic),
         _ => false,
     }
+}
+
+/// Whether the project's spec pipeline, not a person, confirmed this binding.
+fn auto_confirmed(prior: &document_binding::Model) -> bool {
+    prior.state == BindingState::Confirmed.as_str()
+        && prior.confirmed_by.as_deref() == Some(super::pipeline::CONFIRMED_BY_AUTO)
+}
+
+/// Whether a spec layout's rule, not a person, confirmed this binding.
+fn convention_confirmed(prior: &document_binding::Model) -> bool {
+    prior.state == BindingState::Confirmed.as_str()
+        && prior.confirmed_by.as_deref() == Some(super::pipeline::CONFIRMED_BY_CONVENTION)
 }
 
 /// Stable digest of a document's content.
@@ -4177,6 +4348,65 @@ pub struct CapabilitySource {
     pub confirmed: bool,
 }
 
+/// What `/specs-per-source` counts, read off [`DocumentsService::binding_keys`].
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SourceCounting {
+    /// Files somebody decided ARE documents (`confirmed`, `manual`), with how
+    /// many bindings decided so: a file decided in the workspace and again in
+    /// a project counts twice, as it always has.
+    pub decided: BTreeMap<String, u32>,
+    /// Files on a path the classifier reads ([`is_prose_path`]), once however
+    /// many scopes bound them.
+    pub doc_files: std::collections::BTreeSet<String>,
+}
+
+impl SourceCounting {
+    pub fn of(keys: &[super::data::BindingKey]) -> Self {
+        let mut out = Self::default();
+        for k in keys {
+            if is_prose_path(&k.path) {
+                out.doc_files.insert(k.node_id.clone());
+            }
+            if matches!(k.state.as_str(), "confirmed" | "manual") {
+                let n = u32::try_from(k.count).unwrap_or(u32::MAX);
+                let slot = out.decided.entry(k.node_id.clone()).or_default();
+                *slot = slot.saturating_add(n);
+            }
+        }
+        out
+    }
+
+    /// Every file whose repository the count needs, each once.
+    pub fn files(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.decided.keys().cloned().collect();
+        ids.extend(self.doc_files.iter().cloned());
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// `(specs, doc files)` per repository, given which repository each file
+    /// came from. A file with no repository counts nowhere.
+    pub fn per_repository(
+        &self,
+        repo_of: &std::collections::HashMap<String, String>,
+    ) -> BTreeMap<String, (u32, u32)> {
+        let mut counts: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+        for (node_id, n) in &self.decided {
+            if let Some(repo) = repo_of.get(node_id) {
+                let slot = &mut counts.entry(repo.clone()).or_default().0;
+                *slot = slot.saturating_add(*n);
+            }
+        }
+        for node_id in &self.doc_files {
+            if let Some(repo) = repo_of.get(node_id) {
+                counts.entry(repo.clone()).or_default().1 += 1;
+            }
+        }
+        counts
+    }
+}
+
 fn binding_from_row(row: document_binding::Model) -> Result<DocumentBinding> {
     Ok(DocumentBinding {
         id: row.id,
@@ -4196,6 +4426,8 @@ fn binding_from_row(row: document_binding::Model) -> Result<DocumentBinding> {
         requirements: serde_json::from_str(&row.requirements).unwrap_or_default(),
         inferred_capabilities: serde_json::from_str(&row.inferred_capabilities).unwrap_or_default(),
         content_sha: row.content_sha,
+        auto_confirmed: row.state == BindingState::Confirmed.as_str()
+            && row.confirmed_by.as_deref() == Some(super::pipeline::CONFIRMED_BY_AUTO),
         created_at: rfc3339(row.created_at),
         updated_at: rfc3339(row.updated_at),
     })
@@ -4220,6 +4452,14 @@ impl DocumentsService {
         // The vocabulary a file's functional requirements are read against
         // when its front matter declares no capability.
         let vocabulary = self.list_capabilities(ctx, workspace_id).await?;
+        // The project's spec pipeline: whether, and from what confidence, a
+        // proposed type is confirmed without a person (`super::pipeline`).
+        // Only a project has the setting; a workspace-level scan proposes as
+        // it always did.
+        let settings = match project_id {
+            Some(project) => Some(self.pipeline_settings(ctx, project).await),
+            None => None,
+        };
         // Every binding in scope, not a page of them: the run has to know
         // whether each file was already ruled on, and a page would silently
         // re-guess the rest.
@@ -4280,7 +4520,11 @@ impl DocumentsService {
             let document_path = is_prose_path(&file.path);
             let keep = prior
                 .and_then(keep_existing_verdict)
-                .filter(|_| document_path || prior.is_some_and(ruled_by_person));
+                .filter(|_| document_path || prior.is_some_and(ruled_by_person))
+                // A type the pipeline confirmed stands for the text it was
+                // confirmed on. Text that changed is classified again, and
+                // confirmed again only if it still scores high enough.
+                .filter(|_| !prior.is_some_and(|p| auto_confirmed(p) && p.content_sha != sha));
             if keep.is_some() {
                 kept += 1;
             }
@@ -4330,6 +4574,7 @@ impl DocumentsService {
                         content_sha: prior
                             .map(|p| p.content_sha.clone())
                             .unwrap_or_else(|| sha.clone()),
+                        confirmed_by: prior.and_then(|p| p.confirmed_by.clone()),
                         created_at: prior.map(|p| p.created_at).unwrap_or(now),
                         updated_at: now,
                     });
@@ -4356,13 +4601,14 @@ impl DocumentsService {
                     requirements: "[]".to_string(),
                     inferred_capabilities: "[]".to_string(),
                     content_sha: sha,
+                    confirmed_by: None,
                     created_at: prior.map(|p| p.created_at).unwrap_or(now),
                     updated_at: now,
                 });
                 continue;
             }
 
-            let (type_key, state, confidence, source, candidates) = match keep {
+            let (type_key, state, confidence, source, candidates, by_convention) = match keep {
                 Some(state) => (
                     prior.and_then(|p| p.type_key.clone()),
                     state,
@@ -4371,17 +4617,34 @@ impl DocumentsService {
                     prior
                         .map(|p| parse_candidates(&p.candidates))
                         .unwrap_or_default(),
+                    false,
                 ),
                 None => {
                     let c = classify(&file.path, &file.content, &types);
-                    let state = if c.type_key.is_some() {
+                    // A spec layout's plan or history: known, and not a spec.
+                    // `heuristic`, like a path that is not prose, so it reads
+                    // as the scan's call and the next scan reads it again.
+                    let state = if c.not_a_spec {
+                        BindingState::NotADocument
+                    } else if c.type_key.is_some() {
                         BindingState::Detected
                     } else {
                         BindingState::Unknown
                     };
                     let confidence = c.type_key.as_ref().map(|_| c.confidence);
-                    let source = c.type_key.as_ref().map(|_| c.source);
-                    (c.type_key, state, confidence, source, c.candidates)
+                    let source = if c.not_a_spec {
+                        Some(DetectionSource::Heuristic)
+                    } else {
+                        c.type_key.as_ref().map(|_| c.source)
+                    };
+                    (
+                        c.type_key,
+                        state,
+                        confidence,
+                        source,
+                        c.candidates,
+                        c.by_convention,
+                    )
                 }
             };
 
@@ -4393,6 +4656,31 @@ impl DocumentsService {
             // The declaration is the author's ruling; the template check is
             // the evidence it holds. Either one missing, it stays a proposal.
             let state = settle(state, source, report.as_ref().map(|r| r.conforms));
+            // **A file a spec layout names is bound too.** The layout's
+            // authors declared what lives there for every repository that
+            // follows it, which is as explicit as a front matter, so it is
+            // confirmed here, on every project, pipeline or not. The binding
+            // says the layout did it (`convention`), so a person's word still
+            // reads as theirs and the next sync reads the rule again.
+            //
+            // Unlike a front matter it does not wait on the template check: a
+            // layout keeps its own headings, not the catalogue's, and the
+            // check's result is kept on the binding (`conforms`) all the same.
+            //
+            // Otherwise a proposal the project trusts enough is confirmed
+            // now, and the binding says it was the pipeline, not a person.
+            let (state, confirmed_by) = if state == BindingState::Detected && by_convention {
+                (
+                    BindingState::Confirmed,
+                    Some(super::pipeline::CONFIRMED_BY_CONVENTION.to_owned()),
+                )
+            } else if state == BindingState::Detected {
+                super::pipeline::auto_settle(state, confidence, settings.as_ref())
+            } else if keep.is_some() {
+                (state, prior.and_then(|p| p.confirmed_by.clone()))
+            } else {
+                (state, None)
+            };
             let capabilities = super::intake::declared_capabilities(&file.content);
             let requirements = reading::declared_requirements(&file.content);
             let inferred = inferred_for(&file.content, &vocabulary);
@@ -4438,6 +4726,7 @@ impl DocumentsService {
                 requirements: serde_json::to_string(&requirements)?,
                 inferred_capabilities: serde_json::to_string(&inferred)?,
                 content_sha: sha,
+                confirmed_by,
                 created_at: prior.map(|p| p.created_at).unwrap_or(now),
                 updated_at: now,
             });
@@ -4529,12 +4818,15 @@ impl DocumentsService {
             .context("no such document binding")?;
         let types = self.list_types(ctx, workspace_id).await?;
 
+        // Whatever a person decides, the pipeline's confirmation is over.
+        row.confirmed_by = None;
         match decision.action {
             BindingAction::Confirm => {
                 if row.type_key.is_none() {
                     bail!("nothing to confirm: this binding has no proposed type");
                 }
                 row.state = BindingState::Confirmed.as_str().to_string();
+                row.confirmed_by = Some(super::pipeline::CONFIRMED_BY_PERSON.to_owned());
             }
             BindingAction::Set { type_key } => {
                 if !types.iter().any(|t| t.key == type_key) {
@@ -4588,6 +4880,56 @@ impl DocumentsService {
         self.data.upsert_binding(ctx, row.clone()).await?;
         self.sources_changed(workspace_id);
         binding_from_row(row)
+    }
+
+    /// Accept the proposed type of every binding named, as
+    /// [`Self::decide_binding`]'s `confirm` does one at a time — but only a
+    /// proposal: a binding whose type is settled, or that has none, is
+    /// skipped rather than refused, so one stale row does not cost the rest.
+    ///
+    /// `project_id` is the project the caller is confirming for: its own
+    /// bindings and the workspace's it inherits qualify, another project's do
+    /// not. The caller has authorized both tenants. The confirmed rows are
+    /// written together, and conformance is left as it was: confirming keeps
+    /// the type the last verdict was computed against.
+    pub async fn confirm_proposed_types(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<ConfirmedTypes> {
+        let mut outcome = ConfirmedTypes::default();
+        let mut rows = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let now = OffsetDateTime::now_utc();
+        for &id in ids {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(mut row) = self.data.get_binding(ctx, workspace_id, id).await? else {
+                outcome.skipped.push((id, ConfirmSkip::NotFound));
+                continue;
+            };
+            if let Some(skip) = confirm_skip(&row, project_id) {
+                outcome.skipped.push((id, skip));
+                continue;
+            }
+            row.state = BindingState::Confirmed.as_str().to_string();
+            row.confirmed_by = Some(super::pipeline::CONFIRMED_BY_PERSON.to_owned());
+            row.updated_at = now;
+            rows.push(row);
+        }
+        if rows.is_empty() {
+            return Ok(outcome);
+        }
+        self.data.upsert_bindings(ctx, &rows).await?;
+        self.sources_changed(workspace_id);
+        outcome.confirmed = rows
+            .into_iter()
+            .map(binding_from_row)
+            .collect::<Result<_>>()?;
+        Ok(outcome)
     }
 
     pub async fn delete_binding(
@@ -4724,6 +5066,19 @@ fn plan_adoption(
         moves.push((b.clone(), node.clone()));
     }
     moves
+}
+
+/// One row per path, the first. Two sources of one project can hold the same
+/// path (a repository and its fork): each has its own binding, while the
+/// checkout listing keeps one text per path. That text is read once; the
+/// other bindings of the path are neither read again nor unread, or the
+/// model would say "the server's copy of the repository is missing" of a
+/// document it just read, and show its last reading a second time.
+fn once_per_path<T>(rows: Vec<T>, path: impl Fn(&T) -> &str) -> Vec<T> {
+    let mut seen = std::collections::HashSet::new();
+    rows.into_iter()
+        .filter(|row| seen.insert(path(row).to_owned()))
+        .collect()
 }
 
 fn rfc3339(t: OffsetDateTime) -> String {
@@ -5560,6 +5915,7 @@ mod tests {
             requirements: Vec::new(),
             inferred_capabilities: Vec::new(),
             content_sha: String::new(),
+            auto_confirmed: false,
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -5742,6 +6098,28 @@ mod tests {
 }
 
 #[cfg(test)]
+mod once_per_path_tests {
+    use super::once_per_path;
+
+    #[test]
+    fn a_path_two_sources_share_is_read_once_and_never_unread() {
+        // The repository's binding and its fork's, then a document of one only.
+        let rows = vec![
+            ("docs/adr/0001-a.md", "upstream"),
+            ("docs/adr/0001-a.md", "fork"),
+            ("docs/design/x.md", "fork"),
+        ];
+        assert_eq!(
+            once_per_path(rows, |r| r.0),
+            vec![
+                ("docs/adr/0001-a.md", "upstream"),
+                ("docs/design/x.md", "fork")
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
 mod reclassification_tests {
     //! Which verdicts a re-classification is allowed to overwrite.
     //!
@@ -5772,6 +6150,7 @@ mod reclassification_tests {
             requirements: "[]".to_string(),
             inferred_capabilities: "[]".to_string(),
             content_sha: "sha".into(),
+            confirmed_by: None,
             created_at: now,
             updated_at: now,
         }
@@ -5801,6 +6180,126 @@ mod reclassification_tests {
         assert!(keep_existing_verdict(&row("detected", Some("heuristic"))).is_none());
         assert!(keep_existing_verdict(&row("detected", Some("front_matter"))).is_none());
         assert!(keep_existing_verdict(&row("unknown", None)).is_none());
+    }
+
+    fn at(path: &str, mut row: document_binding::Model) -> document_binding::Model {
+        row.path = path.into();
+        row
+    }
+
+    /// The scan's own "not a document" (a path that was not prose, a layout's
+    /// plan or history) is a guess like any other, and a person's is not.
+    #[test]
+    fn the_scans_own_not_a_document_is_read_again() {
+        assert!(keep_existing_verdict(&row("not_a_document", Some("heuristic"))).is_none());
+        assert!(keep_existing_verdict(&row("not_a_document", Some("manual"))).is_some());
+        assert!(keep_existing_verdict(&row("not_a_document", None)).is_some());
+    }
+
+    /// Where a spec layout names the file, a detector's guess gives way to
+    /// it; anywhere else the guess still stands.
+    #[test]
+    fn a_spec_layout_outranks_a_detectors_guess() {
+        let guess = row("detected", Some("spec_quality"));
+        assert!(
+            keep_existing_verdict(&at("openspec/specs/login/spec.md", guess.clone())).is_none()
+        );
+        assert!(
+            keep_existing_verdict(&at("UI/openspec/changes/x/tasks.md", guess.clone())).is_none()
+        );
+        assert!(keep_existing_verdict(&at("docs/login.md", guess)).is_some());
+    }
+
+    /// A person's decision on a file a layout names, or in a tooling
+    /// directory, is never re-guessed: a re-scan keeps it, and a path that is
+    /// no longer a document path still keeps it.
+    #[test]
+    fn a_persons_decision_survives_layouts_and_tooling() {
+        for path in [
+            "openspec/specs/login/spec.md",
+            "openspec/changes/archive/a/proposal.md",
+            "openspec/changes/x/tasks.md",
+            "UI/.cursor/rules/style.md",
+            ".cypilot/notes.md",
+        ] {
+            let manual = at(path, row("manual", Some("manual")));
+            assert!(keep_existing_verdict(&manual).is_some(), "{path}");
+            assert!(ruled_by_person(&manual), "{path}");
+
+            let rejected = at(path, row("not_a_document", Some("manual")));
+            assert!(keep_existing_verdict(&rejected).is_some(), "{path}");
+            assert!(ruled_by_person(&rejected), "{path}");
+
+            // A person accepted a proposal: their word, whatever proposed it.
+            for source in ["heuristic", "front_matter", "spec_quality"] {
+                let mut confirmed = at(path, row("confirmed", Some(source)));
+                confirmed.confirmed_by = Some(super::super::pipeline::CONFIRMED_BY_PERSON.into());
+                assert!(
+                    keep_existing_verdict(&confirmed).is_some(),
+                    "{path} {source}"
+                );
+                assert!(ruled_by_person(&confirmed), "{path} {source}");
+            }
+        }
+    }
+
+    /// What the pipeline or a front matter confirmed is not a person's word:
+    /// a tooling path may still take it back.
+    #[test]
+    fn a_confirmation_nobody_gave_is_not_a_persons_ruling() {
+        let mut auto = at(".cursor/rules.md", row("confirmed", Some("heuristic")));
+        auto.confirmed_by = Some(super::super::pipeline::CONFIRMED_BY_AUTO.into());
+        assert!(!ruled_by_person(&auto));
+        let declared = at(".cursor/rules.md", row("confirmed", Some("front_matter")));
+        assert!(!ruled_by_person(&declared));
+        assert!(!ruled_by_person(&row("not_a_document", Some("heuristic"))));
+        let mut layout = at(
+            "openspec/specs/login/spec.md",
+            row("confirmed", Some("heuristic")),
+        );
+        layout.confirmed_by = Some(super::super::pipeline::CONFIRMED_BY_CONVENTION.into());
+        assert!(!ruled_by_person(&layout));
+    }
+
+    /// A layout's confirmation is the rule's, so each sync reads the rule
+    /// again; a person's on the same file stands.
+    #[test]
+    fn a_layouts_confirmation_is_read_again() {
+        let mut layout = at(
+            "openspec/specs/login/spec.md",
+            row("confirmed", Some("heuristic")),
+        );
+        layout.confirmed_by = Some(super::super::pipeline::CONFIRMED_BY_CONVENTION.into());
+        assert!(keep_existing_verdict(&layout).is_none());
+
+        let mut person = layout.clone();
+        person.confirmed_by = Some(super::super::pipeline::CONFIRMED_BY_PERSON.into());
+        assert!(keep_existing_verdict(&person).is_some());
+        // Confirmed before `confirmed_by` existed: a person's, as ever.
+        let mut legacy = layout.clone();
+        legacy.confirmed_by = None;
+        assert!(keep_existing_verdict(&legacy).is_some());
+        assert!(ruled_by_person(&legacy));
+    }
+
+    /// What the pipeline confirmed on a file a layout names gives way to the
+    /// layout: in its archive that is "not a spec". Elsewhere it stands
+    /// while the text does.
+    #[test]
+    fn the_pipelines_confirmation_gives_way_to_a_layout() {
+        let auto = |path: &str| {
+            let mut r = at(path, row("confirmed", Some("heuristic")));
+            r.confirmed_by = Some(super::super::pipeline::CONFIRMED_BY_AUTO.into());
+            r
+        };
+        for path in [
+            "openspec/changes/archive/2025-01-01-a/proposal.md",
+            "openspec/changes/archive/2025-01-01-a/specs/login/spec.md",
+            "openspec/specs/login/spec.md",
+        ] {
+            assert!(keep_existing_verdict(&auto(path)).is_none(), "{path}");
+        }
+        assert!(keep_existing_verdict(&auto("docs/login.md")).is_some());
     }
 }
 
@@ -6002,6 +6501,7 @@ mod adoption_tests {
             requirements: "[]".into(),
             inferred_capabilities: "[]".into(),
             content_sha: "sha".into(),
+            confirmed_by: None,
             created_at: now,
             updated_at: now,
         }

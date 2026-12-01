@@ -12,14 +12,33 @@ export {
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_CONTEXT_ARTIFACT,
   STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_LIVE_EVENT,
+  STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
 } from './host/hostProperties';
+export {
+  isAvailableScreens,
+  kitAvailable,
+  typeAvailable,
+  routeAvailable,
+  shellTabsOf,
+  useScreenAvailability,
+  type AvailableScreens,
+  type ScreenAvailability,
+  type ShellTab,
+} from './host/screens';
 export { STUDIO_MFE_ENTRY_IFRAME } from './host/hostTypes';
 export {
   STUDIO_ACTION_CONTEXT_PUBLISH,
   STUDIO_ACTION_WORKSPACES_PUBLISH,
   STUDIO_ACTION_ARTIFACT_OPEN,
   STUDIO_ACTION_NOTIFY,
-  STUDIO_ARTIFACT_KINDS,
+  STUDIO_ACTION_SCREEN_OPEN,
+  screenView,
+  STUDIO_ACTION_PLACE_OPEN,
+  openScreen,
+  openPlace,
+  type StudioPlace,
+  STUDIO_ARTIFACT_KIND_PATTERN,
   STUDIO_NOTICE_KINDS,
   STUDIO_EXTENSION_WORKSPACE_CREATE,
   STUDIO_EXTENSION_CONNECTION_CREATE,
@@ -41,12 +60,26 @@ export {
   type ChainOutcomes,
 } from './host/chainOutcome';
 export { useNotify } from './host/useNotify';
-export { SectionHeader } from './ui/SectionHeader';
-export { LIST_PAGE_LIMITS, ListGrid, TEXT_SEARCH_FILTER_KEY } from './ui/ListGrid';
-export { ListNoMatch, ListReadFailed } from './ui/ListStates';
-export { useListRows, type ListRows } from './ui/useListRows';
-export { matchesSearch } from './ui/matchesSearch';
-export { useThemedRoot } from './ui/useThemedRoot';
+export { KitContentSlot, KIT_CONTENT_SLOT_EVENT, type KitContentSlotName } from './host/KitContentSlot';
+export {
+  BUILT_PREVIEWS_DIR,
+  BUILT_PREVIEWS_INDEX,
+  builtPreviewsOf,
+  forgetBuiltPreviews,
+  isPicture,
+  loadScreenPreviews,
+  newestBuild,
+  pictureFor,
+  type ScreenPreview,
+} from './host/screenPreviews';
+export {
+  MFE_PREFERENCE_KEY,
+  MFE_PREFERENCE_MAX_LENGTH,
+  STUDIO_ACTION_PREFERENCE_SET,
+  STUDIO_SHARED_PROPERTY_UI_PREFERENCES,
+  useHostPreference,
+} from './host/preferences';
+export { STUDIO_ACTION_INBOX_COUNT, reportInboxCount } from './host/inboxCount';
 export { StudioMfeLifecycle } from './mfe/StudioMfeLifecycle';
 export { authShared } from './auth/authShared';
 export {
@@ -60,6 +93,7 @@ export { anchorKitThemeOnShadowHost } from './mfe/anchorKitThemeOnShadowHost';
 export {
   OrganizationProvider,
   useOrganization,
+  useOrganizationId,
   type OrganizationRef,
   type OrganizationState,
 } from './host/organization';
@@ -85,6 +119,13 @@ export {
   type SendMessageParams,
   type TargetsParams,
 } from './connector/ConnectorsApiService';
+export {
+  SIGN_IN_CALLBACK_PATH,
+  callbackParams,
+  rememberSignInReturn,
+  takeSignInReturn,
+  type CallbackParams,
+} from './connector/connectionSignIn';
 export type {
   ConnectionDto,
   ConnectionListDto,
@@ -93,6 +134,7 @@ export type {
   NotifyTargetDto,
   NotifyTargetListDto,
   ProviderDto,
+  ProviderFieldDto,
   ProviderListDto,
   RemoteRepoDto,
   RemoteRepoListDto,
@@ -103,6 +145,7 @@ export type {
 export {
   parseProblemDetails,
   refusalFrom,
+  refusalReason,
   refusalText,
   violationOfType,
   type ProblemDetails,
@@ -151,6 +194,8 @@ export {
   type ScreenText,
 } from './i18n/screenText';
 export { errorMessage } from './errors/message';
+export { typeAbsence, type TypeAbsence } from './errors/typeAbsent';
+export { kitAbsent, KIT_NOT_INSTALLED, type KitAbsence } from './errors/kitAbsent';
 export {
   PROJECT_CONFIG_TYPE,
   type ProjectConfig,
@@ -162,6 +207,7 @@ export { checkoutDirectory, sessionSources, type SessionSource } from './project
 export {
   StudioEventsApiService,
   STUDIO_EVENTS_API_BASE_URL,
+  organizationOfStreamUrl,
   type StudioEvent,
   type StudioEventPage,
   type StudioRunEvent,
@@ -174,10 +220,206 @@ export {
   type StudioRunList,
   type StudioRunState,
 } from './tasks/StudioTasksApiService';
-export { runCount, runUpdateFromRun, type RunUpdate } from './tasks/runs';
+export { isRunSettled, runCount, runUpdateFromRun, type RunUpdate } from './tasks/runs';
+export {
+  LIVE_REFRESH_DELAY_MS,
+  domainChanged,
+  isRunEvent,
+  isRunEnding,
+  isStudioEvent,
+  useLiveStudioEvent,
+  useStudioEventRefresh,
+} from './tasks/liveEvents';
+export {
+  applyClient,
+  EMPTY_LIST_STATE,
+  nextSort,
+  readListState,
+  URL_CHANGE_EVENT,
+  useListState,
+  writeListState,
+  type ClientFilter,
+  type ClientResult,
+  type ClientSpec,
+  type ListControls,
+  type ListState,
+  type SortDir,
+  type SortState,
+} from './lists/listState';
 export {
   createRunFollower,
   readCursor,
   type RunFollower,
   type RunFollowerOptions,
 } from './tasks/followRuns';
+// Polling that rests while the tab is hidden.
+export {
+  isPageHidden,
+  pollWhileVisible,
+  runWhenVisible,
+  usePollWhileVisible,
+  type PollWhileVisibleOptions,
+} from './polling/pollWhileVisible';
+export {
+  DerivedViewStrip,
+  agoText,
+  isComputing,
+  useDerivedViewPoll,
+  viewCommits,
+  type DerivedViewInput,
+  type DerivedViewLabels,
+  type DerivedViewState,
+} from './derived/derivedView';
+
+// The Studio domain model at run time (ADR-0066): the shell's model tabs and
+// the generic screens that list a type's objects.
+export {
+  ancestorsOf,
+  fieldsOfModel,
+  kindOf,
+  modelOf,
+  relationTarget,
+  relationsOfModel,
+  type DomainFieldKind,
+  type DomainModel,
+  type GtsCatalog,
+  type GtsId,
+  type ModelEntity,
+  type ModelField,
+  type ModelProperty,
+  type ModelRelation,
+} from './domain/runtime';
+export {
+  GENERIC_SECTION_PREFIX,
+  SHOWS,
+  TAB_LEVELS,
+  WORKSPACE_SETTINGS_TYPE,
+  genericSection,
+  genericTabName,
+  hiddenToSave,
+  isTabLevel,
+  levelSettingsType,
+  modelTabs,
+  parseHiddenTabs,
+  shownTabs,
+  withHiddenTabs,
+  type ModelTab,
+  type TabLevel,
+} from './domain/levelTabs';
+export {
+  LIST_PAGE,
+  QUERY_MAX_LIMIT,
+  SELF_KEY,
+  SYSTEM_BUCKET,
+  attributesWrite,
+  inputValue,
+  listQuery,
+  nextSort as nextQuerySort,
+  objectQuery,
+  parsedValue,
+  readableFields,
+  selfQuery,
+  shownValue,
+  tableColumns,
+  type DomainAggregate,
+  type DomainBucket,
+  type DomainGroup,
+  type DomainMutation,
+  type DomainMutationResult,
+  type DomainOperation,
+  type DomainOrderBy,
+  type DomainQueryRequest,
+  type DomainQueryResult,
+  type DomainQueryRow,
+  type DomainRowSet,
+  type DomainSelection,
+  type DomainFieldOf,
+  type DomainIncludeOf,
+  type DomainOrderByOf,
+  type DomainQueryOf,
+  type DomainResultOf,
+  type DomainRowOf,
+  type DomainSelectionOf,
+  type DomainValueOf,
+  type SortDirection,
+  type SortState as QuerySortState,
+} from './domain/domainQuery';
+// The generated model the typed query reads (scripts/gen-domain-client.mjs).
+export type { DomainEntities, DomainEntity, DomainRelations } from './domain/model.gen';
+export {
+  DomainModelApiService,
+  DOMAIN_MODEL_API_BASE_URL,
+  type DomainTypesResponse,
+} from './domain/DomainModelApiService';
+
+// The data layer: one gateway convention, every-page reads, the domain model as cached data.
+export {
+  DEFAULT_STALE_TIME_MS,
+  GATEWAY_BASE_URL,
+  GatewayApiService,
+  gateway,
+  gatewayKey,
+  invalidateGateway,
+  withQuery,
+  type InvalidatingCache,
+} from './data/gateway';
+export {
+  fetchAllCursorPages,
+  fetchAllPages,
+  useAllPages,
+  type AllPages,
+  type AllPagesOptions,
+  type CursorPage,
+  type OffsetPage,
+} from './data/pages';
+export {
+  DOMAIN_MODEL_PATH,
+  DOMAIN_TYPES_STALE_TIME_MS,
+  PageCursors,
+  domainMutate,
+  domainObjectsKey,
+  domainQuery,
+  domainQuerySend,
+  domainTypes,
+  domainTypesPath,
+  fetchDomainAll,
+  invalidateDomainObjects,
+  invalidateDomainTypes,
+  useDomainQuery,
+  useDomainTypes,
+  type DomainCache,
+  type PagedQuery,
+} from './data/domain';
+// The project's builds (ADR-0045): one model for Releases, Product and Infrastructure.
+export * from './builds/builds';
+export type { ArtifactNode as BuildArtifactNode } from './builds/artifactNode';
+// A project's repositories, CI runs and IDE builds, through the query where the model answers.
+export {
+  ARTIFACT_MODEL_TYPE,
+  ARTIFACT_SEARCH_FIELDS,
+  artifactNodeOf,
+  artifactsInModel,
+  fetchProjectArtifacts,
+  likeLiteral,
+  projectArtifacts,
+  projectArtifactsQuery,
+  type ArtifactKind,
+  type ArtifactModelType,
+  type ProjectArtifactPage,
+  type ProjectArtifactsOptions,
+} from './builds/projectArtifacts';
+// People and teams (people-mfe, team-mfe).
+export * from './people';
+// What a component is, in one word and one glyph: the catalogue's type.
+export {
+  COMPONENT_TYPES,
+  ComponentTypeIcon,
+  catalogueComponentType,
+  isComponentType,
+  registryComponentType,
+  type ComponentType,
+} from './components/componentType';
+
+export { onFrameMessage } from './frames/frameMessages';
+// A list on the kit's DataGrid (#1076) has its own entry, `@constructor-studio/mfe-shared/grid`
+// (`grid.ts`), so importing this one does not load the kit's DataGrid.

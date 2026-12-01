@@ -13,6 +13,7 @@
 //! with the cause when the cluster would stop it (`readiness.rs`). Specs come
 //! before the Product step and are the spec mapping's (`studio-spec-mapping`).
 
+use crate::plural::plural;
 use uuid::Uuid;
 
 use super::failure::{self, FailureAction, FailureCause, Of};
@@ -129,6 +130,10 @@ pub enum SignInState {
     RunsOut(i64),
     Expired,
     None,
+    /// Not asked: the path is read by a gear as itself (the project's status,
+    /// `project_path.rs`), which has no sign-in of its own. Whoever deploys
+    /// brings theirs; the step is not held up by the gear's lack of one.
+    NotAsked,
 }
 
 /// One environment the project may deploy to, with what it lacks there.
@@ -309,15 +314,19 @@ fn image_step(f: &PathFacts) -> PathStep {
         PathStep::new(
             "image",
             StepState::Done,
-            format!("Built in Constructor Research: {images} image(s), kept there."),
+            format!(
+                "Built in Constructor Research: {}, kept there.",
+                plural(images, "image", "images")
+            ),
         )
     } else if b.chart_ref.is_some() {
         PathStep::new(
             "image",
             StepState::Done,
             format!(
-                "{} is published with {images} image(s).",
-                b.chart_version.as_deref().unwrap_or("The chart")
+                "{} is published with {}.",
+                b.chart_version.as_deref().unwrap_or("The chart"),
+                plural(images, "image", "images")
             ),
         )
     } else {
@@ -399,6 +408,10 @@ fn environment_step(f: &PathFacts, target: Option<Uuid>) -> PathStep {
                     "A Research environment runs with your own sign-in: sign in to Constructor \
                      Research."
                         .to_owned(),
+                ),
+                SignInState::NotAsked => (
+                    true,
+                    "A Research environment runs with the sign-in of whoever deploys.".to_owned(),
                 ),
             };
             checks.push(Check {
@@ -657,6 +670,33 @@ pub fn project_path(f: &PathFacts) -> ProjectPath {
         current,
         environment_id: target,
         running_in,
+    }
+}
+
+/// A step as the project's one path (`crate::project_path`) reads it for
+/// stages 6-9.
+impl From<&PathStep> for crate::project_path::DeliveryStep {
+    fn from(s: &PathStep) -> Self {
+        use crate::project_path::{DeliveryState, StageAction};
+        Self {
+            id: s.id,
+            state: match s.state {
+                StepState::Done => DeliveryState::Done,
+                StepState::Active => DeliveryState::Active,
+                StepState::Failed => DeliveryState::Failed,
+                StepState::Blocked => DeliveryState::Blocked,
+                StepState::Next => DeliveryState::Next,
+                StepState::Later => DeliveryState::Later,
+            },
+            reason: s.reason.clone(),
+            action: s.action.as_ref().map(|a| StageAction {
+                kind: a.kind.to_owned(),
+                label: a.label.clone(),
+            }),
+            build_id: s.build_id.clone(),
+            environment_id: s.environment_id,
+            deployment_id: s.deployment_id,
+        }
     }
 }
 

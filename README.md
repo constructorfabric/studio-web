@@ -65,8 +65,7 @@ Who the product is designed around, and what it deliberately is not, is in
 
 | Component | Role |
 |---|---|
-| **Portal** | The primary web UI, built on [FrontX](https://github.com/constructorfabric/gears-frontx). It talks to the backend through one contract ([ADR-0020](docs/adr/0020-one-contract-with-the-frontend.md)) and is told about background work over the `studio-events` push channel ([ADR-0026](docs/adr/0026-studio-events-push-channel.md)). |
-| **Prototype portal** | The first portal: a workbench over the live API with a screen per gear, including the system view of gears and LLM upstreams. |
+| **Portal** | The one web UI (`studio-frontend/`): the [FrontX](https://github.com/constructorfabric/gears-frontx) shell and its kits ([ADR-0069](docs/adr/0069-the-portal-shell-is-the-frontx-app-grown-to-the-prototypes-features-as-kits.md)). It talks to the backend through one contract ([ADR-0020](docs/adr/0020-one-contract-with-the-frontend.md)) and is told about background work over the `studio-events` push channel ([ADR-0026](docs/adr/0026-studio-events-push-channel.md)). |
 | **Backend** | A Gears host with almost no code of its own. Platform gears are linked in as crates from crates.io; Studio's own gears are modules of the one backend crate. Serves OpenAPI at `/cf/docs`. |
 | **IDE session** | Eclipse Theia with the Studio extensions, launched by the backend per workspace ([ADR-0003](docs/adr/0003-theia-sessions.md)); it reaches the backend through the Theia bridge ([ADR-0022](docs/adr/0022-theia-backend-bridge.md)). |
 | **Desktop Studio** | The same IDE as an Electron app. Credentials stay on the server and Git and LLM calls are proxied ([ADR-0027](docs/adr/0027-a-desktop-session-keeps-the-secrets-on-the-server.md)). |
@@ -81,8 +80,7 @@ The full architecture — gears, storage, interfaces — is in the
 ```
 studio-web/
 ├── studio-backend/             Rust backend: the Gears host, its config and Studio's gears (`src/`)
-├── studio-frontend/            Portal: FrontX shell, microfrontends, packages, e2e tests
-├── studio-frontend-prototype/  Prototype portal
+├── studio-frontend/            Portal: FrontX shell, kits and microfrontends, e2e tests
 ├── theia/                      IDE: browser session image, desktop app, Studio extensions
 ├── keycloak/                   Keycloak image, "studio" realm, GitHub SSO
 ├── docker/keycloak/            Local TLS certificates for Compose
@@ -105,6 +103,26 @@ studio-web/
 | change sign-in | [`keycloak/README.md`](keycloak/README.md) |
 | deploy or operate an environment | [`deploy/README.md`](deploy/README.md) |
 | understand why something is the way it is | [`docs/adr/`](docs/adr/README.md) |
+
+### Archived frontends
+
+The team works on one frontend, `studio-frontend/`. The two portals it
+replaced were removed from the tree on 2026-11-27 and are kept as annotated
+git tags on the commit before the removal (`34bc5841e`):
+
+| Tree | Tag | What it was |
+|---|---|---|
+| `studio-frontend-poc/` | `archive/studio-frontend-poc-2026-11-27` | The pre-FrontX prototype SPA, the source the kits were carried over from |
+| `studio-frontend/` (FrontX) | `archive/studio-frontend-frontx-2026-11-27` | The FrontX portal that served the main hosts until the one frontend took them over |
+
+Restore a tree with `git checkout <tag> -- <dir>`, for example
+`git checkout archive/studio-frontend-poc-2026-11-27 -- studio-frontend-poc`.
+The FrontX tree's directory name is reused by the one frontend, so read it
+without overwriting: `git show archive/studio-frontend-frontx-2026-11-27:studio-frontend/<path>`,
+or extract it elsewhere with
+`git archive archive/studio-frontend-frontx-2026-11-27 studio-frontend | tar -x -C <dir>`.
+The tags are the primary archive; a tar.gz of each tree is also kept by the
+maintainer.
 
 ## Quick start
 
@@ -129,8 +147,7 @@ database. Both happen once; later `up`s reuse them.
 
 | Service | Address |
 |---|---|
-| Portal | <http://localhost:8080> |
-| Prototype portal | <http://localhost:8081> |
+| Portal | <http://localhost:8081> (the same portal answers on :8080) |
 | Backend API and OpenAPI | <http://localhost:8090/cf/docs> |
 | Keycloak | <https://localhost:8443> |
 | PostgreSQL | `127.0.0.1:5433` |
@@ -250,7 +267,7 @@ Everything goes through one workflow, **Studio Delivery**:
   image set, rebuilding only what changed. Forks run tests but never publish,
   and nothing deploys automatically.
 - **Build, publish and deploy** does all three in one reviewed run for the
-  selected services (`backend`, `frontend`, `prototype` or `all`) and
+  selected services (`backend`, `frontend` or `all`) and
   environment; unchanged components keep the tags they run.
 - **Deploy existing images** puts a `sha-<commit>` snapshot or a `v*` release on
   `dev` or `test`, or an `infra-v*` release of PostgreSQL, Keycloak and the

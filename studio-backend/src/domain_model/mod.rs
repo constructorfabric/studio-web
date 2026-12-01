@@ -32,9 +32,28 @@ mod entity;
 pub(crate) mod events;
 pub(crate) mod gts;
 mod mcp;
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+// First in `tools/list`: what the documents describe.
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-domain-model",
+        order: 10,
+        tools: mcp::tools,
+    }
+}
+
+// What these tools are for, in studio-mcp's `instructions`.
+inventory::submit! {
+    crate::mcp::sdk::Instruction {
+        gear: "studio-domain-model",
+        order: 90,
+        phrase: "the Studio domain model (Studio's own types and objects, `domain_model_*` and `domain_type*`; not a project's)",
+    }
+}
 #[cfg(test)]
 mod claimed_types_tests;
+#[cfg(test)]
+mod gear_types_snapshot_tests;
 #[cfg(test)]
 mod held_tests;
 #[cfg(test)]

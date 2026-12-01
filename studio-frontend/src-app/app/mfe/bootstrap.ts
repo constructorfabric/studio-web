@@ -18,6 +18,7 @@ import {
   ExtensionDomainImplementationFactory,
   ExclusiveMountStrategy,
   OptionalMountStrategy,
+  ConcurrentMountStrategy,
   ActionHandler,
   FRONTX_ACTION_MOUNT_EXT,
   FRONTX_ACTION_UNMOUNT_EXT,
@@ -47,7 +48,11 @@ import {
   STUDIO_ACTION_CHAIN_DONE,
   STUDIO_ACTION_CHAIN_FAILED,
   STUDIO_ACTION_CONTEXT_PUBLISH,
+  STUDIO_ACTION_INBOX_COUNT,
   STUDIO_ACTION_NOTIFY,
+  STUDIO_ACTION_PLACE_OPEN,
+  STUDIO_ACTION_PREFERENCE_SET,
+  STUDIO_ACTION_SCREEN_OPEN,
   STUDIO_ACTION_WORKSPACES_PUBLISH,
   STUDIO_SHARED_PROPERTY_CONTEXT_ARTIFACT,
   STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION,
@@ -56,17 +61,31 @@ import {
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
   STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
   STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+  STUDIO_SHARED_PROPERTY_LIVE_EVENT,
+  STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
+  STUDIO_SHARED_PROPERTY_UI_PREFERENCES,
   prewarmShadowStyles,
 } from '@constructor-studio/mfe-shared';
+import { createPreferenceSetHandler, publishMfePreferences } from '@/app/mfe/preferenceActions';
+import { createInboxCountHandler } from '@/app/mfe/inboxCountActions';
 import {
   createArtifactOpenHandler,
   createContextPublishHandler,
+  createPlaceOpenHandler,
   createWorkspacePublishHandler,
 } from '@/app/mfe/contextActions';
 import { createNotifyHandler } from '@/app/mfe/notifyAction';
+import { createScreenOpenHandler } from '@/app/mfe/screenOpenAction';
+import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { occupancyOf } from '@/app/mfe/domainOccupancy';
 import { outcomesOf } from '@/app/mfe/shellOutcomes';
-import { publishFrameUrl, publishStudioContext } from '@/app/mfe/sharedContext';
+import {
+  publishAvailableScreens,
+  publishFrameUrl,
+  publishLiveEvent,
+  publishStudioContext,
+} from '@/app/mfe/sharedContext';
+import { KIT_SLOT_EXTENSION_TYPE, SHELL_SLOTS, orderOf, type ShellSlot, type SlotContribution } from '@/app/mfe/slots';
 
 const MFE_MANIFESTS_URL = '/generated-mfe-manifests.json';
 
@@ -84,7 +103,7 @@ const MFE_MANIFESTS_URL = '/generated-mfe-manifests.json';
  * because a frame package (ADR-0021) has no remote to describe one for — it
  * carries a `publicPath` on each entry instead.
  */
-interface MfeManifestConfig {
+export interface MfeManifestConfig {
   manifest?: MfManifest;
   domains?: ExtensionDomain[];
   entries: Array<MfeEntryMF | MfeEntryFrameConfig>;
@@ -141,20 +160,57 @@ export function resolveRuntimePublicPaths(
   });
 }
 
-export function mfeStylesheetHrefs(manifests: readonly MfeManifestConfig[]): string[] {
-  const hrefs: string[] = [];
-  for (const config of manifests) {
-    const baseUrl = config.manifest?.metaData?.publicPath;
-    if (!baseUrl) continue;
-    for (const entry of config.entries) {
-      // A frame entry (ADR-0021) exposes no chunks — nothing to add.
-      if (!('exposeAssets' in entry)) continue;
-      const css = entry.exposeAssets?.css;
-      for (const path of [...(css?.sync ?? []), ...(css?.async ?? [])]) {
-        hrefs.push(new URL(path, baseUrl).href);
-      }
-    }
+/**
+ * Each entry's own CSS, as absolute URLs: `metaData.publicPath` +
+ * `exposeAssets.css`, exactly what `MfeHandlerMF.injectRemoteStylesheets`
+ * resolves its `<link>` hrefs from, so the warm cache's keys match.
+ */
+export function entryStylesheetHrefs(config: MfeManifestConfig): Map<string, string[]> {
+  const byEntry = new Map<string, string[]>();
+  const baseUrl = config.manifest?.metaData?.publicPath;
+  if (!baseUrl) return byEntry;
+  for (const entry of config.entries) {
+    // A frame entry (ADR-0021) exposes no chunks — nothing to add.
+    if (!('exposeAssets' in entry)) continue;
+    const css = entry.exposeAssets?.css;
+    byEntry.set(
+      entry.id,
+      [...(css?.sync ?? []), ...(css?.async ?? [])].map((path) => new URL(path, baseUrl).href)
+    );
   }
+  return byEntry;
+}
+
+export function mfeStylesheetHrefs(manifests: readonly MfeManifestConfig[]): string[] {
+  return manifests.flatMap((config) => [...entryStylesheetHrefs(config).values()].flat());
+}
+
+/** Per registry, each registered entry's CSS: what a mount of one of its extensions warms. */
+const stylesheetsByRegistry = new WeakMap<MfeRegistry, Map<string, string[]>>();
+
+function rememberStylesheets(registry: MfeRegistry, config: MfeManifestConfig): void {
+  let byEntry = stylesheetsByRegistry.get(registry);
+  if (!byEntry) {
+    byEntry = new Map();
+    stylesheetsByRegistry.set(registry, byEntry);
+  }
+  for (const [entryId, hrefs] of entryStylesheetHrefs(config)) byEntry.set(entryId, hrefs);
+}
+
+/**
+ * The CSS of the entry `extensionId` mounts, fetched now — when it is about to
+ * mount, and never before. Until 2026-11 the bootstrap warmed every package's
+ * CSS up front: ~25 `lifecycle-*.css` requests on a cold load, most of them for
+ * kits the organization has not installed, and the identity reads queued behind
+ * them. Started here, the fetch runs beside the remote's own JS (remoteEntry,
+ * the exposed module), which the mount awaits before it adopts styles, so the
+ * first mount usually finds it warm; one that does not takes the `<link>` path
+ * once (`StudioMfeLifecycle.adoptHostStylesIntoShadowRoot`). Exported for the tests.
+ */
+export function warmStylesheetsOf(registry: MfeRegistry, extensionId: string): string[] {
+  const entryId = registry.getExtension(extensionId)?.entry;
+  const hrefs = (entryId && stylesheetsByRegistry.get(registry)?.get(entryId)) || [];
+  if (hrefs.length) prewarmShadowStyles(hrefs);
   return hrefs;
 }
 
@@ -178,7 +234,7 @@ class HostContainerHooks implements ContainerHooks {
   private readonly elements = new Map<string, HTMLElement>();
 
   constructor(
-    private readonly registry: MfeRegistry,
+    readonly registry: MfeRegistry,
     private readonly domainId: string,
     private readonly fill: boolean = true,
   ) {}
@@ -205,10 +261,14 @@ class HostContainerHooks implements ContainerHooks {
   }
 }
 
-/** Mounts through the domain's strategy, and records the extension once it is in. */
+/**
+ * Mounts through the domain's strategy, and records the extension once it is
+ * in. The extension's CSS starts loading here, beside its JS (`warmStylesheetsOf`).
+ */
 function mountHandler(strategy: MountStrategy, hooks: HostContainerHooks): ActionHandler {
   return ActionHandler.fromFunction(async (_t, p) => {
     const payload = p as ActionPayload;
+    warmStylesheetsOf(hooks.registry, payload.subject);
     await strategy.mount(payload);
     hooks.mounted(payload.subject);
   });
@@ -228,6 +288,13 @@ class ScreenDomainImpl extends ExtensionDomainImplementation {
     ctx.registerHandler(STUDIO_ACTION_WORKSPACES_PUBLISH, createWorkspacePublishHandler());
     ctx.registerHandler(STUDIO_ACTION_ARTIFACT_OPEN, createArtifactOpenHandler());
     ctx.registerHandler(STUDIO_ACTION_NOTIFY, createNotifyHandler());
+    ctx.registerHandler(STUDIO_ACTION_PLACE_OPEN, createPlaceOpenHandler());
+    ctx.registerHandler(STUDIO_ACTION_PREFERENCE_SET, createPreferenceSetHandler());
+    ctx.registerHandler(STUDIO_ACTION_INBOX_COUNT, createInboxCountHandler());
+    ctx.registerHandler(
+      STUDIO_ACTION_SCREEN_OPEN,
+      createScreenOpenHandler(() => registry.getExtensionsForDomain(screenDomain.id) as StudioScreenExtension[])
+    );
     // Where every shell request reports how it ended (shellOutcomes.ts).
     ctx.registerHandler(STUDIO_ACTION_CHAIN_DONE, outcomesOf(registry).done);
     ctx.registerHandler(STUDIO_ACTION_CHAIN_FAILED, outcomesOf(registry).failed);
@@ -276,6 +343,73 @@ class OptionalDomainFactory extends ExtensionDomainImplementationFactory {
   build(ctx: DomainContext): OptionalDomainImpl {
     return new OptionalDomainImpl(ctx, new HostContainerHooks(this.registry, this.domainId, this.fill), this.handlers);
   }
+}
+
+/**
+ * A slot's containers sit side by side in the slot's root, in the
+ * contributions' order: the root is a flex box (`layout/KitSlot.tsx`), so the
+ * order holds whatever order the mounts finish in.
+ */
+class SlotContainerHooks extends HostContainerHooks {
+  constructor(private readonly slotRegistry: MfeRegistry, domainId: string) {
+    super(slotRegistry, domainId, false);
+  }
+
+  override create(extensionId: string): Element {
+    const el = super.create(extensionId) as HTMLElement;
+    const extension = this.slotRegistry.getExtension(extensionId) as SlotContribution | undefined;
+    el.style.order = String(extension ? orderOf(extension) : 0);
+    el.style.minWidth = '0';
+    return el;
+  }
+}
+
+/** Every contribution its own container, mounted and unmounted one by one (`mfe/slots.ts`). */
+class SlotDomainImpl extends ExtensionDomainImplementation {
+  private readonly strategy: ConcurrentMountStrategy;
+
+  constructor(ctx: DomainContext, hooks: HostContainerHooks) {
+    super();
+    this.strategy = new ConcurrentMountStrategy(ctx.mounter, hooks);
+    ctx.registerHandler(FRONTX_ACTION_MOUNT_EXT, mountHandler(this.strategy, hooks));
+    ctx.registerHandler(
+      FRONTX_ACTION_UNMOUNT_EXT,
+      ActionHandler.fromFunction((_t, p) => this.strategy.unmount(p as ActionPayload)),
+    );
+  }
+
+  protected getMountStrategies(): MountStrategy[] {
+    return [this.strategy];
+  }
+}
+
+class SlotDomainFactory extends ExtensionDomainImplementationFactory {
+  constructor(private readonly registry: MfeRegistry, private readonly domainId: string) { super(); }
+  build(ctx: DomainContext): SlotDomainImpl {
+    return new SlotDomainImpl(ctx, new SlotContainerHooks(this.registry, this.domainId));
+  }
+}
+
+/**
+ * One named slot's domain: the sidebar's lifecycle and mount/unmount actions,
+ * the studio context a contribution may ask for, and the contribution type
+ * every extension in it chains through. Exported for the tests.
+ */
+export function buildSlotDomain(slot: ShellSlot): ExtensionDomain {
+  return unrouted({
+    ...sidebarDomain,
+    id: slot.domainId,
+    sharedProperties: [
+      ...sidebarDomain.sharedProperties,
+      STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION,
+      STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
+      STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
+      STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
+      STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
+      STUDIO_SHARED_PROPERTY_LIVE_EVENT,
+    ],
+    extensionsTypeId: KIT_SLOT_EXTENSION_TYPE,
+  });
 }
 
 // @cpt-begin:cpt-frontx-dod-mfe-registry-mfe-schema-registration:p1:inst-1
@@ -378,7 +512,7 @@ function hostOwnsDomain(registry: MfeRegistry, domainId: string): boolean {
   return registry.getDomain(domainId) !== undefined;
 }
 
-async function registerMfePackage(
+export async function registerMfePackage(
   registry: MfeRegistry,
   config: MfeManifestConfig,
 ): Promise<void> {
@@ -406,6 +540,8 @@ async function registerMfePackage(
   for (const entry of config.entries) {
     registry.typeSystem.register(entry);
   }
+  // Remembered, not fetched: a mount of one of its extensions warms it.
+  rememberStylesheets(registry, config);
   for (const extension of config.extensions ?? []) {
     // Phase 2.6 content-addressed discovery: only register extensions whose
     // target domain is owned by this host registry. Extensions targeting a
@@ -448,11 +584,16 @@ export function buildStudioScreenDomain(): ExtensionDomain {
       STUDIO_ACTION_WORKSPACES_PUBLISH,
       STUDIO_ACTION_ARTIFACT_OPEN,
       STUDIO_ACTION_NOTIFY,
+      STUDIO_ACTION_SCREEN_OPEN,
+      STUDIO_ACTION_PLACE_OPEN,
+      STUDIO_ACTION_PREFERENCE_SET,
+      STUDIO_ACTION_INBOX_COUNT,
       STUDIO_ACTION_CHAIN_DONE,
       STUDIO_ACTION_CHAIN_FAILED,
     ],
     sharedProperties: [
       ...screenDomain.sharedProperties,
+      STUDIO_SHARED_PROPERTY_UI_PREFERENCES,
       STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
       STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION,
       STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
@@ -460,6 +601,60 @@ export function buildStudioScreenDomain(): ExtensionDomain {
       STUDIO_SHARED_PROPERTY_CONTEXT_ARTIFACT,
       STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
       STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
+      STUDIO_SHARED_PROPERTY_LIVE_EVENT,
+      STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
+    ],
+  });
+}
+
+/**
+ * The overlay domain carries the studio context too, and it has to be stated
+ * here: the framework's `overlayDomain` declares theme and language only, and
+ * a domain that does not declare a property cannot deliver it — an entry
+ * asking for one fails registration instead.
+ */
+export function buildStudioOverlayDomain(): ExtensionDomain {
+  return unrouted({
+    ...overlayDomain,
+    // The overlay that creates a workspace hands it back through this action —
+    // it is mounted here, and an action reaches only the domain it targets, so
+    // the screen domain above declares it too.
+    // Search, an overlay, goes to the place or the file it found: the same
+    // place and artifact requests a screen makes.
+    actions: [
+      ...overlayDomain.actions,
+      STUDIO_ACTION_WORKSPACES_PUBLISH,
+      STUDIO_ACTION_PLACE_OPEN,
+      STUDIO_ACTION_ARTIFACT_OPEN,
+    ],
+    sharedProperties: [
+      ...overlayDomain.sharedProperties,
+      STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION,
+      STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
+      STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
+      STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
+      // Search asks another kit's gear only where that kit's types are here.
+      STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE,
+    ],
+  });
+}
+
+/**
+ * The sidebar domain this host registers: what a kit docks beside the screen
+ * (`layout/KitDock.tsx`; Studio AI, the `assistant` kit). It carries where the
+ * person is — the framework's `sidebarDomain` declares theme and language
+ * only, and a domain that does not declare a property cannot deliver it.
+ */
+export function buildStudioSidebarDomain(): ExtensionDomain {
+  return unrouted({
+    ...sidebarDomain,
+    sharedProperties: [
+      ...sidebarDomain.sharedProperties,
+      STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION,
+      STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
+      STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
+      STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
+      STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
     ],
   });
 }
@@ -485,46 +680,43 @@ export async function bootstrapMFE(app: FrontXApp): Promise<void> {
   }
 
   const studioScreenDomain: ExtensionDomain = buildStudioScreenDomain();
-  /*
-   * The overlay domain carries the studio context too, and it has to be stated
-   * here: the framework's `overlayDomain` declares theme and language only, and
-   * a domain that does not declare a property cannot deliver it — an entry
-   * asking for one fails registration instead.
-   */
-  const studioOverlayDomain: ExtensionDomain = unrouted({
-    ...overlayDomain,
-    // The overlay that creates a workspace hands it back through this action —
-    // it is mounted here, and an action reaches only the domain it targets, so
-    // the screen domain above declares it too.
-    actions: [...overlayDomain.actions, STUDIO_ACTION_WORKSPACES_PUBLISH],
-    sharedProperties: [
-      ...overlayDomain.sharedProperties,
-      STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION,
-      STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
-      STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
-      STUDIO_SHARED_PROPERTY_SESSION_PROFILE,
-    ],
-  });
+  const studioOverlayDomain: ExtensionDomain = buildStudioOverlayDomain();
   registry.registerDomain(studioScreenDomain, new ScreenDomainFactory(registry));
-  registry.registerDomain(unrouted(sidebarDomain), new OptionalDomainFactory(registry, sidebarDomain.id));
+  registry.registerDomain(buildStudioSidebarDomain(), new OptionalDomainFactory(registry, sidebarDomain.id));
   // Framed domains: the extension states its own footprint, the shell only clamps it.
   registry.registerDomain(unrouted(popupDomain), new OptionalDomainFactory(registry, popupDomain.id, false));
   registry.registerDomain(
     studioOverlayDomain,
     new OptionalDomainFactory(registry, overlayDomain.id, false, {
       [STUDIO_ACTION_WORKSPACES_PUBLISH]: createWorkspacePublishHandler(),
+      [STUDIO_ACTION_PLACE_OPEN]: createPlaceOpenHandler(),
+      [STUDIO_ACTION_ARTIFACT_OPEN]: createArtifactOpenHandler(),
     }),
   );
+  // The named slots a kit contributes into (mfe/slots.ts): registered before
+  // any package, so a contribution finds its domain.
+  for (const slot of Object.values(SHELL_SLOTS)) {
+    registry.registerDomain(buildSlotDomain(slot), new SlotDomainFactory(registry, slot.domainId));
+  }
 
   const currentThemeId = app.themeRegistry?.getCurrent()?.id ?? 'default';
   registry.updateSharedProperty(FRONTX_SHARED_PROPERTY_THEME, currentThemeId);
-  const derivedLanguage = app.i18nRegistry.getLanguage();
-  registry.updateSharedProperty(FRONTX_SHARED_PROPERTY_LANGUAGE, derivedLanguage ?? 'en');
+  // Studio has English and Russian dictionaries. Its other dictionary files
+  // fall back to English, so use that locale for dates and numbers as well.
+  const derivedLanguage = app.i18nRegistry.getLanguage() === 'ru' ? 'ru' : 'en';
+  registry.updateSharedProperty(FRONTX_SHARED_PROPERTY_LANGUAGE, derivedLanguage);
   publishStudioContext(app);
   // No page before a session: the editor's session publishes its address once
   // it is ready (effects/editorSessionEffects.ts). `null`, never `undefined`,
   // for an MFE that requires the property.
   publishFrameUrl(app, null);
+  // Nothing heard yet: the live channel (app/live) relays its frames once the
+  // person is signed in. `null` for the same reason as the frame address.
+  publishLiveEvent(app, null);
+  // Not known before the screens are registered (app/layout/AvailableScreens.tsx).
+  publishAvailableScreens(app, null);
+  // The MFEs' remembered choices (Kits' table or tiles), kept current for the session.
+  publishMfePreferences(app);
 
   console.info(`[MFE Bootstrap] Fetching MFE manifests from ${MFE_MANIFESTS_URL}`);
   const response = await fetch(MFE_MANIFESTS_URL);
@@ -544,9 +736,10 @@ export async function bootstrapMFE(app: FrontXApp): Promise<void> {
     );
     return;
   }
-  // Ahead of any mount, and not awaited: the first click may still beat it, and
-  // that mount simply takes the DOM-node path once.
-  prewarmShadowStyles(mfeStylesheetHrefs(manifests));
+  // The shell's own sheets only (already in the HTTP cache: the document loaded
+  // them). An MFE's CSS waits for a mount of it (`warmStylesheetsOf`), so a kit
+  // nobody opens — or one the organization has not installed — costs nothing.
+  prewarmShadowStyles();
 
   // First pass: register every package's non-action schemas (derived
   // ExtensionDomain / Extension type schemas) so leaf-MFE extension validation

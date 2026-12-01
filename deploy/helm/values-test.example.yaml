@@ -1,5 +1,9 @@
 global:
   hostname: studio-test.cfabric.org
+  # The -poc host served the prototype portal until the two portals became
+  # one; it now reaches the same frontend and backend as the main host.
+  customDomains:
+    - studio-test-poc.cfabric.org
   environmentName: test
   environmentType: test
 
@@ -16,6 +20,8 @@ backend:
   image:
     tag: "sha-REPLACE_ME"
   replicas: 1
+  # maxSurge 0 is also what the artifact-clones claim needs (ReadWriteOnce):
+  # the chart's default claim holds the project checkouts here, as on dev.
   rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
   # As on dev (values-dev.example.yaml says why): with the chart's 1Gi the
   # backend was OOM-killed on test (2026-10-27) while a new organization's
@@ -88,13 +94,6 @@ frontend:
   autoscaling:
     enabled: false
 
-frontendPrototype:
-  enabled: true
-  hostname: studio-test-poc.cfabric.org
-  image:
-    tag: "sha-REPLACE_ME"
-  rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
-
 keycloak:
   enabled: true
   replicas: 2
@@ -112,6 +111,15 @@ keycloak:
     enabled: false
     issuer: https://dev-constructor.dev/idp
     clientId: constructor-studio
+  # Signing in with a GitLab account (keycloak/GITLAB_SSO.md). The secret is
+  # the vault key studio_gitlab-client-secret in studio-web-keycloak-vault;
+  # clientId is the GitLab OAuth application's Application ID, whose redirect
+  # URI is https://studio-test.cfabric.org/auth/realms/studio/broker/gitlab/endpoint.
+  # baseUrl also tells the backend where a GitLab user's photo is.
+  gitlabIdp:
+    enabled: false
+    baseUrl: https://gitlab.com
+    clientId: ""
 
 ingress:
   enabled: true

@@ -26,14 +26,18 @@ import { initWizardEffects } from './effects/wizardEffects';
 import { initWorkspaceEffects } from './effects/workspaceEffects';
 import { initArtifactEffects } from './effects/artifactEffects';
 import { initSourcesConnectEffects } from './effects/sourcesConnectEffects';
+import { initSourceShareEffects } from './effects/sourceShareEffects';
+import { sourceShareSlice } from './slices/sourceShareSlice';
 import { initTypeDecisionEffects } from './effects/typeDecisionEffects';
 import { initSpecsCheckEffects } from './effects/specsCheckEffects';
 import { initDocumentUploadEffects } from './effects/documentUploadEffects';
 import { ArtifactIngestApiService } from './api/ArtifactIngestApiService';
 import { DocumentsApiService } from './api/DocumentsApiService';
 import { SpecQualityApiService } from './api/SpecQualityApiService';
+import { ProjectDeliveryApiService, ProjectPhaseApiService, ProjectStatusApiService } from './api/ProjectStatusApiService';
 import {
   ConnectorsApiService,
+  DomainModelApiService,
   StudioEventsApiService,
   StudioTasksApiService,
 } from '@constructor-studio/mfe-shared';
@@ -51,8 +55,15 @@ apiRegistry.register(ConnectorsApiService);
 apiRegistry.register(ArtifactIngestApiService);
 apiRegistry.register(DocumentsApiService);
 apiRegistry.register(SpecQualityApiService);
+apiRegistry.register(ProjectStatusApiService);
+apiRegistry.register(ProjectPhaseApiService);
+// studio-environments: the path's stages 5-9, read only from a status without `stages`.
+apiRegistry.register(ProjectDeliveryApiService);
 apiRegistry.register(StudioTasksApiService);
 apiRegistry.register(StudioEventsApiService);
+// studio-domain-model: a project type's next step can wait on a field of the
+// project's object (`done_when = "field:<name>"`, ADR-0073).
+apiRegistry.register(DomainModelApiService);
 apiRegistry.initialize();
 
 // Create only the local MFE app shell.
@@ -77,6 +88,8 @@ registerSlice(workspaceCreateSlice, initWorkspaceEffects);
 // app-bound QueryClient.
 registerSlice(artifactSyncSlice, (dispatch) => initArtifactEffects(dispatch, mfeApp));
 registerSlice(sourcesConnectSlice, (dispatch) => initSourcesConnectEffects(dispatch, mfeApp));
+// A source's "Changes" writes the config and drops its cached read, on the app-bound QueryClient.
+registerSlice(sourceShareSlice, (dispatch) => initSourceShareEffects(dispatch, mfeApp));
 // A type decision drops the Sources section's cached Specs counts, on the app-bound QueryClient.
 registerSlice(typeDecisionSlice, (dispatch) => initTypeDecisionEffects(dispatch, mfeApp));
 // Check's runs, followed here so a check outlives a switch of section or project.

@@ -1,19 +1,39 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
-import en from './i18n/en.json';
 
-const { headerProps, queryResult, org } = vi.hoisted(() => ({
-  headerProps: { current: null as { total?: number; projectTotal?: number } | null },
+type TableProps = {
+  workspaces: { id: string; name: string }[];
+  onRename: (row: unknown) => void;
+  onDelete: (row: unknown) => void;
+  health: (row: { id: string }) => unknown;
+  stuckDays: number;
+};
+
+const { tableProps, queryResult, overviewResult, org, rename, remove, dialogs } = vi.hoisted(() => ({
+  tableProps: { current: null as TableProps | null },
   queryResult: { current: {} as Record<string, unknown> },
+  overviewResult: { current: {} as Record<string, unknown> },
   org: { current: { id: 'org-1', name: 'Fabric' } as { id: string; name: string } | null },
+  rename: vi.fn(),
+  remove: vi.fn(),
+  dialogs: {
+    name: null as null | { open: boolean; onSave: (n: string) => Promise<unknown> },
+    confirm: null as null | { open: boolean; onConfirm: () => Promise<unknown> },
+  },
 }));
 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
-  apiRegistry: { getService: () => ({ getWorkspaces: vi.fn(() => ({})) }) },
-  useApiQuery: () => queryResult.current,
-  useFormatters: () => ({ formatRelative: (value: unknown) => String(value) }),
+  apiRegistry: {
+    getService: () => ({
+      getWorkspaces: vi.fn(() => ({ kind: 'workspaces' })),
+      overview: vi.fn(() => ({ kind: 'overview' })),
+      renameTenant: (id: string) => ({ fetch: (body: unknown) => rename(id, body) }),
+      deleteTenant: (id: string) => ({ fetch: () => remove(id) }),
+    }),
+  },
+  useApiQuery: (descriptor: { kind: string }) =>
+    descriptor.kind === 'overview' ? overviewResult.current : queryResult.current,
   useMfeBridge: () => null,
   useSharedProperty: () => null,
 }));
@@ -23,25 +43,37 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useOrganization: () => ({ org: org.current, loading: false }),
 }));
 
-vi.mock('../../i18n', async () => {
-  const { dictionaryText } = await import('@frontx-test-utils/dictionaryText');
-  const text = dictionaryText((await import('./i18n/en.json')).default);
-  return {
-    useWorkspacesScreenTranslations: () => ({ isLoaded: true, error: null }),
-    useWorkspacesText: () => text,
-  };
-});
+vi.mock('../../i18n', () => ({
+  useWorkspacesScreenTranslations: () => ({ isLoaded: true, error: null }),
+  useWorkspacesText: () => (key: string) => key,
+}));
 
-vi.mock('../../actions/workspaceActions', () => ({ requestWorkspace: vi.fn() }));
+vi.mock('./components/WorkspacesToolbar', () => ({
+  WorkspacesToolbar: ({ total, projectTotal }: { total?: number; projectTotal?: number }) => (
+    <p data-testid="totals">{`${total ?? '-'} / ${projectTotal ?? '-'}`}</p>
+  ),
+}));
 
-vi.mock('./components/WorkspacesHeader', () => ({
-  WorkspacesHeader: (props: { total?: number; projectTotal?: number }) => {
-    headerProps.current = props;
+vi.mock('../../components/dialogs', () => ({
+  NameDialog: (props: { open: boolean; onSave: (n: string) => Promise<unknown> }) => {
+    dialogs.name = props;
+    return null;
+  },
+  ConfirmDialog: (props: { open: boolean; onConfirm: () => Promise<unknown> }) => {
+    dialogs.confirm = props;
     return null;
   },
 }));
 
-import { requestWorkspace } from '../../actions/workspaceActions';
+// Stubbed to read what the screen hands it: search, filters and cells are the
+// grid's business and are covered in WorkspacesGrid.test.tsx.
+vi.mock('./components/WorkspacesGrid', () => ({
+  WorkspacesGrid: (props: TableProps) => {
+    tableProps.current = props;
+    return <div data-testid="table" />;
+  },
+}));
+
 import { WorkspacesScreen } from './WorkspacesScreen';
 
 const rows = (count: number) =>
@@ -49,24 +81,22 @@ const rows = (count: number) =>
     id: `w${index}`,
     name: index === 0 ? 'Platform' : `Workspace ${index}`,
     child_count: 1,
+    self_managed: index === 1,
   }));
-
-const shownRows = () => screen.queryAllByText(/^(Platform|Workspace \d+)$/).length;
-const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
-const search = () => screen.queryByPlaceholderText(en.search_placeholder);
-const typeSearch = (value: string) => fireEvent.change(search()!, { target: { value } });
 
 describe('WorkspacesScreen', () => {
   beforeEach(() => {
-    stubResizeObserver();
     org.current = { id: 'org-1', name: 'Fabric' };
     queryResult.current = {
       data: { items: rows(10) },
       isLoading: false,
       isError: false,
-      refetch: vi.fn(),
+      refetch: vi.fn(() => Promise.resolve()),
     };
-    headerProps.current = null;
+    overviewResult.current = {};
+    tableProps.current = null;
+    dialogs.name = null;
+    dialogs.confirm = null;
   });
 
   afterEach(() => {
@@ -74,135 +104,52 @@ describe('WorkspacesScreen', () => {
     vi.clearAllMocks();
   });
 
-  it('shows every workspace when nothing is searched for', async () => {
+  it('hands the grid every workspace, and the toolbar the counts', () => {
     render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-    expect(headerProps.current?.total).toBe(10);
+    expect(tableProps.current?.workspaces).toHaveLength(10);
+    expect(screen.getByTestId('totals').textContent).toBe('10 / 10');
   });
 
-  it('narrows the rows but keeps the organization count when a search runs', async () => {
+  it('a failed read with no rows shows the error and retry, not an empty grid', () => {
+    queryResult.current = { ...queryResult.current, data: undefined, isError: true };
     render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-
-    typeSearch('Platform');
-
-    await waitFor(() => expect(shownRows()).toBe(1));
-    expect(headerProps.current?.total).toBe(10);
+    expect(screen.getByText('error_title')).toBeTruthy();
+    expect(screen.getByText('retry')).toBeTruthy();
+    expect(screen.queryByTestId('table')).toBeNull();
   });
 
-  it('counts the rows a search found under the list', async () => {
+  it("joins the overview's health to each workspace by id, and its stuck threshold", () => {
+    overviewResult.current = { data: { stuck_days: 5, workspaces: [{ id: 'w2', projects: [] }] } };
     render(<WorkspacesScreen />);
-    await waitFor(() => expect(screen.getByText('10 workspaces')).toBeTruthy());
-
-    typeSearch('Platform');
-
-    await waitFor(() => expect(screen.getByText('1 workspace')).toBeTruthy());
+    expect(tableProps.current?.health({ id: 'w2' })).toEqual({ id: 'w2', projects: [] });
+    expect(tableProps.current?.health({ id: 'w3' })).toBeUndefined();
+    expect(tableProps.current?.stuckDays).toBe(5);
   });
 
-  it('shows 25 rows to a page', async () => {
-    queryResult.current = { ...queryResult.current, data: { items: rows(30) } };
+  it('without the overview the health is unknown, not zero', () => {
     render(<WorkspacesScreen />);
-
-    await waitFor(() => expect(shownRows()).toBe(25));
-    expect(screen.getByText('30 workspaces')).toBeTruthy();
+    expect(tableProps.current?.health({ id: 'w2' })).toBeUndefined();
+    expect(tableProps.current?.stuckDays).toBe(7);
   });
 
-  it('shows the rest on the second page, under the same count', async () => {
-    queryResult.current = { ...queryResult.current, data: { items: rows(30) } };
+  it('renames a workspace through the account system and reads the list again', async () => {
     render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(25));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
-
-    await waitFor(() => expect(shownRows()).toBe(5));
-    expect(screen.getByText('Workspace 29')).toBeTruthy();
-    expect(screen.getByText('30 workspaces')).toBeTruthy();
-  });
-
-  it('finds a workspace whatever the case and the spaces around the search', async () => {
-    render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-
-    typeSearch('  platform ');
-
-    await waitFor(() => expect(shownRows()).toBe(1));
-    expect(screen.getByText('Platform')).toBeTruthy();
-  });
-
-  it('says nothing matched, and Clear search brings the rows back', async () => {
-    render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-
-    typeSearch('nothing like it');
-    await waitFor(() => expect(screen.getByText(en.empty_search)).toBeTruthy());
-
-    fireEvent.click(screen.getByRole('button', { name: en.clear_search }));
-    await waitFor(() => expect(shownRows()).toBe(10));
-  });
-
-  it('says the organization has no workspaces yet, with no search to clear', async () => {
-    queryResult.current = { ...queryResult.current, data: { items: [] } };
-    render(<WorkspacesScreen />);
-
-    await waitFor(() => expect(screen.getByText(en.empty_title)).toBeTruthy());
-    expect(screen.getByText(en.empty_hint)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: en.clear_search })).toBeNull();
-  });
-
-  it('opens a workspace clicked anywhere on its row', async () => {
-    render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-
-    fireEvent.click(rowOf('Platform').querySelector('td:last-child')!);
-    expect(requestWorkspace).toHaveBeenCalledWith(null, { id: 'w0', name: 'Platform' }, 'org-1');
-  });
-
-  it('opens a workspace with Enter on its row', async () => {
-    render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-
-    fireEvent.keyDown(rowOf('Platform'), { key: 'Enter' });
-    expect(requestWorkspace).toHaveBeenCalledWith(null, { id: 'w0', name: 'Platform' }, 'org-1');
-  });
-
-  it('shows a workspace created since, without a reload', async () => {
-    const { rerender } = render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-
-    queryResult.current = { ...queryResult.current, data: { items: rows(11) } };
-    rerender(<WorkspacesScreen />);
-
-    await waitFor(() => expect(shownRows()).toBe(11));
-  });
-
-  it("shows the other organization's own rows and count when the organization changes", async () => {
-    const { rerender } = render(<WorkspacesScreen />);
-    await waitFor(() => expect(shownRows()).toBe(10));
-
-    org.current = { id: 'org-2', name: 'Lab' };
-    queryResult.current = { ...queryResult.current, data: { items: rows(3) } };
-    rerender(<WorkspacesScreen />);
-
-    await waitFor(() => expect(shownRows()).toBe(3));
-    expect(screen.getByText('3 workspaces')).toBeTruthy();
-  });
-
-  it('keeps the rows and offers to read again when a read fails', async () => {
-    queryResult.current = { ...queryResult.current, isError: true };
-    render(<WorkspacesScreen />);
-
-    await waitFor(() => expect(shownRows()).toBe(10));
-    expect(screen.getByRole('alert').textContent).toBe(en.error_title);
-
-    fireEvent.click(screen.getByRole('button', { name: en.retry }));
+    act(() => tableProps.current?.onRename({ id: 'w3', name: 'Workspace 3' }));
+    expect(dialogs.name?.open).toBe(true);
+    await act(async () => {
+      await dialogs.name?.onSave('Renamed');
+    });
+    expect(rename).toHaveBeenCalledWith('w3', { name: 'Renamed' });
     expect(queryResult.current.refetch).toHaveBeenCalled();
   });
 
-  it('shows only the failure, with no list, when the first read fails', () => {
-    queryResult.current = { ...queryResult.current, data: undefined, isError: true };
+  it('deletes a workspace only after the confirmation, and passes a refusal on', async () => {
+    remove.mockRejectedValueOnce(new Error('has projects'));
     render(<WorkspacesScreen />);
-
-    expect(screen.getByRole('alert').textContent).toBe(en.error_title);
-    expect(search()).toBeNull();
+    expect(dialogs.confirm?.open).toBe(false);
+    act(() => tableProps.current?.onDelete({ id: 'w4', name: 'Workspace 4' }));
+    expect(dialogs.confirm?.open).toBe(true);
+    await expect(dialogs.confirm?.onConfirm()).rejects.toThrow('has projects');
+    expect(remove).toHaveBeenCalledWith('w4');
   });
 });

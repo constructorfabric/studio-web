@@ -5,13 +5,14 @@
 }
 
 .upload {
-  margin-block: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 /* TODO(#888): the design draws a 32px search and 14px cells, the kit's DataGrid (and Specs)
  * 40px and 12px; check with the design which one Studio's tables keep. */
 .grid {
-  --data-grid-table-min-inline-size: 73.5rem;
+  /* The columns' widths summed (sourceColumns.tsx): a narrower pane scrolls the table sideways. */
+  --data-grid-table-min-inline-size: 100rem;
   min-width: 0;
 }
 
@@ -19,6 +20,14 @@
   margin-inline: auto;
   border: 0;
   white-space: normal;
+}
+
+.footer {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  color: var(--muted-foreground);
 }
 
 .muted {
@@ -69,6 +78,12 @@
   color: var(--muted-foreground);
 }
 
+/* "23 specs · 154 doc files": wraps between its words, never mid-word. */
+.specsCount {
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
 button.specsLink {
   --button-fg: var(--foreground);
   height: auto;
@@ -96,6 +111,13 @@ button.specsLink {
 
 .prMerged,
 .prsUnavailable,
+.share {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .syncLine {
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line-height);
@@ -108,6 +130,127 @@ button.specsLink {
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line-height);
   color: var(--muted-foreground);
+}
+
+/* The last sync's status under its date, opening its details. */
+button.syncStatus {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+button.syncStatus:hover .syncState,
+button.syncStatus:focus-visible .syncState {
+  text-decoration: underline;
+}
+
+.syncState {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.syncDot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+}
+
+[data-sync-status="running"] .syncDot,
+[data-sync-status="queued"] .syncDot {
+  background: var(--primary);
+}
+
+[data-sync-status="succeeded"] .syncDot {
+  background: var(--success);
+}
+
+[data-sync-status="partial"] .syncDot,
+[data-sync-status="retrying"] .syncDot {
+  background: var(--warning);
+}
+
+[data-sync-status="failed"] .syncDot,
+[data-sync-status="lost"] .syncDot {
+  background: var(--destructive);
+}
+
+[data-sync-status="failed"] .syncState,
+[data-sync-status="lost"] .syncState {
+  color: var(--destructive);
+}
+
+/* What the run said, two lines at most: the details hold the rest. */
+.syncDetail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.syncPopover {
+  max-width: 28rem;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+}
+
+.syncPopoverTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.syncPopoverText {
+  margin: var(--space-2) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.syncFacts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+}
+
+.syncFacts dt {
+  color: var(--muted-foreground);
+}
+
+.syncFacts dd {
+  margin: 0;
+}
+
+button.syncOpenTask {
+  height: auto;
+  padding: 0;
+}
+
+/* A clone that failed, and what fixes it (#1071). */
+.cloneFailed {
+  color: var(--destructive);
+  font-weight: 500;
+}
+
+.cloneAction {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  color: var(--foreground);
 }
 
 .role {
@@ -128,4 +271,16 @@ button.specsLink {
 .actionsCell {
   display: flex;
   justify-content: flex-end;
+}
+
+/* The repository and its branch open on the provider's site. */
+.sourceLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sourceLink:hover,
+.sourceLink:focus-visible {
+  color: var(--foreground);
+  text-decoration: underline;
 }

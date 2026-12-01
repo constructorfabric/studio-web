@@ -16,8 +16,8 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::driver::{
-    ConnectionAuth, ConnectorDriver, Contributor, CreatedIssue, CreatedRepository, DownloadTarget,
-    FileToWrite, OpenedPullRequest, RemoteCommit, RemoteFileList, RemoteFileText,
+    ConnectionAuth, ConnectorDriver, CreatedIssue, CreatedRepository, DownloadTarget, FileToWrite,
+    OpenedPullRequest, RemoteCommit, RemoteFileList, RemoteFileText,
 };
 use super::service::ConnectorService;
 
@@ -69,12 +69,6 @@ impl Repository {
 
     pub fn connection_id(&self) -> Uuid {
         self.connection_id
-    }
-
-    /// The repository's top contributors (up to `max`), each with the commits
-    /// the provider attributes to them, over the repository's whole history.
-    pub async fn contributors(&self, max: u32) -> Result<Vec<Contributor>> {
-        self.driver.contributors(&self.auth, &self.repo, max).await
     }
 
     /// The repository's default branch.
@@ -134,6 +128,13 @@ impl Repository {
         self.driver
             .download_link(&self.auth, &self.repo, target)
             .await
+    }
+
+    /// The file itself, fetched through the connection
+    /// ([`ConnectorDriver::download`]): for a provider that gives no signed
+    /// link, Studio streams it on.
+    pub async fn download(&self, target: DownloadTarget) -> Result<reqwest::Response> {
+        self.driver.download(&self.auth, &self.repo, target).await
     }
 
     /// One page of tag names.

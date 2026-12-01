@@ -29,24 +29,20 @@ export const STUDIO_ACTION_WORKSPACES_PUBLISH =
 export const STUDIO_ACTION_ARTIFACT_OPEN =
   'gts.frontx.mfes.comm.action.v1~constructor_studio.context.artifact.open.v1~';
 
-export const STUDIO_ARTIFACT_KINDS = [
-  'repo',
-  'file',
-  'issue',
-  'pullRequest',
-  'commit',
-  'comment',
-  'user',
-  /** A Studio document (`studio-documents`), not a node of the artifact gear: its title rides in `path`. */
-  'document',
-] as const;
+/**
+ * What an artifact kind may be: one camelCase word, as it rides in the
+ * address. The kinds themselves are the kits' (ADR-0079): the MFE that lists
+ * an artifact names its kind, and the screen it opens on declares which kinds
+ * it opens and how (`presentation.opens`). The action and property schemas
+ * hold the same pattern.
+ */
+export const STUDIO_ARTIFACT_KIND_PATTERN = /^[a-z][A-Za-z0-9]*$/;
 
-export type StudioArtifactKind = (typeof STUDIO_ARTIFACT_KINDS)[number];
-
-const ARTIFACT_KINDS: ReadonlySet<string> = new Set(STUDIO_ARTIFACT_KINDS);
+/** An artifact's kind (`file`, or one a kit names): see `STUDIO_ARTIFACT_KIND_PATTERN`. */
+export type StudioArtifactKind = string;
 
 export function isStudioArtifactKind(value: unknown): value is StudioArtifactKind {
-  return typeof value === 'string' && ARTIFACT_KINDS.has(value);
+  return typeof value === 'string' && STUDIO_ARTIFACT_KIND_PATTERN.test(value);
 }
 
 export interface StudioArtifact {
@@ -66,6 +62,31 @@ export type StudioArtifactRequest = StudioArtifact & { projectId: string };
  */
 export const STUDIO_ACTION_NOTIFY =
   'gts.frontx.mfes.comm.action.v1~constructor_studio.shell.notification.show.v1~';
+
+/**
+ * Screen domain: open another screen of the shell, named by its manifest route
+ * (`presentation.route`) — the way a kit's screen leads to a screen it does not
+ * own (ADR-0069). The shell moves the address as a tab click does.
+ */
+export const STUDIO_ACTION_SCREEN_OPEN =
+  'gts.frontx.mfes.comm.action.v1~constructor_studio.shell.screen.open.v1~';
+
+/**
+ * Screen or overlay domain: go to a place — an organization, a workspace in it,
+ * or a project in that workspace (what Search finds). The shell opens the
+ * deepest level named, on its entry screen, as a pick in the path bar does.
+ */
+export const STUDIO_ACTION_PLACE_OPEN =
+  'gts.frontx.mfes.comm.action.v1~constructor_studio.shell.place.open.v1~';
+
+/** A place to go to: a project needs its workspace, a workspace its organization. */
+export interface StudioPlace {
+  organizationId: string;
+  workspaceId?: string;
+  projectId?: string;
+  route?: string;
+  view?: string;
+}
 
 /** `loading` stays up until a notice with its `id` replaces it, so a `loading` notice needs an `id`. */
 export const STUDIO_NOTICE_KINDS = ['error', 'success', 'info', 'loading'] as const;
@@ -118,6 +139,24 @@ export function requestFromHost(bridge: ChildMfeBridge | null, action: HostActio
     outcomesByBridge.set(bridge, outcomes);
   }
   return outcomes.run((chain) => bridge.executeActionsChain(chain), action, bridge.extensionId);
+}
+
+/** Open the shell's screen whose manifest route is `route` (STUDIO_ACTION_SCREEN_OPEN). */
+export function openScreen(bridge: ChildMfeBridge | null, route: string, view?: string): void {
+  sendToHost(bridge, {
+    type: STUDIO_ACTION_SCREEN_OPEN, target: FRONTX_SCREEN_DOMAIN, payload: { route, ...(view ? { view } : {}) },
+  });
+}
+
+/** Read the optional initial view from the shell's screen address. */
+export function screenView(search: string): string | undefined {
+  return new URLSearchParams(search).get('screen')?.split(';')
+    .find((param) => param.startsWith('view='))?.slice('view='.length);
+}
+
+/** Go to `place` (STUDIO_ACTION_PLACE_OPEN), from the domain the MFE is mounted in. */
+export function openPlace(bridge: ChildMfeBridge | null, place: StudioPlace, domain: string = FRONTX_SCREEN_DOMAIN): void {
+  sendToHost(bridge, { type: STUDIO_ACTION_PLACE_OPEN, target: domain, payload: { ...place } });
 }
 
 export function notify(bridge: ChildMfeBridge | null, notice: StudioNotice): void {

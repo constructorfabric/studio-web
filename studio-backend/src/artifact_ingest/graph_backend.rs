@@ -461,37 +461,7 @@ fn excerpt(s: &str, max_chars: usize) -> String {
     s[..end].to_string()
 }
 
-/// `value` with every U+0000 removed from its strings and object keys.
-///
-/// graph-storage keeps the payload in a `jsonb` column and the name and search
-/// text in `text` columns, and PostgreSQL can hold a NUL in neither: the
-/// insert fails with `unsupported Unicode escape sequence`, which the gear
-/// reports as `unknown`, and the whole batch is lost. A NUL is valid UTF-8, so
-/// a source file can carry one — `scripts/check-api-usage.mjs` in this very
-/// repository does — and one such file dead-lettered every repository sync.
-/// Dropping the character changes nothing a reader can see; refusing the file
-/// would lose the rest of it.
-pub(crate) fn without_nul(value: Value) -> Value {
-    match value {
-        Value::String(s) => Value::String(str_without_nul(s)),
-        Value::Array(items) => Value::Array(items.into_iter().map(without_nul).collect()),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(k, v)| (str_without_nul(k), without_nul(v)))
-                .collect(),
-        ),
-        other => other,
-    }
-}
-
-/// `s` without U+0000 — see [`without_nul`]. Allocates only when there is one.
-pub(crate) fn str_without_nul(s: String) -> String {
-    if s.contains('\0') {
-        s.replace('\0', "")
-    } else {
-        s
-    }
-}
+pub(crate) use crate::pg_text::{str_without_nul, without_nul};
 
 /// The payload to store: the node value minus file content, plus a bounded
 /// `text_excerpt` of that content, all under the gear's per-node ceiling
@@ -525,7 +495,19 @@ pub(crate) fn bounded_payload(value: &Value) -> Value {
     // Last resort: if still oversized (a giant title/label set), drop to the
     // identifying fields only so the batch never fails on one row.
     if too_big(&obj) {
-        let keep = ["repo", "external_id", "number", "path", "url", "state"];
+        // `files_linked` and `comments_read` too: without them a pull
+        // request's files, or an item's comments, would be asked for again
+        // on every sync (`pr_links`, `item_comments`).
+        let keep = [
+            "repo",
+            "external_id",
+            "number",
+            "path",
+            "url",
+            "state",
+            "files_linked",
+            "comments_read",
+        ];
         obj.retain(|k, _| keep.contains(&k.as_str()));
     }
     Value::Object(obj)

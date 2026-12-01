@@ -8,11 +8,17 @@
 import type { JSONSchema } from '@gears-frontx/react';
 import { themeSchema, languageSchema, extensionScreenSchema } from '@gears-frontx/frontx-template-shell';
 import extensionOverlaySchemaJson from './extension_overlay.v1.json';
+import extensionSlotContributionSchemaJson from './extension_slot_contribution.v1.json';
+import extensionSidebarSchemaJson from './extension_sidebar.v1.json';
 import extensionScreenLeveledSchemaJson from './extension_screen_leveled.v1.json';
 import actionContextPublishSchemaJson from './action_context_publish.v1.json';
 import actionContextWorkspacesPublishSchemaJson from './action_context_workspaces_publish.v1.json';
 import actionContextArtifactOpenSchemaJson from './action_context_artifact_open.v1.json';
 import actionShellNotificationShowSchemaJson from './action_shell_notification_show.v1.json';
+import actionShellScreenOpenSchemaJson from './action_shell_screen_open.v1.json';
+import actionShellPlaceOpenSchemaJson from './action_shell_place_open.v1.json';
+import actionShellPreferenceSetSchemaJson from './action_shell_preference_set.v1.json';
+import actionShellInboxCountSchemaJson from './action_shell_inbox_count.v1.json';
 import actionChainOutcomeDoneSchemaJson from './action_chain_outcome_done.v1.json';
 import actionChainOutcomeFailedSchemaJson from './action_chain_outcome_failed.v1.json';
 import sharedPropertyContextArtifactSchemaJson from './shared_property_context_artifact.v1.json';
@@ -22,6 +28,9 @@ import sharedPropertyContextWorkspaceSchemaJson from './shared_property_context_
 import sharedPropertyContextSectionSchemaJson from './shared_property_context_section.v1.json';
 import sharedPropertySessionProfileSchemaJson from './shared_property_session_user_profile.v1.json';
 import sharedPropertySpaceFrameUrlSchemaJson from './shared_property_space_frame_url.v1.json';
+import sharedPropertyLiveStudioEventSchemaJson from './shared_property_live_studio_event.v1.json';
+import sharedPropertyScreensAvailableSchemaJson from './shared_property_screens_available.v1.json';
+import sharedPropertySessionUiPreferencesSchemaJson from './shared_property_session_ui_preferences.v1.json';
 import entryIframeSchemaJson from './entry_iframe.v1.json';
 
 export const SHELL_SCHEMAS: readonly JSONSchema[] = [
@@ -38,6 +47,11 @@ export const SHELL_SCHEMAS: readonly JSONSchema[] = [
   // throws, bootstrapMFE rejects, and MfeScreenContainer never renders the screen
   // slot: the tabs still list their items while every click mounts into nothing.
   extensionOverlaySchemaJson as JSONSchema,
+  // What a kit contributes into one of the shell's named slots (mfe/slots.ts):
+  // every slot domain pins it, so a contribution has a type to chain through.
+  extensionSlotContributionSchemaJson as JSONSchema,
+  // The sidebar's counterpart: what a kit docks beside the screen (Studio AI).
+  extensionSidebarSchemaJson as JSONSchema,
   // One derivation further down the screen chain: the level a screen belongs to —
   // organization, workspace or project — which the tabs group by. After
   // extensionScreenSchema on purpose: a derived schema resolves its parent by
@@ -56,6 +70,13 @@ export const SHELL_SCHEMAS: readonly JSONSchema[] = [
   sharedPropertyContextArtifactSchemaJson as JSONSchema,
   // A toast an MFE asks for: the shell owns the only toaster.
   actionShellNotificationShowSchemaJson as JSONSchema,
+  actionShellScreenOpenSchemaJson as JSONSchema,
+  // Go to an organization, workspace or project (Search's results).
+  actionShellPlaceOpenSchemaJson as JSONSchema,
+  // Remember one of the person's UI choices for an MFE (Kits' table or tiles).
+  actionShellPreferenceSetSchemaJson as JSONSchema,
+  // A screen that read the Inbox tells the top bar its count, so the bar does not read it again (#1077).
+  actionShellInboxCountSchemaJson as JSONSchema,
   // The replies that say how a request ended: see chainOutcome in mfe-shared.
   actionChainOutcomeDoneSchemaJson as JSONSchema,
   actionChainOutcomeFailedSchemaJson as JSONSchema,
@@ -77,6 +98,13 @@ export const SHELL_SCHEMAS: readonly JSONSchema[] = [
   // The address a frame-entry MFE loads. Registered for the same reason as the
   // context properties above.
   sharedPropertySpaceFrameUrlSchemaJson as JSONSchema,
+  // The shell's live channel: the last studio-events frame, relayed to every
+  // screen that asks for it (app/live/liveChannel.ts).
+  sharedPropertyLiveStudioEventSchemaJson as JSONSchema,
+  // Which screens a row may send the person to: a kit's only where it is
+  // installed (app/layout/AvailableScreens.tsx).
+  sharedPropertyScreensAvailableSchemaJson as JSONSchema,
+  sharedPropertySessionUiPreferencesSchemaJson as JSONSchema,
   // A frame is an entry the host loads into an iframe. Registered before any
   // package declaring one: GTS refuses to register an instance whose type has
   // no schema, and the refusal takes bootstrapMFE down with it.

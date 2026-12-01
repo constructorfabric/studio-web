@@ -5,9 +5,29 @@
   "name": "Specs",
   "description": "A project's specifications and their quality, and the document types a workspace offers.",
   "publisher": "Constructor Fabric",
+  "editions": [
+    "studio",
+    "glasshouse"
+  ],
   "levels": [
     "workspace",
     "project"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "workspace",
+      "label": "Document types",
+      "route": "/document-types",
+      "mfe": "document-types-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Specs",
+      "route": "/projects/specs",
+      "mfe": "projects-mfe"
+    }
   ],
   "model": {
     "types": [
@@ -670,14 +690,17 @@
     "reads": [
       "GET /studio-documents/v1/workspaces/{workspace_id}/types",
       "GET /studio-documents/v1/spec-rows",
-      "GET /studio-spec-quality/v1/status"
+      "GET /studio-spec-quality/v1/status",
+      "GET /studio-documents/v1/spec-pipeline"
     ],
     "writes": [
       "POST /studio-documents/v1/workspaces/{workspace_id}/types",
       "DELETE /studio-documents/v1/workspaces/{workspace_id}/types/{key}",
       "POST /studio-documents/v1/review-requests",
       "POST /studio-documents/v1/review-requests/{request_id}/approvals",
-      "POST /studio-documents/v1/review-requests/{request_id}/cancel"
+      "POST /studio-documents/v1/review-requests/{request_id}/cancel",
+      "POST /studio-documents/v1/spec-pipeline/runs",
+      "PUT /studio-documents/v1/spec-pipeline/settings"
     ]
   },
   "gears": [
@@ -691,7 +714,9 @@
         "spec-upload",
         "decision",
         "review-request",
-        "approval"
+        "approval",
+        "spec-pipeline-step",
+        "spec-pipeline-view"
       ],
       "mcp_tools": [
         "review_requests",
@@ -702,7 +727,9 @@
         "DELETE /studio-documents/v1/workspaces/{workspace_id}/types/{key}",
         "POST /studio-documents/v1/review-requests",
         "POST /studio-documents/v1/review-requests/{request_id}/approvals",
-        "POST /studio-documents/v1/review-requests/{request_id}/cancel"
+        "POST /studio-documents/v1/review-requests/{request_id}/cancel",
+        "POST /studio-documents/v1/spec-pipeline/runs",
+        "PUT /studio-documents/v1/spec-pipeline/settings"
       ]
     },
     {

@@ -31,7 +31,6 @@
 //! the credstore reference rather than the token, launching a session with
 //! private repos needs no secret handling in the browser at all.
 
-mod ai_providers;
 pub(crate) mod assembly_service; // the service an assembly strategy runs on (ADR-0074)
 mod bitbucket;
 pub(crate) mod clone;
@@ -46,13 +45,21 @@ mod graph_sync;
 #[cfg(feature = "graph")]
 mod graph_sync_task;
 pub(crate) mod gts;
-mod kubernetes; // a cluster an organization deploys into (ADR-0043)
 mod mcp;
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-connector",
+        order: 90,
+        tools: mcp::tools,
+    }
+}
 mod notify;
 mod oauth; // a connection signed in to rather than pasted (ADR-0049)
 mod ownership;
 mod plugin;
+#[cfg(test)]
+mod provider_form_tests;
 mod references; // the one resolver of references (ADR-0047)
 mod registry; // an OCI registry products ship through (ADR-0048)
 mod repository;
@@ -88,19 +95,16 @@ use service::ConnectorService;
 /// Every driver instance id the assembly knows how to look for. Resolution is
 /// by GTS id through ClientHub, so an id whose plugin gear is not linked
 /// simply yields no driver.
-const KNOWN_DRIVERS: [&str; 16] = [
+const KNOWN_DRIVERS: [&str; 13] = [
     gts::GITLAB_INSTANCE_ID,
     gts::GITHUB_INSTANCE_ID,
     gts::BITBUCKET_INSTANCE_ID,
-    gts::ANTHROPIC_INSTANCE_ID,
-    gts::OPENAI_INSTANCE_ID,
     gts::SLACK_INSTANCE_ID,
     gts::SLACK_WEBHOOK_INSTANCE_ID,
     gts::ZULIP_INSTANCE_ID,
     gts::ZULIP_WEBHOOK_INSTANCE_ID,
     gts::DISCORD_INSTANCE_ID,
     gts::DISCORD_WEBHOOK_INSTANCE_ID,
-    gts::KUBERNETES_INSTANCE_ID,
     gts::GEAR_REPOSITORY_INSTANCE_ID,
     gts::REGISTRY_INSTANCE_ID,
     gts::RESEARCH_INSTANCE_ID,
@@ -190,6 +194,12 @@ pub fn source_driver_ids() -> [&'static str; 3] {
 pub struct ConnectorGearConfig {
     #[serde(default = "default_vendor")]
     pub vendor: String,
+    /// Private-network hosts a connection's address may name: a self-hosted
+    /// GitLab at `gitlab.corp.internal` or `10.20.0.5`. Exact host names or
+    /// IP literals, set by the operator; every other private or internal
+    /// address stays refused (`url_guard`). Empty by default.
+    #[serde(default)]
+    pub private_hosts: Vec<String>,
 }
 
 // The default lives in `Default` as a literal, because Gearbox reads a
@@ -199,6 +209,7 @@ impl Default for ConnectorGearConfig {
     fn default() -> Self {
         Self {
             vendor: "constructorfabric".into(),
+            private_hosts: Vec::new(),
         }
     }
 }
@@ -230,8 +241,12 @@ impl Gear for StudioConnectorGear {
         info!("studio-connector: knowledge-graph types cataloged");
 
         let cfg: ConnectorGearConfig = ctx.config_or_default()?;
+        url_guard::allow_private_hosts(&cfg.private_hosts);
+        if !cfg.private_hosts.is_empty() {
+            info!(hosts = ?cfg.private_hosts, "studio-connector: private hosts allowed for connections");
+        }
         let mut drivers: Vec<(String, Arc<dyn ConnectorDriver>)> = Vec::new();
-        for id in KNOWN_DRIVERS {
+        for id in KNOWN_DRIVERS.into_iter().chain(sdk::drivers::slots()) {
             match ctx
                 .client_hub()
                 .get_scoped::<dyn ConnectorDriver>(&ClientScope::gts_id(id))

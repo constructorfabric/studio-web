@@ -2,6 +2,9 @@
 # Required per environment: database.existingSecret, auth (IDP) secret.
 global:
   hostname: ""            # e.g. constructor.local (never a prod default)
+  # More hosts served exactly like `hostname`: the same ingress rules, the
+  # same frontend and backend. Dev and Test list their -poc host here, which
+  # served the prototype portal until the two portals became one.
   customDomains: []
   environmentName: "dev"
   environmentType: "prod" # policy: default reflects production behavior
@@ -12,14 +15,17 @@ backend:
     repository: ghcr.io/constructorfabric/studio-web/studio-backend
     tag: ""                # REQUIRED: fixed at chart publication (no latest)
   replicas: 1
+  # The old pod goes first: the artifact-clones claim (on by default) is
+  # ReadWriteOnce, and the chart refuses a surge while the backend mounts one
+  # (a surged Pod on another node could not attach it, and the rollout hangs).
+  # `maxSurge: 1, maxUnavailable: 0` is possible only with both claims off.
   rollingUpdate:
-    maxUnavailable: 0
-    maxSurge: 1
+    maxUnavailable: 1
+    maxSurge: 0
   # ── Rollout and shutdown ──────────────────────────────────────────────────
   #
-  # THE HONEST POSITION, because the numbers above do not state it on their own:
-  # every deployed environment runs ONE backend replica with
-  # `maxUnavailable: 1, maxSurge: 0`, which means the old pod is stopped before
+  # THE HONEST POSITION: every deployed environment runs ONE backend replica
+  # with `maxUnavailable: 1, maxSurge: 0`, which means the old pod is stopped before
   # the new one starts and the API is down for the length of a boot. That is a
   # deliberate trade, not an oversight — surge capacity is scarce on a stand
   # running IDE sessions, and a second replica is refused anyway while sessions
@@ -121,6 +127,12 @@ backend:
   specGraph:
     url: ""
     gitUrl: ""
+    # The subject of the service's own Keycloak client `spec-graph` (client
+    # credentials): its service account's id. The PDP lets that subject reach
+    # graph-storage in a project's tenant (?tenant=) where the Spec graph kit
+    # applies, and nothing else. Empty: the service's own token reaches nothing.
+    #   GET /auth/admin/realms/studio/users?username=service-account-spec-graph&exact=true
+    serviceSubject: ""
   # WHO ADMINISTERS THIS INSTALLATION, as Keycloak subject ids, comma-separated.
   #
   # A platform administrator is a membership of the platform root and nothing
@@ -148,6 +160,22 @@ backend:
   # and set this to its service account's id:
   #   GET /auth/admin/realms/studio/users?username=service-account-studio-service&exact=true
   serviceSubject: ""
+  # ── Which kits start (ADR-0079 §5) ──────────────────────────────────────
+  # Studio's own kits are in the image; this says which of them run. A
+  # switched-off kit's gear starts nothing (no tables, tasks, routes, MCP
+  # tools or Overview blocks) and what it claims answers KIT_NOT_INSTALLED.
+  # Changing it restarts the backend; nothing is rebuilt. Rendered into
+  # STUDIO_EDITION / STUDIO_KITS_ENABLED / STUDIO_KITS_DISABLED, which
+  # config/k8s.yaml reads as `vendor.studio.kits`. A slug no kit has, or an
+  # edition the build does not know, stops the boot.
+  #   edition:  `studio` (default) or `glasshouse`: the kits of that edition
+  #   enabled:  `all` (every kit of the edition), `none`, or a list of slugs
+  #   disabled: kit slugs taken out of `enabled` (default: none)
+  # e.g. `disabled: [org-reports, gears-matcher]`.
+  kits:
+    edition: studio
+    enabled: all
+    disabled: []
   # Knowledge-graph embeddings (graph-storage gear). ONE provider per
   # deployment; switching it over a populated graph blocks vector search until
   # the graph is re-embedded, and the backend logs that at boot.
@@ -175,33 +203,40 @@ backend:
     fetchResources:
       requests: { cpu: 50m, memory: 64Mi }
       limits: { cpu: 500m, memory: 256Mi }
-  # Where artifact-ingest clones repositories so File nodes carry their text.
+  # The server's one clone of each project source (STUDIO_ARTIFACT_WORKDIR).
   #
-  # Text reaches the graph from a checkout on disk, and the gear looks in two
-  # places: the studio-session workspaces root, then its own clone volume
-  # (STUDIO_ARTIFACT_WORKDIR). In Kubernetes the first one is unreachable by
-  # construction — the IDE's clone lands in the session Pod's own per-workspace
-  # claim, which the backend Pod cannot mount — so without this volume every
-  # sync degrades to the connector's tree API: paths and sizes, no content, and
-  # the Specs tab has nothing to classify. It is why that tab works under
-  # docker-compose (one shared filesystem) and not here.
+  # Each project source has ONE checkout on the server,
+  # `{root}/{project_id}/{dir}`, which only the artifact sync fetches and
+  # every other reader (documents, component authors, Gearbox roots, builds)
+  # reads at the commit the sync marked (`refs/studio/synced`). The root is
+  # STUDIO_WORKSPACES_ROOT when the backend shares the IDE's workspaces
+  # (`sessions.sharedWorkspaces`), and THIS volume otherwise — which is every
+  # deployed environment: the IDE's clone lands in the session Pod's own
+  # claim, which the backend Pod cannot mount. Without this volume every sync
+  # degrades to the connector's tree API: paths and sizes, no content.
   #
-  # `emptyDir` on purpose: the clones are shallow and single-branch, and a
-  # re-clone after a pod restart costs less than a per-environment claim. Switch
-  # to a PVC if that stops being true. `sizeLimit` is a real limit — the kubelet
-  # evicts the pod for exceeding it — so size it for the repositories this
-  # environment actually syncs, not for the largest one imaginable.
+  # The checkouts hold the whole history (owners, last changes and expert
+  # lists read `git log`), unless STUDIO_CHECKOUT_DEPTH says otherwise. The
+  # legacy shallow `{secret_ref}__{repo}` clones sit beside them and are read
+  # only until a project's first sync after the switch; delete them by hand
+  # once every project has synced (deploy/README.md).
   artifactClone:
     enabled: true
+    # The emptyDir's limit, used only with `persistence.enabled: false`. A
+    # real limit: the kubelet evicts the pod for exceeding it.
     sizeLimit: 4Gi
     mountPath: /var/lib/studio/artifact-clones
-    # A claim instead of the emptyDir, so the clones outlive the Pod: with
-    # the emptyDir, every restart left the Domain model reading none of a
-    # project's documents until somebody synced again (#835). One replica
-    # only (ReadWriteOnce); `sizeLimit` does not apply to it, `size` does.
+    # A claim, so the checkouts and their synced commits outlive the Pod: on
+    # the emptyDir every restart left the Domain model reading none of a
+    # project's documents until somebody synced again (#835). One replica,
+    # ReadWriteOnce: the chart then refuses a rollout surge (`rollingUpdate`
+    # above). `sizeLimit` does not apply to it, `size` does — size it for the
+    # full-history clones of the repositories the environment syncs. Growing
+    # it later is an in-place resize when the class allows volume expansion
+    # (cinder-default does); shrinking is not possible.
     persistence:
-      enabled: false
-      size: 8Gi
+      enabled: true
+      size: 20Gi
       # Empty leaves it to the cluster default.
       storageClass: ""
   # Who hands the artifact-clones and gearbox claims to the backend user
@@ -254,6 +289,11 @@ backend:
   # `slug`, `name`, `repository_url`, `default_version`. Empty is
   # Constructor's own kits; a value that does not read stops the backend.
   kitCatalogue: ""
+  # Repository syncs one backend Pod runs at once (1..=8), as
+  # STUDIO_INGEST_PARALLEL. Each sync adds its own memory peak: one since the
+  # OOM kills of #561 (#563); raise it only with the memory limit.
+  ingest:
+    parallel: 1
   # OpenTelemetry push to the cluster's collector (deploy/observability).
   #
   # The instruments already exist in the binary — the api-gateway gear installs
@@ -317,7 +357,7 @@ backend:
   # Until clientId (and the secret) are set, Constructor Research is not offered.
   research:
     issuer: ""        # https://<stand>/idp
-    clientId: ""      # constructor-studio
+    clientId: ""      # constructor-studio; empty: Research takes pasted rk- keys only
     redirectUri: ""   # https://<portal>/connections/oauth/callback; several comma-separated, the first the default
     apiUrl: ""        # https://<stand>/api/platform-account/v1
   resources:
@@ -424,6 +464,11 @@ backend:
       # NetworkPolicy cannot name FQDNs). Empty = DNS only (no external clone).
       egressCidrs: []
 
+# The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
+# served at the root of `global.hostname` and of every `global.customDomains`
+# host by the main ingress. It replaced both the FrontX portal and the
+# prototype portal (`frontendPrototype`, retired with its own Deployment,
+# Service and ingress).
 frontend:
   image:
     repository: ghcr.io/constructorfabric/studio-web/studio-frontend
@@ -454,42 +499,6 @@ frontend:
   autoscaling:
     enabled: false
 
-# Experimental pre-FrontX portal. It is a separate immutable image exposed at
-# the root of `hostname`; the primary Studio hostname serves only the main
-# frontend. `path` remains the container-internal health/mount compatibility
-# path and is not added to the primary ingress.
-frontendPrototype:
-  enabled: false
-  path: /prototype
-  hostname: ""
-  ingress:
-    annotations: {}
-    tls: []
-  image:
-    repository: ghcr.io/constructorfabric/studio-web/studio-frontend-prototype
-    tag: ""                # REQUIRED when enabled: fixed service release tag
-  replicas: 1
-  rollingUpdate:
-    maxUnavailable: 0
-    maxSurge: 1
-  port: 8080
-  # nginx serving a static bundle: nothing here resists a second replica, which
-  # is why the deployed environments run two and this budget renders. The drain
-  # is shorter than the backend's for the same reason — there is no migration
-  # and no in-flight write, only whatever byte range a browser is mid-way
-  # through.
-  preStopDrainSeconds: 5
-  terminationGracePeriodSeconds: 30
-  podDisruptionBudget:
-    enabled: true
-    minAvailable: 1
-  resources:
-    requests: { cpu: 50m, memory: 64Mi }
-    # 100m, measured: nginx serving a static bundle peaks at 0.000 CPU over
-    # 24 hours on studio-dev. Memory is left alone — 4% of 256Mi is not a
-    # number worth tuning, and the namespace quota has memory to spare.
-    limits: { cpu: 100m, memory: 256Mi }
-
 # How much of the namespace this deployment may use.
 #
 # The numbers below are not a guess at "enough": they are derived, and the
@@ -507,6 +516,8 @@ frontendPrototype:
 # PLATFORM BASELINE in studio-dev, counted as limits.cpu:
 #   postgres 1 + backend 1 + file-storage .2 + frontend .1 x2
 #   + prototype .1 + keycloak .5                                  = 3.0
+#   (measured while a prototype portal ran beside the frontend; with the one
+#   frontend since 2026-11-27 it is 2.9, and the figures below keep 3.0)
 #   plus 0.5 for the database bootstrap hook while it runs
 #
 # It was 4.0 with one frontend replica, and the difference is not a smaller
@@ -688,6 +699,30 @@ keycloak:
     displayName: "Constructor"
     # The tenant_id a new Constructor user gets: Studio refuses a token
     # without one. The sandbox tenant, as the github broker's mapper sets.
+    tenantId: "00000000-0000-0000-0000-000000000002"
+    # How long the Job waits for Keycloak to accept the admin sign-in.
+    waitSeconds: 600
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  # Signing in with a GitLab account, on gitlab.com or a self-hosted GitLab:
+  # the realm's `gitlab` broker (keycloak/GITLAB_SSO.md). `enabled` renders a
+  # post-install / post-upgrade Job that runs files/keycloak/gitlab-idp.sh in
+  # the Keycloak image: it reads <baseUrl>/.well-known/openid-configuration
+  # and writes the broker, or switches it off when the base URL, the client id
+  # or the vault key `studio_gitlab-client-secret` is missing. The secret
+  # stays in the vault Secret above; the broker stores only
+  # ${vault.gitlab-client-secret}. The same `baseUrl` goes to the backend as
+  # `studio-user.gitlab_url`, where a GitLab sign-in's photo is looked up.
+  # Keycloak must reach the GitLab's discovery, token, JWKS and userinfo
+  # endpoints from the cluster, or the Job fails the release.
+  gitlabIdp:
+    enabled: false
+    baseUrl: "https://gitlab.com"   # or a self-hosted GitLab's external URL
+    clientId: ""           # the GitLab OAuth application's Application ID
+    displayName: "GitLab"
+    # The tenant_id a new GitLab user gets: Studio refuses a token without
+    # one. The sandbox tenant, as the github broker's mapper sets.
     tenantId: "00000000-0000-0000-0000-000000000002"
     # How long the Job waits for Keycloak to accept the admin sign-in.
     waitSeconds: 600

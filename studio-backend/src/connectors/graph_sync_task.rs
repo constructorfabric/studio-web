@@ -20,6 +20,7 @@
 //! a progress update. That keeps the walk's own signature untouched — it
 //! predates all of this and has no business knowing about runs.
 
+use crate::plural::plural;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -53,6 +54,12 @@ pub struct SyncPayload {
     pub project_id: Option<Uuid>,
     #[serde(default)]
     pub project_name: Option<String>,
+    /// Where the connection is looked up from (the request's `tenant`, else
+    /// the caller's). The run itself is filed, and writes, in the
+    /// organization the import is for, which may be above it. Absent: the
+    /// run's own tenant, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_tenant: Option<Uuid>,
 }
 
 pub struct GraphSyncTask {
@@ -118,7 +125,7 @@ impl TaskHandler for GraphSyncTask {
                 &ctx.security,
                 &SyncRequest {
                     connection_id: payload.connection_id,
-                    tenant: ctx.tenant,
+                    tenant: payload.connection_tenant.unwrap_or(ctx.tenant),
                     repo_full_path: &payload.repo_full_path,
                     git_ref: payload.git_ref.as_deref(),
                     max_entries: payload.max_entries,
@@ -138,13 +145,13 @@ impl TaskHandler for GraphSyncTask {
         match outcome {
             Ok(outcome) => {
                 let summary = format!(
-                    "{} at {}: {} node(s), {} edge(s), {} file(s), {} contributor(s){}",
+                    "{} at {}: {}, {}, {}, {}{}",
                     payload.repo_full_path,
                     outcome.git_ref,
-                    outcome.nodes_upserted,
-                    outcome.edges_upserted,
-                    outcome.files,
-                    outcome.contributors,
+                    plural(outcome.nodes_upserted, "node", "nodes"),
+                    plural(outcome.edges_upserted, "edge", "edges"),
+                    plural(outcome.files, "file", "files"),
+                    plural(outcome.contributors, "contributor", "contributors"),
                     if outcome.truncated { ", truncated" } else { "" },
                 );
                 match serde_json::to_value(&outcome) {
@@ -192,6 +199,7 @@ mod tests {
             max_contributors: 50,
             project_id: None,
             project_name: None,
+            connection_tenant: None,
         };
         let json = serde_json::to_value(&payload).unwrap();
         let back: SyncPayload = serde_json::from_value(json).unwrap();

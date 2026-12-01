@@ -1,0 +1,24 @@
+{
+  "manifest_version": "1",
+  "slug": "ide",
+  "icon": "lucide:file-code",
+  "name": "IDE",
+  "description": "A project's IDE in the browser (space-mfe), and a file handed to the desktop app where the project is open there.",
+  "publisher": "Constructor Fabric",
+  "editions": [
+    "studio",
+    "glasshouse"
+  ],
+  "levels": [
+    "project"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "IDE",
+      "route": "/space",
+      "mfe": "space-mfe"
+    }
+  ]
+}

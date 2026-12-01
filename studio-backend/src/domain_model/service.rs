@@ -4,6 +4,7 @@
 //! extend a type with a new field, and read the ontology back so the frontend
 //! can be regenerated from the stored model.
 
+use crate::plural::plural;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -217,6 +218,28 @@ const EDIT_ATTEMPTS: usize = 4;
 /// Objects rewritten per ingest batch during a migration. Well under the
 /// gear's per-batch ceilings, and small enough that a failure re-runs cheaply.
 const MIGRATE_BATCH: usize = 100;
+
+/// Objects the rehome moves per step: written to the organization, given
+/// their relations and marked deleted in the root before the next step, so
+/// a sweep cut short keeps what it did. Small enough that a step is a few
+/// dozen graph writes (its copies in [`EMBEDDED_BATCH`]es, its relations and
+/// root marks in [`MIGRATE_BATCH`]es), large enough that 19k objects take
+/// about a hundred steps.
+const REHOME_STEP: usize = 200;
+
+/// Times one rehome write is tried before the sweep gives up on the tenant.
+const REHOME_WRITE_ATTEMPTS: usize = 3;
+
+/// One graph write of the rehome.
+#[derive(Clone, Copy)]
+enum RehomeWrite<'a> {
+    /// The organization's copies, embedded.
+    Nodes(&'a [NodeUpsert]),
+    /// The root's copies marked deleted: nothing embedded changes.
+    KeepingVectors(&'a [NodeUpsert]),
+    /// The relations between the organization's copies.
+    Edges(&'a [EdgeUpsert]),
+}
 
 /// What a revert did.
 #[derive(Debug, Clone)]
@@ -993,15 +1016,19 @@ impl DomainModelService {
             };
             let summary = if change.adopted {
                 format!(
-                    "move onto the running core: {} type(s) completed, {} organization difference(s) kept",
-                    change.updated.len(),
-                    change.legacy_overrides
+                    "move onto the running core: {} completed, {} kept",
+                    plural(change.updated.len(), "type", "types"),
+                    plural(
+                        change.legacy_overrides,
+                        "organization difference",
+                        "organization differences"
+                    )
                 )
             } else {
                 format!(
-                    "running core: {} type(s) changed, {} key(s) released",
-                    change.updated.len(),
-                    change.released.len()
+                    "running core: {} changed, {} released",
+                    plural(change.updated.len(), "type", "types"),
+                    plural(change.released.len(), "key", "keys")
                 )
             };
             let version_no = self.next_version(ctx)?;
@@ -1920,7 +1947,29 @@ impl DomainModelService {
     /// Before records lived in their organization's model, a platform
     /// administrator's writes — attributes, milestones, views, a gear's
     /// records — went to the root's, where nobody in the organization sees
-    /// them. Idempotent: what moved is gone from the root.
+    /// them. Idempotent: what moved is marked deleted in the root, and no
+    /// read (this one included) sees a deleted object, so a second sweep
+    /// finds nothing.
+    ///
+    /// The move goes in steps of [`REHOME_STEP`] objects, each written to
+    /// the organization, given its relations and marked deleted in the root
+    /// before the next begins: a scope of 19k objects stopped at a
+    /// graph-storage deadline half way (stand, 2026-11-24) with every
+    /// organization copy written and no root copy marked, and did the same
+    /// on every start. A sweep that stops now leaves the steps before it
+    /// done, and the next one moves only what is left.
+    ///
+    /// A one-time migration since every writer of a project's records acts
+    /// in its organization (build records through `OrgBuilds`, artifact
+    /// ingest through `IngestService::org_ctx`, 2026-11-24). Anything it
+    /// moves now was written to the root after that: it is still moved, and
+    /// said as a warning, because it names a writer that still takes its
+    /// tenant from the caller.
+    ///
+    /// An object the organization already holds keeps the organization's
+    /// copy when that one is further on ([`super::rehome::root_copy_wins`]):
+    /// a sweep that stopped half way leaves the root's copies live, and the
+    /// next one must not put a build that has since ended back to running.
     pub async fn rehome_scope(
         &self,
         root_ctx: &SecurityContext,
@@ -1933,6 +1982,10 @@ impl DomainModelService {
         let root = self.model(root_ctx).await?;
         let mut found: Vec<(String, String, Value)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        // What the organization already holds of them, by id.
+        let mut held: HashMap<String, Value> = HashMap::new();
+        // The types the organization was asked about.
+        let mut asked: std::collections::HashSet<String> = std::collections::HashSet::new();
         for e in root.entities() {
             let Some(id) = e.get("id").and_then(Value::as_str) else {
                 continue;
@@ -1948,6 +2001,15 @@ impl DomainModelService {
                 Ok(out) => out.rows.items,
                 Err(_) => continue,
             };
+            if rows.is_empty() {
+                continue;
+            }
+            // The organization's model may not have the type yet: then it
+            // holds none of them.
+            if let Ok(out) = self.query_bulk(org_ctx, &q).await {
+                held.extend(out.rows.items.into_iter().map(|r| (r.id, r.value)));
+            }
+            asked.insert(id.to_owned());
             for r in rows {
                 if seen.insert(r.id.clone()) {
                     found.push((r.id, r.entity, r.value));
@@ -1975,8 +2037,106 @@ impl DomainModelService {
         })
         .await?;
         self.ensure_types(org_ctx).await?;
-        let nodes: Vec<NodeUpsert> = found
+        // What of the scope the organization holds, so a relation reaches an
+        // object an earlier, interrupted sweep moved: of the types asked
+        // about above, and of every other type (one whose root copies all
+        // moved before is no longer found in the root).
+        let mut present: std::collections::HashSet<String> = held.keys().cloned().collect();
+        let org = self.model(org_ctx).await?;
+        for e in org.entities() {
+            let Some(id) = e.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if asked.contains(id)
+                || e.get("abstract").and_then(Value::as_bool) == Some(true)
+                || e.get("bucket").and_then(Value::as_str) == Some("system-primitives")
+            {
+                continue;
+            }
+            let q = super::query::Query::from_json(json!({"type": id, "project_id": scope}))
+                .map_err(|e| anyhow::anyhow!(e))?;
+            if let Ok(out) = self.query_bulk(org_ctx, &q).await {
+                present.extend(out.rows.items.into_iter().map(|r| r.id));
+            }
+        }
+
+        let total = found.len();
+        let mut done = 0usize;
+        let mut written = 0usize;
+        let mut relations = 0usize;
+        let mut moved_ids: Vec<String> = Vec::with_capacity(total);
+        for step in found.chunks(REHOME_STEP) {
+            match self
+                .rehome_step(root_ctx, org_ctx, &root, step, &held, &mut present)
+                .await
+            {
+                Ok((nodes, edges)) => {
+                    written += nodes;
+                    relations += edges;
+                }
+                Err(e) => {
+                    // The steps before this one are whole: the organization
+                    // hears of them, and the next sweep moves the rest.
+                    if !moved_ids.is_empty() {
+                        self.notify
+                            .objects_changed(org_ctx, "*", &moved_ids, "rehome");
+                    }
+                    warn!(
+                        scope,
+                        moved = done,
+                        of = total,
+                        org = %org_ctx.subject_tenant_id(),
+                        error = %e,
+                        "studio-domain-model: rehome stopped; what moved stays moved, the next sweep moves the rest"
+                    );
+                    return Err(e);
+                }
+            }
+            moved_ids.extend(step.iter().map(|(id, ..)| id.clone()));
+            done += step.len();
+            info!(
+                scope,
+                moved = done,
+                of = total,
+                org = %org_ctx.subject_tenant_id(),
+                "studio-domain-model: rehome moved {done} of {total} objects"
+            );
+        }
+        let kinds = entities.join(",");
+        warn!(
+            scope,
+            objects = written,
+            relations,
+            types = %kinds,
+            org = %org_ctx.subject_tenant_id(),
+            "studio-domain-model: objects moved from the root's model into their organization's -- \
+             a project's records belong in its organization, so something wrote these to the root: \
+             a writer still taking its tenant from the caller (a platform administrator's home is \
+             the root), or writes from before the fix of 2026-11-24 on the first start after it"
+        );
+        // One event: it carries the count, not the ids.
+        self.notify
+            .objects_changed(org_ctx, "*", &moved_ids, "rehome");
+        Ok(written)
+    }
+
+    /// One step of [`Self::rehome_scope`]: the organization's copies of
+    /// `step` (where the root's wins), the relations of `step` whose both
+    /// ends the organization now holds, then the root's copies marked
+    /// deleted -- last, so a step that fails leaves its objects live in the
+    /// root for the next sweep. Answers the copies and relations written.
+    async fn rehome_step(
+        &self,
+        root_ctx: &SecurityContext,
+        org_ctx: &SecurityContext,
+        root: &Ontology,
+        step: &[(String, String, Value)],
+        held: &HashMap<String, Value>,
+        present: &mut std::collections::HashSet<String>,
+    ) -> anyhow::Result<(usize, usize)> {
+        let nodes: Vec<NodeUpsert> = step
             .iter()
+            .filter(|(id, _, value)| super::rehome::root_copy_wins(value, held.get(id)))
             .map(|(id, entity, value)| NodeUpsert {
                 type_id: root.type_id_of(entity),
                 node_key: id.clone(),
@@ -1990,50 +2150,86 @@ impl DomainModelService {
             })
             .collect();
         for chunk in nodes.chunks(EMBEDDED_BATCH) {
-            self.store.upsert_nodes(org_ctx, chunk).await?;
+            self.rehome_write(org_ctx, RehomeWrite::Nodes(chunk))
+                .await?;
         }
-        let ids: Vec<String> = found.iter().map(|(id, ..)| id.clone()).collect();
-        let moved: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
-        let edges: Vec<EdgeUpsert> = self
-            .store
-            .read_edges(root_ctx, &ids)
-            .await?
-            .into_iter()
-            .filter(|e| moved.contains(e.from.as_str()) && moved.contains(e.to.as_str()))
-            .map(|e| EdgeUpsert {
-                type_id: e.type_id,
-                from: e.from,
-                to: e.to,
-                payload: e.relation.as_ref().map(|r| json!({"name": r})),
-                discriminator: e.relation,
-            })
-            .collect();
-        for chunk in edges.chunks(TRUSTED_BATCH) {
-            self.store.upsert_edges(org_ctx, chunk).await?;
+        present.extend(step.iter().map(|(id, ..)| id.clone()));
+
+        let ids: Vec<String> = step.iter().map(|(id, ..)| id.clone()).collect();
+        let in_step: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let edges: Vec<EdgeUpsert> = super::rehome::edges_to_copy(
+            self.store.read_edges(root_ctx, &ids).await?,
+            &in_step,
+            present,
+        )
+        .into_iter()
+        .map(|e| EdgeUpsert {
+            type_id: e.type_id,
+            from: e.from,
+            to: e.to,
+            payload: e.relation.as_ref().map(|r| json!({"name": r})),
+            discriminator: e.relation,
+        })
+        .collect();
+        for chunk in edges.chunks(MIGRATE_BATCH) {
+            self.rehome_write(org_ctx, RehomeWrite::Edges(chunk))
+                .await?;
         }
-        let gone: Vec<NodeUpsert> = found
-            .into_iter()
-            .map(|(id, entity, mut value)| {
+
+        let gone: Vec<NodeUpsert> = step
+            .iter()
+            .map(|(id, entity, value)| {
+                let mut value = value.clone();
                 if let Some(m) = value.as_object_mut() {
                     m.insert(super::store::DELETED_FIELD.to_string(), Value::Bool(true));
                 }
                 NodeUpsert {
-                    type_id: root.type_id_of(&entity),
-                    node_key: id,
+                    type_id: root.type_id_of(entity),
+                    node_key: id.clone(),
                     name: None,
                     payload: value,
                     expected_version: None,
                 }
             })
             .collect();
-        for chunk in gone.chunks(TRUSTED_BATCH) {
-            self.store
-                .upsert_nodes_keeping_vectors(root_ctx, chunk)
+        for chunk in gone.chunks(MIGRATE_BATCH) {
+            self.rehome_write(root_ctx, RehomeWrite::KeepingVectors(chunk))
                 .await?;
         }
-        info!(scope, objects = nodes.len(), relations = edges.len(), org = %org_ctx.subject_tenant_id(), "studio-domain-model: objects moved from the root's model into their organization's");
-        self.notify.objects_changed(org_ctx, "*", &ids, "rehome");
-        Ok(nodes.len())
+        Ok((nodes.len(), edges.len()))
+    }
+
+    /// One graph write of the rehome, tried again after a failure that may
+    /// have been only slow (a deadline, an outage): every write here is an
+    /// upsert of a fixed value, so a second one stores the same. A refusal
+    /// stored nothing and would be refused again.
+    async fn rehome_write(
+        &self,
+        ctx: &SecurityContext,
+        write: RehomeWrite<'_>,
+    ) -> anyhow::Result<()> {
+        let mut attempt = 1;
+        loop {
+            let result = match write {
+                RehomeWrite::Nodes(n) => self.store.upsert_nodes(ctx, n).await,
+                RehomeWrite::KeepingVectors(n) => {
+                    self.store.upsert_nodes_keeping_vectors(ctx, n).await
+                }
+                RehomeWrite::Edges(e) => self.store.upsert_edges(ctx, e).await,
+            };
+            match result {
+                Ok(_) => return Ok(()),
+                Err(e) if attempt < REHOME_WRITE_ATTEMPTS && !super::store::wrote_nothing(&e) => {
+                    warn!(
+                        attempt,
+                        error = %e,
+                        "studio-domain-model: a rehome write failed, trying it again"
+                    );
+                    attempt += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     /// For a gear's batch write: the values its objects already hold in the
@@ -2324,7 +2520,15 @@ impl DomainModelService {
             .access(ctx, access::READ, Some(&q.type_ref))
             .await
             .map_err(|e| super::query::QueryError::Failed(e.into()))?;
-        super::query::run_bulk(self.store.as_ref(), &ontology, ctx, q, &read).await
+        super::query::run_bulk(
+            self.store.as_ref(),
+            &ontology,
+            ctx,
+            q,
+            &read,
+            self.policy.as_ref(),
+        )
+        .await
     }
 
     /// The relations of `names` between objects of the tenant, as
@@ -2559,8 +2763,12 @@ impl DomainModelService {
                 "kit-rename",
                 "",
                 format!(
-                    "kit-rename: {} mark(s) now name the kit that brings them: {}{}",
-                    moved.len(),
+                    "kit-rename: {}: {}{}",
+                    if moved.len() == 1 {
+                        "1 mark now names the kit that brings it".to_string()
+                    } else {
+                        format!("{} marks now name the kit that brings them", moved.len())
+                    },
                     shown.join("; "),
                     if moved.len() > shown.len() {
                         "; …"
@@ -2900,6 +3108,17 @@ impl DomainModelService {
         Ok(read.retain(ctx, found).await)
     }
 
+    /// What `ctx` may read of `entity`'s objects: the answer [`Self::query`]
+    /// applies, for a gear that reads its own records and answers a caller
+    /// ([`super::port::DomainObjects::read_access`]).
+    pub async fn read_access(
+        &self,
+        ctx: &SecurityContext,
+        entity: Option<&str>,
+    ) -> Result<access::Access, AccessError> {
+        self.policy.access(ctx, access::READ, entity).await
+    }
+
     /// Answer a query (see [`super::query`]): a type's objects filtered,
     /// ordered, projected, with declared relations followed. Experimental,
     /// beside `list_objects` and `objects_graph` rather than in place of them.
@@ -2915,7 +3134,33 @@ impl DomainModelService {
             .access(ctx, access::READ, Some(&q.type_ref))
             .await
             .map_err(|e| super::query::QueryError::Failed(e.into()))?;
-        super::query::run(self.store.as_ref(), &ontology, ctx, q, &read).await
+        // Several projects at once: each one the caller may read, or the
+        // request is refused whole, naming the first it may not.
+        if let Some(projects) = &q.scopes {
+            if projects.len() > super::query::MAX_PROJECT_IDS {
+                return Err(super::query::QueryError::Invalid(format!(
+                    "`project_ids` names at most {} projects, not {}",
+                    super::query::MAX_PROJECT_IDS,
+                    projects.len()
+                )));
+            }
+            for p in projects.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+                if !read.admits_owner(ctx, read.owner_of_scope(Some(p))).await {
+                    return Err(super::query::QueryError::Failed(
+                        super::query::ProjectNotReadable(p.to_string()).into(),
+                    ));
+                }
+            }
+        }
+        super::query::run(
+            self.store.as_ref(),
+            &ontology,
+            ctx,
+            q,
+            &read,
+            self.policy.as_ref(),
+        )
+        .await
     }
 
     /// Objects whose `_scope` is set but is not a tenant id (ADR-0035 §3).
@@ -3840,7 +4085,10 @@ impl DomainModelService {
                 ctx,
                 "revert",
                 "",
-                format!("revert to v{to} ({} change(s) undone)", undone.len()),
+                format!(
+                    "revert to v{to} ({} undone)",
+                    plural(undone.len(), "change", "changes")
+                ),
             )
             .with_patches(Value::Array(forward), Value::Array(redo));
             if !self.claim_version(ctx, &rev).await? {

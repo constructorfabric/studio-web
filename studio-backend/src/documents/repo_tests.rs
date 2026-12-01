@@ -434,7 +434,7 @@ async fn deleting_a_document_takes_its_verdicts_with_it() {
 
 // ── ingested-document bindings ───────────────────────────────────────────────
 
-fn binding(
+pub(super) fn binding(
     ws: Uuid,
     project: Option<Uuid>,
     node_id: &str,
@@ -460,6 +460,7 @@ fn binding(
         requirements: "[]".to_string(),
         inferred_capabilities: "[]".to_string(),
         content_sha: "sha".to_string(),
+        confirmed_by: None,
         created_at: now,
         updated_at: now,
     }

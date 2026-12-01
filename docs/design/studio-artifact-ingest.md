@@ -90,11 +90,78 @@ Postgres table of this gear's, and scoped reads are one indexed query each.
 Files come from three channels, tried in order, because cloning a repository
 twice wastes the disk that already holds it:
 
-1. the studio-session workspace checkout (`STUDIO_WORKSPACES_ROOT`, default
-   `~/.cf-studio-workspaces`), when the IDE has already cloned it;
-2. the gear's own shallow clone (`STUDIO_ARTIFACT_WORKDIR`, opt-in), `--depth
-   1` on a single branch, fast-forwarded when already on disk;
+1. the project's one checkout of the source (below), fetched up to the
+   remote when it is there and cloned by the sync when it is not;
+2. the gear's own legacy shallow clone (`STUDIO_ARTIFACT_WORKDIR`, opt-in),
+   `--depth 1` on a single branch -- only for a sync that names no project
+   or workspace, or when the clone in 1 failed;
 3. the connector tree API, metadata only, when there is no disk to use.
+
+#### One server clone per project source; reads never go to the provider
+
+- [x] `p1` - **ID**: `cpt-studio-principle-artifact-ingest-one-checkout`
+
+Each project source has ONE clone on the server: `{root}/{project_id}/{dir}`
+(`dir` is the source's directory from `project.config`,
+`project_sources::checkout_dir`). The root is chosen once, at startup, and
+the layout and code path are the same whichever it is:
+
+1. `STUDIO_WORKSPACES_ROOT` when it is set -- the directory the IDE's
+   sessions work in (docker-compose; on a cluster,
+   `studio_session::config::k8s_workspace_shared_claim` mounts the same
+   volume in the backend), so the IDE and the sync agree on one path;
+2. otherwise `STUDIO_ARTIFACT_WORKDIR` -- a cluster whose sessions keep
+   their own volumes (Dev, Test). The chart mounts it as the persistent
+   `backend.artifactClone` claim, so the checkouts, their whole history and
+   `refs/studio/synced` outlive a backend restart. The IDE then keeps its own
+   copy; the server's readers still read one clone;
+3. otherwise `~/.cf-studio-workspaces`, the session gear's default.
+
+A sync that is not told the directory (the portal's Re-sync sends none)
+reads it from the project's config; it used to guess none, miss the IDE's
+checkout and fall back to the tree API.
+
+- **Only the artifact sync fetches it from the provider.** When the checkout
+  is there it is fetched and fast-forwarded (`update_shared_checkout`, never
+  over local edits); when it is not, the sync clones it there -- every branch
+  and the whole history, or `STUDIO_CHECKOUT_DEPTH` commits of the source's
+  branch when that is set. A clone that fails says why on the project's
+  Sources (clone status) and the sync falls back as above.
+- **The sync marks what it read**: `refs/studio/synced` points at the commit
+  it walked. Readers read that commit (`git cat-file`, `ls-tree`, `log`),
+  never the working tree, which the IDE may have moved or edited since.
+- **Every other gear reads through `port::ProjectCheckout`**:
+  `project_checkouts(ctx, project)` gives each source of the project (its
+  config read as the caller) with its `SourceCheckout` -- the directory, the
+  synced commit, whether it is shallow -- whose `read_file`, `read_file_at`,
+  `resolve`, `ls_tree`, `log`, `log_at` and `authors` run local git off the
+  async runtime. No method touches the network. A source never synced answers
+  `None`, and the reader says "not synced yet: Re-sync the project"; it never
+  asks the provider instead.
+- **A copy that has to sit elsewhere is filled from the checkout, locally.**
+  The Gearbox engine names a root by its directory, so a project's roots and
+  home live under `STUDIO_GEARBOX_WORKDIR/gearbox-roots/<key>/repo`: that copy
+  is fetched from `file://<checkout>` at the synced commit
+  (`git_checkout::mirror_local_into`, `--depth 1`), never from the host.
+  A server-side Research build copies the code the same way.
+- **Old layouts are read, not written.** A legacy `STUDIO_ARTIFACT_WORKDIR`
+  clone (`{secret_ref}__{owner_repo}`) is read while it is a project source's
+  only clone (`CheckoutLayout::LegacySyncClone`); the next sync of the project
+  clones the project layout beside it, after which it is unused and can be
+  deleted. The server never deletes one itself: a legacy clone is keyed by
+  connection and repository, not by project, so one project's sync cannot
+  tell whether another project still reads it. An operator deletes them once
+  every project has synced (`deploy/README.md`). Gearbox's old
+  `gearbox-roots/<key>/repo` clones of project sources are refilled from the
+  checkout on the next read.
+
+What is NOT a project source keeps its own clone, refreshed in the background
+and never fetched on a request: the platform's and the organizations' gear
+repositories (Gearbox's corpus, the components catalogue's sync), an
+organization's kit shelf, a report's plan file. Provider calls that remain on
+a request path are writes (commits, pull requests, tags, workflow dispatch,
+issue creation), CI-artifact downloads, and review threads
+(`studio-documents` remarks), which are not repository content.
 
 #### The graph keeps what a file is, not what it says
 
@@ -158,17 +225,33 @@ in every config profile, because the default 1,000 truncates a 400-seed chunk.
 
 - [x] `p2` - **ID**: `cpt-studio-constraint-artifact-ingest-bounds`
 
-Per sync: 10,000 files, 20,000 comments, 20,000 commits, the newest 100 CI
-runs of each of up to 20 active workflows (300 repository-wide when the
+A sync reads a repository's files, issues, pull requests, comments and
+commits whole: every listing is walked until the provider answers an empty
+page, and no count of files, items or pages stops it. Ceilings used to (10,000
+files, 20,000 comments and commits, 50 pages of 100 per channel), and a large
+repository came in cut short -- platform/alms/core at exactly 5,000 merge
+requests and 5,000 commits -- with nothing on the run to say so. What is left
+is a guard against a provider that never ends: a page that repeats the one
+before it, or 100,000 pages, stops the walk and is logged as an error naming
+the repository (`paging.rs`). Memory stays bounded by storing as it reads:
+each page of nodes is flushed as it comes, files 1,000 at a time. Time is
+bounded per attempt, not per sync: a listing that does not fit stops at a
+page and the next attempt goes on from it (§ the `artifact.ingest` task,
+`listing_cursor.rs`).
+
+What is bounded is what is read again every sync and matters newest first:
+the newest 100 CI runs of each of up to 20 active workflows (300
+repository-wide when the
 workflows cannot be listed; read again every sync, so a run that was in
 progress shows how it ended; a failed read is kept on the repository node as
 `ci_error`, beside `ci_runs`), the newest 200 CI artifacts and 200 releases
-(read again every sync: artifacts expire, releases gain files), 50 pages of 100 per API channel, and review threads of at most 200 open pull requests. Nodes and
+(read again every sync: artifacts expire, releases gain files), and review
+threads of at most 200 open pull requests. Nodes and
 edges are flushed 1,000 per call (edges went from 5,000 after a large ingest
-took part in an OOM kill, studio-web#561), and a process runs one ingest at a
-time while other task types proceed. A comment thread beyond the file cap is
-not counted, rather than exempting `.studio/` and reopening the memory hole the
-cap closes.
+took part in an OOM kill, studio-web#561), and a process runs at most
+`ingest.parallel` ingests at once (1..=8, default 1, `STUDIO_INGEST_PARALLEL`;
+one since #563, the compose stand runs three) while other task types
+proceed.
 
 ## 3. Technical Architecture
 
@@ -316,6 +399,84 @@ rule. Credstore lends a token to every tenant below its holder, so without
 this check an organization's sync could read a repository with the platform's
 token.
 
+A sync larger than one attempt goes on in the next. An attempt works to a
+12-minute budget inside the queue's 15-minute lease.
+
+The listings come first: issues, pull requests, commits, and the comments of
+a provider that lists them repository-wide (none does today)
+(`listing_cursor.rs`). Each asks for its pages until 90
+seconds short of the deadline -- after at least one page past where it
+started, so every attempt gets somewhere -- and each page is stored as it is
+read. Where the walk is is kept on the repository node as `listing`: per
+listing the last page read, the items counted before it and whether it is
+done, plus when the walk began and with which `since`. It is written with the
+listings' edges and authors (in that order, so it never says more than the
+graph holds) every 2 minutes of listing and when a listing stops, and cleared
+when the sync is complete. The next attempt -- or a retry by hand, or the next
+scheduled sync, within 24 hours and with the same `since` -- asks for that
+page again (one page of overlap) and goes on. The listings are ordered so a
+page boundary stays put while the walk runs: issues, pull requests and
+comments newest *created* first (GitLab `order_by=created_at`, GitHub
+`sort=created`), commits newest first. What arrives between two attempts
+lands in front and only pushes what was read further back -- duplicates,
+never a gap; an item deleted ahead of the cursor pulls the rest forward, which
+the overlap page covers up to a hundred times. (Ordered by last update, as
+they were, an item touched between attempts jumped to the front and was never
+read by that walk.) What was created after the walk began comes with the next
+sync, which starts from page 1. A sync that finishes in one attempt asks
+every page once, as before, and writes nothing extra.
+
+Nothing after the listings runs on a part of the items: while a listing is
+left, the attempt stops there and answers `Retry` with "listed N issues, M
+merge requests … so far, K listings not read to the end yet"
+(`listings_left` on the result; the counts are the walk's, across its
+attempts). The repository's record keeps its last finished sync meanwhile.
+Once every listing is read the cursor says `listed`, and the attempts after
+do not list again: the issues and pull requests an earlier attempt listed are
+taken from the graph -- the numbers comments and mentions resolve against,
+the mentions and parents they carry (read again from their stored title, body
+and `parent`, so one naming an item a later attempt listed still becomes an
+edge), and whether their files are linked and comments read (`null` marks
+are queued). An attempt whose listings took over a minute and ended with
+less than 6 minutes to go hands the rest to the next (`rest_left`): a first
+clone alone can take minutes.
+
+Linking pull requests to
+the files they changed (`modifies`, one provider call each, several in flight
+where the driver allows it -- six on GitLab, one on GitHub) stops 4 minutes
+short of that, and the rest of the sync stores what it has. Each pull request
+node carries `files_linked`, the head it was linked at; a sync asks only about
+the pull requests whose head moved or that were never linked, and writes each
+portion's edges, then its marks, as it goes.
+
+Comments go the same way. GitLab keeps notes on each merge request and issue,
+and GitHub, which has a repository-wide listing, is read per item too so a
+sync need not walk every comment again: comments are read item by item, six
+in flight on GitLab and one on GitHub, stopping 2 minutes short of the
+deadline (`item_comments.rs`; GitHub's `/issues/{n}/comments`, which holds a
+pull request's conversation too, every page). Each issue and pull request
+node carries
+`comments_read`, its `updated_at` when its notes were read; a new or edited
+note touches its item, so a sync reads the notes only of the items that
+changed or were never read, and stores each portion's comment and author
+nodes, then their edges, then the marks. (On GitHub editing a comment may not
+touch its item; such an edit arrives with the item's next change.)
+
+The result counts what the repository holds, not what the pass wrote:
+`comments` and `stored` (the repository's nodes -- itself, its items, files
+and their text, comments, commits, CI runs and jobs, build artifacts and
+releases; not the people, who are the connection's) are counted from the
+store once the sync is over, so a sync that carried most items still says how
+many there are. `nodes_written` is what this pass wrote, and the only node count
+the progress ticks carry.
+
+An attempt that stopped with listings, pull requests or comments left answers
+`Retry` with "listed … so far", "linked X of Y" or "read the comments of X of
+Y" and the next attempt continues -- as does a retry by hand or the next
+scheduled sync, since every cursor is in the graph, not on the run: a run's
+payload is what the route queued, and a retry by hand is another run. The
+last attempt ends `Done` with the count instead of failing.
+
 ##### Responsibility boundaries
 
 Does not decide what a file is; `cpt-studio-component-documents` does.
@@ -349,7 +510,7 @@ one indexed query each. `/source-activity` (`GraphStore::repo_activity`) reads
 no payload: the pull requests as five columns, the repositories with commits as
 one `GROUP BY`, and only the commits whose `created_at` is in the window; the
 fold is `activity::repo_activity`, and `index_tests` compares the two.
-`/specs-per-source` asks for the decided files by id (`repos_of_files`).
+`/specs-per-source` asks for the decided and the prose files by id (`repos_of_files`).
 
 ##### Responsibility boundaries
 
@@ -394,7 +555,9 @@ and unscoped listings.
 
 Without a connector driver linked the routes stay mounted and answer 503 with
 the reason. In process the gear
-publishes seven ports on the ClientHub (`port.rs`): `RepoFileReader` (a
+publishes eight ports on the ClientHub (`port.rs`): `ProjectCheckout` (the
+project's one checkout of each source at the commit its last sync read; see
+`cpt-studio-principle-artifact-ingest-one-checkout`), `RepoFileReader` (a
 checkout's text files, and the commit and branch it is at), `ArtifactFiles` (a scope's file nodes),
 `ArtifactCounter` and `ProjectSignalSource` (portfolio and projects-table
 rollups), `ProjectWork` (a scope's issues, pull requests and commits with their

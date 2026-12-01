@@ -14,9 +14,9 @@
    * longer matches any @font-face — so restate the token here, or this screen
    * silently falls back to system-ui. See globals.css in the shell. */
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  min-height: 100%;
-  padding: var(--space-6);
   color: var(--foreground);
+  height: 100%;
+  min-height: 0;
 }
 
 .title {
@@ -30,12 +30,6 @@
 .description {
   margin: 0 0 1.5rem;
   color: var(--muted-foreground);
-}
-
-.skeletonTitle {
-  height: 2rem;
-  width: 16rem;
-  margin-bottom: 1rem;
 }
 
 .skeletonLine {
@@ -55,4 +49,350 @@
  * the placing screen's job. */
 .empty {
   margin-inline: auto;
+}
+
+/* The library: one card per kit. */
+.tileSections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.categoryTitle {
+  margin: 0 0 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.categoryCell {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-md, 0.375rem);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  white-space: normal;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 0.5rem);
+  background: var(--card);
+}
+
+.cardTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-heading-3-size, 1.125rem);
+  font-weight: 600;
+}
+
+/* A kit's icon (#1081): a lucide glyph or the SVG its bundle carries, one size everywhere. */
+.kitIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--icon-size-md, 1.25rem);
+  block-size: var(--icon-size-md, 1.25rem);
+  color: var(--primary);
+}
+
+.kitIcon svg,
+.kitIcon img {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.detailTitle .kitIcon,
+.title .kitIcon {
+  inline-size: var(--icon-size-lg, 1.5rem);
+  block-size: var(--icon-size-lg, 1.5rem);
+}
+
+/* The table's name column: the icon, the name that opens the kit, its description under it. */
+.nameCell {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.nameStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.nameStack .cardLink {
+  font-weight: var(--text-label-weight, 500);
+}
+
+.rowNote {
+  font-size: var(--text-meta-size, 0.8125rem);
+  line-height: var(--text-meta-line-height, 1.25rem);
+  color: var(--muted-foreground);
+  white-space: normal;
+}
+
+.rowNote,
+.tileDescription {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.statusCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  white-space: normal;
+}
+
+.cardText {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem var(--space-3);
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.facts dt {
+  color: var(--muted-foreground);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+
+.error {
+  color: var(--destructive);
+}
+
+.badges,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The card's way into the kit. */
+.cardLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cardLink:hover {
+  text-decoration: underline;
+}
+
+.tileDescription {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.tileContents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--text-meta-size, 0.8125rem);
+}
+
+.tileControls {
+  margin-top: auto;
+}
+
+.summary {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+
+/* The kit's own page: its header, then one block per manifest section. */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.detailHeader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.detailHeader .title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: var(--space-4);
+}
+
+.detailSection {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 0.5rem);
+  background: var(--card);
+}
+
+.detailTitle {
+  margin: 0 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.detailHint {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.detailEmpty {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.detailList {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.detailNote {
+  color: var(--muted-foreground);
+}
+
+/* "Add a kit from a repository": the form and what the kit would bring. */
+.addForm {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.addFields {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  font-size: 0.8125rem;
+}
+
+.addFields label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.addFields select {
+  height: 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  padding: 0 0.5rem;
+}
+
+.addPreview {
+  padding: 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--muted);
+}
+
+.ideDisclosure {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 0.375rem);
+}
+
+.ideDisclosure > summary {
+  width: fit-content;
+  font-weight: var(--text-label-weight, 500);
+  cursor: pointer;
+}
+
+/* Project › Kits › In the IDE: the material kits `cfs` writes into checkouts. */
+.ide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.ideHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.input {
+  height: 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  padding: 0 0.5rem;
+  font: inherit;
+}
+
+.addFields label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
 }

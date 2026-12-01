@@ -292,6 +292,15 @@ pub struct ProviderInfo {
     pub token_optional: bool,
     /// Whether a connection is made by signing in (ADR-0049).
     pub sign_in: bool,
+    /// Whether a connection may be made with a pasted credential; for a
+    /// provider that also signs in, its own access key.
+    pub pasted_key: bool,
+    /// The form a connection is made with, in the order a client draws it.
+    pub fields: Vec<super::driver::FormField>,
+    /// Who may hold a connection: `any` | `organization` | `personal`.
+    pub holder: &'static str,
+    /// Whether that holder is the only one the form offers.
+    pub holder_fixed: bool,
 }
 
 pub struct ConnectorService {
@@ -314,7 +323,7 @@ pub struct ConnectorService {
 /// runs the Research emulator it is `http://research.localhost:…`). It is
 /// parsed, not held to the rule a typed address is. A driver without one (a
 /// gear repository) is refused an empty address.
-fn resolve_base_url(
+pub(super) fn resolve_base_url(
     driver: &dyn ConnectorDriver,
     supplied: Option<&str>,
 ) -> anyhow::Result<String> {
@@ -619,6 +628,10 @@ impl ConnectorService {
                 fixed_target: d.fixed_target(),
                 token_optional: d.token_optional(),
                 sign_in: d.signs_in(),
+                pasted_key: d.takes_pasted_key(),
+                fields: d.form_fields(),
+                holder: d.holder().as_str(),
+                holder_fixed: d.holder_fixed(),
             })
             .collect()
     }
@@ -650,7 +663,12 @@ impl ConnectorService {
             // Absent row is the common case on the first connection; AM
             // raises NotFound for an unregistered schema, which the gear logs
             // at init, so treating both as "empty" keeps the happy path clean.
-            Err(_) => Ok(Catalogue::default()),
+            Err(toolkit_canonical_errors::CanonicalError::NotFound { .. }) => {
+                Ok(Catalogue::default())
+            }
+            // Anything else is not "empty": the write made from it would
+            // replace the catalogue with the one connection being added.
+            Err(e) => Err(catalogue_error(e, "cannot read the connection catalogue")),
         }
     }
 
@@ -671,7 +689,7 @@ impl ConnectorService {
                 UpsertMetadataRequest::new(Self::type_id(), serde_json::to_value(catalogue)?),
             )
             .await
-            .map_err(|e| anyhow!("cannot write the connection catalogue: {e}"))?;
+            .map_err(|e| catalogue_error(e, "cannot write the connection catalogue"))?;
         Ok(())
     }
 
@@ -725,9 +743,12 @@ impl ConnectorService {
         tenant: Uuid,
     ) -> anyhow::Result<Vec<GearRepositorySource>> {
         use super::gear_repository::{OPTION_REF, OPTION_SOURCE_ID, PROVIDER};
+        // A read only: a catalogue that cannot be read holds no repository
+        // here, as it always did.
         let mut rows: Vec<Connection> = self
             .load_own(ctx, tenant)
-            .await?
+            .await
+            .unwrap_or_default()
             .items
             .into_iter()
             .filter(|c| c.provider == PROVIDER)
@@ -855,6 +876,12 @@ impl ConnectorService {
         Ok(Some(holder))
     }
 
+    /// The organization `scope` hangs under, read as the caller; `None`
+    /// when it hangs under none or cannot be read.
+    pub async fn organization_of(&self, ctx: &SecurityContext, scope: Uuid) -> Option<Uuid> {
+        crate::organizations::sdk::organization_of(self.am.as_ref(), ctx, scope).await
+    }
+
     pub async fn platform_auth(
         &self,
         ctx: &SecurityContext,
@@ -971,7 +998,7 @@ impl ConnectorService {
             options,
         } = req;
         let driver = self.driver(provider)?;
-        if driver.signs_in() {
+        if !driver.takes_pasted_key() {
             return Err(anyhow!(
                 "a {} connection is made by signing in, not with a pasted credential",
                 driver.display_name()
@@ -984,6 +1011,9 @@ impl ConnectorService {
         let token = token.trim();
         if token.is_empty() && !driver.token_optional() {
             return Err(anyhow!("token is required"));
+        }
+        if !token.is_empty() {
+            driver.check_pasted_key(token)?;
         }
         let base_url = resolve_base_url(driver.as_ref(), base_url)?;
         let scope = ConnectionScope::parse(scope)?;
@@ -1092,6 +1122,9 @@ impl ConnectorService {
         let token = token.trim();
         if token.is_empty() && !driver.token_optional() {
             return Err(anyhow!("token is required"));
+        }
+        if !token.is_empty() {
+            driver.check_pasted_key(token)?;
         }
         let base_url = resolve_base_url(driver.as_ref(), base_url)?;
         driver
@@ -1412,6 +1445,7 @@ impl ConnectorService {
                 if t.is_empty() {
                     return Err(anyhow!("token must not be empty"));
                 }
+                driver.check_pasted_key(t)?;
                 t.to_string()
             }
             None => self.auth(ctx, &existing).await?.token,
@@ -1838,11 +1872,39 @@ async fn load_catalogue(
     let entry = am
         .resolve_metadata(ctx, tenant, GtsTypeId::new(CONNECTIONS_METADATA_TYPE))
         .await
-        .map_err(|e| anyhow!("cannot read the connection catalogue: {e}"))?;
+        .map_err(|e| catalogue_error(e, "cannot read the connection catalogue"))?;
     match entry {
         Some(e) => Ok(serde_json::from_value(e.value).unwrap_or_default()),
         None => Ok(Catalogue::default()),
     }
+}
+
+/// A catalogue read or write that failed, with what account-management (or
+/// the model behind it) said kept as the source, so a route can answer a
+/// tenant the caller does not reach as not found and a refusal as forbidden
+/// ([`catalogue_refusal`]) rather than as a server error. Reads as before:
+/// `what: <the error>`.
+pub(super) fn catalogue_error(
+    e: toolkit_canonical_errors::CanonicalError,
+    what: &'static str,
+) -> anyhow::Error {
+    anyhow::Error::new(e).context(what)
+}
+
+/// The refusal behind a catalogue error, when it is one: not found (a tenant
+/// the caller does not reach) or permission denied.
+pub(super) fn catalogue_refusal(
+    e: &anyhow::Error,
+) -> Option<&toolkit_canonical_errors::CanonicalError> {
+    use toolkit_canonical_errors::CanonicalError;
+    e.chain()
+        .filter_map(|c| c.downcast_ref::<CanonicalError>())
+        .find(|c| {
+            matches!(
+                c,
+                CanonicalError::NotFound { .. } | CanonicalError::PermissionDenied { .. }
+            )
+        })
 }
 
 /// The first connection `wanted` accepts, from `from` or one of its
@@ -2650,16 +2712,10 @@ mod base_url_rule_tests {
     //! API key be sent to an address somebody typed.
 
     use super::{address_change_needs_token, resolve_base_url};
-    use crate::connectors::ai_providers::{AnthropicDriver, OpenAiDriver, ProviderLink};
     use crate::connectors::bitbucket::BitbucketDriver;
     use crate::connectors::driver::ConnectorDriver;
     use crate::connectors::github::GitHubDriver;
     use crate::connectors::gitlab::GitLabDriver;
-
-    /// Base-URL rules never reach the provider layer.
-    fn no_proxy() -> ProviderLink {
-        std::sync::Arc::new(|| anyhow::bail!("not in this test"))
-    }
 
     fn http() -> reqwest::Client {
         reqwest::Client::new()
@@ -2670,8 +2726,6 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())),
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
-            Box::new(AnthropicDriver::new(no_proxy())),
-            Box::new(OpenAiDriver::new(no_proxy())),
         ]
     }
 
@@ -2760,7 +2814,8 @@ mod base_url_rule_tests {
             redirect_uris: vec!["http://localhost:8081/connections/oauth/callback".into()],
         };
         let api = "http://research.localhost:8095/api/platform-account/v1";
-        let driver = crate::connectors::research::ResearchDriver::new(http(), oauth, api.into());
+        let driver =
+            crate::connectors::research::ResearchDriver::new(http(), Some(oauth), api.into());
         assert_eq!(resolve_base_url(&driver, None).unwrap(), api);
         assert!(resolve_base_url(&driver, Some(api)).is_err());
     }
@@ -2793,25 +2848,6 @@ mod base_url_rule_tests {
                 driver.provider()
             );
         }
-    }
-
-    /// Model providers have one set of endpoints. An address anywhere else is
-    /// a stored API key pointed somewhere it was not issued for.
-    #[test]
-    fn a_model_provider_is_pinned_to_its_own_hosts() {
-        for driver in [
-            Box::new(AnthropicDriver::new(no_proxy())) as Box<dyn ConnectorDriver>,
-            Box::new(OpenAiDriver::new(no_proxy())),
-        ] {
-            assert!(
-                resolve_base_url(driver.as_ref(), Some("https://api.example.org")).is_err(),
-                "{} accepted a foreign host",
-                driver.provider()
-            );
-        }
-        // Their own hosts, and subdomains of them, stay usable.
-        let anthropic: Box<dyn ConnectorDriver> = Box::new(AnthropicDriver::new(no_proxy()));
-        assert!(resolve_base_url(anthropic.as_ref(), Some("https://api.anthropic.com/v1")).is_ok());
     }
 }
 

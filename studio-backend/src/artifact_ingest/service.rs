@@ -24,10 +24,12 @@ use toolkit_security::SecurityContext;
 use super::comment_threads;
 use super::graph::{GraphStore, GtsEdge, GtsNode};
 use super::gts;
+use super::listing_cursor::{CHECKPOINT_EVERY, LISTING_TAIL, ListingCursor};
+use super::paging::Pages;
 use crate::connectors::sdk::git_checkout;
 use crate::connectors::sdk::{
     ConnectionAuth, ConnectorDriver, DownloadTarget, Mention, NumberRef, PullRequestThreads,
-    Relation, RemoteBuildArtifact, find_references,
+    RefKind, Relation, RemoteBuildArtifact, find_references,
 };
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -35,15 +37,13 @@ use uuid::Uuid;
 use crate::documents::port::{DocumentClassifier, IngestedDocument, is_prose_path};
 use crate::tasks::sdk::SyncReporter;
 
-/// Hard cap on pages per channel — a runaway loop backstop, not a real limit.
-const MAX_PAGES: u32 = 50;
+/// Items asked for per page of a listing the sync reads whole (issues, pull
+/// requests, comments, commits). There is no count of pages or items past
+/// which the sync stops: it walks each listing to its end ([`Pages`]).
+/// Holding a large repository is the store's job, and the sync stores each
+/// page as it reads it, so what it keeps in memory is a page of nodes plus
+/// the relations and the number → node maps, not the repository.
 const PER_PAGE: u32 = 100;
-/// Backstop on file nodes per sync, so a giant monorepo can't flood the graph.
-const MAX_FILES: usize = 10_000;
-/// Backstops on comment/commit nodes per sync — the same "don't flood the
-/// graph" guard as files. Hitting one is logged (not silent truncation).
-const MAX_COMMENTS: usize = 20_000;
-const MAX_COMMITS: usize = 20_000;
 /// CI runs read per repository, newest first (ADR-0045): three pages. Runs
 /// are read again every sync, so this bounds every sync, not only the first.
 const MAX_RUN_PAGES: u32 = 3;
@@ -219,6 +219,30 @@ fn in_attachment(
     }
 }
 
+/// The attachment scope a sync stamps on every node it writes
+/// (`store_node_batch`), and on a node it writes again (`pr_links`).
+pub(super) fn stamp_scope(
+    value: &mut serde_json::Value,
+    workspace_id: Option<&str>,
+    project_id: Option<&str>,
+) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    if let Some(ws) = workspace_id {
+        obj.insert(
+            "workspace_id".to_string(),
+            serde_json::Value::String(ws.to_string()),
+        );
+    }
+    if let Some(pr) = project_id {
+        obj.insert(
+            "project_id".to_string(),
+            serde_json::Value::String(pr.to_string()),
+        );
+    }
+}
+
 /// What a sync has counted.
 ///
 /// Reported live through the progress bridge as the sync runs, and again as the
@@ -253,23 +277,155 @@ pub struct SyncSummary {
     /// total, and so also absent from the progress ticks.
     #[serde(default)]
     pub open_document_threads: Option<usize>,
-    /// Nodes already flushed to the graph store — the objects that are
-    /// queryable right now, mid-sync.
+    /// Nodes the graph holds for this repository once the sync is over --
+    /// the repository itself and its issues, pull requests, files and their
+    /// text, comments, commits, CI runs and jobs, build artifacts and
+    /// releases -- counted from the store, as `comments` is. A sync that
+    /// carried most items and wrote few still says how many there are. The
+    /// people the repository names are shared with the connection's other
+    /// repositories and not counted.
+    ///
+    /// Only on the run's result, a partial one included, like the thread
+    /// counts: the progress ticks carry `nodes_written`. `None` on them, and
+    /// when the store could not be counted.
     #[serde(default)]
-    pub stored: usize,
+    pub stored: Option<usize>,
+    /// Nodes this sync wrote to the graph store -- the objects queryable
+    /// right now, mid-sync, growing as it runs. An item
+    /// carried from an earlier sync is not written again, so on a quiet
+    /// repository this is far below `stored`.
+    #[serde(default)]
+    pub nodes_written: usize,
     /// Files the graph held for this repository that its complete listing no
     /// longer has, forgotten by this sync. Zero after a partial listing, which
     /// forgets nothing. Like the thread counts, only on the final result.
     #[serde(default)]
     pub pruned: usize,
+    /// Pull requests whose changed files are linked to them (`modifies`) at
+    /// their current head, by this sync or an earlier one, of
+    /// `links_total` it listed ([`super::pr_links`]). Present while the
+    /// linking runs and on the final result.
+    #[serde(default)]
+    pub links_done: usize,
+    #[serde(default)]
+    pub links_total: usize,
+    /// Pull requests this sync ran out of time to link. Not zero means the
+    /// sync is partial: the run hands on to its next attempt, which goes on
+    /// from where this one stopped.
+    #[serde(default)]
+    pub links_left: usize,
+    /// Issues and pull requests whose comments are read at their current
+    /// state, by this sync or an earlier one, of `comment_items_total` it
+    /// listed -- where comments are read item by item
+    /// ([`super::item_comments`]); zero otherwise. Present while the reading
+    /// runs and on the final result.
+    #[serde(default)]
+    pub comment_items_done: usize,
+    #[serde(default)]
+    pub comment_items_total: usize,
+    /// Items this sync ran out of time to read the comments of. Not zero
+    /// means the sync is partial, as with `links_left`.
+    #[serde(default)]
+    pub comment_items_left: usize,
+    /// Listings -- issues, pull requests, the repository-wide comments,
+    /// commits -- this sync ran out of time to read to their end. Not zero
+    /// means the sync is partial: what it listed is stored, the page it got
+    /// to is on the repository node (`listing_cursor`), and the next attempt
+    /// goes on from there. While any is left the counts above are what the
+    /// walk read so far, across its attempts, and nothing after the listings
+    /// (files, links, comments item by item, CI) ran.
+    #[serde(default)]
+    pub listings_left: usize,
+    /// Every listing was read, but so late in the attempt that the files, the
+    /// links and the comments read item by item are left to the next one,
+    /// which takes the items from the graph rather than listing them again.
+    /// Partial, like the counts above.
+    #[serde(default)]
+    pub rest_left: bool,
 }
 
 impl SyncSummary {
-    /// This value as a progress detail. Infallible in practice — six integers
-    /// always serialize — and an empty document rather than a panic if not.
-    fn as_detail(self) -> serde_json::Value {
+    /// This value as a progress detail. Infallible in practice — a handful
+    /// of integers always serialize — and an empty document rather than a
+    /// panic if not.
+    pub(super) fn as_detail(self) -> serde_json::Value {
         serde_json::to_value(self).unwrap_or_else(|_| serde_json::json!({}))
     }
+
+    /// Whether the sync stopped with listings not read to their end, the
+    /// passes after them not started, pull requests still to link, or items
+    /// whose comments are still to be read.
+    pub fn is_partial(&self) -> bool {
+        self.listings_left > 0
+            || self.rest_left
+            || self.links_left > 0
+            || self.comment_items_left > 0
+    }
+}
+
+/// A sync asked to stop after its listings, before the next long step (CI,
+/// storing): what it counted, and the rest left -- the repository's record
+/// keeps its last finished sync, and the next sync does the work again. Only
+/// between steps, never inside a write.
+fn stopped_summary(
+    issues: usize,
+    pull_requests: usize,
+    comments: usize,
+    commits: usize,
+) -> SyncSummary {
+    SyncSummary {
+        issues,
+        pull_requests,
+        comments,
+        commits,
+        rest_left: true,
+        ..Default::default()
+    }
+}
+
+/// The node types a sync writes with a `repo` naming the repository's node:
+/// what [`SyncSummary::stored`] counts, beside that node itself.
+const REPO_HELD_TYPES: [&str; 10] = [
+    gts::ISSUE_TYPE,
+    gts::PULL_REQUEST_TYPE,
+    gts::FILE_TYPE,
+    gts::FILE_CONTENT_TYPE,
+    gts::COMMENT_TYPE,
+    gts::COMMIT_TYPE,
+    gts::WORKFLOW_RUN_TYPE,
+    gts::WORKFLOW_JOB_TYPE,
+    gts::BUILD_ARTIFACT_TYPE,
+    gts::RELEASE_TYPE,
+];
+
+/// How long a sync may spend linking pull requests to their files before it
+/// stops for this run, short of its deadline: what comes after (comments,
+/// CI runs, storing the relations) needs the rest.
+const LINK_TAIL: std::time::Duration = std::time::Duration::from_secs(4 * 60);
+
+/// The same for comments read item by item, which come after the links: CI
+/// runs and storing the relations need the rest of the attempt.
+const COMMENTS_TAIL: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+
+/// An attempt that spent at least [`LONG_LISTING`] on its listings and
+/// finished them with less than this left before its deadline hands the rest
+/// -- the checkout, classification, links, comments read item by item, CI --
+/// on to the next attempt: a first clone alone can take minutes, and the
+/// links need a portion's worth before [`LINK_TAIL`].
+const REST_TAIL: std::time::Duration = std::time::Duration::from_secs(6 * 60);
+
+/// See [`REST_TAIL`]: a listing quicker than this never hands on, so a small
+/// repository syncs in one attempt whatever the deadline says.
+const LONG_LISTING: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A deadline that leaves the listings their time but none for the links and
+/// the comments read item by item: what the tests of those passes give a
+/// sync to see it stop between portions.
+#[cfg(test)]
+pub(super) fn out_of_time_for_items() -> std::time::Instant {
+    let tail = super::listing_cursor::LISTING_TAIL;
+    // Between the listing tail and the comment tail, nearer the comments'.
+    std::time::Instant::now() + tail + (COMMENTS_TAIL - tail) * 3 / 4
 }
 
 /// Put `repository` (the repository node's `full_path`) on each hit whose
@@ -302,10 +458,11 @@ pub struct IngestService {
     /// ingested but unclassified, which is what a deployment without the
     /// documents database gets.
     classifier: Option<Arc<dyn DocumentClassifier>>,
-    /// The studio-session workspaces root (`STUDIO_WORKSPACES_ROOT`). When a
-    /// sync names a workspace + repo dir and the session gear has already
-    /// cloned it here, ingest reads that checkout instead of cloning its own —
-    /// one clone, always consistent with what the IDE shows.
+    /// The root of the project checkouts, `{root}/{project}/{dir}`:
+    /// `STUDIO_WORKSPACES_ROOT` when set — the studio-session workspaces
+    /// root, so the sync and the IDE share one clone — else the clone volume
+    /// (`STUDIO_ARTIFACT_WORKDIR`, the same path as `work_root`), else
+    /// `~/.cf-studio-workspaces` (`mod.rs`, `checkout_root`).
     workspaces_root: Option<PathBuf>,
     /// Fallback own-clone volume (`STUDIO_ARTIFACT_WORKDIR`). `None` = no
     /// fallback clone → tree-API metadata when no workspace checkout exists.
@@ -329,6 +486,10 @@ pub struct IngestService {
     /// Where a sync says its fetch of the shared checkout found the source's
     /// branch gone (#1071's clone status). `None` without the gear's database.
     clone_outcomes: Option<Arc<dyn super::port::CloneOutcomes>>,
+    /// Where a project's artifacts live: its organization's model, whoever
+    /// asks ([`Self::org_ctx`]). `None` (no account-management) keeps every
+    /// read and write in the caller's tenant, as before.
+    orgs: Option<Arc<crate::org_scope::ScopeOrgs>>,
 }
 
 /// This gear, as the kits' claims name it.
@@ -416,7 +577,95 @@ impl IngestService {
             platform: None,
             kits: None,
             clone_outcomes: None,
+            orgs: None,
         }
+    }
+
+    /// Read and write each project's artifacts in its organization's model
+    /// (see [`Self::org_ctx`]).
+    #[must_use]
+    pub fn with_orgs(mut self, orgs: Option<Arc<crate::org_scope::ScopeOrgs>>) -> Self {
+        self.orgs = orgs;
+        self
+    }
+
+    /// `ctx` acting where `scope`'s artifacts live: the organization the
+    /// project (or workspace) hangs under.
+    ///
+    /// Every write and read of a project's artifacts goes through here. They
+    /// used to act in the caller's tenant, which for a platform administrator
+    /// is the platform root: a sync of Studioweb wrote its 19 439 objects
+    /// there, the start-up sweep (`studio-domain-model rehome`) moved them
+    /// into the organization and marked the root's copies deleted, and every
+    /// read in the root then found deleted copies or nothing (2026-11-24).
+    ///
+    /// The caller must reach `scope` (read as the caller); only the storage
+    /// scope changes, the subject stays for `requested_by` and `recorded_by`.
+    /// A scope that is not a tenant id (`unscoped`), or a deployment without
+    /// account-management, stays in the caller's tenant.
+    pub async fn org_ctx(
+        &self,
+        ctx: &SecurityContext,
+        scope: Option<&str>,
+    ) -> anyhow::Result<SecurityContext> {
+        let (Some(orgs), Some(scope)) = (
+            self.orgs.as_ref(),
+            scope.and_then(|s| Uuid::parse_str(s.trim()).ok()),
+        ) else {
+            return Ok(ctx.clone());
+        };
+        orgs.acting_for(ctx, scope)
+            .await
+            .map_err(|e| anyhow!("the artifacts of {scope} cannot be reached: {e}"))
+    }
+
+    /// The tenant a run for `scope` is filed under: the organization its
+    /// artifacts live in, so the organization's Background work lists it and
+    /// the worker acts there. Who asked stays the run's `requested_by`.
+    pub async fn run_tenant(
+        &self,
+        ctx: &SecurityContext,
+        scope: Option<&str>,
+    ) -> anyhow::Result<Uuid> {
+        Ok(self.org_ctx(ctx, scope).await?.subject_tenant_id())
+    }
+
+    /// [`Self::org_ctx`] for a read: the caller's own context when the
+    /// organization cannot be had, which is what every read answered from
+    /// before -- for a caller who does not reach the scope, nothing.
+    pub(super) async fn read_ctx(
+        &self,
+        ctx: &SecurityContext,
+        scope: Option<&str>,
+    ) -> SecurityContext {
+        match self.org_ctx(ctx, scope).await {
+            Ok(there) => there,
+            Err(e) => {
+                tracing::debug!(error = %format!("{e:#}"), "studio-artifact-ingest: read in the caller's tenant");
+                ctx.clone()
+            }
+        }
+    }
+
+    /// `projects` grouped by where their artifacts live, for a read across
+    /// several: one group per organization (in practice one, a workspace's).
+    async fn read_groups(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+    ) -> Vec<(SecurityContext, Vec<String>)> {
+        let mut groups: Vec<(SecurityContext, Vec<String>)> = Vec::new();
+        for p in projects {
+            let there = self.read_ctx(ctx, Some(p)).await;
+            match groups
+                .iter_mut()
+                .find(|(c, _)| c.subject_tenant_id() == there.subject_tenant_id())
+            {
+                Some((_, ps)) => ps.push(p.clone()),
+                None => groups.push((there, vec![p.clone()])),
+            }
+        }
+        groups
     }
 
     /// Ask studio-kits, through `hub`, whether an opted-in claim's kit
@@ -603,7 +852,12 @@ impl IngestService {
 
     /// Pull issues + PRs + files for one repository and upsert them into the
     /// graph, reporting each phase (and the counts so far) to `progress`.
+    /// No deadline: everything is linked before it returns.
     #[allow(clippy::too_many_arguments)]
+    #[allow(
+        dead_code,
+        reason = "the no-deadline entry point; the task calls run_sync_until"
+    )]
     pub async fn run_sync(
         &self,
         ctx: &SecurityContext,
@@ -619,10 +873,76 @@ impl IngestService {
         repo_dir: Option<&str>,
         progress: &SyncReporter,
     ) -> anyhow::Result<SyncSummary> {
+        self.run_sync_until(
+            None,
+            ctx,
+            provider,
+            base_url,
+            connector_id,
+            repo_full_path,
+            since,
+            token,
+            platform_token,
+            workspace_id,
+            project_id,
+            repo_dir,
+            progress,
+        )
+        .await
+    }
+
+    /// [`Self::run_sync`] that keeps to `deadline`, so the writes that close
+    /// the sync still fit in the run's lease.
+    ///
+    /// In this order:
+    /// 1. The listings -- issues, pull requests, the repository-wide comments
+    ///    where the provider has them, commits -- stop asking for pages
+    ///    `LISTING_TAIL` before it, and go on from the page they got to on
+    ///    the next attempt ([`super::listing_cursor`]). While any is left the
+    ///    attempt stops there: the passes below need every item.
+    /// 2. With every listing read, the checkout, the links (stopping
+    ///    [`LINK_TAIL`] before the deadline), the comments read item by item
+    ///    ([`COMMENTS_TAIL`]), CI and the rest. The items an earlier attempt of
+    ///    the same walk listed come from the graph, not from the provider. An
+    ///    attempt whose listings ran long and ended past [`REST_TAIL`] leaves
+    ///    all of this to the next.
+    ///
+    /// What is left is `listings_left`, `rest_left`, `links_left` and
+    /// `comment_items_left` on the answer, and the next sync -- the run's next
+    /// attempt -- goes on from there ([`super::pr_links`],
+    /// [`super::item_comments`]).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_sync_until(
+        &self,
+        deadline: Option<std::time::Instant>,
+        ctx: &SecurityContext,
+        provider: &str,
+        base_url: Option<&str>,
+        connector_id: &str,
+        repo_full_path: &str,
+        since: Option<&str>,
+        token: &str,
+        platform_token: Option<&str>,
+        workspace_id: Option<&str>,
+        project_id: Option<&str>,
+        repo_dir: Option<&str>,
+        progress: &SyncReporter,
+    ) -> anyhow::Result<SyncSummary> {
+        // A run asked to stop is out of time: every check below stops where
+        // a deadline would, between pages, so what is stored stays whole.
+        let past = |at: Option<std::time::Instant>| {
+            progress.stop_asked() || at.is_some_and(|at| std::time::Instant::now() >= at)
+        };
         let driver = self
             .drivers
             .get(provider)
             .ok_or_else(|| anyhow!("no driver for provider '{provider}' (plugin not linked?)"))?;
+        // Everything the sync reads and writes is the project's, in its
+        // organization's model -- never the tenant of whoever asked, which
+        // for a platform administrator (or a run queued in the root before
+        // runs were filed under the organization) is the platform root.
+        let org_ctx = self.org_ctx(ctx, project_id.or(workspace_id)).await?;
+        let ctx = &org_ctx;
 
         let base_url = match base_url.map(str::trim).filter(|s| !s.is_empty()) {
             Some(b) => b.to_string(),
@@ -657,17 +977,32 @@ impl IngestService {
 
         let mut nodes: Vec<GtsNode> = Vec::new();
         // Relations between the nodes, and the author nodes they reference.
-        // `pr_refs` and `file_paths` are collected so PR→file (`modifies`) edges
-        // can be built once both PRs and the file set are known.
+        // `links_pending` and `file_paths` are collected so PR→file
+        // (`modifies`) edges can be built once both PRs and the file set are
+        // known: the pull requests not linked at their current head yet, and
+        // how many of those listed already are (`pr_links`).
         let mut edges: Vec<GtsEdge> = Vec::new();
         let mut users: HashMap<String, GtsNode> = HashMap::new();
-        let mut pr_refs: Vec<(i64, String)> = Vec::new();
+        let mut links_pending: Vec<super::pr_links::Pending> = Vec::new();
+        let mut links_carried = 0usize;
+        // The same for comments, where they are read item by item: the
+        // issues and pull requests whose comments are still to be read, how
+        // many are read at their current state already, and the marks the
+        // stored ones carry (`item_comments`).
+        let mut comments_pending: Vec<super::item_comments::Pending> = Vec::new();
+        let mut comments_carried = 0usize;
+        let mut comment_marks: HashMap<String, String> = HashMap::new();
         let mut file_paths: HashSet<String> = HashSet::new();
         // issue/PR number → its node instance id, so a comment (which only knows
         // the number it is on) can be linked to the right artifact node.
         let mut by_number: HashMap<i64, String> = HashMap::new();
         // The issues among them: only an issue can be closed or be a parent.
         let mut issue_by_number: HashMap<i64, String> = HashMap::new();
+        // The pull requests among them. On GitLab issues and merge requests
+        // are numbered separately, so issue 5 and merge request 5 are two
+        // items: a mention or a comment that says which it means is looked up
+        // here or above, never in the shared map.
+        let mut pr_by_number: HashMap<i64, String> = HashMap::new();
         // Links read off an issue or a pull request, made edges once the
         // listing is done and every item of this repository has its node
         // (ADR-0047 §3). A target outside the repository, or outside this
@@ -710,13 +1045,40 @@ impl IngestService {
                 None
             }
         };
-        nodes.push(gts::repo_node_keeping(
-            source_scope,
-            connector_id,
-            provider,
-            repo_full_path,
-            prior.as_ref(),
-        ));
+        // Where the listings are: a walk an earlier attempt stopped goes on
+        // from where it got to, else a new one starts (`listing_cursor`). The
+        // repository node carries it from the start -- it is written now
+        // anyway -- and every checkpoint after.
+        let mut cursor =
+            ListingCursor::resume(prior.as_ref(), since, time::OffsetDateTime::now_utc())
+                .unwrap_or_else(|| ListingCursor::fresh(time::OffsetDateTime::now_utc(), since));
+        // Whether an earlier attempt of this walk listed items this one will
+        // not list again: those are taken from the graph.
+        let continuing = cursor.progressed();
+        let cursor_node = |cursor: Option<&ListingCursor>| {
+            let mut node = gts::repo_node_keeping(
+                source_scope,
+                connector_id,
+                provider,
+                repo_full_path,
+                prior.as_ref(),
+            );
+            super::listing_cursor::put(&mut node, cursor);
+            node
+        };
+        nodes.push(cursor_node(Some(&cursor)));
+        if continuing {
+            info!(
+                repo = repo_full_path,
+                started_at = %cursor.started_at,
+                listed = cursor.listed,
+                issues_page = cursor.issues.next,
+                pull_requests_page = cursor.pull_requests.next,
+                comments_page = cursor.comments.next,
+                commits_page = cursor.commits.next,
+                "studio-artifact-ingest: going on with the listings where the last attempt stopped"
+            );
+        }
 
         // How many nodes this sync has stored so far. `nodes` holds only the
         // ones not stored yet: every flush writes them and empties it, so a
@@ -739,21 +1101,200 @@ impl IngestService {
         )
         .await?;
 
+        // Which pull requests an earlier sync linked to their files, and at
+        // which head: those are not asked about again while the head stays
+        // (`pr_links`). And, where comments are read item by item, which
+        // issues and pull requests had them read, and at which state
+        // (`item_comments`). Unreadable reads as none done -- the slow way,
+        // never the wrong one.
+        //
+        // Continuing a walk, the stored items themselves are kept too: those
+        // an earlier attempt listed are not listed again, and the passes after
+        // the listings take them from here (`seed_items`). Unreadable then is
+        // an error: going on without them would leave them unlinked for good.
+        let per_item_comments = driver.comments_per_item();
+        let of_repo = |stored: &[GtsNode]| -> Vec<GtsNode> {
+            stored
+                .iter()
+                .filter(|n| {
+                    n.value.get("repo").and_then(serde_json::Value::as_str)
+                        == Some(repo_id.as_str())
+                })
+                .cloned()
+                .collect()
+        };
+        let mut stored_pulls: Vec<GtsNode> = Vec::new();
+        let mut stored_issues: Vec<GtsNode> = Vec::new();
+        let link_marks = match self.graph.list(ctx, Some(gts::PULL_REQUEST_TYPE)).await {
+            Ok(stored) => {
+                if per_item_comments {
+                    comment_marks.extend(super::item_comments::stored_marks(&stored, &repo_id));
+                }
+                let marks = super::pr_links::stored_marks(&stored, &repo_id);
+                if continuing {
+                    stored_pulls = of_repo(&stored);
+                }
+                marks
+            }
+            Err(e) if continuing => return Err(e),
+            Err(e) => {
+                tracing::warn!(
+                    repo = repo_full_path,
+                    error = %e,
+                    "studio-artifact-ingest: could not read which pull requests are linked; linking them all again"
+                );
+                HashMap::new()
+            }
+        };
+        if per_item_comments || continuing {
+            match self.graph.list(ctx, Some(gts::ISSUE_TYPE)).await {
+                Ok(stored) => {
+                    if per_item_comments {
+                        comment_marks.extend(super::item_comments::stored_marks(&stored, &repo_id));
+                    }
+                    if continuing {
+                        stored_issues = of_repo(&stored);
+                    }
+                }
+                Err(e) if continuing => return Err(e),
+                Err(e) => tracing::warn!(
+                    repo = repo_full_path,
+                    error = %e,
+                    "studio-artifact-ingest: could not read which issues had their comments read; reading them all again"
+                ),
+            }
+        }
+        // What an earlier attempt listed answers to its number, as what this
+        // one lists does: a comment, a mention or a parent naming it finds it.
+        for n in &stored_issues {
+            if let Some(number) = n.value.get("number").and_then(serde_json::Value::as_i64) {
+                by_number.insert(number, n.instance_id.clone());
+                issue_by_number.insert(number, n.instance_id.clone());
+            }
+        }
+        for n in &stored_pulls {
+            if let Some(number) = n.value.get("number").and_then(serde_json::Value::as_i64) {
+                by_number.insert(number, n.instance_id.clone());
+                pr_by_number.insert(number, n.instance_id.clone());
+            }
+        }
+        // The items this attempt lists: the rest of the stored ones are an
+        // earlier attempt's (`seed_items`).
+        let mut listed_ids: HashSet<String> = HashSet::new();
+        // Mark an issue or pull request node with the state its comments were
+        // read at, when that is the state it is in now; otherwise mark it
+        // unread and queue it for the comment pass. Nothing where comments
+        // come as one listing.
+        let queue_comments = |node: &mut GtsNode,
+                              number: i64,
+                              is_pull_request: bool,
+                              updated_at: Option<&str>,
+                              pending: &mut Vec<super::item_comments::Pending>,
+                              carried: &mut usize| {
+            if !per_item_comments {
+                return;
+            }
+            let state = super::item_comments::fingerprint(updated_at);
+            let read = state
+                .as_deref()
+                .filter(|s| comment_marks.get(&node.instance_id).map(String::as_str) == Some(*s));
+            super::item_comments::mark(node, read);
+            if read.is_some() {
+                *carried += 1;
+            } else {
+                pending.push(super::item_comments::Pending {
+                    number,
+                    is_pull_request,
+                    node: node.clone(),
+                    fingerprint: state.clone(),
+                });
+            }
+        };
+
+        // The listings, each from where the walk got to (`listing_cursor`).
+        // Before asking for a page each one checks the time: past
+        // `LISTING_TAIL` short of the deadline it stops, once this attempt
+        // has asked for at least one page past the cursor -- so every attempt
+        // gets somewhere, however late it started. Every page is stored as it
+        // is read; the edges and authors of what was read, and the cursor,
+        // at checkpoints (`checkpoint`) every `CHECKPOINT_EVERY` and when a
+        // listing stops.
+        let listing_deadline = deadline.map(|d| d.checked_sub(LISTING_TAIL).unwrap_or(d));
+        let listing_began = std::time::Instant::now();
+        let mut last_checkpoint = listing_began;
+        let mut moved = false;
+        let mut out_of_time = false;
+        let mut users_stored: HashSet<String> = HashSet::new();
+        let mut edge_tally = EdgeTally::default();
+        let listing = !cursor.listed;
+        if per_item_comments && !cursor.comments.done {
+            // Read item by item after the listings, not listed.
+            cursor.comments.finish(0);
+        }
+        let svc = self;
+        // Store the edges and authors read so far and then the cursor, when
+        // the last checkpoint is `CHECKPOINT_EVERY` ago.
+        macro_rules! checkpoint_if_due {
+            () => {
+                if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
+                    flushed += svc
+                        .checkpoint(
+                            ctx,
+                            workspace_id,
+                            project_id,
+                            &users,
+                            &mut users_stored,
+                            &mut edges,
+                            &mut edge_tally,
+                            cursor_node(Some(&cursor)),
+                            repo_full_path,
+                        )
+                        .await?;
+                    last_checkpoint = std::time::Instant::now();
+                }
+            };
+        }
+
         progress.set("pulling issues…");
-        let mut issues = 0usize;
-        for page in 1..=MAX_PAGES {
-            let batch = driver
-                .list_issues(&auth, repo_full_path, since, page, PER_PAGE)
-                .await?;
-            if batch.is_empty() {
+        let mut issues = cursor.issues.counted;
+        let mut pages = Pages::starting_at(repo_full_path, "issues", cursor.issues.first_page());
+        while listing && !cursor.issues.done {
+            let Some(page) = pages.next_page() else {
+                cursor.issues.finish(issues);
+                break;
+            };
+            if moved && past(listing_deadline) {
+                out_of_time = true;
                 break;
             }
+            moved |= cursor.issues.is_new(page);
+            // Whether the provider's page held anything: GitHub's issue
+            // listing holds pull requests too, which the driver drops, so a
+            // page of only those is no issues but not the end.
+            let (batch, more) = driver
+                .list_issue_page(&auth, repo_full_path, since, page, PER_PAGE)
+                .await?;
+            if !more || pages.repeats(batch.iter().map(|i| i.id.clone())) {
+                cursor.issues.finish(issues);
+                break;
+            }
+            let before = issues;
             issues += batch.len();
             for i in batch {
                 let author = i.author.clone();
                 let number = i.number;
                 let parent = i.parent.clone();
-                let node = gts::issue_node(source_scope, &repo_id, connector_id, repo_full_path, i);
+                let updated_at = i.updated_at.clone();
+                let mut node =
+                    gts::issue_node(source_scope, &repo_id, connector_id, repo_full_path, i);
+                queue_comments(
+                    &mut node,
+                    number,
+                    false,
+                    updated_at.as_deref(),
+                    &mut comments_pending,
+                    &mut comments_carried,
+                );
                 edges.push(gts::artifact_of_edge(&node.instance_id, &repo_id));
                 author_edge(&mut edges, &mut users, &node.instance_id, author.as_deref());
                 if let Some(parent) = parent {
@@ -761,6 +1302,7 @@ impl IngestService {
                 }
                 by_number.insert(number, node.instance_id.clone());
                 issue_by_number.insert(number, node.instance_id.clone());
+                listed_ids.insert(node.instance_id.clone());
                 nodes.push(node);
             }
             // Flush this page of issues immediately — they show up in the graph
@@ -780,31 +1322,27 @@ impl IngestService {
                 0,
             )
             .await?;
+            cursor.issues.read(page, before);
+            checkpoint_if_due!();
         }
 
         // Review threads before the pull requests themselves: the count belongs
         // ON each pull-request node, so it has to be in hand before the nodes
         // are built. Best-effort — a provider that cannot answer, or one that
         // errors, leaves the metric unset and costs the sync nothing else.
-        progress.set("reading review threads…");
-        let threads = match driver
-            .open_review_threads(&download_auth, repo_full_path, MAX_THREAD_PULLS)
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    repo = repo_full_path,
-                    "studio-artifact-ingest: review threads unavailable — metric left unset"
-                );
-                None
-            }
+        // Only when this attempt lists pull requests; otherwise once the
+        // listings are done, for the repository's count alone.
+        let reads_threads = listing && !cursor.pull_requests.done && !out_of_time;
+        let threads = if reads_threads {
+            progress.set("reading review threads…");
+            review_threads(driver.as_ref(), &download_auth, repo_full_path).await
+        } else {
+            None
         };
         // Set by the checkout walk below, which is the only place that can
         // know: the sidecars are files in the repository.
         let mut open_document_threads: Option<usize> = None;
-        let open_review_threads = threads
+        let mut open_review_threads = threads
             .as_ref()
             .map(|list| list.iter().map(|t| t.open).sum::<usize>());
         let threads_by_number: HashMap<i64, PullRequestThreads> = threads
@@ -814,14 +1352,30 @@ impl IngestService {
             .collect();
 
         progress.set("pulling pull requests…");
-        let mut pull_requests = 0usize;
-        for page in 1..=MAX_PAGES {
+        let mut pull_requests = cursor.pull_requests.counted;
+        let mut pages = Pages::starting_at(
+            repo_full_path,
+            "pull requests",
+            cursor.pull_requests.first_page(),
+        );
+        while listing && !out_of_time && !cursor.pull_requests.done {
+            let Some(page) = pages.next_page() else {
+                cursor.pull_requests.finish(pull_requests);
+                break;
+            };
+            if moved && past(listing_deadline) {
+                out_of_time = true;
+                break;
+            }
+            moved |= cursor.pull_requests.is_new(page);
             let batch = driver
                 .list_pull_requests(&auth, repo_full_path, since, page, PER_PAGE)
                 .await?;
-            if batch.is_empty() {
+            if batch.is_empty() || pages.repeats(batch.iter().map(|p| p.id.clone())) {
+                cursor.pull_requests.finish(pull_requests);
                 break;
             }
+            let before = pull_requests;
             pull_requests += batch.len();
             for p in batch {
                 let author = p.author.clone();
@@ -849,9 +1403,17 @@ impl IngestService {
                 );
                 let links: Vec<Mention> = find_references(&text, syntax)
                     .into_iter()
-                    .filter(|m| !(m.target.repo.is_none() && m.target.number == number))
+                    // Itself, unless the mention says it is an issue: on GitLab
+                    // issue 5 is another item than merge request 5.
+                    .filter(|m| {
+                        !(m.target.repo.is_none()
+                            && m.target.number == number
+                            && m.target.kind != RefKind::Issue)
+                    })
                     .collect();
-                let node = gts::pull_request_node(
+                let head = super::pr_links::fingerprint(&p);
+                let updated_at = p.updated_at.clone();
+                let mut node = gts::pull_request_node(
                     source_scope,
                     &repo_id,
                     connector_id,
@@ -861,6 +1423,32 @@ impl IngestService {
                     &links,
                 );
                 let pr_id = node.instance_id.clone();
+                // Linked at this head already: the mark goes on, and nobody
+                // asks for its files. Otherwise the node is written unmarked
+                // now and marked once its links are stored.
+                let carried = head
+                    .as_deref()
+                    .filter(|h| link_marks.get(&pr_id).map(String::as_str) == Some(*h));
+                super::pr_links::mark(&mut node, carried);
+                // After the link mark and before the links take their copy:
+                // each pass's copy then carries the other's mark as listed.
+                queue_comments(
+                    &mut node,
+                    number,
+                    true,
+                    updated_at.as_deref(),
+                    &mut comments_pending,
+                    &mut comments_carried,
+                );
+                if carried.is_some() {
+                    links_carried += 1;
+                } else {
+                    links_pending.push(super::pr_links::Pending {
+                        number,
+                        node: node.clone(),
+                        fingerprint: head.clone(),
+                    });
+                }
                 for m in links {
                     let rel = match m.relation {
                         Relation::Closes => gts::REL_CLOSES,
@@ -888,7 +1476,8 @@ impl IngestService {
                     }
                 }
                 by_number.insert(number, pr_id.clone());
-                pr_refs.push((number, pr_id));
+                listed_ids.insert(pr_id.clone());
+                pr_by_number.insert(number, pr_id);
                 nodes.push(node);
             }
             self.flush_and_report(
@@ -906,20 +1495,368 @@ impl IngestService {
                 0,
             )
             .await?;
+            cursor.pull_requests.read(page, before);
+            checkpoint_if_due!();
         }
 
+        // Comments as one repository-wide listing, each linked to
+        // the issue/PR node it is on (`comment_on`) and to its author.
+        // Best-effort: a provider that will not list them costs the sync its
+        // comments, nothing else. Where they are read per item (GitLab, GitHub:
+        // `ConnectorDriver::comments_per_item`) they are read after the
+        // listings instead.
+        progress.set("pulling comments…");
+        let mut comments = cursor.comments.counted;
+        let mut pages =
+            Pages::starting_at(repo_full_path, "comments", cursor.comments.first_page());
+        while listing && !out_of_time && !cursor.comments.done {
+            let Some(page) = pages.next_page() else {
+                cursor.comments.finish(comments);
+                break;
+            };
+            if moved && past(listing_deadline) {
+                out_of_time = true;
+                break;
+            }
+            moved |= cursor.comments.is_new(page);
+            let batch = match driver
+                .list_comments(&auth, repo_full_path, since, page, PER_PAGE)
+                .await
+            {
+                Ok(b) => b,
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        repo = repo_full_path,
+                        "studio-artifact-ingest: comment listing failed — skipping comments"
+                    );
+                    cursor.comments.finish(comments);
+                    break;
+                }
+            };
+            if batch.is_empty() || pages.repeats(batch.iter().map(|c| c.id.clone())) {
+                cursor.comments.finish(comments);
+                break;
+            }
+            let before = comments;
+            comments += batch.len();
+            for c in batch {
+                let author = c.author.clone();
+                let target = match c.target_is_pull_request {
+                    Some(true) => pr_by_number.get(&c.target_number),
+                    Some(false) => issue_by_number.get(&c.target_number),
+                    None => by_number.get(&c.target_number),
+                }
+                .cloned();
+                let node =
+                    gts::comment_node(source_scope, &repo_id, connector_id, repo_full_path, c);
+                let comment_id = node.instance_id.clone();
+                if let Some(target_id) = target {
+                    edges.push(gts::comment_on_edge(&comment_id, &target_id));
+                }
+                author_edge(&mut edges, &mut users, &comment_id, author.as_deref());
+                nodes.push(node);
+            }
+            self.flush_and_report(
+                ctx,
+                progress,
+                &mut nodes,
+                &mut flushed,
+                workspace_id,
+                project_id,
+                "pulling comments…",
+                issues,
+                pull_requests,
+                0,
+                comments,
+                0,
+            )
+            .await?;
+            cursor.comments.read(page, before);
+            checkpoint_if_due!();
+        }
+
+        // Commits, each linked to the repo (`artifact_of`) and to its author.
+        // Best-effort: a listing that fails ends here. Commit→file links are
+        // deferred (one extra call per commit — see the batching plan).
+        progress.set("pulling commits…");
+        let mut commits = cursor.commits.counted;
+        let mut pages = Pages::starting_at(repo_full_path, "commits", cursor.commits.first_page());
+        while listing && !out_of_time && !cursor.commits.done {
+            let Some(page) = pages.next_page() else {
+                cursor.commits.finish(commits);
+                break;
+            };
+            if moved && past(listing_deadline) {
+                out_of_time = true;
+                break;
+            }
+            moved |= cursor.commits.is_new(page);
+            let batch = match driver
+                .list_commits(&auth, repo_full_path, since, page, PER_PAGE)
+                .await
+            {
+                Ok(b) => b,
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        repo = repo_full_path,
+                        "studio-artifact-ingest: commit listing failed — skipping commits"
+                    );
+                    cursor.commits.finish(commits);
+                    break;
+                }
+            };
+            if batch.is_empty() || pages.repeats(batch.iter().map(|c| c.sha.clone())) {
+                cursor.commits.finish(commits);
+                break;
+            }
+            let before = commits;
+            commits += batch.len();
+            for c in batch {
+                let author = c.author.clone();
+                let node =
+                    gts::commit_node(source_scope, &repo_id, connector_id, repo_full_path, c);
+                let commit_id = node.instance_id.clone();
+                edges.push(gts::artifact_of_edge(&commit_id, &repo_id));
+                author_edge(&mut edges, &mut users, &commit_id, author.as_deref());
+                nodes.push(node);
+            }
+            self.flush_and_report(
+                ctx,
+                progress,
+                &mut nodes,
+                &mut flushed,
+                workspace_id,
+                project_id,
+                "pulling commits…",
+                issues,
+                pull_requests,
+                0,
+                comments,
+                commits,
+            )
+            .await?;
+            cursor.commits.read(page, before);
+            checkpoint_if_due!();
+        }
+        let listed_for = listing_began.elapsed();
+
+        // The items an earlier attempt of this walk listed, from the graph:
+        // what they mention and what they are part of, and -- once every
+        // listing is read -- whether their files are linked and their
+        // comments read. Only when continuing a walk; a walk this attempt
+        // began listed every item itself.
+        if continuing && cursor.left() == 0 {
+            for n in stored_issues
+                .iter()
+                .filter(|n| !listed_ids.contains(&n.instance_id))
+            {
+                if let Some(parent) = stored_parent(&n.value) {
+                    item_links.push((n.instance_id.clone(), gts::REL_PART_OF, parent));
+                }
+            }
+            for n in stored_pulls
+                .iter()
+                .filter(|n| !listed_ids.contains(&n.instance_id))
+            {
+                // As the listing reads them: its title and body, itself left
+                // out unless the mention says it is an issue.
+                let number = n.value.get("number").and_then(serde_json::Value::as_i64);
+                let text = format!(
+                    "{}
+{}",
+                    n.value
+                        .get("title")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default(),
+                    n.value
+                        .get("body")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                );
+                for m in find_references(&text, syntax).into_iter().filter(|m| {
+                    !(m.target.repo.is_none()
+                        && Some(m.target.number) == number
+                        && m.target.kind != RefKind::Issue)
+                }) {
+                    let rel = match m.relation {
+                        Relation::Closes => gts::REL_CLOSES,
+                        Relation::References => gts::REL_REFERENCES,
+                    };
+                    item_links.push((n.instance_id.clone(), rel, m.target));
+                }
+            }
+        }
         edges.extend(item_link_edges(
             &item_links,
             &issue_by_number,
+            &pr_by_number,
             &by_number,
             repo_full_path,
         ));
+        if !out_of_time && cursor.left() == 0 && !cursor.listed {
+            info!(
+                repo = repo_full_path,
+                issues,
+                pull_requests,
+                comments,
+                commits,
+                seconds = listed_for.as_secs(),
+                "studio-artifact-ingest: every listing read to its end"
+            );
+        }
+        cursor.listed = cursor.left() == 0;
 
-        // Files come from, in order of preference:
-        //   1. the studio-session workspace checkout, if the IDE already cloned
-        //      it — one shared clone, always what the IDE shows;
-        //   2. our own shallow clone, if a fallback volume is configured;
-        //   3. the connector tree API (metadata only).
+        // Out of time with a listing not read to its end -- or with every one
+        // read but so late, after a long listing, that the checkout, the links
+        // and the comments would not fit: what was read is stored, the cursor
+        // says where the walk is, and the next attempt goes on from there.
+        // Nothing after the listings runs on a part of the items: the links
+        // and the comments must see every one, and the repository's record
+        // keeps its last finished sync until this one finishes.
+        // A stop asked for while the listings ran leaves the rest too.
+        let rest_left = cursor.listed
+            && (progress.stop_asked()
+                || (listing
+                    && listed_for >= LONG_LISTING
+                    && past(deadline.map(|d| d.checked_sub(REST_TAIL).unwrap_or(d)))));
+        if !cursor.listed || rest_left {
+            flushed += self
+                .checkpoint(
+                    ctx,
+                    workspace_id,
+                    project_id,
+                    &users,
+                    &mut users_stored,
+                    &mut edges,
+                    &mut edge_tally,
+                    cursor_node(Some(&cursor)),
+                    repo_full_path,
+                )
+                .await?;
+            let left = cursor.left();
+            info!(
+                repo = repo_full_path,
+                listings_left = left,
+                rest_left,
+                issues,
+                pull_requests,
+                comments,
+                commits,
+                issues_page = cursor.issues.next,
+                pull_requests_page = cursor.pull_requests.next,
+                comments_page = cursor.comments.next,
+                commits_page = cursor.commits.next,
+                edges = edge_tally.stored,
+                edge_errors = edge_tally.errors,
+                "studio-artifact-ingest: out of time in the listings; the next attempt goes on from the cursor"
+            );
+            return Ok(SyncSummary {
+                issues,
+                pull_requests,
+                comments,
+                commits,
+                open_review_threads,
+                stored: self.held_of_repo(ctx, &repo_id, repo_full_path).await,
+                nodes_written: flushed,
+                listings_left: left,
+                rest_left,
+                ..Default::default()
+            });
+        }
+        // Every listing read. A long one is worth a checkpoint here, so a
+        // crash in what follows does not list it all again.
+        if listing && listed_for >= CHECKPOINT_EVERY {
+            flushed += self
+                .checkpoint(
+                    ctx,
+                    workspace_id,
+                    project_id,
+                    &users,
+                    &mut users_stored,
+                    &mut edges,
+                    &mut edge_tally,
+                    cursor_node(Some(&cursor)),
+                    repo_full_path,
+                )
+                .await?;
+        }
+        if !reads_threads {
+            progress.set("reading review threads…");
+            open_review_threads = review_threads(driver.as_ref(), &download_auth, repo_full_path)
+                .await
+                .map(|list| list.iter().map(|t| t.open).sum::<usize>());
+        }
+        // The pull requests and items an earlier attempt listed join the
+        // links and the comments read item by item: carried when their mark
+        // stands, queued when it does not (`null` -- listed, not done yet).
+        // Newest first, as a listing reads them.
+        if continuing {
+            let mut seeded: Vec<super::pr_links::Pending> = Vec::new();
+            for n in stored_pulls
+                .iter()
+                .filter(|n| !listed_ids.contains(&n.instance_id))
+            {
+                let number = n.value.get("number").and_then(serde_json::Value::as_i64);
+                let Some(number) = number else { continue };
+                if link_marks.contains_key(&n.instance_id) {
+                    links_carried += 1;
+                } else {
+                    seeded.push(super::pr_links::Pending {
+                        number,
+                        node: n.clone(),
+                        fingerprint: super::pr_links::stored_fingerprint(n),
+                    });
+                }
+            }
+            seeded.sort_by_key(|p| std::cmp::Reverse(p.number));
+            links_pending.extend(seeded);
+            if per_item_comments {
+                let mut seeded: Vec<super::item_comments::Pending> = Vec::new();
+                for (n, is_pull_request) in stored_issues
+                    .iter()
+                    .map(|n| (n, false))
+                    .chain(stored_pulls.iter().map(|n| (n, true)))
+                    .filter(|(n, _)| !listed_ids.contains(&n.instance_id))
+                {
+                    let number = n.value.get("number").and_then(serde_json::Value::as_i64);
+                    let Some(number) = number else { continue };
+                    if comment_marks.contains_key(&n.instance_id) {
+                        comments_carried += 1;
+                    } else {
+                        seeded.push(super::item_comments::Pending {
+                            number,
+                            is_pull_request,
+                            node: n.clone(),
+                            fingerprint: super::item_comments::fingerprint(
+                                n.value
+                                    .get("updated_at")
+                                    .and_then(serde_json::Value::as_str),
+                            ),
+                        });
+                    }
+                }
+                seeded.sort_by_key(|p| (!p.is_pull_request, std::cmp::Reverse(p.number)));
+                comments_pending.extend(seeded);
+            }
+        }
+        drop(stored_pulls);
+        drop(stored_issues);
+
+        // Files come from the project's ONE checkout on this server
+        // (`port::ProjectCheckout`): `{workspaces_root}/{project_id}/{dir}`,
+        // the directory the IDE works in too. In order:
+        //   1. that checkout, fetched up to the remote when it is there (the
+        //      IDE may have cloned it first);
+        //   2. that checkout, cloned here when it is not -- whole, or
+        //      `STUDIO_CHECKOUT_DEPTH` commits deep;
+        //   3. our own legacy shallow clone, when there is no project to put
+        //      the checkout under or the clone above failed and a fallback
+        //      volume is configured;
+        //   4. the connector tree API (metadata only).
+        // This is the only place a project's repository is fetched from the
+        // provider; every reader reads the commit it marks (`SYNCED_REF`).
         // Best-effort: a failure here never discards the issue/PR nodes.
         let mut files = 0usize;
         // Whether `file_paths` ends up holding EVERY file the repository has.
@@ -927,20 +1864,97 @@ impl IngestService {
         // below reads as an empty or short listing, and forgetting against one
         // of those would wipe the repository's files from the graph.
         let mut listing_complete = false;
-        // The IDE materializes each repo under the tenant that opened Studio —
-        // the project tenant when opened from a project. Prefer `project_id`
-        // for the checkout path; fall back to `workspace_id` for a
-        // workspace-level open.
-        let on_disk: Option<(PathBuf, git_checkout::Walk, Option<String>)> = if let Some(dir) =
-            self.shared_checkout_dir(project_id.or(workspace_id), repo_dir)
+        // The directory is the source's, as the project's config names it:
+        // the portal's Re-sync sends none, and a sync that guessed none used
+        // to miss the IDE's checkout and fall back to the tree API.
+        let source = match project_id {
+            Some(project) => self.project_source(ctx, project, repo_full_path).await,
+            None => None,
+        };
+        let repo_dir: Option<String> = repo_dir
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(str::to_owned)
+            .or_else(|| source.as_ref().map(|s| s.dir.clone()))
+            .or_else(|| project_id.map(|_| crate::project_sources::checkout_dir(repo_full_path)));
+        // A workspace-level sync (no project) keeps the workspace's layout,
+        // as the IDE opened at the workspace does.
+        let canonical = project_id
+            .or(workspace_id)
+            .zip(repo_dir.as_deref())
+            .and_then(|(project, dir)| self.project_checkout_path(project, dir));
+        let present = canonical.clone().filter(|d| d.join(".git").exists());
+        let mut cloned_here: Option<(PathBuf, git_checkout::Walk, Option<String>)> = None;
+        if present.is_none()
+            && let Some(dir) = canonical.clone()
         {
+            progress.set("cloning repository…");
+            let branch = source.as_ref().and_then(|s| s.branch.clone());
+            let order = super::port::clone_order();
+            match self
+                .clone_project_files(
+                    driver,
+                    dir,
+                    repo_full_path,
+                    clone_base_url,
+                    token,
+                    branch.clone(),
+                )
+                .await
+            {
+                Ok(v) => {
+                    self.note_clone(connector_id, repo_full_path, None);
+                    cloned_here = Some(v);
+                }
+                Err(e) => {
+                    let error = format!("{e:#}");
+                    tracing::warn!(
+                        %error,
+                        repo = repo_full_path,
+                        "studio-artifact-ingest: the project checkout could not be cloned — trying the legacy clone volume, then the tree API"
+                    );
+                    self.note_clone(
+                        connector_id,
+                        repo_full_path,
+                        Some(format!("the last clone failed: {error}")),
+                    );
+                    // A cause a person can fix is said on the project's
+                    // Sources (clone status): the sync is the server's only
+                    // fetch of a project source now.
+                    let url = source
+                        .as_ref()
+                        .map(|s| s.clone_url.clone())
+                        .or_else(|| driver.clone_url(clone_base_url, repo_full_path).ok());
+                    if let (Some(outcomes), Some(project), Some(url), Some(failure)) = (
+                        &self.clone_outcomes,
+                        project_id.and_then(|p| Uuid::parse_str(p).ok()),
+                        url,
+                        clone_failure_cause(&error, branch.as_deref().unwrap_or_default()),
+                    ) {
+                        use super::port::{CloneChannel, CloneOutcome};
+                        let failed = CloneOutcome::failed(CloneChannel::Sync, failure);
+                        if let Err(e) = outcomes
+                            .record(project, &url, CloneOutcome { order, ..failed })
+                            .await
+                        {
+                            tracing::warn!(%project, error = %format!("{e:#}"), "studio-artifact-ingest: the source's clone status was not recorded");
+                        }
+                    }
+                }
+            }
+        }
+        let on_disk: Option<(PathBuf, git_checkout::Walk, Option<String>)> = if let Some(read) =
+            cloned_here
+        {
+            Some(read)
+        } else if let Some(dir) = present {
             progress.set("reading workspace files…");
             let (username, password) = driver.clone_credentials(token);
-            let source = project_id
+            let status_of = project_id
                 .and_then(|p| Uuid::parse_str(p).ok())
                 .zip(driver.clone_url(clone_base_url, repo_full_path).ok());
             match self
-                .walk_shared_checkout(dir, username.to_string(), password.to_string(), source)
+                .walk_shared_checkout(dir, username.to_string(), password.to_string(), status_of)
                 .await
             {
                 Ok(v) => Some(v),
@@ -990,6 +2004,28 @@ impl IngestService {
             None
         };
 
+        // Say which commit was read, in the checkout itself: every reader of
+        // it (`port::ProjectCheckout`) reads that commit, not wherever the
+        // IDE has taken the working copy since.
+        if let Some((dir, _, Some(commit))) = on_disk.as_ref()
+            && !dir.as_os_str().is_empty()
+        {
+            let (dir, commit) = (dir.clone(), commit.clone());
+            match tokio::task::spawn_blocking(move || git_checkout::mark_synced(&dir, &commit))
+                .await
+            {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!(
+                    error = %format!("{e:#}"),
+                    repo = repo_full_path,
+                    "studio-artifact-ingest: the synced commit could not be marked; readers read the checkout's HEAD"
+                ),
+                Err(e) => {
+                    tracing::warn!(error = %e, repo = repo_full_path, "studio-artifact-ingest: marking the synced commit did not finish")
+                }
+            }
+        }
+
         // The conversation the repository carries about its own documents.
         //
         // Read from the same walk, before anything is consumed from it: the
@@ -1016,9 +2052,8 @@ impl IngestService {
 
         match on_disk {
             Some((_dir, walk, commit)) => {
-                // The walk stops at the same cap, and says so when it does.
-                listing_complete = walk.complete && walk.files.len() <= MAX_FILES;
-                for wf in walk.files.into_iter().take(MAX_FILES) {
+                listing_complete = walk.complete;
+                for wf in walk.files {
                     files += 1;
                     let file_id =
                         gts::file_instance_id(source_scope, connector_id, repo_full_path, &wf.path);
@@ -1085,10 +2120,8 @@ impl IngestService {
                     .await
                 {
                     Ok(listing) => {
-                        let blobs: Vec<_> =
-                            listing.files.into_iter().filter(|f| !f.is_dir).collect();
-                        listing_complete = !listing.truncated && blobs.len() <= MAX_FILES;
-                        for f in blobs.into_iter().take(MAX_FILES) {
+                        listing_complete = !listing.truncated;
+                        for f in listing.files.into_iter().filter(|f| !f.is_dir) {
                             files += 1;
                             let path = f.path.clone();
                             let file_id = gts::file_instance_id(
@@ -1106,6 +2139,23 @@ impl IngestService {
                                 repo_full_path,
                                 f,
                             ));
+                            if nodes.len() >= NODE_CHUNK {
+                                self.flush_and_report(
+                                    ctx,
+                                    progress,
+                                    &mut nodes,
+                                    &mut flushed,
+                                    workspace_id,
+                                    project_id,
+                                    "listing files…",
+                                    issues,
+                                    pull_requests,
+                                    files,
+                                    0,
+                                    0,
+                                )
+                                .await?;
+                            }
                         }
                     }
                     Err(e) => {
@@ -1244,163 +2294,176 @@ impl IngestService {
             ),
         }
 
-        // PR → file (`modifies`): one API call per PR, best-effort, and only for
-        // files we actually ingested so every edge endpoint exists in the graph.
-        if !pr_refs.is_empty() && !file_paths.is_empty() {
-            progress.set("linking pull requests to files…");
-            for (number, pr_id) in &pr_refs {
-                match driver
-                    .pull_request_files(&auth, repo_full_path, *number)
-                    .await
-                {
-                    Ok(paths) => {
-                        for path in paths {
-                            if file_paths.contains(&path) {
-                                let file_id = gts::file_instance_id(
-                                    source_scope,
-                                    connector_id,
-                                    repo_full_path,
-                                    &path,
-                                );
-                                edges.push(gts::modifies_edge(pr_id, &file_id));
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!(
-                            error = %e,
-                            repo = repo_full_path,
-                            pr = number,
-                            "studio-artifact-ingest: PR file listing failed — skipping its links"
-                        );
-                    }
-                }
-            }
-        }
-
-        // Comments on issues and PRs. Best-effort and paged; each links to the
-        // issue/PR node by number (`comment_on`) and to its author.
-        progress.set("pulling comments…");
-        let mut comments = 0usize;
-        for page in 1..=MAX_PAGES {
-            let batch = match driver
-                .list_comments(&auth, repo_full_path, since, page, PER_PAGE)
-                .await
-            {
-                Ok(b) => b,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        repo = repo_full_path,
-                        "studio-artifact-ingest: comment listing failed — skipping comments"
-                    );
-                    break;
-                }
+        // PR → file (`modifies`): one API call per PR not yet linked at its
+        // head, several in flight, best-effort, and only for files we
+        // actually ingested so every edge endpoint exists in the graph. Each
+        // portion is stored as it is read, and the pass stops `LINK_TAIL`
+        // short of the deadline: what it leaves, the next sync links
+        // (`pr_links`).
+        let mut links = super::pr_links::Tally {
+            total: links_carried + links_pending.len(),
+            linked: links_carried,
+            ..Default::default()
+        };
+        if !links_pending.is_empty() && !file_paths.is_empty() {
+            let noun = if provider == "gitlab" {
+                "merge requests"
+            } else {
+                "pull requests"
             };
-            if batch.is_empty() {
-                break;
-            }
-            comments += batch.len();
-            for c in batch {
-                let author = c.author.clone();
-                let target = by_number.get(&c.target_number).cloned();
-                let node =
-                    gts::comment_node(source_scope, &repo_id, connector_id, repo_full_path, c);
-                let comment_id = node.instance_id.clone();
-                if let Some(target_id) = target {
-                    edges.push(gts::comment_on_edge(&comment_id, &target_id));
-                }
-                author_edge(&mut edges, &mut users, &comment_id, author.as_deref());
-                nodes.push(node);
-            }
-            self.flush_and_report(
+            let stored = flushed;
+            let report = |t: &super::pr_links::Tally| {
+                progress.set_with(
+                    format!(
+                        "linking {noun} to files: {} of {} linked…",
+                        t.linked, t.total
+                    ),
+                    SyncSummary {
+                        issues,
+                        pull_requests,
+                        files,
+                        nodes_written: stored,
+                        links_done: t.linked,
+                        links_total: t.total,
+                        links_left: t.left,
+                        ..Default::default()
+                    }
+                    .as_detail(),
+                );
+            };
+            report(&links);
+            let file_id = |path: &str| {
+                file_paths.contains(path).then(|| {
+                    gts::file_instance_id(source_scope, connector_id, repo_full_path, path)
+                })
+            };
+            let linking = super::pr_links::Linking {
+                graph: self.graph.as_ref(),
                 ctx,
-                progress,
-                &mut nodes,
-                &mut flushed,
+                driver: driver.as_ref(),
+                auth: &auth,
+                repo_full_path,
                 workspace_id,
                 project_id,
-                "pulling comments…",
-                issues,
-                pull_requests,
-                files,
-                comments,
-                0,
-            )
-            .await?;
-            if comments >= MAX_COMMENTS {
-                tracing::warn!(
-                    repo = repo_full_path,
-                    cap = MAX_COMMENTS,
-                    "studio-artifact-ingest: comment cap reached — remaining comments not ingested"
-                );
-                break;
-            }
-        }
-
-        // Commits. Best-effort and paged; each links to the repo (`artifact_of`)
-        // and to its author. Commit→file links are deferred (one extra call per
-        // commit — see the batching plan).
-        progress.set("pulling commits…");
-        let mut commits = 0usize;
-        for page in 1..=MAX_PAGES {
-            let batch = match driver
-                .list_commits(&auth, repo_full_path, since, page, PER_PAGE)
-                .await
-            {
-                Ok(b) => b,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        repo = repo_full_path,
-                        "studio-artifact-ingest: commit listing failed — skipping commits"
-                    );
-                    break;
-                }
+                deadline: deadline.map(|d| d.checked_sub(LINK_TAIL).unwrap_or(d)),
+                stopped: &|| progress.stop_asked(),
             };
-            if batch.is_empty() {
-                break;
+            let written = super::pr_links::link(
+                &linking,
+                std::mem::take(&mut links_pending),
+                &file_id,
+                &mut links,
+                &report,
+            )
+            .await;
+            // The comment pass writes some of these nodes again: with the
+            // link marks just stored, not the nulls they were listed with.
+            for p in comments_pending.iter_mut().filter(|p| p.is_pull_request) {
+                if let Some(mark) = written.get(&p.node.instance_id) {
+                    super::pr_links::mark(&mut p.node, mark.as_deref());
+                }
             }
-            commits += batch.len();
-            for c in batch {
-                let author = c.author.clone();
-                let node =
-                    gts::commit_node(source_scope, &repo_id, connector_id, repo_full_path, c);
-                let commit_id = node.instance_id.clone();
-                edges.push(gts::artifact_of_edge(&commit_id, &repo_id));
-                author_edge(&mut edges, &mut users, &commit_id, author.as_deref());
-                nodes.push(node);
-            }
-            self.flush_and_report(
+            info!(
+                repo = repo_full_path,
+                linked = links.linked,
+                total = links.total,
+                left = links.left,
+                failed = links.failed,
+                "studio-artifact-ingest: pull requests linked to their files"
+            );
+        }
+        // Without files to link to (the listing failed) nothing is asked and
+        // nothing is left for later: that is not a deadline.
+
+        // Comments read item by item, where the provider keeps them on each
+        // issue and pull request (GitLab), or reads them so for the cursor
+        // (GitHub). Best-effort, like the listing. (A repository-wide
+        // listing was read with the listings.)
+        let mut comment_items = super::item_comments::Tally {
+            total: comments_carried + comments_pending.len(),
+            read: comments_carried,
+            ..Default::default()
+        };
+        if per_item_comments {
+            // Item by item: only the items not read at their current
+            // state, several in flight, each portion stored as it is read, and
+            // the pass stops `COMMENTS_TAIL` short of the deadline. What it
+            // leaves, the next sync reads (`item_comments`).
+            progress.set("pulling comments…");
+            let stored = flushed;
+            let report = |t: &super::item_comments::Tally| {
+                progress.set_with(
+                    format!("reading comments: {} of {} items read…", t.read, t.total),
+                    SyncSummary {
+                        issues,
+                        pull_requests,
+                        files,
+                        comments: t.comments,
+                        nodes_written: stored + t.comments,
+                        comment_items_done: t.read,
+                        comment_items_total: t.total,
+                        comment_items_left: t.left,
+                        ..Default::default()
+                    }
+                    .as_detail(),
+                );
+            };
+            report(&comment_items);
+            let reading = super::item_comments::Reading {
+                graph: self.graph.as_ref(),
                 ctx,
-                progress,
-                &mut nodes,
-                &mut flushed,
+                driver: driver.as_ref(),
+                auth: &auth,
+                repo_full_path,
+                since,
+                repo_id: &repo_id,
+                source_scope,
+                connector_id,
+                provider,
                 workspace_id,
                 project_id,
-                "pulling commits…",
-                issues,
-                pull_requests,
-                files,
-                comments,
-                commits,
+                deadline: deadline.map(|d| d.checked_sub(COMMENTS_TAIL).unwrap_or(d)),
+                stopped: &|| progress.stop_asked(),
+            };
+            super::item_comments::read(
+                &reading,
+                std::mem::take(&mut comments_pending),
+                &mut comment_items,
+                &report,
             )
-            .await?;
-            if commits >= MAX_COMMITS {
-                tracing::warn!(
+            .await;
+            comments = comment_items.comments;
+            flushed += comment_items.comments;
+            info!(
+                repo = repo_full_path,
+                read = comment_items.read,
+                total = comment_items.total,
+                left = comment_items.left,
+                failed = comment_items.failed,
+                comments,
+                "studio-artifact-ingest: comments read item by item"
+            );
+            // The summary says how many comments the repository holds, as it
+            // says how many pull requests: an item read before and unchanged
+            // since is carried and its comments not read again, so what this
+            // pass read alone is 0 on a quiet repository with thousands.
+            // Counted by the store: the model answers one repository's count
+            // rather than every comment of the organization.
+            match self
+                .graph
+                .count_of_repo(ctx, gts::COMMENT_TYPE, &repo_id)
+                .await
+            {
+                Ok(held) => {
+                    comments = comments.max(usize::try_from(held).unwrap_or(usize::MAX));
+                }
+                Err(e) => warn!(
                     repo = repo_full_path,
-                    cap = MAX_COMMITS,
-                    "studio-artifact-ingest: commit cap reached — remaining commits not ingested"
-                );
-                break;
+                    error = %e,
+                    "studio-artifact-ingest: could not count the stored comments; the summary counts this pass's"
+                ),
             }
         }
-        tracing::info!(
-            repo = repo_full_path,
-            comments,
-            commits,
-            "studio-artifact-ingest: pulled comments and commits"
-        );
 
         // CI runs (ADR-0045): the newest of each workflow, whatever `since`
         // says -- a run that was in progress at the last sync has finished
@@ -1409,6 +2472,9 @@ impl IngestService {
         // window; repository-wide when the workflows cannot be listed. Best
         // effort: a token that cannot read Actions loses the runs, not the
         // sync, and the repository node says so.
+        if progress.stop_asked() {
+            return Ok(stopped_summary(issues, pull_requests, comments, commits));
+        }
         progress.set("pulling CI runs…");
         let mut runs = 0usize;
         let mut ci_error: Option<String> = None;
@@ -1693,7 +2759,15 @@ impl IngestService {
         // flush stores them plus anything appended since the last page. Node
         // tenant-tagging happens inside `store_node_batch`, so every flushed
         // batch is already scoped (see rest.rs `scope`).
-        nodes.extend(users.into_values());
+        nodes.extend(
+            users
+                .into_iter()
+                .filter(|(id, _)| !users_stored.contains(id))
+                .map(|(_, user)| user),
+        );
+        if progress.stop_asked() {
+            return Ok(stopped_summary(issues, pull_requests, comments, commits));
+        }
         progress.set("storing…");
         self.flush_and_report(
             ctx,
@@ -1711,14 +2785,39 @@ impl IngestService {
         )
         .await?;
 
+        // Relations, now that every endpoint node is stored -- the listings'
+        // own at their checkpoints, if they had any. Additive: a rejected edge
+        // chunk is logged and skipped (its nodes are already stored and the
+        // sync still succeeds) rather than failing the whole job.
+        for chunk in edges.chunks(EDGE_CHUNK) {
+            match self.graph.upsert_edges(ctx, chunk).await {
+                Ok(()) => edge_tally.stored += chunk.len(),
+                Err(e) => {
+                    edge_tally.errors += chunk.len();
+                    tracing::warn!(
+                        error = %e,
+                        repo = repo_full_path,
+                        chunk = chunk.len(),
+                        "studio-artifact-ingest: edge chunk upsert failed — skipped"
+                    );
+                }
+            }
+        }
+        drop(edges);
+
         // Stamp the sync onto the repository node — same instance id, so this
         // upserts over the record written when the sync started. A reader (the
         // project dashboard) then sees "last synced <when>, <what came in>"
         // instead of having to infer it from the presence of child nodes.
+        // Last, after the relations: it also clears the walk's cursor, or --
+        // with pull requests still to link or comments still to read -- keeps
+        // it, saying the listings are done, so the next attempt does not list
+        // again (`listing_cursor`).
+        let partial = links.left > 0 || comment_items.left > 0;
         let synced_at = time::OffsetDateTime::now_utc()
             .format(&time::format_description::well_known::Rfc3339)
             .unwrap_or_default();
-        nodes.push(gts::repo_synced_node(
+        let mut synced = gts::repo_synced_node(
             source_scope,
             connector_id,
             provider,
@@ -1736,7 +2835,9 @@ impl IngestService {
                 ci_error,
             },
             &threads.waiting,
-        ));
+        );
+        super::listing_cursor::put(&mut synced, partial.then_some(&cursor));
+        nodes.push(synced);
         self.flush_and_report(
             ctx,
             progress,
@@ -1752,28 +2853,12 @@ impl IngestService {
             commits,
         )
         .await?;
-
-        // Relations last — every endpoint node is now stored. Additive: a
-        // rejected edge chunk is logged and skipped (its nodes are already
-        // stored and the sync still succeeds) rather than failing the whole job.
-        let (total_nodes, total_edges) = (flushed, edges.len());
-        let mut edge_errors = 0usize;
-        for chunk in edges.chunks(EDGE_CHUNK) {
-            if let Err(e) = self.graph.upsert_edges(ctx, chunk).await {
-                edge_errors += chunk.len();
-                tracing::warn!(
-                    error = %e,
-                    repo = repo_full_path,
-                    chunk = chunk.len(),
-                    "studio-artifact-ingest: edge chunk upsert failed — skipped"
-                );
-            }
-        }
+        let total_nodes = flushed;
         tracing::info!(
             repo = repo_full_path,
             nodes = total_nodes,
-            edges = total_edges,
-            edge_errors,
+            edges = edge_tally.stored + edge_tally.errors,
+            edge_errors = edge_tally.errors,
             node_chunk = NODE_CHUNK,
             edge_chunk = EDGE_CHUNK,
             "studio-artifact-ingest: stored graph (chunked)"
@@ -1802,9 +2887,102 @@ impl IngestService {
             commits,
             open_review_threads,
             open_document_threads,
-            stored: total_nodes,
+            stored: self.held_of_repo(ctx, &repo_id, repo_full_path).await,
+            nodes_written: total_nodes,
             pruned,
+            links_done: links.linked,
+            links_total: links.total,
+            links_left: links.left,
+            comment_items_done: comment_items.read,
+            comment_items_total: comment_items.total,
+            comment_items_left: comment_items.left,
+            listings_left: 0,
+            rest_left: false,
         })
+    }
+
+    /// The nodes the graph holds for one repository ([`SyncSummary::stored`]):
+    /// its own node and every node whose `repo` names it, counted by the
+    /// store one type at a time. `None` when the store would not count one
+    /// of them -- the summary then says nothing rather than a short number.
+    async fn held_of_repo(
+        &self,
+        ctx: &SecurityContext,
+        repo_id: &str,
+        repo_full_path: &str,
+    ) -> Option<usize> {
+        let counts = futures_util::future::try_join_all(
+            REPO_HELD_TYPES
+                .iter()
+                .map(|t| self.graph.count_of_repo(ctx, t, repo_id)),
+        )
+        .await;
+        match counts {
+            Ok(counts) => {
+                let held: u64 = counts.into_iter().sum();
+                // The repository node itself, written first by every sync.
+                Some(
+                    usize::try_from(held)
+                        .unwrap_or(usize::MAX)
+                        .saturating_add(1),
+                )
+            }
+            Err(e) => {
+                warn!(
+                    repo = repo_full_path,
+                    error = %e,
+                    "studio-artifact-ingest: could not count the repository's nodes; the summary leaves them out"
+                );
+                None
+            }
+        }
+    }
+
+    /// Store what the listings read beyond their nodes -- the authors not
+    /// stored yet, then the edges gathered so far -- and then `repo_node`,
+    /// which carries the walk's cursor (`listing_cursor`): in that order, so
+    /// the cursor never says more than the graph holds. Drains `edges`;
+    /// returns how many author nodes it stored. A rejected edge chunk is
+    /// logged and counted, as at the end of a sync.
+    #[allow(clippy::too_many_arguments)]
+    async fn checkpoint(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Option<&str>,
+        project_id: Option<&str>,
+        users: &HashMap<String, GtsNode>,
+        users_stored: &mut HashSet<String>,
+        edges: &mut Vec<GtsEdge>,
+        tally: &mut EdgeTally,
+        repo_node: GtsNode,
+        repo_full_path: &str,
+    ) -> anyhow::Result<usize> {
+        let mut authors: Vec<GtsNode> = users
+            .iter()
+            .filter(|(id, _)| !users_stored.contains(*id))
+            .map(|(_, user)| user.clone())
+            .collect();
+        self.store_node_batch(ctx, &mut authors, workspace_id, project_id)
+            .await?;
+        users_stored.extend(authors.iter().map(|u| u.instance_id.clone()));
+        for chunk in edges.chunks(EDGE_CHUNK) {
+            match self.graph.upsert_edges(ctx, chunk).await {
+                Ok(()) => tally.stored += chunk.len(),
+                Err(e) => {
+                    tally.errors += chunk.len();
+                    tracing::warn!(
+                        error = %e,
+                        repo = repo_full_path,
+                        chunk = chunk.len(),
+                        "studio-artifact-ingest: edge chunk upsert failed — skipped"
+                    );
+                }
+            }
+        }
+        edges.clear();
+        self.store_node_batch(ctx, &mut [repo_node], workspace_id, project_id)
+            .await?;
+        Ok(authors.len())
     }
 
     /// Clone (or update) the repository on a blocking thread, then walk it.
@@ -1851,22 +3029,85 @@ impl IngestService {
         workspace_id: Option<&str>,
         repo_dir: Option<&str>,
     ) -> Option<PathBuf> {
-        let root = self.workspaces_root.as_ref()?;
-        let ws = workspace_id.map(str::trim).filter(|s| !s.is_empty())?;
-        let dir = repo_dir.map(str::trim).filter(|s| !s.is_empty())?;
-        // Path-traversal guard: the workspace id is a uuid (no separators), and
-        // the repo dir may nest (`a/b`) but never escape.
-        if ws.contains('/') || ws.contains('\\') || ws.contains("..") {
-            return None;
-        }
-        if dir
-            .split(['/', '\\'])
-            .any(|seg| seg.is_empty() || seg == "..")
-        {
-            return None;
-        }
-        let path = root.join(ws).join(dir);
+        let path = self.project_checkout_path(workspace_id?, repo_dir?)?;
         path.is_dir().then_some(path)
+    }
+
+    /// Where the one checkout of a project's source lives, whether or not it
+    /// is on disk yet: `{workspaces_root}/{project}/{dir}` (`port::ProjectCheckout`).
+    /// `project` may be a workspace id for a workspace-level checkout. `None`
+    /// without a root, or for a name that would leave it.
+    pub(super) fn project_checkout_path(&self, project: &str, dir: &str) -> Option<PathBuf> {
+        let root = self.workspaces_root.as_ref()?;
+        checkout_path(root, project, dir)
+    }
+
+    /// The sync's legacy own clone of a repository, when there is one on disk.
+    fn legacy_clone_dir(&self, secret_ref: &str, repo_full_path: &str) -> Option<PathBuf> {
+        let dir = self
+            .work_root
+            .as_ref()?
+            .join(git_checkout::checkout_key(secret_ref, repo_full_path));
+        dir.join(".git").is_dir().then_some(dir)
+    }
+
+    /// The project's source `repo_full_path`, as its config names it, read
+    /// as `ctx`. `None` when there is no account management here, the config
+    /// cannot be read, or the repository is none of the project's.
+    async fn project_source(
+        &self,
+        ctx: &SecurityContext,
+        project: &str,
+        repo_full_path: &str,
+    ) -> Option<crate::project_sources::ProjectSource> {
+        let project = Uuid::parse_str(project.trim()).ok()?;
+        let am = self.account_management()?;
+        let wanted = repo_full_path.trim().trim_matches('/');
+        crate::project_sources::read(am.as_ref(), ctx, project)
+            .await?
+            .into_iter()
+            .find(|s| s.full_path.trim().eq_ignore_ascii_case(wanted))
+    }
+
+    /// account-management, through the hub this gear was given.
+    fn account_management(
+        &self,
+    ) -> Option<Arc<dyn account_management_sdk::AccountManagementClient>> {
+        self.kits
+            .as_ref()?
+            .get::<dyn account_management_sdk::AccountManagementClient>()
+            .ok()
+    }
+
+    /// Clone a project's source into its one checkout (`dir`), then walk it.
+    async fn clone_project_files(
+        &self,
+        driver: &Arc<dyn ConnectorDriver>,
+        dir: PathBuf,
+        repo_full_path: &str,
+        base_url: &str,
+        token: &str,
+        branch: Option<String>,
+    ) -> anyhow::Result<(PathBuf, git_checkout::Walk, Option<String>)> {
+        let clone_url = driver.clone_url(base_url, repo_full_path)?;
+        let (username, password) = driver.clone_credentials(token);
+        let username = username.to_string();
+        let password = password.to_string();
+        let depth = checkout_depth();
+        tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let res = git_checkout::clone_project_checkout(
+                &dir,
+                &clone_url,
+                &username,
+                &password,
+                branch.as_deref(),
+                depth,
+            )?;
+            let walked = git_checkout::walk(&res.dir, &synced_text)?;
+            Ok((res.dir, walked, res.commit))
+        })
+        .await
+        .map_err(|e| anyhow!("clone task did not finish: {e}"))?
     }
 
     /// Re-sync: pull the shared checkout up to the remote
@@ -2027,10 +3268,11 @@ impl IngestService {
     /// next sync to try both. The reverse failure is harmless: a node whose
     /// bindings are already gone is simply forgotten on the next attempt.
     ///
-    /// It reads the whole file projection to do this. That read is the cost of
-    /// graph-storage not filtering on payload fields (see [`GraphStore::list`]),
-    /// and it is paid once per sync, after the file flush has already dropped
-    /// the cached projection.
+    /// It reads the repository's stored files ([`GraphStore::list_of_repo`]):
+    /// one query when the artifacts are domain objects; the whole file
+    /// projection on graph-storage, which cannot filter on payload fields
+    /// (see [`GraphStore::list`]), paid once per sync, after the file flush
+    /// has already dropped the cached projection.
     async fn prune_gone_files(
         &self,
         ctx: &SecurityContext,
@@ -2049,7 +3291,7 @@ impl IngestService {
             );
             return 0;
         }
-        let stored = match self.graph.list(ctx, Some(gts::FILE_TYPE)).await {
+        let stored = match self.graph.list_of_repo(ctx, gts::FILE_TYPE, repo_id).await {
             Ok(nodes) => nodes,
             Err(e) => {
                 warn!(
@@ -2322,6 +3564,11 @@ impl IngestService {
         project_id: Option<&str>,
         stale: impl Fn(&GtsNode) -> bool,
     ) -> anyhow::Result<PruneSummary> {
+        // `/reconcile` and `artifact.source_detach` come here with the
+        // caller's (or the run's) context: the repository is forgotten where
+        // a sync of it wrote, the project's organization.
+        let org_ctx = self.org_ctx(ctx, project_id.or(workspace_id)).await?;
+        let ctx = &org_ctx;
         let listed = self.graph.list(ctx, Some(gts::REPO_TYPE)).await?;
         let repos: Vec<GtsNode> = listed
             .iter()
@@ -2510,6 +3757,8 @@ impl IngestService {
         if subjects.is_empty() {
             return Ok(0);
         }
+        let org_ctx = self.org_ctx(ctx, Some(scope)).await?;
+        let ctx = &org_ctx;
         let wanted: HashSet<&str> = subjects.iter().map(|s| s.trim()).collect();
         let doomed: Vec<GtsNode> = self
             .graph
@@ -2545,20 +3794,7 @@ impl IngestService {
         }
         if workspace_id.is_some() || project_id.is_some() {
             for n in batch.iter_mut() {
-                if let Some(obj) = n.value.as_object_mut() {
-                    if let Some(ws) = workspace_id {
-                        obj.insert(
-                            "workspace_id".to_string(),
-                            serde_json::Value::String(ws.to_string()),
-                        );
-                    }
-                    if let Some(pr) = project_id {
-                        obj.insert(
-                            "project_id".to_string(),
-                            serde_json::Value::String(pr.to_string()),
-                        );
-                    }
-                }
+                stamp_scope(&mut n.value, workspace_id, project_id);
             }
         }
         for chunk in batch.chunks(NODE_CHUNK) {
@@ -2614,8 +3850,10 @@ impl IngestService {
                 // carries it; a mid-sync tick has nothing new to say about it.
                 open_review_threads: None,
                 open_document_threads: None,
-                stored: *flushed,
-                pruned: 0,
+                nodes_written: *flushed,
+                // The link counts tick in their own phase (`pr_links`); the
+                // final result carries them.
+                ..Default::default()
             }
             .as_detail(),
         );
@@ -2691,6 +3929,7 @@ impl IngestService {
         type_filter: Option<&str>,
         scope: &str,
     ) -> anyhow::Result<Vec<GtsNode>> {
+        let ctx = &self.read_ctx(ctx, Some(scope)).await;
         self.graph.list_in_scope(ctx, type_filter, scope).await
     }
 
@@ -2703,6 +3942,7 @@ impl IngestService {
         now: i64,
         days: usize,
     ) -> anyhow::Result<std::collections::BTreeMap<String, super::activity::RepoActivity>> {
+        let ctx = &self.read_ctx(ctx, Some(scope)).await;
         self.graph.repo_activity(ctx, scope, now, days).await
     }
 
@@ -2712,15 +3952,36 @@ impl IngestService {
         ctx: &SecurityContext,
         query: &super::graph::NodePageQuery<'_>,
     ) -> anyhow::Result<super::graph::NodePage> {
+        let ctx = &self.read_ctx(ctx, query.scope).await;
         self.graph.page(ctx, query).await
+    }
+
+    /// Every node of `type_filter` in `scope` (the whole tenant without
+    /// one), unpaged: what a listing narrows by owner before it pages, when
+    /// the caller may read only some of it.
+    pub async fn nodes_of(
+        &self,
+        ctx: &SecurityContext,
+        type_filter: Option<&str>,
+        scope: Option<&str>,
+    ) -> anyhow::Result<Vec<GtsNode>> {
+        match scope {
+            Some(scope) => self.list_in_scope(ctx, type_filter, scope).await,
+            None => Ok(self.graph.list(ctx, type_filter).await?.as_ref().clone()),
+        }
     }
 
     /// Read the relations between ingested nodes back for the portal
     /// (authored_by / modifies / artifact_of / contains) as endpoint id pairs.
+    ///
+    /// With `scope`, the relations of its organization's model, where the
+    /// scope's nodes are: the same tenant `list_in_scope` reads.
     pub async fn list_relations(
         &self,
         ctx: &SecurityContext,
+        scope: Option<&str>,
     ) -> anyhow::Result<Vec<super::graph::GtsEdgeView>> {
+        let ctx = &self.read_ctx(ctx, scope).await;
         self.graph.list_relations(ctx).await
     }
 
@@ -2764,6 +4025,8 @@ impl IngestService {
         artifact: ProjectArtifact<'_>,
     ) -> anyhow::Result<String> {
         use super::gts;
+        let org_ctx = self.org_ctx(ctx, Some(artifact.project_id)).await?;
+        let ctx = &org_ctx;
         let node = gts::project_artifact_file_node(
             artifact.organization_id,
             artifact.workspace_id,
@@ -2794,6 +4057,8 @@ impl IngestService {
         project_id: Option<&str>,
     ) -> anyhow::Result<(usize, usize)> {
         use super::gts;
+        let org_ctx = self.org_ctx(ctx, project_id.or(workspace_id)).await?;
+        let ctx = &org_ctx;
         let mut nodes: Vec<GtsNode> = Vec::new();
         let mut edges: Vec<GtsEdge> = Vec::new();
 
@@ -2901,10 +4166,6 @@ impl IngestService {
                 return;
             }
         };
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .unwrap_or_default();
         for a in manifests {
             let Some(run) = a.run_id else { continue };
             if known.contains(&gts::build_instance_id(
@@ -2913,11 +4174,12 @@ impl IngestService {
             )) {
                 continue;
             }
+            // Through the driver rather than its signed link: a GitLab that
+            // serves artifacts itself gives no link, only the bytes.
             let read = async {
-                let url = driver
-                    .download_link(auth, repo_full_path, DownloadTarget::BuildArtifact(a.id))
+                let res = driver
+                    .download(auth, repo_full_path, DownloadTarget::BuildArtifact(a.id))
                     .await?;
-                let res = http.get(&url).send().await?.error_for_status()?;
                 if res
                     .content_length()
                     .is_some_and(|n| n > builds::MAX_MANIFEST_BYTES as u64)
@@ -2930,7 +4192,11 @@ impl IngestService {
                 }
                 builds::manifest_from_zip(&bytes)
             };
-            let text = match read.await {
+            let read = tokio::time::timeout(std::time::Duration::from_secs(30), read);
+            let text = match read
+                .await
+                .unwrap_or_else(|_| Err(anyhow!("the manifest took longer than 30 s")))
+            {
                 Ok(t) => t,
                 Err(e) => {
                     warn!(error = %e, run, repo = repo_full_path, "studio-artifact-ingest: a pipeline's manifest could not be read");
@@ -2982,6 +4248,10 @@ impl IngestService {
     ) -> Result<GtsNode, super::builds::BuildRefusal> {
         use super::{builds, gts};
         let id = builds::checked_id(report)?;
+        // Recorded by the caller (`recorded_by`), kept in the project's
+        // organization: what `OrgBuilds` reads.
+        let org_ctx = self.org_ctx(ctx, Some(project_id)).await?;
+        let ctx = &org_ctx;
         let instance = gts::build_instance_id(project_id, &id);
         // The project's builds, not the tenant's graph: one indexed read.
         let earlier = self
@@ -3096,6 +4366,11 @@ impl IngestService {
     /// project repository it came from -- only one the project's organization
     /// owns, as for Build in CI. The link lives about a minute; nothing is
     /// downloaded here.
+    ///
+    /// A provider that serves the file itself gives no such link (a GitLab
+    /// with its artifacts on local storage): the answer is then Studio's own
+    /// route, `…/outputs/{output_id}/content`, which streams the file through
+    /// the same connection ([`Self::output_download`]).
     pub async fn output_download_link(
         &self,
         ctx: &SecurityContext,
@@ -3104,6 +4379,68 @@ impl IngestService {
         output_id: &str,
         asset: Option<&str>,
     ) -> Result<String, super::builds::BuildRefusal> {
+        use super::builds::BuildRefusal;
+        let (repository, target) = self
+            .output_repository(ctx, am, project, output_id, asset)
+            .await?;
+        match repository.download_link(target).await {
+            Ok(url) => Ok(url),
+            Err(e)
+                if e.downcast_ref::<crate::connectors::sdk::DownloadNeedsProxy>()
+                    .is_some() =>
+            {
+                let mut url = format!(
+                    "/cf/studio-artifact-ingest/v1/outputs/{}/content?project_id={project}",
+                    query_value(output_id)
+                );
+                if let Some(asset) = asset.map(str::trim).filter(|a| !a.is_empty()) {
+                    url.push_str("&asset_id=");
+                    url.push_str(&query_value(asset));
+                }
+                Ok(url)
+            }
+            Err(e) => Err(BuildRefusal::Provider(format!("{e:#}"))),
+        }
+    }
+
+    /// One output's bytes, fetched through the connection of the project
+    /// repository it came from, for Studio to stream on: what a member gets
+    /// where the provider signs no link. The same checks as
+    /// [`Self::output_download_link`].
+    pub async fn output_download(
+        &self,
+        ctx: &SecurityContext,
+        am: &dyn account_management_sdk::AccountManagementClient,
+        project: Uuid,
+        output_id: &str,
+        asset: Option<&str>,
+    ) -> Result<reqwest::Response, super::builds::BuildRefusal> {
+        let (repository, target) = self
+            .output_repository(ctx, am, project, output_id, asset)
+            .await?;
+        repository
+            .download(target)
+            .await
+            .map_err(|e| super::builds::BuildRefusal::Provider(format!("{e:#}")))
+    }
+
+    /// The repository an output came from, opened through its project
+    /// source's connection (only one the project's organization owns), and
+    /// what in it to download.
+    async fn output_repository(
+        &self,
+        ctx: &SecurityContext,
+        am: &dyn account_management_sdk::AccountManagementClient,
+        project: Uuid,
+        output_id: &str,
+        asset: Option<&str>,
+    ) -> Result<
+        (
+            crate::connectors::sdk::Repository,
+            crate::connectors::sdk::DownloadTarget,
+        ),
+        super::builds::BuildRefusal,
+    > {
         use super::builds::BuildRefusal;
         let output = self
             .list_outputs(ctx, &project.to_string())
@@ -3146,10 +4483,7 @@ impl IngestService {
         )
         .await
         .map_err(|e| BuildRefusal::Provider(format!("{e:#}")))?;
-        repository
-            .download_link(target)
-            .await
-            .map_err(|e| BuildRefusal::Provider(format!("{e:#}")))
+        Ok((repository, target))
     }
 
     pub async fn record_mapping_decision(
@@ -3158,6 +4492,12 @@ impl IngestService {
         decision: &MappingDecision,
     ) -> anyhow::Result<GtsNode> {
         use super::gts;
+        let scope = decision
+            .project_id
+            .as_deref()
+            .unwrap_or(decision.workspace_id.as_str());
+        let org_ctx = self.org_ctx(ctx, Some(scope)).await?;
+        let ctx = &org_ctx;
         let id = gts::mapping_decision_instance_id(
             &decision.document,
             &decision.section,
@@ -3256,6 +4596,7 @@ impl super::port::ArtifactCounter for IngestService {
         // The store's own count, through the same scope rule the listing
         // applies: two spellings of "in this scope" is how a count and a list
         // start disagreeing about the same project.
+        let ctx = &self.read_ctx(ctx, Some(scope)).await;
         let n = self
             .graph
             .count_in_scope(ctx, Some(type_leaf), scope)
@@ -3269,20 +4610,24 @@ impl super::port::ArtifactCounter for IngestService {
         type_leaf: &str,
         projects: &[String],
     ) -> HashMap<String, u32> {
-        match self
-            .graph
-            .count_in_projects(ctx, Some(type_leaf), projects)
-            .await
-        {
-            Ok(counts) => counts
-                .into_iter()
-                .map(|(p, n)| (p, u32::try_from(n).unwrap_or(u32::MAX)))
-                .collect(),
-            Err(e) => {
-                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' counts could not be read");
-                HashMap::new()
+        let mut out = HashMap::new();
+        for (ctx, projects) in self.read_groups(ctx, projects).await {
+            match self
+                .graph
+                .count_in_projects(&ctx, Some(type_leaf), &projects)
+                .await
+            {
+                Ok(counts) => out.extend(
+                    counts
+                        .into_iter()
+                        .map(|(p, n)| (p, u32::try_from(n).unwrap_or(u32::MAX))),
+                ),
+                Err(e) => {
+                    warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' counts could not be read");
+                }
             }
         }
+        out
     }
 }
 
@@ -3384,24 +4729,35 @@ impl super::port::ProjectSignalSource for IngestService {
         projects: &[String],
         days: usize,
     ) -> HashMap<String, super::port::ProjectSignals> {
-        // The same four reads, each once for every project.
-        let read = async {
-            tokio::try_join!(
+        // The same four reads, each once for every project of an
+        // organization (in practice one: a workspace's projects).
+        let (mut findings, mut comments, mut pulls, mut repos) = (
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+        );
+        for (ctx, group) in self.read_groups(ctx, projects).await {
+            let read = tokio::try_join!(
                 self.graph
-                    .list_in_projects(ctx, Some("spec_finding"), projects),
-                self.graph.list_in_projects(ctx, Some("comment"), projects),
+                    .list_in_projects(&ctx, Some("spec_finding"), &group),
+                self.graph.list_in_projects(&ctx, Some("comment"), &group),
                 self.graph
-                    .list_in_projects(ctx, Some("pull_request"), projects),
-                self.graph.list_in_projects(ctx, Some("repo"), projects),
-            )
-        };
-        let (findings, comments, pulls, repos) = match read.await {
-            Ok(read) => read,
-            Err(e) => {
-                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' signals could not be read");
-                return HashMap::new();
+                    .list_in_projects(&ctx, Some("pull_request"), &group),
+                self.graph.list_in_projects(&ctx, Some("repo"), &group),
+            );
+            match read {
+                Ok((f, c, p, r)) => {
+                    findings.extend(f);
+                    comments.extend(c);
+                    pulls.extend(p);
+                    repos.extend(r);
+                }
+                Err(e) => {
+                    warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' signals could not be read");
+                }
             }
-        };
+        }
         // One instant for every row of the table.
         let now = now_ms();
         let entries = |nodes: Option<Vec<GtsNode>>| -> Vec<(String, serde_json::Value)> {
@@ -3459,7 +4815,6 @@ impl super::port::BuildRecords for IngestService {
     ) -> anyhow::Result<Option<super::port::BuildRecord>> {
         let instance = super::gts::build_instance_id(project_id, build_id);
         Ok(self
-            .graph
             .list_in_scope(ctx, Some(super::gts::BUILD_TYPE), project_id)
             .await?
             .into_iter()
@@ -3474,7 +4829,6 @@ impl super::port::BuildRecords for IngestService {
         limit: usize,
     ) -> anyhow::Result<Vec<super::port::BuildRecord>> {
         let mut nodes: Vec<serde_json::Value> = self
-            .graph
             .list_in_scope(ctx, Some(super::gts::BUILD_TYPE), project_id)
             .await?
             .into_iter()
@@ -3594,17 +4948,19 @@ impl super::port::OpenPullRequests for IngestService {
         ctx: &SecurityContext,
         projects: &[String],
     ) -> Vec<super::port::OpenPull> {
-        let mut by_project = match self
-            .graph
-            .list_in_projects(ctx, Some("pull_request"), projects)
-            .await
-        {
-            Ok(found) => found,
-            Err(e) => {
-                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' pull requests could not be read");
-                return Vec::new();
+        let mut by_project = HashMap::new();
+        for (ctx, group) in self.read_groups(ctx, projects).await {
+            match self
+                .graph
+                .list_in_projects(&ctx, Some("pull_request"), &group)
+                .await
+            {
+                Ok(found) => by_project.extend(found),
+                Err(e) => {
+                    warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' pull requests could not be read");
+                }
             }
-        };
+        }
         let now = time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
         projects
             .iter()
@@ -3652,6 +5008,7 @@ impl super::port::ArtifactFiles for IngestService {
         ctx: &SecurityContext,
         scope: &str,
     ) -> anyhow::Result<Vec<super::port::IngestedFile>> {
+        let ctx = &self.read_ctx(ctx, Some(scope)).await;
         self.graph.files_in_scope(ctx, scope).await
     }
 
@@ -3661,6 +5018,7 @@ impl super::port::ArtifactFiles for IngestService {
         scope: &str,
         node_ids: &[String],
     ) -> anyhow::Result<HashMap<String, String>> {
+        let ctx = &self.read_ctx(ctx, Some(scope)).await;
         self.graph.repos_of_files(ctx, scope, node_ids).await
     }
 
@@ -3695,6 +5053,64 @@ impl super::port::ArtifactFiles for IngestService {
                 Some((n.instance_id, path))
             })
             .collect())
+    }
+
+    async fn open_pull_files(
+        &self,
+        ctx: &SecurityContext,
+        scope: &str,
+    ) -> anyhow::Result<Vec<super::port::OpenPullFiles>> {
+        let pulls = self.list_in_scope(ctx, Some("pull_request"), scope).await?;
+        let open: HashMap<String, (String, i64)> = pulls
+            .into_iter()
+            .filter(|n| {
+                n.value
+                    .get("state")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("open"))
+            })
+            .filter_map(|n| {
+                let repo = n.value.get("repo")?.as_str()?.to_owned();
+                let number = n.value.get("number")?.as_i64()?;
+                Some((n.instance_id, (repo, number)))
+            })
+            .collect();
+        if open.is_empty() {
+            return Ok(Vec::new());
+        }
+        let repos = super::port::ArtifactFiles::repo_paths(self, ctx, scope).await?;
+        let paths: HashMap<String, String> = self
+            .graph
+            .files_in_scope(ctx, scope)
+            .await?
+            .into_iter()
+            .map(|f| (f.node_id, f.path))
+            .collect();
+        // The tenant's relations, narrowed here: a background derivation
+        // reads this, never a request.
+        let mut changed: HashMap<&str, Vec<String>> = HashMap::new();
+        for edge in self.graph.list_relations(ctx).await? {
+            if edge.type_id != gts::REL_MODIFIES || !open.contains_key(&edge.from) {
+                continue;
+            }
+            if let (Some((id, _)), Some(path)) =
+                (open.get_key_value(&edge.from), paths.get(&edge.to))
+            {
+                changed.entry(id.as_str()).or_default().push(path.clone());
+            }
+        }
+        let mut out: Vec<super::port::OpenPullFiles> = open
+            .iter()
+            .filter_map(|(id, (repo, number))| {
+                Some(super::port::OpenPullFiles {
+                    repo: repos.get(repo)?.clone(),
+                    number: *number,
+                    paths: changed.remove(id.as_str()).unwrap_or_default(),
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.repo.cmp(&b.repo).then(a.number.cmp(&b.number)));
+        Ok(out)
     }
 }
 
@@ -3765,6 +5181,18 @@ impl super::port::RepoFileReader for IngestService {
         repo_full_path: &str,
     ) -> anyhow::Result<Vec<(String, String)>> {
         IngestService::read_synced_clone(self, secret_ref, repo_full_path).await
+    }
+
+    async fn checkout_history(
+        &self,
+        workspace_id: &str,
+        repo_dir: &str,
+        max: usize,
+    ) -> anyhow::Result<Option<super::port::CheckoutHistory>> {
+        let Some(dir) = self.shared_checkout_dir(Some(workspace_id), Some(repo_dir)) else {
+            return Ok(None);
+        };
+        history_of(dir, max).await
     }
 
     async fn read_repo_listing(
@@ -3854,6 +5282,105 @@ fn text_only(listing: Vec<(String, Option<String>)>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `{root}/{project}/{dir}`: the one checkout of a project's source. The
+/// project (or workspace) id never holds a separator or `..`, and the
+/// directory may nest (`a/b`) but never climb out. `None` for a name that
+/// would leave the root.
+pub(super) fn checkout_path(root: &std::path::Path, project: &str, dir: &str) -> Option<PathBuf> {
+    let project = Some(project.trim()).filter(|s| !s.is_empty())?;
+    let dir = Some(dir.trim()).filter(|s| !s.is_empty())?;
+    if project.contains('/') || project.contains('\\') || project.contains("..") {
+        return None;
+    }
+    if dir.starts_with('/')
+        || dir
+            .split(['/', '\\'])
+            .any(|seg| seg.is_empty() || seg == "..")
+    {
+        return None;
+    }
+    Some(root.join(project).join(dir))
+}
+
+/// What a failed clone of a project source says on the project's Sources
+/// (clone status), when git's answer names a cause a person can fix: the
+/// branch the source names is gone, or the host says the repository is not
+/// there. Anything else (a timeout, a full disk) is the server's, not the
+/// source's, and is only logged.
+pub(super) fn clone_failure_cause(error: &str, branch: &str) -> Option<super::port::CloneFailure> {
+    use super::port::{CloneCause, CloneFailure};
+    if git_checkout::is_missing_ref(error) {
+        return Some(CloneFailure::new(CloneCause::BranchNotFound).with_detail(branch));
+    }
+    if error.to_ascii_lowercase().contains("repository not found") {
+        return Some(CloneFailure::new(CloneCause::RepositoryNotFound));
+    }
+    None
+}
+
+/// How deep the sync clones a project's checkout: `STUDIO_CHECKOUT_DEPTH`
+/// commits, or the whole history when it is unset or `0` (what owners, last
+/// changes and expert lists read).
+fn checkout_depth() -> Option<u32> {
+    std::env::var("STUDIO_CHECKOUT_DEPTH")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|d| *d > 0)
+}
+
+/// The project's one checkout of each source (see the port's doc).
+#[async_trait::async_trait]
+impl super::port::ProjectCheckout for IngestService {
+    async fn source_checkout(
+        &self,
+        project: Uuid,
+        source: &crate::project_sources::ProjectSource,
+        secret_ref: Option<&str>,
+    ) -> Option<super::port::SourceCheckout> {
+        use super::port::{CheckoutLayout, SourceCheckout};
+        let canonical = self.project_checkout_path(&project.to_string(), &source.dir);
+        let legacy = secret_ref.and_then(|s| self.legacy_clone_dir(s, &source.full_path));
+        let full_path = source.full_path.clone();
+        tokio::task::spawn_blocking(move || {
+            canonical
+                .and_then(|d| SourceCheckout::at(d, &full_path, CheckoutLayout::Project))
+                .or_else(|| {
+                    legacy.and_then(|d| {
+                        SourceCheckout::at(d, &full_path, CheckoutLayout::LegacySyncClone)
+                    })
+                })
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    async fn project_checkouts(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Vec<(
+        crate::project_sources::ProjectSource,
+        Option<super::port::SourceCheckout>,
+    )> {
+        let Some(am) = self.account_management() else {
+            return Vec::new();
+        };
+        let Some(resolved) = crate::project_sources::resolve(am.as_ref(), ctx, project).await
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(resolved.len());
+        for r in resolved {
+            let checkout = self
+                .source_checkout(project, &r.source, r.secret_ref.as_deref())
+                .await;
+            out.push((r.source, checkout));
+        }
+        out
+    }
+}
+
 /// The commit and branch a checkout is at, off the async runtime.
 async fn revision_of(dir: PathBuf) -> Option<super::port::GitRevision> {
     tokio::task::spawn_blocking(move || {
@@ -3868,6 +5395,25 @@ async fn revision_of(dir: PathBuf) -> Option<super::port::GitRevision> {
     .flatten()
 }
 
+/// A checkout's history ([`git_checkout::log_with_files`]) off the async
+/// runtime. `None` when the directory is not a git checkout.
+async fn history_of(
+    dir: PathBuf,
+    max: usize,
+) -> anyhow::Result<Option<super::port::CheckoutHistory>> {
+    tokio::task::spawn_blocking(move || {
+        let commit = git_checkout::head_commit(&dir)?;
+        let commits = git_checkout::log_with_files(&dir, max)?;
+        Some(super::port::CheckoutHistory {
+            commit,
+            commits,
+            shallow: git_checkout::is_shallow(&dir),
+        })
+    })
+    .await
+    .map_err(|e| anyhow!("history read did not finish: {e}"))
+}
+
 /// [`git_checkout::read_text_file`] off the async runtime.
 async fn read_one(dir: PathBuf, path: &str) -> anyhow::Result<Option<String>> {
     let path = path.to_owned();
@@ -3880,9 +5426,69 @@ async fn read_one(dir: PathBuf, path: &str) -> anyhow::Result<Option<String>> {
 /// targets this sync holds a node of (ADR-0047 §3). Only an issue is closed
 /// or is a parent: "closes" naming a pull request is a reference to it, and
 /// "part of" a pull request is nothing.
+/// A query-string value, percent-encoded but for the unreserved characters.
+fn query_value(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// What the sync counted of the edges it stored, at checkpoints and at the
+/// end.
+#[derive(Debug, Clone, Copy, Default)]
+struct EdgeTally {
+    stored: usize,
+    errors: usize,
+}
+
+/// The open pull requests' review threads, or `None` when the provider cannot
+/// say or errs: best-effort, the metric is left unset and the sync goes on.
+async fn review_threads(
+    driver: &dyn ConnectorDriver,
+    auth: &ConnectionAuth,
+    repo_full_path: &str,
+) -> Option<Vec<PullRequestThreads>> {
+    match driver
+        .open_review_threads(auth, repo_full_path, MAX_THREAD_PULLS)
+        .await
+    {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                repo = repo_full_path,
+                "studio-artifact-ingest: review threads unavailable — metric left unset"
+            );
+            None
+        }
+    }
+}
+
+/// The parent a stored issue names (`gts::issue_node`), as the listing read
+/// it: for an issue an earlier attempt of a resumed walk listed.
+fn stored_parent(value: &serde_json::Value) -> Option<NumberRef> {
+    let parent = value.get("parent")?;
+    Some(NumberRef {
+        repo: parent
+            .get("repo")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        number: parent.get("number")?.as_i64()?,
+        ..Default::default()
+    })
+}
+
 fn item_link_edges(
     links: &[(String, &'static str, NumberRef)],
     issue_by_number: &HashMap<i64, String>,
+    pr_by_number: &HashMap<i64, String>,
     by_number: &HashMap<i64, String>,
     repo_full_path: &str,
 ) -> Vec<GtsEdge> {
@@ -3891,12 +5497,24 @@ fn item_link_edges(
         if !target.is_in(repo_full_path) {
             continue;
         }
-        let (rel, to) = match (*rel, issue_by_number.get(&target.number)) {
-            (gts::REL_CLOSES | gts::REL_PART_OF, Some(issue)) => (*rel, issue),
-            (gts::REL_PART_OF, None) => continue,
-            (_, _) => match by_number.get(&target.number) {
-                Some(item) => (gts::REL_REFERENCES, item),
+        let (rel, to) = match target.kind {
+            // A change request is never closed by another or a parent of
+            // anything: naming one is referencing it.
+            RefKind::ChangeRequest => match (*rel, pr_by_number.get(&target.number)) {
+                (gts::REL_PART_OF, _) | (_, None) => continue,
+                (_, Some(pr)) => (gts::REL_REFERENCES, pr),
+            },
+            RefKind::Issue => match issue_by_number.get(&target.number) {
+                Some(issue) => (*rel, issue),
                 None => continue,
+            },
+            RefKind::Any => match (*rel, issue_by_number.get(&target.number)) {
+                (gts::REL_CLOSES | gts::REL_PART_OF, Some(issue)) => (*rel, issue),
+                (gts::REL_PART_OF, None) => continue,
+                (_, _) => match by_number.get(&target.number) {
+                    Some(item) => (gts::REL_REFERENCES, item),
+                    None => continue,
+                },
             },
         };
         if to != from {
@@ -4021,7 +5639,11 @@ mod tests {
     /// holds; closing a pull request is referencing it (ADR-0047 §3).
     #[test]
     fn links_become_edges_to_the_items_this_repository_holds() {
-        let here = |number| NumberRef { repo: None, number };
+        let here = |number| NumberRef {
+            repo: None,
+            number,
+            ..Default::default()
+        };
         let issues = HashMap::from([(1, "i1".to_string()), (2, "i2".to_string())]);
         let mut items = issues.clone();
         items.insert(3, "p3".to_string());
@@ -4037,6 +5659,7 @@ mod tests {
                 NumberRef {
                     repo: Some("other/repo".into()),
                     number: 1,
+                    ..Default::default()
                 },
             ),
             (
@@ -4045,12 +5668,14 @@ mod tests {
                 NumberRef {
                     repo: Some("Acme/Specs".into()),
                     number: 1,
+                    ..Default::default()
                 },
             ),
             ("i1".to_string(), gts::REL_PART_OF, here(3)),
         ];
+        let prs = HashMap::from([(3, "p3".to_string())]);
         let got: Vec<(&str, String, String)> =
-            item_link_edges(&links, &issues, &items, "acme/specs")
+            item_link_edges(&links, &issues, &prs, &items, "acme/specs")
                 .into_iter()
                 .map(|e| (e.type_id, e.from, e.to))
                 .collect();
@@ -4061,6 +5686,50 @@ mod tests {
                 (gts::REL_REFERENCES, "p3".into(), "i2".into()),
                 (gts::REL_REFERENCES, "p5".into(), "p3".into()),
                 (gts::REL_PART_OF, "i2".into(), "i1".into()),
+            ]
+        );
+    }
+
+    /// On GitLab issue 5 and merge request 5 are two items, and each
+    /// mention says which one it names.
+    #[test]
+    fn a_mention_that_says_its_kind_finds_that_item_and_not_its_namesake() {
+        let named = |number, kind| NumberRef {
+            repo: None,
+            number,
+            kind,
+        };
+        let issues = HashMap::from([(5, "issue-5".to_string())]);
+        let prs = HashMap::from([(5, "mr-5".to_string()), (6, "mr-6".to_string())]);
+        // The shared map holds whichever was stored last: the merge request.
+        let items = prs.clone();
+        let links = vec![
+            (
+                "mr-6".to_string(),
+                gts::REL_CLOSES,
+                named(5, RefKind::Issue),
+            ),
+            (
+                "mr-6".to_string(),
+                gts::REL_CLOSES,
+                named(5, RefKind::ChangeRequest),
+            ),
+            (
+                "issue-5".to_string(),
+                gts::REL_PART_OF,
+                named(6, RefKind::ChangeRequest),
+            ),
+        ];
+        let got: Vec<(&str, String, String)> =
+            item_link_edges(&links, &issues, &prs, &items, "g/p")
+                .into_iter()
+                .map(|e| (e.type_id, e.from, e.to))
+                .collect();
+        assert_eq!(
+            got,
+            vec![
+                (gts::REL_CLOSES, "mr-6".into(), "issue-5".into()),
+                (gts::REL_REFERENCES, "mr-6".into(), "mr-5".into()),
             ]
         );
     }
@@ -4207,7 +5876,7 @@ mod prune_tests {
     const PROJECT: &str = "00000000-0000-0000-0000-00000000000b";
     const OTHER_PROJECT: &str = "00000000-0000-0000-0000-00000000000c";
 
-    struct NoSecrets;
+    pub(super) struct NoSecrets;
 
     #[async_trait]
     impl CredStoreClientV1 for NoSecrets {
@@ -5151,3 +6820,191 @@ impl super::port::MappingDecisionStore for IngestService {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod project_checkout_tests {
+    use std::path::Path;
+    use std::process::Command;
+
+    use super::*;
+    use crate::artifact_ingest::graph::InMemoryGraphStore;
+    use crate::artifact_ingest::port::{CheckoutLayout, ProjectCheckout};
+    use crate::project_sources::ProjectSource;
+
+    fn run_git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}");
+    }
+
+    fn service(root: &Path, legacy: &Path) -> IngestService {
+        IngestService::new(
+            Arc::new(super::prune_tests::NoSecrets),
+            HashMap::new(),
+            Arc::new(InMemoryGraphStore::default()),
+            None,
+            Some(root.to_path_buf()),
+            Some(legacy.to_path_buf()),
+        )
+    }
+
+    fn source(full_path: &str, dir: &str) -> ProjectSource {
+        ProjectSource {
+            full_path: full_path.into(),
+            dir: dir.into(),
+            ..Default::default()
+        }
+    }
+
+    fn repo_at(dir: &Path) {
+        std::fs::create_dir_all(dir).expect("dir");
+        run_git(dir, &["init", "-q"]);
+        std::fs::write(dir.join("README.md"), "one\n").expect("write");
+        run_git(dir, &["add", "."]);
+        run_git(dir, &["commit", "-q", "-m", "one"]);
+    }
+
+    /// The stand's two sources: one pinned to a deleted branch, one whose
+    /// repository the host does not show. Both say why on Sources and IDE,
+    /// now from the sync, the server's only fetch of a project source.
+    #[test]
+    fn a_clone_that_failed_on_the_source_says_why() {
+        use crate::artifact_ingest::port::CloneCause;
+        let gone = clone_failure_cause(
+            "git clone failed (exit status: 128): warning: Could not find remote branch AndrejK666/product-infra-gdl to clone.\nfatal: Remote branch AndrejK666/product-infra-gdl not found in upstream origin",
+            "AndrejK666/product-infra-gdl",
+        )
+        .expect("a deleted branch");
+        assert_eq!(gone.cause, CloneCause::BranchNotFound);
+        assert_eq!(gone.detail, "AndrejK666/product-infra-gdl");
+        let missing = clone_failure_cause(
+            "git clone failed (exit status: 128): remote: Repository not found.",
+            "main",
+        )
+        .expect("a repository the host does not show");
+        assert_eq!(missing.cause, CloneCause::RepositoryNotFound);
+        assert!(clone_failure_cause("the clone task timed out", "main").is_none());
+    }
+
+    #[test]
+    fn the_checkout_path_never_leaves_the_root() {
+        let root = Path::new("/w");
+        assert_eq!(
+            checkout_path(root, "p1", "app"),
+            Some(root.join("p1").join("app"))
+        );
+        assert_eq!(
+            checkout_path(root, " p1 ", "a/b"),
+            Some(root.join("p1").join("a/b"))
+        );
+        for (project, dir) in [
+            ("", "app"),
+            ("p1", ""),
+            ("../p1", "app"),
+            ("p/1", "app"),
+            ("p1", "../app"),
+            ("p1", "a//b"),
+            ("p1", "/etc"),
+        ] {
+            assert_eq!(checkout_path(root, project, dir), None, "{project} {dir}");
+        }
+    }
+
+    /// The IDE's checkout and the sync's are one directory, under the
+    /// project; a legacy clone is read only while there is no such checkout.
+    #[tokio::test]
+    async fn a_source_is_read_from_the_project_checkout_before_a_legacy_clone() {
+        let base = std::env::temp_dir().join(format!("checkout-{}", Uuid::new_v4()));
+        let (root, legacy) = (base.join("workspaces"), base.join("artifacts"));
+        let project = Uuid::new_v4();
+        let svc = service(&root, &legacy);
+        let app = source("acme/app", "app");
+
+        assert_eq!(svc.source_checkout(project, &app, Some("ref")).await, None);
+
+        let old = legacy.join(git_checkout::checkout_key("ref", "acme/app"));
+        repo_at(&old);
+        let found = svc
+            .source_checkout(project, &app, Some("ref"))
+            .await
+            .expect("the legacy clone");
+        assert_eq!(found.layout, CheckoutLayout::LegacySyncClone);
+        assert_eq!(svc.source_checkout(project, &app, None).await, None);
+
+        let here = root.join(project.to_string()).join("app");
+        repo_at(&here);
+        let found = svc
+            .source_checkout(project, &app, Some("ref"))
+            .await
+            .expect("the project checkout");
+        assert_eq!(found.layout, CheckoutLayout::Project);
+        assert_eq!(found.dir, here);
+        assert_eq!(found.commit.len(), 40);
+        assert_eq!(
+            found.read_file("README.md").await.expect("read").as_deref(),
+            Some("one\n")
+        );
+        assert_eq!(
+            found.authors(10).await.expect("authors"),
+            vec![("t".to_owned(), 1)]
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A cluster names no workspaces root, so the project checkouts live on
+    /// the clone volume, beside the legacy clones: one root, both layouts,
+    /// and the project's checkout still wins.
+    #[tokio::test]
+    async fn the_clone_volume_holds_project_checkouts_beside_legacy_clones() {
+        let volume = std::env::temp_dir().join(format!("clones-{}", Uuid::new_v4()));
+        let project = Uuid::new_v4();
+        let svc = service(&volume, &volume);
+        let app = source("acme/app", "app");
+
+        repo_at(&volume.join(git_checkout::checkout_key("ref", "acme/app")));
+        let found = svc
+            .source_checkout(project, &app, Some("ref"))
+            .await
+            .expect("the legacy clone");
+        assert_eq!(found.layout, CheckoutLayout::LegacySyncClone);
+
+        let here = volume.join(project.to_string()).join("app");
+        assert_eq!(
+            svc.project_checkout_path(&project.to_string(), "app"),
+            Some(here.clone())
+        );
+        repo_at(&here);
+        let found = svc
+            .source_checkout(project, &app, Some("ref"))
+            .await
+            .expect("the project checkout");
+        assert_eq!(found.layout, CheckoutLayout::Project);
+        assert_eq!(found.dir, here);
+        let _ = std::fs::remove_dir_all(&volume);
+    }
+}
+
+#[cfg(test)]
+#[path = "org_scope_tests.rs"]
+mod org_scope_tests;
+
+#[cfg(test)]
+#[path = "pr_links_tests.rs"]
+mod pr_links_tests;
+
+#[cfg(test)]
+#[path = "item_comments_tests.rs"]
+mod item_comments_tests;
+
+#[cfg(test)]
+#[path = "listing_cursor_tests.rs"]
+mod listing_cursor_tests;
+
+#[cfg(test)]
+#[path = "github_comments_tests.rs"]
+mod github_comments_tests;

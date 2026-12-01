@@ -17,7 +17,23 @@
 
 mod local;
 mod mcp;
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-spec-mapping",
+        order: 30,
+        tools: mcp::tools,
+    }
+}
+
+// What these tools are for, in studio-mcp's `instructions`.
+inventory::submit! {
+    crate::mcp::sdk::Instruction {
+        gear: "studio-spec-mapping",
+        order: 20,
+        phrase: "the requirements and capabilities its specifications state",
+    }
+}
 pub(crate) mod plan;
 mod product;
 pub(crate) mod reading;
@@ -39,6 +55,10 @@ pub struct SpecMappingGear;
 #[async_trait]
 impl Gear for SpecMappingGear {
     async fn init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start.
+        if crate::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         Ok(())
     }
 }
@@ -51,6 +71,9 @@ impl RestApiCapability for SpecMappingGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        if !crate::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
         let router = rest::register_routes(router, openapi, rest::Ports::new(ctx.client_hub()));
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
@@ -74,3 +97,14 @@ impl RestApiCapability for SpecMappingGear {
         )
     }
 }
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
+// the core lists no kit's domain (`crate::api_contract`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-spec-mapping",
+        kit: "spec-mapping",
+    }
+}
+inventory::submit! { crate::api_contract::ApiDomain("studio-spec-mapping") }

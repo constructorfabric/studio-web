@@ -8,8 +8,9 @@ use toolkit_security::SecurityContext;
 
 use super::{
     EnqueueOperation, EnqueueOperationResult, InstallKit, InstallKitResult, NotifyEditor,
-    NotifyEditorResult, OpenInEditor, OpenInEditorResult, OperationDeltas, OperationSnapshot,
-    RepositoryDescriptor, RuntimeStatus, SessionInfo, SessionTarget, TheiaControlError,
+    NotifyEditorResult, OpenDocument, OpenDocumentResult, OpenInEditor, OpenInEditorResult,
+    OperationDeltas, OperationSnapshot, RepositoryDescriptor, RuntimeStatus, SessionInfo,
+    SessionTarget, TheiaControlError,
 };
 
 /// Object-safe control client for the per-session Theia node backend (v1).
@@ -71,6 +72,14 @@ pub trait TheiaControlClientV1: Send + Sync {
         target: &SessionTarget,
         request: &OpenInEditor,
     ) -> Result<OpenInEditorResult, TheiaControlError>;
+
+    /// Open a portal document in the running IDE (ADR-0080 §4).
+    async fn open_document(
+        &self,
+        ctx: &SecurityContext,
+        target: &SessionTarget,
+        request: &OpenDocument,
+    ) -> Result<OpenDocumentResult, TheiaControlError>;
 
     /// Show a Studio message in the running IDE (new editor command §4).
     ///

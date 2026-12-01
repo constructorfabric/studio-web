@@ -1,28 +1,97 @@
 .screen {
   display: flex;
   flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
   min-height: 100%;
-  background: var(--card);
   color: var(--foreground);
 }
 
-.body {
-  padding: 0 var(--space-6) var(--space-6);
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.totals {
+  margin: 0;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  color: var(--muted-foreground);
+}
+
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-heading-1-size);
+  line-height: var(--text-heading-1-line-height);
+  font-weight: var(--text-heading-1-weight);
+  letter-spacing: var(--text-heading-1-tracking);
+}
+
+.titleSkeleton {
+  width: 8rem;
+  height: var(--text-heading-1-line-height);
 }
 
 .note {
   margin: 0;
-  padding: var(--space-4) var(--space-6);
   font-size: var(--text-body-size);
   line-height: var(--text-body-line-height);
   color: var(--muted-foreground);
 }
 
+/* The grid draws its own card; the panel only holds it and the error above it. */
+.panel {
+  align-self: stretch;
+  min-width: 0;
+}
+
+.rowActions {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
 .nameCell {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
+}
+
+.nameStack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A project row's phase (Project lifecycle), under its name: as wide as its words. */
+.phase {
+  align-self: flex-start;
+}
+
+.summary {
+  min-width: 0;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rowGlyph {
@@ -53,17 +122,31 @@
   color: var(--foreground);
 }
 
-.updated,
-.noData {
+.updated {
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line-height);
   color: var(--muted-foreground);
 }
 
-.empty {
-  margin-inline: auto;
-  border: 0;
-  white-space: normal;
+.stateBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.error {
+  margin: 0;
+  padding-inline: var(--space-4);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  color: var(--danger);
+}
+
+.retry {
+  margin-inline: var(--space-4);
+  align-self: flex-start;
 }
 
 .loading {
@@ -76,4 +159,16 @@
 .rowSkeleton {
   height: var(--control-height-md);
   width: 100%;
+}
+.projectLink {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }

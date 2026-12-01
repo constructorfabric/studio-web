@@ -1,9 +1,11 @@
 {
   "$id": "gts://gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~constructor_studio.screensets.layout.leveled_screen.v1~",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Leveled Screen Extension Schema (Derived). Constructor Studio has three levels — organization, workspace, project — and the tabs show the items of the level in scope. FrontX's ExtensionPresentation carries label/icon/route/order and is not ours to widen, so the level is added the way the framework intends: a further derived Extension type, chained after frontx.screensets.layout.screen.v1 so the screen domain's extensionsTypeId still matches by prefix. An extension that does not chain through this type has no declared level and the shell reads it as the organization level.",
+  "$comment": "Leveled Screen Extension Schema (Derived). Constructor Studio has five levels — platform, organization, workspace, project, admin (ADR-0069) — and the tabs show the items of the level in scope. FrontX's ExtensionPresentation carries label/icon/route/order and is not ours to widen, so the level is added the way the framework intends: a further derived Extension type, chained after frontx.screensets.layout.screen.v1 so the screen domain's extensionsTypeId still matches by prefix. An extension that does not chain through this type has no declared level and the shell reads it as the organization level.",
   "allOf": [
-    { "$ref": "gts://gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~" }
+    {
+      "$ref": "gts://gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~"
+    }
   ],
   "properties": {
     "presentation": {
@@ -11,7 +13,13 @@
       "properties": {
         "level": {
           "type": "string",
-          "enum": ["organization", "workspace", "project"],
+          "enum": [
+            "platform",
+            "organization",
+            "workspace",
+            "project",
+            "admin"
+          ],
           "$comment": "Which level's tabs this screen appears in. REQUIRED here: opting into this type is the act of declaring the level, so a leveled extension without one is a mistake rather than a default."
         },
         "section": {
@@ -26,12 +34,60 @@
         },
         "placement": {
           "type": "string",
-          "enum": ["main", "settings", "hidden"],
-          "$comment": "Where in the level's tabs the item sits. 'settings' pins it to the end regardless of order — the rule that replaced the order >= 100 band the shell used to read. 'hidden' keeps the screen registered and mountable but out of the tabs, and so never the screen a level opens on: it is reached some other way, such as opening an artifact. Defaults to 'main' when absent."
+          "enum": [
+            "main",
+            "settings",
+            "hidden",
+            "product"
+          ],
+          "$comment": "Where in the level's tabs the item sits. 'settings' pins it to the end regardless of order — the rule that replaced the order >= 100 band the shell used to read. 'hidden' keeps the screen registered and mountable but out of the tabs, and so never the screen a level opens on: it is reached some other way, such as opening an artifact. Defaults to 'main' when absent. 'product' puts it in the product menu on the wordmark (Docs & API, Architecture — ADR-0069) and out of every level's tabs; it opens across the screen."
+        },
+        "sectionPrefix": {
+          "type": "boolean",
+          "$comment": "'section' is a prefix: the screen answers every section that starts with it, as 'type:' answers 'type:reports'. How a generic screen takes the tabs the Studio domain model adds (ADR-0066), whose names no manifest knows; the shell then lets such a section into the address."
+        },
+        "modelTab": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+$",
+          "$comment": "The name of the 'shows' relation on the level's type in the Studio domain model that this tab is (ADR-0066). Absent: the section, else the route's last segment. A relation of that name is this tab rather than a generic one, and the level's hidden_tabs names the tab by it."
+        },
+        "sidebar": {
+          "type": "boolean",
+          "$comment": "An organization tab the shell's sidebar raises to its top list, beside Projects, drawn with the manifest's icon and label. The kit that brings the screen asks for it (the components kit's catalogue); the shell names no kit's screen (ADR-0079)."
+        },
+        "experimental": {
+          "type": "boolean",
+          "$comment": "The tab works but its place is not settled: the tabs mark it EXP, as the prototype did. A kit sets it in its own manifest; the shell only draws the mark."
+        },
+        "kit": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$",
+          "$comment": "The slug of the kit that brings this screen (ADR-0068 §2, ADR-0069 §4). The shell shows it only where the kit is installed — as a base kit or by the organization — and shows it while that is not yet known. Absent: the shell's own screen, always shown."
+        },
+        "needs": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.(domain|kit\\.[a-z0-9_]+)\\.[a-z0-9_]+\\.v1~$" },
+          "$comment": "Domain types the screen shows that another kit brings (ADR-0070 §2), by GTS id (ADR-0071 §5): gts.cf.studio.domain.<type>.v1~, the type's id with '-' as '_'. The shell shows it only where every one is installed for the organization in scope, hides it where any is absent or dormant, and shows it while that is not yet known."
+        },
+        "sectionNeeds": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.(domain|kit\\.[a-z0-9_]+)\\.[a-z0-9_]+\\.v1~$" },
+          "$comment": "Domain types (GTS ids, as in needs) a section inside the screen shows that another kit brings (ADR-0071 §5): the screen itself always shows. The shell reads whether each is installed and publishes it in the screens-available property (types); the screen hides the section where one is not, and shows it while that is not yet known."
+        },
+        "opens": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
+          "additionalProperties": { "type": "string", "enum": ["path", "workspace"] },
+          "minProperties": 1,
+          "$comment": "The artifact kinds this screen opens (one camelCase word each, as the artifact-open action takes them), and how its editor frame is told about each: path, a file in one of the project's checkouts; workspace, an item by its id in the workspace the project reads it from. The screen that declares it is where an artifact opens (ADR-0079): the kit that brings the editor says so here, and the shell names neither its screen nor the kinds."
         }
       },
-      "required": ["level"]
+      "required": [
+        "level"
+      ]
     }
   },
-  "required": ["presentation"]
+  "required": [
+    "presentation"
+  ]
 }

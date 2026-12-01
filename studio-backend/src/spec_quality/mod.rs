@@ -33,7 +33,23 @@ pub mod config;
 pub mod findings;
 pub mod gear;
 mod mcp;
-pub(crate) use mcp::tools as mcp_tools;
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-spec-quality",
+        order: 70,
+        tools: mcp::tools,
+    }
+}
+
+// What these tools are for, in studio-mcp's `instructions`.
+inventory::submit! {
+    crate::mcp::sdk::Instruction {
+        gear: "studio-spec-quality",
+        order: 30,
+        phrase: "the spec-quality detectors",
+    }
+}
 pub mod record;
 pub mod rest;
 pub mod sdk;
@@ -61,3 +77,14 @@ pub fn is_configured() -> bool {
 pub(crate) fn set_configured_for_tests(configured: bool) {
     CONFIGURED.store(configured, std::sync::atomic::Ordering::Relaxed);
 }
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
+// the core lists no kit's domain (`crate::api_contract`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-spec-quality",
+        kit: "project-specs",
+    }
+}
+inventory::submit! { crate::api_contract::ApiDomain("studio-spec-quality") }

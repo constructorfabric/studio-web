@@ -95,6 +95,14 @@ describe('Type', () => {
       confidence: null,
     });
   });
+
+  it('says the spec pipeline confirmed it only while it is confirmed', () => {
+    expect(one(dto({ state: 'confirmed', auto_confirmed: true })).type?.auto).toBe(true);
+    expect(one(dto({ state: 'confirmed', auto_confirmed: false })).type?.auto).toBe(false);
+    // A server before the pipeline says nothing: a person's confirmation.
+    expect(one(dto({ state: 'confirmed' })).type?.auto).toBe(false);
+    expect(one(dto({ state: 'detected', auto_confirmed: true })).type?.auto).toBe(false);
+  });
 });
 
 describe('Source and opening', () => {
@@ -173,6 +181,17 @@ describe('Filter specs', () => {
     expect(kept('type_not_set')).toEqual([2, 3]);
     expect(kept('type_to_confirm')).toEqual([4]);
     expect(kept('type_confirmed')).toEqual([0, 1, 5, 6]);
+  });
+
+  it('keeps the settled specs whose verdict does not conform as failing, as the Overview counts them', () => {
+    const verdicts = rowsOf(
+      dto({ conforms: false }), // 0 failing, no findings recorded
+      dto({ conforms: true, findings: 1 }), // 1 conforms
+      dto({ state: 'detected', conforms: false }), // 2 type not settled
+      authored({ conforms: false }), // 3 failing
+      dto({ state: 'not_a_document', conforms: false }) // 4 not a specification
+    );
+    expect(filterSpecRows(verdicts, { ...ALL, filter: 'failing' }).map((row) => verdicts.indexOf(row))).toEqual([0, 3]);
   });
 
   it('keeps nothing under With findings and Check needed while verdicts are unread', () => {

@@ -1,21 +1,5 @@
-.screen {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-  background: var(--card);
-}
-
 .body {
-  padding: 0 var(--space-6) var(--space-6);
-}
-
-.sort {
-  /* Label plus the longest value; below this the trigger clips its own text. */
-  min-width: 12rem;
-}
-
-.sortPrefix {
-  color: var(--muted-foreground);
+  min-width: 0;
 }
 
 .srOnly {
@@ -36,16 +20,16 @@
   color: var(--warning);
 }
 
+.cellSkeleton {
+  height: var(--text-body-line-height, 1.25rem);
+  width: 4.5rem;
+}
+
 .nameCell {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.cellSkeleton {
-  height: var(--text-body-line-height, 1.25rem);
-  width: 4.5rem;
 }
 
 .rowGlyph {
@@ -59,6 +43,15 @@
   block-size: var(--icon-size-md);
 }
 
+/* Project lifecycle's phase, in its own column; a project with none shows a muted dash. */
+.phase {
+  flex: none;
+}
+
+.noPhase {
+  color: var(--muted-foreground);
+}
+
 .name {
   min-width: 0;
   font-size: var(--text-body-size);
@@ -69,8 +62,7 @@
   white-space: nowrap;
 }
 
-.updated,
-.noData {
+.updated {
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line-height);
   color: var(--muted-foreground);
@@ -94,15 +86,4 @@
 
 .rowSkeleton {
   height: var(--space-6);
-}
-
-.state {
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-
-.empty {
-  margin-inline: auto;
-  border: 0;
-  white-space: normal;
 }

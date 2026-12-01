@@ -6,6 +6,10 @@ import {
 } from '@gears-frontx/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMfeBridgeFixture } from '../../../__test-utils__/createMfeBridgeFixture';
+import { stubResizeObserver } from '../../../__test-utils__/stubResizeObserver';
+
+// The kit's DataGrid measures its table.
+stubResizeObserver();
 
 type BridgeFixture = ReturnType<typeof createMfeBridgeFixture>;
 type TestBridge = BridgeFixture['bridge'];
@@ -63,7 +67,7 @@ vi.mock('./i18n', () => ({
 describe('blank-mfe lifecycle', () => {
   beforeEach(() => {
     getServiceMock.mockReturnValue({ getStatus: { type: 'status' } });
-    useScreenTranslationsMock.mockReturnValue({ t: (key: string) => key, loading: false });
+    useScreenTranslationsMock.mockReturnValue({ t: Object.assign((key: string) => key, { count: (key: string) => key }), loading: false });
     useApiQueryMock.mockReturnValue({
       data: {
         message: 'Blank MFE query example is active.',
@@ -80,7 +84,8 @@ describe('blank-mfe lifecycle', () => {
     vi.clearAllMocks();
   });
 
-  it('binds the shared MFE app to the lifecycle instance', async () => {
+  // The first import compiles the kit's DataGrid and its plugins: more than the default 15 s on a cold run.
+  it('binds the shared MFE app to the lifecycle instance', { timeout: 60_000 }, async () => {
     const module = await import('./lifecycle');
     const lifecycle = module.default;
 
@@ -106,8 +111,10 @@ describe('blank-mfe lifecycle', () => {
     // The key-echoing translation mock makes the placeholder's i18n keys
     // directly assertable.
     expect(await screen.findByText('title')).toBeTruthy();
-    expect(screen.getByText('description')).toBeTruthy();
-    expect(screen.getByText('coming_soon')).toBeTruthy();
+    // The scope's description is the help behind the title's "?".
+    expect(screen.getByRole('button', { name: 'help_label' })).toBeTruthy();
+    // The catalogue read answered nothing here: the library says it is empty.
+    expect(screen.getByText('empty')).toBeTruthy();
   });
 
   it('inherits base mount behavior from StudioMfeLifecycle', async () => {

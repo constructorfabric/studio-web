@@ -15,13 +15,15 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@gears-frontx/ui-kit';
-import { useEverLoaded, useThemedRoot, useWorkspace } from '@constructor-studio/mfe-shared';
+import { useEverLoaded, useWorkspace } from '@constructor-studio/mfe-shared';
+import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
 import { SpecQualityApiService } from '../../../../api/SpecQualityApiService';
 import { useSpecsSectionTranslations, useSpecsText } from '../../../../i18n';
 import { CHECK_CONFIRM_ABOVE, checkTargets } from '../../../../model/specsCheck';
 import { SPECS_CHECK_SLICE_KEY, checkRunning } from '../../../../slices/specsCheckSlice';
 import { requestSpecsCheck } from '../../../../actions/specsCheckActions';
 import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
+import { ConfirmTypesActions } from './ConfirmTypesActions';
 
 interface SpecsActionsProps {
   projectId: string;
@@ -62,6 +64,7 @@ export const SpecsActions: React.FC<SpecsActionsProps> = ({ projectId, projectNa
   return (
     <>
       {upload}
+      <ConfirmTypesActions projectId={projectId} workspaceId={workspace.id} />
       <span ref={findThemedRoot}>
         {disabledBy ? (
           <Tooltip>
@@ -78,6 +81,7 @@ export const SpecsActions: React.FC<SpecsActionsProps> = ({ projectId, projectNa
           <Button
             size="sm"
             icon={icon}
+            title={t('check_scope_hint')}
             onClick={() => (targets.length > CHECK_CONFIRM_ABOVE ? setConfirming(true) : start())}
           >
             {label}

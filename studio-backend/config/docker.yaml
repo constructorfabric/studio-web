@@ -100,6 +100,18 @@ logging:
     file: "logs/account-management.log"
     file_level: debug
 
+# Which of Studio's kits start (ADR-0079 §5, `src/composition.rs`): `all`,
+# `none` or a comma list of kit slugs, minus the `disabled` ones. A switched-off
+# kit's gear starts nothing: no tables, no tasks, no routes, no MCP tools, no
+# Overview blocks. Changing it needs a restart, not a rebuild. Compose passes
+# the two variables through when they are set.
+vendor:
+  studio:
+    kits:
+      edition: "${STUDIO_EDITION:-studio}"
+      enabled: "${STUDIO_KITS_ENABLED:-all}"
+      disabled: "${STUDIO_KITS_DISABLED:-}"
+
 gears:
   # Wrapper over the external spec-quality detector service (bloat / purpose /
   # leak / traceability). The service has its OWN bearer secret; it lives here
@@ -639,6 +651,10 @@ gears:
       # is provisioned deliberately, never claimed by whoever signs in.
       platform_admins:
         - "00000000-0000-4000-8000-000000000a11"
+      # The GitLab the realm's `gitlab` broker signs people in from, where a
+      # GitLab sign-in's photo is looked up (keycloak/GITLAB_SSO.md). Compose
+      # passes STUDIO_GITLAB_IDP_BASE_URL; empty means gitlab.com.
+      gitlab_url: "${STUDIO_GITLAB_URL:-}"
 
   studio-credstore-pg:
     database:
@@ -803,6 +819,11 @@ gears:
       # `graph` for the gear's own graph types and the index above.
       storage:
         artifacts: "model"
+      # Repository syncs run at once, 1..=8. Each holds its own memory peak:
+      # #563 held it to one after OOM kills (#561); chunked stores and PR
+      # linking in portions have lowered the peak since.
+      ingest:
+        parallel: ${STUDIO_INGEST_PARALLEL:-3}
 
   # ── studio-domain-model (the domain read model) ──
   # Every live domain object and relation as rows, so POST /query runs in
@@ -881,6 +902,13 @@ gears:
             header: "Authorization"
             prefix: "Bearer "
             secret_ref: "studio-assistant-llm-key"
+      # A thread's summary is generated with this catalogue model (the `id`
+      # of a static-mini-chat-model-policy-plugin entry below). Left empty the
+      # gear asks for `gpt-4.1-mini`, which no catalogue here lists, so every
+      # summary task was rejected (model_unavailable). Change it together with
+      # the catalogue. A literal: this block expands no environment variables.
+      thread_summary_worker:
+        summary_model_id: "gpt-5.2"
 
   static-mini-chat-model-policy-plugin:
     config:

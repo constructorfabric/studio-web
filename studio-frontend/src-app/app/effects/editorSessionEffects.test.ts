@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthSession, AuthStateEvent, FrontXApp } from '@gears-frontx/react';
+import { eventBus, type AuthSession, type AuthStateEvent, type FrontXApp } from '@gears-frontx/react';
 
 const { mockHas, mockGetService, publishFrameUrl, showNotice } = vi.hoisted(() => ({
   mockHas: vi.fn(),
@@ -32,6 +32,9 @@ import type { MfeEntryIframe } from '@/app/mfe/MfeHandlerIframe';
 import { APP_CONTEXT_SLICE_KEY } from '@/app/slices/appContextSlice';
 import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
+import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
+import { cloneProblems } from '@/kits/project-git/shell';
+import { frameChannel } from '@/kits/ide/frameBridge';
 import { DARK_THEME_ID } from '@/app/themes/dark';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
 import { DRACULA_THEME_ID } from '@/app/themes/dracula';
@@ -42,7 +45,11 @@ import reducer, {
   type EditorSessionPhase,
   type EditorSessionState,
 } from '@/app/slices/editorSessionSlice';
-import { EDITOR_FRAME_ENTRY, createEditorSession } from './editorSessionEffects';
+import { createEditorSession, isEditorFrame } from './editorSessionEffects';
+
+/** `space-mfe`'s entry (`src-app/mfe_packages/space-mfe/mfe.json`), the editor's frame. */
+const EDITOR_FRAME_ENTRY =
+  'gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1';
 
 const PROJECT = 'p1';
 const ORG = 'o1';
@@ -53,16 +60,22 @@ const FILE: StudioArtifact = { artifactId: 'a1', repository: 'acme/web', path: '
 const WORKSPACE = 'w1';
 /** A Studio document: no repository, and its title where a file has its path. */
 const DOCUMENT: StudioArtifact = { artifactId: 'd1', repository: '', path: 'Payments PRD', kind: 'document' };
+/** What the editor's kit declares it opens (space-mfe's `presentation.opens`). */
+const OPENS: ReadonlyMap<string, 'path' | 'workspace'> = new Map([
+  ['file', 'path'],
+  ['document', 'workspace'],
+]);
 const PROFILE = { id: 'u1', displayName: 'Ada Lovelace', email: 'ada@acme.test' };
 const VIEWER = { sub: 'u1', name: 'Ada Lovelace', email: 'ada@acme.test', kind: 'person' };
 const ANSWER_DEADLINE_MS = 2 * 60_000;
 
-const entry = (id: string): MfeEntryIframe => ({
+const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
+const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe => ({
   id,
   requiredProperties: [],
   actions: [],
   domainActions: [],
-  urlProperty: 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~',
+  urlProperty,
 });
 
 function refusal(status: number, detail?: string): Error {
@@ -172,7 +185,8 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
     })),
   };
   const launch = vi.fn();
-  const sessions = { launch: { fetch: launch }, session: vi.fn() };
+  const stopFetch = vi.fn().mockResolvedValue(undefined);
+  const sessions = { launch: { fetch: launch }, session: vi.fn(), stop: vi.fn(() => ({ fetch: stopFetch })) };
   const tasks = { run: vi.fn(), retry: vi.fn() };
   const accounts = {
     getTenantMetadata: vi.fn(() => ({
@@ -187,6 +201,18 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
       fetch: () => Promise.resolve({ items: [{ id: 'c1', scope: 'organization', secret_ref: 'ref-1' }] }),
     })),
   };
+  const cloneStatus = vi.fn(
+    (_params: { projectId: string }): { fetch: () => Promise<unknown> } => ({
+      fetch: () => Promise.resolve({ items: [], total: 0 }),
+    })
+  );
+  // The project-git kit's port, as its `shell.ts` fills it, over this stub.
+  resetShellPorts();
+  // The ide kit's frame channel, as its `shell.ts` fills the port for an IDE that hears its frame.
+  shellPortsContext.fill('ide', 'editor.connect', frameChannel);
+  shellPortsContext.fill('project-git', 'editor.cloneProblems', async (projectId) =>
+    cloneProblems(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof cloneProblems>[0] }).items)
+  );
   const services = new Map<unknown, unknown>([
     [StudioEventsApiService, events],
     [StudioSessionApiService, sessions],
@@ -199,8 +225,8 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
 
   const editor = createEditorSession(app);
   const open = (projectId = PROJECT, artifact: StudioArtifact | null = FILE): void =>
-    editor.sync({ projectId, orgId: ORG, editor: true, artifact });
-  const leave = (projectId = PROJECT): void => editor.sync({ projectId, orgId: ORG, editor: false, artifact: null });
+    editor.sync({ projectId, orgId: ORG, editor: true, artifact, opens: OPENS });
+  const leave = (projectId = PROJECT): void => editor.sync({ projectId, orgId: ORG, editor: false, artifact: null, opens: new Map() });
 
   // The iframe handler: one frame per address, told to the session's hook
   // before it loads; leaving the editor unmounts it, coming back mounts a new
@@ -257,6 +283,7 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
     sessions,
     tasks,
     accounts,
+    cloneStatus,
   };
 }
 
@@ -285,6 +312,38 @@ describe('createEditorSession', () => {
     expect(h.tasks.run).not.toHaveBeenCalled();
   });
 
+  it('Reload draws a fresh frame on the same session, and launches nothing', async () => {
+    const h = harness();
+    h.launch.mockResolvedValue(session('running'));
+    h.open();
+    await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
+    h.editor.reload();
+    expect(published()).toEqual([ADDRESS, null, ADDRESS]);
+    expect(h.launch).toHaveBeenCalledTimes(1);
+    expect(h.frames).toHaveLength(2);
+  });
+
+  it('Stop ends the session it shows, takes the frame away and says so; Try again starts a new one', async () => {
+    const h = harness();
+    h.launch.mockResolvedValue(session('running'));
+    h.open();
+    await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
+    await h.editor.stop();
+    expect(h.sessions.stop).toHaveBeenCalledWith('s1');
+    expect(published()).toEqual([ADDRESS, null]);
+    expect(h.state()).toMatchObject({ phase: 'failed', failure: { kind: 'ended' } });
+    h.editor.retry();
+    await vi.waitFor(() => expect(h.launch).toHaveBeenCalledTimes(2));
+  });
+
+  it('Reload and Stop do nothing before a session is up', async () => {
+    const h = harness();
+    h.editor.reload();
+    await h.editor.stop();
+    expect(published()).toEqual([]);
+    expect(h.sessions.stop).not.toHaveBeenCalled();
+  });
+
   it('launches: follows the run from the cursor, stays launching until task.succeeded, then publishes', async () => {
     const h = harness();
     h.launch.mockResolvedValue(session('starting', RUN));
@@ -303,6 +362,28 @@ describe('createEditorSession', () => {
     await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
     expect(published()).toEqual([ADDRESS]);
     await vi.waitFor(() => expect(h.disconnect).toHaveBeenCalledWith('connection-1'));
+  });
+
+  it('says which source could not be cloned while it launches, from the clone status', async () => {
+    const h = harness();
+    h.cloneStatus.mockReturnValue({
+      fetch: () =>
+        Promise.resolve({
+          items: [
+            { clone_url: 'https://git.test/acme/web.git', full_path: 'acme/web', state: 'failed', cause: 'branch_not_found', action: 'pick_branch', detail: 'gone' },
+            { clone_url: 'https://git.test/acme/api.git', full_path: 'acme/api', state: 'cloned' },
+          ],
+          total: 2,
+        }),
+    });
+    h.launch.mockResolvedValue(session('starting', RUN));
+    h.tasks.run.mockReturnValue({ fetch: vi.fn().mockResolvedValue(run('running')) });
+
+    h.open();
+    await vi.waitFor(() => expect(h.state().clones).toHaveLength(1));
+    expect(h.cloneStatus).toHaveBeenCalledWith({ projectId: PROJECT });
+    expect(h.state().clones[0]).toMatchObject({ repository: 'acme/web', cause: 'branch_not_found', detail: 'gone' });
+    expect(h.state().phase).toBe('launching');
   });
 
   it('ends failed with the run error when the backend gives up, and stops listening', async () => {
@@ -444,13 +525,17 @@ describe('createEditorSession', () => {
 
       h.open();
       await vi.waitFor(() => expect(h.stream.onComplete).not.toBeNull());
+      // The run is read until the stream mentions it (it may be filed under another tenant's stream)...
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(read).toHaveBeenCalledTimes(2);
+      h.stream.onEvent?.(taskEvent(1, 'task.running'));
       await vi.advanceTimersByTimeAsync(10_000);
-      // While the stream answers, nothing is polled.
-      expect(read).toHaveBeenCalledTimes(1);
+      // ...and while the stream answers, nothing more is polled.
+      expect(read).toHaveBeenCalledTimes(2);
 
       h.stream.onComplete?.();
       await vi.advanceTimersByTimeAsync(4_000);
-      expect(read).toHaveBeenCalledTimes(3);
+      expect(read).toHaveBeenCalledTimes(4);
       expect(read).toHaveBeenLastCalledWith({ staleTime: 0 });
 
       await vi.advanceTimersByTimeAsync(10 * 60_000);
@@ -567,7 +652,7 @@ describe('createEditorSession', () => {
     h.open();
     await vi.waitFor(() => expect(h.stream.onEvent).not.toBeNull());
 
-    h.editor.sync({ projectId: 'p2', orgId: ORG, editor: false, artifact: null });
+    h.editor.sync({ projectId: 'p2', orgId: ORG, editor: false, artifact: null, opens: new Map() });
     expect(published()).toEqual([null]);
     expect(h.state().phase).toBe('idle');
     await vi.waitFor(() => expect(h.disconnect).toHaveBeenCalled());
@@ -647,7 +732,7 @@ describe('createEditorSession', () => {
     h.open();
     await vi.waitFor(() => expect(h.launch).toHaveBeenCalled());
 
-    h.editor.sync({ projectId: 'p2', orgId: ORG, editor: false, artifact: null });
+    h.editor.sync({ projectId: 'p2', orgId: ORG, editor: false, artifact: null, opens: new Map() });
     answer.resolve(session('running'));
     await settle();
 
@@ -898,7 +983,7 @@ describe('createEditorSession', () => {
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()[0]).toEqual({
+      expect(h.frames[0]?.sent()[1]).toEqual({
         type: 'studio.init',
         theme: 'light',
         workspaceId: PROJECT,
@@ -923,7 +1008,7 @@ describe('createEditorSession', () => {
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[0]?.sent()[0]).toMatchObject({ type: 'studio.init', theme: editor });
+      expect(h.frames[0]?.sent()[1]).toMatchObject({ type: 'studio.init', theme: editor });
     });
 
     it('says only what it knows: no viewer without a profile, no name for an unnamed project, no token but a bearer one', async () => {
@@ -935,7 +1020,7 @@ describe('createEditorSession', () => {
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
       h.authEvent({ state: 'authenticated', session: { kind: 'cookie' } });
 
-      expect(h.frames[0]?.sent()[0]).toEqual({ type: 'studio.init', theme: 'light', workspaceId: PROJECT });
+      expect(h.frames[0]?.sent()[1]).toEqual({ type: 'studio.init', theme: 'light', workspaceId: PROJECT });
       expect(h.frames[0]?.types()).not.toContain('studio.token');
     });
 
@@ -949,6 +1034,7 @@ describe('createEditorSession', () => {
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
       expect(h.frames[0]?.sent()[0]).not.toHaveProperty('apiToken');
+      expect(h.frames[0]?.sent()[1]).not.toHaveProperty('apiToken');
       expect(warn).toHaveBeenCalledWith('[editor-session] no session for the editor:', 'IdP unreachable');
       warn.mockRestore();
     });
@@ -983,7 +1069,11 @@ describe('createEditorSession', () => {
       await settle();
       h.frames[0]?.load();
 
-      expect(h.frames[0]?.sent().map((message) => message.apiToken).filter(Boolean)).toEqual(['T2', 'T2']);
+      expect(h.frames[0]?.sent().map((message) => message.apiToken).filter(Boolean)).toEqual([
+        'T2', // the renewal
+        'T2', // the reload's greeting, ide.init
+        'T2', // and studio.init
+      ]);
     });
 
     it('takes no token from the read of a frame that has gone', async () => {
@@ -1040,7 +1130,7 @@ describe('createEditorSession', () => {
       await vi.waitFor(() => expect(h.frames).toHaveLength(2));
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-      expect(h.frames[1]?.sent()[0]).toMatchObject({ type: 'studio.init', workspaceId: 'p2' });
+      expect(h.frames[1]?.sent()[1]).toMatchObject({ type: 'studio.init', workspaceId: 'p2' });
       expect(h.frames[1]?.types()).not.toContain('studio.openInEditor');
     });
 
@@ -1171,29 +1261,65 @@ describe('createEditorSession', () => {
       ]);
     });
 
-    it("says the catalogue is not in the portal when the IDE asks for a component's page", async () => {
+    it('hands an artifact the IDE asks for to the shell, as any artifact-open', async () => {
       const h = harness();
+      const requested = vi.fn();
+      const off = eventBus.on('app/context/artifact/requested', requested);
       h.launch.mockResolvedValue(session('running'));
       h.open();
       await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
       h.frames[0]?.answer({ type: 'studio.openComponent', name: 'cf-gears-api-gateway' });
 
-      expect(showNotice).toHaveBeenCalledWith({ kind: 'info', text: 'shell:editor_component_unavailable' });
+      expect(requested).toHaveBeenCalledWith({
+        projectId: PROJECT,
+        kind: 'component',
+        artifactId: 'cf-gears-api-gateway',
+        repository: '',
+        path: 'cf-gears-api-gateway',
+      });
+      off.unsubscribe();
     });
 
-    it("attaches to the entry space-mfe declares", () => {
-      const manifest = join(dirname(fileURLToPath(import.meta.url)), '../../mfe_packages/space-mfe/mfe.json');
-      const { entries } = JSON.parse(readFileSync(manifest, 'utf-8')) as { entries: { id: string }[] };
+    it('takes the IDE for answered where no kit fills editor.connect', async () => {
+      const h = harness();
+      resetShellPorts();
+      h.ide.answers = false;
+      h.launch.mockResolvedValue(session('running'));
+      h.open();
+      await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
+      expect(h.frames[0]?.sent()).toEqual([]);
+    });
 
-      expect(entries.map((declared) => declared.id)).toContain(EDITOR_FRAME_ENTRY);
+    it('keeps the IDE the launch named, and its capabilities', async () => {
+      const h = harness();
+      h.launch.mockResolvedValue({ ...session('running'), ide: { id: 'vscode', capabilities: ['open_file'] } });
+      h.open();
+      await vi.waitFor(() => expect(h.state().runtime).toEqual({ id: 'vscode', capabilities: ['open_file'] }));
+    });
+
+    it("attaches to the entry space-mfe declares, by the editor's frame-url property and not by its id", () => {
+      const manifest = join(dirname(fileURLToPath(import.meta.url)), '../../mfe_packages/space-mfe/mfe.json');
+      const { entries } = JSON.parse(readFileSync(manifest, 'utf-8')) as { entries: { id: string; urlProperty?: string }[] };
+
+      expect(entries.filter(isEditorFrame).map((declared) => declared.id)).toEqual([EDITOR_FRAME_ENTRY]);
+    });
+
+    it('opens without a clone status where no kit fills the port', async () => {
+      const h = harness();
+      resetShellPorts();
+      h.launch.mockResolvedValue(session('running'));
+      h.open();
+      await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
+      expect(h.cloneStatus).not.toHaveBeenCalled();
+      expect(h.state().clones).toEqual([]);
     });
 
     it("attaches to the editor's frame only", () => {
       const h = harness();
       const other = stubFrame(ADDRESS, () => h.ide.answers);
 
-      expect(h.editor.frame(other.frame, entry('gts.frontx.mfes.mfe.entry.v1~acme.fixture.v1'))).toBeUndefined();
+      expect(h.editor.frame(other.frame, entry('gts.frontx.mfes.mfe.entry.v1~acme.fixture.v1', 'gts.frontx.mfes.comm.shared_property.v1~acme.fixture.url.v1~'))).toBeUndefined();
       other.load();
       expect(other.sent()).toEqual([]);
     });

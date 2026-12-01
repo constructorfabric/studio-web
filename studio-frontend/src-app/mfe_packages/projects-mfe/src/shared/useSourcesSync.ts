@@ -30,9 +30,11 @@ export function useSourcesSync({
 }: Params): void {
   const ingest = apiRegistry.getService(ArtifactIngestApiService);
   // @cpt-begin:cpt-studiofrontend-algo-project-sources-sync-missing:p2:inst-4
-  const nodes = useApiQuery(ingest.nodes(repositoryNodesParams(projectId)));
+  // No useMemo: the query keys on the values, and the descriptor is new each render anyway.
+  const nodesParams = repositoryNodesParams(projectId, orgId);
+  const nodes = useApiQuery(ingest.nodes(nodesParams));
   // @cpt-end:cpt-studiofrontend-algo-project-sources-sync-missing:p2:inst-4
-  const { byId, loading, failed } = useSourceConnections(orgId);
+  const { byId, loading, failed } = useSourceConnections(orgId, projectId);
   const { repos: lines, lookedUp } = useProjectImport(projectId);
 
   const repoNodes = nodes.data?.nodes ?? null;

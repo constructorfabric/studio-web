@@ -10,7 +10,7 @@ use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::access::NotReachable;
+use super::access::{NotReachable, TermsPending};
 use super::driver::NoCapacity;
 use super::service::{RepoKind, RepoSpec, Session, SessionService};
 
@@ -177,6 +177,23 @@ pub struct SessionDto {
     /// database — then the caller polls this endpoint as it always did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ready_run_id: Option<String>,
+    /// The IDE the session runs and what it can do (ADR-0080). Absent for a
+    /// session whose IDE this build no longer has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ide: Option<SessionIdeDto>,
+}
+
+/// The IDE a session runs (ADR-0080), for a portal deciding what to offer.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SessionIdeDto {
+    /// `theia` or `vscode`.
+    pub id: String,
+    /// What a person calls it.
+    pub label: String,
+    /// What it can be asked to do (`ide-bridge/protocol.json`,
+    /// `capabilities`): a portal does not offer what is not listed.
+    pub capabilities: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -203,6 +220,15 @@ fn to_dto(svc: &SessionService, s: Session) -> SessionDto {
         sources: s.sources,
         // Only a launch queues a probe; a plain read is not waiting for one.
         ready_run_id: None,
+        ide: s.ide.map(|runtime| SessionIdeDto {
+            id: runtime.id.to_owned(),
+            label: runtime.label.to_owned(),
+            capabilities: runtime
+                .capability_names()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        }),
     }
 }
 
@@ -218,7 +244,7 @@ fn note_launch_clones(
     clones: Vec<(String, super::launch_sources::LaunchClone)>,
 ) {
     use super::launch_sources::LaunchClone;
-    use crate::artifact_ingest::port::{
+    use crate::clone_outcomes::{
         CloneChannel, CloneFailure, CloneOutcome, CloneOutcomes, clone_order,
     };
 
@@ -383,6 +409,17 @@ async fn create_session(
             if let Some(refused) = e.downcast_ref::<NotReachable>() {
                 return StudioSessionError::not_found("Workspace not found")
                     .with_resource(refused.workspace_id.to_string())
+                    .create();
+            }
+            // Terms to accept first (ADR-0081 §3): the caller reaches the
+            // workspace, so saying why is no leak.
+            if let Some(pending) = e.downcast_ref::<TermsPending>() {
+                return StudioSessionError::failed_precondition()
+                    .with_precondition_violation(
+                        "terms".to_owned(),
+                        pending.to_string(),
+                        "TERMS_NOT_ACCEPTED",
+                    )
                     .create();
             }
             match e.downcast_ref::<NoCapacity>() {

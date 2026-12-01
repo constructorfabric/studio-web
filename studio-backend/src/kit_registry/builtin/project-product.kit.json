@@ -8,6 +8,27 @@
   "levels": [
     "project"
   ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Product",
+      "route": "/product",
+      "mfe": "product-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Components",
+      "route": "/project-components",
+      "mfe": "product-mfe"
+    }
+  ],
+  "requires": [
+    "components",
+    "project-git",
+    "project-specs"
+  ],
   "model": {
     "properties": [
       {
@@ -64,6 +85,7 @@
       "GET /studio-components-catalog/v1/project-components",
       "GET /studio-artifact-ingest/v1/nodes",
       "GET /studio-tasks/v1/runs/{id}",
+      "GET /studio-environments/v1/infra-plans",
       "GET /studio-connector/v1/connections",
       "GET /studio-documents/v1/workspaces/{workspace_id}/capabilities",
       "GET /studio-documents/v1/project-domain-model",
@@ -79,16 +101,28 @@
       "PUT /studio-product/v1/projects/{project_id}/product",
       "PUT /studio-product/v1/project-assembly-strategy",
       "POST /studio-product/v1/product-description-revisions",
+      "POST /studio-product/v1/product-check-runs",
       "PUT /studio-product/v1/product-infra",
       "PUT /studio-product/v1/product-kind",
       "PUT /studio-product/v1/gear-explanations/{gear_id}",
       "POST /studio-product/v1/gear-explanations/{gear_id}/generations",
       "POST /studio-spec-mapping/v1/decisions",
       "POST /studio-components-catalog/v1/sync",
-      "PUT /studio-components-catalog/v1/sources"
+      "PUT /studio-components-catalog/v1/sources",
+      "POST /studio-components-catalog/v1/project-components/refresh"
     ]
   },
   "gears": [
+    {
+      "gear": "studio-components-catalog",
+      "types": [
+        "project-component",
+        "project-component-view"
+      ],
+      "routes": [
+        "POST /studio-components-catalog/v1/project-components/refresh"
+      ]
+    },
     {
       "gear": "studio-product",
       "types": [
@@ -104,6 +138,7 @@
         "product_record",
         "product_check",
         "product_description_check",
+        "product_check_queue",
         "product_infra",
         "product_description_edit",
         "product_description_outline",
@@ -116,6 +151,7 @@
         "PUT /studio-product/v1/projects/{project_id}/product",
         "PUT /studio-product/v1/project-assembly-strategy",
         "POST /studio-product/v1/product-description-revisions",
+        "POST /studio-product/v1/product-check-runs",
         "PUT /studio-product/v1/product-infra",
         "PUT /studio-product/v1/product-kind",
         "PUT /studio-product/v1/gear-explanations/{gear_id}",

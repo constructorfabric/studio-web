@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 255,
+  "open_violations": 257,
   "operations": [
     {
       "method": "DELETE",
@@ -573,6 +573,21 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-user/v1/platform/grants/{grant_id}",
+      "operation_id": "studio_user.delete_platform_grant",
+      "tag": "StudioUser",
+      "summary": "Take a grant back",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-user/v1/users/{user_id}/memberships/{org_id}",
       "operation_id": "studio_user.delete_membership",
       "tag": "StudioUser",
@@ -629,6 +644,7 @@
       ],
       "errors": [
         "401",
+        "403",
         "500"
       ]
     },
@@ -661,6 +677,20 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-artifact-ingest/v1/outputs/{output_id}/content",
+      "operation_id": "studio_artifact_ingest.get_output_content",
+      "tag": "StudioArtifactIngest",
+      "summary": "One output's file, streamed through Studio",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "404",
         "500"
       ]
     },
@@ -709,6 +739,7 @@
       "errors": [
         "400",
         "401",
+        "403",
         "500"
       ]
     },
@@ -991,6 +1022,7 @@
       "errors": [
         "400",
         "401",
+        "404",
         "500"
       ]
     },
@@ -1210,6 +1242,8 @@
       ],
       "errors": [
         "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -2162,6 +2196,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-documents/v1/spec-pipeline/state",
+      "operation_id": "studio_documents.get_spec_pipeline",
+      "tag": "StudioDocuments",
+      "summary": "A project's automatic spec pipeline: its settings and how each step last went",
+      "authenticated": true,
+      "responses": [
+        "SpecPipelineDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-documents/v1/spec-rows",
       "operation_id": "studio_documents.list_spec_rows",
       "tag": "StudioDocuments",
@@ -2529,6 +2580,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-environments/v1/builds/{build_id}/images",
+      "operation_id": "studio_environments.get_research_build_images",
+      "tag": "",
+      "summary": "What Constructor Research says of each image of a Research build, now",
+      "authenticated": true,
+      "responses": [
+        "ResearchImagesDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-environments/v1/builds/{build_id}/log",
       "operation_id": "studio_environments.get_build_log",
       "tag": "",
@@ -2740,6 +2808,23 @@
       "errors": [
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-environments/v1/infra-plans",
+      "operation_id": "studio_environments.list_infra_plans",
+      "tag": "",
+      "summary": "What a deploy does with a project's infra services, in every environment",
+      "authenticated": true,
+      "responses": [
+        "InfraPlanListDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -3930,6 +4015,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-product/v1/gears-matcher-settings",
+      "operation_id": "studio_product.get_gears_matcher_settings",
+      "tag": "StudioProduct",
+      "summary": "The gears-matcher service's run settings",
+      "authenticated": true,
+      "responses": [
+        "MatcherSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-product/v1/inbox/gear-match-questions",
       "operation_id": "studio_product.list_inbox_gear_match_questions",
       "tag": "StudioProduct",
@@ -4914,6 +5016,38 @@
     },
     {
       "method": "GET",
+      "path": "/studio-user/v1/me/platform-roles",
+      "operation_id": "studio_user.get_my_platform_roles",
+      "tag": "StudioUser",
+      "summary": "The caller's platform roles",
+      "authenticated": true,
+      "responses": [
+        "MyPlatformRolesDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/me/terms",
+      "operation_id": "studio_user.list_my_pending_terms",
+      "tag": "StudioUser",
+      "summary": "The terms the caller has yet to accept in an organization",
+      "authenticated": true,
+      "responses": [
+        "TermsListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-user/v1/me/ui-preferences",
       "operation_id": "studio_user.get_my_ui_preferences",
       "tag": "StudioUser",
@@ -4976,6 +5110,54 @@
         "401",
         "403",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/platform/grants",
+      "operation_id": "studio_user.list_platform_grants",
+      "tag": "StudioUser",
+      "summary": "Platform resources granted to organizations",
+      "authenticated": true,
+      "responses": [
+        "PlatformGrantListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/platform/roles",
+      "operation_id": "studio_user.list_platform_roles",
+      "tag": "StudioUser",
+      "summary": "Everybody who holds a platform role",
+      "authenticated": true,
+      "responses": [
+        "PlatformRoleHolderListDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-user/v1/platform/terms",
+      "operation_id": "studio_user.list_terms",
+      "tag": "StudioUser",
+      "summary": "The latest version of each audience's terms",
+      "authenticated": true,
+      "responses": [
+        "TermsListDto"
+      ],
+      "errors": [
+        "401",
         "500"
       ]
     },
@@ -5354,6 +5536,23 @@
     },
     {
       "method": "POST",
+      "path": "/studio-components-catalog/v1/project-components/refresh",
+      "operation_id": "studio_components_catalog.enqueue_project_components",
+      "tag": "StudioComponentsCatalog",
+      "summary": "Compute a project's components again from what its syncs stored",
+      "authenticated": true,
+      "responses": [
+        "CatalogSyncEnqueued"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-components-catalog/v1/publications",
       "operation_id": "studio_components_catalog.create_publication",
       "tag": "StudioComponentsCatalog",
@@ -5530,6 +5729,7 @@
         "400",
         "401",
         "403",
+        "404",
         "500"
       ]
     },
@@ -5723,6 +5923,25 @@
       "errors": [
         "400",
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-documents/v1/document-bindings/confirm",
+      "operation_id": "studio_documents.confirm_binding_types",
+      "tag": "StudioDocuments",
+      "summary": "Confirm the proposed types of many document bindings",
+      "authenticated": true,
+      "request": "ConfirmTypesDto",
+      "responses": [
+        "ConfirmTypesResultDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]
@@ -6333,6 +6552,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-documents/v1/spec-pipeline/runs",
+      "operation_id": "studio_documents.run_spec_pipeline",
+      "tag": "StudioDocuments",
+      "summary": "Run a project's spec pipeline now",
+      "authenticated": true,
+      "request": "SpecPipelineRunRequest",
+      "responses": [
+        "SpecPipelineRunDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-documents/v1/workspaces/{workspace_id}/capabilities",
       "operation_id": "studio_documents.upsert_capability",
       "tag": "StudioDocuments",
@@ -6720,6 +6957,25 @@
       "request": "StudioBuildRequest",
       "responses": [
         "BuildPlanDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-environments/v1/builds/{build_id}/deploy",
+      "operation_id": "studio_environments.run_built_images",
+      "tag": "",
+      "summary": "Deploy the images a Research build made, building nothing",
+      "authenticated": true,
+      "request": "DeployBuiltImagesRequest",
+      "responses": [
+        "EnvironmentDeploymentDto"
       ],
       "errors": [
         "400",
@@ -7597,6 +7853,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-product/v1/product-check-runs",
+      "operation_id": "studio_product.create_product_check_run",
+      "tag": "StudioProduct",
+      "summary": "Queue a check of the product's saved description",
+      "authenticated": true,
+      "request": "ProductCheckRunRequest",
+      "responses": [
+        "ProductCheckRunDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-product/v1/product-description-checks",
       "operation_id": "studio_product.create_product_description_check",
       "tag": "StudioProduct",
@@ -8139,6 +8413,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-theia/v1/workspaces/{workspace_id}/documents/open",
+      "operation_id": "studio_theia.open_document",
+      "tag": "StudioTheia",
+      "summary": "Open a portal document in the running IDE",
+      "authenticated": true,
+      "request": "OpenDocumentRequest",
+      "responses": [
+        "OpenDocumentDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/open",
       "operation_id": "studio_theia.open_in_editor",
       "tag": "StudioTheia",
@@ -8280,6 +8572,22 @@
     },
     {
       "method": "POST",
+      "path": "/studio-user/v1/me/terms/acceptances",
+      "operation_id": "studio_user.create_my_terms_acceptance",
+      "tag": "StudioUser",
+      "summary": "Accept a version of an audience's terms in an organization",
+      "authenticated": true,
+      "request": "AcceptTermsRequest",
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-user/v1/merge",
       "operation_id": "studio_user.merge_users",
       "tag": "StudioUser",
@@ -8306,6 +8614,42 @@
       "request": "InviteRequest",
       "responses": [
         "InvitationCreatedDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-user/v1/platform/grants",
+      "operation_id": "studio_user.create_platform_grant",
+      "tag": "StudioUser",
+      "summary": "Grant a platform resource to an organization",
+      "authenticated": true,
+      "request": "CreatePlatformGrantRequest",
+      "responses": [
+        "PlatformGrantDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-user/v1/platform/terms",
+      "operation_id": "studio_user.create_terms",
+      "tag": "StudioUser",
+      "summary": "Publish the next version of an audience's terms",
+      "authenticated": true,
+      "request": "PublishTermsRequest",
+      "responses": [
+        "TermsDto"
       ],
       "errors": [
         "400",
@@ -8521,6 +8865,24 @@
       "request": "ApplicationPartInput",
       "responses": [
         "ApplicationPartDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-documents/v1/spec-pipeline/settings",
+      "operation_id": "studio_documents.update_spec_pipeline_settings",
+      "tag": "StudioDocuments",
+      "summary": "Turn a project's spec pipeline on or off, and set its auto-confirm threshold",
+      "authenticated": true,
+      "request": "SpecPipelineSettingsRequest",
+      "responses": [
+        "SpecPipelineDto"
       ],
       "errors": [
         "400",
@@ -9083,6 +9445,25 @@
     },
     {
       "method": "PUT",
+      "path": "/studio-product/v1/gears-matcher-settings",
+      "operation_id": "studio_product.upsert_gears_matcher_settings",
+      "tag": "StudioProduct",
+      "summary": "Change the gears-matcher service's run settings",
+      "authenticated": true,
+      "request": "SetMatcherSettingsRequest",
+      "responses": [
+        "MatcherSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
       "path": "/studio-product/v1/product-infra",
       "operation_id": "studio_product.update_product_infra",
       "tag": "StudioProduct",
@@ -9446,6 +9827,25 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-user/v1/platform/roles/{person_id}",
+      "operation_id": "studio_user.update_platform_roles",
+      "tag": "StudioUser",
+      "summary": "Give a person exactly these platform roles",
+      "authenticated": true,
+      "request": "SetPlatformRolesRequest",
+      "responses": [
+        "PlatformRoleHolderDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

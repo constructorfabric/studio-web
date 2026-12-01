@@ -36,6 +36,7 @@
 //! `.../gears-rust.git`), or `STUDIO_GEARBOX_CORPUS_ID`. No organization's
 //! settings or sync can change either.
 
+use crate::plural::plural;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -245,10 +246,10 @@ impl EngineCatalogue {
                 .map(|(c, n)| format!("{c} \u{d7}{n}"))
                 .collect();
             Some(format!(
-                "the gear engine read no gear from the repository `{id}`: {} error(s) ({}), \
+                "the gear engine read no gear from the repository `{id}`: {} ({}), \
                  first: {}. The repository has likely moved to a GDL this engine cannot read; \
                  point the deployment at a ref this engine reads, or move the engine",
-                errors.len(),
+                plural(errors.len(), "error", "errors"),
                 codes.join(", "),
                 first.message
             ))
@@ -2623,6 +2624,15 @@ fn inside_home(dir: &Path, home: &Path) -> bool {
     canon(dir).starts_with(canon(home))
 }
 
+/// Whether `root` is the home repository's own (ADR-0060 §6): a directory
+/// inside its checkout, or another checkout of the same repository -- an
+/// organization's project root read from it at another commit. Either way
+/// the home stands in for it; kept beside it, the engine scanned the same
+/// gears twice (each declared twice, GBX0105) and took three times as long.
+fn of_home(root: &Root, home: &HomeCheckout) -> bool {
+    inside_home(&root.dir, &home.dir) || (!root.repo.is_empty() && root.repo == repo_key(&home.url))
+}
+
 /// `corpus` with the home repository's own catalogue laid over it
 /// (ADR-0060 §6): the corpus's gears read from roots inside the home
 /// repository (`inside`) give way to the home's, which are named by the
@@ -2721,7 +2731,7 @@ impl std::fmt::Display for HomeStillReading {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "the project's repository {} is still being read for its gears; try again in a minute",
+            "the project's repository {} is not read on the server yet (its clone or its gear catalogue is still being made); a queued check reads it, try again in a minute",
             self.0
         )
     }
@@ -2894,6 +2904,10 @@ struct Root {
     id: String,
     dir: PathBuf,
     commit: Option<String>,
+    /// The repository it is a checkout of, as [`repo_key`] spells it: two
+    /// checkouts of one repository (a project root, and the project's home
+    /// read at another commit) are one source to the engine.
+    repo: String,
 }
 
 /// Whether a catalogue the engine read over `before` still describes
@@ -3105,6 +3119,7 @@ impl Syncer {
                         id: r.id.clone(),
                         dir,
                         commit: c.commit,
+                        repo: repo_key(&r.source.url),
                     });
                 }
                 Err(e) => match previous.and_then(|p| p.roots.iter().find(|x| x.id == r.id)) {
@@ -3163,8 +3178,6 @@ fn checkout_root(
     locks: &CheckoutLocks,
     r: &GearRoot,
 ) -> anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult> {
-    let s = &r.source;
-    let git_ref = Some(s.git_ref.as_str()).filter(|g| !g.trim().is_empty());
     // `gearbox-roots/<key>/<source id>`: the engine names a root by its
     // directory -- the real one, after links are followed -- so the checkout
     // itself carries the id; the key keeps two repositories apart.
@@ -3177,13 +3190,9 @@ fn checkout_root(
             .or_default(),
     );
     let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
-    crate::connectors::sdk::git_checkout::clone_or_update_into(
-        &dir,
-        &s.url,
-        &s.username,
-        &s.token,
-        git_ref,
-    )
+    // A project's root is copied from the project's checkout on this server;
+    // a gear repository's is fetched (in the background refresh).
+    fetch_source(&dir, &r.source)
 }
 
 /// Keys with a refresh running, so a second one is not started beside it.
@@ -3352,6 +3361,40 @@ pub struct CorpusSource {
     /// Held in memory only, for the refresh fetch; never logged or returned.
     pub token: String,
     pub git_ref: String,
+    /// A project source's one checkout on this server
+    /// (`artifact_ingest::port::ProjectCheckout`). Set, the copy under the
+    /// engine's working directory is filled from it, at the commit its last
+    /// sync read, from the local disk alone: `url` and `token` then only name
+    /// the repository (and serve the IDE's corpus relay), and the provider is
+    /// never fetched for it here.
+    pub local: Option<PathBuf>,
+}
+
+/// Bring `dir` to what `s` names: from its project checkout when it has one
+/// ([`CorpusSource::local`], local disk only), else fetched from its URL.
+/// Blocking.
+fn fetch_source(
+    dir: &Path,
+    s: &CorpusSource,
+) -> anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult> {
+    use crate::connectors::sdk::git_checkout;
+    if let Some(local) = &s.local {
+        let rev = git_checkout::synced_commit(local).ok_or_else(|| {
+            anyhow::anyhow!(
+                "{} has no checkout on this server yet: sync the project first",
+                s.repo
+            )
+        })?;
+        if git_checkout::head_commit(dir).as_deref() == Some(rev.as_str()) {
+            return Ok(git_checkout::CloneResult {
+                dir: dir.to_path_buf(),
+                commit: Some(rev),
+            });
+        }
+        return git_checkout::mirror_local_into(dir, local, &rev);
+    }
+    let git_ref = Some(s.git_ref.as_str()).filter(|g| !g.trim().is_empty());
+    git_checkout::clone_or_update_into(dir, &s.url, &s.username, &s.token, git_ref)
 }
 
 /// Home repositories' catalogues by checkout and commit (ADR-0060 §6).
@@ -3448,6 +3491,7 @@ fn deployment_roots(cfg: &GearboxConfig) -> Vec<GearRoot> {
             username: "x-access-token".to_string(),
             token: String::new(),
             git_ref: cfg.corpus_ref.clone(),
+            local: None,
         },
         connection_id: None,
         organization: false,
@@ -3498,11 +3542,14 @@ impl Gearbox {
         dir: &Path,
         source: &CorpusSource,
     ) -> anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult> {
-        if let Some((at, c)) = self
-            .home_fetches
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(dir)
+        // A copy of a project's checkout is cheap to bring up to date (local
+        // disk) and must follow its sync, so it is never served from here.
+        if source.local.is_none()
+            && let Some((at, c)) = self
+                .home_fetches
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(dir)
             && at.elapsed() < self.cfg.refresh
             && c.dir.is_dir()
         {
@@ -3514,6 +3561,32 @@ impl Gearbox {
             .unwrap_or_else(|p| p.into_inner())
             .insert(dir.to_path_buf(), (Instant::now(), c.clone()));
         Ok(c)
+    }
+
+    /// `dir`'s checkout as it already is on the server: no fetch, so a read
+    /// never waits on the provider (a fetch belongs to a sync or a queued
+    /// check). The commit is the one the last fetch left checked out; `None`
+    /// when nothing was cloned there yet. Blocking (one local `rev-parse`).
+    pub fn home_as_cloned(
+        &self,
+        dir: &Path,
+    ) -> Option<crate::connectors::sdk::git_checkout::CloneResult> {
+        if let Some((_, c)) = self
+            .home_fetches
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(dir)
+            && c.dir.is_dir()
+        {
+            return Some(c.clone());
+        }
+        if !dir.join(".git").exists() {
+            return None;
+        }
+        Some(crate::connectors::sdk::git_checkout::CloneResult {
+            dir: dir.to_path_buf(),
+            commit: crate::connectors::sdk::git_checkout::head_commit(dir),
+        })
     }
 
     /// The engine's catalogue of a home repository alone, read once per
@@ -3635,14 +3708,7 @@ impl Gearbox {
                 .or_default(),
         );
         let _held = lock.lock().unwrap_or_else(|p| p.into_inner());
-        let git_ref = Some(source.git_ref.as_str()).filter(|g| !g.trim().is_empty());
-        crate::connectors::sdk::git_checkout::clone_or_update_into(
-            dir,
-            &source.url,
-            &source.username,
-            &source.token,
-            git_ref,
-        )
+        fetch_source(dir, source)
     }
 
     /// Replace organization `org`'s projects' product files.
@@ -3903,8 +3969,23 @@ impl Gearbox {
         Some((root.source.url, root.source.token))
     }
 
+    /// Where [`Self::checkout`] keeps `source`, when a checkout of it is there
+    /// already: no fetch, for a request that must not wait on the provider.
+    pub fn checkout_as_is(&self, source: &CorpusSource) -> Option<PathBuf> {
+        let dir = self
+            .cfg
+            .workdir
+            .join(crate::connectors::sdk::git_checkout::checkout_key(
+                &source.key,
+                &source.repo,
+            ));
+        dir.join(".git").is_dir().then_some(dir)
+    }
+
     /// Check `source` out (or bring its checkout up to date) under the engine's
-    /// working directory, and say where.
+    /// working directory, and say where. A background sync's call (the
+    /// catalogue's), never a request's: a request takes
+    /// [`Self::checkout_as_is`].
     ///
     /// The component catalogue reads its gears' files from here too, so one
     /// clone serves the catalogue, the previews and the IDE: the key namespaces
@@ -4083,19 +4164,32 @@ impl Gearbox {
                 return Ok(loaded);
             }
         }
-        let _syncing = cell.sync.lock().await;
-        // Another request may have brought it in while this one waited.
-        if let Some(loaded) = cell
-            .corpus
-            .lock()
-            .await
-            .as_ref()
-            .filter(|c| c.generation == generation)
-            .and_then(Corpus::loaded)
-        {
-            return Ok(loaded);
-        }
-        self.syncer().sync(&cell, &wanted, generation, true).await
+        // The sync runs on a task of its own, never in the request's future.
+        // The gateway drops a request at 30 s; a sync dropped with it stored
+        // nothing, and the next request waiting on `sync` started over with
+        // whatever was left of its own 30 s. On the stand (2026-11-24) a cold
+        // organization corpus took ~17 s, so every request of a screen took
+        // the lock late, was cut off in turn, and the scope never loaded: a
+        // 504 for every call, warm or cold. Detached, the first sync finishes
+        // whoever waits for it, and the next request reads what it stored.
+        let syncer = self.syncer();
+        tokio::spawn(async move {
+            let _syncing = cell.sync.lock().await;
+            // Another request may have brought it in while this one waited.
+            if let Some(loaded) = cell
+                .corpus
+                .lock()
+                .await
+                .as_ref()
+                .filter(|c| c.generation == generation)
+                .and_then(Corpus::loaded)
+            {
+                return Ok(loaded);
+            }
+            syncer.sync(&cell, &wanted, generation, true).await
+        })
+        .await
+        .context("corpus sync task")?
     }
 
     /// Refresh `cell` on a task of its own, unless a refresh of it is running
@@ -4486,7 +4580,7 @@ impl Gearbox {
             Some(home) => loaded
                 .roots
                 .iter()
-                .filter(|r| inside_home(&r.dir, &home.dir))
+                .filter(|r| of_home(r, home))
                 .map(|r| r.id.clone())
                 .collect(),
             None => BTreeSet::new(),
@@ -4563,26 +4657,29 @@ impl Gearbox {
             .acquire()
             .await
             .context("the preview queue is closed")?;
-        let (mut named, catalogue) = (loaded.named(), &loaded.catalogue);
+        let catalogue = &loaded.catalogue;
         let mut keyed = loaded.roots.clone();
-        // The home repository instead of the corpus's roots inside it
-        // (ADR-0060 §6), so its `path(...)` sources resolve as in a build.
+        // The home repository instead of the corpus's roots of it (ADR-0060
+        // §6), so its `path(...)` sources resolve as in a build.
         if let Some(home) = &input.home {
-            named.retain(|(_, dir)| !inside_home(dir, &home.dir));
-            keyed.retain(|r| !inside_home(&r.dir, &home.dir));
-            named.push((home.id.clone(), home.dir.clone()));
+            keyed.retain(|r| !of_home(r, home));
             keyed.push(Root {
                 id: home.id.clone(),
                 dir: home.dir.clone(),
                 commit: home.commit.clone(),
+                repo: repo_key(&home.url),
             });
         }
+        let named: Vec<(String, PathBuf)> = keyed
+            .iter()
+            .map(|r| (r.id.clone(), r.dir.clone()))
+            .collect();
         let gdl_checked = if input.development {
             development_profile(&product_gdl, &input.profile)
         } else {
             product_gdl.clone()
         };
-        let home_dir = input.home.as_ref().map(|h| h.dir.clone());
+        let home_at = input.home.as_ref().map(|h| (h.id.clone(), h.dir.clone()));
         let key = input
             .reuse
             .then(|| {
@@ -4626,7 +4723,9 @@ impl Gearbox {
                         &product_path,
                         &gdl,
                         &profile,
-                        home_dir.as_deref(),
+                        home_at
+                            .as_ref()
+                            .map(|(id, dir)| (id.as_str(), dir.as_path())),
                     )?;
                     if let Some(k) = key {
                         evaluations
@@ -4722,21 +4821,20 @@ fn evaluate(
     product_path: &str,
     gdl: &str,
     profile: &str,
-    home: Option<&Path>,
+    home: Option<(&str, &Path)>,
 ) -> anyhow::Result<Resolution> {
     let scratch = std::env::temp_dir().join(format!("studio-gearbox-{}", uuid::Uuid::new_v4()));
     let result = (|| {
-        let product_file = scratch.join(product_id).join(product_path);
         // The project's repository the description sits in: the home
-        // checkout seen whole (ADR-0060 §6), so a `path("../..")` from the
-        // file reaches it as a build's does; else an empty stand-in.
-        if let Some(home) = home {
+        // checkout seen whole (ADR-0060 §6), under the home's own source id,
+        // so a `path("../..")` from the file reaches the very root the engine
+        // reads it as -- one scan of it, as a build's. Else an empty stand-in
+        // named like the product.
+        let repo_dir = scratch.join(home.map_or(product_id, |(id, _)| id));
+        let product_file = repo_dir.join(product_path);
+        if let Some((_, home)) = home {
             let keep: Vec<&str> = product_path.split('/').filter(|s| !s.is_empty()).collect();
-            overlay(
-                home,
-                &scratch.join(product_id),
-                &keep[..keep.len().saturating_sub(1)],
-            )?;
+            overlay(home, &repo_dir, &keep[..keep.len().saturating_sub(1)])?;
         }
         if let Some(dir) = product_file.parent() {
             std::fs::create_dir_all(dir)?;
@@ -4747,8 +4845,8 @@ fn evaluate(
         let mut links: Vec<PathBuf> = Vec::new();
         for (id, dir) in roots {
             let link = scratch.join(id);
-            // The home named like the product is the stand-in itself.
-            if id == product_id && home.is_some() {
+            // The home's root is its overlay, laid out above.
+            if home.is_some_and(|(home_id, _)| home_id == id) {
                 links.push(link);
                 continue;
             }
@@ -6178,6 +6276,7 @@ mod tests {
                 username: "x-access-token".into(),
                 token: String::new(),
                 git_ref: String::new(),
+                local: None,
             },
             connection_id: Some(uuid::Uuid::new_v4()),
             organization: false,
@@ -6523,7 +6622,36 @@ mod tests {
             id: id.into(),
             dir: PathBuf::from(format!("/work/gearbox-roots/k/{id}")),
             commit: commit.map(str::to_owned),
+            repo: format!("owner/{id}"),
         }
+    }
+
+    #[test]
+    fn another_checkout_of_the_home_repository_gives_way_to_the_home() {
+        let home = HomeCheckout {
+            id: "studio-web".into(),
+            repo: "Owner/Studio-Web".into(),
+            url: "https://github.com/Owner/Studio-Web.git".into(),
+            dir: PathBuf::from("/work/gearbox-roots/home/repo"),
+            commit: Some("1".into()),
+        };
+        let project_root = Root {
+            id: "studio-backend".into(),
+            dir: PathBuf::from("/work/gearbox-roots/other/repo/studio-backend"),
+            commit: Some("0".into()),
+            repo: repo_key("https://github.com/owner/studio-web"),
+        };
+        assert!(
+            of_home(&project_root, &home),
+            "same repository, other checkout"
+        );
+        let inside = Root {
+            dir: PathBuf::from("/work/gearbox-roots/home/repo/studio-backend"),
+            repo: String::new(),
+            ..project_root.clone()
+        };
+        assert!(of_home(&inside, &home), "inside the home's checkout");
+        assert!(!of_home(&checked_out("gears-rust", Some("1")), &home));
     }
 
     #[test]
@@ -6745,6 +6873,66 @@ mod tests {
         let _ = std::fs::remove_dir_all(&scratch);
         let gdl = answer_gdl(&answer.expect("the engine answers")).expect("a scaffold");
         assert!(gdl.contains("my-gear"), "{gdl}");
+    }
+
+    /// A request the gateway cuts off while the corpus is first read must not
+    /// take the read down with it: on the stand every request of a screen was
+    /// cut off in turn, each sync started over, and the scope never loaded.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_corpus_read_cut_off_with_its_request_still_lands_for_the_next() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch =
+            std::env::temp_dir().join(format!("gearbox-detached-{}", uuid::Uuid::new_v4()));
+        let corpus = scratch.join("corpus");
+        std::fs::create_dir_all(&corpus).unwrap();
+        std::fs::write(corpus.join("README.md"), "gears\n").unwrap();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .arg("-C")
+                .arg(&corpus)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .status()
+                .expect("git runs")
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "gears"]);
+        // An engine that takes its time, and counts its runs.
+        let runs = scratch.join("runs");
+        let bin = scratch.join("gearbox");
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\necho run >> '{}'\nsleep 1\necho '{{\"gears\":{{}}}}'\n",
+                runs.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gearbox = Gearbox::new(GearboxConfig {
+            bin,
+            workdir: scratch.join("work"),
+            corpus_url: format!("file://{}", corpus.display()),
+            corpus_ref: String::new(),
+            corpus_id: "gears".into(),
+            refresh: DEFAULT_REFRESH,
+        });
+
+        let cut_off =
+            tokio::time::timeout(Duration::from_millis(300), gearbox.catalogue_json(None)).await;
+        assert!(cut_off.is_err(), "the first read outlasts its request");
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let next = tokio::time::timeout(Duration::from_millis(500), gearbox.catalogue_json(None))
+            .await
+            .expect("the next request reads what the cut-off read stored");
+        let ran = std::fs::read_to_string(&runs).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&scratch);
+        next.expect("a catalogue");
+        assert_eq!(ran.lines().count(), 1, "the engine ran once");
     }
 }
 

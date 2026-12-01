@@ -35,6 +35,12 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 vi.mock('@/app/routing/startRouting', () => ({ startRouting: mockStartRouting }));
 vi.mock('@/app/effects/contextCatalogs', () => ({ createContextCatalogs: vi.fn(() => catalogs) }));
+const { openOnMyDesktop, showNotice } = vi.hoisted(() => ({
+  openOnMyDesktop: vi.fn(async (..._args: unknown[]): Promise<string | undefined> => undefined),
+  showNotice: vi.fn(),
+}));
+vi.mock('@/app/desktop/openOnMyDesktop', () => ({ openOnMyDesktop }));
+vi.mock('@/app/mfe/notifyAction', () => ({ showNotice }));
 
 import { screen } from '@frontx-test-utils/screenFixture';
 import { levelOf } from '@/app/mfe/screenLevels';
@@ -53,6 +59,7 @@ const screens = [
   screen('projects.main', '/projects', 'workspace', { order: 20 }),
   screen('projects.overview', '/projects/overview', 'project', { section: 'overview', order: 10 }),
   screen('projects.artifacts', '/projects/artifacts', 'project', { section: 'artifacts', order: 20 }),
+  screen('model.types', '/model-project/types', 'project', { section: 'type:', sectionPrefix: true, placement: 'hidden', order: 999 }),
 ];
 
 async function emit(eventName: string, payload?: unknown): Promise<void> {
@@ -67,8 +74,9 @@ describe('registerAppContextEffects', () => {
   const app = {
     store: { dispatch, getState: () => state },
     mfeRegistry: { getExtensionsForDomain: vi.fn(() => screens) },
+    i18nRegistry: { t: (key: string, params?: Record<string, string>) => `${key}:${params?.device ?? ''}` },
   } as unknown as FrontXApp;
-  const editorSession = { sync: vi.fn(), retry: vi.fn(), frame: vi.fn() };
+  const editorSession = { sync: vi.fn(), retry: vi.fn(), reload: vi.fn(), stop: vi.fn(async () => undefined), frame: vi.fn() };
 
   beforeEach(async () => {
     state['app/context'] = {
@@ -97,6 +105,15 @@ describe('registerAppContextEffects', () => {
   });
 
   // The session is main.tsx's, the one whose hook the iframe handler calls: routing and Try again use no other.
+  it('hands the editor bar’s Reload and Stop to the session, and says when the stop is done', async () => {
+    await emit('app/editor/session/reload');
+    expect(editorSession.reload).toHaveBeenCalledTimes(1);
+    const done = vi.fn();
+    await emit('app/editor/session/stop', { done });
+    await vi.waitFor(() => expect(done).toHaveBeenCalled());
+    expect(editorSession.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('routes with the editor session it is given, and asks it to try again', async () => {
     expect(mockStartRouting).toHaveBeenCalledWith(app, catalogs, undefined, editorSession);
     await emit('app/editor/session/retry');
@@ -113,8 +130,86 @@ describe('registerAppContextEffects', () => {
     expect(handle.navigation.navigate).toHaveBeenCalledWith({ token: 'people', org: 'o1' }, 'push');
   });
 
+  it('a pin goes to the whole address it keeps, whatever is in scope now', async () => {
+    const route = { token: 'projects', org: 'o2', workspace: 'w9', project: 'p7', section: 'specs' };
+    await emit('app/pins/open', { route });
+    expect(handle.navigation.navigate).toHaveBeenCalledWith(route, 'push');
+  });
+
+  it('a place Search found is one navigation to its deepest level, whatever is in scope now', async () => {
+    await emit('app/context/place/requested', { organizationId: 'o2', workspaceId: 'w9', projectId: 'p7' });
+    expect(handle.navigation.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ org: 'o2', workspace: 'w9', project: 'p7' }),
+      'push'
+    );
+    vi.mocked(handle.navigation.navigate).mockClear();
+    await emit('app/context/place/requested', { organizationId: 'o2', workspaceId: 'w9' });
+    expect(handle.navigation.navigate).toHaveBeenCalledWith({ token: 'projects', org: 'o2', workspace: 'w9' }, 'push');
+    vi.mocked(handle.navigation.navigate).mockClear();
+    await emit('app/context/place/requested', { organizationId: 'o2' });
+    const [route] = vi.mocked(handle.navigation.navigate).mock.calls[0] as [Record<string, unknown>, string];
+    expect(route).toEqual({ token: route.token, org: 'o2' });
+    expect(route.token).toBeTruthy();
+  });
+
   it('a tab click on a project section keeps the project and names the section', async () => {
     await emit('app/context/screen/requested', { extensionId: 'projects.artifacts' });
+    expect(handle.navigation.navigate).toHaveBeenCalledWith(
+      { token: 'projects', org: 'o1', workspace: 'w1', project: 'p1', section: 'artifacts' }, 'push'
+    );
+  });
+
+  it('can open a focused section in a project outside the current workspace', async () => {
+    await emit('app/context/place/requested', {
+      organizationId: 'o2', workspaceId: 'w9', projectId: 'p7', route: '/projects/artifacts', view: 'focused',
+    });
+    expect(handle.navigation.navigate).toHaveBeenCalledWith(
+      { token: 'projects', org: 'o2', workspace: 'w9', project: 'p7', section: 'artifacts', view: 'focused' }, 'push'
+    );
+  });
+
+  describe('a place picked in the path, keeping the tab on screen', () => {
+    it('opens another project on the section on screen', async () => {
+      handle.navigation.currentRoute.mockReturnValue({ ...IN_PROJECT, section: 'artifacts', view: 'focused' });
+      await emit('app/context/place/requested', { organizationId: 'o2', workspaceId: 'w9', projectId: 'p7', keep: true });
+      expect(handle.navigation.navigate).toHaveBeenCalledWith(
+        { token: 'projects', org: 'o2', workspace: 'w9', project: 'p7', section: 'artifacts' }, 'push'
+      );
+    });
+
+    it('keeps a workspace tab for another workspace', async () => {
+      handle.navigation.currentRoute.mockReturnValue({ token: 'projects', org: 'o1', workspace: 'w1' });
+      await emit('app/context/place/requested', { organizationId: 'o1', workspaceId: 'w2', keep: true });
+      expect(handle.navigation.navigate).toHaveBeenCalledWith({ token: 'projects', org: 'o1', workspace: 'w2' }, 'push');
+    });
+
+    it('opens the entry point when the tab on screen is of another level', async () => {
+      handle.navigation.currentRoute.mockReturnValue({ token: 'people', org: 'o1' });
+      await emit('app/context/place/requested', { organizationId: 'o1', workspaceId: 'w1', projectId: 'p2', keep: true });
+      const [route] = vi.mocked(handle.navigation.navigate).mock.calls[0] as [Record<string, unknown>, string];
+      expect(route.token).not.toBe('people');
+      expect(route.section).toBeUndefined();
+    });
+
+    it('keeps the IDE, without the artifact open in it', async () => {
+      handle.groups.mockReturnValue(
+        groupScreens([...screens, screen('space.main', '/space', 'project', { placement: 'hidden', opens: { file: 'path', document: 'workspace' } })])
+      );
+      handle.navigation.currentRoute.mockReturnValue({ ...IN_PROJECT, token: 'space', section: undefined, artifact: 'n-1' });
+      await emit('app/context/place/requested', { organizationId: 'o1', workspaceId: 'w1', projectId: 'p2', keep: true });
+      expect(handle.navigation.navigate).toHaveBeenCalledWith({ token: 'space', org: 'o1', workspace: 'w1', project: 'p2' }, 'push');
+    });
+  });
+
+  it('a tab the Studio domain model adds opens its generic screen at the section it names', async () => {
+    await emit('app/context/screen/requested', { extensionId: 'model.types', section: 'type:vendors' });
+    expect(handle.navigation.navigate).toHaveBeenCalledWith(
+      { token: 'model-project', org: 'o1', workspace: 'w1', project: 'p1', section: 'type:vendors' }, 'push'
+    );
+  });
+
+  it('a section a screen does not answer is not written for it', async () => {
+    await emit('app/context/screen/requested', { extensionId: 'projects.artifacts', section: 'type:vendors' });
     expect(handle.navigation.navigate).toHaveBeenCalledWith(
       { token: 'projects', org: 'o1', workspace: 'w1', project: 'p1', section: 'artifacts' }, 'push'
     );
@@ -242,7 +337,7 @@ describe('registerAppContextEffects', () => {
 
     it('pushes the editor with the artifact, keeping the level context', async () => {
       handle.groups.mockReturnValue(
-        groupScreens([...screens, screen('space.main', '/space', 'project', { placement: 'hidden' })])
+        groupScreens([...screens, screen('space.main', '/space', 'project', { placement: 'hidden', opens: { file: 'path', document: 'workspace' } })])
       );
       await emit('app/context/artifact/requested', REQUEST);
       expect(handle.navigation.navigate).toHaveBeenCalledWith(
@@ -259,6 +354,31 @@ describe('registerAppContextEffects', () => {
         'push'
       );
       expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('opens a file on the member’s own desktop when the project is open there, and says where', async () => {
+      handle.groups.mockReturnValue(
+        groupScreens([...screens, screen('space.main', '/space', 'project', { placement: 'hidden', opens: { file: 'path', document: 'workspace' } })])
+      );
+      (state as Record<string, unknown>)['app/session'] = { profile: { id: 'me' } };
+      openOnMyDesktop.mockResolvedValueOnce('ThinkPad');
+      await emit('app/context/artifact/requested', REQUEST);
+      expect(openOnMyDesktop).toHaveBeenCalledWith('p1', 'docs/a.md', 'me');
+      expect(handle.navigation.navigate).not.toHaveBeenCalled();
+      expect(showNotice).toHaveBeenCalledWith({ kind: 'info', text: 'shell:editor_desktop_opened:ThinkPad' });
+      delete (state as Record<string, unknown>)['app/session'];
+    });
+
+    it('asks no desktop when this tab’s editor already has the project up', async () => {
+      handle.groups.mockReturnValue(
+        groupScreens([...screens, screen('space.main', '/space', 'project', { placement: 'hidden', opens: { file: 'path', document: 'workspace' } })])
+      );
+      state['app/context'].project = { id: 'p1', name: 'P' };
+      (state as Record<string, unknown>)['app/editor-session'] = { phase: 'ready', failure: null, shown: true };
+      await emit('app/context/artifact/requested', REQUEST);
+      expect(openOnMyDesktop).not.toHaveBeenCalled();
+      expect(handle.navigation.navigate).toHaveBeenCalled();
+      delete (state as Record<string, unknown>)['app/editor-session'];
     });
 
     it('does not navigate when no screen answers to the editor token', async () => {
@@ -282,7 +402,7 @@ describe('registerAppContextEffects', () => {
 
     beforeEach(() => {
       handle.groups.mockReturnValue(
-        groupScreens([...screens, screen('space.main', '/space', 'project', { placement: 'hidden' })])
+        groupScreens([...screens, screen('space.main', '/space', 'project', { placement: 'hidden', opens: { file: 'path', document: 'workspace' } })])
       );
       handle.navigation.currentRoute.mockReturnValue(IN_EDITOR);
     });
@@ -307,7 +427,7 @@ describe('registerAppContextEffects', () => {
 
     it('drops the switch, without throwing, when the level has no entry point to leave for', async () => {
       const orgOnly = screens.filter((candidate) => levelOf(candidate) === 'organization');
-      const hidden = screen('space.main', '/space', 'project', { placement: 'hidden' });
+      const hidden = screen('space.main', '/space', 'project', { placement: 'hidden', opens: { file: 'path', document: 'workspace' } });
       (app.mfeRegistry!.getExtensionsForDomain as Mock).mockReturnValue([...orgOnly, hidden]);
       handle.groups.mockReturnValue(groupScreens([...orgOnly, hidden]));
       await emit('app/context/project/changed', { projectId: 'p2' });

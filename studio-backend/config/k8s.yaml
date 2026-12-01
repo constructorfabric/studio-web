@@ -40,7 +40,7 @@ database:
         # and eight gear databases below inherit it: 8 x 3 = 24, plus six
         # quiet gears at 2 (12) and the gears with their own larger `pool`
         # (28, github-mirror's 2 among them), 64 per replica. Two replicas need
-        # 128, and 148 with Keycloak, the bootstrap Job, the operator and the
+        # 128, and 151 with Keycloak, the gears-matcher, the bootstrap Job, the operator and the
         # reserved slots, against `max_connections: 160`;
         # deploy/k8s/cloudnative-pg/README.md carries the table. It was 4, and
         # two replicas then needed 172. Raising it by one raises the ceiling by
@@ -126,6 +126,18 @@ opentelemetry:
       # parent_based_always_on | parent_based_ratio | always_on | always_off
       parent_based_ratio:
         ratio: 0.1
+
+# Which of Studio's kits start (ADR-0079 §5, `src/composition.rs`): `all`,
+# `none` or a comma list of kit slugs, minus the `disabled` ones. A switched-off
+# kit's gear starts nothing: no tables, no tasks, no routes, no MCP tools, no
+# Overview blocks. Changing it needs a restart, not a rebuild. The chart sets
+# both from `backend.kits`.
+vendor:
+  studio:
+    kits:
+      edition: "${STUDIO_EDITION:-studio}"
+      enabled: "${STUDIO_KITS_ENABLED:-all}"
+      disabled: "${STUDIO_KITS_DISABLED:-}"
 
 gears:
   # Wrapper over the external spec-quality detector service (bloat / purpose /
@@ -696,6 +708,10 @@ gears:
       # (`backend.serviceSubject`). The same value goes to studio-session.
       service_account:
         subject: "${STUDIO_SERVICE_SUBJECT:-00000000-0000-4000-8000-00000000057d}"
+      # The GitLab the realm's `gitlab` broker signs people in from, where a
+      # GitLab sign-in's photo is looked up (keycloak/GITLAB_SSO.md). The chart
+      # passes `keycloak.gitlabIdp.baseUrl`; empty means gitlab.com.
+      gitlab_url: "${STUDIO_GITLAB_URL:-}"
 
   # How a person without an organization comes by one (ADR-0051 §2): `open`
   # creates it at once, `request` asks a platform administrator, `off` leaves
@@ -875,6 +891,11 @@ gears:
       # `graph` for the gear's own graph types and the index above.
       storage:
         artifacts: "model"
+      # Repository syncs run at once, 1..=8. Each holds its own memory peak:
+      # #563 held it to one after OOM kills (#561); chunked stores and PR
+      # linking in portions have lowered the peak since.
+      ingest:
+        parallel: ${STUDIO_INGEST_PARALLEL:-1}
 
   # ── studio-domain-model (the domain read model) ──
   # Every live domain object and relation as rows, so POST /query runs in
@@ -992,6 +1013,13 @@ gears:
             header: "Authorization"
             prefix: "Bearer "
             secret_ref: "studio-assistant-llm-key"
+      # A thread's summary is generated with this catalogue model (the `id`
+      # of a static-mini-chat-model-policy-plugin entry below). Left empty the
+      # gear asks for `gpt-4.1-mini`, which no catalogue here lists, so every
+      # summary task was rejected (model_unavailable). Change it together with
+      # the catalogue. A literal: this block expands no environment variables.
+      thread_summary_worker:
+        summary_model_id: "studio-default"
 
   static-mini-chat-model-policy-plugin:
     config:

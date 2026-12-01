@@ -37,14 +37,20 @@ struct Fake {
     deployment_enabled: bool,
     /// A service started fails instead of running.
     crashes: bool,
+    /// A service starting stays starting, as one whose container crashes
+    /// as it starts does.
+    stuck: bool,
     /// What each connection to a service's log is sent, in turn.
     service_logs: Vec<&'static str>,
     apps: Vec<Value>,
     /// Service id -> service.
     services: BTreeMap<String, Value>,
     bodies: Vec<(String, Value)>,
-    /// How many WebDAV DELETEs answer 503 first, as a desk that just started.
+    /// How many WebDAV calls answer 502 "no healthy upstream" first, as
+    /// Research's gateway did while a desk's storage was not there.
     dav_unavailable: u32,
+    /// Each PUT's `Content-Range` and `X-CheckSum`, with its body's size.
+    parts: Vec<(String, String, usize)>,
 }
 
 impl Default for Fake {
@@ -64,11 +70,13 @@ impl Default for Fake {
             image_blips: false,
             deployment_enabled: false,
             crashes: false,
+            stuck: false,
             service_logs: Vec::new(),
             apps: Vec::new(),
             services: BTreeMap::new(),
             bodies: Vec::new(),
             dav_unavailable: 0,
+            parts: Vec::new(),
         }
     }
 }
@@ -137,6 +145,10 @@ async fn handle(
     }
 
     if let Some(rel) = path.strip_prefix(DAV) {
+        if f.dav_unavailable > 0 {
+            f.dav_unavailable -= 1;
+            return (StatusCode::BAD_GATEWAY, "no healthy upstream").into_response();
+        }
         let rel = rel.trim_end_matches('/').to_owned();
         return match method.as_str() {
             "MKCOL" => {
@@ -147,6 +159,13 @@ async fn handle(
                 }
             }
             "PUT" => {
+                if let Some(range) = headers.get("content-range").and_then(|v| v.to_str().ok()) {
+                    let sum = headers
+                        .get("x-checksum")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default();
+                    f.parts.push((range.to_owned(), sum.to_owned(), body.len()));
+                }
                 f.files.insert(rel, body.to_vec());
                 StatusCode::CREATED.into_response()
             }
@@ -154,10 +173,6 @@ async fn handle(
                 Some(b) => b.clone().into_response(),
                 None => StatusCode::NOT_FOUND.into_response(),
             },
-            "DELETE" if f.dav_unavailable > 0 => {
-                f.dav_unavailable -= 1;
-                StatusCode::SERVICE_UNAVAILABLE.into_response()
-            }
             "DELETE" => {
                 f.removed.push(rel.clone());
                 f.files.retain(|k, _| !k.starts_with(&rel));
@@ -322,6 +337,7 @@ async fn handle(
                 // A service started is running at the next look, one
                 // stopped is stopped.
                 let next = match s["status"].as_str() {
+                    Some("starting") if f.stuck => "",
                     Some("starting") if f.crashes => "failed",
                     Some("starting") => "running",
                     Some("stopping") => "stopped",
@@ -363,7 +379,10 @@ async fn handle(
 /// A fake Research on a free port; the connection's address and its state.
 async fn serve(fake: Fake) -> (String, Shared) {
     let shared: Shared = Arc::new(Mutex::new(fake));
-    let app = Router::new().fallback(handle).with_state(shared.clone());
+    let app = Router::new()
+        .fallback(handle)
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .with_state(shared.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -419,7 +438,9 @@ async fn who_projects_and_hardware_are_read_with_the_members_token() {
         api.projects().await.unwrap(),
         [Project {
             id: "p1".into(),
-            name: "ML team".into()
+            name: "ML team".into(),
+            // Not in the list: read from the project itself.
+            deployment_enabled: Some(false),
         }]
     );
     assert!(
@@ -491,9 +512,11 @@ async fn a_refused_token_is_renewed_once_and_then_the_member_signs_in_again() {
 
     let renewed = api(&url).renewing(token_is("fresh"));
     assert_eq!(renewed.projects().await.unwrap()[0].id, "p1");
+    // The list, refused then renewed; then the project itself, for its
+    // Deployment setting the list does not carry -- with the renewed token.
     assert_eq!(
         seen.lock().unwrap().auth[1..],
-        ["Bearer t0ken", "Bearer fresh"]
+        ["Bearer t0ken", "Bearer fresh", "Bearer fresh"]
     );
 
     let stale = api(&url).renewing(token_is("stale"));
@@ -560,8 +583,12 @@ async fn a_build_starts_a_desk_uploads_the_tree_builds_each_image_and_stops_the_
     );
     assert_eq!(
         f.removed,
-        ["studio-build/research-b1", "studio-build/research-b1"],
-        "cleared before the upload, removed after the build"
+        [
+            "studio-build/research-b1",
+            "studio-build/research-b1",
+            "studio-build/.studio-desk-lock"
+        ],
+        "cleared before the upload, removed after the build, the desk let go"
     );
     assert!(
         String::from_utf8_lossy(&f.files[".git/info/exclude"]).ends_with("\n/studio-build/\n"),
@@ -853,30 +880,155 @@ async fn the_platform_saying_a_container_waits_to_start_is_a_restart() {
     assert_eq!(w.lines, ["10:11 up"]);
 }
 
+const FAST_RETRY: DavRetry = DavRetry {
+    for_: Duration::from_millis(400),
+    first: Duration::from_millis(1),
+    cap: Duration::from_millis(5),
+    start_for: Duration::from_millis(400),
+    poll: Duration::from_millis(1),
+};
+
+/// A tree of `files` files under `repo/`, and its Dockerfile.
+fn tree(files: usize) -> std::path::PathBuf {
+    let work = std::env::temp_dir().join(format!("research-api-{}", uuid::Uuid::new_v4().simple()));
+    for n in 0..files {
+        let dir = work.join(format!("repo/d{}", n % 7));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("f{n}.json")), format!("{{\"n\":{n}}}")).unwrap();
+    }
+    std::fs::write(work.join("repo/studio-api.dockerfile"), "FROM scratch\n").unwrap();
+    work
+}
+
+fn api_image() -> [ImageBuild; 1] {
+    [ImageBuild {
+        key: "api".into(),
+        name: "gbx-api".into(),
+        dockerfile: "repo/studio-api.dockerfile".into(),
+    }]
+}
+
 #[tokio::test]
-async fn a_desk_that_just_started_is_asked_again_until_its_files_answer() {
-    // Seen on Research DEV, 2026-11-18: the first DELETE after a start was a 503.
+async fn a_desk_call_is_asked_again_while_the_gateway_answers_5xx() {
+    // Seen on Research DEV, 2026-11-18: "503 Service Unavailable: no healthy
+    // upstream" on the first DELETE after a start, and a 502 on one PUT of
+    // thousands on 2026-11-19.
+    // A 502 starts the desk's filesystem and asks again, twice at most.
     let (url, fake) = serve(Fake {
         dav_unavailable: 2,
         ..Fake::default()
     })
     .await;
-    api(&url)
-        .remove_path_paced("d1", "studio-build/b1", 5, Duration::from_millis(1))
-        .await
-        .unwrap();
+    let research = api(&url).with_dav_retry(FAST_RETRY);
+    research.remove_path("d1", "studio-build/b1").await.unwrap();
+    research.put_file("d1", "a.txt", b"a").await.unwrap();
     assert_eq!(fake.lock().unwrap().removed, ["studio-build/b1"]);
+    assert_eq!(fake.lock().unwrap().files["a.txt"], b"a");
 
+    // For a bounded time only: then the gateway's own words.
     let (url, _) = serve(Fake {
-        dav_unavailable: 9,
+        dav_unavailable: u32::MAX,
         ..Fake::default()
     })
     .await;
     let e = api(&url)
-        .remove_path_paced("d1", "studio-build/b1", 2, Duration::from_millis(1))
+        .with_dav_retry(FAST_RETRY)
+        .put_file("d1", "a.txt", b"a")
         .await
         .unwrap_err();
-    assert!(format!("{e:#}").contains("503"), "{e:#}");
+    assert!(
+        format!("{e:#}").contains("502 Bad Gateway: no healthy upstream"),
+        "{e:#}"
+    );
+}
+
+#[tokio::test]
+async fn an_upload_of_many_files_goes_through_gateway_hiccups() {
+    let (url, seen) = serve(Fake {
+        // A desk that just started, and a 502 on the way.
+        dav_unavailable: 2,
+        ..Fake::default()
+    })
+    .await;
+    let work = tree(60);
+    let built = api(&url)
+        .with_dav_retry(FAST_RETRY)
+        .build_in_desk("p1", &work, "b1", &api_image(), FAST, &quiet, &never)
+        .await;
+    let _ = std::fs::remove_dir_all(&work);
+    built.unwrap();
+    let f = seen.lock().unwrap();
+    let puts = f
+        .calls
+        .iter()
+        .filter(|c| c.starts_with("PUT ") && c.contains("/studio-build/b1/repo/d"))
+        .count();
+    assert!(puts >= 60, "every file went up: {puts}");
+}
+
+/// What the concurrent builds below said.
+static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn say<'a>(m: String) -> BoxFuture<'a, ()> {
+    SAID.lock().unwrap().push(m);
+    Box::pin(async {})
+}
+
+#[tokio::test]
+async fn a_second_build_waits_for_the_desk_and_says_so() {
+    let (url, seen) = serve(Fake::default()).await;
+    let (one, two) = (tree(20), tree(20));
+    let (first, second) = (api(&url), api(&url));
+    let images = api_image();
+    let (a, b) = tokio::join!(
+        first.build_in_desk("p1", &one, "b1", &images, FAST, &say, &never),
+        second.build_in_desk("p1", &two, "b2", &images, FAST, &say, &never),
+    );
+    let _ = (std::fs::remove_dir_all(&one), std::fs::remove_dir_all(&two));
+    a.unwrap();
+    b.unwrap();
+    let said = SAID.lock().unwrap();
+    assert!(
+        said.iter()
+            .any(|m| m.starts_with("waiting for build b1") || m.starts_with("waiting for build b2")),
+        "{said:?}"
+    );
+    // Each build had the desk to itself: the images were asked for one build
+    // after the other, never interleaved.
+    let f = seen.lock().unwrap();
+    let order: Vec<&str> = f
+        .images
+        .values()
+        .map(|(_, dockerfile, _)| dockerfile.as_str())
+        .collect();
+    assert_eq!(order.len(), 2, "{order:?}");
+    assert!(
+        !f.files.contains_key("studio-build/.studio-desk-lock"),
+        "the desk is let go"
+    );
+}
+
+#[tokio::test]
+async fn a_desk_another_build_stopped_is_started_again() {
+    // Research DEV, 2026-11-19: a second build waited ten minutes for a desk
+    // the first had stopped, whose status was neither running nor not_started.
+    let (url, seen) = serve(Fake {
+        desk_status: "stopped".into(),
+        ..Fake::default()
+    })
+    .await;
+    let work = tree(3);
+    let built = api(&url)
+        .build_in_desk("p1", &work, "b1", &api_image(), FAST, &quiet, &never)
+        .await;
+    let _ = std::fs::remove_dir_all(&work);
+    built.unwrap();
+    let f = seen.lock().unwrap();
+    assert!(
+        f.calls
+            .iter()
+            .any(|c| c == &format!("POST {ACCOUNT}/desks/d1/filesystem"))
+    );
 }
 
 #[test]
@@ -891,4 +1043,240 @@ fn a_gateway_page_is_said_in_its_own_words_not_only_its_status() {
         problem(reqwest::StatusCode::SERVICE_UNAVAILABLE, "  "),
         "503 Service Unavailable"
     );
+}
+
+#[tokio::test]
+async fn a_12_mb_file_goes_up_in_three_parts_of_exactly_5_mib_each_but_the_last() {
+    // Research's rules for a desk (2026-11), §5.2: 12,582,912 bytes are
+    // 5 MiB + 5 MiB + 2 MiB, each part to the same path with its range and
+    // the sha256 of its bytes.
+    let (url, seen) = serve(Fake::default()).await;
+    let content: Vec<u8> = (0..12_582_912u32).map(|i| (i % 251) as u8).collect();
+    api(&url)
+        .with_dav_retry(FAST_RETRY)
+        .put_file("d1", "src/model/weights.bin", &content)
+        .await
+        .unwrap();
+    let f = seen.lock().unwrap();
+    let mut parts = f.parts.clone();
+    parts.sort();
+    let sum = |a: usize, b: usize| {
+        use sha2::Digest as _;
+        hex::encode(sha2::Sha256::digest(&content[a..b]))
+    };
+    assert_eq!(
+        parts,
+        [
+            (
+                "bytes 0-5242879/12582912".to_owned(),
+                sum(0, 5_242_880),
+                5_242_880
+            ),
+            (
+                "bytes 10485760-12582911/12582912".to_owned(),
+                sum(10_485_760, 12_582_912),
+                2_097_152
+            ),
+            (
+                "bytes 5242880-10485759/12582912".to_owned(),
+                sum(5_242_880, 10_485_760),
+                5_242_880
+            ),
+        ]
+    );
+    assert!(parts.iter().all(|(_, _, size)| *size <= MAX_BODY));
+    // The old file goes first: parts write into it at their places.
+    let delete = f
+        .calls
+        .iter()
+        .position(|c| c == &format!("DELETE {DAV}src/model/weights.bin"));
+    let first_put = f
+        .calls
+        .iter()
+        .position(|c| c == &format!("PUT {DAV}src/model/weights.bin"));
+    assert!(delete.is_some() && delete < first_put, "{:?}", f.calls);
+}
+
+fn bare(name: &str) -> ServiceBody {
+    ServiceBody {
+        name: name.into(),
+        image_id: "img-2".into(),
+        hardware_configuration_id: "cpu-s".into(),
+        volumes: vec![],
+        ports: vec![],
+        environment_variables: vec![],
+    }
+}
+
+fn app_with(services: &[(&str, &str)]) -> Fake {
+    let mut fake = Fake {
+        deployment_enabled: true,
+        ..Fake::default()
+    };
+    let ids: Vec<String> = services.iter().map(|(id, _)| (*id).to_owned()).collect();
+    fake.apps
+        .push(json!({ "id": "a1", "name": "shop-dev", "project_id": "p1",
+                           "created_at": "2026-10-29T00:00:00Z", "service_ids": ids }));
+    for (id, status) in services {
+        let name = id.trim_start_matches("s-");
+        fake.services
+            .insert((*id).into(), service(id, name, status, None));
+    }
+    fake
+}
+
+#[tokio::test]
+async fn a_service_that_stays_starting_is_made_again_not_waited_for_past_the_attempt() {
+    // studioweb-frontend on Research DEV (2026-11-24): crashing as it
+    // starts, it stayed `starting`, and each attempt waited on it until the
+    // queue's lease ran out.
+    let (url, seen) = serve(Fake {
+        stuck: true,
+        ..app_with(&[("s-web", "starting")])
+    })
+    .await;
+    let until = tokio::time::Instant::now() + Duration::from_millis(50);
+    let started = tokio::time::Instant::now();
+    let state = api(&url)
+        .put_services_until(
+            "p1",
+            "shop-dev",
+            &[bare("web")],
+            FAST,
+            until,
+            &AppDeploy::default(),
+            &quiet,
+        )
+        .await
+        .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "it did not wait"
+    );
+    assert!(!state.pending);
+    assert_eq!(state.services, [("web".to_owned(), "s-web".to_owned())]);
+    let f = seen.lock().unwrap();
+    assert!(
+        f.calls
+            .contains(&format!("DELETE {ACCOUNT}/services/s-web")),
+        "{:?}",
+        f.calls
+    );
+    let sent: Vec<&str> = f.bodies.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(sent, ["POST web", "START s-web"]);
+}
+
+#[tokio::test]
+async fn an_attempt_out_of_time_hands_the_services_left_to_the_next() {
+    let (url, seen) = serve(app_with(&[("s-web", "stopped"), ("s-db", "stopped")])).await;
+    let research = api(&url);
+    let past = tokio::time::Instant::now();
+    let first = research
+        .put_services_until(
+            "p1",
+            "shop-dev",
+            &[bare("web"), bare("db")],
+            FAST,
+            past,
+            &AppDeploy::default(),
+            &quiet,
+        )
+        .await
+        .unwrap();
+    assert!(first.pending, "nothing begun past the attempt's time");
+    assert!(first.services.is_empty());
+    // What the run keeps, read back by the next attempt.
+    let kept: AppDeploy = serde_json::from_value(serde_json::to_value(&first).unwrap()).unwrap();
+    assert_eq!(kept, first);
+    let earlier = AppDeploy {
+        services: vec![("web".into(), "s-web".into())],
+        ..kept
+    };
+    let far = tokio::time::Instant::now() + Duration::from_secs(60);
+    let second = research
+        .put_services_until(
+            "p1",
+            "shop-dev",
+            &[bare("web"), bare("db")],
+            FAST,
+            far,
+            &earlier,
+            &quiet,
+        )
+        .await
+        .unwrap();
+    assert!(!second.pending);
+    assert_eq!(second.services.len(), 2);
+    let f = seen.lock().unwrap();
+    let sent: Vec<&str> = f.bodies.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(
+        sent,
+        ["PATCH s-db", "START s-db"],
+        "web, put before, is not put again"
+    );
+}
+
+#[tokio::test]
+async fn a_service_that_fails_without_a_log_says_its_state_and_its_neighbours() {
+    let (url, _) = serve(Fake {
+        crashes: true,
+        deployment_enabled: true,
+        service_logs: vec![": keep-alive\n\n"],
+        ..Fake::default()
+    })
+    .await;
+    let e = api(&url)
+        .put_application("p1", "shop-dev", &[bare("web")], FAST, &quiet)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.starts_with(
+            "service web did not start in Constructor Research, which keeps no log of it; its \
+             state: failed"
+        ),
+        "{e}"
+    );
+}
+
+#[test]
+fn a_services_state_is_its_status_and_what_research_says_beside_it() {
+    let s: Service = serde_json::from_value(json!({
+        "id": "s1", "name": "api-gateway", "status": "failed", "link": null,
+        "image_id": "img", "volumes": [], "status_message": "Error",
+        "updated_at": "2026-11-24T10:41:26Z", "restarts": 7
+    }))
+    .unwrap();
+    assert_eq!(
+        s.state(),
+        "failed (restarts: 7, status_message: Error, updated_at: 2026-11-24T10:41:26Z)"
+    );
+    let plain: Service =
+        serde_json::from_value(json!({ "id": "s2", "name": "ui", "status": "starting" })).unwrap();
+    assert_eq!(plain.state(), "starting");
+}
+
+#[tokio::test]
+async fn a_call_research_never_answers_ends_instead_of_holding_the_run() {
+    let app = Router::new().fallback(|| async {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        "late"
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let research = ResearchApi::new(
+        reqwest::Client::new(),
+        &format!("{origin}{ACCOUNT}/"),
+        "t".into(),
+    )
+    .with_call_timeout(Duration::from_millis(200))
+    .with_net_retry(NetRetry {
+        tries: 0,
+        first: Duration::ZERO,
+    });
+    let started = tokio::time::Instant::now();
+    let e = research.service("s1").await.unwrap_err().to_string();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(e.contains("did not answer within"), "{e}");
 }

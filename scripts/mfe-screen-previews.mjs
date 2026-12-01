@@ -10,7 +10,7 @@
  * where the product map shows them on the micro-frontend's card.
  *
  * The portal takes pictures of its own screens into the dist/ it ships
- * (`npm run build:previews` in studio-frontend-prototype: `--out
+ * (`npm run build:previews` in studio-frontend: `--out
  * dist/screen-previews`), so nginx serves `index.json` and the files beside
  * the shell and the product map and a kit's page show them when the
  * catalogue keeps none (mfe-shared `screenPreviews`).
@@ -99,6 +99,26 @@ export function readMfes(root) {
   return out;
 }
 
+/**
+ * Every kit a micro-frontend's screens belong to (`presentation.kit` in its
+ * `mfe.json`): the made-up organization has them all installed, or the
+ * shell hides a kit's screens and sends the browser elsewhere.
+ */
+export function kitsOf(root) {
+  const kits = new Set();
+  for (const dir of readdirSync(root)) {
+    const mfePath = join(root, dir, 'mfe.json');
+    if (!existsSync(mfePath)) continue;
+    for (const ext of JSON.parse(readFileSync(mfePath, 'utf8')).extensions ?? []) {
+      if (typeof ext?.presentation?.kit === 'string') kits.add(ext.presentation.kit);
+    }
+  }
+  return [...kits].sort();
+}
+
+/** The kits {@link answer} says are installed; `main` fills it from the micro-frontends. */
+export const INSTALLED = [];
+
 // ── the made-up world the shell is shown ────────────────────────────────────
 
 export const WORLD = {
@@ -180,6 +200,18 @@ export function answer(method, url) {
   if (/\/metadata\//.test(p)) return [404, { title: 'Not found', status: 404 }];
   if (p === '/cf/studio-user/v1/me/memberships')
     return [200, page([{ user_id: WORLD.user, org_id: WORLD.org, role: 'owner', status: 'active', source: 'assignment', org_name: 'Example organization' }])];
+  // Read on every page by the shell: an answer of another shape blanks it.
+  if (p === '/cf/studio-kits/v1/installed-kits')
+    return [
+      200,
+      {
+        organization_id: WORLD.org,
+        project_id: u.searchParams.get('project_id'),
+        effective: INSTALLED.map((kit_slug) => ({ kit_slug, available_in_deployment: true })),
+      },
+    ];
+  if (p === '/cf/studio-domain-model/v1/types')
+    return [200, { ontology: { entities: [], buckets: [] }, can_edit_model: false, gts: { types: {}, relations: {} } }];
   if (p === '/cf/studio-documents/v1/spec-rows')
     return [200, { items: [], total: 0, sources: { files_known: true, reviews_known: true, repos_known: true, counts: [] } }];
   return [200, page([])];
@@ -316,6 +348,7 @@ async function main() {
   if (args.upload && !process.env.STUDIO_TOKEN) throw new Error('--upload needs STUDIO_TOKEN');
 
   const mfes = readMfes(mfesRoot).filter((m) => !only || only.includes(m.dir));
+  INSTALLED.splice(0, INSTALLED.length, ...kitsOf(mfesRoot));
   const { server, origin } = await serve(dist, verbose ? (l) => console.log('  api', l) : undefined);
   const { chromium } = await loadPlaywright();
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {});
@@ -332,7 +365,7 @@ async function main() {
     }),
   );
   const tab = await context.newPage();
-  if (verbose) tab.on('pageerror', (e) => console.log('  pageerror', String(e).slice(0, 200)));
+  if (verbose) tab.on('pageerror', (e) => console.log('  pageerror', String(e.stack ?? e).slice(0, 900)));
   mkdirSync(outDir, { recursive: true });
   const index = [];
   try {

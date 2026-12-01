@@ -24,6 +24,68 @@ Both run non-root (backend: `studio` system user; frontend:
 nginx-unprivileged, uid 101, port 8080). Chart requires explicit immutable
 tags — no `latest`.
 
+## The gears-matcher service
+
+The gears-matcher (ADR-0076, [`gears-matcher/`](../gears-matcher/README.md)) is a Python service the
+backend calls inside the cluster. It is a Helm release of its own, `gears-matcher`, from
+[`helm/gears-matcher`](helm/gears-matcher/values.yaml), built, published and deployed by
+`.github/workflows/gears-matcher.yml`, never by Studio Delivery:
+
+```bash
+gh workflow run gears-matcher.yml -R constructorfabric/studio-web --ref <branch> -f deploy=dev
+gh workflow run gears-matcher.yml -R constructorfabric/studio-web --ref <branch> -f deploy=dev -f image_tag=sha-<40 hex>
+```
+
+The first builds the branch, publishes `gears-matcher:sha-<commit>` and deploys it; the second deploys an
+image already published. The cluster pulls without credentials, so the `gears-matcher` package must be
+public, as Studio's are (a package `GITHUB_TOKEN` creates starts private).
+
+The fork publishes to its own registry and deploys nothing:
+
+```bash
+gh workflow run gears-matcher.yml -R AndrejK666/studio-web --ref main
+# then, by hand, with the fork's package and its pull Secret:
+helm upgrade gears-matcher deploy/helm/gears-matcher -n studio-dev -f deploy/helm/gears-matcher/values-dev.yaml \
+  --set image.repository=ghcr.io/andrejk666/studio-web/gears-matcher --set-string image.tag=sha-<40 hex> \
+  --set 'imagePullSecrets[0].name=ghcr-pull'
+```
+
+Made by hand once per environment, before the first deploy:
+
+- **The database**, owned by the runtime role (the service creates its table at start):
+
+  ```bash
+  kubectl -n studio-dev exec studio-postgres-1 -c postgres --     psql -c 'CREATE DATABASE gears_matcher OWNER studio;'
+  ```
+
+  Its pool (3) is counted once in [the connection budget](k8s/cloudnative-pg/README.md).
+- **The Secret `studio-gears-matcher`**, one key, `config.toml`, the service's keys:
+
+  ```toml
+  shared_secret = "..."          # the bearer token the backend sends to the service
+
+  [llm]                          # the Constructor LLM connector; the key must cover every model the matcher uses
+  access_key = "..."
+  stand = "..."
+  cmodel_id = "..."
+  public_connector_id = "..."
+  ```
+
+  ```bash
+  kubectl -n studio-dev create secret generic studio-gears-matcher --from-file=config.toml
+  ```
+
+  A changed Secret is read on the next start: restart the Pod, or bump `config.revision`.
+
+The Gear catalogue is cloned by an init container onto the release's claim and read once at start. On Dev
+it is the corpus Studio shows (`backend.gearbox.corpusUrl` and `corpusRef` of the Studio release, a
+shallow clone of the branch's tip; `helm/gears-matcher/values-dev.yaml` names the same two, move them
+together); on Test, which keeps no corpus, the commits the matcher pins. One replica: a run executes in
+the Pod that accepted it, and the reply cache is on a ReadWriteOnce claim kept when the release goes.
+`/readyz` says 503 until the run store and the reply cache can be used, so a wrong database or mount
+fails the deploy, which rolls back. The per-run call bound (`limits.maxCalls`, 400) is the one cost limit
+there is.
+
 ## Configuration model
 
 One image, any environment:
@@ -71,6 +133,37 @@ One image, any environment:
   `gear.gdl` until constructorfabric/gears-rust#4793 merges. The published
   backend image carries the `gearbox` binary at the pin the session image
   uses; it does nothing until this is on.
+- **The project checkouts live on the artifact-clones claim**
+  (`backend.artifactClone`, a `ReadWriteOnce` claim of 20Gi by default,
+  mounted at `STUDIO_ARTIFACT_WORKDIR`). Each project source has one clone on
+  the server, `{root}/{project_id}/{dir}`, whole history, fetched only by the
+  artifact sync and read by everything else at `refs/studio/synced`; the root
+  is `STUDIO_WORKSPACES_ROOT` when `sessions.sharedWorkspaces` is on and this
+  claim otherwise (every deployed environment). The claim is handed to uid
+  1000 by `claim-owner` in the rollout that creates it
+  (`backend.claimOwner`), and while it is mounted the chart refuses
+  `backend.rollingUpdate.maxSurge` other than 0: a surged Pod on another node
+  cannot attach it. `persistence.enabled: false` puts it back on an emptyDir
+  that each restart empties.
+
+  After the release that moved the checkouts here (Dev, Test, in order):
+
+  1. Deploy. On Dev the existing 8Gi claim grows to 20Gi in place
+     (`kubectl -n studio-dev get pvc studio-studio-web-artifact-clones`
+     shows the new capacity once the resize finishes; `cinder-default`
+     allows expansion). On Test the claim is new.
+  2. Re-sync every project once (the project's Sources, Re-sync). Each sync
+     clones `{project_id}/{dir}` with full history; until then readers fall
+     back to the old shallow `{secret_ref}__{owner_repo}` clone where one
+     exists, and say "not synced yet" where none does.
+  3. Once every project has synced, delete the legacy clones by hand. The
+     server never does: a legacy clone is keyed by connection and repository,
+     so one project's sync cannot tell whether another still reads it.
+
+     ```bash
+     kubectl -n studio-dev exec deploy/studio-studio-web-backend -c backend -- \
+       sh -c 'ls -d /var/lib/studio/artifact-clones/*__* && rm -rf /var/lib/studio/artifact-clones/*__*'
+     ```
 - **IDE sessions are environment-controlled** (`backend.sessions.enabled`).
   Dev enables the Kubernetes Pod driver and launches the immutable
   `cf-studio-theia` image matching the backend SHA. The backend needs a
@@ -181,8 +274,8 @@ values, with the same `maxUnavailable: 1, maxSurge: 0`, rolls one pod at a time
 with the other serving — zero downtime, no surge capacity, 50m/64Mi for the
 second pod.
 
-**PodDisruptionBudgets render only above one replica**, for backend, frontend,
-prototype and Keycloak alike. At one replica the choice is between a budget
+**PodDisruptionBudgets render only above one replica**, for backend, frontend
+and Keycloak alike. At one replica the choice is between a budget
 that permits the eviction, which protects nothing, and one that forbids it,
 which blocks node drains and cluster upgrades on an operator. Neither is
 availability, and an object in the cluster that looks like a guarantee while
@@ -223,6 +316,19 @@ that namespace's `studio-deployer` ServiceAccount. Never use the administrator
 kubeconfig. Add required reviewers when repository access is hardened.
 
 Run **Deploy Services** from `main` and select `backend`, `frontend`, or `all`.
+
+**One frontend on both hosts (2026-11-27).** The chart has one frontend
+Deployment, `<release>-frontend`, and the main ingress routes the environment's
+host and every `global.customDomains` host (Dev and Test list their `-poc`
+host there) to it. The prototype's Deployment, Service and ingress
+(`<release>-frontend-prototype`) are gone from the chart, so the first upgrade
+deletes them and updates `<release>-frontend` in place to the
+`studio-frontend` image built from the renamed tree. That first deploy must
+carry the frontend (`all` or `frontend`, a snapshot built after the rename):
+keeping the running tag would leave the retired FrontX image on both hosts,
+and the workflow refuses it, and any infrastructure deploy, while
+`<release>-frontend-prototype` still exists. A `studio-frontend:sha-<commit>`
+of an earlier commit is the FrontX portal, not this one.
 A full `sha-<commit>` snapshot built from any internal branch may be deployed
 only to `dev`. A versioned `v*` release tag pointing to a commit on `main` may
 be deployed to `dev` or `test`. Run **Deploy Infra** only with a published

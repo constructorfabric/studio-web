@@ -260,6 +260,17 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Get("/studio-environments/v1/environments/{environment_id}/infra-plan"),
         },
         Tool {
+            name: "infra_plans",
+            description: "`infra_plan` for every environment the project may deploy to, in one \
+                call: one plan per environment, each with its items, `refusal_code`s, \
+                `warnings` and `configuration` clashes. Use it to compare environments; use \
+                `infra_plan` for the one you are about to deploy to.",
+            input_schema: || object(json!({ "project_id": project_id() }), &["project_id"]),
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-environments/v1/infra-plans"),
+        },
+        Tool {
             name: "infra_keycloak_realm",
             description: "The Keycloak realm the project's Keycloak infra service imports at \
                 start, made from its passport and the latest product description: a public \
@@ -565,10 +576,15 @@ pub fn tools() -> Vec<Tool> {
             name: "deployment_status",
             description: "A deployed release as its cluster reports it now: the record, each \
                 workload's ready of desired replicas and images, the hosts its ingresses answer \
-                on, and the containers that cannot start with why.",
+                on, and the containers that cannot start with why. Name the project it is of \
+                with `project_id` (or its organization with `organization_id`).",
             input_schema: || {
                 object(
-                    json!({ "deployment_id": { "type": "string" }, "organization_id": { "type": "string" } }),
+                    json!({
+                        "deployment_id": { "type": "string" },
+                        "project_id": project_id(),
+                        "organization_id": { "type": "string" }
+                    }),
                     &["deployment_id"],
                 )
             },
@@ -580,11 +596,13 @@ pub fn tools() -> Vec<Tool> {
             name: "deployment_logs",
             description: "The end of each container's log of a deployed release, read from its \
                 cluster now (200 lines unless `lines` says, at most 2000); for a container that \
-                restarted, also the run before.",
+                restarted, also the run before. Name the project it is of with `project_id` (or \
+                its organization with `organization_id`).",
             input_schema: || {
                 object(
                     json!({
                         "deployment_id": { "type": "string" },
+                        "project_id": project_id(),
                         "organization_id": { "type": "string" },
                         "lines": { "type": "integer", "minimum": 1, "maximum": 2000 }
                     }),
@@ -960,6 +978,9 @@ mod tests {
             json!({"project_id": "p", "environment_id": "e"}),
         );
         assert_eq!(r.path, "/studio-environments/v1/environments/e/infra-plan");
+        assert_eq!(r.query, q(&[("project_id", "p")]));
+        let r = request_of(&all, "infra_plans", json!({"project_id": "p"}));
+        assert_eq!(r.path, "/studio-environments/v1/infra-plans");
         assert_eq!(r.query, q(&[("project_id", "p")]));
         let r = request_of(
             &all,

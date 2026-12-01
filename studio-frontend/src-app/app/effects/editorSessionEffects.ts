@@ -14,12 +14,13 @@
 // @cpt-dod:cpt-studiofrontend-dod-editor-bridge-file:p1
 // @cpt-dod:cpt-studiofrontend-dod-editor-bridge-component:p1
 
-import { apiRegistry, type AuthSession, type FrontXApp } from '@gears-frontx/react';
+import { apiRegistry, eventBus, type AuthSession, type FrontXApp } from '@gears-frontx/react';
 import {
   AccountsApiService,
   ConnectorsApiService,
   PROJECT_CONFIG_TYPE,
   StudioEventsApiService,
+  STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL,
   StudioTasksApiService,
   checkoutDirectory,
   createRunFollower,
@@ -36,19 +37,23 @@ import {
   type StudioRunState,
 } from '@constructor-studio/mfe-shared';
 import { StudioSessionApiService, type StudioSession } from '@/app/api';
-import { connectEditorBridge, type EditorMessage, type EditorTheme } from '@/app/mfe/editorBridge';
+import { shellPort } from '@/app/ports/shellPorts';
+import type { EditorChannel, EditorOpen, EditorRuntime, EditorTheme } from '@/app/ports/editorPort';
+import { liveChannel } from '@/app/live/liveChannel';
 import type { FrameHook } from '@/app/mfe/MfeHandlerIframe';
-import { showNotice } from '@/app/mfe/notifyAction';
 import { publishFrameUrl } from '@/app/mfe/sharedContext';
+import type { ArtifactAddress } from '@/app/mfe/screenLevels';
 import { readAppContext } from '@/app/slices/appContextSlice';
 import { readSessionProfile } from '@/app/slices/appSessionSlice';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
 import { LIGHT_THEME_ID } from '@/app/themes/light';
 import {
+  editorSessionClones,
   editorSessionFailed,
   editorSessionLaunching,
   editorSessionReady,
   editorSessionReset,
+  editorSessionRuntime,
   editorSessionShown,
   readEditorSession,
   type EditorSessionFailure,
@@ -66,9 +71,14 @@ const MAX_READ_FAILURES = 5;
  */
 const ANSWER_DEADLINE_MS = 2 * 60_000;
 
-/** `space-mfe`'s entry (`src-app/mfe_packages/space-mfe/mfe.json`, checked by the tests): the one frame the editor's bridge attaches to. */
-export const EDITOR_FRAME_ENTRY =
-  'gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1';
+/**
+ * The frame the editor's bridge attaches to: the one whose address is the
+ * editor's frame-url property, which this shell publishes. The shell names the
+ * property, its own port, and not the kit whose entry declares it (space-mfe,
+ * kit `ide`; ADR-0079).
+ */
+export const isEditorFrame = (entry: { urlProperty?: string }): boolean =>
+  entry.urlProperty === STUDIO_SHARED_PROPERTY_SPACE_FRAME_URL;
 
 /** The portal's light themes; the IDE has one light theme, and every other portal theme is dark there. */
 const LIGHT_THEMES: ReadonlySet<string> = new Set([DEFAULT_THEME_ID, LIGHT_THEME_ID]);
@@ -77,20 +87,29 @@ export interface EditorScope {
   projectId: string | null;
   orgId: string | null;
   editor: boolean;
-  /** What the editor shows; only a file or a Studio document is told to the IDE. */
+  /** What the editor shows; told to the IDE when its kind is one the editor opens. */
   artifact: StudioArtifact | null;
+  /**
+   * The kinds the editor opens and how the IDE addresses each, as the editor's
+   * kit declares them (`presentation.opens`, ADR-0079); empty off the editor.
+   */
+  opens: ReadonlyMap<string, ArtifactAddress>;
 }
 
 export interface EditorSession {
   sync(scope: EditorScope): void;
   retry(): void;
+  /** A fresh frame on the same session: the IDE reloads, the session keeps running. */
+  reload(): void;
+  /** Stops the project's session (DELETE) and releases what it holds; Try again starts a new one. */
+  stop(): Promise<void>;
   /** `MfeHandlerIframe`'s `onFrame`: attaches the bridge to the editor's frame. */
   frame: FrameHook;
 }
 
 type Outcome = { ready: true } | { ready: false; failure: EditorSessionFailure };
-type Launched = { ready: true; url: string } | { ready: false; failure: EditorSessionFailure };
-/** What the IDE is told to open: a file, or a Studio document with the workspace that addresses it. */
+type Launched = { ready: true; url: string; sessionId: string } | { ready: false; failure: EditorSessionFailure };
+/** What the IDE is told to open: a file by its path, or an item with the workspace that addresses it. */
 type Opened = { artifact: StudioArtifact; workspaceId?: string };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -134,13 +153,17 @@ export function createEditorSession(app: FrontXApp): EditorSession {
   let stopWait: (() => void) | null = null;
   /** The project's sources as last read: where each repository is checked out. */
   let projectSources: readonly ProjectSource[] = [];
-  /** The file or document the editor shows, told to the IDE when it changes and to every new frame. */
+  /** The file or item the editor shows, told to the IDE when it changes and to every new frame. */
   let opened: Opened | null = null;
-  /** The bridge to the editor's frame, and whether the IDE in it has answered. */
-  let bridge: ReturnType<typeof connectEditorBridge> | null = null;
+  /** The channel to the editor's frame (the `editor.connect` port's), and whether the IDE in it has answered. */
+  let bridge: EditorChannel | null = null;
+  /** The IDE the live session runs, as its launch said; told to the channel of every frame. */
+  let runtime: EditorRuntime | null = null;
   let answered = false;
   let answerTimer: ReturnType<typeof setTimeout> | undefined;
   let token: string | undefined;
+  /** The session the frame shows, and its address: kept for Reload and Stop, never in the store. */
+  let live: { sessionId: string; url: string } | null = null;
 
   /** `gone` for a 404; `null` for any other failure, its message kept for the one log line. */
   let lastReadError: string | null = null;
@@ -167,6 +190,23 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     ]);
     const sources = config?.value?.sources ?? [];
     return { repos: sessionSources(sources, connections.items), sources };
+  };
+
+  /**
+   * The project's sources whose last clone failed, into the status, from the
+   * kit that fills `editor.cloneProblems`; best effort: no such kit, or a
+   * failed read, says nothing.
+   */
+  const readClones = async (projectId: string, superseded: () => boolean): Promise<void> => {
+    const read = shellPort('editor.cloneProblems');
+    if (!read) return;
+    try {
+      const problems = await read(projectId);
+      if (superseded()) return;
+      dispatch(editorSessionClones(problems));
+    } catch (error) {
+      console.warn('[editor-session] clone status unreadable:', errorMessage(error));
+    }
   };
 
   /** The run on the stream from `cursor`; read every two seconds when the stream cannot answer */
@@ -279,6 +319,8 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     }
     if (superseded()) return null;
     projectSources = read.sources;
+    // Beside the launch, not before it: a source that cannot be cloned is opened without, and the status says why.
+    void readClones(projectId, superseded);
 
     let session: StudioSession;
     try {
@@ -289,16 +331,19 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       return { ready: false, failure: launchRefusal(error) };
     }
     if (superseded()) return null;
+    runtime = session.ide ?? null;
+    dispatch(editorSessionRuntime(runtime));
 
     const { url } = session;
-    if (session.state === 'running') return { ready: true, url };
+    const sessionId = session.id;
+    if (session.state === 'running') return { ready: true, url, sessionId };
     if (session.state !== 'starting') return { ready: false, failure: { kind: 'stopped' } };
     dispatch(editorSessionLaunching());
     const waited = session.ready_run_id
       ? await followRun(session.ready_run_id, cursor, retrying, superseded)
       : await waitForRecord(session.id, superseded);
     if (!waited) return null;
-    return waited.ready ? { ready: true, url } : waited;
+    return waited.ready ? { ready: true, url, sessionId } : waited;
   };
 
   const launch = async (projectId: string, orgId: string, retrying: boolean): Promise<void> => {
@@ -313,6 +358,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       const outcome = await reuseOrLaunch(projectId, orgId, retrying, superseded);
       if (!outcome || superseded()) return;
       if (outcome.ready) {
+        live = { sessionId: outcome.sessionId, url: outcome.url };
         publishFrameUrl(app, outcome.url);
         // Up for the backend; ready once the IDE in the frame says so.
         awaitAnswer();
@@ -363,40 +409,43 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     clearAnswerTimer();
   };
 
-  const openMessage = ({ artifact, workspaceId }: Opened): EditorMessage => {
+  /** What the IDE is asked to open, as `{ kind, ref }` and how the editor addresses the kind; the kit says it. */
+  const openTarget = ({ artifact, workspaceId }: Opened): EditorOpen => {
     if (workspaceId) {
       return {
-        type: 'studio.openDocument',
+        kind: artifact.kind,
+        ref: artifact.artifactId,
+        address: 'workspace',
         workspaceId,
-        documentId: artifact.artifactId,
         ...(artifact.path ? { title: artifact.path } : {}),
       };
     }
     // Without its directory the IDE looks in every root and one level below, and the first match wins.
     const directory = checkoutDirectory(projectSources, artifact.repository);
-    return { type: 'studio.openInEditor', path: directory ? `${directory}/${artifact.path}` : artifact.path };
+    return { kind: artifact.kind, ref: directory ? `${directory}/${artifact.path}` : artifact.path, address: 'path' };
   };
 
   // @cpt-begin:cpt-studiofrontend-flow-editor-bridge-open:p1:inst-5
-  const showArtifact = (artifact: StudioArtifact | null): void => {
+  const showArtifact = (artifact: StudioArtifact | null, opens: ReadonlyMap<string, ArtifactAddress>): void => {
     let next: Opened | null = null;
-    if (artifact?.kind === 'file' && artifact.path) next = { artifact };
-    // The IDE addresses a document by the workspace the Specs list reads it from. A link opened in a fresh
-    // tab may not have that workspace yet, so the document waits for it: held before, it would be taken
+    const address = artifact ? opens.get(artifact.kind) : undefined;
+    if (artifact && address === 'path' && artifact.path) next = { artifact };
+    // The IDE addresses such an item by the workspace the project's lists read it from. A link opened in a
+    // fresh tab may not have that workspace yet, so the item waits for it: held before, it would be taken
     // as told by the pass that brings the workspace.
     const workspaceId = readAppContext(app).workspace?.id;
-    if (artifact?.kind === 'document' && workspaceId) next = { artifact, workspaceId };
-    // A document is the same one by its id and workspace (its title is no address), a file by where it
-    // sits. The workspace can move under the same document: a link that names the project alone starts
-    // on the shell's default workspace, then moves to the project's own.
+    if (artifact && address === 'workspace' && workspaceId) next = { artifact, workspaceId };
+    // An item is the same one by its kind, id and workspace (its title is no address), a file by where it
+    // sits. The workspace can move under the same item: a link that names the project alone starts on the
+    // shell's default workspace, then moves to the project's own.
     const [now, was] = [next?.artifact, opened?.artifact];
     const same =
-      now?.kind === 'document' || was?.kind === 'document'
+      next?.workspaceId !== undefined || opened?.workspaceId !== undefined
         ? now?.kind === was?.kind && now?.artifactId === was?.artifactId && next?.workspaceId === opened?.workspaceId
         : now?.repository === was?.repository && now?.path === was?.path;
     if (same) return;
     opened = next;
-    if (next) bridge?.post(openMessage(next));
+    if (next) bridge?.open(openTarget(next));
   };
   // @cpt-end:cpt-studiofrontend-flow-editor-bridge-open:p1:inst-5
 
@@ -423,16 +472,32 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     // With the viewer, always: a token without one makes the IDE forget who is at the keyboard.
     // A session that ends is not told: the bridge has no message that takes a token back, and the
     // sign-in screen that follows replaces the shell, the frame with it.
-    if (next) bridge?.post({ type: 'studio.token', apiToken: next, ...person() });
+    if (next) {
+      const { viewer, workspaceName } = person();
+      bridge?.token(next, viewer, workspaceName);
+    }
   };
 
   // @cpt-begin:cpt-studiofrontend-flow-editor-bridge-open:p1:inst-4
   const frame: FrameHook = (element, entry) => {
-    if (entry.id !== EDITOR_FRAME_ENTRY) return undefined;
+    if (!isEditorFrame(entry)) return undefined;
     bridge?.dispose();
+    bridge = null;
     answered = false;
-    const mine = connectEditorBridge(element, {
-      init: () => ({
+    const connect = shellPort('editor.connect');
+    if (!connect || !project) {
+      // No kit talks to this frame: there is nobody to wait for an answer from.
+      answered = true;
+      clearAnswerTimer();
+      dispatch(editorSessionReady());
+      return undefined;
+    }
+    const projectId = project;
+    const mine = connect({
+      frame: element,
+      projectId,
+      runtime,
+      greeting: () => ({
         theme: theme(),
         workspaceId: project ?? '',
         ...(token ? { apiToken: token } : {}),
@@ -449,14 +514,19 @@ export function createEditorSession(app: FrontXApp): EditorSession {
         dispatch(editorSessionLaunching());
         armAnswerTimer();
       },
-      onOpenComponent: () => {
-        // TODO(#583): open the component's page once the portal has one.
-        showNotice({ kind: 'info', text: app.i18nRegistry.t('shell:editor_component_unavailable') });
+      // The IDE asks for an artifact: opened as any artifact-open is, on the screen that declares its kind.
+      onOpenArtifact: (kind, ref) => {
+        if (bridge !== mine) return;
+        eventBus.emit('app/context/artifact/requested', { projectId, kind, artifactId: ref, repository: '', path: ref });
       },
+      listen: (listener) =>
+        liveChannel()?.subscribe((event) =>
+          listener({ kind: event.kind, subjectType: event.subject_type, subjectId: event.subject_id, payload: event.payload })
+        ) ?? (() => undefined),
     });
     bridge = mine;
-    if (opened) mine.post(openMessage(opened));
-    const unsubscribeTheme = app.themeRegistry.subscribe(() => mine.post({ type: 'studio.theme', theme: theme() }));
+    if (opened) mine.open(openTarget(opened));
+    const unsubscribeTheme = app.themeRegistry.subscribe(() => mine.theme(theme()));
     // Every renewal; the read only until one is heard, and only for this frame.
     let heard = false;
     const unsubscribeAuth = app.auth?.subscribe?.((event) => {
@@ -485,9 +555,11 @@ export function createEditorSession(app: FrontXApp): EditorSession {
   };
   // @cpt-end:cpt-studiofrontend-flow-editor-bridge-open:p1:inst-4
 
-  const sync = ({ projectId, orgId, editor, artifact }: EditorScope): void => {
+  const sync = ({ projectId, orgId, editor, artifact, opens }: EditorScope): void => {
     if (projectId !== project) {
       if (project !== null) publishFrameUrl(app, null);
+      live = null;
+      runtime = null;
       abandon();
       project = projectId;
       entered = false;
@@ -500,7 +572,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       entered = false;
       return;
     }
-    showArtifact(artifact);
+    showArtifact(artifact, opens);
     if (entered || !projectId || !orgId) return;
     entered = true;
     if (!inFlight) void launch(projectId, orgId, false);
@@ -513,5 +585,26 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     void launch(project, org, true);
   };
 
-  return { sync, retry, frame };
+  const reload = (): void => {
+    if (!live) return;
+    // The frame handler draws a new frame for an address after `null`.
+    publishFrameUrl(app, null);
+    publishFrameUrl(app, live.url);
+  };
+
+  const stop = async (): Promise<void> => {
+    if (!live) return;
+    const { sessionId } = live;
+    abandon();
+    live = null;
+    publishFrameUrl(app, null);
+    try {
+      await sessions().stop(sessionId).fetch(undefined);
+    } finally {
+      // Stopped or not, this frame is gone; the person starts the next one.
+      dispatch(editorSessionFailed({ kind: 'ended' }));
+    }
+  };
+
+  return { sync, retry, reload, stop, frame };
 }
