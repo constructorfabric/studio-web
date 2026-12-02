@@ -90,6 +90,14 @@ describe('gear match', () => {
     expect(d.problem.length).toBeGreaterThan(d.summary.length);
   });
 
+  it('keeps abbreviations inside the summary and drops a leading Planned marker', () => {
+    const draft = (text: string) => gapDraft(req('cpt-x-fr-y', 'gap', 'create_gear', { passage: { path: 'PRD.md', line: 1, text } }));
+    expect(draft('Handles e.g. payment reconciliation. More follows.').summary).toBe('Handles e.g. payment reconciliation.');
+    expect(draft('Planned. Members manage organization access. More.').summary).toBe('Members manage organization access.');
+    expect(draft('Planned. Members manage organization access. More.').problem).toBe('Planned. Members manage organization access. More.');
+    expect(draft('Works offline.').summary).toBe('Works offline.');
+  });
+
   it('says what to do about a failure it recognises', () => {
     expect(failureHint('the gears-matcher service answered 422 not_a_template: the documents are not in the spec format')).toBe('not_a_template');
     expect(failureHint('the gears-matcher service answered 401 unauthorized: missing or wrong secret')).toBe('unauthorized');

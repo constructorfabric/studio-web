@@ -168,7 +168,12 @@ pub fn generate(spec: &SkeletonSpec) -> (String, Vec<ScaffoldFile>) {
         summary
     };
     let description = if !what.is_empty() || !use_when.is_empty() {
+        // A sentence of its own: "Manages members" must not run into the
+        // "Use when" or the provenance sentence after it.
         let mut d = what.to_owned();
+        if !d.is_empty() && !d.ends_with(['.', '!', '?']) {
+            d.push('.');
+        }
         if !use_when.is_empty() {
             if !d.is_empty() {
                 d.push(' ');
@@ -597,6 +602,35 @@ mod tests {
                 .contains("description = \"Audit Log capability for Studio. "),
             "{}",
             app[0].content
+        );
+    }
+
+    #[test]
+    fn a_summary_without_a_full_stop_gets_one_before_the_next_sentence() {
+        let (_, files) = generate(&SkeletonSpec {
+            summary: "Manages members".to_owned(),
+            use_when: "a product has organizations".to_owned(),
+            origin: "From a gap.".to_owned(),
+            ..spec("organizations")
+        });
+        assert!(
+            files[0].content.contains(
+                "description = \"Manages members. Use when a product has organizations. From a gap.\""
+            ),
+            "{}",
+            files[0].content
+        );
+        let (_, no_use_when) = generate(&SkeletonSpec {
+            summary: "Manages members!".to_owned(),
+            origin: "From a gap.".to_owned(),
+            ..spec("organizations")
+        });
+        assert!(
+            no_use_when[0]
+                .content
+                .contains("description = \"Manages members! From a gap.\""),
+            "{}",
+            no_use_when[0].content
         );
     }
 

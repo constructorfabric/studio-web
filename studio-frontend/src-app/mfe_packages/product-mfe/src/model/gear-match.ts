@@ -198,10 +198,21 @@ export function progressOf(item: GearMatchItem): { done: number; total: number }
   return { done: p.requirements_done, total: p.requirements_total };
 }
 
+/** Words whose full stop does not end a sentence. */
+const ABBREVIATIONS = new Set(['e.g.', 'i.e.', 'etc.', 'vs.', 'cf.', 'incl.', 'approx.', 'no.']);
+
 /** The first sentence of a passage, at most 140 characters: a draft for a one-line description. */
 function firstSentence(text: string): string {
-  const one = text.replace(/\s+/g, ' ').trim();
-  const end = one.search(/[.!?](\s|$)/);
+  // A leading `Planned.` is the PRD's status marker, not the description; an abbreviation's full stop is not the end.
+  const one = text.replace(/\s+/g, ' ').trim().replace(/^planned\.\s*/i, '');
+  const stop = /[.!?](?=\s|$)/g;
+  let end = -1;
+  for (let m = stop.exec(one); m; m = stop.exec(one)) {
+    const word = one.slice(0, m.index + 1).match(/(?:^|[\s(])([A-Za-z.]+)$/)?.[1]?.toLowerCase() ?? '';
+    if (m[0] === '.' && ABBREVIATIONS.has(word)) continue;
+    end = m.index;
+    break;
+  }
   const s = end > 0 ? one.slice(0, end + 1) : one;
   return s.length > 140 ? `${s.slice(0, 137).trimEnd()}…` : s;
 }

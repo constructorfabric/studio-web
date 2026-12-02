@@ -70,6 +70,9 @@ describe('gear match grid rows', () => {
     const gap = req('cpt-e', 'gap', [cand('de', { verdict: 'none', confidence: 0.9, rationale: 'wrong layer' }), cand('eb', { verdict: 'none', confidence: 0.4 })]);
     expect(bestCandidate(gap)).toBeNull();
     expect(closestCandidate(gap)?.pick).toBe('de');
+    const undecided = req('cpt-f', 'gap', [cand('de', { verdict: 'unjudgeable', confidence: 0.9 }), cand('eb', { verdict: 'none', confidence: 0.1 })]);
+    expect(closestCandidate(undecided)?.pick).toBe('eb');
+    expect(closestCandidate(req('cpt-g', 'gap', [cand('de', { verdict: 'unjudgeable' })]))).toBeNull();
     expect(closestCandidate(MATCH.requirements[0])).toBeNull();
     expect(closestCandidate(MATCH.requirements[2])).toBeNull();
   });

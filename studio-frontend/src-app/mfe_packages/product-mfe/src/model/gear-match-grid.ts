@@ -88,9 +88,13 @@ export function bestCandidate(r: GearMatchRequirement): GearMatchCandidate | nul
   return top && (top.proposed || rank(top.verdict) < 2) ? top : null;
 }
 
-/** The nearest gear of a requirement nothing covers, with its `rationale` for why it was rejected. */
+/**
+ * The nearest gear of a requirement nothing covers, with its `rationale` for why it was rejected.
+ * Only a candidate judged `none` was rejected: an `unjudgeable` one was never decided, so it is not named.
+ */
 export function closestCandidate(r: GearMatchRequirement): GearMatchCandidate | null {
-  return bestCandidate(r) ? null : (ranked(r)[0] ?? null);
+  if (bestCandidate(r)) return null;
+  return ranked(r).find((c) => c.verdict === 'none') ?? null;
 }
 
 /** The candidates a requirement opens into: the ones judged at all (all of them when there is only one). */
