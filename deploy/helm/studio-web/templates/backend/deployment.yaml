@@ -342,6 +342,14 @@ spec:
               value: {{ .Values.backend.sessions.enabled | quote }}
             - name: STUDIO_SESSION_IMAGE
               value: "{{ .Values.backend.sessions.image.repository }}:{{ default .Values.backend.image.tag .Values.backend.sessions.image.tag }}"
+            {{- with .Values.backend.sessions.memoryRequest }}
+            - name: STUDIO_SESSION_MEMORY_REQUEST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.backend.sessions.memoryLimit }}
+            - name: STUDIO_SESSION_MEMORY_LIMIT
+              value: {{ . | quote }}
+            {{- end }}
             - name: STUDIO_SESSION_GATEWAY_URL
               # Address the Kubernetes Service port (80), not the backend
               # container port (8090). The Service maps 80 -> targetPort http.

@@ -1210,6 +1210,11 @@ gears:
       # Code (~470MB), so 2Gi holds two or three people at once. Raise it with
       # STUDIO_SESSION_MEMORY_LIMIT for a project that needs more.
       k8s_session_memory_limit: "${STUDIO_SESSION_MEMORY_LIMIT:-2Gi}"
+      # What the scheduler holds for a session Pod. 512Mi is below what one
+      # window measured (676Mi), so a node can be overbooked; a namespace whose
+      # quota wants requests = limits sets it to the limit
+      # (STUDIO_SESSION_MEMORY_REQUEST, Helm backend.sessions.memoryRequest).
+      k8s_session_memory_request: "${STUDIO_SESSION_MEMORY_REQUEST:-512Mi}"
       # Keep /workspace on a per-workspace PersistentVolumeClaim instead of
       # an emptyDir. Off by default: it turns session scratch space into
       # cluster storage that outlives the session, and nothing reclaims a

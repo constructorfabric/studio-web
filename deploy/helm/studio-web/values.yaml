@@ -441,6 +441,12 @@ backend:
       # empty tag follows backend.image.tag, preserving one immutable release.
       repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia
       tag: ""
+    # Memory of each session Pod. Empty keeps config/k8s.yaml's defaults
+    # (request 512Mi, limit 2Gi). Set both to one value where the namespace
+    # quota wants requests = limits; the request may not exceed the limit, or
+    # Kubernetes refuses the Pod.
+    memoryRequest: ""
+    memoryLimit: ""
     # One idle Pod of the session image per node, so a deploy pulls it
     # everywhere and the first IDE after it does not wait for the pull
     # (templates/backend/session-image-prepull.yaml). replicas = worker nodes.
