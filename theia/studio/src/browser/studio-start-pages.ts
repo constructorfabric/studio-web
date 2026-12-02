@@ -312,7 +312,9 @@ export class StudioStartPages implements FrontendApplicationContribution {
 
     /** Every other mode, with the one thing it starts with: the row switches and runs it. */
     protected modesSection(): StartSection {
-        const rows: StartRow[] = modeOverview(MODES, PRIMARIES).map(mode => {
+        const installed = this.perspectives?.getRegisteredPerspectives();
+        const modes = MODES.filter(mode => mode.role !== 'glasshouse' || installed?.some(p => p.id === mode.perspective));
+        const rows: StartRow[] = modeOverview(modes, PRIMARIES).map(mode => {
             const primary = mode.primary;
             const runnable = primary?.command === OPEN_ORCA ? this.orcaView !== undefined : !!primary?.command && !!this.commands.getCommand(primary.command);
             return {

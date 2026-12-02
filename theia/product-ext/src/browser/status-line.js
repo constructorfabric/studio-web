@@ -131,8 +131,8 @@ ${codeModeStatusCss()}
 #theia-statusBar .element:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: -2px; }
 /* The terminal toggle: a glyph, and lit while its panel is open so the button
    states which way it will act. Same 22px box as every other entry. */
-#theia-statusBar .element.studio-status-terminal { padding: 0 6px; color: var(--studio-muted) !important; }
-#theia-statusBar .element.studio-status-terminal:hover { color: var(--studio-text) !important; }
+#theia-statusBar .element:is(.studio-status-terminal, .studio-status-chat) { padding: 0 6px; color: var(--studio-muted) !important; }
+#theia-statusBar .element:is(.studio-status-terminal, .studio-status-chat):hover { color: var(--studio-text) !important; }
 #theia-statusBar .element.studio-status-terminal.is-open { color: var(--studio-text) !important; background: var(--studio-surface-raised); }
 /* The one field that is a count rather than a fact reads as a count. */
 #theia-statusBar .element.studio-status-pending { color: var(--studio-accent); font-weight: 600; }
@@ -344,6 +344,11 @@ class StatusLine {
      */
     async toggleTerminal() {
         if (!this.shell) { return; }
+        if (this.commandRegistry?.isEnabled?.('studio.glasshouse.terminal')) {
+            await this.commandRegistry.executeCommand('studio.glasshouse.terminal');
+            this.render();
+            return;
+        }
         const existing = this.terminalWidgets().filter(widget => !widget.isDisposed && widget.parent);
         if (this.terminalVisible()) {
             this.shell.collapsePanel('bottom');

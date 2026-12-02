@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::config::LlmProxyConfig;
 use super::keys::{ConnectorKeys, CredstoreProfile, PeopleKeys, ProfileKeys};
 use super::port::ModelProviders;
-use super::providers::Providers;
+use super::providers::{ProviderConfig, Providers};
 use super::rest;
 use crate::connectors::sdk::Connectors;
 use crate::studio_session::sdk::{TenantMembership, WorkspaceAccess};
@@ -78,10 +78,23 @@ impl Gear for LlmProxyGear {
 
         // Long timeout: chat completions stream for minutes. connect_timeout
         // still keeps dead upstreams from hanging the handler.
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(600))
-            .build()?;
+        let client_builder = || {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(600))
+        };
+        let client = client_builder().build()?;
+        let staging_client = cfg
+            .providers
+            .iter()
+            .any(ProviderConfig::staging_tls_enabled)
+            .then(|| {
+                client_builder()
+                    .danger_accept_invalid_certs(true)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+            })
+            .transpose()?;
 
         // A person's profile key lives in credstore; without one, only their
         // AI connections can answer (and those need credstore too).
@@ -108,6 +121,7 @@ impl Gear for LlmProxyGear {
 
         let providers = Arc::new(Providers {
             client,
+            staging_client,
             list: cfg.providers.clone(),
             keys,
             access: Arc::new(HubMembership(ctx.client_hub())),

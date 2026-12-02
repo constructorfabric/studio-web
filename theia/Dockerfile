@@ -287,15 +287,35 @@ COPY --from=cfs --chown=node:node /home/node/.cf-studio/cache/ /home/node/.cf-st
 # read the other way round: `COPY --from=build` copies the tree as it stands at
 # the end, so a separate RUN there costs nothing.
 ARG TARGETARCH
+ARG STUDIO_OPENCHAMBER_OPENCODE_VERSION=2.4.3
 RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-vendor.sh \
     npm install -g \
       @openai/codex@0.49.0 \
       @anthropic-ai/claude-agent-sdk@0.3.292 \
       @anthropic-ai/claude-code@2.1.292 \
       opencode-ai@1.18.30 \
+    && case "${TARGETARCH:-amd64}" in \
+      amd64) opencode_platform=linux-x64-baseline ;; \
+      arm64) opencode_platform=linux-arm64 ;; \
+      *) echo "unsupported TARGETARCH '${TARGETARCH}' for OpenChamber" >&2; exit 1 ;; \
+    esac \
+    && opencode_tmp="$(mktemp -d)" \
+    && opencode_archive="$(npm pack --ignore-scripts --silent --pack-destination "$opencode_tmp" \
+      "@opencode/cli-${opencode_platform}@${STUDIO_OPENCHAMBER_OPENCODE_VERSION}")" \
+    && tar -xzf "$opencode_tmp/$opencode_archive" -C "$opencode_tmp" package/bin/opencode \
+    && install -D -m 0755 "$opencode_tmp/package/bin/opencode" /opt/openchamber/bin/opencode \
+    && rm -rf "$opencode_tmp" \
     && npm cache clean --force \
     && sh /tmp/trim-vendor.sh "${TARGETARCH:-amd64}" /usr/local/lib/node_modules \
-    && codex --version && claude --version && opencode --version
+    && codex --version && claude --version && opencode --version \
+    && /opt/openchamber/bin/opencode --version | grep -Fx "opencode v${STUDIO_OPENCHAMBER_OPENCODE_VERSION}"
+
+# OpenChamber requires OpenCode 2. Orca resolves its existing CLI through PATH.
+ENV OPENCHAMBER_OPENCODE_PATH=/opt/openchamber/bin/opencode
+ARG STUDIO_OPENCODE_PROVIDER
+ARG STUDIO_OPENCODE_MODEL
+ENV STUDIO_OPENCODE_PROVIDER=${STUDIO_OPENCODE_PROVIDER} \
+    STUDIO_OPENCODE_MODEL=${STUDIO_OPENCODE_MODEL}
 
 # ── Orca runtime (the IDE's Agents panel drives it) ───────────────────────
 # Shipped by default. It used to be opt-in, and the result was a session whose

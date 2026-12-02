@@ -17,13 +17,15 @@
 // which is a different and much larger change.
 
 import { injectable } from '@theia/core/shared/inversify';
+import { environment } from '@theia/core/shared/@theia/application-package/lib/environment';
 import { ApplicationShell } from '@theia/core/lib/browser/shell/application-shell';
 import { PerspectiveContribution, PerspectiveService } from '@theia/core/lib/browser/perspective-service';
 import { FILE_NAVIGATOR_ID } from '@theia/navigator/lib/browser/navigator-widget';
 import { AnalyzeWidget } from './analyze-widget';
 import { DEFAULT_LAYOUT } from './studio-contribution';
 import { OrcaWidget } from './orca-widget';
-import { DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WORKBENCH_PERSPECTIVE_ID } from '../common/studio-modes';
+import { DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, GLASSHOUSE_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WORKBENCH_PERSPECTIVE_ID } from '../common/studio-modes';
+import { EXPLORER } from './studio-mode-layout';
 
 /** Theia's Source Control container, as `@theia/scm` names it. */
 const SCM_VIEW_CONTAINER_ID = 'scm-view-container';
@@ -32,6 +34,16 @@ const SCM_VIEW_CONTAINER_ID = 'scm-view-container';
 export class StudioPerspectiveContribution implements PerspectiveContribution {
 
     registerPerspectives(service: PerspectiveService): void {
+        if (!environment.electron.is()) {
+            service.registerPerspective({
+                id: GLASSHOUSE_PERSPECTIVE_ID,
+                label: 'Glasshouse',
+                viewPlacements: new Map([[EXPLORER.id, 'left']]),
+                primaryViews: { left: EXPLORER.id },
+                chromeOptions: { collapseAreas: ['right', 'bottom'] },
+            });
+        }
+
         service.registerPerspective({
             id: WORKBENCH_PERSPECTIVE_ID,
             label: 'Workbench',

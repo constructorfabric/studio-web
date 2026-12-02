@@ -9,6 +9,8 @@ import { DesktopPluginDeployerHandler } from './desktop-plugin-uninstall';
 import { PluginDeployerHandlerImpl } from '@theia/plugin-ext/lib/hosted/node/plugin-deployer-handler-impl';
 import { StudioEventForwarder, resolveForwarderConfig } from './studio-event-forwarder';
 import { BackendApplicationContribution } from '@theia/core/lib/node';
+import { ConnectionContainerModule } from '@theia/core/lib/node/messaging/connection-container-module';
+import { OpenCodeRelay, openCodeConnectionModule } from './open-code-relay';
 import { ConnectionHandler, Disposable, DisposableCollection, RpcConnectionHandler } from '@theia/core/lib/common';
 import {
     StudioRuntimeService,
@@ -794,6 +796,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         )
     ).inSingletonScope();
 
+    bind(OpenCodeRelay).toDynamicValue(() => new OpenCodeRelay()).inSingletonScope();
+    bind(BackendApplicationContribution).toService(OpenCodeRelay);
+    bind(ConnectionContainerModule).toConstantValue(openCodeConnectionModule);
     bind(BackendApplicationContribution).toService(StudioRuntimeConfigService);
     bind(BackendApplicationContribution).toService(StudioRuntimeEndpoint);
     bind(BackendApplicationContribution).toService(WorkspaceGraphServiceImpl);

@@ -30,6 +30,9 @@
 
 import { inject, injectable, optional } from '@theia/core/shared/inversify';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
+import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
+import { RpcProxy } from '@theia/core/lib/common/messaging/proxy-factory';
+import { OpenCodeCredentials, openCodeCredentialsPath } from '../common/open-code-credentials';
 import { ThemeService } from '@theia/core/lib/browser/theming';
 import { studioThemeId } from './theme/studio-color-themes';
 import { ApplicationShell } from '@theia/core/lib/browser/shell/application-shell';
@@ -199,6 +202,11 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
     @inject(StudioRuntimeService)
     protected readonly runtime: StudioRuntimeService;
 
+    @inject(RemoteConnectionProvider)
+    protected readonly remote: ServiceConnectionProvider;
+
+    protected openCodeCredentials: RpcProxy<OpenCodeCredentials> | undefined;
+    protected openCodeToken = '';
     protected readonly toDispose = new DisposableCollection();
     /** See [`openWhenLayoutReady`]. */
     protected layoutReady = false;
@@ -309,6 +317,9 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
                 void this.configureTheiaAi(msg.apiToken);
             }
             if (msg.type === 'studio.init' || msg.type === 'studio.token') {
+                if (typeof msg.apiToken === 'string') {
+                    this.updateOpenCodeToken(msg.apiToken);
+                }
                 // Restated on every silent renew, not only at the handshake: a
                 // hosted session outlives a token, and the person can change
                 // under a live page when the portal posts a different one.
@@ -440,7 +451,23 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
     }
 
     onStop(): void {
+        this.openCodeToken = '';
         this.toDispose.dispose();
+    }
+
+    protected updateOpenCodeToken(token: string): void {
+        this.openCodeToken = token;
+        if (!this.openCodeCredentials) {
+            this.openCodeCredentials = this.remote.createProxy<OpenCodeCredentials>(openCodeCredentialsPath);
+            this.toDispose.push(this.openCodeCredentials.onDidOpenConnection(() => this.sendOpenCodeToken()));
+        }
+        this.sendOpenCodeToken();
+    }
+
+    protected sendOpenCodeToken(): void {
+        void this.openCodeCredentials?.setToken(this.openCodeToken).catch(() => {
+            console.warn('[studio] Could not update OpenCode credentials');
+        });
     }
 
     /** Put the workbench in the documents mode, then open the document. */

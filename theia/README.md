@@ -21,21 +21,97 @@ npm ci
 
 ## Local browser mode
 
-Build and start Studio with an explicit Workspace path:
+The portal embeds `browser-app`. The same application can run locally against a
+checkout with the Studio workbench, Explorer, and OpenChamber. Use Development
+mode to browse source files and click **OpenChamber** in the **Tools** group to
+open a chat beside the editor. The button also appears in **Doc editing** and
+**Full functionality**.
+
+For a local run with OpenChamber, install [OpenCode 2](https://opencode.ai/docs/)
+and export `OPENCHAMBER_OPENCODE_PATH` with the absolute path to the executable.
+After installing the Theia dependencies, build and run the browser app from
+`theia/`.
+
+```bash
+mkdir -p .cf-studio/.core/schemas
+cp docker/cfs-map.schema.json .cf-studio/.core/schemas/map.schema.json
+npm --prefix drawio-editor run build
+GOMAXPROCS=2 npm run build:browser
+STUDIO_GIT_MODE=disabled THEIA_WEBVIEW_EXTERNAL_ENDPOINT='{{hostname}}' \
+  npm run start:browser -- --hostname=localhost --port=3003 "$(git rev-parse --show-toplevel)"
+```
+
+Open <http://localhost:3003>. OpenChamber starts its own loopback OpenCode server
+when opened. Configure the model provider in OpenChamber or through OpenCode.
+The session image includes OpenChamber 2.8.2 and supplies OpenCode 2.4.3 through
+`OPENCHAMBER_OPENCODE_PATH`. The extension uses the session's plugin host and
+webview configuration.
+
+### Glasshouse workbench
+
+In the embedded web IDE, use **Glasshouse: Open Workbench** from the Command
+Palette. A launcher can select it at startup by appending
+`studioLayout=glasshouse` to the IDE frame URL alongside its other parameters.
+Glasshouse opens the repository Explorer on the left and OpenChamber on the
+right. A single-folder workspace opens with a new chat prompt. Use Search or
+Source Control in the activity bar, the usual Quick Open shortcut for files,
+and the status bar for **Terminal** and **OpenChamber**.
+
+Open the **Project settings** gear in the status bar to switch layouts or
+toggle **File Explorer** and **Menu Bar**. Glasshouse hides the menu bar by
+default. The browser remembers these choices.
+
+### Studio model connection
+
+When Studio opens the IDE, OpenChamber offers the **Constructor Studio**
+provider. OpenCode connects through a loopback relay that is scoped to the IDE
+connection. The relay uses the current member token from the portal, including
+silent renewals, to call the workspace's Studio LLM proxy. Studio resolves the
+provider key from credstore or an AI connection the member can access.
+
+The session uses its existing `STUDIO_LLM_AUTH` and `OPENAI_BASE_URL` to locate
+the Studio proxy. Set `STUDIO_OPENCODE_PROVIDER` and `STUDIO_OPENCODE_MODEL` in
+the IDE session environment or pass them as Docker build arguments to select
+an alternate provider and model. The defaults are `openai` and `gpt-4.1-mini`.
+
+For Token Factory staging, configure the provider in the active Studio backend
+profile under `gears.studio-llm-proxy.config.providers`. Compose uses
+`studio-backend/config/docker.yaml`. A Helm deployment can supply its profile
+through `backend.configOverride.existingConfigMap`. An explicit `providers`
+list replaces the built-in defaults, so include any existing providers the
+deployment still uses.
+
+```yaml
+- name: token-factory
+  base_url: "${STUDIO_TOKEN_FACTORY_BASE_URL}"
+  secret_ref: token-factory-key
+  key_header: bearer
+  allow_invalid_staging_certificate: true
+```
+
+Set `STUDIO_TOKEN_FACTORY_BASE_URL` in the backend deployment environment.
+Save the key as a **private** Studio credstore entry named `token-factory-key`,
+owned by the member who will open the IDE. The member can create it through
+Studio's `POST /cf/credstore/v1/secrets` with `reference`, `value`, and
+`sharing: "private"`. A tenant-shared secret is not accepted as a profile key.
+
+Run the IDE session with `STUDIO_OPENCODE_PROVIDER=token-factory` and
+`STUDIO_OPENCODE_MODEL=deepseek-v4.1-flash-1017`. The certificate exception
+applies only to model listing and chat completions at the designated staging
+address. Remove the flag when staging has a trusted certificate.
+
+## Native AI providers
+
+The browser and Electron applications include the native
+`@theia/ai-codex` and `@theia/ai-claude-code` providers. For a local browser
+run with both providers, start the IDE with an explicit workspace path.
 
 ```bash
 ./start-browser-ai.sh /absolute/path/to/workspace
 ```
 
-Open <http://127.0.0.1:3003>. The launcher resolves the containing Git
-repository, locks the Workspace so it cannot be changed in the UI, and supplies
-safe defaults for the runtime configuration.
-
-## Native AI providers
-
-The browser and Electron applications include the native
-`@theia/ai-codex` and `@theia/ai-claude-code` providers. The launcher script
-sets the required executable overrides automatically:
+Open <http://localhost:3003>. The launcher resolves the containing Git
+repository and supplies defaults for the runtime and provider executables.
 
 - `THEIA_CODEX_PATH` resolves to `codex` from `PATH` (normally
   `/opt/homebrew/bin/codex` on this machine).

@@ -78,6 +78,9 @@ import { OrcaPairingCommands, OrcaTerminalFrontendClient, OrcaTerminalOpener } f
 import { StudioDocumentOpener } from './studio-document-opener';
 import { StudioChromeMode } from './studio-chrome-mode';
 import { StudioModeLayout } from './studio-mode-layout';
+import { GlasshouseWorkbench } from './glasshouse-workbench';
+import { environment } from '@theia/core/shared/@theia/application-package/lib/environment';
+import { WorkspaceSuggestionGate } from './workspace-suggestion-gate';
 import { StudioModeBar, StudioModeBarContribution, StudioModeSwitch } from './studio-mode-bar';
 import { StudioStartPages } from './studio-start-pages';
 import { StudioModeStatus } from './studio-mode-status';
@@ -165,6 +168,12 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
     // What each mode keeps on its rails, whatever order the modes were visited in.
     bind(StudioModeLayout).toSelf().inSingletonScope();
     bind(FrontendApplicationContribution).toService(StudioModeLayout);
+    if (!environment.electron.is()) {
+        bind(GlasshouseWorkbench).toSelf().inSingletonScope();
+        bind(FrontendApplicationContribution).toService(GlasshouseWorkbench);
+        bind(CommandContribution).toService(GlasshouseWorkbench);
+        bind(WorkspaceSuggestionGate).toService(GlasshouseWorkbench);
+    }
     // The three modes, chosen explicitly, each with its own toolbar.
     bind(StudioModeBar).toSelf().inSingletonScope();
     bind(StudioModeSwitch).toSelf().inSingletonScope();

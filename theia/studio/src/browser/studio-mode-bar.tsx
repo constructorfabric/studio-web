@@ -25,7 +25,8 @@ import { DisposableCollection } from '@theia/core/lib/common/disposable';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { ContextKeyService } from '@theia/core/lib/browser/context-key-service';
 import { MAIN_MENU_BAR, MenuModelRegistry } from '@theia/core/lib/common/menu';
-import { DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WORKBENCH_PERSPECTIVE_ID } from '../common/studio-modes';
+import { DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, GLASSHOUSE_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID,
+    WORKBENCH_PERSPECTIVE_ID } from '../common/studio-modes';
 import type { StudioCliCommandId } from '../common/studio-cli-protocol';
 import { badgeText, RibbonBadges } from './ribbon-badges';
 import { STUDIO_CLI_LABELS } from '../common/studio-cli-report';
@@ -34,7 +35,7 @@ import { STUDIO_CLI_LABELS } from '../common/studio-cli-report';
  *  than imported so this package does not depend on that one. */
 export const ARCHITECT_PERSPECTIVE_ID = 'gearbox.product';
 
-export type StudioRole = 'docs' | 'building' | 'development' | 'orca' | 'full';
+export type StudioRole = 'docs' | 'building' | 'development' | 'orca' | 'glasshouse' | 'full';
 
 interface ModeAction {
     command: string;
@@ -142,6 +143,12 @@ interface Mode {
 }
 
 const AGENTS: ModeAction = { command: 'studio.orca.toggle', icon: 'sparkle', label: 'Agents', title: 'Coding agents, their worktrees and their terminals' };
+const OPENCHAMBER: ModeAction = {
+    command: 'openchamber.openCurrentOrNewSessionInEditor',
+    icon: 'comment-discussion',
+    label: 'OpenChamber',
+    title: 'Open an OpenCode chat beside the editor',
+};
 // Toggle, not new: the terminal that is already open comes to the front, and a
 // new one is opened only when there is none. `terminal:new` added a shell per
 // press, and a session collected them in the bottom panel.
@@ -215,7 +222,7 @@ const BY_WORK: readonly Mode[] = [
             // agents in worktrees, which is Agent development's. A portal
             // session runs no Orca at all, so AGENTS here was a button onto a
             // runtime that is not there.
-            { label: 'Assist', actions: [{ command: 'studio.assistants.pick', icon: 'sparkle', label: 'Agents', title: 'Ask Claude Code or Codex about the specs' }] },
+            { label: 'Assist', actions: [{ command: 'studio.assistants.pick', icon: 'sparkle', label: 'Agents', title: 'Ask Claude Code or Codex about the specs' }, OPENCHAMBER] },
         ],
     },
     {
@@ -282,7 +289,7 @@ const BY_WORK: readonly Mode[] = [
             },
             { label: 'Git', actions: [CHANGES, GIT_OPS] },
             CLI,
-            { label: 'Tools', actions: [TERMINAL, AGENTS] },
+            { label: 'Tools', actions: [TERMINAL, OPENCHAMBER, AGENTS] },
         ],
     },
     {
@@ -319,6 +326,15 @@ function everyGroup(): ModeGroup[] {
 export const MODES: readonly Mode[] = [
     ...BY_WORK,
     {
+        role: 'glasshouse',
+        icon: 'code',
+        label: 'Glasshouse',
+        title: 'Develop features in a repository with OpenChamber',
+        perspective: GLASSHOUSE_PERSPECTIVE_ID,
+        menus: ['File', 'Edit', 'Selection', 'View', 'Go', 'Run', 'Terminal', 'Help'],
+        groups: [],
+    },
+    {
         role: 'full',
         icon: 'zap',
         label: 'Full functionality',
@@ -328,6 +344,8 @@ export const MODES: readonly Mode[] = [
         groups: everyGroup(),
     },
 ];
+
+export const DESKTOP_MODES = MODES.filter(mode => mode.role !== 'glasshouse');
 
 export function roleOf(perspectiveId: string | undefined): StudioRole {
     return MODES.find((m) => m.perspective === perspectiveId)?.role ?? 'development';
@@ -508,7 +526,7 @@ export class StudioModeSwitch extends ModeAware {
                 </button>
                 {this.open && rect && (
                     <div className="studio-mode-list" role="listbox" aria-label="Mode" style={{ left: rect.left, top: rect.bottom + 2 }}>
-                        {MODES.map((m) => (
+                        {DESKTOP_MODES.map((m) => (
                             <button
                                 key={m.role}
                                 type="button"
@@ -745,6 +763,14 @@ const MODE_BAR_CSS = `
     font-size: 11px; line-height: 14px; text-align: center; white-space: nowrap;
     color: var(--theia-descriptionForeground, var(--theia-foreground));
 }
+
+body[data-studio-perspective="studio.glasshouse"] #theia-top-panel {
+    height: 30px !important; min-height: 30px; max-height: 30px;
+    flex-wrap: nowrap; align-items: center;
+}
+body[data-studio-perspective="studio.glasshouse"] #theia-top-panel::after,
+body[data-studio-perspective="studio.glasshouse"] #theia-top-panel .studio-collab-strip,
+body[data-studio-perspective="studio.glasshouse"] #theia-top-panel .studio-mode-bar { display: none; }
 `;
 
 interface TopPanel {
@@ -761,7 +787,7 @@ interface TopPanel {
  * it, portal-bridge-contribution.ts) -- and a picker beside that offered modes
  * whose tools the session does not run (Building's Gearbox, Agent
  * development's Orca). The ribbon stays: it is the mode's tools, not the
- * choice of mode.
+ * choice of mode. The web edition exposes that choice in Project settings.
  */
 export function offersModeSwitch(electron: boolean = environment.electron.is()): boolean {
     return electron;

@@ -33,11 +33,17 @@ describe('Studio workbench modes', () => {
     it('offers its modes, and no leftover stub beside them', () => {
         const registered = register();
         expect([...registered.keys()].sort()).toEqual(
-            [DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WORKBENCH_PERSPECTIVE_ID].sort(),
+            [DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WORKBENCH_PERSPECTIVE_ID, 'studio.glasshouse'].sort(),
         );
         expect([...registered.values()].map(d => d.label)).toEqual(
             expect.arrayContaining(['Workbench', 'Documents', 'Orca', 'Full']),
         );
+    });
+
+    it('opens Glasshouse with the Explorer and leaves the bottom tools collapsed', () => {
+        const glasshouse = register().get('studio.glasshouse');
+        expect(glasshouse?.primaryViews).toEqual({ left: 'explorer-view-container' });
+        expect(glasshouse?.chromeOptions).toEqual({ collapseAreas: ['right', 'bottom'] });
     });
 
     it('lays Agent development out as agents beside changes: the changes on the rail side, the agents where every mode keeps them', () => {
