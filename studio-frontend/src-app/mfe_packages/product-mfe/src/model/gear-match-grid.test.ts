@@ -3,6 +3,7 @@ import type { DataGridLoadContext } from '@gears-frontx/ui-kit';
 import type { GearMatch, GearMatchCandidate, GearMatchRequirement } from './gear-match';
 import {
   bestCandidate,
+  closestCandidate,
   coverageScore,
   gearChildren,
   gearRows,
@@ -63,6 +64,14 @@ describe('gear match grid rows', () => {
     expect(bestCandidate(MATCH.requirements[0])?.pick).toBe('am');
     expect(bestCandidate(MATCH.requirements[1])?.pick).toBe('am');
     expect(bestCandidate(MATCH.requirements[2])).toBeNull();
+  });
+
+  it('gives a requirement nothing covers no pick, only a closest rejected gear', () => {
+    const gap = req('cpt-e', 'gap', [cand('de', { verdict: 'none', confidence: 0.9, rationale: 'wrong layer' }), cand('eb', { verdict: 'none', confidence: 0.4 })]);
+    expect(bestCandidate(gap)).toBeNull();
+    expect(closestCandidate(gap)?.pick).toBe('de');
+    expect(closestCandidate(MATCH.requirements[0])).toBeNull();
+    expect(closestCandidate(MATCH.requirements[2])).toBeNull();
   });
 
   it('opens a requirement into its passage, then the candidates judged at all', () => {

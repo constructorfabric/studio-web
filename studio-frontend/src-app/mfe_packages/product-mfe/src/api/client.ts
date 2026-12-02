@@ -299,7 +299,7 @@ export const api = {
   putGearMatchDecision: (
     org: Org,
     projectId: string,
-    body: { requirement_id: string; gear_id: string; decision: 'accepted' | 'rejected' | 'undecided'; match_id?: string }
+    body: { requirement_id: string; gear_id: string; decision: 'accepted' | 'rejected' | 'not_a_gear' | 'deferred' | 'undecided'; match_id?: string }
   ) => svc().putGearMatchDecision(org, projectId).fetch(body),
   putGearMatchAnswer: (
     org: Org,

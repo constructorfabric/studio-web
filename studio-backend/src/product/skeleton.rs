@@ -32,6 +32,11 @@ pub struct SkeletonSpec {
     /// The provenance note in the manifest and the crate's header comment.
     /// Empty falls back to the gap story, for the same reason.
     pub origin: String,
+    /// One line saying what the gear is. Empty falls back to `problem`.
+    pub summary: String,
+    /// When to reach for the gear. Empty leaves the description without a
+    /// "Use when" sentence.
+    pub use_when: String,
     /// Directory the gear's own directory goes under.
     ///
     /// Not a constant, because `gears/<slug>/` is where only thirteen of the
@@ -155,8 +160,31 @@ pub fn generate(spec: &SkeletonSpec) -> (String, Vec<ScaffoldFile>) {
     // the capability for what it is built for, else the capability alone. A
     // scaffold from the organization's Components page has no App Spec, so
     // no app title to name.
-    let description = if !given_problem.is_empty() {
-        format!("{given_problem} {origin}")
+    let summary = spec.summary.trim();
+    let use_when = spec.use_when.trim().trim_end_matches('.').trim();
+    let what = if summary.is_empty() {
+        given_problem
+    } else {
+        summary
+    };
+    let description = if !what.is_empty() || !use_when.is_empty() {
+        let mut d = what.to_owned();
+        if !use_when.is_empty() {
+            if !d.is_empty() {
+                d.push(' ');
+            }
+            let lower = use_when.to_ascii_lowercase();
+            if lower.starts_with("use when") {
+                d.push_str(&format!("{use_when}."));
+            } else {
+                d.push_str(&format!("Use when {use_when}."));
+            }
+        }
+        if what.is_empty() {
+            format!("`{}` capability. {d} {origin}", spec.capability)
+        } else {
+            format!("{d} {origin}")
+        }
     } else if app_title.is_empty() {
         format!("`{}` capability. {origin}", spec.capability)
     } else {
@@ -528,6 +556,8 @@ mod tests {
         let (_, files) = generate(&SkeletonSpec {
             app_title: String::new(),
             origin: "Scaffolded from the organization's Components page.".to_owned(),
+            summary: String::new(),
+            use_when: String::new(),
             ..spec("demo-gear")
         });
         let manifest = &files[0].content;
@@ -570,12 +600,60 @@ mod tests {
         );
     }
 
+    /// The description is a one-line summary and a "Use when" sentence; the
+    /// PRD still opens with the whole problem.
+    #[test]
+    fn the_description_is_a_summary_and_when_to_use_it_not_the_pasted_requirement() {
+        let long = "Members of an organization are managed in one place. A long passage follows.";
+        let (_, files) = generate(&SkeletonSpec {
+            problem: long.to_owned(),
+            summary: "Manages an organization's members.".to_owned(),
+            use_when: "a product needs organizations and their members".to_owned(),
+            origin: "Scaffolded from a gap.".to_owned(),
+            ..spec("organizations")
+        });
+        let toml = &files[0].content;
+        assert!(
+            toml.contains(
+                "description = \"Manages an organization's members. Use when a product needs organizations and their members. Scaffolded from a gap.\""
+            ),
+            "{toml}"
+        );
+        assert!(
+            !toml.contains("A long passage follows"),
+            "the passage is not the description: {toml}"
+        );
+        assert!(
+            files.iter().any(|f| f.content.contains(long)),
+            "the PRD keeps the problem"
+        );
+    }
+
+    #[test]
+    fn a_use_when_already_phrased_as_one_is_not_doubled_and_no_summary_falls_back_to_the_problem() {
+        let (_, files) = generate(&SkeletonSpec {
+            problem: "Bills customers.".to_owned(),
+            use_when: "Use when a product charges.".to_owned(),
+            origin: "From a gap.".to_owned(),
+            ..spec("billing")
+        });
+        assert!(
+            files[0].content.contains(
+                "description = \"Bills customers. Use when a product charges. From a gap.\""
+            ),
+            "{}",
+            files[0].content
+        );
+    }
+
     fn spec(capability: &str) -> SkeletonSpec {
         SkeletonSpec {
             capability: capability.to_owned(),
             app_title: "Studio".to_owned(),
             problem: String::new(),
             origin: String::new(),
+            summary: String::new(),
+            use_when: String::new(),
             parent_dir: String::new(),
             gear_gdl: None,
             plugin: false,
@@ -710,6 +788,8 @@ mod tests {
         let (_, told) = generate(&SkeletonSpec {
             problem: "Sellers cannot find their own listings.".to_owned(),
             origin: "Scaffolded when the project was created.".to_owned(),
+            summary: String::new(),
+            use_when: String::new(),
             ..spec("search")
         });
         assert!(

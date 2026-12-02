@@ -9,7 +9,8 @@
 //!   passage, Studio's action, decisions and answers.
 //! - `GET  gear-matches/{match_id}/diff?base=` -- what changed since another.
 //! - `POST gear-matches/{match_id}/cancel` -- stop it, and the matcher's run.
-//! - `PUT  gear-match-decisions` -- a member accepts or rejects a proposed gear.
+//! - `PUT  gear-match-decisions` -- a member accepts or rejects a proposed gear,
+//!   or decides the requirement itself is `not_a_gear` or `deferred`.
 //! - `PUT  gear-match-answers` -- a member answers a question; the next match
 //!   reads the answer beside the requirement.
 //! - `GET  inbox/gear-match-questions` -- the Inbox's `endpoint` source: the
@@ -205,6 +206,11 @@ pub struct GearMatchRequirementDto {
     pub coverage: String,
     pub confidence: Option<f64>,
     pub low_confidence: bool,
+    /// The PRD line starts `Planned.`: not built yet, so a gap is expected.
+    pub planned: bool,
+    /// A member's decision on the requirement itself, kept with the project:
+    /// `not_a_gear` (no gear can answer it) or `deferred` (wait until it is built).
+    pub decision: Option<String>,
     pub extracted: bool,
     pub reason: String,
     pub gear_provides: String,
@@ -294,8 +300,11 @@ pub struct GearMatchDiffDto {
 #[toolkit_macros::api_dto(request)]
 pub struct GearMatchDecisionRequest {
     pub requirement_id: String,
+    /// The gear's id; empty for a decision on the requirement itself.
     pub gear_id: String,
-    /// `accepted`, `rejected`, or `undecided` to forget it.
+    /// `accepted`, `rejected`, or `undecided` to forget it. For a decision on
+    /// the requirement itself (`gear_id` empty): `not_a_gear`, `deferred`, or
+    /// `undecided`.
     pub decision: String,
     pub match_id: Option<Uuid>,
 }
@@ -474,6 +483,9 @@ async fn match_dto(matches: &GearMatches, m: Match, raw: bool) -> ApiResult<Gear
     let requirements = reqs
         .into_iter()
         .map(|r| GearMatchRequirementDto {
+            decision: decisions
+                .get(&(r.requirement_id.clone(), String::new()))
+                .map(|n| n.value.clone()),
             candidates: r
                 .candidates
                 .into_iter()
@@ -506,6 +518,7 @@ async fn match_dto(matches: &GearMatches, m: Match, raw: bool) -> ApiResult<Gear
             coverage: r.coverage,
             confidence: r.confidence,
             low_confidence: r.low_confidence,
+            planned: r.planned,
             extracted: r.extracted,
             reason: r.reason,
             gear_provides: r.gear_provides,
@@ -805,12 +818,27 @@ async fn upsert_gear_match_decision(
     if !subject_ok(&body.requirement_id) {
         return Err(invalid("requirement_id", "a requirement's id"));
     }
-    if !subject_ok(&body.gear_id) {
+    // A decision on the requirement itself (nothing a gear can answer, or not
+    // yet) has no gear; a decision on a gear must name one.
+    let on_requirement = matches!(body.decision.as_str(), "not_a_gear" | "deferred");
+    if on_requirement && !body.gear_id.is_empty() {
+        return Err(invalid(
+            "gear_id",
+            "empty: `not_a_gear` and `deferred` are about the requirement",
+        ));
+    }
+    if !on_requirement && !body.gear_id.is_empty() && !subject_ok(&body.gear_id) {
+        return Err(invalid("gear_id", "a gear's id, `<repository>/<gear>`"));
+    }
+    if !on_requirement
+        && body.gear_id.is_empty()
+        && matches!(body.decision.as_str(), "accepted" | "rejected")
+    {
         return Err(invalid("gear_id", "a gear's id, `<repository>/<gear>`"));
     }
     let author = ctx.subject_id().to_string();
     match body.decision.as_str() {
-        "accepted" | "rejected" => {
+        "accepted" | "rejected" | "not_a_gear" | "deferred" => {
             let note = match_store::Note {
                 tenant_id: org,
                 project_id,
@@ -847,7 +875,10 @@ async fn upsert_gear_match_decision(
                 updated_at: rfc3339(match_store::now_ms()),
             }))
         }
-        _ => Err(invalid("decision", "`accepted`, `rejected` or `undecided`")),
+        _ => Err(invalid(
+            "decision",
+            "`accepted`, `rejected`, `not_a_gear`, `deferred` or `undecided`",
+        )),
     }
 }
 

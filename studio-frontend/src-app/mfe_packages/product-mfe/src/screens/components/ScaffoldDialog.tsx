@@ -34,6 +34,8 @@ export function ScaffoldDialog({
   capability,
   projectId,
   problem: givenProblem,
+  summary: givenSummary,
+  useWhen: givenUseWhen,
   declares,
   lead,
   category: givenCategory,
@@ -46,6 +48,10 @@ export function ScaffoldDialog({
   projectId: string;
   /** What the specs ask of the gear. */
   problem?: string;
+  /** One line saying what the gear is: its manifest description. */
+  summary?: string;
+  /** When to reach for it: written into the description as "Use when …". */
+  useWhen?: string;
   /** Capability keys written into its manifest, so it declares them. */
   declares?: string[];
   /** A line above the form saying what the gear is drafted from. */
@@ -62,10 +68,23 @@ export function ScaffoldDialog({
   // asks the server, so it follows a field when the field is left.
   const [typedName, setTypedName] = useState(capability);
   const [typedProblem, setTypedProblem] = useState(givenProblem ?? '');
-  const [asked, setAsked] = useState({ name: capability, problem: givenProblem });
+  const [typedSummary, setTypedSummary] = useState(givenSummary ?? '');
+  const [typedUseWhen, setTypedUseWhen] = useState(givenUseWhen ?? '');
+  const [asked, setAsked] = useState({
+    name: capability,
+    problem: givenProblem,
+    summary: givenSummary || undefined,
+    useWhen: givenUseWhen || undefined,
+  });
   const capabilityName = asked.name.trim() || capability;
   const problem = asked.problem;
-  const commit = () => setAsked({ name: typedName, problem: typedProblem.trim() || undefined });
+  const commit = () =>
+    setAsked({
+      name: typedName,
+      problem: typedProblem.trim() || undefined,
+      summary: typedSummary.trim() || undefined,
+      useWhen: typedUseWhen.trim() || undefined,
+    });
   const [category, setCategory] = useState(givenCategory ?? '');
   const [active, setActive] = useState(0);
   const [openPr, setOpenPr] = useState(true);
@@ -84,6 +103,8 @@ export function ScaffoldDialog({
       .scaffoldGearToRepo(projectId, {
         slug: capabilityName,
         problem,
+        summary: asked.summary,
+        use_when: asked.useWhen,
         capabilities: declared ? declared.split(',') : undefined,
         category: category || undefined,
         dry_run: true,
@@ -100,7 +121,7 @@ export function ScaffoldDialog({
     return () => {
       alive = false;
     };
-  }, [projectId, capabilityName, problem, category, declared, productApi]);
+  }, [projectId, capabilityName, problem, asked.summary, asked.useWhen, category, declared, productApi]);
 
   const file = files?.[active];
   const push = async () => {
@@ -111,6 +132,8 @@ export function ScaffoldDialog({
       const r = await productApi.scaffoldGearToRepo(projectId, {
         slug: typedName.trim() || capability,
         problem: typedProblem.trim() || undefined,
+        summary: typedSummary.trim() || undefined,
+        use_when: typedUseWhen.trim() || undefined,
         capabilities: declares,
         category: category || undefined,
         open_pr: openPr,
@@ -140,6 +163,24 @@ export function ScaffoldDialog({
               id="scaffold-name"
               value={typedName}
               onChange={(e) => setTypedName(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => e.key === 'Enter' && commit()}
+            />
+            <label htmlFor="scaffold-summary">{t('scaffold_summary')}</label>
+            <Input
+              id="scaffold-summary"
+              value={typedSummary}
+              placeholder={t('scaffold_summary_hint')}
+              onChange={(e) => setTypedSummary(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => e.key === 'Enter' && commit()}
+            />
+            <label htmlFor="scaffold-use-when">{t('scaffold_use_when')}</label>
+            <Input
+              id="scaffold-use-when"
+              value={typedUseWhen}
+              placeholder={t('scaffold_use_when_hint')}
+              onChange={(e) => setTypedUseWhen(e.target.value)}
               onBlur={commit}
               onKeyDown={(e) => e.key === 'Enter' && commit()}
             />

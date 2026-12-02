@@ -29,7 +29,14 @@ export type GearFilter = (typeof GEAR_FILTERS)[number];
 
 /** A row of the requirement view. */
 export type RequirementRow =
-  | { id: string; kind: 'requirement'; r: GearMatchRequirement; best: GearMatchCandidate | null }
+  | {
+      id: string;
+      kind: 'requirement';
+      r: GearMatchRequirement;
+      best: GearMatchCandidate | null;
+      /** No candidate covers it: the nearest one, shown as rejected, never as a pick. */
+      closest: GearMatchCandidate | null;
+    }
   | { id: string; kind: 'passage'; r: GearMatchRequirement }
   | { id: string; kind: 'candidate'; r: GearMatchRequirement; c: GearMatchCandidate };
 
@@ -62,15 +69,28 @@ export type GearRow =
 const VERDICT_RANK: Record<string, number> = { covered: 0, partial: 1 };
 const rank = (verdict: string) => VERDICT_RANK[verdict] ?? 2;
 
-/** The candidate a requirement's row names: the one the matcher chose, else its best proposal, else its best verdict. */
-export function bestCandidate(r: GearMatchRequirement): GearMatchCandidate | null {
-  if (r.candidates.length === 0) return null;
-  const chosen = r.candidates.find((c) => c.role === 'chosen');
-  if (chosen) return chosen;
-  const sorted = [...r.candidates].sort(
+/** The candidates ordered the way a row reads them: proposed first, then the best verdict, then confidence. */
+function ranked(r: GearMatchRequirement): GearMatchCandidate[] {
+  return [...r.candidates].sort(
     (a, b) => Number(b.proposed) - Number(a.proposed) || rank(a.verdict) - rank(b.verdict) || (b.confidence ?? 0) - (a.confidence ?? 0)
   );
-  return sorted[0];
+}
+
+/**
+ * The candidate a requirement's row names as its pick: the one the matcher chose,
+ * else its best proposal, else its best covered or partial verdict. A requirement
+ * whose every candidate was judged not to answer it has no pick (see `closestCandidate`).
+ */
+export function bestCandidate(r: GearMatchRequirement): GearMatchCandidate | null {
+  const chosen = r.candidates.find((c) => c.role === 'chosen');
+  if (chosen) return chosen;
+  const top = ranked(r)[0];
+  return top && (top.proposed || rank(top.verdict) < 2) ? top : null;
+}
+
+/** The nearest gear of a requirement nothing covers, with its `rationale` for why it was rejected. */
+export function closestCandidate(r: GearMatchRequirement): GearMatchCandidate | null {
+  return bestCandidate(r) ? null : (ranked(r)[0] ?? null);
 }
 
 /** The candidates a requirement opens into: the ones judged at all (all of them when there is only one). */
@@ -79,7 +99,7 @@ export function shownCandidates(r: GearMatchRequirement): GearMatchCandidate[] {
 }
 
 export function requirementRows(match: GearMatch): RequirementRow[] {
-  return match.requirements.map((r) => ({ id: r.requirement_id, kind: 'requirement', r, best: bestCandidate(r) }));
+  return match.requirements.map((r) => ({ id: r.requirement_id, kind: 'requirement', r, best: bestCandidate(r), closest: closestCandidate(r) }));
 }
 
 /** What a requirement opens into: its passage first, then its candidates. */

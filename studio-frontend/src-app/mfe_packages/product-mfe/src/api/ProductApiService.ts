@@ -619,7 +619,7 @@ export class ProductApiService extends BaseApiService {
   putGearMatchDecision(org: string | null, projectId: string) {
     return this.rest.mutation<
       { subject: string; value?: string | null },
-      { requirement_id: string; gear_id: string; decision: 'accepted' | 'rejected' | 'undecided'; match_id?: string }
+      { requirement_id: string; gear_id: string; decision: 'accepted' | 'rejected' | 'not_a_gear' | 'deferred' | 'undecided'; match_id?: string }
     >('PUT', orgScoped(`/studio-product/v1/gear-match-decisions?${project(projectId)}`, org));
   }
 

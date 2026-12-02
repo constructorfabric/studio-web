@@ -80,7 +80,14 @@ describe('gear match', () => {
         passage: { path: 'PRD.md', line: 1, text: '#### Offline\n\n- [x] **ID**: `cpt-x-fr-offline-support`\n\nWorks offline.' },
       })
     );
-    expect(d).toEqual({ name: 'offline-support', problem: 'Works offline.' });
+    expect(d).toEqual({ name: 'offline-support', problem: 'Works offline.', summary: 'Works offline.', useWhen: '' });
+  });
+
+  it('drafts a one-line summary from a long passage, not the whole passage', () => {
+    const long = `${'Members of an organization are managed in one place. '}${'More detail follows here. '.repeat(20)}`;
+    const d = gapDraft(req('cpt-x-fr-org', 'gap', 'create_gear', { passage: { path: 'PRD.md', line: 1, text: long } }));
+    expect(d.summary).toBe('Members of an organization are managed in one place.');
+    expect(d.problem.length).toBeGreaterThan(d.summary.length);
   });
 
   it('says what to do about a failure it recognises', () => {

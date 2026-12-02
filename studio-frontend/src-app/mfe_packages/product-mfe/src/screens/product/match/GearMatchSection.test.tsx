@@ -189,6 +189,19 @@ describe('GearMatchSection', () => {
     expect((await screen.findByTestId('scaffold')).textContent).toBe('offline|Works offline.');
   });
 
+  it('marks a gap as not a gear, a decision on the requirement itself', async () => {
+    const decide = vi.spyOn(api, 'putGearMatchDecision').mockResolvedValue({ subject: 'cpt-x-fr-offline' });
+    draw();
+    fireEvent.click(await found('[data-gear-match-not-a-gear="cpt-x-fr-offline"]'));
+    await waitFor(() => expect(decide).toHaveBeenCalled());
+    expect(decide.mock.calls[0][2]).toMatchObject({
+      requirement_id: 'cpt-x-fr-offline',
+      gear_id: '',
+      decision: 'not_a_gear',
+      match_id: 'm1',
+    });
+  });
+
   it('answers a question from its row', async () => {
     const answer = vi.spyOn(api, 'putGearMatchAnswer').mockResolvedValue({ subject: 'cpt-x-fr-feed' });
     draw();

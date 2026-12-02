@@ -274,7 +274,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
   );
 
   const decide = useCallback(
-    async (key: string, decisions: MatchDecision[], decision: 'rejected' | 'undecided') => {
+    async (key: string, decisions: MatchDecision[], decision: 'rejected' | 'not_a_gear' | 'deferred' | 'undecided') => {
       if (!match) return;
       setBusy(`decide:${key}`);
       setStatus(null);
@@ -473,6 +473,8 @@ function ScaffoldDialogFor({ r, onClose }: { r: GearMatchRequirement; onClose: (
       capability={draft.name}
       projectId={projectId}
       problem={draft.problem}
+      summary={draft.summary}
+      useWhen={draft.useWhen}
       lead={r.requirement_id}
       container={container}
       onClose={onClose}
