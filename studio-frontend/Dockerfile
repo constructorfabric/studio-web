@@ -2,7 +2,7 @@
 # dist/ is built in CI (release.yml, frontend-dist job) before `docker build`.
 # nginx-unprivileged: runs as uid 101 and listens on 8080 — compatible with
 # k8s runAsNonRoot pod security (plain nginx needs root for port 80).
-FROM nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 # Template (not a literal conf): the entrypoint's envsubst renders it with
 # BACKEND_HOST (through 15-backend-upstream.envsh) at start, so one image serves compose and k8s alike.
@@ -16,7 +16,10 @@ COPY docker/10-runtime-env.sh /docker-entrypoint.d/10-runtime-env.sh
 # resolver and absolute name (see nginx.conf.template).
 COPY docker/15-backend-upstream.envsh /docker-entrypoint.d/15-backend-upstream.envsh
 USER root
-RUN chmod +x /docker-entrypoint.d/10-runtime-env.sh /docker-entrypoint.d/15-backend-upstream.envsh \
+# apk upgrade: the nginx image lags Alpine's security fixes (brotli-libs in
+# 1.31-alpine), and the CI image scan fails on a fixed CRITICAL.
+RUN apk upgrade --no-cache \
+ && chmod +x /docker-entrypoint.d/10-runtime-env.sh /docker-entrypoint.d/15-backend-upstream.envsh \
  && touch /usr/share/nginx/html/env.js \
  && chown 101:101 /usr/share/nginx/html/env.js
 USER 101
