@@ -2,7 +2,10 @@
 # dist/ is built in CI (release.yml, frontend-dist job) before `docker build`.
 # nginx-unprivileged: runs as uid 101 and listens on 8080 — compatible with
 # k8s runAsNonRoot pod security (plain nginx needs root for port 80).
-FROM nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+# Mainline, -slim: nginx.conf.template loads no module, and on 2026-12-03 the
+# stable image (1.30-alpine) still shipped nginx 1.30.6 with critical CVEs fixed
+# in 1.30.7. Move Dockerfile.src with it.
+FROM nginxinc/nginx-unprivileged:1.31-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
 
 # Template (not a literal conf): the entrypoint's envsubst renders it with
 # BACKEND_HOST (through 15-backend-upstream.envsh) at start, so one image serves compose and k8s alike.
