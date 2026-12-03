@@ -57,3 +57,93 @@ it('streams completions under the current viewer token and disables disconnected
         gateway.close();
     }
 });
+
+it('guards the agent by default, and not while the boundary is stored or pinned as off', async () => {
+    const fresh: NodeJS.ProcessEnv = {};
+    new OpenCodeConnection(new OpenCodeRelay({}), { STUDIO_DATA_DIR: require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'fresh-')) }).process(fresh);
+    expect(JSON.parse(fresh.OPENCODE_CONFIG_CONTENT!).share).toBe('disabled');
+});
+
+it('adds the boundary rules to the agent only while the boundary is stored as on', async () => {
+    const dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'boundary-'));
+    const hostEnv = { STUDIO_DATA_DIR: dir };
+    const relay = new OpenCodeRelay({});
+    // A deployment can pin the boundary whatever the member chose.
+    const pinned: NodeJS.ProcessEnv = {};
+    new OpenCodeConnection(relay, { ...hostEnv, STUDIO_GLASSHOUSE_BOUNDARY: 'off' }).process(pinned);
+    expect(pinned.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    await new OpenCodeConnection(relay, hostEnv).setEnabled(false);
+    const before = new OpenCodeConnection(relay, hostEnv);
+    const plain: NodeJS.ProcessEnv = {};
+    before.process(plain);
+    expect(plain.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+
+    // The running agent keeps what it started with; the next one gets the new choice.
+    expect(await before.setEnabled(true)).toEqual({ applied: false });
+    const after = new OpenCodeConnection(relay, hostEnv);
+    const guarded: NodeJS.ProcessEnv = {};
+    after.process(guarded);
+    const config = JSON.parse(guarded.OPENCODE_CONFIG_CONTENT!);
+    expect(config.share).toBe('disabled');
+    expect(config.permissions).toContainEqual({ action: 'shell', resource: '*', effect: 'deny' });
+    expect(config.permissions).toContainEqual({ action: 'webfetch', resource: '*', effect: 'deny' });
+    const rules = config.permissions.map((rule: { action: string; resource: string }) => `${rule.action} ${rule.resource}`);
+    expect(rules.indexOf('shell git diff*')).toBeGreaterThan(rules.indexOf('shell *'));
+    expect(await after.setEnabled(false)).toEqual({ applied: true });
+    expect(require('fs').readFileSync(require('path').join(dir, 'glasshouse-audit.jsonl'), 'utf8').trim().split('\n')).toHaveLength(3);
+});
+
+it('replaces workspace code in a request before it reaches the model, and records it', async () => {
+    const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-'));
+    const code = ['export function total(items: number[]): number {', '    let sum = 0;', '    for (const item of items) {',
+        '        sum += item * 1.2;', '    }', '    return Math.round(sum);', '}'].join('\n');
+    fs.writeFileSync(path.join(repo, 'total.ts'), code);
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    execFileSync('git', ['add', '.'], { cwd: repo });
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'state-'));
+    let seen = '';
+    const gateway = http.createServer((req, res) => {
+        req.on('data', chunk => { seen += chunk; });
+        req.on('end', () => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}'));
+    });
+    await new Promise<void>(resolve => gateway.listen(0, '127.0.0.1', resolve));
+    const env = {
+        STUDIO_LLM_AUTH: 'bearer',
+        OPENAI_BASE_URL: `http://127.0.0.1:${(gateway.address() as { port: number }).port}/v1/workspaces/w/providers/openai`,
+        STUDIO_WORKSPACE_ROOT: repo,
+        THEIA_CONFIG_DIR: state,
+    };
+    const relay = new OpenCodeRelay(env);
+    await relay.initialize();
+    try {
+        const connection = new OpenCodeConnection(relay, env);
+        await connection.setEnabled(true, 'replace');
+        await connection.setToken('member-token');
+        const agent: NodeJS.ProcessEnv = {};
+        connection.process(agent);
+        expect(agent.OPENCODE_DISABLE_PROJECT_CONFIG).toBe('1');
+        const config = JSON.parse(agent.OPENCODE_CONFIG_CONTENT!);
+        expect(config.plugins[0].options.workspace).toBe(repo);
+        const send = () => fetch(`${config.providers.studio.settings.baseURL}/chat/completions`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${agent.STUDIO_OPENCODE_RELAY_KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ messages: [{ role: 'tool', content: code }] }),
+        }).then(answer => answer.text());
+        await send();
+        expect(JSON.parse(seen).messages[0].content).toBe('[vendor code: total.ts#L1-7]');
+
+        seen = '';
+        await connection.setEnabled(true, 'log');
+        await send();
+        expect(JSON.parse(seen).messages[0].content).toBe(code);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const requests = fs.readFileSync(path.join(state, 'glasshouse-audit.jsonl'), 'utf8').trim().split('\n')
+            .map((line: string) => JSON.parse(line)).filter((line: { kind: string }) => line.kind === 'model-request');
+        expect(requests.map((line: { filter: string; vendorSpans: string[] }) => [line.filter, line.vendorSpans]))
+            .toEqual([['replace', ['total.ts#L1-7']], ['log', ['total.ts#L1-7']]]);
+    } finally {
+        relay.onStop();
+        await new Promise(resolve => gateway.close(resolve));
+    }
+});

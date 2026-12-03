@@ -61,6 +61,40 @@ Open the **Project settings** gear in the status bar to switch layouts or
 toggle **File Explorer** and **Menu Bar**. Both are hidden by default. The
 browser remembers these choices.
 
+### Glasshouse boundary
+
+The web IDE has a boundary around the workspace's code, on by default. Change
+it in Settings under `glasshouse.boundary`, or click **Boundary on** in the
+status bar.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `glasshouse.boundary.enabled` | `true` | Text copied in the IDE pastes only inside the IDE, file downloads and the terminal are off, and the OpenCode agent runs under the rules below. The IDE part applies at once; the agent's part applies after a reload. |
+| `glasshouse.boundary.modelFilter` | `log` | What the Studio model relay does with a request: `log` records which workspace files it carries, `replace` sends `[vendor code: file#lines]` and `[secret removed]` in their place, `off` does neither. Applies at once. |
+| `glasshouse.boundary.textFilesOnly` | `false` | Shows and opens only `.txt`, `.md` and `.csv` files. The agent still reads and edits the rest. |
+
+The backend writes the agent's rules into `OPENCODE_CONFIG_CONTENT` and sets
+`OPENCODE_DISABLE_PROJECT_CONFIG`, so a repository's own OpenCode files cannot
+lift them. The rules are OpenCode permissions and policies plus the guard
+plugin in `studio/opencode/glasshouse-guard`, which checks each tool call:
+
+- The agent reads and edits files inside the workspace, except `.env` files,
+  `.git`, its own configuration, CI and build runner files, and the `scripts`
+  section of `package.json`.
+- Its shell runs read-only Git commands, `cd`, and the scripts the project
+  defines, such as `npm run <script>` and `npm test`. Chained, piped or
+  redirected commands are refused.
+- It has no web access, no MCP servers and no session sharing.
+
+Set `STUDIO_GLASSHOUSE_BOUNDARY` to `on` or `off` in the session environment to
+pin the boundary whatever the member chose. Boundary switches, model requests
+and the guard's decisions are appended to `glasshouse-audit.jsonl` in
+`THEIA_CONFIG_DIR`.
+
+The boundary does not limit the network, and an allowed script runs the
+project's own code. Containment of a hostile workspace needs network rules on
+the session itself.
+
 ### Studio model connection
 
 When Studio opens the IDE, OpenChamber offers the **Constructor Studio**

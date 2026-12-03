@@ -14,7 +14,9 @@ import { FileNavigatorFilter } from '@theia/navigator/lib/browser/navigator-filt
 import { FileNavigatorWidget, FILE_NAVIGATOR_ID } from '@theia/navigator/lib/browser/navigator-widget';
 import { WorkspaceRootNode } from '@theia/navigator/lib/browser/navigator-tree';
 import { FileNavigatorPreferences } from '@theia/navigator/lib/common/navigator-preferences';
+import { boundaryShowsFile } from '../common/glasshouse-boundary';
 import { ExplorerPresentationService } from './explorer-presentation-service';
+import { glasshouseTextOnly } from './glasshouse-flags';
 
 export const ToggleExplorerModeCommand: Command = {
     id: 'studio.explorer.toggle-mode',
@@ -57,7 +59,10 @@ export class StudioExplorerFilter extends FileNavigatorFilter implements Fronten
     }
 
     override async filter<T extends { id: string }>(items: Promise<T[]> | T[]): Promise<T[]> {
-        const visibleItems = await super.filter(items);
+        let visibleItems = await super.filter(items);
+        if (glasshouseTextOnly()) {
+            visibleItems = visibleItems.filter(item => !FileStatNode.is(item) || DirNode.is(item) || boundaryShowsFile(item.uri.path.base));
+        }
         if (!this.presentation.isMarkdownMode()) {
             return visibleItems;
         }
@@ -117,6 +122,11 @@ export class StudioExplorerFilter extends FileNavigatorFilter implements Fronten
 
     protected override fireFilterChanged(): void {
         this.directoryMarkdownCache.clear();
+        super.fireFilterChanged();
+    }
+
+    /** Something outside the Explorer's own settings changed what it shows. */
+    refreshFilter(): void {
         super.fireFilterChanged();
     }
 

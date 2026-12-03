@@ -79,6 +79,7 @@ import { StudioDocumentOpener } from './studio-document-opener';
 import { StudioChromeMode } from './studio-chrome-mode';
 import { StudioModeLayout } from './studio-mode-layout';
 import { GlasshouseWorkbench } from './glasshouse-workbench';
+import { GlasshouseBoundaryContribution, GlasshouseOpenGuard, GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA } from './glasshouse-boundary';
 import { GlasshouseTerminalContribution } from './glasshouse-terminal-contribution';
 import { TerminalFrontendContribution } from '@theia/terminal/lib/browser/terminal-frontend-contribution';
 import { environment } from '@theia/core/shared/@theia/application-package/lib/environment';
@@ -176,6 +177,11 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
         bind(FrontendApplicationContribution).toService(GlasshouseWorkbench);
         bind(CommandContribution).toService(GlasshouseWorkbench);
         bind(WorkspaceSuggestionGate).toService(GlasshouseWorkbench);
+        bind(GlasshouseBoundaryContribution).toSelf().inSingletonScope();
+        bind(FrontendApplicationContribution).toService(GlasshouseBoundaryContribution);
+        bind(PreferenceContribution).toConstantValue({ schema: GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA });
+        bind(GlasshouseOpenGuard).toSelf().inSingletonScope();
+        bind(OpenHandler).toService(GlasshouseOpenGuard);
     }
     // The three modes, chosen explicitly, each with its own toolbar.
     bind(StudioModeBar).toSelf().inSingletonScope();
