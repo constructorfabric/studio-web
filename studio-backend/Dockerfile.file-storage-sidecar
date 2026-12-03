@@ -2,7 +2,7 @@
 # studio-delivery.yml builds the binary from the cf-gears-file-storage release
 # pinned in studio-backend/Cargo.lock (`cargo install --locked`) and places it
 # in .release/file-storage-sidecar.
-FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \

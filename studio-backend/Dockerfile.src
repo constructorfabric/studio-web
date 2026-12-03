@@ -100,8 +100,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # environment's connection, so a member's machine never holds a cluster
 # credential. Pinned with the checksum get.helm.sh publishes next to it.
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS helm
-ARG HELM_VERSION=v3.18.4
-ARG HELM_SHA256=f8180838c23d7c7d797b208861fecb591d9ce1690d8704ed1e4cb8e2add966c1
+ARG HELM_VERSION=v3.22.1
+ARG HELM_SHA256=896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && curl -sSL --fail -o /tmp/helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
