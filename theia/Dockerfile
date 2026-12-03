@@ -287,7 +287,7 @@ COPY --from=cfs --chown=node:node /home/node/.cf-studio/cache/ /home/node/.cf-st
 # read the other way round: `COPY --from=build` copies the tree as it stands at
 # the end, so a separate RUN there costs nothing.
 ARG TARGETARCH
-ARG STUDIO_OPENCHAMBER_OPENCODE_VERSION=2.4.3
+ARG STUDIO_OPENCHAMBER_OPENCODE_VERSION=2.4.4
 RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-vendor.sh \
     npm install -g \
       @openai/codex@0.49.0 \

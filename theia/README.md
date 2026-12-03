@@ -43,7 +43,7 @@ STUDIO_GIT_MODE=disabled THEIA_WEBVIEW_EXTERNAL_ENDPOINT='{{hostname}}' \
 
 Open <http://localhost:3003>. OpenChamber starts its own loopback OpenCode server
 when opened. Configure the model provider in OpenChamber or through OpenCode.
-The session image includes OpenChamber 2.8.2 and supplies OpenCode 2.4.3 through
+The session image includes OpenChamber 2.8.2 and supplies OpenCode 2.4.4 through
 `OPENCHAMBER_OPENCODE_PATH`. The extension uses the session's plugin host and
 webview configuration.
 
@@ -52,14 +52,14 @@ webview configuration.
 In the embedded web IDE, use **Glasshouse: Open Workbench** from the Command
 Palette. A launcher can select it at startup by appending
 `studioLayout=glasshouse` to the IDE frame URL alongside its other parameters.
-Glasshouse opens the repository Explorer on the left and OpenChamber on the
-right. A single-folder workspace opens with a new chat prompt. Use Search or
-Source Control in the activity bar, the usual Quick Open shortcut for files,
-and the status bar for **Terminal** and **OpenChamber**.
+Glasshouse starts with OpenChamber in the main editor area. A single-folder
+workspace opens with a new chat prompt. Open Explorer, Search, or Source Control
+from the activity bar, use Quick Open for files, or return to **OpenChamber**
+from the status bar. Switch to Development in Project settings to use a terminal.
 
 Open the **Project settings** gear in the status bar to switch layouts or
-toggle **File Explorer** and **Menu Bar**. Glasshouse hides the menu bar by
-default. The browser remembers these choices.
+toggle **File Explorer** and **Menu Bar**. Both are hidden by default. The
+browser remembers these choices.
 
 ### Studio model connection
 

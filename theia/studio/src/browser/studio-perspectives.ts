@@ -39,8 +39,7 @@ export class StudioPerspectiveContribution implements PerspectiveContribution {
                 id: GLASSHOUSE_PERSPECTIVE_ID,
                 label: 'Glasshouse',
                 viewPlacements: new Map([[EXPLORER.id, 'left']]),
-                primaryViews: { left: EXPLORER.id },
-                chromeOptions: { collapseAreas: ['right', 'bottom'] },
+                chromeOptions: { collapseAreas: ['left', 'right', 'bottom'] },
             });
         }
 

@@ -68,6 +68,7 @@ body[data-studio-mode="documents"] #theia-top-panel,
 body[data-studio-mode="workbench"] #theia-top-panel { display: flex !important; }
 body[data-glasshouse-menu-bar="hidden"] #theia-top-panel { display: none !important; }
 body[data-glasshouse-menu-bar="visible"] #theia-top-panel { display: flex !important; }
+body[data-studio-mode="glasshouse"] #theia-statusBar .studio-status-terminal { display: none; }
 /* Documents keeps the row and the menu in it, and drops only Theia's own
    application icon — the portal's branding is the line above. A hidden flex
    child takes no width, so nothing shifts. */

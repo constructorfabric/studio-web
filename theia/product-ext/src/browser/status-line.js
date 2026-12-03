@@ -343,12 +343,7 @@ class StatusLine {
      * them.
      */
     async toggleTerminal() {
-        if (!this.shell) { return; }
-        if (this.commandRegistry?.isEnabled?.('studio.glasshouse.terminal')) {
-            await this.commandRegistry.executeCommand('studio.glasshouse.terminal');
-            this.render();
-            return;
-        }
+        if (!this.shell || !this.commandRegistry?.isEnabled('terminal:new')) { return; }
         const existing = this.terminalWidgets().filter(widget => !widget.isDisposed && widget.parent);
         if (this.terminalVisible()) {
             this.shell.collapsePanel('bottom');

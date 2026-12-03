@@ -6,7 +6,7 @@ import { ApplicationShell } from '@theia/core/lib/browser/shell/application-shel
 import { StatusBar, StatusBarAlignment } from '@theia/core/lib/browser/status-bar';
 import { StorageService } from '@theia/core/lib/browser/storage-service';
 import { CommandContribution, CommandRegistry } from '@theia/core/lib/common/command';
-import { DisposableCollection } from '@theia/core/lib/common/disposable';
+import { Disposable, DisposableCollection } from '@theia/core/lib/common/disposable';
 import { Event } from '@theia/core/lib/common/event';
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { HostedPluginSupport } from '@theia/plugin-ext/lib/hosted/browser/hosted-plugin';
@@ -14,7 +14,7 @@ import { PluginViewRegistry } from '@theia/plugin-ext/lib/main/browser/view/plug
 import { WebviewWidget } from '@theia/plugin-ext/lib/main/browser/webview/webview';
 import { TerminalWidget } from '@theia/terminal/lib/browser/base/terminal-widget';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
-import { GLASSHOUSE_CHAT_COMMAND, GLASSHOUSE_PERSPECTIVE_ID, GLASSHOUSE_TERMINAL_COMMAND,
+import { GLASSHOUSE_CHAT_COMMAND, GLASSHOUSE_PERSPECTIVE_ID,
     WORKBENCH_PERSPECTIVE_ID, isGlasshouseLaunch } from '../common/studio-modes';
 import { EXPLORER } from './studio-mode-layout';
 import { WorkspaceSuggestionGate } from './workspace-suggestion-gate';
@@ -71,26 +71,14 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         this.toDispose.push(commands.registerCommand({
             id: GLASSHOUSE_CHAT_COMMAND,
             category: 'Glasshouse',
-            label: 'Toggle OpenChamber',
+            label: 'Show OpenChamber',
         }, {
             isVisible: () => this.isActive(),
             isEnabled: () => this.isActive(),
             execute: () => {
-                const current = this.shell.getCurrentWidget('right');
-                if (current?.id === `plugin-view-container:${CHAT_CONTAINER}` && this.shell.isExpanded('right')) {
-                    return this.shell.collapsePanel('right');
-                }
-                return this.showChat(true);
+                const chat = this.shell.getWidgets('main').find(widget => widget.id === `plugin-view-container:${CHAT_CONTAINER}`);
+                return chat ? this.shell.revealWidget(chat.id) : this.showChat();
             },
-        }));
-        this.toDispose.push(commands.registerCommand({
-            id: GLASSHOUSE_TERMINAL_COMMAND,
-            category: 'Glasshouse',
-            label: 'Toggle Terminal',
-        }, {
-            isVisible: () => this.isActive(),
-            isEnabled: () => this.isActive(),
-            execute: () => this.toggleTerminal(),
         }));
     }
 
@@ -100,6 +88,17 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             if (this.stopped) {
                 return;
             }
+            const rightTabs = this.shell.rightPanelHandler.tabBar;
+            const onRightSelection = (): void => {
+                // Let the shell finish processing the new selection before folding the panel.
+                queueMicrotask(() => {
+                    if (!this.stopped && this.isActive() && rightTabs.currentTitle) {
+                        void this.shell.collapsePanel('right');
+                    }
+                });
+            };
+            rightTabs.currentChanged.connect(onRightSelection);
+            this.toDispose.push(Disposable.create(() => rightTabs.currentChanged.disconnect(onRightSelection)));
             this.toDispose.push(this.perspectives.onDidChangePerspective(() => this.applyLayout()));
             const preferred = isGlasshouseLaunch(window.location.search)
                 ? this.settings.layout ?? GLASSHOUSE_PERSPECTIVE_ID
@@ -133,7 +132,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         return {
             layout: active === GLASSHOUSE_PERSPECTIVE_ID || active === WORKBENCH_PERSPECTIVE_ID ? active : undefined,
             menuBar: this.settings.menuBar ?? false,
-            fileExplorer: this.settings.fileExplorer ?? true,
+            fileExplorer: this.settings.fileExplorer ?? false,
         };
     }
 
@@ -148,10 +147,19 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             alignment: StatusBarAlignment.RIGHT,
             priority: 39,
             name: 'OpenChamber',
-            tooltip: 'Toggle OpenChamber',
+            tooltip: 'Show OpenChamber',
             className: 'studio-status-chat',
             command: GLASSHOUSE_CHAT_COMMAND,
         });
+        void this.shell.collapsePanel('right');
+        for (const area of ['main', 'bottom', 'left', 'right'] as const) {
+            for (const widget of this.shell.getWidgets(area)) {
+                if (widget instanceof TerminalWidget) {
+                    // The other perspective keeps its layout and can reattach the widget.
+                    widget.parent = null;
+                }
+            }
+        }
         void this.applyExplorer();
         void this.showChat();
     }
@@ -169,7 +177,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
 
     protected async applyExplorer(): Promise<void> {
         if (this.isActive()) {
-            if (this.settings.fileExplorer !== false) {
+            if (this.settings.fileExplorer === true) {
                 await this.shell.revealWidget(EXPLORER.id);
             } else if (this.shell.getCurrentWidget('left')?.id === EXPLORER.id) {
                 await this.shell.collapsePanel('left');
@@ -191,35 +199,15 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         return this.perspectives.getActivePerspectiveId() === GLASSHOUSE_PERSPECTIVE_ID;
     }
 
-    protected async toggleTerminal(): Promise<void> {
-        const current = this.shell.getCurrentWidget('bottom');
-        if (current instanceof TerminalWidget && this.shell.isExpanded('bottom')) {
-            await this.shell.collapsePanel('bottom');
-            return;
-        }
-        const findTerminal = () => this.shell.getWidgets('bottom').find(widget => widget instanceof TerminalWidget);
-        let terminal = findTerminal();
-        if (!terminal) {
-            await this.commands.executeCommand('terminal:new');
-            terminal = findTerminal();
-        }
-        if (terminal) {
-            // Select the terminal tab before focusing. Expanding the dock can
-            // restore a different tab, such as Problems, as its current view.
-            await this.shell.revealWidget(terminal.id);
-            await this.shell.activateWidget(terminal.id);
-        }
-    }
-
-    protected showChat(focus = false): Promise<void> {
-        this.pendingChat ??= this.openChat(focus).catch(error => {
+    protected showChat(): Promise<void> {
+        this.pendingChat ??= this.openChat().catch(error => {
             console.warn('studio: could not open OpenChamber', error);
             void this.messages.warn('OpenChamber could not open.');
         }).finally(() => { this.pendingChat = undefined; });
         return this.pendingChat;
     }
 
-    protected async openChat(focus: boolean): Promise<void> {
+    protected async openChat(): Promise<void> {
         await this.plugins.didStart;
         if (this.stopped || !this.isActive()) {
             return;
@@ -239,19 +227,10 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             return;
         }
         await this.prepareDraft();
-        if (this.shell.getAreaFor(chat) !== 'right') {
-            await this.shell.addWidget(chat, { area: 'right' });
-            const width = this.shell.node.clientWidth;
-            const rightWidth = Math.round(Math.min(412, width * 0.30));
-            const leftWidth = Math.round(Math.min(212, width * 0.18));
-            this.shell.resize(rightWidth, 'right');
-            this.shell.resize(leftWidth, 'left');
+        if (this.shell.getAreaFor(chat) !== 'main') {
+            await this.shell.addWidget(chat, { area: 'main' });
         }
-        if (focus) {
-            await this.shell.activateWidget(chat.id);
-        } else {
-            await this.shell.revealWidget(chat.id);
-        }
+        await this.shell.revealWidget(chat.id);
     }
 
     protected async prepareDraft(): Promise<void> {

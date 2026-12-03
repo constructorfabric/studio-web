@@ -331,7 +331,7 @@ export const MODES: readonly Mode[] = [
         label: 'Glasshouse',
         title: 'Develop features in a repository with OpenChamber',
         perspective: GLASSHOUSE_PERSPECTIVE_ID,
-        menus: ['File', 'Edit', 'Selection', 'View', 'Go', 'Run', 'Terminal', 'Help'],
+        menus: ['File', 'Edit', 'Selection', 'View', 'Go', 'Run', 'Help'],
         groups: [],
     },
     {

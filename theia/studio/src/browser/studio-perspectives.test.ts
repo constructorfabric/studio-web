@@ -40,10 +40,10 @@ describe('Studio workbench modes', () => {
         );
     });
 
-    it('opens Glasshouse with the Explorer and leaves the bottom tools collapsed', () => {
+    it('starts Glasshouse with all side panels collapsed', () => {
         const glasshouse = register().get('studio.glasshouse');
-        expect(glasshouse?.primaryViews).toEqual({ left: 'explorer-view-container' });
-        expect(glasshouse?.chromeOptions).toEqual({ collapseAreas: ['right', 'bottom'] });
+        expect(glasshouse?.primaryViews?.left).toBeUndefined();
+        expect(glasshouse?.chromeOptions).toEqual({ collapseAreas: ['left', 'right', 'bottom'] });
     });
 
     it('lays Agent development out as agents beside changes: the changes on the rail side, the agents where every mode keeps them', () => {

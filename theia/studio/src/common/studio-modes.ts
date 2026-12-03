@@ -17,7 +17,6 @@ export const WORKBENCH_PERSPECTIVE_ID = 'default';
 
 export const GLASSHOUSE_PERSPECTIVE_ID = 'studio.glasshouse';
 export const GLASSHOUSE_CHAT_COMMAND = 'studio.glasshouse.chat';
-export const GLASSHOUSE_TERMINAL_COMMAND = 'studio.glasshouse.terminal';
 
 export function isGlasshouseLaunch(search: string): boolean {
     return new URLSearchParams(search).get('studioLayout') === 'glasshouse';
