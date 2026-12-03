@@ -43,7 +43,7 @@ import {
   writeGridAddress,
   type LocalGridOptions,
 } from '@constructor-studio/mfe-shared/grid';
-import { actionLabel, addability, coverageTone, shortId, type GearMatch, type GearMatchCandidate, type GearMatchRequirement } from '../../../model/gear-match';
+import { actionLabel, addability, coverageTone, shortId, type GearMatch, type GearMatchCandidate, type GearMatchDecision, type GearMatchRequirement } from '../../../model/gear-match';
 import {
   GEAR_FILTER,
   GEAR_FILTERS,
@@ -83,7 +83,7 @@ export interface MatchCells {
   /** The key of the action running, if any: one at a time. */
   busy: string | null;
   add: (key: string, pick: string, decisions: MatchDecision[]) => void;
-  decide: (key: string, decisions: MatchDecision[], decision: 'rejected' | 'not_a_gear' | 'deferred' | 'undecided') => void;
+  decide: (key: string, decisions: MatchDecision[], decision: GearMatchDecision) => void;
   createGear: (r: GearMatchRequirement) => void;
   answer: (r: GearMatchRequirement) => void;
 }

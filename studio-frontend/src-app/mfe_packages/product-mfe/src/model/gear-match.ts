@@ -11,6 +11,8 @@ export type Coverage = 'covered' | 'partial' | 'gap' | 'clarification_needed' | 
 
 /** What a member decided about a requirement no gear covers: no gear can answer it, or wait until it is built. */
 export type RequirementDecision = 'not_a_gear' | 'deferred';
+/** Every value a decision can be saved with: on a gear, or on a requirement itself. */
+export type GearMatchDecision = 'accepted' | 'rejected' | 'undecided' | RequirementDecision;
 
 export type MatchAction = 'propose' | 'review' | 'create_gear' | 'answer' | 'rerun' | 'none';
 

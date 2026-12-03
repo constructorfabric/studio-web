@@ -59,7 +59,7 @@ import type { ProjectComponent } from '../model/project-checks';
 import type { GlossaryEntry, SpecModel } from '../model/spec-model';
 import type { GearCatalogue } from '../model/product-configurator';
 import type { GearBrings } from '../model/gear-brings';
-import type { GearMatch, GearMatchDiff, GearMatchItem } from '../model/gear-match';
+import type { GearMatch, GearMatchDecision, GearMatchDiff, GearMatchItem } from '../model/gear-match';
 import type { AssemblyStrategy, StrategyId } from '../model/assembly';
 import type { GearMatchUsage } from '../model/gear-match-usage';
 import type { MatcherSettings, MatcherSettingsUpdate } from '../model/matcher-settings';
@@ -619,7 +619,7 @@ export class ProductApiService extends BaseApiService {
   putGearMatchDecision(org: string | null, projectId: string) {
     return this.rest.mutation<
       { subject: string; value?: string | null },
-      { requirement_id: string; gear_id: string; decision: 'accepted' | 'rejected' | 'not_a_gear' | 'deferred' | 'undecided'; match_id?: string }
+      { requirement_id: string; gear_id: string; decision: GearMatchDecision; match_id?: string }
     >('PUT', orgScoped(`/studio-product/v1/gear-match-decisions?${project(projectId)}`, org));
   }
 

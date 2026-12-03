@@ -38,6 +38,7 @@ export function ScaffoldDialog({
   useWhen: givenUseWhen,
   declares,
   lead,
+  fromPrd,
   category: givenCategory,
   categories,
   container,
@@ -56,6 +57,8 @@ export function ScaffoldDialog({
   declares?: string[];
   /** A line above the form saying what the gear is drafted from. */
   lead?: string;
+  /** The problem text is the PRD's own opening (the gear match gap flow), and the label says so. */
+  fromPrd?: boolean;
   /** The subsystem proposed for it; blank is the server's `platform`. */
   category?: string;
   categories?: string[];
@@ -184,7 +187,7 @@ export function ScaffoldDialog({
               onBlur={commit}
               onKeyDown={(e) => e.key === 'Enter' && commit()}
             />
-            <label htmlFor="scaffold-problem">{t('scaffold_for')}</label>
+            <label htmlFor="scaffold-problem">{t(fromPrd ? 'scaffold_for_prd' : 'scaffold_for')}</label>
             <Textarea
               id="scaffold-problem"
               rows={3}

@@ -31,6 +31,7 @@ import {
   shortId,
   specPlanGears,
   type GearMatch,
+  type GearMatchDecision,
   type GearMatchDiff,
   type GearMatchItem,
   type GearMatchQuestion,
@@ -274,7 +275,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
   );
 
   const decide = useCallback(
-    async (key: string, decisions: MatchDecision[], decision: 'rejected' | 'not_a_gear' | 'deferred' | 'undecided') => {
+    async (key: string, decisions: MatchDecision[], decision: GearMatchDecision) => {
       if (!match) return;
       setBusy(`decide:${key}`);
       setStatus(null);
@@ -476,6 +477,7 @@ function ScaffoldDialogFor({ r, onClose }: { r: GearMatchRequirement; onClose: (
       summary={draft.summary}
       useWhen={draft.useWhen}
       lead={r.requirement_id}
+      fromPrd
       container={container}
       onClose={onClose}
     />
