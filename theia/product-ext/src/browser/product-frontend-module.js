@@ -2195,6 +2195,9 @@ function makeOpenHandler(container, spec) {
                 // parentless live widget and dispose it.
                 await shell.addWidget(widget, { area: 'main' });
             }
+            if (typeof widget.applySuggestMode === 'function') {
+                await widget.applySuggestMode();
+            }
             shell.activateWidget(widget.id);
             return widget;
         }

@@ -64,6 +64,10 @@ const STYLE_ID = 'studio-chrome-mode';
  * does not decide who is right.
  */
 const CHROME_CSS = `
+body[data-studio-perspective="studio.specification"] .studio-doc-topbar,
+body[data-studio-perspective="studio.specification"] .studio-doc-banner.format,
+body[data-studio-perspective="studio.specification"] .studio-doc .studio-rail,
+body[data-studio-perspective="studio.specification"] .studio-doc-gutter { display: none !important; }
 body[data-studio-mode="documents"] #theia-top-panel,
 body[data-studio-mode="workbench"] #theia-top-panel { display: flex !important; }
 body[data-glasshouse-menu-bar="hidden"] #theia-top-panel { display: none !important; }

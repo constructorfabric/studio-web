@@ -82,6 +82,17 @@ describe('the chrome a mode implies', () => {
         },
     );
 
+    it('keeps specification chrome focused on editing', async () => {
+        const { contribution } = chrome('studio.specification');
+        contribution.onDidInitializeLayout();
+        await Promise.resolve();
+        const css = document.getElementById('studio-chrome-mode')?.textContent ?? '';
+        expect(css).toContain('.studio-doc-topbar');
+        expect(css).toContain('.studio-doc-banner.format');
+        expect(css).toContain('.studio-doc .studio-rail');
+        expect(document.body.dataset.studioMode).toBe('glasshouse');
+    });
+
     it('leaves the menu bar under the Glasshouse workbench settings', async () => {
         const { contribution, preferences } = chrome('studio.glasshouse');
         contribution.onDidInitializeLayout();

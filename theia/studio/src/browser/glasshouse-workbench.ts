@@ -156,6 +156,9 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             command: GLASSHOUSE_CHAT_COMMAND,
         });
         void this.shell.collapsePanel('right');
+        if (this.isSpecification()) {
+            void this.shell.collapsePanel('bottom');
+        }
         for (const area of ['main', 'bottom', 'left', 'right'] as const) {
             for (const widget of this.shell.getWidgets(area)) {
                 if (widget instanceof TerminalWidget) {
