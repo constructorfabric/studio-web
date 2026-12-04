@@ -24,7 +24,7 @@ import { FILE_NAVIGATOR_ID } from '@theia/navigator/lib/browser/navigator-widget
 import { AnalyzeWidget } from './analyze-widget';
 import { DEFAULT_LAYOUT } from './studio-contribution';
 import { OrcaWidget } from './orca-widget';
-import { DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, GLASSHOUSE_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WORKBENCH_PERSPECTIVE_ID } from '../common/studio-modes';
+import { DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, GLASSHOUSE_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WORKBENCH_PERSPECTIVE_ID } from '../common/studio-modes';
 import { EXPLORER } from './studio-mode-layout';
 
 /** Theia's Source Control container, as `@theia/scm` names it. */
@@ -35,6 +35,12 @@ export class StudioPerspectiveContribution implements PerspectiveContribution {
 
     registerPerspectives(service: PerspectiveService): void {
         if (!environment.electron.is()) {
+            service.registerPerspective({
+                id: SPECIFICATION_PERSPECTIVE_ID,
+                label: 'Specification',
+                viewPlacements: new Map([['plugin-view-container:workbench.view.extension.openchamber', 'left']]),
+                chromeOptions: { collapseAreas: ['right', 'bottom'] },
+            });
             service.registerPerspective({
                 id: GLASSHOUSE_PERSPECTIVE_ID,
                 label: 'Glasshouse',

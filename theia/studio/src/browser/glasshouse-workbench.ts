@@ -15,7 +15,7 @@ import { WebviewWidget } from '@theia/plugin-ext/lib/main/browser/webview/webvie
 import { TerminalWidget } from '@theia/terminal/lib/browser/base/terminal-widget';
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { GLASSHOUSE_CHAT_COMMAND, GLASSHOUSE_PERSPECTIVE_ID,
-    WORKBENCH_PERSPECTIVE_ID, isGlasshouseLaunch } from '../common/studio-modes';
+    WORKBENCH_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID, isGlasshouseLaunch } from '../common/studio-modes';
 import { EXPLORER } from './studio-mode-layout';
 import { WorkspaceSuggestionGate } from './workspace-suggestion-gate';
 
@@ -39,6 +39,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
     protected stopped = false;
     protected pendingChat?: Promise<void>;
     protected draftRequested = false;
+    protected specificationSized = false;
     protected settings: WorkbenchSettings = {};
     protected readonly settingsReady: Promise<void>;
 
@@ -100,7 +101,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             rightTabs.currentChanged.connect(onRightSelection);
             this.toDispose.push(Disposable.create(() => rightTabs.currentChanged.disconnect(onRightSelection)));
             this.toDispose.push(this.perspectives.onDidChangePerspective(() => this.applyLayout()));
-            const preferred = isGlasshouseLaunch(window.location.search)
+            const preferred = isGlasshouseLaunch(window.location.search) && this.perspectives.getActivePerspectiveId() !== SPECIFICATION_PERSPECTIVE_ID
                 ? this.settings.layout ?? GLASSHOUSE_PERSPECTIVE_ID
                 : this.perspectives.getActivePerspectiveId();
             if (preferred && preferred !== this.perspectives.getActivePerspectiveId()) {
@@ -137,6 +138,9 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
     }
 
     protected applyLayout(): void {
+        if (!this.isSpecification()) {
+            this.specificationSized = false;
+        }
         this.applyMenuBar();
         if (!this.isActive()) {
             void this.statusBar.removeElement(CHAT_STATUS);
@@ -166,7 +170,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
 
     protected applyMenuBar(): void {
         if (this.isActive()) {
-            const show = this.settings.menuBar === true;
+            const show = !this.isSpecification() && this.settings.menuBar === true;
             document.body.dataset.glasshouseMenuBar = show ? 'visible' : 'hidden';
             this.shell.topPanel.setHidden(!show);
         } else if (document.body.dataset.glasshouseMenuBar) {
@@ -176,7 +180,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
     }
 
     protected async applyExplorer(): Promise<void> {
-        if (this.isActive()) {
+        if (this.isActive() && !this.isSpecification()) {
             if (this.settings.fileExplorer === true) {
                 await this.shell.revealWidget(EXPLORER.id);
             } else if (this.shell.getCurrentWidget('left')?.id === EXPLORER.id) {
@@ -196,7 +200,12 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
     }
 
     protected isActive(): boolean {
-        return this.perspectives.getActivePerspectiveId() === GLASSHOUSE_PERSPECTIVE_ID;
+        const active = this.perspectives.getActivePerspectiveId();
+        return active === GLASSHOUSE_PERSPECTIVE_ID || active === SPECIFICATION_PERSPECTIVE_ID;
+    }
+
+    protected isSpecification(): boolean {
+        return this.perspectives.getActivePerspectiveId() === SPECIFICATION_PERSPECTIVE_ID;
     }
 
     protected showChat(): Promise<void> {
@@ -227,10 +236,17 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             return;
         }
         await this.prepareDraft();
-        if (this.shell.getAreaFor(chat) !== 'main') {
-            await this.shell.addWidget(chat, { area: 'main' });
+        const area = this.isSpecification() ? 'left' : 'main';
+        if (this.shell.getAreaFor(chat) !== area) {
+            await this.shell.addWidget(chat, { area });
         }
-        await this.shell.revealWidget(chat.id);
+        if (this.isActive()) {
+            await this.shell.revealWidget(chat.id);
+            if (this.isSpecification() && !this.specificationSized) {
+                this.shell.resize(Math.round(this.shell.node.clientWidth * 0.3), 'left');
+                this.specificationSized = true;
+            }
+        }
     }
 
     protected async prepareDraft(): Promise<void> {
