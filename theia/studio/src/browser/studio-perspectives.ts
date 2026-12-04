@@ -38,8 +38,8 @@ export class StudioPerspectiveContribution implements PerspectiveContribution {
             service.registerPerspective({
                 id: SPECIFICATION_PERSPECTIVE_ID,
                 label: 'Specification',
-                viewPlacements: new Map([['plugin-view-container:workbench.view.extension.openchamber', 'left']]),
-                chromeOptions: { collapseAreas: ['right', 'bottom'] },
+                viewPlacements: new Map([['plugin-view-container:workbench.view.extension.openchamber', 'right']]),
+                chromeOptions: { collapseAreas: ['left', 'bottom'] },
             });
             service.registerPerspective({
                 id: GLASSHOUSE_PERSPECTIVE_ID,

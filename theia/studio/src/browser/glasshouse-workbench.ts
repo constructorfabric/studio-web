@@ -96,7 +96,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             const onRightSelection = (): void => {
                 // Let the shell finish processing the new selection before folding the panel.
                 queueMicrotask(() => {
-                    if (!this.stopped && this.isActive() && rightTabs.currentTitle) {
+                    if (!this.stopped && this.isActive() && !this.isSpecification() && rightTabs.currentTitle) {
                         void this.shell.collapsePanel('right');
                     }
                 });
@@ -160,9 +160,11 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             className: 'studio-status-chat',
             command: GLASSHOUSE_CHAT_COMMAND,
         });
-        void this.shell.collapsePanel('right');
         if (this.isSpecification()) {
+            void this.shell.collapsePanel('left');
             void this.shell.collapsePanel('bottom');
+        } else {
+            void this.shell.collapsePanel('right');
         }
         for (const area of ['main', 'bottom', 'left', 'right'] as const) {
             for (const widget of this.shell.getWidgets(area)) {
@@ -246,7 +248,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             return;
         }
         await this.prepareDraft();
-        const area = this.isSpecification() && !this.phone.active ? 'left' : 'main';
+        const area = this.isSpecification() && !this.phone.active ? 'right' : 'main';
         if (this.shell.getAreaFor(chat) !== area) {
             await this.shell.addWidget(chat, { area });
         }
@@ -256,7 +258,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         } else if (this.isActive() && !(this.phone.active && this.isSpecification())) {
             await this.shell.revealWidget(chat.id);
             if (this.isSpecification() && !this.phone.active && !this.specificationSized) {
-                this.shell.resize(Math.round(this.shell.node.clientWidth * 0.3), 'left');
+                this.shell.resize(Math.round(this.shell.node.clientWidth * 0.3), 'right');
                 this.specificationSized = true;
             }
         }

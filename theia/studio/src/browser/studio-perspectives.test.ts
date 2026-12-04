@@ -40,10 +40,10 @@ describe('Studio workbench modes', () => {
         );
     });
 
-    it('places chat beside a specification and closes the other panels', () => {
+    it('places chat on the right of a specification', () => {
         const specification = register().get('studio.specification');
-        expect(specification?.viewPlacements.get('plugin-view-container:workbench.view.extension.openchamber')).toBe('left');
-        expect(specification?.chromeOptions).toEqual({ collapseAreas: ['right', 'bottom'] });
+        expect(specification?.viewPlacements.get('plugin-view-container:workbench.view.extension.openchamber')).toBe('right');
+        expect(specification?.chromeOptions).toEqual({ collapseAreas: ['left', 'bottom'] });
     });
 
     it('starts Glasshouse with all side panels collapsed', () => {

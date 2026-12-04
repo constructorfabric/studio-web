@@ -31,10 +31,10 @@ describe('Glasshouse phone layout', () => {
 
     it('puts the chat in the main area on a phone, whatever the perspective pins', () => {
         const resolver = new StudioWidgetAreaResolver();
-        resolver.setActivePlacementMap(new Map([[CHAT, 'left'], ['files', 'left']]));
-        expect(resolver.resolveArea(CHAT, 'left')).toBe('left');
+        resolver.setActivePlacementMap(new Map([[CHAT, 'right'], ['files', 'left']]));
+        expect(resolver.resolveArea(CHAT, 'right')).toBe('right');
         document.body.dataset.studioPhone = 'on';
-        expect(resolver.resolveArea(CHAT, 'left')).toBe('main');
+        expect(resolver.resolveArea(CHAT, 'right')).toBe('main');
         // Other views keep the perspective's placement.
         expect(resolver.resolveArea('files', 'main')).toBe('left');
     });
