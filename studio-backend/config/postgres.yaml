@@ -132,6 +132,12 @@ gears:
             subject_tenant_id: "00000000-0000-0000-0000-000000000001"
             token_scopes: ["*"]
             subject_type: "gts.cf.core.security.subject_user.v1~"
+        - token: "studio-mirror-sync-token"
+          identity:
+            subject_id: "00000000-0000-0000-0000-00000000b001"
+            subject_tenant_id: "00000000-0000-0000-0000-000000000001"
+            token_scopes: ["*"]
+            subject_type: "gts.cf.core.security.subject_service.v1~"
       s2s_credentials:
         # Explicit identity: without it the plugin's built-in default tenant id
         # is used, which does not exist in OUR tenant tree -> the AM tenant-
@@ -677,9 +683,6 @@ gears:
       dbname: "studio_github_mirror"
     config:
       api_base_url: "https://api.github.com"
-      github_token_secret:
-        tenant_id: "00000000-0000-0000-0000-000000000001"
-        key: "github-token"
 
   # ── studio-scheduler (cron/interval schedules) ──
   # Owns schedules and nothing else: each tick it enqueues due runs into
