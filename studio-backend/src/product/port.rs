@@ -760,6 +760,11 @@ pub struct NewGear {
     /// The PRD's opening sentence.
     pub problem: Option<String>,
     pub origin: Option<String>,
+    /// One line saying what the gear is, for its manifest description.
+    /// `None` falls back to `problem`, which is what descriptions used to be.
+    pub summary: Option<String>,
+    /// When to reach for the gear ("Use when ..."), appended to the description.
+    pub use_when: Option<String>,
     /// Directory the gear's own goes under (default `gears`).
     pub parent_dir: Option<String>,
     /// `service` (default), `minimal` or `plugin`.

@@ -189,6 +189,72 @@ describe('GearMatchSection', () => {
     expect((await screen.findByTestId('scaffold')).textContent).toBe('offline|Works offline.');
   });
 
+  it('marks a gap as not a gear, a decision on the requirement itself', async () => {
+    const decide = vi.spyOn(api, 'putGearMatchDecision').mockResolvedValue({ subject: 'cpt-x-fr-offline' });
+    draw();
+    fireEvent.click(await found('[data-gear-match-not-a-gear="cpt-x-fr-offline"]'));
+    await waitFor(() => expect(decide).toHaveBeenCalled());
+    expect(decide.mock.calls[0][2]).toMatchObject({
+      requirement_id: 'cpt-x-fr-offline',
+      gear_id: '',
+      decision: 'not_a_gear',
+      match_id: 'm1',
+    });
+  });
+
+  /** The run with one planned gap, one gap already marked, and one gap with a rejected closest gear. */
+  const withGaps = (): GearMatch => ({
+    ...MATCH,
+    requirements: [
+      {
+        ...MATCH.requirements[1],
+        requirement_id: 'cpt-x-fr-planned',
+        planned: true,
+        candidates: [candidate('event-broker', { verdict: 'none', role: 'other', proposed: false, rationale: 'wrong layer', confidence: 0.4 })],
+      },
+      { ...MATCH.requirements[1], requirement_id: 'cpt-x-fr-marked', decision: 'not_a_gear' },
+      { ...MATCH.requirements[1], requirement_id: 'cpt-x-fr-plain' },
+    ],
+  });
+
+  it('offers Defer until built only on a planned gap, and saves it on the requirement', async () => {
+    vi.spyOn(api, 'gearMatch').mockResolvedValue(withGaps());
+    const decide = vi.spyOn(api, 'putGearMatchDecision').mockResolvedValue({ subject: 'cpt-x-fr-planned' });
+    draw();
+    await found('[data-gear-match-requirement="cpt-x-fr-planned"]');
+    expect(document.querySelector('[data-gear-match-defer="cpt-x-fr-plain"]')).toBeNull();
+    expect(document.querySelector('[data-gear-match-defer="cpt-x-fr-marked"]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-gear-match-defer="cpt-x-fr-planned"]')!);
+    await waitFor(() => expect(decide).toHaveBeenCalled());
+    expect(decide.mock.calls[0][2]).toMatchObject({ requirement_id: 'cpt-x-fr-planned', gear_id: '', decision: 'deferred', match_id: 'm1' });
+  });
+
+  it('undoes a decision on a requirement, in place of the choices', async () => {
+    vi.spyOn(api, 'gearMatch').mockResolvedValue(withGaps());
+    const decide = vi.spyOn(api, 'putGearMatchDecision').mockResolvedValue({ subject: 'cpt-x-fr-marked' });
+    draw();
+    await found('[data-gear-match-requirement="cpt-x-fr-marked"]');
+    expect(document.querySelector('[data-gear-match-create="cpt-x-fr-marked"]')).toBeNull();
+    expect(document.querySelector('[data-gear-match-not-a-gear="cpt-x-fr-marked"]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-gear-match-undo-requirement="cpt-x-fr-marked"]')!);
+    await waitFor(() => expect(decide).toHaveBeenCalled());
+    expect(decide.mock.calls[0][2]).toMatchObject({ requirement_id: 'cpt-x-fr-marked', gear_id: '', decision: 'undecided' });
+  });
+
+  it('badges a planned requirement and a decision, and names the closest rejected gear', async () => {
+    vi.spyOn(api, 'gearMatch').mockResolvedValue(withGaps());
+    draw();
+    await found('[data-gear-match-requirement="cpt-x-fr-planned"]');
+    const planned = rowOf('[data-gear-match-requirement="cpt-x-fr-planned"]')!;
+    expect(planned.textContent).toContain('planned');
+    expect(planned.textContent).toContain('closest_rejected');
+    expect(planned.textContent).toContain('event-broker');
+    expect(planned.querySelector('[title="wrong layer"]')).toBeTruthy();
+    const marked = rowOf('[data-gear-match-requirement="cpt-x-fr-marked"]')!;
+    expect(marked.textContent).toContain('decision_not_a_gear');
+    expect(rowOf('[data-gear-match-requirement="cpt-x-fr-plain"]')!.textContent).not.toContain('planned');
+  });
+
   it('answers a question from its row', async () => {
     const answer = vi.spyOn(api, 'putGearMatchAnswer').mockResolvedValue({ subject: 'cpt-x-fr-feed' });
     draw();

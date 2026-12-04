@@ -80,7 +80,22 @@ describe('gear match', () => {
         passage: { path: 'PRD.md', line: 1, text: '#### Offline\n\n- [x] **ID**: `cpt-x-fr-offline-support`\n\nWorks offline.' },
       })
     );
-    expect(d).toEqual({ name: 'offline-support', problem: 'Works offline.' });
+    expect(d).toEqual({ name: 'offline-support', problem: 'Works offline.', summary: 'Works offline.', useWhen: '' });
+  });
+
+  it('drafts a one-line summary from a long passage, not the whole passage', () => {
+    const long = `${'Members of an organization are managed in one place. '}${'More detail follows here. '.repeat(20)}`;
+    const d = gapDraft(req('cpt-x-fr-org', 'gap', 'create_gear', { passage: { path: 'PRD.md', line: 1, text: long } }));
+    expect(d.summary).toBe('Members of an organization are managed in one place.');
+    expect(d.problem.length).toBeGreaterThan(d.summary.length);
+  });
+
+  it('keeps abbreviations inside the summary and drops a leading Planned marker', () => {
+    const draft = (text: string) => gapDraft(req('cpt-x-fr-y', 'gap', 'create_gear', { passage: { path: 'PRD.md', line: 1, text } }));
+    expect(draft('Handles e.g. payment reconciliation. More follows.').summary).toBe('Handles e.g. payment reconciliation.');
+    expect(draft('Planned. Members manage organization access. More.').summary).toBe('Members manage organization access.');
+    expect(draft('Planned. Members manage organization access. More.').problem).toBe('Planned. Members manage organization access. More.');
+    expect(draft('Works offline.').summary).toBe('Works offline.');
   });
 
   it('says what to do about a failure it recognises', () => {
