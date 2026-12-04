@@ -800,9 +800,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-account-management"
-version = "0.13.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9ae55850c72535897be457ffe200499d1dce3e7bbe5cf42cefab911a42f5c7e"
+checksum = "a7205e803fbf295247bae14a9ade4f65321ff69410f62de4b94a8712ab818664"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -852,9 +852,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-account-management-sdk"
-version = "0.9.1"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cbbeed9918030033e4001cd248e7e202abce945f54ab67d7d29bdeaa230292d"
+checksum = "a49ce37288a5bffd4f8ebed3131495d7c4dac73360c7fd1b5a142ce8ec9f72f7"
 dependencies = [
  "async-trait",
  "cf-gears-tenant-resolver-sdk",
@@ -877,9 +877,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-api-gateway"
-version = "0.7.4"
+version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89f1cbb930df44069b5ceb1dd2a58a0a534b411a3be822009aca85cc48f6cc23"
+checksum = "556ff86e74572589ea9ebe22b8436ae35590313dcfd972c919617f0945115ed6"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -892,6 +892,7 @@ dependencies = [
  "cf-gears-system-sdks",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-contract",
  "cf-gears-toolkit-gateway",
  "cf-gears-toolkit-gts",
  "cf-gears-toolkit-http",
@@ -901,6 +902,7 @@ dependencies = [
  "cf-gears-toolkit-transport-grpc",
  "chrono",
  "dashmap",
+ "futures-util",
  "glob",
  "governor",
  "http",
@@ -925,9 +927,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-authn-resolver"
-version = "0.3.2"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "431e97c37104e338982f6703bf22f441e1acbaed5ac8153abb28b0671b77468d"
+checksum = "df0b3283aa9993fbbd495284dd735086cdc03b97aacb3007487efc62623ab72a"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -947,9 +949,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-authn-resolver-sdk"
-version = "0.3.43"
+version = "0.3.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d831655e8bad7b55dd0f514534473ff468a4817cf8932058c8d282efbdeb5bc"
+checksum = "507989d7220c405116507797897198ca23a3c3bd03be035950bdf1ef9cbc83da"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit",
@@ -965,9 +967,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-authz-resolver"
-version = "0.4.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f71e3c390c867b0ecda9416c0f5e84adbe6b9140d18759e391ca7c7055af2d10"
+checksum = "40ccce68088c58a80dda7aef6f03925531294772697e5c7e74d3f66903292c38"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -978,6 +980,7 @@ dependencies = [
  "cf-gears-toolkit-contract",
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
+ "cf-gears-toolkit-utils",
  "cf-gears-types-registry-sdk",
  "inventory",
  "serde",
@@ -989,9 +992,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-authz-resolver-sdk"
-version = "0.6.5"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d6313044421ea16dd4cdab50191ac0e354673587f4911f1f61ea0426453c8b4"
+checksum = "25286cd70bc242f21f8adc0c308aeb8a6428c356c952578a8b0dd66983bc791b"
 dependencies = [
  "async-trait",
  "axum",
@@ -1002,6 +1005,7 @@ dependencies = [
  "cf-gears-toolkit-gts",
  "cf-gears-toolkit-http",
  "cf-gears-toolkit-security",
+ "futures",
  "gts",
  "schemars 1.2.2",
  "secrecy",
@@ -1016,9 +1020,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-credstore"
-version = "0.7.2"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ca1fcf2264fb39f8275a6aade512720b81de594b0f8d491ec3dfda25f44da2b"
+checksum = "be246997736a6f4f24976f125ff354cfeff39bb4f38dac89f9a7fc3b3b606b32"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1053,9 +1057,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-credstore-sdk"
-version = "0.2.23"
+version = "0.2.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5530bba24a35f53398d308e540d10bf4a64dcac590bcb8db36f41dd79b710632"
+checksum = "27cd057483f08c306dac0422b1aacee0236a8b726b797c5eb0f87051ed5ba166"
 dependencies = [
  "async-trait",
  "cf-gears-tenant-resolver-sdk",
@@ -1075,9 +1079,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-event-broker-sdk"
-version = "0.6.0"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83d879baac90803cd210d08a659e4a1c528d99e8301474f95e72ef0637180b82"
+checksum = "cad7d9bb72a6f70d72ff66e07deb3c1187367245d60d6425dff30a7da5221af4"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit-canonical-errors",
@@ -1102,9 +1106,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-file-storage"
-version = "0.4.6"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0886f4ff7c3404081e6113e553facddee542e8540468b56293e126f244ef46d2"
+checksum = "4bb9613063f16d3cd61ec1a77fa79089a0a87a8c9c18224a0c90b27db5dc6329"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1150,9 +1154,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-file-storage-sdk"
-version = "0.3.2"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4bf1804f9838842946f7c11531911d62a04a1d3fa58a1eefc07f906e5ba54ea"
+checksum = "420664265f1226d63cdc7038ee4b2a280df55fd503da45235abf865356d5abfb"
 dependencies = [
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-gts",
@@ -1162,9 +1166,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-github-mirror"
-version = "0.2.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53b7ede298e571cd120c8b1d8aa1f14c9e17db2cf614724428dd98e6e7ae4cf0"
+checksum = "1e5b8e573a6a029da1b6fb4cac1761cbb8a8d8a7b3336d36de685a0747838eb6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1206,9 +1210,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-github-mirror-sdk"
-version = "0.3.1"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c92c2baa39deac3ecd6a9f5a4fe2e71585fdca2ac24fe4aa936c67c3b55cfb84"
+checksum = "18b866646453f0dbe3d8e64a6543890d8c363e7a8965be071e565a1e958ec07d"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit",
@@ -1219,13 +1223,114 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "cf-gears-graph-storage"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dd4dcd109ae3e6ce2d72798a28d14db3a4b99a12333fb11f5c5ac38734550e0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-authz-resolver",
+ "cf-gears-authz-resolver-sdk",
+ "cf-gears-graph-storage-onnx-embedding-plugin",
+ "cf-gears-graph-storage-remote-embedding-plugin",
+ "cf-gears-graph-storage-sdk",
+ "cf-gears-tenant-resolver-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-db",
+ "cf-gears-toolkit-db-macros",
+ "cf-gears-toolkit-gts",
+ "cf-gears-toolkit-http",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-odata",
+ "cf-gears-toolkit-security",
+ "gts",
+ "hex",
+ "http",
+ "jsonschema 0.60.2",
+ "rand 0.10.3",
+ "sea-orm",
+ "sea-orm-migration",
+ "serde",
+ "serde_html_form",
+ "serde_json",
+ "strum",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "cf-gears-graph-storage-onnx-embedding-plugin"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5db8f3a21e92120fad2155938e5424d3a0187f52bb7ff0416dd8159decaf98b4"
+dependencies = [
+ "async-trait",
+ "cf-gears-graph-storage-sdk",
+ "cf-gears-toolkit-onnx-runtime",
+ "cf-gears-toolkit-security",
+ "hex",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokenizers",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "cf-gears-graph-storage-remote-embedding-plugin"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60b38983581e103e043e98087ec450b19d57695b840c8df9b797839d8cea7572"
+dependencies = [
+ "async-trait",
+ "cf-gears-graph-storage-sdk",
+ "reqwest 0.13.5",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "cf-gears-graph-storage-sdk"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "227b1574d9eb47dcccb2574c9fa366d748b6a8e3cbfaaa985dcfa1e448922b47"
+dependencies = [
+ "async-trait",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-gts",
+ "cf-gears-toolkit-odata",
+ "cf-gears-toolkit-odata-macros",
+ "cf-gears-toolkit-security",
+ "hex",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]
 name = "cf-gears-grpc-hub"
-version = "0.5.2"
+version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f57b4c7b3646f67ea110335295e70175db5c3dc6f56482ad049dee6234c00ff1"
+checksum = "643e1e2d949ad9ad1d480fc754e7a0000fdaba97eef627bfdd524a2ad8840d79"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1249,9 +1354,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-keycloak-idp-plugin"
-version = "0.2.6"
+version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc489bcc6cce3aeafe5ac09991b02b7ad2875de213a65c30be236ab2fb288825"
+checksum = "dd2962d1b884b9944efbd2d9ff16fa9040c14d2717fe87d0f22c267ccecdfce7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1286,9 +1391,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-mini-chat"
-version = "0.5.5"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0eb1479fdafc7b75a6db23abd9e0bbc90a60d7c7a79d51c062a291596063764"
+checksum = "a964dcd716c39a9a955b0d4eb10e49ad7c1a16d263f16b0a2d446b4a8c92a34a"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1339,9 +1444,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-mini-chat-sdk"
-version = "0.10.31"
+version = "0.10.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af8d3c19491e27f972ced373d85ddb9b25617ffd385a2b295032f17738cb9f08"
+checksum = "eca5f368e3d2b37af0883b04c649c611b172ea7c009d1ae1d93d713f318d4c74"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit",
@@ -1358,9 +1463,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-nodes-registry"
-version = "0.1.49"
+version = "0.1.52"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "539c8253c07797eb920a9c72fbb30e85e85b345aed0245ff3f41c9b24a91a4e6"
+checksum = "54033255a84da0ee3af58c840075178aa45003aa9cd5377b850e0cf625580c12"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1381,9 +1486,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-nodes-registry-sdk"
-version = "0.1.32"
+version = "0.1.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f40c68b92c593670baff69db99f73ee44306d5049b88de4a757e507385874e1d"
+checksum = "acced3b1f721bc10db6fcad0ae3393150e37a772a7d9170572640ea14e01192b"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit-canonical-errors",
@@ -1395,9 +1500,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-oagw"
-version = "0.8.1"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86685f5d064c9303340696456928b8ff23760075a0b2f72e19c78a407df8655f"
+checksum = "a9edaf7500791c313a1346f621499b932da513d8b7bda42c3431b2d4df30b722"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1419,6 +1524,7 @@ dependencies = [
  "cf-gears-toolkit-http",
  "cf-gears-toolkit-http-proxy",
  "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-resilience",
  "cf-gears-toolkit-security",
  "cf-gears-toolkit-utils",
  "cf-gears-types-registry",
@@ -1427,6 +1533,7 @@ dependencies = [
  "form_urlencoded",
  "futures-util",
  "gts",
+ "h2",
  "heck 0.5.0",
  "http",
  "http-body-util",
@@ -1437,6 +1544,7 @@ dependencies = [
  "mime",
  "opentelemetry 0.33.1",
  "parking_lot",
+ "percent-encoding",
  "psl",
  "sea-orm",
  "sea-orm-migration",
@@ -1447,16 +1555,18 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "unicode-normalization",
  "url",
  "utoipa",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
 name = "cf-gears-oagw-sdk"
-version = "0.5.18"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fa819e70e86fc93c50db7a45bb2efb5641f11d5492a4cb7d61e787b01cd7098"
+checksum = "c37425aefaa8fc1ffc054b98bbc5ffa137247671c8e6789b0ede5d99b31d3440"
 dependencies = [
  "async-trait",
  "axum",
@@ -1476,9 +1586,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-oidc-authn-plugin"
-version = "0.5.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3354dc8f706a2e7943c5a46d1185a83311c2ea9ea8688204d4c445196b5e5040"
+checksum = "c43f4698865d73eca962717e3d33b7c4bac194bdea14ba6a10a0b39c2e4ead3c"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1486,18 +1596,20 @@ dependencies = [
  "cf-gears-authn-resolver-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-gts",
+ "cf-gears-toolkit-http",
  "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-resilience",
  "cf-gears-toolkit-security",
  "cf-gears-types-registry-sdk",
  "dashmap",
+ "http",
  "httpdate",
  "humantime",
+ "hyper-util",
  "inventory",
  "jsonwebtoken",
  "opentelemetry 0.33.1",
- "parking_lot",
  "regex",
- "reqwest 0.13.5",
  "secrecy",
  "serde",
  "serde_json",
@@ -1511,9 +1623,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-resource-group"
-version = "0.4.11"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1bbc51301ccb82de0adfeaa89caaeb2c8777122b7ff8ad68166fdf94c539402"
+checksum = "05ac34ee731a47b1c2240efb3c7a93d8d036123d67620a0375990b6686df53a6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1528,12 +1640,9 @@ dependencies = [
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-odata",
  "cf-gears-toolkit-security",
- "cf-gears-types-registry",
  "cf-gears-types-registry-sdk",
- "gts",
  "http",
  "inventory",
- "jsonschema 0.60.2",
  "opentelemetry 0.33.1",
  "sea-orm",
  "sea-orm-migration",
@@ -1548,9 +1657,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-resource-group-sdk"
-version = "0.3.10"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ef928635535c6360f44e4b91d9d181e3c73426ceec9d446eaa3b5d8cd1c2782"
+checksum = "faf35a618089610f5cc41d73451225fba6d65099c0139b6dc1593fc3331e6dda"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit-canonical-errors",
@@ -1568,9 +1677,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-rg-tr-plugin"
-version = "0.2.2"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fd64069fa0757c5b72013d7ce2c43e29f5a0dc2a0cf65b03979ac6382fd9191"
+checksum = "a4cbaf34e1e0afea4728db5b2625b944970efcc07f2f35f27bafd1b0f4ca6e7e"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1591,9 +1700,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-service-discovery"
-version = "0.4.2"
+version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e916a053e97922c880664657fcf9cecb6a78dd8049e6b525a49b198a478f236e"
+checksum = "e4ed1437d41b18f0dd2399eaba0551f2111d5db94ea8df8aaf6b9ae5a8ecf352"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1602,10 +1711,15 @@ dependencies = [
  "cf-gears-toolkit",
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
+ "futures-util",
  "http",
+ "humantime-serde",
  "inventory",
+ "parking_lot",
  "serde",
+ "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "tonic",
  "tracing",
  "utoipa",
@@ -1614,9 +1728,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-simple-user-settings"
-version = "0.3.5"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95074ae1b3a215eaf4974fa2974cd1af2d07a71b000331d4bdc94e425a0d2ce1"
+checksum = "b9c7515826843aba4664ece5b6e41e721290b9ec28bbed7cc0dfd56d128db4e3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1644,9 +1758,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-simple-user-settings-sdk"
-version = "0.2.5"
+version = "0.2.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef4396f93892d9e62976eff9b89d6bdbf6e335e343951733700d472fd6cf7ff0"
+checksum = "9427cc0011728cace518f2c50976e8fa684d9a541fc9935bd6e6a9e73cbb9c0c"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit",
@@ -1659,9 +1773,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-static-authn-plugin"
-version = "0.4.1"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20d9f55c96aecdf7aa619de70cfcee832f322ce9fe17996567d3a0827fb20a04"
+checksum = "9a69cdfe4ac95dfc35a993a64b2272a93f21851db9b323396a4b33be2598f24f"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1680,9 +1794,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-static-authz-plugin"
-version = "0.2.1"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e060a6e9d23d8df4343223ba72f20f9003babb9ae4b63ef4e1c51c0b1391a46"
+checksum = "b7f843a363b91fd710cd8eae3219d3a2668ec24ed6d162f606d7abcc0f459cc0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1701,9 +1815,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-static-credstore-plugin"
-version = "0.2.21"
+version = "0.2.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c4dde7af4e9e67247225152ce0af00253f4af9ca74e84746c56211006ff2e33"
+checksum = "481fcf928a2cb062502fa6591b66929aeb5022236986bf837a42eb384a5e3abc"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1721,9 +1835,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-static-idp-plugin"
-version = "0.1.24"
+version = "0.1.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "078a40846c8707d7170d689309a830f6bdae83e3cef4c6a0d6225969a7c64497"
+checksum = "f5fd5e725301d4bc0914be166594bcf4e43951c36c0578e48576ee73e28b1cc7"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1744,9 +1858,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-system-sdk-directory"
-version = "0.3.2"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "124a011c1ec216f9c195d0ccec61b1575b7508a0ceb11859fe9bc6c57bca5f42"
+checksum = "bb7b44e228e336758468b38336ced9a68298f8d7a93d0c95a2b37130474a6906"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1760,18 +1874,18 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-system-sdks"
-version = "0.1.52"
+version = "0.1.56"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cf9a2453fb0b8f4596e9b52d3d8cf89cb92ba212f612dd1c7035d5ed9b5c3fe"
+checksum = "d807c359e37f7fab07e17f7396fde522f0efb76c576ee3bfae5f44d297f9b1a0"
 dependencies = [
  "cf-gears-system-sdk-directory",
 ]
 
 [[package]]
 name = "cf-gears-tenant-resolver"
-version = "0.2.2"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f249718518c692a072b7ddeba7b38c6d51923cdaa7dd3a988aea38357accb033"
+checksum = "d2b9f219a7c965b6c3470419b46b15cf1eed1cb3f77307158304616bb76773bb"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1792,9 +1906,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-tenant-resolver-sdk"
-version = "0.4.11"
+version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04b41042d0b1eab5893ac295d988c411592c180673dec8389ca956099a68c94a"
+checksum = "b24c566ead950f299cce110918d9fe31c9646f3bc4549cf4f1332720020c45c7"
 dependencies = [
  "async-trait",
  "cf-gears-toolkit",
@@ -1811,9 +1925,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit"
-version = "0.13.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ecb431088259bb9c11d3457de7d8cf3dbb60df409d1badcad3eb81abd7dc28e"
+checksum = "7fdc4572116b638ab35bcbc391f1fe953565dc400b210b23ab2de66439f5490f"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1842,6 +1956,7 @@ dependencies = [
  "futures-util",
  "gts",
  "http",
+ "humantime",
  "inventory",
  "nix 0.31.3",
  "opentelemetry 0.33.1",
@@ -1861,6 +1976,7 @@ dependencies = [
  "tokio-util",
  "tonic",
  "tower",
+ "tower-http 0.7.1",
  "tracing",
  "tracing-appender",
  "tracing-log",
@@ -1874,9 +1990,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-auth"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22f7c2517adeddcd7bcfb75745cc48077b8a05cd159f2b977037c60bc3770faf"
+checksum = "ec813f2f051ed86548c26f4892e6e8e0e78fd479698b4b1e7ea7f960b9376ca8"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -1903,9 +2019,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-canonical-errors"
-version = "0.10.1"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b53aac710b11c7698a990425f48f2244cfa5d7651c3f6ddb8cddde0c140bf141"
+checksum = "6fb10f94870e8bb09e5af098615359f58b4f6ac2b06f934506a5227ad232e223"
 dependencies = [
  "axum",
  "cf-gears-toolkit-canonical-errors-macro",
@@ -1921,9 +2037,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-canonical-errors-macro"
-version = "0.6.5"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e9b52c634110e5f088f367585d090370d73df09e3381454febb201c8d89bf44"
+checksum = "a4cffab601acde90edabc093d0aa6e4c11a7472809066e5f2c433e459435dac5"
 dependencies = [
  "gts-id",
  "proc-macro-crate",
@@ -1934,9 +2050,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-contract"
-version = "0.4.6"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e923891a84ee00863fcd3908ab69f6cf235f6f341edc57c17afd8ff1ef68741"
+checksum = "7a4807ce4209ecf158dc985330122fe959862397cb06ad32eac4255d624a1cb5"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -1945,6 +2061,9 @@ dependencies = [
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-contract-macros",
  "cf-gears-toolkit-http",
+ "cf-gears-toolkit-resilience",
+ "cf-gears-toolkit-security",
+ "cf-gears-toolkit-transport-grpc",
  "cf-gears-toolkit-utils",
  "futures-core",
  "futures-util",
@@ -1960,14 +2079,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
+ "tower",
  "tracing",
 ]
 
 [[package]]
 name = "cf-gears-toolkit-contract-macros"
-version = "0.2.2"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cde4b324eb1ece199d7fc0e9d401f99f850bd8d70fd538caff795562bdba677c"
+checksum = "17607087c8dea6d47f4099eff4af596998278b2e26517a3dc20f886fe510dbd7"
 dependencies = [
  "heck 0.5.0",
  "proc-macro-crate",
@@ -1978,9 +2099,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-db"
-version = "0.17.4"
+version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d39567fc475540a08387f6f7c3bda44a92782ce3869e74360a73fe3c5c1b3221"
+checksum = "d0f8e7a393e0117cec0cc7207f3a719837a222dcaa740cf311234b8b38074040"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2015,9 +2136,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-db-macros"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4b572f3e40d06936ec588a2ebb6f89d82f6cdf096d3a0306ac5230f3a4d86c1"
+checksum = "3076f5413299ff985af1fb21dfb6eeec7afa24babfa8ce2fbff77d02a7e8d6fa"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -2027,9 +2148,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-gateway"
-version = "0.2.13"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc0f26f70083c873322a5b6cf690b85b02e53d656375bd1c0a361d2c98b9933b"
+checksum = "d986aabb65a1be20901845266248f0e6625ced45e25372c1ba56b6f02d1375ce"
 dependencies = [
  "async-trait",
  "axum",
@@ -2039,6 +2160,7 @@ dependencies = [
  "cf-gears-toolkit-security",
  "http",
  "http-body-util",
+ "humantime",
  "matchit 0.9.2",
  "parking_lot",
  "serde_json",
@@ -2049,9 +2171,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-gts"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "864fe9a47ddeb6c1622601749094dc4b1adc0d4f5d17f64d1a147135418efd90"
+checksum = "9dc95096be50034314c94238901eca1044799e112235568e31afb12e1ce420ab"
 dependencies = [
  "anyhow",
  "cf-gears-toolkit-gts-macros",
@@ -2065,9 +2187,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-gts-macros"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a75ff34ed1dd9348b0c53bf1bdfd451ac3a1d30cbb263c28ab10c6482f22c31c"
+checksum = "d8a762592d42c18f0352667bd69309aecb5462bf0098bb8356126719006ec6a5"
 dependencies = [
  "gts",
  "gts-id",
@@ -2079,9 +2201,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-http"
-version = "0.9.0"
+version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fec93b1dc253e8d90c0fb81c4e40760544b9e279dcebb6485bcf39517125df05"
+checksum = "4d8b221cd08e4953f51517991c59c2b161399e3c397a81aa0e5dba91d2bf2c48"
 dependencies = [
  "bytes",
  "cf-gears-toolkit-security",
@@ -2112,9 +2234,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-http-middleware"
-version = "0.3.6"
+version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ca8e251d67d0f7c9ebde5819b440d5e8974b3a53f3089a2f89d66f28ac92c88"
+checksum = "7651ce69d4cb31d14d1dbedeac07e30cbba86f5f35c7bf381e23b9ae070e9542"
 dependencies = [
  "axum",
  "cf-gears-toolkit-canonical-errors",
@@ -2127,9 +2249,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-http-proxy"
-version = "0.1.4"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66427ea4acba5d28c82647eb37ebadd7fbc050f99fe25d1df6db69b64220f33c"
+checksum = "ebc077a4aa94ce6ff8f3228f2a9deba8c503f649d30dd03218ae8a4d02bdcf39"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -2191,9 +2313,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-odata"
-version = "0.10.3"
+version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "989aba2014add2627534774e70cde3f538a2a8b1a29059655e9061f1fc8b9fde"
+checksum = "4acb9e7633d36fbd6ac82975b4ab0f33370fe8eed5da1db27e6bcd62666cd907"
 dependencies = [
  "base64 0.22.1",
  "bigdecimal",
@@ -2211,9 +2333,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-odata-macros"
-version = "0.7.0"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e6efd15493fca0f4f3d777625691dae6c6860c6fff486e6a6f821a558fbf796"
+checksum = "b2927051f4031d3e855572782a97f28e27014ec0e86184290cc3aef000db88eb"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -2234,10 +2356,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "cf-gears-toolkit-sdk"
-version = "0.7.17"
+name = "cf-gears-toolkit-resilience"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21a5f4ec3dc3a755b5f2ef75942b584a93b80c99407cb9b6e95e9363a916129f"
+checksum = "8bbead1f40e7f8434954c599516c29b4bf0084caa1c75fcb5aa2093d50dc43cd"
+dependencies = [
+ "cf-gears-toolkit-utils",
+ "opentelemetry 0.33.1",
+ "parking_lot",
+ "pin-project-lite",
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "cf-gears-toolkit-sdk"
+version = "0.7.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5084bd8133fa6876190652f8a76db14d6f4fc7fe1cbb384de825c070ec96973a"
 dependencies = [
  "cf-gears-toolkit-odata",
  "cf-gears-toolkit-security",
@@ -2247,9 +2386,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-security"
-version = "0.13.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fdb9f5466257207dbfecc403697814773c676b9bf29d95997f93f534e7addab0"
+checksum = "94cba8b17084627cb172c9113780cd8c5be14a9b53a3292dbe43a4fedf1363da"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -2294,9 +2433,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-trace-context"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f019c6db602cc005cde8a9fb05283f9d644629e4380145c1d0180ab2562a2ba5"
+checksum = "1e6faa54168d12f4cbb6e22f979ab5c493ae1f08dda9efe703995354a31673fa"
 dependencies = [
  "http",
  "opentelemetry 0.33.1",
@@ -2307,9 +2446,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-toolkit-transport-grpc"
-version = "0.9.3"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "981045688d37a74a034f27841dbf3401c8fc5981cb547d5d0e51c428ac3bd73a"
+checksum = "325e4b7de71bc0df8c2b2374d13c24bee1294759e498b75f9195f18bc5263cca"
 dependencies = [
  "anyhow",
  "cf-gears-toolkit-security",
@@ -2345,9 +2484,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-types-registry"
-version = "0.6.2"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9d1be2ba8593e4e5bdb93ee883dc4322959a915f1002d84a725ed019955bf6c"
+checksum = "2593b5304b1ecac45560c19bcf14442fc5802904797bdd0d0c95fd1da8974949"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2385,9 +2524,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-types-registry-sdk"
-version = "0.5.2"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5082c320280101d276fbe4fd7bb9493584b4b908c3341ca0c97f792c7b3ac058"
+checksum = "ae67e54a95837ee4e91bc9470bb66585628d3732d9e3a9fcf9afc76a841fee12"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2397,6 +2536,8 @@ dependencies = [
  "cf-gears-toolkit-http",
  "cf-gears-toolkit-security",
  "gts",
+ "lru",
+ "opentelemetry 0.33.1",
  "rand 0.10.3",
  "secrecy",
  "semver",
@@ -2412,9 +2553,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-usage-collector"
-version = "0.5.5"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b0867f7365b935246992c0a9a4a2eff2e0e20526481d95791f4767131cab9dc"
+checksum = "b1f2922845659a139be8f57144d350b4f6e644eb9b9e67e0dd6ed6f899291cde"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2449,9 +2590,9 @@ dependencies = [
 
 [[package]]
 name = "cf-gears-usage-collector-sdk"
-version = "0.3.20"
+version = "0.3.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "982c42371c12dc2b5d0514291554880e45f4040ca8adf9340f12da877e61ffc8"
+checksum = "003d668cbf3917d5f028579290dcbd50e03020708b9827c4467b667dc270093a"
 dependencies = [
  "async-trait",
  "bigdecimal",
@@ -2494,6 +2635,8 @@ dependencies = [
  "cf-gears-event-broker-sdk",
  "cf-gears-file-storage",
  "cf-gears-github-mirror",
+ "cf-gears-graph-storage",
+ "cf-gears-graph-storage-sdk",
  "cf-gears-grpc-hub",
  "cf-gears-keycloak-idp-plugin",
  "cf-gears-mini-chat",
@@ -2560,8 +2703,6 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
- "weftgraph",
- "weftgraph-sdk",
  "zip",
 ]
 
@@ -3836,9 +3977,9 @@ dependencies = [
 
 [[package]]
 name = "gts"
-version = "0.16.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "289c22c51cf505ecca932eb353f1520433601880f3280ce703d3e9a1a6d860e2"
+checksum = "4c3eb4a55c69ea6fcc30e66c1cc9392376d21d81c00839c83795cb191c73b14b"
 dependencies = [
  "gts-id",
  "jsonschema 0.58.6",
@@ -3859,9 +4000,9 @@ dependencies = [
 
 [[package]]
 name = "gts-id"
-version = "0.16.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aade508c4cc6c00137fd264283618f265f68f0acf339f59e3c3c2dd687e3678f"
+checksum = "52afafdb9e45d0ac444aa9e320cba3d9dd9bb49fedeaf85c263d89baa95157c0"
 dependencies = [
  "thiserror 2.0.21",
  "uuid",
@@ -3869,9 +4010,9 @@ dependencies = [
 
 [[package]]
 name = "gts-macros"
-version = "0.16.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74896b5163d8afcefef50aae098a6bc4bc002050a5c38278ff96353a33b36f1e"
+checksum = "92d8a9c2b21b0cb6bf6b7e3e06b3debcb81d310b48d225357eb3ebc38ba7b348"
 dependencies = [
  "gts-id",
  "proc-macro2",
@@ -8769,9 +8910,9 @@ checksum = "d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954"
 
 [[package]]
 name = "unicode-normalization"
-version = "0.1.25"
+version = "0.1.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fd4f6878c9cb28d874b009da9e8d183b5abc80117c40bbd187a1fde336be6e8"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
 ]
@@ -9158,103 +9299,6 @@ name = "weezl"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
-
-[[package]]
-name = "weftgraph"
-version = "0.4.0-rc.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f38a250584b5466cbf0a2005b61cf366f78341e6e57107ad57495dc31007892"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "cf-gears-authz-resolver",
- "cf-gears-authz-resolver-sdk",
- "cf-gears-toolkit",
- "cf-gears-toolkit-canonical-errors",
- "cf-gears-toolkit-db",
- "cf-gears-toolkit-db-macros",
- "cf-gears-toolkit-gts",
- "cf-gears-toolkit-http",
- "cf-gears-toolkit-macros",
- "cf-gears-toolkit-odata",
- "cf-gears-toolkit-security",
- "gts",
- "hex",
- "http",
- "jsonschema 0.60.2",
- "sea-orm",
- "sea-orm-migration",
- "serde",
- "serde_html_form",
- "serde_json",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-util",
- "tracing",
- "utoipa",
- "uuid",
- "weftgraph-onnx-embedding-plugin",
- "weftgraph-remote-embedding-plugin",
- "weftgraph-sdk",
-]
-
-[[package]]
-name = "weftgraph-onnx-embedding-plugin"
-version = "0.4.0-rc.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26ae8f7afb9675ed1804cb336b0c82c6057b7b4d113864f96c4f181baa641856"
-dependencies = [
- "async-trait",
- "cf-gears-toolkit-onnx-runtime",
- "cf-gears-toolkit-security",
- "hex",
- "serde_json",
- "thiserror 2.0.21",
- "tokenizers",
- "tokio",
- "tracing",
- "weftgraph-sdk",
-]
-
-[[package]]
-name = "weftgraph-remote-embedding-plugin"
-version = "0.4.0-rc.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d56f08ef03896c89ab6f1882ce3814bc3b845d4f85ab30b31300e2d859db1908"
-dependencies = [
- "async-trait",
- "reqwest 0.13.5",
- "secrecy",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
- "weftgraph-sdk",
-]
-
-[[package]]
-name = "weftgraph-sdk"
-version = "0.4.0-rc.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b94651e1428b5135c6b7041e3044d060b1140d467ae6c60fb999d1ea0021edf5"
-dependencies = [
- "async-trait",
- "cf-gears-toolkit-canonical-errors",
- "cf-gears-toolkit-gts",
- "cf-gears-toolkit-odata",
- "cf-gears-toolkit-odata-macros",
- "cf-gears-toolkit-security",
- "hex",
- "serde_json",
- "thiserror 2.0.21",
- "time",
- "tokio-util",
- "uuid",
-]
 
 [[package]]
 name = "whoami"
