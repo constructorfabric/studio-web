@@ -12,7 +12,7 @@
 # Same version and checksum as Dockerfile.src. The
 # model artifacts are deployment data, not image content: the Helm chart's
 # init container fetches them into an emptyDir (see deploy/helm).
-FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS onnxruntime
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS onnxruntime
 # GitHub has answered 404 for the whole microsoft/onnxruntime repository since
 # 2026-11-27, so the library comes from the NuGet package of the same release:
 # its runtimes/linux-x64/native/libonnxruntime.so is byte-for-byte the one the
@@ -39,9 +39,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # ADR-0043): the server installs a product's generated chart with the
 # environment's connection, so a member's machine never holds a cluster
 # credential. Pinned with the checksum get.helm.sh publishes next to it.
-FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS helm
-ARG HELM_VERSION=v3.18.4
-ARG HELM_SHA256=f8180838c23d7c7d797b208861fecb591d9ce1690d8704ed1e4cb8e2add966c1
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS helm
+ARG HELM_VERSION=v3.22.1
+ARG HELM_SHA256=896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && curl -sSL --fail -o /tmp/helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
@@ -58,7 +58,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # all three together. theia/Dockerfile says why it is a release and not a
 # build. The archive is checked against the SHA-256 from the release's
 # SHA256SUMS; the binary is built for glibc 2.35 and runs on the runtime below.
-FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS gearbox
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS gearbox
 # Until constructorfabric/gearbox#17 (GDL 1.5, `frontend = frontx_product(...)`)
 # merges, the engine is the snapshot of that PR's branch on its author's fork;
 # move back to a constructorfabric/gearbox release once it does.
@@ -89,7 +89,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # tree API, so File nodes carry paths and sizes but no content, and everything
 # built on document text (the Specs tab) has nothing to read. A build's
 # `prepare` step clones with it too.
-FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS base
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git \
  && rm -rf /var/lib/apt/lists/* \

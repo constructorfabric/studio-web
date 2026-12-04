@@ -286,9 +286,14 @@ COPY --from=cfs --chown=node:node /home/node/.cf-studio/cache/ /home/node/.cf-st
 # The /app trim (build stage, above) is fine where it is for the same reason
 # read the other way round: `COPY --from=build` copies the tree as it stands at
 # the end, so a separate RUN there costs nothing.
+#
+# npm itself goes first: the npm 10.9.8 bundled with node 22.23.1 ships
+# cross-spawn 7.0.6 and tar 7.5.11, both CRITICAL in the image scan. 11.21.3
+# bundles tar 7.5.22 and no cross-spawn at all.
 ARG TARGETARCH
 RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-vendor.sh \
-    npm install -g \
+    npm install -g npm@11.21.3 \
+    && npm install -g \
       @openai/codex@0.49.0 \
       @anthropic-ai/claude-agent-sdk@0.3.292 \
       @anthropic-ai/claude-code@2.1.292 \
