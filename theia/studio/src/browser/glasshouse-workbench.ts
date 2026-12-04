@@ -17,11 +17,13 @@ import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service
 import { GLASSHOUSE_CHAT_COMMAND, GLASSHOUSE_PERSPECTIVE_ID,
     WORKBENCH_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID, isGlasshouseLaunch } from '../common/studio-modes';
 import { EXPLORER } from './studio-mode-layout';
+import { GlasshousePhoneLayout } from './glasshouse-phone';
 import { WorkspaceSuggestionGate } from './workspace-suggestion-gate';
 
 // Theia prefixes the container declared in OpenChamber's VSIX manifest.
 const CHAT_CONTAINER = 'workbench.view.extension.openchamber';
 const CHAT_VIEW = 'openchamber.chatView';
+const CHAT_TAB_OWNER = `plugin-view-container:${CHAT_CONTAINER}`;
 const NEW_CHAT = 'openchamber.newSession';
 const SETTINGS_COMMAND = 'studio.glasshouse.settings';
 const SETTINGS_KEY = 'studio.glasshouse.workbench';
@@ -54,6 +56,7 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         @inject(WorkspaceService) protected readonly workspace: WorkspaceService,
         @inject(StorageService) protected readonly storage: StorageService,
         @inject(StatusBar) protected readonly statusBar: StatusBar,
+        @inject(GlasshousePhoneLayout) protected readonly phone: GlasshousePhoneLayout,
     ) {
         this.settingsReady = this.storage.getData<WorkbenchSettings>(SETTINGS_KEY, {}).then(settings => {
             this.settings = settings;
@@ -101,6 +104,8 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             rightTabs.currentChanged.connect(onRightSelection);
             this.toDispose.push(Disposable.create(() => rightTabs.currentChanged.disconnect(onRightSelection)));
             this.toDispose.push(this.perspectives.onDidChangePerspective(() => this.applyLayout()));
+            // On a phone the chat is a main-area tab beside the document; wide again, it returns to its side.
+            this.toDispose.push(this.phone.onDidChange(() => this.isActive() && this.showChat()));
             const preferred = isGlasshouseLaunch(window.location.search) && this.perspectives.getActivePerspectiveId() !== SPECIFICATION_PERSPECTIVE_ID
                 ? this.settings.layout ?? GLASSHOUSE_PERSPECTIVE_ID
                 : this.perspectives.getActivePerspectiveId();
@@ -230,6 +235,8 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         if (this.stopped || !this.isActive()) {
             return;
         }
+        // Opening the view makes it the tab in front; on a phone that is a main-area tab.
+        const front = this.phone.active && this.isSpecification() ? this.shell.getCurrentWidget('main') : undefined;
         const chat = await this.views.openViewContainer(CHAT_CONTAINER);
         if (!chat) {
             void this.messages.warn('OpenChamber is unavailable in this session.');
@@ -239,13 +246,16 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
             return;
         }
         await this.prepareDraft();
-        const area = this.isSpecification() ? 'left' : 'main';
+        const area = this.isSpecification() && !this.phone.active ? 'left' : 'main';
         if (this.shell.getAreaFor(chat) !== area) {
             await this.shell.addWidget(chat, { area });
         }
-        if (this.isActive()) {
+        if (this.isActive() && front && front !== chat && !front.isDisposed) {
+            // On a phone the specification stays in front and the chat is the tab beside it.
+            await this.shell.revealWidget(front.id);
+        } else if (this.isActive() && !(this.phone.active && this.isSpecification())) {
             await this.shell.revealWidget(chat.id);
-            if (this.isSpecification() && !this.specificationSized) {
+            if (this.isSpecification() && !this.phone.active && !this.specificationSized) {
                 this.shell.resize(Math.round(this.shell.node.clientWidth * 0.3), 'left');
                 this.specificationSized = true;
             }
@@ -268,7 +278,13 @@ export class GlasshouseWorkbench implements FrontendApplicationContribution, Com
         // Earlier command messages can arrive before it starts listening.
         this.toDispose.push(Event.once(Event.filter(webview.onMessage, msg => msg?.type === 'webview:ready'))(() => {
             if (this.isActive()) {
-                void this.commands.executeCommand(NEW_CHAT).catch(error => {
+                // OpenChamber's command reveals its view; on a phone the specification stays in front.
+                const front = this.phone.active && this.isSpecification() ? this.shell.getCurrentWidget('main') : undefined;
+                void this.commands.executeCommand(NEW_CHAT).then(() => {
+                    if (front && front.id !== CHAT_TAB_OWNER && !front.isDisposed) {
+                        return this.shell.revealWidget(front.id);
+                    }
+                }).catch(error => {
                     console.warn('studio: could not start an OpenChamber draft', error);
                 });
             }

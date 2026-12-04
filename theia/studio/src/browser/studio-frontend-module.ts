@@ -81,6 +81,9 @@ import { StudioModeLayout } from './studio-mode-layout';
 import { GlasshouseWorkbench } from './glasshouse-workbench';
 import { GlasshouseBoundaryContribution, GlasshouseOpenGuard, GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA } from './glasshouse-boundary';
 import { GlasshouseTerminalContribution } from './glasshouse-terminal-contribution';
+import { GlasshousePhoneLayout, StudioSidePanelHandler, StudioWidgetAreaResolver } from './glasshouse-phone';
+import { WidgetAreaResolverImpl } from '@theia/core/lib/browser/perspective-service';
+import { SidePanelHandler } from '@theia/core/lib/browser/shell/side-panel-handler';
 import { TerminalFrontendContribution } from '@theia/terminal/lib/browser/terminal-frontend-contribution';
 import { environment } from '@theia/core/shared/@theia/application-package/lib/environment';
 import { WorkspaceSuggestionGate } from './workspace-suggestion-gate';
@@ -182,6 +185,13 @@ export default new ContainerModule((bind, unbind, isBound, rebind) => {
         bind(PreferenceContribution).toConstantValue({ schema: GLASSHOUSE_BOUNDARY_PREFERENCE_SCHEMA });
         bind(GlasshouseOpenGuard).toSelf().inSingletonScope();
         bind(OpenHandler).toService(GlasshouseOpenGuard);
+        // The Glasshouse modes on a narrow screen: one view at a time (glasshouse-phone.ts).
+        bind(GlasshousePhoneLayout).toSelf().inSingletonScope();
+        bind(FrontendApplicationContribution).toService(GlasshousePhoneLayout);
+        bind(CommandContribution).toService(GlasshousePhoneLayout);
+        bind(TabBarToolbarContribution).toService(GlasshousePhoneLayout);
+        rebind(SidePanelHandler).to(StudioSidePanelHandler);
+        rebind(WidgetAreaResolverImpl).to(StudioWidgetAreaResolver).inSingletonScope();
     }
     // The three modes, chosen explicitly, each with its own toolbar.
     bind(StudioModeBar).toSelf().inSingletonScope();
