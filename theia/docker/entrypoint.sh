@@ -373,6 +373,13 @@ const webviewShellOk = (req) => {
   }
 };
 
+// Registration of the same-origin worker must succeed even if Android WebView
+// doesn't present a valid session cookie. Let that one build asset through to
+// Theia's static handler. Other same-origin requests still use the gate.
+const sameOriginWorkerOk = (req) =>
+  process.env.THEIA_WEBVIEW_EXTERNAL_ENDPOINT === "{{hostname}}" &&
+  req.method === "GET" && req.url === "/webview/service-worker.js";
+
 http
   .createServer((req, res) => {
     // Dedicated readiness contract for the Kubernetes Pod. This endpoint is
@@ -382,7 +389,7 @@ http
       res.writeHead(204, { "Cache-Control": "no-store" });
       return res.end();
     }
-    if (!controlApiOk(req) && !bearerApiOk(req) && !webviewShellOk(req) && !cookieOk(req)) {
+    if (!controlApiOk(req) && !bearerApiOk(req) && !webviewShellOk(req) && !sameOriginWorkerOk(req) && !cookieOk(req)) {
       const url = new URL(req.url, "http://x");
       if (url.searchParams.get("token") === TOKEN) {
         url.searchParams.delete("token");
