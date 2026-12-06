@@ -451,6 +451,24 @@ fn refusal(driver: &dyn ConnectorDriver) -> &'static str {
     }
 }
 
+/// Why a stored token did not come back. credstore answers a caller it will
+/// not serve exactly as it answers for a missing secret, so the message names
+/// who can read it by the connection's scope: a shared one only its members
+/// (a platform administrator looking at an organization is not one), a
+/// personal one only its owner. The leading "the token for connection '…' is
+/// not readable" is what callers match on (graph sync, the catalogue's hint).
+pub(crate) fn unreadable_token(c: &Connection) -> String {
+    let who = match c.scope.as_str() {
+        "organization" => "only members of the organization it belongs to can use it",
+        "workspace" => "only members of the workspace it belongs to can use it",
+        _ => "it is someone's personal token, which only they can use",
+    };
+    format!(
+        "the token for connection '{}' is not readable — {who}, or it has been removed",
+        c.label
+    )
+}
+
 /// Two gear repositories of one tenant may not share a source id: the engine
 /// takes each as a root's directory name, and `product.gdl` names gears'
 /// repositories by it. `except` is the connection being edited.
@@ -939,13 +957,7 @@ impl ConnectorService {
             .get(ctx, &key)
             .await
             .map_err(|e| anyhow!("credstore: {e}"))?
-            .ok_or_else(|| {
-                anyhow!(
-                    "the token for connection '{}' is not readable — it may belong to \
-                     another user (personal scope) or have been removed",
-                    c.label
-                )
-            })?;
+            .ok_or_else(|| anyhow!(unreadable_token(c)))?;
         let stored = String::from_utf8(secret.value.as_bytes().to_vec())
             .context("stored token is not valid UTF-8")?;
         // A signed-in provider stores a refresh token and is called with an
@@ -2696,6 +2708,20 @@ mod default_connection_tests {
             created_at_epoch_secs: 0,
             options: Default::default(),
         }
+    }
+
+    /// A shared token that does not come back says who may read it, not that
+    /// it may be someone's personal one; the matched prefix stays the same.
+    #[test]
+    fn an_unreadable_token_names_who_may_read_it_by_scope() {
+        let org = unreadable_token(&conn("Gitea CL", "gitea", "organization"));
+        assert!(org.starts_with("the token for connection 'Gitea CL' is not readable"));
+        assert!(org.contains("only members of the organization"), "{org}");
+        assert!(!org.contains("personal"), "{org}");
+        let ws = unreadable_token(&conn("Repo", "github", "workspace"));
+        assert!(ws.contains("only members of the workspace"), "{ws}");
+        let mine = unreadable_token(&conn("Mine", "github", "personal"));
+        assert!(mine.contains("personal token"), "{mine}");
     }
 
     #[test]
