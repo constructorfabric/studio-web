@@ -192,7 +192,7 @@ stops no one already working. A template is what a BSS plan replaces later.
 | Resource | Quota | Where |
 |---|---|---|
 | LLM tokens through the gateway | consumption, monthly | `llm_proxy/providers.rs` `forward`, `chat`, `complete_with`: refuse when spent, debit after the answer |
-| IDE sessions running; session hours, CPU-seconds | allocation; consumption | `studio_session/service.rs` `create`, beside the accepted-terms check (ADR-0081); released and debited by the reaper |
+| IDE sessions running; session hours, CPU-seconds | allocation; consumption | `studio_session/service.rs` `create`, right before the launch — after the reuse of a running session, so reopening one never meets the limit; given back on stop, by the reaper and on replacing a dead session |
 | Environments, previews | allocation | `environments/service.rs` `put_environment`, preview creation; returned on removal and by the preview sweep |
 | Deploys, builds | consumption | `environments/service.rs` `request_deploy`, `request_build` |
 | Projects | allocation | `organizations/project_create_rest.rs` `create_project`, before approval |
