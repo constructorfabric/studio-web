@@ -411,6 +411,7 @@ impl TaskHandler for IngestTask {
                 platform_token,
                 &credential_key,
                 &payload.repo_full_path,
+                ctx.recorded.as_ref(),
                 deadline,
                 &ctx.cancel,
                 &progress,
