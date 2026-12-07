@@ -51,6 +51,7 @@ use uuid::Uuid;
 
 use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 
+use super::mirror_sync::MirrorSync;
 use super::service::IngestService;
 
 /// Task type. A wire contract: stored on every queued run.
@@ -377,6 +378,58 @@ impl TaskHandler for IngestTask {
         } else {
             None
         };
+        if let (Some(mirror_base_url), Some(platform_token)) =
+            (platform_base_url.as_deref(), platform_token.as_deref())
+        {
+            let credential_key = if token.is_empty() {
+                String::new()
+            } else {
+                match self
+                    .service
+                    .mirror_credential(
+                        payload.organization_id.unwrap_or(ctx.tenant),
+                        &payload.secret_ref,
+                        &token,
+                    )
+                    .await
+                {
+                    Ok(key) => key,
+                    Err(e) => {
+                        let error = format!("{e:#}");
+                        drop(progress);
+                        let _ = drain.await;
+                        return if permanent_token_error(&error) {
+                            TaskOutcome::Failed(error)
+                        } else {
+                            TaskOutcome::Retry(error)
+                        };
+                    }
+                }
+            };
+            match super::mirror_sync::sync_mirror(
+                mirror_base_url,
+                platform_token,
+                &credential_key,
+                &payload.repo_full_path,
+                deadline,
+                &ctx.cancel,
+                &progress,
+            )
+            .await
+            {
+                MirrorSync::Complete => {}
+                MirrorSync::Refused(why) => {
+                    drop(progress);
+                    let _ = drain.await;
+                    return TaskOutcome::Failed(why);
+                }
+                MirrorSync::NotYet(why) => {
+                    drop(progress);
+                    let _ = drain.await;
+                    return TaskOutcome::Retry(why);
+                }
+            }
+        }
         // A stop -- a person's cancel or a shutdown -- is never raced here:
         // dropping the sync between a graph write and its index write would
         // leave the index behind the graph. The sync reads the stop from
