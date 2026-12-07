@@ -380,6 +380,7 @@ impl TaskHandler for IngestTask {
         };
         if let (Some(mirror_base_url), Some(platform_token)) =
             (platform_base_url.as_deref(), platform_token.as_deref())
+            && !super::mirror_sync::mirror_already_synced(ctx.recorded.as_ref())
         {
             let credential_key = if token.is_empty() {
                 String::new()
@@ -406,7 +407,7 @@ impl TaskHandler for IngestTask {
                     }
                 }
             };
-            match super::mirror_sync::sync_mirror(
+            let outcome = super::mirror_sync::sync_mirror(
                 mirror_base_url,
                 platform_token,
                 &credential_key,
@@ -416,15 +417,25 @@ impl TaskHandler for IngestTask {
                 &ctx.cancel,
                 &progress,
             )
-            .await
+            .await;
+            if !credential_key.is_empty()
+                && (!matches!(outcome, MirrorSync::StillRunning(_))
+                    || ctx.attempt >= self.max_attempts())
+                && let Err(e) = self.service.forget_mirror_credential(&credential_key).await
             {
+                tracing::warn!(
+                    repo = %payload.repo_full_path,
+                    "studio-artifact-ingest: the mirror's copy of the token could not be deleted: {e:#}"
+                );
+            }
+            match outcome {
                 MirrorSync::Complete => {}
                 MirrorSync::Refused(why) => {
                     drop(progress);
                     let _ = drain.await;
                     return TaskOutcome::Failed(why);
                 }
-                MirrorSync::NotYet(why) => {
+                MirrorSync::NotYet(why) | MirrorSync::StillRunning(why) => {
                     drop(progress);
                     let _ = drain.await;
                     return TaskOutcome::Retry(why);

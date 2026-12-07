@@ -13,6 +13,7 @@ pub(super) enum MirrorSync {
     Complete,
     Refused(String),
     NotYet(String),
+    StillRunning(String),
 }
 
 #[derive(Deserialize)]
@@ -50,6 +51,10 @@ fn earlier_attempt(recorded: Option<&Value>) -> EarlierAttempt {
         }
         _ => EarlierAttempt::None,
     }
+}
+
+pub(super) fn mirror_already_synced(recorded: Option<&Value>) -> bool {
+    matches!(earlier_attempt(recorded), EarlierAttempt::MirrorDone)
 }
 
 async fn session(http: &reqwest::Client, url: &str, platform_token: &str) -> Option<Session> {
@@ -181,7 +186,7 @@ pub(super) async fn sync_mirror(
             }
         }
         if Instant::now() + POLL_EVERY >= deadline || cancel.is_cancelled() {
-            return MirrorSync::NotYet(format!(
+            return MirrorSync::StillRunning(format!(
                 "the GitHub mirror is still syncing {repo_full_path} (session {session_id}); the next attempt waits for it"
             ));
         }

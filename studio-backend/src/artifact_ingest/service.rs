@@ -787,6 +787,27 @@ impl IngestService {
         Ok(key.as_ref().to_owned())
     }
 
+    pub async fn forget_mirror_credential(&self, credential_key: &str) -> anyhow::Result<()> {
+        let platform = self.platform.as_ref().ok_or_else(|| {
+            anyhow!(
+                "the connection reads through the GitHub mirror, but studio-artifact-ingest has \
+                 no client_credentials configured"
+            )
+        })?;
+        let sync = platform.identity.exchange().await?;
+        let key =
+            SecretRef::new(credential_key).map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        match self
+            .credstore
+            .delete(&sync, &key, WritePrecondition::Exists)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(e) if e.is_not_found() || e.is_precondition_failed() => Ok(()),
+            Err(e) => Err(anyhow!("credstore: {e}")),
+        }
+    }
+
     /// Record that `work_root` cannot be written (see [`writable`]).
     #[must_use]
     pub fn with_work_root_failure(mut self, failure: Option<String>) -> Self {
