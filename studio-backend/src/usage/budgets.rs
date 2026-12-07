@@ -2,8 +2,8 @@
 //! against them (issue #781, step 4). Pure — `super::service` reads the facts.
 //!
 //! A budget **warns and never stops anything**: nothing is refused when one is
-//! spent. Stopping is the platform's `quota-enforcement` gear's job once it is
-//! published; until then a budget is a line an administrator draws and a
+//! spent. Stopping is the `quotas` kit's job through `quota-enforcement` (ADR-0085);
+//! a budget is a line an administrator draws and a
 //! warning when the month's spend, or the forecast of it, crosses that line.
 //!
 //! Amounts are in the price list's currency, the one costs are reported in.
