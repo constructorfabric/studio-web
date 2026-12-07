@@ -758,6 +758,9 @@ impl SessionDriver for KubernetesDriver {
             let session_token = env_value(SESSION_TOKEN_ENV).unwrap_or_default().to_string();
             let ide = labels.get(crate::ide_runtime::LABEL).cloned();
             let owner = labels.get(super::service::OWNER_LABEL).cloned();
+            let limit_org = labels
+                .get(super::service::LIMIT_ORG_LABEL)
+                .and_then(|v| v.parse::<Uuid>().ok());
             let control_token = super::driver::adopted_control_token(ide.as_deref(), env_value);
             let sources =
                 super::driver::adopted_sources(env_value(ROOT_URL_ENV), env_value(SOURCES_ENV));
@@ -780,6 +783,7 @@ impl SessionDriver for KubernetesDriver {
                 control_token,
                 ide,
                 owner,
+                limit_org,
                 sources,
             });
         }

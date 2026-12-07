@@ -191,6 +191,9 @@ pub struct AdoptedSession {
     /// The `cf.studio.owner` label: the person a one-person session is for
     /// (ADR-0080 §7); `None` for a shared one.
     pub owner: Option<String>,
+    /// The `cf.studio.limit_org` label: the organization whose limits count
+    /// this session (ADR-0085), set only when a unit was held for it.
+    pub limit_org: Option<Uuid>,
     /// Human-readable source summaries, rebuilt from the session's env by
     /// [`adopted_sources`].
     pub sources: Vec<String>,
