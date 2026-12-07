@@ -149,6 +149,20 @@ removed. Named or typed seats, or seats handed to a child tenant, are
 - Allocation resources (sessions, environments, members) are reconciled: a
   sweep compares what quota-enforcement holds with what exists and returns
   the difference, so a crash between create and commit does not leak quota.
+- **Giving back is its own operation** (amended in phase 1). `release` lets
+  go of a lease that was never committed; a committed allocation is returned
+  by `give_back(allocation)` -- quota-enforcement's `return-amount` against
+  the commit's charge. The removal happens elsewhere and later (a reaper,
+  another replica), so the creating gear keeps the allocation's org,
+  resource, amount and key with what it created (for a session: the
+  `cf.studio.limit_org` label beside its launch id), and the kit derives
+  every idempotency key from the allocation's key. quota-enforcement keeps an
+  allocation charge on an active quota for as long as it holds an amount
+  (its ADR-0011), so a long-lived allocation can still be returned.
+- **Opt-in per organization.** The kit is a built-in kit that applies only
+  where installed (`OPT_IN_BUILTIN`); elsewhere the port admits without
+  asking. `NoApplicableQuota` from the resolver admits uncounted unless the
+  kit's `admit_without_quota` is off (§10).
 
 ### 9. Where limits are set and seen
 
@@ -199,6 +213,36 @@ Storage has no single place to ask and is left for later.
 4. BSS entitlements as a source; plans in the portal once BSS subscriptions
    exist.
 
+**Phase 1 as built (2026-12-07).** The core port (`studio-backend/src/admission.rs`,
+default admits), the `quotas` kit (built-in, opt-in, requires `org-costs`,
+gear `studio-quotas` in `src/quotas/`) and IDE sessions as the first
+resource: `studio_session/service.rs` `create` reserves one
+`studio.sessions.running` right before the launch (after the reuse check, so
+reopening a running session is never refused), commits once it runs,
+releases when the launch fails or loses a race, and `stop`, `end_all_of`,
+the reaper and a dead session's replacement give it back. 429 and 503 as in
+§3 and §6 (`docs/errors-catalog.md`). Session hours as consumption,
+reconciliation and screens are phase 2.
+
+What is **not** connected: the kit's `quota-resolver` client. Its port is
+written and tested against a `QuotaResolver` trait shaped after the
+resolver's platform plane (acquire/commit/release lease, return amount,
+debit, quota state); the only implementation is `NotConnected`. With
+`enforce: false` (the default) the kit admits and logs; with `enforce: true`
+it answers 503. Why: `cf-gears-quota-resolver-sdk` 0.1.0, `cf-gears-quota-resolver`
+0.1.0 and `cf-gears-quota-enforcement` 0.6.2 are on crates.io, but all need
+`cf-gears-toolkit ^0.16` and Studio links `=0.13.1`, so neither the gear in
+process nor the SDK trait from the ClientHub fits. The way in that does not
+wait for the toolkit is an HTTP client to a platform deployment of
+quota-resolver + quota-enforcement: `POST {base}/quota-resolver/v1/platform/
+{acquire-lease,commit-lease,release-lease,return-amount,debit,quota-state}`,
+the credential in `X-ToolKit-Internal-Token`; a denial is a 200 verdict, not
+an error. It plugs in at `quotas::admission()` in place of `NotConnected`,
+with the endpoint and token as the kit's configuration. Studio's metric
+`gts.cf.core.quota.metric.v1~cf.studio.session.running.v1~` (a gauge, tenant
+subjects only) must then be registered in that deployment's types-registry,
+which Studio's in-process registry is not.
+
 ## Consequences
 
 - An installation decides whether anything stops by including the `quotas`
@@ -224,7 +268,9 @@ Storage has no single place to ask and is left for later.
 
 ## Traceability
 
-- Code: `studio-backend/src/` (new admission port; `llm_proxy/`,
+- Code: `studio-backend/src/admission.rs` (the port), `studio-backend/src/quotas/`
+  (the kit's gear), `studio-backend/src/studio_session/service.rs` (the first
+  call site); later `studio-backend/src/` (`llm_proxy/`,
   `studio_session/`, `environments/`, `organizations/`, `user_profile/` call
   sites), the `quotas` kit, `studio-frontend` Platform › Organizations
 - Extends: ADR-0079, ADR-0081; `docs/design/studio-usage.md`
