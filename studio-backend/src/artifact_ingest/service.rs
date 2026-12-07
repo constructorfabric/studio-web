@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use credstore_sdk::{CredStoreClientV1, SecretRef};
+use credstore_sdk::{CredStoreClientV1, SecretRef, SecretValue, SharingMode, WritePrecondition};
 use secrecy::ExposeSecret;
 use toolkit_security::SecurityContext;
 
@@ -747,6 +747,44 @@ impl IngestService {
                  mirror_base_url configured; the platform token is sent nowhere else"
             )),
         }
+    }
+
+    pub async fn mirror_credential(
+        &self,
+        organization: Uuid,
+        secret_ref: &str,
+        token: &str,
+    ) -> anyhow::Result<String> {
+        let platform = self.platform.as_ref().ok_or_else(|| {
+            anyhow!(
+                "the connection reads through the GitHub mirror, but studio-artifact-ingest has \
+                 no client_credentials configured"
+            )
+        })?;
+        let sync = platform.identity.exchange().await?;
+        let key = SecretRef::new(format!("mirror-{}-{secret_ref}", organization.simple()))
+            .map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        let value = || SecretValue::new(token.as_bytes().to_vec());
+        match self
+            .credstore
+            .create(&sync, &key, value(), SharingMode::Tenant)
+            .await
+        {
+            Ok(()) => {}
+            Err(e) if e.is_already_exists() => self
+                .credstore
+                .put(
+                    &sync,
+                    &key,
+                    value(),
+                    SharingMode::Tenant,
+                    WritePrecondition::Exists,
+                )
+                .await
+                .map_err(|e| anyhow!("credstore: {e}"))?,
+            Err(e) => return Err(anyhow!("credstore: {e}")),
+        }
+        Ok(key.as_ref().to_owned())
     }
 
     /// Record that `work_root` cannot be written (see [`writable`]).
