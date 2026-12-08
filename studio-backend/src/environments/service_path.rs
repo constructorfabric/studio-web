@@ -197,7 +197,10 @@ impl EnvironmentService {
         // The tip of the project's branch, as the server's checkout last
         // fetched it: a build older than it starts a new release.
         let tip = async {
-            let files = self.hub.get::<dyn crate::product::port::ProjectFiles>().ok()?;
+            let files = self
+                .hub
+                .get::<dyn crate::product::port::ProjectFiles>()
+                .ok()?;
             let target = files.repository(ctx, &project.to_string()).await.ok()?;
             let checkout = self
                 .hub
@@ -210,8 +213,15 @@ impl EnvironmentService {
                 .await?;
             Some((checkout, target.base_branch, commit))
         };
-        let (research, builds, product_revision, deployments, record, ci, tip) =
-            tokio::join!(research, builds, product_revision, deployments, record, ci, tip);
+        let (research, builds, product_revision, deployments, record, ci, tip) = tokio::join!(
+            research,
+            builds,
+            product_revision,
+            deployments,
+            record,
+            ci,
+            tip
+        );
         let (research_kit, research) = research?;
         let research_kit = research_kit && !own_build;
         let research = research.filter(|_| research_kit);

@@ -4649,6 +4649,7 @@ response	GET /studio-environments/v1/project-path	running_in.environment_name	St
 response	GET /studio-environments/v1/project-path	running_in.url	String	optional
 response	GET /studio-environments/v1/project-path	stages	Vec<{}>	always
 response	GET /studio-environments/v1/project-path	stages.action	{}	optional
+response	GET /studio-environments/v1/project-path	stages.action.commit	String	optional
 response	GET /studio-environments/v1/project-path	stages.action.kind	String	optional
 response	GET /studio-environments/v1/project-path	stages.action.label	String	optional
 response	GET /studio-environments/v1/project-path	stages.cause	String	always
@@ -4663,6 +4664,7 @@ response	GET /studio-environments/v1/project-path	stages.title	String	always
 response	GET /studio-environments/v1/project-path	steps	Vec<{}>	always
 response	GET /studio-environments/v1/project-path	steps.action	{}	optional
 response	GET /studio-environments/v1/project-path	steps.action.build_id	String	optional
+response	GET /studio-environments/v1/project-path	steps.action.commit	String	optional
 response	GET /studio-environments/v1/project-path	steps.action.deployment_id	Uuid	optional
 response	GET /studio-environments/v1/project-path	steps.action.environment_id	Uuid	optional
 response	GET /studio-environments/v1/project-path	steps.action.gear	String	optional
@@ -4685,6 +4687,7 @@ response	GET /studio-environments/v1/project-path	steps.cause.summary	String	opt
 response	GET /studio-environments/v1/project-path	steps.checklist	Vec<{}>	always
 response	GET /studio-environments/v1/project-path	steps.checklist.action	{}	optional
 response	GET /studio-environments/v1/project-path	steps.checklist.action.build_id	String	optional
+response	GET /studio-environments/v1/project-path	steps.checklist.action.commit	String	optional
 response	GET /studio-environments/v1/project-path	steps.checklist.action.deployment_id	Uuid	optional
 response	GET /studio-environments/v1/project-path	steps.checklist.action.environment_id	Uuid	optional
 response	GET /studio-environments/v1/project-path	steps.checklist.action.gear	String	optional
@@ -4756,6 +4759,12 @@ response	GET /studio-environments/v1/project-path	targets.project_name	String	op
 response	GET /studio-environments/v1/project-path	targets.secrets	Vec<{}>	optional
 response	GET /studio-environments/v1/project-path	targets.secrets.environment_id	Uuid	optional
 response	GET /studio-environments/v1/project-path	targets.secrets.key	String	optional
+response	GET /studio-environments/v1/project-path	tip	{}	optional
+response	GET /studio-environments/v1/project-path	tip.behind	Vec<{}>	optional
+response	GET /studio-environments/v1/project-path	tip.behind.commit	String	optional
+response	GET /studio-environments/v1/project-path	tip.behind.commits	u32	optional
+response	GET /studio-environments/v1/project-path	tip.branch	String	optional
+response	GET /studio-environments/v1/project-path	tip.commit	String	optional
 response	GET /studio-environments/v1/registries	items	Vec<{}>	always
 response	GET /studio-environments/v1/registries	items.connection_id	Uuid	always
 response	GET /studio-environments/v1/registries	items.environments	Vec<{}>	always
@@ -5847,6 +5856,7 @@ response	GET /studio-organizations/v1/project-status	signals.level	String	always
 response	GET /studio-organizations/v1/project-status	signals.phrase	String	always
 response	GET /studio-organizations/v1/project-status	stages	Vec<{}>	always
 response	GET /studio-organizations/v1/project-status	stages.action	{}	optional
+response	GET /studio-organizations/v1/project-status	stages.action.commit	String	optional
 response	GET /studio-organizations/v1/project-status	stages.action.kind	String	optional
 response	GET /studio-organizations/v1/project-status	stages.action.label	String	optional
 response	GET /studio-organizations/v1/project-status	stages.cause	String	always

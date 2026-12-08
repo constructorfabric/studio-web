@@ -415,7 +415,11 @@ fn new_commits_since_the_build_make_the_release_stale() {
     assert_eq!(step(&p, "environment").state, StepState::Done);
     let r = step(&p, "running");
     assert_eq!(r.state, StepState::Stale);
-    assert!(r.reason.contains("3 new commits on main since then."), "{}", r.reason);
+    assert!(
+        r.reason.contains("3 new commits on main since then."),
+        "{}",
+        r.reason
+    );
     assert_eq!(p.current, "build");
     // It still runs there.
     assert_eq!(p.running_in.len(), 1);
