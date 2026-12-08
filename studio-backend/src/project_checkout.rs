@@ -94,6 +94,18 @@ impl SourceCheckout {
         .ok_or_else(|| anyhow::anyhow!("{}'s files could not be listed", self.full_path))
     }
 
+    /// How many commits `to` has that `from` lacks; `None` when the checkout
+    /// does not hold either.
+    pub async fn count_between(&self, from: &str, to: &str) -> Option<u32> {
+        let (dir, from, to) = (self.dir.clone(), from.to_owned(), to.to_owned());
+        tokio::task::spawn_blocking(move || {
+            crate::connectors::sdk::git_checkout::count_between(&dir, &from, &to)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     /// `rev` as a full commit id, when the checkout holds it.
     pub async fn resolve(&self, rev: &str) -> Option<String> {
         let (dir, rev) = (self.dir.clone(), rev.to_owned());

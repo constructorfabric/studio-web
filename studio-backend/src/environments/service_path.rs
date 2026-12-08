@@ -14,6 +14,10 @@ use crate::environments::path::{self, PathEnvironment, PathFacts, ProjectPath, S
 /// among them.
 const PATH_BUILDS: usize = 50;
 
+/// The most commits the path counts against the tip of the branch: each is
+/// one local `git rev-list`.
+const PATH_COMMITS: usize = 20;
+
 /// The caller's own Constructor Research sign-in, as the deploy dialog shows
 /// it (#1053).
 #[derive(Debug, Clone)]
@@ -41,6 +45,8 @@ pub struct PathView {
     /// The path's stages 5-9, Product to Deploy (`project_path.rs`): what
     /// every tab draws.
     pub stages: Vec<crate::project_path::Stage>,
+    /// The tip of the project's branch the path was compared with.
+    pub tip: Option<path::CodeTip>,
 }
 
 /// What a project's status reads its stages 5-9 through (`port.rs`).
@@ -188,8 +194,24 @@ impl EnvironmentService {
             let runs = evidence.ci_runs(ctx, &project.to_string()).await.ok()?;
             Some(crate::artifact_ingest::port::last_build(runs))
         };
-        let (research, builds, product_revision, deployments, record, ci) =
-            tokio::join!(research, builds, product_revision, deployments, record, ci);
+        // The tip of the project's branch, as the server's checkout last
+        // fetched it: a build older than it starts a new release.
+        let tip = async {
+            let files = self.hub.get::<dyn crate::product::port::ProjectFiles>().ok()?;
+            let target = files.repository(ctx, &project.to_string()).await.ok()?;
+            let checkout = self
+                .hub
+                .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+                .ok()?
+                .checkout_of(ctx, project, &target.repo)
+                .await?;
+            let commit = checkout
+                .resolve(&format!("origin/{}", target.base_branch))
+                .await?;
+            Some((checkout, target.base_branch, commit))
+        };
+        let (research, builds, product_revision, deployments, record, ci, tip) =
+            tokio::join!(research, builds, product_revision, deployments, record, ci, tip);
         let (research_kit, research) = research?;
         let research_kit = research_kit && !own_build;
         let research = research.filter(|_| research_kit);
@@ -224,7 +246,36 @@ impl EnvironmentService {
                 .map(|n| n.key.clone())
                 .collect();
         }
+        let tip = match tip {
+            Some((checkout, branch, commit)) => {
+                // The commits the path names: the passed builds' and the
+                // deploys', each counted once, the newest builds first.
+                let mut named: Vec<String> = Vec::new();
+                for c in builds
+                    .iter()
+                    .filter(|b| b.status == "passed")
+                    .filter_map(|b| b.commit.as_deref())
+                    .chain(deployments.iter().filter_map(|d| d.commit.as_deref()))
+                {
+                    if !c.trim().is_empty() && !named.iter().any(|n| n == c) {
+                        named.push(c.to_owned());
+                    }
+                }
+                named.truncate(PATH_COMMITS);
+                let counts = futures_util::future::join_all(
+                    named.iter().map(|c| checkout.count_between(c, &commit)),
+                )
+                .await;
+                Some(path::CodeTip {
+                    branch,
+                    commit,
+                    behind: named.into_iter().zip(counts).collect(),
+                })
+            }
+            None => None,
+        };
         let facts = PathFacts {
+            tip,
             product_revision,
             builds,
             environments,
@@ -271,6 +322,7 @@ impl EnvironmentService {
             targets,
             deployments: facts.deployments,
             stages,
+            tip: facts.tip,
         })
     }
 

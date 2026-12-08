@@ -19,12 +19,12 @@
 
 import { useState, type ReactNode } from 'react';
 import { Badge, Button, NativeSelect, NativeSelectOption } from '@gears-frontx/ui-kit';
-import type { Deployment, PathAction, PathStep } from '../../api/types';
+import type { CodeTip, Deployment, PathAction, PathStep } from '../../api/types';
 import type { IdeBuild } from '@constructor-studio/mfe-shared';
 import { hasDeployableImages, type ReleaseMap, type StageId } from '../../model/release-map';
 import { rollbackTarget, runsNow } from '../../model/project-deploys';
 import { versionOf, type LadderStep } from '../../model/releases';
-import type { Intent } from '../../model/path';
+import { codeMovedOn, type Intent } from '../../model/path';
 import { ImagesGrid } from './ImagesGrid';
 import { buildTone } from './BuildsGrids';
 import { PendingDecisions, PreviewForm, isResearch, useDeployRequest } from './DeployActions';
@@ -163,6 +163,7 @@ export function DeployStage({
   deployments,
   blocked,
   pathStep,
+  tip = null,
   onChanged,
   onIntent,
   onStage,
@@ -173,6 +174,8 @@ export function DeployStage({
   /** Why nothing can be deployed yet (no product); null: it can. */
   blocked: string | null;
   pathStep?: PathStep;
+  /** The tip of the project's branch: images older than it say the code moved on. */
+  tip?: CodeTip | null;
   onChanged: (message: string) => void;
   onIntent: (intent: Intent, action: Partial<PathAction>) => void;
   onStage: (stage: StageId) => void;
@@ -202,6 +205,8 @@ export function DeployStage({
             ? t('decide_first')
             : null);
   const previews = !!env && !isResearch(env) && !!env.previews && !why;
+  // The chosen images hold older code than the branch's tip.
+  const movedOn = b ? codeMovedOn(tip, b.commit) : null;
   return (
     <section className={styles.stack} data-stage-panel="deploy">
       <StageHead stage="deploy" />
@@ -243,6 +248,11 @@ export function DeployStage({
           </span>
         </div>
         {why && <p className={styles.muted} data-deploy-why>{why}</p>}
+        {movedOn && (
+          <p className={styles.movedOn} data-deploy-moved-on={movedOn.commits ?? ''}>
+            {movedOn.commits === null ? t('deploy_moved_on_uncounted') : t.count('deploy_moved_on', movedOn.commits)}
+          </p>
+        )}
         {request.error && <ErrorLine>{request.error}</ErrorLine>}
         {step?.promote && b && step.promote.buildId !== b.buildId && !blocked && (
           <div className={styles.row} data-deploy-promote>

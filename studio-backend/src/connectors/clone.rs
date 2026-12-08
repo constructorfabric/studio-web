@@ -1071,6 +1071,16 @@ pub fn resolve_commit(dir: &Path, rev: &str) -> Option<String> {
         })
 }
 
+/// How many commits `to` has that `from` lacks (`git rev-list --count
+/// from..to`), read from the checkout alone. `None` when it does not hold
+/// either. Blocking.
+pub fn count_between(dir: &Path, from: &str, to: &str) -> Option<u32> {
+    let (from, to) = (checked_rev(from)?, checked_rev(to)?);
+    local(dir, &["rev-list", "--count", &format!("{from}..{to}")])?
+        .parse()
+        .ok()
+}
+
 /// The commit the last sync read: [`SYNCED_REF`], else `HEAD` for a checkout
 /// no sync has marked yet (the IDE's own, or one cloned before the ref
 /// existed). `None` when `dir` is not a checkout. Blocking.

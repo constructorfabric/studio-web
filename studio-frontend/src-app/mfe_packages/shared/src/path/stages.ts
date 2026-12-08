@@ -42,13 +42,19 @@ export const PRODUCT_STAGES: readonly StageId[] = ['product', 'build', 'images',
 /** Build to Deploy: what Releases shows. */
 export const RELEASE_STAGES: readonly StageId[] = ['build', 'images', 'environment', 'deploy'];
 
-export type StageState = 'done' | 'current' | 'blocked' | 'todo' | 'running' | 'failed' | 'unknown';
+/**
+ * `stale`: was done, but holds code older than the tip of the project's
+ * branch (Build, Images, Deploy) -- a new release starts there.
+ */
+export type StageState = 'done' | 'current' | 'blocked' | 'todo' | 'running' | 'failed' | 'unknown' | 'stale';
 
 export interface StageAction {
   /** `open` (the stage's tab), `open_product`, `save_product`, `build`, `deploy`, and path.rs' own. */
   kind: string;
   /** The server's English label; the strip words it by `kind` where it can. */
   label: string;
+  /** The commit a `build` takes: the tip of the branch, when it starts a new release. */
+  commit?: string | null;
 }
 
 /** One stage, as the server answers it (`ProjectStageDto`). */
@@ -195,6 +201,7 @@ const DELIVERY_STATE: Record<string, StageState> = {
   blocked: 'blocked',
   next: 'todo',
   later: 'todo',
+  stale: 'stale',
 };
 
 /** The delivery path's steps as stages 5-9. */

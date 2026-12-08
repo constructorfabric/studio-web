@@ -119,6 +119,15 @@
   color: var(--background);
 }
 
+.stage[data-stage-state='stale'] {
+  border-color: var(--warning);
+}
+
+.stage[data-stage-state='stale'] .number {
+  background: color-mix(in srgb, var(--warning) 20%, transparent);
+  color: var(--warning);
+}
+
 .stage[data-stage-state='failed'] {
   border-color: var(--destructive);
 }
@@ -188,7 +197,8 @@
   color: var(--destructive);
 }
 
-.detailHead[data-stage-state='blocked'] {
+.detailHead[data-stage-state='blocked'],
+.detailHead[data-stage-state='stale'] {
   color: var(--warning);
 }
 

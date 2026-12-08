@@ -70,6 +70,7 @@ fn facts() -> PathFacts {
         deployments: Vec::new(),
         research_kit: false,
         sign_in: SignInState::None,
+        tip: None,
     }
 }
 
@@ -368,4 +369,86 @@ fn a_step_reaches_the_projects_one_path_as_it_is() {
             to
         );
     }
+}
+
+const BUILT: &str = "c3f4137e162a00000000000000000000000000aa";
+const TIP: &str = "abc1234def5600000000000000000000000000bb";
+
+fn tip(behind: Option<u32>) -> CodeTip {
+    CodeTip {
+        branch: "main".into(),
+        commit: TIP.into(),
+        behind: vec![(BUILT.into(), behind)],
+    }
+}
+
+/// A release that runs, built and deployed from `BUILT`.
+fn released(tip: Option<CodeTip>) -> PathFacts {
+    let mut b = build("studio-470c1cc14529", "passed");
+    b.commit = Some(BUILT.into());
+    let mut d = deploy(CLUSTER, "2026-11-04T00:00:00Z", "succeeded", None);
+    d.commit = Some(BUILT.into());
+    PathFacts {
+        builds: vec![b],
+        deployments: vec![d],
+        tip,
+        ..facts()
+    }
+}
+
+/// The code moved on after the last build: Build, Images and Deploy hold
+/// older code, and the build starts a new release from the tip.
+#[test]
+fn new_commits_since_the_build_make_the_release_stale() {
+    let p = project_path(&released(Some(tip(Some(3)))));
+    let b = step(&p, "build");
+    assert_eq!(b.state, StepState::Stale);
+    assert_eq!(
+        b.reason,
+        "3 new commits on main since build studio-470c1cc14529 (c3f4137e)."
+    );
+    let a = b.action.as_ref().unwrap();
+    assert_eq!(a.kind, "build");
+    assert_eq!(a.label, "Build a new release (abc1234)");
+    assert_eq!(a.commit.as_deref(), Some(TIP));
+    assert_eq!(step(&p, "image").state, StepState::Stale);
+    assert_eq!(step(&p, "environment").state, StepState::Done);
+    let r = step(&p, "running");
+    assert_eq!(r.state, StepState::Stale);
+    assert!(r.reason.contains("3 new commits on main since then."), "{}", r.reason);
+    assert_eq!(p.current, "build");
+    // It still runs there.
+    assert_eq!(p.running_in.len(), 1);
+    assert_eq!(
+        crate::project_path::DeliveryStep::from(b).state,
+        crate::project_path::DeliveryState::Stale
+    );
+
+    // Commits the checkout could not count are still new ones.
+    let p = project_path(&released(Some(tip(None))));
+    assert_eq!(
+        step(&p, "build").reason,
+        "New commits on main since build studio-470c1cc14529 (c3f4137e)."
+    );
+}
+
+/// Built from the tip, or no tip known (never synced): the path is as before.
+#[test]
+fn a_build_of_the_tip_or_no_tip_known_keeps_the_release_done() {
+    for f in [
+        released(None),
+        released(Some(tip(Some(0)))),
+        released(Some(CodeTip {
+            commit: BUILT.into(),
+            ..tip(None)
+        })),
+    ] {
+        let p = project_path(&f);
+        for id in ["build", "image", "environment", "running"] {
+            assert_eq!(step(&p, id).state, StepState::Done, "{id}");
+        }
+        assert_eq!(p.current, "running");
+    }
+    assert!(same_commit("c3f4137e162a", BUILT));
+    assert!(!same_commit("c3f", BUILT));
 }

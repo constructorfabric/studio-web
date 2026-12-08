@@ -28,7 +28,8 @@
 //! thing about a build, in the same words.
 //!
 //! A stage is `done`, `current` (the one to do now), `blocked` (something is
-//! missing before it can go on), `todo`, `running`, `failed`, or `unknown`
+//! missing before it can go on), `todo`, `running`, `failed`, `stale` (done,
+//! but the code moved on since: Build, Images, Deploy), or `unknown`
 //! (its read failed: never counted as not done). The FOCUS is the first stage
 //! that is neither done nor unknown -- the one to look at; when it is merely
 //! to do, it is `current`.
@@ -67,6 +68,8 @@ pub enum StageState {
     Failed,
     /// Its read failed: not known, never counted as not done.
     Unknown,
+    /// Was done, but holds code older than the tip of the project's branch.
+    Stale,
 }
 
 impl StageState {
@@ -79,6 +82,7 @@ impl StageState {
             Self::Running => "running",
             Self::Failed => "failed",
             Self::Unknown => "unknown",
+            Self::Stale => "stale",
         }
     }
 }
@@ -90,6 +94,8 @@ impl StageState {
 pub struct StageAction {
     pub kind: String,
     pub label: String,
+    /// The commit a `build` takes: the tip of the branch, for a new release.
+    pub commit: Option<String>,
 }
 
 impl StageAction {
@@ -97,6 +103,7 @@ impl StageAction {
         Self {
             kind: kind.to_owned(),
             label: label.to_owned(),
+            commit: None,
         }
     }
 }
@@ -116,6 +123,8 @@ pub enum DeliveryState {
     Next,
     /// Waits for an earlier step.
     Later,
+    /// Was done, but holds code older than the tip of the project's branch.
+    Stale,
 }
 
 /// One step of the delivery path, what stages 6-9 are decided from: the
@@ -376,6 +385,7 @@ fn from_delivery(id: &'static str, s: &DeliveryStep) -> Stage {
         DeliveryState::Failed => StageState::Failed,
         DeliveryState::Blocked => StageState::Blocked,
         DeliveryState::Next | DeliveryState::Later => StageState::Todo,
+        DeliveryState::Stale => StageState::Stale,
     };
     let mut stage = Stage::new(id, state, s.reason.clone());
     stage.object = s
@@ -495,6 +505,9 @@ pub struct ProjectStageActionDto {
     pub kind: String,
     /// The button in English; a screen words it by `kind` where it can.
     pub label: String,
+    /// The commit a `build` takes: the tip of the project's branch, when the
+    /// build starts a new release.
+    pub commit: Option<String>,
 }
 
 /// One stage of a project's path from its sources to its running product:
@@ -509,8 +522,9 @@ pub struct ProjectStageDto {
     pub number: u32,
     /// "Sources", "Documents", ... in English.
     pub title: String,
-    /// `done`, `current`, `blocked`, `todo`, `running`, `failed`, or
-    /// `unknown` when its read failed.
+    /// `done`, `current`, `blocked`, `todo`, `running`, `failed`, `stale`
+    /// (done, but older than the tip of the project's branch), or `unknown`
+    /// when its read failed.
     pub state: String,
     /// Why it is where it is, in one line.
     pub cause: String,
@@ -540,6 +554,7 @@ impl From<&Stage> for ProjectStageDto {
             action: s.action.as_ref().map(|a| ProjectStageActionDto {
                 kind: a.kind.clone(),
                 label: a.label.clone(),
+                commit: a.commit.clone(),
             }),
             kit: s.kit.map(str::to_owned),
             focus: s.focus,

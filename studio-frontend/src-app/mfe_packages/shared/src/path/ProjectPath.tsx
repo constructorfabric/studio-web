@@ -30,7 +30,7 @@ const useText = createScreenTranslations(
 );
 
 /** A state drawn as a sign in place of the number; the number then leads the name. Running is a turning ring. */
-const MARK: Partial<Record<StageState, string>> = { done: '✓', failed: '✕', blocked: '!', unknown: '?', running: '' };
+const MARK: Partial<Record<StageState, string>> = { done: '✓', failed: '✕', blocked: '!', unknown: '?', running: '', stale: '↻' };
 
 /** Whether the dictionary had `key`: a missing one comes back as the key. */
 const has = (value: string, key: string) => value !== key && !value.endsWith(`:${key}`);
@@ -85,7 +85,12 @@ export const ProjectPath: React.FC<ProjectPathProps> = ({
     const v = t(key);
     return has(v, key) ? v : (s.title ?? s.id);
   };
-  const stateWord = (s: PathStage) => t(`state_${s.state}`);
+  // A state this strip does not know yet (a newer server) is said as sent.
+  const stateWord = (s: PathStage) => {
+    const key = `state_${s.state}`;
+    const v = t(key);
+    return has(v, key) ? v : String(s.state);
+  };
   const routeOf = (s: PathStage) => {
     const route = STAGE_TAB_ROUTE[s.tab] ?? null;
     return route && screens.route(route) && screens.kit(s.kit ?? null) ? route : null;
@@ -106,10 +111,13 @@ export const ProjectPath: React.FC<ProjectPathProps> = ({
     shown.find((s) => s.focus) ??
     null;
   const done = shown.filter((s) => s.state === 'done').length;
+  // Something holds older code than the branch: the count is of what is up to date.
+  const stale = shown.some((s) => s.state === 'stale');
 
   const actionLabel = (s: PathStage) => {
     const a = s.action;
     if (!a) return null;
+    if (a.kind === 'build' && a.commit) return t('action_build_release', { commit: a.commit.slice(0, 7) });
     const key = a.kind === 'open' ? `open_${s.tab}` : `action_${a.kind}`;
     const v = t(key);
     return has(v, key) ? v : a.label;
@@ -133,7 +141,7 @@ export const ProjectPath: React.FC<ProjectPathProps> = ({
             className={`${styles.progress} ${done === shown.length ? styles.progressDone : ''}`}
             data-path-progress={`${done}/${shown.length}`}
           >
-            {t.count('progress', shown.length, { done })}
+            {stale ? t('fresh', { done, count: shown.length }) : t.count('progress', shown.length, { done })}
           </span>
         )}
       </div>

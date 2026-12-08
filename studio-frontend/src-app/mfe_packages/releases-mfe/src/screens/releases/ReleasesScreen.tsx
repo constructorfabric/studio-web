@@ -39,7 +39,7 @@ import { isOwnBuild } from '../../model/project-build';
 import { ownStep } from '../../model/own-environment';
 import { deployableBuilds } from '../../model/project-deploys';
 import { OwnEnvironment } from './OwnEnvironment';
-import { ROUTES, deploymentFromSearch, intentOf, type Intent } from '../../model/path';
+import { ROUTES, codeMovedOn, deploymentFromSearch, intentOf, shortSha, type Intent } from '../../model/path';
 import { anyRunning, ideBuildsOf, type IdeBuild } from '@constructor-studio/mfe-shared';
 import { ladderSteps } from '../../model/releases';
 import {
@@ -334,6 +334,25 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
     }
   };
 
+  // A new release: the tip of the project's branch built where builds run,
+  // else the Build stage, where a build is started by hand.
+  const tip = path?.tip ?? null;
+  const buildNewRelease = async () => {
+    if (!clusterTarget || !tip) {
+      show('build');
+      return;
+    }
+    setStarting(true);
+    try {
+      const started = await api.startBuild(projectId).fetch({ environment_id: clusterTarget.id, ref: tip.branch });
+      changed(t('new_release_started', { build: started.build_id, branch: tip.branch, environment: clusterTarget.name }));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const steps = useMemo(
     () => (targets ? ladderSteps(targets.environments, deployments, builds) : []),
     [targets, deployments, builds]
@@ -369,6 +388,12 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
     panel.current?.scrollIntoView?.({ block: 'nearest' });
   };
   const pathStep = (id: PathStep['id']) => path?.steps.find((s) => s.id === id);
+  // The newest build holds older code than the branch's tip: how far behind.
+  const buildStep = pathStep('build');
+  const staleBuild =
+    buildStep?.state === 'stale'
+      ? (codeMovedOn(tip, builds.find((b) => b.buildId === buildStep.build_id)?.commit) ?? { commits: null })
+      : null;
 
   // What a path step's or a cause's button does here.
   const onIntent = (intent: Intent, action: Partial<PathAction>) => {
@@ -392,6 +417,9 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
       case 'rebuild':
         if (clusterTarget) void buildInCluster();
         else show('build');
+        return;
+      case 'release':
+        void buildNewRelease();
         return;
       default:
     }
@@ -539,13 +567,25 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
           onAction={(s) => {
             if (!s.action) return false;
             const step = path?.steps.find((p) => p.action?.kind === s.action?.kind);
-            const action = step?.action ?? { kind: s.action.kind, label: s.action.label };
+            const action = step?.action ?? { kind: s.action.kind, label: s.action.label, commit: s.action.commit ?? null };
             const intent = intentOf(action, step?.deployment_id);
             if (intent.kind === 'none') return false;
             onIntent(intent, action);
             return true;
           }}
         />
+      )}
+      {staleBuild && tip && (
+        <div className={styles.newRelease} data-new-release={tip.commit}>
+          <span>
+            {staleBuild.commits === null
+              ? t('new_release_uncounted', { branch: tip.branch })
+              : t.count('new_release_count', staleBuild.commits, { branch: tip.branch })}
+          </span>
+          <Button size="sm" disabled={!!blocked || starting} title={blocked ?? undefined} onClick={() => void buildNewRelease()} data-new-release-build>
+            {t('action_build_release', { commit: shortSha(tip.commit) })}
+          </Button>
+        </div>
       )}
       {(targets || unavailable || error) && (
         <section
@@ -693,6 +733,7 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
               deployments={deployments}
               blocked={blocked}
               pathStep={pathStep('running')}
+              tip={tip}
               onChanged={changed}
               onIntent={onIntent}
               onStage={(s) => show(s)}
