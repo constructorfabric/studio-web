@@ -1,0 +1,92 @@
+{{- if not .Values.host }}{{ fail "host is required" }}{{ end }}
+{{- if not .Values.fragment }}{{ fail "fragment is required" }}{{ end }}
+{{- if not .Values.preview.image.repository }}{{ fail "preview.image.repository is required" }}{{ end }}
+{{- $name := printf "learn-preview-%s" .Values.fragment | trunc 63 | trimSuffix "-" }}
+{{- $labels := dict "app.kubernetes.io/name" "learn-preview" "app.kubernetes.io/instance" .Release.Name "cf.studio.fragment" .Values.fragment }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- toYaml $labels | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        # nginx-unprivileged's user; its entrypoint writes /etc/nginx/conf.d
+        # from the templates, which the image gives to that user.
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: preview
+          image: "{{ .Values.preview.image.repository }}{{ with .Values.preview.image.tag }}:{{ . }}{{ end }}"
+          env:
+            - { name: UPSTREAM_ORIGIN, value: {{ .Values.upstreamOrigin | quote }} }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources: {{- toYaml .Values.preview.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- toYaml $labels | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# The preview on the Studio host itself: each path in `paths` is a longer
+# prefix than the portal's `/`, so Traefik sends it here. Nothing is
+# stripped. TLS is the host's (Traefik), no secret here.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels: {{- toYaml $labels | nindent 4 }}
+  annotations:
+    # Where Studio's "Open the product" leads (environments/app_url.rs).
+    studio.constructor.tech/url: {{ (.Values.studio).url | default (printf "https://%s/fragments-playground/%s/" .Values.host .Values.fragment) | quote }}
+spec:
+  ingressClassName: {{ .Values.ingressClassName }}
+  rules:
+    - host: {{ .Values.host | quote }}
+      http:
+        paths:
+          {{- range .Values.paths }}
+          - path: {{ . | quote }}
+            pathType: {{ if eq . "/oidc/login" }}Exact{{ else }}Prefix{{ end }}
+            backend:
+              service:
+                name: {{ $name }}
+                port: { name: http }
+          {{- end }}

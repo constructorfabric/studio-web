@@ -69,7 +69,7 @@ export interface DeployEnvironment {
   /** `{project}-{environment}` by default. */
   namespace_pattern: string;
   /** `namespace`: a Postgres of the product's own in its namespace (ADR-0048). */
-  database: "none" | "shared" | "namespace";
+  database: "none" | "shared" | "namespace" | "off";
   /** The image of a `namespace` database; absent: pgvector/pgvector:pg18. */
   database_image?: string | null;
   /** A deploy waits for an organization administrator's approval. */
@@ -162,7 +162,7 @@ export interface DeployEnvironmentInput {
   registry: string;
   registry_connection_id?: string | null;
   namespace_pattern?: string;
-  database: "none" | "shared" | "namespace";
+  database: "none" | "shared" | "namespace" | "off";
   database_image?: string | null;
   protected: boolean;
   promote_from?: string | null;

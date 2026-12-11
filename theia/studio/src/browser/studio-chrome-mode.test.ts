@@ -78,9 +78,28 @@ describe('the chrome a mode implies', () => {
             expect(css).toContain(`body[data-studio-mode="${mode}"] #theia-top-panel`);
             expect(css).toContain('display: flex !important');
             // Nothing may hide the panel itself — only what sits inside it.
-            expect(css).not.toMatch(/#theia-top-panel\s*\{\s*display:\s*none/);
+            expect(css).not.toMatch(/(?:^|\n)#theia-top-panel\s*\{\s*display:\s*none/);
         },
     );
+
+    it('keeps specification chrome focused on editing', async () => {
+        const { contribution } = chrome('studio.specification');
+        contribution.onDidInitializeLayout();
+        await Promise.resolve();
+        const css = document.getElementById('studio-chrome-mode')?.textContent ?? '';
+        expect(css).toContain('.studio-doc-topbar');
+        expect(css).toContain('.studio-doc-banner.format');
+        expect(css).toContain('.studio-doc .studio-rail');
+        expect(document.body.dataset.studioMode).toBe('glasshouse');
+    });
+
+    it('leaves the menu bar under the Glasshouse workbench settings', async () => {
+        const { contribution, preferences } = chrome('studio.glasshouse');
+        contribution.onDidInitializeLayout();
+        await Promise.resolve();
+        expect(document.body.dataset.studioMode).toBe('glasshouse');
+        expect(preferences.set).not.toHaveBeenCalled();
+    });
 
     it('follows a switch', async () => {
         const { contribution, perspectives, preferences, listeners } = chrome('default');

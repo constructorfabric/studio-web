@@ -25,11 +25,16 @@ import {
 } from '@gears-frontx/react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import {
+  isNoKeyRefusal,
+  keyToSend,
   kitAbsent,
+  ModelKeyPicker,
+  openProfileModelKeys,
   sendToHost,
   STUDIO_ACTION_ARTIFACT_OPEN,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
+  useModelKeys,
   useOrganization,
   usePollWhileVisible,
   type KitAbsence,
@@ -98,6 +103,7 @@ export const IssuesScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) =
           projectId={projectId}
           orgId={org?.id ?? null}
           t={t}
+          onAddKey={() => openProfileModelKeys(bridge)}
           onOpenFile={(path) =>
             sendToHost(bridge, {
               type: STUDIO_ACTION_ARTIFACT_OPEN,
@@ -129,11 +135,14 @@ function ProjectIssues({
   orgId,
   t,
   onOpenFile,
+  onAddKey,
 }: {
   projectId: string;
   orgId: string | null;
   t: Text;
   onOpenFile: (path: string) => void;
+  /** Profile › Model keys, where a person without a key adds one. */
+  onAddKey: () => void;
 }) {
   const api = useMemo(() => apiRegistry.getService(IssuesApiService), []);
   const [read, setRead] = useState<Read | null>(null);
@@ -145,6 +154,9 @@ function ProjectIssues({
   const [saved, setSaved] = useState<SavedEdit[]>([]);
   const [estimate, setEstimate] = useState<SpecModelBuildEstimate | null>(null);
   const [starting, setStarting] = useState(false);
+  /** The keys a build may run on, and the one the person picked (`null`: the first). */
+  const modelKeys = useModelKeys();
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   /** When the screen last read: the build's ETA is counted from it, never from render. */
   const [now, setNow] = useState(0);
@@ -218,7 +230,8 @@ function ProjectIssues({
   const startBuild = async () => {
     setStarting(true);
     try {
-      await api.startBuild.fetch({ project_id: projectId });
+      const key = modelKeys ? keyToSend(modelKeys, chosenKey) : undefined;
+      await api.startBuild.fetch(key ? { project_id: projectId, key } : { project_id: projectId });
       await load();
     } catch (e) {
       setError(message(e));
@@ -284,7 +297,11 @@ function ProjectIssues({
   const rows = useMemo(() => issueRows(read?.queue.items ?? [], better), [read, better]);
   const issueOf = (r: IssueRow): string | null => r.queue?.issue_url ?? r.doc?.issue_url ?? null;
 
-  const line = model ? buildLine(model.build) : '';
+  // No key at all: the picker says so once, with "Add a key"; the build's
+  // "no key for you" refusal would only say it again.
+  const noKey = modelKeys !== null && modelKeys.length === 0;
+  const stopped = model && !(noKey && isNoKeyRefusal(model.build.error)) ? model.build.error : null;
+  const line = model ? buildLine({ ...model.build, error: stopped }) : '';
   const note = model ? unreadNote(model) : null;
   return (
     <ProjectPage
@@ -295,7 +312,7 @@ function ProjectIssues({
         <div className={styles.chips} data-issues-status>
           {model && <span className={styles.muted}>{t.count('documents', model.documents.length)}</span>}
           {line && (
-            <Badge variant={running ? 'info' : model?.build.error ? 'danger' : 'success'} data-build-line>
+            <Badge variant={running ? 'info' : stopped ? 'danger' : 'success'} data-build-line>
               {line}
             </Badge>
           )}
@@ -308,22 +325,37 @@ function ProjectIssues({
         </div>
       }
       actions={
-        <Button
-          disabled={running || starting || model?.documents.length === 0}
-          onClick={() => void startBuild()}
-          title={
-            t('build_title') +
-            (estimate && estimate.documents > 0
-              ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('build_timed') : t('build_guess')})`
-              : '')
-          }
-        >
-          {running
-            ? t('building')
-            : estimate && estimate.documents > 0
-              ? t('build_on_key_estimate', { estimate: estimateLabel(estimate) })
-              : t('build_on_key')}
-        </Button>
+        <>
+          <ModelKeyPicker
+            keys={modelKeys}
+            value={chosenKey}
+            onChange={setChosenKey}
+            disabled={running || starting}
+            onAddKey={onAddKey}
+          />
+          {/* A disabled button shows no tooltip in every browser: the span carries it. */}
+          <span title={noKey ? t('build_no_key_title') : undefined} data-build-no-key={noKey || undefined}>
+            <Button
+              disabled={noKey || running || starting || model?.documents.length === 0}
+              onClick={() => void startBuild()}
+              title={
+                noKey
+                  ? t('build_no_key_title')
+                  : t('build_title') +
+                    (estimate && estimate.documents > 0
+                      ? ` (${tokensLabel(estimate.input_tokens)}; ${estimate.measured ? t('build_timed') : t('build_guess')})`
+                      : '')
+              }
+              data-build-button
+            >
+              {running
+                ? t('building')
+                : estimate && estimate.documents > 0
+                  ? t('build_on_key_estimate', { estimate: estimateLabel(estimate) })
+                  : t('build_on_key')}
+            </Button>
+          </span>
+        </>
       }
     >
       {error &&

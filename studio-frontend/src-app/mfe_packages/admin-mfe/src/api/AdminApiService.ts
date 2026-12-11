@@ -14,8 +14,18 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestPlugin, RestProtocol, type RestRequestContext } from '@gears-frontx/react';
-import { DOMAIN_MODEL_PATH, domainTypes, gateway, readColleagues, readOrgMembers, withQuery } from '@constructor-studio/mfe-shared';
+import {
+  DOMAIN_MODEL_PATH,
+  domainTypes,
+  gateway,
+  readColleagues,
+  readOrgMembers,
+  withQuery,
+  type ModelKeyList,
+} from '@constructor-studio/mfe-shared';
 import type {
+  ModelProviderList,
+  SecretSharing,
   AliasConfirmReport,
   AliasWrite,
   CatalogType,
@@ -67,12 +77,15 @@ const e = encodeURIComponent;
 export const MAX_PAGE = 200;
 
 /**
- * `If-Match: *` on a credstore rotate: the gear's explicit unconditional
- * overwrite. A plugin because the mutation descriptor takes no headers.
+ * `If-Match: *` on a credstore rotate or delete: the gear's explicit
+ * unconditional overwrite (a delete without it is refused). A plugin because
+ * the mutation descriptor takes no headers.
  */
 export class UnconditionalSecretPutPlugin extends RestPlugin {
   onRequest(context: RestRequestContext): RestRequestContext {
-    if (context.method !== 'PUT' || !context.url.includes('/credstore/v1/secrets/')) return context;
+    if ((context.method !== 'PUT' && context.method !== 'DELETE') || !context.url.includes('/credstore/v1/secrets/')) {
+      return context;
+    }
     return { ...context, headers: { ...context.headers, 'If-Match': '*' } };
   }
 }
@@ -107,10 +120,6 @@ export class AdminApiService extends BaseApiService {
   /** Rename: `name` is the only mutable field (RFC 7396 merge patch). */
   renameTenant(tenantId: string) {
     return this.rest.mutation<unknown, { name: string }>('PATCH', `/account-management/v1/tenants/${e(tenantId)}`);
-  }
-
-  deleteTenant(tenantId: string) {
-    return this.rest.mutation<void, void>('DELETE', `/account-management/v1/tenants/${e(tenantId)}`);
   }
 
   requestConversion(tenantId: string) {
@@ -293,12 +302,12 @@ export class AdminApiService extends BaseApiService {
 
   readonly createSecret = this.protocol(RestEndpointProtocol).mutation<
     unknown,
-    { reference: string; value: string; sharing: 'tenant'; type?: string }
+    { reference: string; value: string; sharing: SecretSharing; type?: string }
   >('POST', '/credstore/v1/secrets');
 
   /** Unconditional overwrite (`If-Match: *`, see the plugin above). */
   rotateSecret(reference: string) {
-    return this.rest.mutation<unknown, { value: string; sharing: 'tenant'; type?: string }>(
+    return this.rest.mutation<unknown, { value: string; sharing: SecretSharing; type?: string }>(
       'PUT',
       `/credstore/v1/secrets/${e(reference)}`
     );
@@ -308,6 +317,13 @@ export class AdminApiService extends BaseApiService {
     ({ reference }) => `/credstore/v1/secrets/${e(reference)}`
   );
 
+  /** The caller's model keys (studio-llm-proxy, issue #1130): Profile › Connections shows the profile ones. */
+  readonly myModelKeys = this.protocol(RestEndpointProtocol).query<ModelKeyList>('/studio-llm/v1/keys');
+
+  /** The providers a member may keep a profile key for, and the secret each is saved under. */
+  readonly modelProviders = this.protocol(RestEndpointProtocol).query<ModelProviderList>('/studio-llm/v1/providers');
+
+  /** Unconditional (`If-Match: *`, see the plugin above). */
   deleteSecret(reference: string) {
     return this.rest.mutation<unknown, void>('DELETE', `/credstore/v1/secrets/${e(reference)}`);
   }

@@ -30,6 +30,7 @@ import {
   type CompletedRun,
   type CompletedWork,
 } from '@/app/live/completedWork';
+import styles from './WorkInbox.module.css';
 
 /** The screen the panel hands over to: Organization › Background work. */
 export const BACKGROUND_WORK_ROUTE = '/organization/tasks';
@@ -121,8 +122,9 @@ export const WorkInbox: React.FC<WorkInboxProps> = ({ side = 'bottom' }) => {
         align={side === 'top' ? 'start' : 'end'}
         side={side}
         sideOffset={6}
-        className="w-80 rounded-lg"
+        className={`${styles.panel} rounded-lg`}
         aria-label={label}
+        data-work-inbox-panel
       >
         <div className="flex items-center justify-between px-2 py-1.5">
           <span className="text-body font-medium text-foreground">{label}</span>
@@ -135,18 +137,35 @@ export const WorkInbox: React.FC<WorkInboxProps> = ({ side = 'bottom' }) => {
           </div>
         ) : (
           <ul className="max-h-80 overflow-y-auto" aria-label={label}>
-            {work.runs.map((run) => (
-              <li key={run.runId} data-work-inbox-run={run.state} className="flex items-start gap-2 px-2 py-1.5">
-                <span className="mt-0.5" title={t(`work_inbox_state_${run.state}`)}>
-                  {STATE_ICON[run.state]}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-body text-foreground">{taskLabel(run.taskType)}</span>
-                  {run.line && <span className="line-clamp-2 text-label text-muted-foreground">{run.line}</span>}
-                </span>
-                <span className="shrink-0 text-label text-muted-foreground">{when(run.atMs)}</span>
-              </li>
-            ))}
+            {work.runs.map((run) => {
+              const name = taskLabel(run.taskType);
+              return (
+                <li key={run.runId} data-work-inbox-run={run.state} className={styles.run}>
+                  <span className="mt-0.5 shrink-0" title={t(`work_inbox_state_${run.state}`)}>
+                    {STATE_ICON[run.state]}
+                  </span>
+                  <span className={styles.body}>
+                    <span className={styles.head}>
+                      <span className={`${styles.title} text-body text-foreground`} title={name} data-work-inbox-title>
+                        {name}
+                      </span>
+                      <span className={`${styles.time} text-label text-muted-foreground`} data-work-inbox-time>
+                        {when(run.atMs)}
+                      </span>
+                    </span>
+                    {run.line && (
+                      <span
+                        className={`${styles.line} text-label text-muted-foreground`}
+                        title={run.line}
+                        data-work-inbox-line
+                      >
+                        {run.line}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
         {background && (

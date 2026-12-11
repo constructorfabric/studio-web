@@ -1,0 +1,92 @@
+# Edition `glasshouse`: the delta on top of any environment's values
+# (values-<env>.example.yaml), common to every environment. What only one
+# environment needs is in glasshouse-<env>.yaml beside this file.
+# Edition `studio` has no overlay: the base values are that edition.
+# Order: -f values-<env>.example.yaml -f editions/glasshouse.yaml
+#        [-f editions/glasshouse-<env>.yaml]  (edition-values.sh prints it)
+# docs/deploy/editions.md.
+backend:
+  # The Glasshouse kits (ADR-0079 §5): STUDIO_EDITION=glasshouse,
+  # STUDIO_KITS_ENABLED=all; vendor-code exists only in this edition.
+  kits:
+    edition: glasshouse
+    enabled: all
+    disabled: []
+  # The IDE runs the glasshouse session image (theia/Dockerfile target
+  # `glasshouse`: Node 24, the glasshouse scripts), and only in Construct
+  # Browser (docs/glasshouse/construct-browser.md). The deploy workflow sets
+  # the repository to its own registry prefix; this is the upstream name.
+  sessions:
+    enabled: true
+    requireConstructBrowser: true
+    image:
+      repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia-glasshouse
+    # The IDE's boundary around the vendor's code (#1146; keys in
+    # studio-web/values.yaml, backend.sessions.boundary). On by default, the
+    # member may turn it off in Settings; the agent keeps reading Git state
+    # and the project's own checks. A product on another stack lists its own
+    # commands here, in an environment's file, instead of rebuilding the IDE.
+    boundary:
+      enabled: true
+      locked: false
+      terminal: false
+      textFiles: [txt, md, csv]
+      shellAllow:
+        - git status*
+        - git diff*
+        - git log*
+        - git blame*
+        - git show*
+        # Scripts the project defines. The agent cannot change the `scripts`
+        # section of package.json, so these stay the developer's.
+        - cd *
+        - npm test*
+        - npm run *
+        - npm --prefix * run *
+        - pnpm run *
+        - pnpm test*
+        - yarn run *
+        - yarn test*
+        - npx tsc*
+        - npx jest*
+        - npx eslint*
+        - npx prettier*
+        - cargo check*
+        - cargo test*
+        - cargo fmt*
+        - cargo clippy*
+        - make test*
+        - make lint*
+        - make fmt*
+      # Files that decide what the agent and the allowed commands may run.
+      protectedPaths:
+        - opencode.json
+        - opencode.jsonc
+        - "*/opencode.json"
+        - "*/opencode.jsonc"
+        - .opencode/*
+        - "*/.opencode/*"
+        - .claude/*
+        - "*/.claude/*"
+        - .github/workflows/*
+        - .gitlab-ci.yml
+        - Makefile
+        - "*/Makefile"
+        - build.rs
+        - "*/build.rs"
+        - jest.config.*
+        - "*/jest.config.*"
+        - vitest.config.*
+        - "*/vitest.config.*"
+        - eslint.config.*
+        - "*/eslint.config.*"
+        - .eslintrc*
+        - "*/.eslintrc*"
+        - .prettierrc*
+        - "*/.prettierrc*"
+frontend:
+  # What the IDE tab tells a browser that is not Construct Browser: its name
+  # and its releases (the newest build on top, every platform's installer).
+  requiredBrowser:
+    name: Construct Browser
+    downloadUrl: https://github.com/constructorfabric/construct/releases

@@ -217,6 +217,19 @@ editor.commands.setTextSelection(1);
 ok('an empty code block gets no block hint',
     !/data-placeholder="Type/.test(editor.view.dom.innerHTML));
 
+/* Table-of-contents markers delimit generated Markdown. They remain in the
+   document for the generator, without appearing as preserved-source boxes. */
+const tocSource = '# Guide\n\n<!-- toc -->\n\n- [Section](#section)\n\n<!-- /toc -->\n\n## Section\n\nText\n';
+editor = editorFor(markdownToDoc(tocSource).doc);
+view = editor.view.dom;
+const tocMarkers = [...view.querySelectorAll('.studio-preserved')].filter(el => /<!--\s*\/?toc\s*-->/.test(el.textContent));
+ok('table-of-contents markers do not occupy visible source boxes', tocMarkers.length === 2 && tocMarkers.every(el => el.hidden));
+editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' More');
+let tocRoundTrip = docToMarkdown(editor.getJSON());
+ok('table-of-contents markers and links survive editing', /<!-- toc -->/.test(tocRoundTrip) && /<!-- \/toc -->/.test(tocRoundTrip) && /\[Section\]\(#section\)/.test(tocRoundTrip) && /Text More/.test(tocRoundTrip), tocRoundTrip);
+editor = editorFor(markdownToDoc('<!-- Important author note -->\n').doc);
+ok('other preserved HTML remains visible', !editor.view.dom.querySelector('.studio-preserved').hidden);
+
 /* --- report ------------------------------------------------------------ */
 
 console.log('');

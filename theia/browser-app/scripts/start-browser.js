@@ -10,6 +10,25 @@ const path = require('node:path');
 // native SCM provider consumed by Theia's Changes and Graph views.
 const DISABLED_RUNTIME_PLUGINS = new Set();
 
+/*
+ * Plugins an installation leaves out of the IDE's start, by directory name
+ * (`anthropic.claude-code,openai.chatgpt`): `STUDIO_DISABLED_PLUGINS`, set by
+ * the image or the session's environment. They stay in the image, and an empty
+ * value starts them again.
+ *
+ * The Glasshouse image sets it (theia/Dockerfile): its workbench chats through
+ * OpenChamber, while these two activate `onStartupFinished` in every session —
+ * 730 MB of extension the plugin host resolves and starts before anything is
+ * asked of it (Test, 2026-12-02: "Start of 10 plugins: 3239 ms").
+ */
+function disabledRuntimePlugins(env = process.env) {
+    const named = (env.STUDIO_DISABLED_PLUGINS ?? '')
+        .split(/[\s,]+/)
+        .map(name => name.trim())
+        .filter(name => name.length > 0);
+    return new Set([...DISABLED_RUNTIME_PLUGINS, ...named]);
+}
+
 function resolveWorkspaceDirectory(argv, browserAppDir) {
     for (let index = argv.length - 1; index >= 0; index -= 1) {
         const argument = argv[index];
@@ -256,7 +275,11 @@ function main(argv = process.argv.slice(2)) {
     const env = applyDefaultEnv({ ...process.env }, repositoryRoot, workspaceDirectory, checkoutKey);
     const theiaCli = require.resolve('@theia/cli/bin/theia.js');
     const runtimePluginsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'theia-studio-plugins-'));
-    stageRuntimePlugins(path.resolve(browserAppDir, '..', 'plugins'), runtimePluginsDirectory);
+    const disabledPlugins = disabledRuntimePlugins(env);
+    if (disabledPlugins.size > 0) {
+        console.log(`[start-browser] left out of this start: ${[...disabledPlugins].join(', ')}`);
+    }
+    stageRuntimePlugins(path.resolve(browserAppDir, '..', 'plugins'), runtimePluginsDirectory, disabledPlugins);
     let result;
     try {
         result = spawnSync(
@@ -295,6 +318,7 @@ module.exports = {
     resolveWorkspaceDirectory,
     normalizeLoopbackHostname,
     stageRuntimePlugins,
+    disabledRuntimePlugins,
     resolveRepositoryRoot,
     createCheckoutKey,
     resolveGitDefaults,

@@ -1360,6 +1360,8 @@ export interface ScaffoldResult {
 export interface ScaffoldBody {
   slug: string;
   problem?: string;
+  summary?: string;
+  use_when?: string;
   origin?: string;
   capabilities?: string[];
   category?: string;

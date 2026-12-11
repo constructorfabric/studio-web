@@ -306,6 +306,7 @@
     },
     {
       "clientId": "spec-graph",
+      "secret": "spec-graph-dev-secret",
       "name": "Spec graph (service)",
       "description": "The spec-graph service beside Studio, indexing projects' documents into graph-storage as itself. Service account only. The PDP admits it to a project's graph where the Spec graph kit applies (backend.specGraph.serviceSubject).",
       "enabled": true,

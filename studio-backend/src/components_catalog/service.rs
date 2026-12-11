@@ -183,7 +183,7 @@ impl CatalogService {
     /// Profiles stay: an organization's annotations of a platform gear live
     /// there. Answers how many went.
     pub async fn forget_platform_copies(&self, ctx: &SecurityContext) -> usize {
-        let Some(pctx) = self.platform_ctx(ctx) else {
+        let Some(pctx) = self.platform_read_ctx(ctx) else {
             return 0;
         };
         // By repository and mode, as `tiers::shadowed_by_platform` compares
@@ -257,7 +257,7 @@ impl CatalogService {
         ctx: &SecurityContext,
         sources: &mut SyncSources,
     ) -> Vec<String> {
-        let Some(pctx) = self.platform_ctx(ctx) else {
+        let Some(pctx) = self.platform_read_ctx(ctx) else {
             return Vec::new();
         };
         let platform = match self.list_sources(&pctx).await {
@@ -546,10 +546,28 @@ impl CatalogService {
         }
     }
 
+    /// The catalogue itself in the platform's tenant, to READ the platform's
+    /// tier (ADR-0042 §1: every organization reads it). Through the caller,
+    /// the domain-object PDP refused a member of an organization ("not
+    /// permitted on domain objects"), so members saw their organization's
+    /// copies alone while a platform administrator saw the platform's
+    /// shadowing them: one project, two plans (Dev, 2026-12-01). Never for
+    /// a write: those keep the caller's authority ([`Self::platform_ctx`]).
+    pub(super) fn platform_read_ctx(&self, ctx: &SecurityContext) -> Option<SecurityContext> {
+        let pctx = self.platform_ctx(ctx)?;
+        match crate::domain_model::port::as_gear(&pctx) {
+            Ok(gear) => Some(gear),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "components-catalog: the platform's tier is unreadable to the catalogue");
+                None
+            }
+        }
+    }
+
     /// The platform's profiles, best effort, when there is a platform tier
     /// to read.
     async fn platform_profiles(&self, ctx: &SecurityContext) -> Option<Vec<GtsNode>> {
-        let pctx = self.platform_ctx(ctx)?;
+        let pctx = self.platform_read_ctx(ctx)?;
         best_effort(self.sink.list(&pctx, Some("gear_profile")).await)
     }
 
@@ -601,12 +619,11 @@ impl CatalogService {
         source: &RepoSource,
     ) -> Option<crate::product::sdk::CorpusSource> {
         let connectors = self.connector_service()?;
-        let repo = crate::connectors::sdk::Repository::open(
+        let repo = super::repo_enrich::open_or_public(
             &connectors,
             ctx,
             source.tenant,
             source.connection_id,
-            "github",
             &source.repo,
             None,
         )
@@ -1532,7 +1549,7 @@ impl CatalogService {
         ctx: &SecurityContext,
     ) -> anyhow::Result<Vec<TypeFieldSchema>> {
         // The two tiers are independent walks, read side by side.
-        let platform_ctx = self.platform_ctx(ctx);
+        let platform_ctx = self.platform_read_ctx(ctx);
         let (own, platform) = tokio::join!(self.stored_field_schemas(ctx), async {
             match &platform_ctx {
                 Some(p) => self.stored_field_schemas(p).await,
@@ -1667,7 +1684,7 @@ impl CatalogService {
         }
         // The organization's tier and the platform's are independent walks,
         // read side by side.
-        let platform_ctx = self.platform_ctx(ctx);
+        let platform_ctx = self.platform_read_ctx(ctx);
         let (own, platform) = tokio::join!(
             self.sink.list_of_types(ctx, &marked, COMPONENT_LIST_CAP),
             async {
@@ -1800,7 +1817,7 @@ impl CatalogService {
     /// as a component: the platform's mark when the platform has one
     /// (ADR-0042), else the built-in's.
     async fn inherited_component(&self, ctx: &SecurityContext, describes: &str) -> bool {
-        if let Some(p) = self.platform_ctx(ctx)
+        if let Some(p) = self.platform_read_ctx(ctx)
             && let Ok(Some(platform)) = self.stored_field_schema(&p, describes).await
         {
             return platform.component;

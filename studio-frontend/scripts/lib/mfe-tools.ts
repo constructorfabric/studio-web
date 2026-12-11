@@ -6,9 +6,10 @@
  */
 
 import { spawn } from 'child_process';
-import { existsSync, readdirSync, readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { completeExposeCssIn } from './expose-css.js';
+import { listMfePackages } from './kits-layout.mjs';
 
 export const MFE_PACKAGES_DIR = join(process.cwd(), 'src-app/mfe_packages');
 const VITE_CLI = join(process.cwd(), 'node_modules', 'vite', 'bin', 'vite.js');
@@ -19,23 +20,20 @@ const EXCLUDED_PACKAGES = new Set(['shared']);
 export interface MfeInfo {
   name: string;
   port: number;
+  /** The package's folder: src-app/mfe_packages/<name> or ../kits/<slug>/mfe. */
+  dir: string;
 }
 
-/** Scan src-app/mfe_packages/ and extract port from each package's scripts. */
+// Scan src-app/mfe_packages/ and each ../kits/<slug>/mfe
+// (scripts/lib/kits-layout.mjs) and extract the port from each package's
+// scripts.
 export function getMFEPackages(): MfeInfo[] {
-  if (!existsSync(MFE_PACKAGES_DIR)) {
-    return [];
-  }
-
   const mfes: MfeInfo[] = [];
-  const entries = readdirSync(MFE_PACKAGES_DIR, { withFileTypes: true });
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (EXCLUDED_PACKAGES.has(entry.name)) continue;
-    if (entry.name.startsWith('.')) continue;
+  for (const pkg of listMfePackages(process.cwd())) {
+    if (EXCLUDED_PACKAGES.has(pkg.name)) continue;
 
-    const pkgJsonPath = join(MFE_PACKAGES_DIR, entry.name, 'package.json');
+    const pkgJsonPath = join(pkg.dir, 'package.json');
     if (!existsSync(pkgJsonPath)) continue;
 
     try {
@@ -49,13 +47,13 @@ export function getMFEPackages(): MfeInfo[] {
       const portMatch = portSource.match(/--port\s+(\d+)/);
 
       if (!portMatch) {
-        console.warn(`⚠️  Could not find --port in scripts for ${entry.name}, skipping`);
+        console.warn(`⚠️  Could not find --port in scripts for ${pkg.name}, skipping`);
         continue;
       }
 
-      mfes.push({ name: entry.name, port: parseInt(portMatch[1], 10) });
+      mfes.push({ name: pkg.name, port: parseInt(portMatch[1], 10), dir: pkg.dir });
     } catch (e) {
-      console.warn(`⚠️  Failed to read package.json for ${entry.name}:`, e);
+      console.warn(`⚠️  Failed to read package.json for ${pkg.name}:`, e);
     }
   }
 
@@ -80,12 +78,12 @@ export async function buildMfesSequentially(mfes: MfeInfo[]): Promise<void> {
       // --manifest: Vite's chunk graph, from which every expose's CSS is completed below.
       const proc = spawn(process.execPath, [VITE_CLI, 'build', '--manifest'], {
         stdio: 'inherit',
-        cwd: join(MFE_PACKAGES_DIR, mfe.name),
+        cwd: mfe.dir,
       });
       proc.on('error', reject);
       proc.on('exit', (code) => {
         if (code === 0) {
-          completeExposeCssIn(join(MFE_PACKAGES_DIR, mfe.name, 'dist'));
+          completeExposeCssIn(join(mfe.dir, 'dist'));
           resolve();
         } else reject(new Error(`MFE build failed for ${mfe.name} with exit code ${code}`));
       });

@@ -234,11 +234,22 @@ export interface Connection {
 /** Connections an organization's kit may be read through: its own, shared ones that reach repositories. */
 export function shelfConnections(all: Connection[], organizationId: string): Connection[] {
   return all.filter(
-    (c) => c.owner_tenant_id === organizationId && c.scope !== 'personal' && ['github', 'gitlab'].includes(c.provider)
+    (c) => c.owner_tenant_id === organizationId && c.scope !== 'personal' && ['github', 'gitlab', 'gitea'].includes(c.provider)
   );
 }
 
 const org = (organizationId: string) => new URLSearchParams({ organization_id: organizationId }).toString();
+
+/** The platform root tenant: who holds the platform's connections and its shelf (#1156). */
+export const PLATFORM_ROOT_TENANT_ID = '00000000-0000-0000-0000-000000000001';
+
+/**
+ * A shelf's route: an organization's own (`organizationId`), or the
+ * platform's (`null`, #1156), offered to every organization.
+ */
+function shelfRoute(organizationId: string | null, rest = ''): string {
+  return organizationId ? `/organization-shelf${rest}?${org(organizationId)}` : `/platform-shelf${rest}`;
+}
 
 /** The organization's connections (studio-connector), for the "from a repository" picker. */
 export class ConnectionsApiService extends BaseApiService {
@@ -340,31 +351,31 @@ export class KitsApiService extends BaseApiService {
     ({ organizationId }) => `/organization-shelf?limit=200&${org(organizationId)}`
   );
 
-  previewShelfKit(organizationId: string) {
-    return this.protocol(RestEndpointProtocol).mutation<KitDetail, ShelfSource>(
-      'POST',
-      `/organization-shelf/preview?${org(organizationId)}`
-    );
+  /** The platform's shelf (#1156): kits added from repositories for every organization. */
+  readonly platformShelf = this.protocol(RestEndpointProtocol).query<{ items: KitDetail[]; total: number }>(
+    '/platform-shelf?limit=200'
+  );
+
+  /** `organizationId` null: the platform's shelf (platform administrators). */
+  previewShelfKit(organizationId: string | null) {
+    return this.protocol(RestEndpointProtocol).mutation<KitDetail, ShelfSource>('POST', shelfRoute(organizationId, '/preview'));
   }
 
-  addShelfKit(organizationId: string) {
-    return this.protocol(RestEndpointProtocol).mutation<KitDetail, ShelfSource>(
-      'POST',
-      `/organization-shelf?${org(organizationId)}`
-    );
+  addShelfKit(organizationId: string | null) {
+    return this.protocol(RestEndpointProtocol).mutation<KitDetail, ShelfSource>('POST', shelfRoute(organizationId));
   }
 
-  refreshShelfKit(slug: string, organizationId: string) {
+  refreshShelfKit(slug: string, organizationId: string | null) {
     return this.protocol(RestEndpointProtocol).mutation<KitDetail, Record<string, never>>(
       'POST',
-      `/organization-shelf/${encodeURIComponent(slug)}/refresh?${org(organizationId)}`
+      shelfRoute(organizationId, `/${encodeURIComponent(slug)}/refresh`)
     );
   }
 
-  removeShelfKit(slug: string, organizationId: string) {
+  removeShelfKit(slug: string, organizationId: string | null) {
     return this.protocol(RestEndpointProtocol).mutation<void, void>(
       'DELETE',
-      `/organization-shelf/${encodeURIComponent(slug)}?${org(organizationId)}`
+      shelfRoute(organizationId, `/${encodeURIComponent(slug)}`)
     );
   }
 

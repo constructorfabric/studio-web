@@ -155,10 +155,17 @@ pub fn functions() -> Vec<&'static KitFunction> {
 /// The started functions: what `register_rest` mounts.
 pub struct Started(pub Vec<(&'static str, Arc<dyn KitRoutes>)>);
 
-/// Start every registered kit function with `host`.
+/// Start every registered kit function with `host` whose kit this
+/// deployment runs (`crate::composition`, ADR-0079 §5), as a kit's gear
+/// starts only then. Started regardless, a Studio with no kit still
+/// answered `project-phase` and drew the lifecycle's phase on every
+/// Overview (a minimal Studio, 2026-12-01).
 pub fn start_all(host: &KitHost) -> anyhow::Result<Started> {
     let mut out = Vec::new();
-    for f in functions() {
+    for f in functions()
+        .into_iter()
+        .filter(|f| crate::composition::kit_on(f.kit))
+    {
         let routes = (f.start)(host)
             .map_err(|e| anyhow::anyhow!("the kit `{}`'s function did not start: {e:#}", f.kit))?;
         out.push((f.kit, routes));

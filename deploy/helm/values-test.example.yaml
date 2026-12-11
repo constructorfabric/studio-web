@@ -125,18 +125,14 @@ ingress:
   enabled: true
   className: traefik
 
-# Studio owns this namespace too, and it is the bigger of the two: keep the
-# ceilings it already has rather than inheriting the dev sizing, which would
-# quietly halve them. Measured before writing these down (2026-09-18):
-# limits 16 CPU / 32Gi, requests 8 CPU / 16Gi, 100 pods, 30 services.
-#
-# limits.cpu 16 with a ~4 CPU platform baseline is six concurrent sessions
-# plus one terminating, at 2 CPU each.
+# Studio owns this namespace. Allow concurrent IDE sessions during the
+# Glasshouse demo. BuildKit Jobs run in per-project *-build namespaces,
+# outside this quota. Keep request reservations unchanged.
 capacity:
   enabled: true
   limits:
-    cpu: 16
-    memory: 32Gi
+    cpu: 24
+    memory: 48Gi
   requests:
     cpu: 8
     memory: 16Gi

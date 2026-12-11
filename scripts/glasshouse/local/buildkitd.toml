@@ -1,0 +1,6 @@
+# BuildKit's configuration in the local stand's BuildKit image
+# (scripts/glasshouse/local-cluster.sh): the stand's registry is plain http.
+# Rootless buildkitd reads ~/.config/buildkit/buildkitd.toml.
+[registry."kind-registry:5000"]
+  http = true
+  insecure = true

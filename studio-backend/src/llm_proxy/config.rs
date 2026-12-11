@@ -6,6 +6,10 @@ use serde::Deserialize;
 /// profile key for each is kept, and which model the IDE's chat uses on each.
 /// There is no Studio-held key and no server upstream — every call goes out on
 /// the caller's own key or an AI connection they reach ([`super::keys`]).
+///
+/// The installation's own OpenAI-compatible gateways are not listed here:
+/// they come from `STUDIO_LLM_GATEWAYS` and follow these providers
+/// ([`super::gateways`], [`super::providers::with_gateways`]).
 #[derive(Debug, Clone, Deserialize)]
 pub struct LlmProxyConfig {
     /// The agents' own APIs (Anthropic for Claude Code, OpenAI for Codex) and

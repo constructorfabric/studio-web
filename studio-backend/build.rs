@@ -69,11 +69,61 @@ fn main() {
 
     let src = Path::new(&manifest_dir).join("src");
     println!("cargo::rerun-if-changed={}", src.display());
+    // Each kit's `backend/` and `kit.json`, not `kits/` whole: the frontend's
+    // install links `kits/node_modules`, which cargo would walk on every
+    // build. A new kit's folder is declared in `lib.rs`, under `src/`.
+    let kits = Path::new(&manifest_dir).join("../kits");
+    if let Ok(entries) = fs::read_dir(&kits) {
+        for kit in entries.flatten() {
+            for part in ["backend", "kit.json"] {
+                let path = kit.path().join(part);
+                if path.exists() {
+                    println!("cargo::rerun-if-changed={}", path.display());
+                }
+            }
+        }
+    }
+    let dirs = module_dirs(&src, &kits);
     fs::write(
         Path::new(&out_dir).join("gear_uses.rs"),
-        gear_uses(&src) + &module_refs(&src),
+        gear_uses(&dirs) + &module_refs(&src, &dirs, &kits),
     )
     .expect("write gear_uses.rs");
+}
+
+// ── Where a module's folder is ─────────────────────────────────────────────
+//
+// A top-level module of the crate is a folder under `src/` (the core), or a
+// kit's gear folder, `kits/<slug>/backend/<module>/` at the repository root,
+// which `lib.rs` declares with `#[path]`: one crate, a visible boundary.
+// Every table below reads both alike.
+
+/// `(module, folder)` of every top-level module folder: `src/<module>/` and
+/// `../kits/<slug>/backend/<module>/`, sorted by module.
+fn module_dirs(src: &Path, kits: &Path) -> Vec<(String, std::path::PathBuf)> {
+    let mut out = Vec::new();
+    let mut push_dirs = |parent: &Path| {
+        let Ok(entries) = fs::read_dir(parent) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                out.push((name.to_owned(), path.clone()));
+            }
+        }
+    };
+    push_dirs(src);
+    if let Ok(entries) = fs::read_dir(kits) {
+        for kit in entries.flatten() {
+            push_dirs(&kit.path().join("backend"));
+        }
+    }
+    out.sort();
+    out
 }
 
 // ── Which Studio gear uses which, and how ─────────────────────────────────
@@ -91,14 +141,11 @@ fn main() {
 // Test code is left out: files named `*tests.rs`/`*_test.rs`, and a file from
 // its first `#[cfg(test)]` on.
 
-/// A directory under `src/` whose `mod.rs` declares a gear, with that gear's name.
-fn gear_modules(src: &Path) -> Vec<(String, String)> {
+/// A module folder (see [`module_dirs`]) whose `mod.rs` declares a gear, with
+/// that gear's name.
+fn gear_modules(dirs: &[(String, std::path::PathBuf)]) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let Ok(entries) = fs::read_dir(src) else {
-        return out;
-    };
-    for entry in entries.flatten() {
-        let dir = entry.path();
+    for (_, dir) in dirs {
         // `mod.rs` first, else `gear.rs`: where a module keeps its gear.
         let Some((text, at)) = ["mod.rs", "gear.rs"].iter().find_map(|f| {
             let text = fs::read_to_string(dir.join(f)).ok()?;
@@ -172,15 +219,21 @@ fn crate_paths(code: &str) -> Vec<(String, String)> {
     out
 }
 
-fn gear_uses(src: &Path) -> String {
+fn gear_uses(dirs: &[(String, std::path::PathBuf)]) -> String {
     use std::collections::BTreeMap;
-    let modules = gear_modules(src);
+    let modules = gear_modules(dirs);
+    let dir_of = |m: &str| {
+        dirs.iter()
+            .find(|(name, _)| name == m)
+            .map(|(_, d)| d.clone())
+            .unwrap_or_default()
+    };
     let is_gear = |m: &str| modules.iter().any(|(module, _)| module == m);
     // (from, to, via, segment) → occurrences
     let mut uses: BTreeMap<(String, String, &str, String), u32> = BTreeMap::new();
     for (from, _) in &modules {
         let mut files = Vec::new();
-        rust_files(&src.join(from), &mut files);
+        rust_files(&dir_of(from), &mut files);
         for file in files {
             let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if name.ends_with("tests.rs") || name.ends_with("_test.rs") {
@@ -193,8 +246,8 @@ fn gear_uses(src: &Path) -> String {
                 if to == *from || !is_gear(&to) {
                     continue;
                 }
-                let submodule = src.join(&to).join(format!("{seg}.rs")).is_file()
-                    || src.join(&to).join(&seg).is_dir();
+                let submodule = dir_of(&to).join(format!("{seg}.rs")).is_file()
+                    || dir_of(&to).join(&seg).is_dir();
                 let via = if seg == "port" || seg == "sdk" {
                     "port"
                 } else if submodule {
@@ -244,13 +297,24 @@ fn gear_uses(src: &Path) -> String {
 // `#[cfg(all(test, …))]`) attribute, to the end of that item (a `mod x { … }`
 // block, a `mod x;`, a `fn`, a `use`), not to the end of the file.
 
-/// Every top-level module under `src/` with the files that make it: a
-/// directory's `.rs` files, or the root file itself. Test files are not
-/// modules of their own; `lib.rs` and `main.rs` are the crate root, `lib` and
-/// `main`.
-fn top_level_modules(src: &Path) -> Vec<(String, Vec<std::path::PathBuf>)> {
+/// Every top-level module with the files that make it: a module folder's
+/// `.rs` files (see [`module_dirs`]), or a root file under `src/`. Test files
+/// are not modules of their own; `lib.rs` and `main.rs` are the crate root,
+/// `lib` and `main`.
+fn top_level_modules(
+    src: &Path,
+    dirs: &[(String, std::path::PathBuf)],
+) -> Vec<(String, Vec<std::path::PathBuf>)> {
     let mut out = Vec::new();
+    for (name, dir) in dirs {
+        let mut files = Vec::new();
+        rust_files(dir, &mut files);
+        if !files.is_empty() {
+            out.push((name.clone(), files));
+        }
+    }
     let Ok(entries) = fs::read_dir(src) else {
+        out.sort();
         return out;
     };
     for entry in entries.flatten() {
@@ -259,12 +323,9 @@ fn top_level_modules(src: &Path) -> Vec<(String, Vec<std::path::PathBuf>)> {
             continue;
         };
         if path.is_dir() {
-            let mut files = Vec::new();
-            rust_files(&path, &mut files);
-            if !files.is_empty() {
-                out.push((name, files));
-            }
-        } else if let Some(stem) = name.strip_suffix(".rs") {
+            continue;
+        }
+        if let Some(stem) = name.strip_suffix(".rs") {
             if stem.ends_with("tests") || stem.ends_with("_test") {
                 continue;
             }
@@ -307,9 +368,9 @@ fn declared_gear_names(files: &[std::path::PathBuf]) -> Vec<String> {
     out
 }
 
-fn module_refs(src: &Path) -> String {
+fn module_refs(src: &Path, dirs: &[(String, std::path::PathBuf)], kits: &Path) -> String {
     use std::collections::BTreeSet;
-    let modules = top_level_modules(src);
+    let modules = top_level_modules(src, dirs);
     let names: BTreeSet<&str> = modules.iter().map(|(m, _)| m.as_str()).collect();
     let gear_names: Vec<(String, String)> = modules
         .iter()
@@ -321,7 +382,7 @@ fn module_refs(src: &Path) -> String {
         .collect();
     let mut refs: BTreeSet<(String, String)> = BTreeSet::new();
     let mut name_refs: BTreeSet<(String, String)> = BTreeSet::new();
-    let slugs = builtin_kit_slugs(&src.join("kit_registry").join("builtin"));
+    let slugs = builtin_kit_slugs(&src.join("kit_registry").join("builtin"), kits);
     let mut slug_refs: BTreeSet<(String, String)> = BTreeSet::new();
     for (from, files) in &modules {
         let root = from == "lib" || from == "main";
@@ -392,14 +453,20 @@ fn module_refs(src: &Path) -> String {
     out
 }
 
-/// The slugs of the built-in kits, from their compiled-in `kit.json`s.
-fn builtin_kit_slugs(dir: &Path) -> std::collections::BTreeSet<String> {
+/// The slugs of the built-in kits, from their compiled-in `kit.json`s: the
+/// registry's `builtin/<slug>.kit.json`, and `kits/<slug>/kit.json` of a kit
+/// that has its own folder.
+fn builtin_kit_slugs(dir: &Path, kits: &Path) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
-    let Ok(entries) = fs::read_dir(dir) else {
-        return out;
-    };
-    for entry in entries.flatten() {
-        let Ok(text) = fs::read_to_string(entry.path()) else {
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        files.extend(entries.flatten().map(|e| e.path()));
+    }
+    if let Ok(entries) = fs::read_dir(kits) {
+        files.extend(entries.flatten().map(|e| e.path().join("kit.json")));
+    }
+    for path in files {
+        let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
         if let Some(i) = text.find("\"slug\": \"") {

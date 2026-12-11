@@ -145,8 +145,17 @@ describe('ContextChain (the path in the top bar)', () => {
       }
     });
 
-    it('starts the path at the platform once a platform screen is registered', () => {
+    it('leaves the platform out of the path below it: the product menu reaches it', () => {
       screens.push({ id: 'kits', presentation: { label: 'Kits', route: '/kits', level: 'platform' } });
+      render(<ContextChain />);
+      expect(screen.queryByRole('button', { name: 'Platform' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Organization: Acme Corporation' })).toBeTruthy();
+      screens.length = 0;
+    });
+
+    it('opens the platform from its own slot while it is the level on screen', () => {
+      screens.push({ id: 'kits', presentation: { label: 'Kits', route: '/kits', level: 'platform' } });
+      level.value = 'platform' as never;
       render(<ContextChain />);
       fireEvent.click(screen.getByRole('button', { name: 'Platform' }));
       expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', { level: 'platform' });

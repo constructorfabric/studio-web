@@ -2,16 +2,19 @@
  * Sign-in screen — the prototype's front door, carried over (ADR-0069).
  *
  * One centred column on a dark field: the mark, the headline, and a panel
- * with e-mail and password on the left and GitHub on the right. The password
- * goes from here to the IdP's token endpoint (`login({ type: 'password' })`);
- * whatever that grant cannot finish continues on the IdP's own page with the
- * e-mail filled in. GitHub goes through Keycloak with `kc_idp_hint`, so no
+ * with e-mail and password on the left and the federated providers on the
+ * right. The password goes from here to the IdP's token endpoint
+ * (`login({ type: 'password' })`); whatever that grant cannot finish continues
+ * on the IdP's own page with the e-mail filled in. GitHub goes through Keycloak with `kc_idp_hint`, so no
  * Keycloak page is drawn on the way. Constructor (the IdP behind Constructor
  * Research, keycloak/CONSTRUCTOR_SSO.md) goes the same way beside it, but only
  * where the deployment says its realm brokers it (`env.constructorSignIn`):
  * a hint naming a broker the realm does not have ends on a Keycloak error page.
  * GitLab (gitlab.com or a self-hosted one, keycloak/GITLAB_SSO.md) follows the
- * same rule (`env.gitlabSignIn`).
+ * same rule (`env.gitlabSignIn`), and so do the social brokers
+ * (`env.signInProviders`, auth/socialProviders.tsx: Google, Microsoft, …, each
+ * under the realm alias the deployment names). GitHub is offered unless the
+ * deployment says the realm has no `github` broker (`env.githubSignIn`).
  *
  * Lives in the light DOM with its own stylesheet: the art is literal colours
  * for the dark field in both themes (see LoginScreen.css).
@@ -28,9 +31,13 @@ import { ACCOUNTS_API_BASE_URL } from '@constructor-studio/mfe-shared';
 import { env } from '@/app/config/env';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { keycloakOidcProvider, PasswordRejectedError } from './keycloakOidcProvider';
+import { SOCIAL_PROVIDERS } from './socialProviders';
 import './LoginScreen.css';
 
 const PRODUCT_MARK = '/constructor-symbol.svg';
+
+/** Stands for the accented words while the headline's first line is split around them. */
+const HEADLINE_ACCENT = '\u0000';
 
 export interface LoginScreenProps {
   sessionExpired?: boolean;
@@ -64,8 +71,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const t = useShellText();
   const constructorOffered = env.constructorSignIn;
   const gitlabOffered = env.gitlabSignIn;
+  const githubOffered = env.githubSignIn;
+  const offered = env.signInProviders;
   const [error, setError] = useState<string | undefined>(
-    initialError ?? (sessionExpired ? 'Session expired — please sign in again.' : undefined)
+    initialError ?? (sessionExpired ? t('login_session_expired') : undefined)
   );
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'sign-in' | 'create'>('sign-in');
@@ -117,7 +126,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
-        setError(res.status === 401 ? 'Invalid token' : `Sign-in failed: HTTP ${res.status}`);
+        setError(
+          res.status === 401 ? t('login_invalid_token') : t('login_failed_http', { status: res.status })
+        );
         return;
       }
       await auth?.login?.({ type: 'static-token', payload: { token } });
@@ -128,18 +139,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     }
   };
 
-  const githubButton = (
+  const githubButton = githubOffered ? (
     <button
       type="button"
       className="auth-provider"
-      title="GitHub (via Keycloak identity federation)"
+      title={t('login_github_title')}
       disabled={busy}
       onClick={github}
     >
       <GitHubGlyph />
       GitHub
     </button>
-  );
+  ) : null;
 
   const constructorButton = constructorOffered ? (
     <button
@@ -154,6 +165,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     </button>
   ) : null;
 
+  // The social brokers the deployment names, in SOCIAL_PROVIDERS' order, each
+  // under its realm alias (`microsoft=entra` sends `kc_idp_hint=entra`). One
+  // marked `soon` is shown switched off (e.g. Apple before the installation
+  // has an Apple Developer membership); a provider the table lacks is ignored.
+  const socialOffered = SOCIAL_PROVIDERS.flatMap((provider) => {
+    const entry = offered.get(provider.id);
+    return entry ? [{ ...provider, ...entry }] : [];
+  });
+  const socialButtons = socialOffered.map(({ id, alias, soon, label, Glyph }) => (
+    <button
+      key={id}
+      type="button"
+      className="auth-provider"
+      title={t(soon ? 'login_soon_title' : 'login_social_title', { provider: label })}
+      disabled={busy || soon}
+      onClick={() => void run({ type: 'oauth', payload: { idpHint: alias } })}
+    >
+      <Glyph />
+      {label}
+      {soon && <span className="auth-soon">{t('login_soon')}</span>}
+    </button>
+  ));
+
   const gitlabButton = gitlabOffered ? (
     <button
       type="button"
@@ -167,19 +201,34 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     </button>
   ) : null;
 
+  // The provider whose first sign-in opens the account, named on the
+  // "Create account" tab: the first one the screen offers that works.
+  const firstProvider = githubOffered
+    ? 'GitHub'
+    : (socialOffered.find(({ soon }) => !soon)?.label ??
+      (gitlabOffered ? t('login_gitlab') : constructorOffered ? t('login_constructor') : undefined));
+  const anyFederated = firstProvider !== undefined || socialOffered.length > 0;
+
+  // The accent sits wherever the language puts it in the first line.
+  const [headlineBefore, headlineAfter = ''] = t('login_headline_line1', {
+    accent: HEADLINE_ACCENT,
+  }).split(HEADLINE_ACCENT);
+
   return (
     <div className="auth-shell">
       <div className="auth-column">
         <p className="auth-brand">
-          <img src={PRODUCT_MARK} alt="" width={24} height={24} />
-          Constructor Studio
+          <img src={PRODUCT_MARK} alt="" width={40} height={40} />
+          {env.productName}
         </p>
         <h1 className="auth-title">
-          Open-source <span className="auth-accent">AI fabric</span> <br />
-          for Software as a Service.
+          {headlineBefore}
+          <span className="auth-accent">{t('login_headline_accent')}</span>
+          {headlineAfter} <br />
+          {t('login_headline_line2')}
         </h1>
 
-        <div className="auth-panel">
+        <div className={anyFederated ? 'auth-panel' : 'auth-panel auth-panel-solo'}>
           <div className="auth-local">
             <div className="auth-tabs" role="tablist">
               <button
@@ -189,7 +238,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 className={tab === 'sign-in' ? 'active' : ''}
                 onClick={() => setTab('sign-in')}
               >
-                Sign in
+                {t('login_tab_sign_in')}
               </button>
               <button
                 type="button"
@@ -198,14 +247,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 className={tab === 'create' ? 'active' : ''}
                 onClick={() => setTab('create')}
               >
-                Create account
+                {t('login_tab_create')}
               </button>
             </div>
 
             {tab === 'sign-in' ? (
               <form className="auth-form" onSubmit={signIn}>
                 <label className="auth-field">
-                  <span>Work email</span>
+                  <span>{t('login_work_email')}</span>
                   <input
                     type="text"
                     autoComplete="username"
@@ -217,16 +266,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                 </label>
                 <label className="auth-field">
                   <span className="auth-field-head">
-                    Password
+                    {t('login_password')}
                     <button type="button" className="auth-link" onClick={forgotPassword}>
-                      Forgot password?
+                      {t('login_forgot_password')}
                     </button>
                   </span>
                   <span className="auth-password">
                     <input
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
-                      placeholder="Enter your password"
+                      placeholder={t('login_password_placeholder')}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -234,7 +283,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                     <button
                       type="button"
                       className="auth-eye"
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-label={showPassword ? t('login_hide_password') : t('login_show_password')}
                       onClick={() => setShowPassword((v) => !v)}
                     >
                       <svg
@@ -256,19 +305,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
                   </span>
                 </label>
                 <button type="submit" className="auth-submit" disabled={busy}>
-                  {busy ? 'Signing in…' : 'Sign in'}
+                  {busy ? t('login_signing_in') : t('login_sign_in')}
                 </button>
               </form>
             ) : (
-              // Studio accounts are not opened from a form: the first GitHub
+              // Studio accounts are not opened from a form: the first federated
               // sign-in creates the identity, and an organization owner then
               // lets it in. Saying so beats a form that ends in a refusal.
               <div className="auth-form">
                 <p className="auth-copy">
-                  Your Studio account is created the first time you sign in with GitHub. An
-                  organization owner then invites you to its workspaces.
+                  {firstProvider
+                    ? t('login_create_copy', { provider: firstProvider })
+                    : t('login_create_copy_any')}
                 </p>
                 {githubButton}
+                {socialButtons}
                 {gitlabButton}
                 {constructorButton}
               </div>
@@ -282,27 +333,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
 
             {import.meta.env.DEV && (
               <details className="auth-dev">
-                <summary>Developer sign-in (static token)</summary>
+                <summary>{t('login_dev_summary')}</summary>
                 <form onSubmit={(e) => void devSignIn(e)}>
                   <input
                     value={devToken}
                     onChange={(e) => setDevToken(e.target.value)}
-                    placeholder="static token"
+                    placeholder={t('login_dev_placeholder')}
                   />
                   <button type="submit" className="auth-provider" disabled={busy} style={{ width: 'auto' }}>
-                    Sign in
+                    {t('login_sign_in')}
                   </button>
                 </form>
               </details>
             )}
           </div>
 
-          <div className="auth-federated">
-            <p className="auth-kicker">Or continue with</p>
-            {githubButton}
-            {gitlabButton}
-            {constructorButton}
-          </div>
+          {anyFederated && (
+            <div className="auth-federated">
+              <p className="auth-kicker">{t('login_or_continue')}</p>
+              {githubButton}
+              {socialButtons}
+              {gitlabButton}
+              {constructorButton}
+            </div>
+          )}
         </div>
       </div>
     </div>

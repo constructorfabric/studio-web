@@ -1,1 +1,9 @@
-{"title": "Home", "description": "Welcome to the home screen.", "bridge_info": "Bridge Info", "domain_id": "Domain ID:", "instance_id": "Instance ID:", "current_theme": "Current Theme:", "current_language": "Current Language:"}
+{
+  "title": "الرئيسية",
+  "description": "مرحبًا بك في الشاشة الرئيسية.",
+  "bridge_info": "معلومات الجسر",
+  "domain_id": "معرّف النطاق:",
+  "instance_id": "معرّف المثيل:",
+  "current_theme": "السمة الحالية:",
+  "current_language": "اللغة الحالية:"
+}

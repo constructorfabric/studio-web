@@ -35,7 +35,7 @@ import {
     LandingStatus, LandingView, ModeCard, ONBOARDING_STORAGE_KEY, OrganizationOnboarding, RecentFolder, landingView, modeCards,
     noOrganizationHint, onboardingDismissed, recentFolders,
 } from './desktop-landing-state';
-import { MODES } from './studio-mode-bar';
+import { DESKTOP_MODES } from './studio-mode-bar';
 
 export const DESKTOP_LANDING_WIDGET_ID = 'studio.desktop.landing';
 
@@ -603,7 +603,7 @@ export class DesktopLandingWidget extends ReactWidget {
             return undefined;
         }
         const registered = this.perspectives?.getRegisteredPerspectives?.().map(p => p.id);
-        const cards = modeCards(MODES, registered?.length ? registered : undefined, this.perspectives?.getActivePerspectiveId());
+        const cards = modeCards(DESKTOP_MODES, registered?.length ? registered : undefined, this.perspectives?.getActivePerspectiveId());
         if (cards.length === 0) {
             return undefined;
         }

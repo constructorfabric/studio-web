@@ -433,11 +433,7 @@ fn query_params_of(chain: &str) -> BTreeSet<String> {
 /// Parse every `OperationBuilder` chain in one file.
 fn operations_in(file: &Path, crate_root: &Path, src: &str) -> Vec<Operation> {
     const OPEN: &str = "OperationBuilder::";
-    let relative = file
-        .strip_prefix(crate_root)
-        .unwrap_or(file)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let relative = crate::kits_layout::relative_to_crate(file, crate_root);
     let mut out = Vec::new();
     let mut from = 0usize;
     while let Some(at) = src[from..].find(OPEN) {
@@ -900,10 +896,12 @@ pub fn print_violations() {
 // Entry point
 // ---------------------------------------------------------------------------
 
-/// Every scanned source file, with its `//` comments blanked.
+/// Every scanned source file, with its `//` comments blanked: the crate's
+/// `src/` and each kit's `kits/<slug>/backend/` (`crate::kits_layout`).
 fn read_sources(crate_root: &Path) -> Vec<(PathBuf, String)> {
-    source_files(&crate_root.join("src"))
-        .into_iter()
+    crate::kits_layout::rust_source_roots(crate_root)
+        .iter()
+        .flat_map(|root| source_files(root))
         .filter_map(|path| {
             let text = fs::read_to_string(&path).ok()?;
             Some((path, strip_line_comments(&text)))

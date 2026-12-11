@@ -36,11 +36,16 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from '@gears-frontx/ui-kit/dropdown-menu';
 import { Avatar, AvatarImage, AvatarFallback } from '@gears-frontx/ui-kit/avatar';
 import { Skeleton } from '@gears-frontx/ui-kit/skeleton';
-import { Building2, ChevronsUpDown, CircleUserRound, Inbox, LogOut, Moon, PanelLeft, PanelTop, Shield, Server, Sun } from 'lucide-react';
+import { Building2, ChevronsUpDown, CircleUserRound, Inbox, Languages, LogOut, Moon, PanelLeft, PanelTop, Shield, Server, Sun } from 'lucide-react';
 import { useThemeChoice } from '@/app/preferences/theme';
+import { LANGUAGE_CHOICES, languageEntry, useLanguageChoice, type LanguageChoice } from '@/app/preferences/language';
+import { toast } from '@gears-frontx/ui-kit/toast';
 import { useShellLayout, type ShellLayout } from '@/app/preferences/shellLayout';
 import { cn } from '@/app/lib/utils';
 import { resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
@@ -72,6 +77,10 @@ export interface UserMenuProps {
   variant?: 'avatar' | 'sidebar' | 'rail';
 }
 
+/** First Strong Isolate and Pop Directional Isolate: a name keeps its own direction beside another's. */
+const ISOLATE = String.fromCharCode(0x2068);
+const POP = String.fromCharCode(0x2069);
+
 export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
   const t = useShellText();
   const { auth } = useFrontX();
@@ -87,6 +96,29 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
   const profile = screens.find((screen) => screen.presentation?.route === PROFILE_ROUTE);
   // The person's theme: applied once their preferences answer, switched here.
   const [theme, chooseTheme] = useThemeChoice();
+  // The person's language: remembered in their preferences, applied at sign-in.
+  const [language, chooseLanguage] = useLanguageChoice();
+  // A language chosen by mistake may be one the person cannot read: the toast
+  // that follows offers the way back, named in the language they came from.
+  const switchLanguage = (next: LanguageChoice) => {
+    const previous = language;
+    if (next === previous) return;
+    chooseLanguage(next);
+    const was = languageEntry(previous);
+    const now = languageEntry(next);
+    toast.add({
+      // Each name isolated (U+2068…U+2069), so Arabic beside English keeps its order.
+      title: now.label === now.english ? now.label : `${ISOLATE}${now.label}${POP} · ${ISOLATE}${now.english}${POP}`,
+      timeout: 15_000,
+      actionProps: {
+        children: `↩ ${was.label}`,
+        lang: was.value,
+        dir: was.dir,
+        'data-language-undo': previous,
+        onClick: () => chooseLanguage(previous),
+      } as React.ButtonHTMLAttributes<HTMLButtonElement>,
+    });
+  };
   // The shell's layout, the person's choice: switched here, live.
   const [layout, chooseLayout] = useShellLayout();
   const [requestsOpen, setRequestsOpen] = useState(false);
@@ -186,6 +218,38 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
             {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             {theme === 'dark' ? t('user_menu_theme_light') : t('user_menu_theme_dark')}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {/* The person's language: a submenu, so the list can grow past two. */}
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger data-language-menu>
+              <Languages aria-hidden="true" />
+              {/* Always also "Language" in English: the way back out of a language one cannot read. */}
+              <span className="flex-1">
+                {t('user_menu_language')}
+                {language !== 'en' && <span className="text-muted-foreground" lang="en" dir="ltr"> · Language</span>}
+              </span>
+              <span className="text-muted-foreground">{languageEntry(language).label}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuRadioGroup value={language} onValueChange={(value) => switchLanguage(value as LanguageChoice)}>
+                {LANGUAGE_CHOICES.map((choice) => (
+                  <DropdownMenuRadioItem
+                    key={choice.value}
+                    value={choice.value}
+                    closeOnClick
+                    data-language-choice={choice.value}
+                  >
+                    <span className="flex-1" lang={choice.value} dir={choice.dir} style={{ textAlign: 'start' }}>
+                      {choice.label}
+                    </span>
+                    {choice.english !== choice.label && (
+                      <span className="text-muted-foreground" lang="en" dir="ltr" style={{ marginInlineEnd: '1.25rem' }}>{choice.english}</span>
+                    )}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
           <DropdownMenuSeparator />
           {/* The shell's layout: the top bar, or the sidebar (the designer's). */}
           <DropdownMenuGroup>

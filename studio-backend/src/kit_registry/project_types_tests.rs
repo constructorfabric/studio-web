@@ -211,7 +211,13 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
     let types = installer.project_types(ORG).await.unwrap();
     assert_eq!(
         slugs(&types),
-        ["gears-project", "constructor-research", "mna", "deals"],
+        [
+            "gears-project",
+            "constructor-research",
+            "mna",
+            "vendor-code",
+            "deals"
+        ],
         "the built-in types, then the organization's own"
     );
     let own = types.iter().find(|t| t.manifest.slug == "deals").unwrap();
@@ -330,16 +336,16 @@ fn the_built_in_project_types_pass_and_their_routes_are_known() {
 /// micro-frontend of the portal (`studio-frontend`) declares.
 #[test]
 fn the_shells_routes_are_routes_the_portal_declares() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../studio-frontend/src-app/mfe_packages");
-    let Ok(dirs) = std::fs::read_dir(&root) else {
+    let packages =
+        crate::kits_layout::portal_mfe_packages(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+    if packages.is_empty() {
         // A checkout without the frontend (a crate-only build) has nothing to
         // hold the list to.
         return;
-    };
+    }
     let mut declared: Vec<String> = Vec::new();
-    for dir in dirs.flatten() {
-        let Ok(body) = std::fs::read_to_string(dir.path().join("mfe.json")) else {
+    for (_, dir) in packages {
+        let Ok(body) = std::fs::read_to_string(dir.join("mfe.json")) else {
             continue;
         };
         let doc: Value = serde_json::from_str(&body).unwrap();

@@ -8,6 +8,7 @@
 
 import { join } from 'node:path';
 import { ManifestGenerator } from './lib/manifest-generator.js';
+import { listMfePackages } from './lib/kits-layout.mjs';
 
 function parseArgs(argv: string[]): { baseUrl: string | null; basePath: string | null } {
   const idx = argv.indexOf('--base-url');
@@ -33,6 +34,8 @@ try {
     MFE_MANIFEST_PATH,
     baseUrl,
     basePath,
+    // A kit's MFE in its own folder (../kits/<slug>/mfe), by package name.
+    listMfePackages(process.cwd()).filter((p) => p.kit !== null),
   ).run();
 } catch (err) {
   console.error('Error generating MFE manifests:', err instanceof Error ? err.message : String(err));

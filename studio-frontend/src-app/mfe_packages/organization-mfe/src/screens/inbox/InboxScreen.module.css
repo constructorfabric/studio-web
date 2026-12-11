@@ -69,3 +69,15 @@
   color: var(--muted-foreground);
   font-size: 0.75rem;
 }
+
+/* A phone (the shell's narrow layout, under 900px): the 16px gutter, and
+   filter chips tall enough for a finger. */
+@media (max-width: 899.98px) {
+  .screen {
+    padding: var(--space-4);
+  }
+
+  .chip {
+    min-height: 2rem;
+  }
+}

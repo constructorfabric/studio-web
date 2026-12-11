@@ -14,7 +14,8 @@ interface TestUser {
   avatarUrl?: string;
 }
 
-const { mockAuth, mockDispatch, mockEventBus, headerState, mockApiRegistry, screens, theme } = vi.hoisted(() => ({
+const { mockAuth, mockDispatch, mockEventBus, headerState, mockApiRegistry, screens, theme, mockSetLanguage } = vi.hoisted(() => ({
+  mockSetLanguage: vi.fn(),
   /** The shell's theme, as `useTheme` answers. */
   theme: { currentTheme: 'default' as string | undefined, themes: [], setTheme: vi.fn() },
   /** The screens registered in the shell: what decides the Platform and Admin entries. */
@@ -39,6 +40,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   apiRegistry: mockApiRegistry,
   useDomainExtensions: () => screens,
   useTheme: () => theme,
+  useTranslation: () => ({ language: 'en', setLanguage: mockSetLanguage, t: (k: string) => k, isRTL: false }),
 }));
 
 vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
@@ -150,6 +152,22 @@ describe('UserMenu', () => {
     fireEvent.click(await screen.findByText('Dark theme'));
     expect(theme.setTheme).toHaveBeenCalledWith('dark');
     expect(JSON.parse(window.localStorage.getItem('studio.ui-preferences.v1') ?? '{}')).toMatchObject({ 'app.theme': 'dark' });
+  });
+
+  it('switches the language and remembers it in their preferences (app.language)', async () => {
+    window.localStorage.removeItem('studio.ui-preferences.v1');
+    render(<UserMenu />);
+    openMenu();
+    const languages = document.querySelector('[data-language-menu]') as HTMLElement;
+    expect(languages.textContent).toContain('English');
+    fireEvent.click(languages);
+    await screen.findByText('العربية');
+    const english = document.querySelector('[data-language-choice="en"]');
+    expect(english?.getAttribute('aria-checked')).toBe('true');
+    expect(document.querySelector('[data-language-choice="ar"] [dir]')?.getAttribute('dir')).toBe('rtl');
+    fireEvent.click(await screen.findByText('Русский'));
+    expect(mockSetLanguage).toHaveBeenCalledWith('ru');
+    expect(JSON.parse(window.localStorage.getItem('studio.ui-preferences.v1') ?? '{}')).toMatchObject({ 'app.language': 'ru' });
   });
 
   it('switches the layout to the sidebar and back, and remembers it (shell.layout)', async () => {

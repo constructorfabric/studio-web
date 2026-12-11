@@ -9,6 +9,11 @@ export type GearMatchState = 'queued' | 'running' | 'cancelling' | 'succeeded' |
 
 export type Coverage = 'covered' | 'partial' | 'gap' | 'clarification_needed' | 'not_assessed';
 
+/** What a member decided about a requirement no gear covers: no gear can answer it, or wait until it is built. */
+export type RequirementDecision = 'not_a_gear' | 'deferred';
+/** Every value a decision can be saved with: on a gear, or on a requirement itself. */
+export type GearMatchDecision = 'accepted' | 'rejected' | 'undecided' | RequirementDecision;
+
 export type MatchAction = 'propose' | 'review' | 'create_gear' | 'answer' | 'rerun' | 'none';
 
 export interface GearMatchTotals {
@@ -56,6 +61,10 @@ export interface GearMatchRequirement {
   coverage: Coverage | string;
   confidence?: number | null;
   low_confidence: boolean;
+  /** The PRD line starts `Planned.`: not built yet, so a gap is expected. */
+  planned?: boolean;
+  /** A member's decision on the requirement itself, kept with the project. */
+  decision?: RequirementDecision | null;
   extracted: boolean;
   reason: string;
   gear_provides: string;
@@ -191,15 +200,35 @@ export function progressOf(item: GearMatchItem): { done: number; total: number }
   return { done: p.requirements_done, total: p.requirements_total };
 }
 
+/** Words whose full stop does not end a sentence. */
+const ABBREVIATIONS = new Set(['e.g.', 'i.e.', 'etc.', 'vs.', 'cf.', 'incl.', 'approx.', 'no.']);
+
+/** The first sentence of a passage, at most 140 characters: a draft for a one-line description. */
+function firstSentence(text: string): string {
+  // A leading `Planned.` is the PRD's status marker, not the description; an abbreviation's full stop is not the end.
+  const one = text.replace(/\s+/g, ' ').trim().replace(/^planned\.\s*/i, '');
+  const stop = /[.!?](?=\s|$)/g;
+  let end = -1;
+  for (let m = stop.exec(one); m; m = stop.exec(one)) {
+    const word = one.slice(0, m.index + 1).match(/(?:^|[\s(])([A-Za-z.]+)$/)?.[1]?.toLowerCase() ?? '';
+    if (m[0] === '.' && ABBREVIATIONS.has(word)) continue;
+    end = m.index;
+    break;
+  }
+  const s = end > 0 ? one.slice(0, end + 1) : one;
+  return s.length > 140 ? `${s.slice(0, 137).trimEnd()}…` : s;
+}
+
 /** A gap's draft for "Create a gear": a name from the requirement, the passage as what it is for. */
-export function gapDraft(r: GearMatchRequirement): { name: string; problem: string } {
+export function gapDraft(r: GearMatchRequirement): { name: string; problem: string; summary: string; useWhen: string } {
   const slug = shortId(r.requirement_id).replace(/^(fr|nfr)-/, '');
   const passage = (r.passage?.text ?? '')
     .split('\n')
     .filter((l) => l.trim() && !l.trim().startsWith('#') && !l.includes('**ID**'))
     .join(' ')
     .trim();
-  return { name: slug, problem: passage || r.reason };
+  const problem = passage || r.reason;
+  return { name: slug, problem, summary: firstSentence(problem), useWhen: '' };
 }
 
 /**

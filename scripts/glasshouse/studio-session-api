@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// studio-session-api -- call Studio from a terminal of a hosted IDE session as
+// the person at an IDE window, without their token ever reaching the terminal.
+//
+// The IDE backend runs a broker (theia/studio/src/node/session-delegation-broker.ts)
+// and puts its address in STUDIO_SESSION_DELEGATE. A command asks it for a
+// grant; the people at the session's windows are asked; whoever allows it lends
+// their window, which makes each covered call with its own token and hands the
+// answer back. A grant covers one environment of this session's project --
+// a build of the pushed branch, its log, a deploy of that build and its
+// status -- for 30 minutes, and dies with
+// the window. See docs/glasshouse/demo-b.md.
+//
+//   studio-session-api grant <environment-id> [reason]   -> prints the grant id
+//   studio-session-api call <grant> GET|POST <path> [<json-file>|-]
+//                                    -> the answer's body on stdout; exit 0 on 2xx,
+//                                       else the body on stderr and exit 1
+//   studio-session-api revoke <grant>
+'use strict';
+
+const fs = require('fs');
+
+function die(message, code = 2) {
+  process.stderr.write(`studio-session-api: ${message}\n`);
+  process.exit(code);
+}
+
+function broker() {
+  const raw = (process.env.STUDIO_SESSION_DELEGATE || '').trim();
+  const hash = raw.indexOf('#');
+  if (!raw || hash < 0) {
+    die('STUDIO_SESSION_DELEGATE is not set: this is not a terminal of a hosted Studio session (or the IDE predates it)');
+  }
+  const base = raw.slice(0, hash).replace(/\/+$/, '');
+  const url = new URL(base);
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+    die('STUDIO_SESSION_DELEGATE does not name a loopback broker');
+  }
+  return { base, secret: raw.slice(hash + 1) };
+}
+
+async function ask(method, path, body) {
+  const { base, secret } = broker();
+  let res;
+  try {
+    res = await fetch(`${base}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${secret}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (error) {
+    die(`the IDE's broker is unreachable (${error.cause ? error.cause.code || error.cause.message : error.message})`, 1);
+  }
+  return { status: res.status, text: await res.text() };
+}
+
+function errorOf(text) {
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.error === 'string') return parsed.error;
+  } catch { /* not the broker's own answer */ }
+  return text.slice(0, 2000);
+}
+
+async function main(argv) {
+  const [command, ...args] = argv;
+  if (command === 'grant') {
+    const [environment, ...reason] = args;
+    if (!environment) die('usage: studio-session-api grant <environment-id> [reason]');
+    process.stderr.write('studio-session-api: waiting for someone at the IDE to allow it (see the notification)…\n');
+    const res = await ask('POST', '/grants', { environment_id: environment, reason: reason.join(' ') || undefined });
+    if (res.status !== 201) die(`no grant (${res.status}): ${errorOf(res.text)}`, 1);
+    const grant = JSON.parse(res.text);
+    process.stderr.write(`studio-session-api: allowed${grant.approved_by ? ` by ${grant.approved_by}` : ''} until ${grant.expires_at}\n`);
+    process.stdout.write(`${grant.grant}\n`);
+    return;
+  }
+  if (command === 'call') {
+    const [grant, method, path, file] = args;
+    if (!grant || !method || !path) die('usage: studio-session-api call <grant> GET|POST <path> [<json-file>|-]');
+    let body;
+    if (file !== undefined) {
+      body = fs.readFileSync(file === '-' ? 0 : file, 'utf8');
+    }
+    const res = await ask('POST', '/calls', { grant, method: method.toUpperCase(), path, ...(body !== undefined ? { body } : {}) });
+    if (res.status >= 200 && res.status < 300) {
+      process.stdout.write(res.text);
+      return;
+    }
+    die(`${method.toUpperCase()} ${path} answered ${res.status}: ${errorOf(res.text)}`, 1);
+  }
+  if (command === 'revoke') {
+    const [grant] = args;
+    if (!grant) die('usage: studio-session-api revoke <grant>');
+    await ask('DELETE', `/grants/${encodeURIComponent(grant)}`);
+    return;
+  }
+  die('usage: studio-session-api grant|call|revoke …');
+}
+
+main(process.argv.slice(2)).catch(error => die(error && error.message ? error.message : String(error), 1));

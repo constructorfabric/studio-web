@@ -23,6 +23,7 @@ const connections = new Map([
   ['c-public', connection('c-public', 'github', '')],
   ['c-gitlab', connection('c-gitlab', 'gitlab')],
   ['c-bitbucket', connection('c-bitbucket', 'bitbucket')],
+  ['c-gitea', connection('c-gitea', 'gitea')],
 ]);
 
 describe('which sources a sync is asked for', () => {
@@ -47,6 +48,15 @@ describe('which sources a sync is asked for', () => {
     expect(plan.unsyncable).toEqual([
       { repo: 'acme/bucket', reason: { kind: 'i18n', key: 'artifacts_reason_provider_cannot_sync' } },
     ]);
+  });
+
+  it('asks for a Gitea repository: its files sync from the clone', () => {
+    expect(syncPlan([source('glasshouse/learn', 'c-gitea')], connections)).toEqual({
+      repos: [
+        { repo: 'glasshouse/learn', provider: 'gitea', baseUrl: undefined, secretRef: 'studio-connection-c-gitea' },
+      ],
+      unsyncable: [],
+    });
   });
 
   it('records a source whose connection is gone as unsyncable', () => {

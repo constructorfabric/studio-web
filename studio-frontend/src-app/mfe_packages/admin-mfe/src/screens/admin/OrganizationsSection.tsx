@@ -17,6 +17,7 @@ import { Badge, Button, Card, CardContent, Input } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
   TENANT_TYPES,
+  TenantRemovalApiService,
   isNotFound,
   useOrganization,
   type Tenant,
@@ -240,6 +241,7 @@ function OrganizationCard({
 }) {
   const { t } = useAdmin();
   const api = apiRegistry.getService(AdminApiService);
+  const removal = apiRegistry.getService(TenantRemovalApiService);
   const [ask, confirmDialog] = useConfirm();
   const [renaming, setRenaming] = useState(false);
   const [renameTo, setRenameTo] = useState('');
@@ -393,9 +395,15 @@ function OrganizationCard({
                   variant="destructive"
                   onClick={() =>
                     ask(
-                      { title: t('org_delete_confirm', { name: org.name }), body: t('org_delete_confirm_body'), confirmLabel: t('org_delete') },
+                      {
+                        title: t('org_delete_confirm', { name: org.name }),
+                        body: t('org_delete_confirm_body', { workspaces: workspaces.length }),
+                        confirmLabel: t('org_delete'),
+                      },
+                      // Through studio-organizations: the memberships end, and
+                      // its workspaces and projects go first (cascade).
                       async () => {
-                        await api.deleteTenant(org.id).fetch(undefined);
+                        await removal.deleteOrganization(org.id, true).fetch(undefined);
                         onChanged();
                       }
                     )

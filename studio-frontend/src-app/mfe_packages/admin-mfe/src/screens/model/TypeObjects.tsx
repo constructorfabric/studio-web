@@ -88,7 +88,7 @@ export function TypeObjects({
   /** The workspace or project whose objects these are; null for the whole organization. */
   scope: string | null;
 }) {
-  const { t } = useAdmin();
+  const { t, language } = useAdmin();
   const tab = modelTabs(model, level).find((m) => m.name === tabName) ?? null;
   const entity = tab ? model.byId.get(tab.target) ?? null : null;
   const type = entity?.id ?? null;
@@ -221,7 +221,7 @@ export function TypeObjects({
                   >
                     {names.map((name) => (
                       <TableCell key={name}>
-                        {shownValue(name === 'id' ? row.id : row.value?.[name], t('model_yes'), t('model_no'))}
+                        {shownValue(name === 'id' ? row.id : row.value?.[name], t('model_yes'), t('model_no'), language)}
                       </TableCell>
                     ))}
                   </TableRow>

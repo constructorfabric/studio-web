@@ -69,7 +69,7 @@ export function EntryDetail({
   onOpenComponent?: () => void;
   platformAdmin: boolean;
 }) {
-  const { t } = useScope();
+  const { t, language } = useScope();
   return (
     <div className={styles.entry} data-registry-entry={e.name}>
       {e.state === 'candidate' && (
@@ -153,8 +153,8 @@ export function EntryDetail({
       </ul>
       {(e.first_seen || e.last_seen) && (
         <div className={styles.sub}>
-          {e.first_seen && t('first_seen', { when: new Date(e.first_seen).toLocaleDateString() })}
-          {e.last_seen && ` · ${t('last_read', { when: new Date(e.last_seen).toLocaleString() })}`}
+          {e.first_seen && t('first_seen', { when: new Date(e.first_seen).toLocaleDateString(language) })}
+          {e.last_seen && ` · ${t('last_read', { when: new Date(e.last_seen).toLocaleString(language) })}`}
         </div>
       )}
       {onOpenComponent && (
@@ -272,7 +272,7 @@ export function RegistryDecisions({
   onDecided: () => void;
   platformAdmin: boolean;
 }) {
-  const { org, t } = useScope();
+  const { org, t, language } = useScope();
   const orgId = org?.id ?? null;
   const [detail, setDetail] = useState<RegistryEntry | null>(null);
   const [form, setForm] = useState<RegistryAction | null>(null);
@@ -514,7 +514,7 @@ export function RegistryDecisions({
         <ul className={styles.evidence}>
           {decisions.map((d, i) => (
             <li key={`${d.at}:${i}`}>
-              <span className={styles.muted}>{new Date(d.at).toLocaleString()}</span> · {decisionLine(d, names)}
+              <span className={styles.muted}>{new Date(d.at).toLocaleString(language)}</span> · {decisionLine(d, names)}
             </li>
           ))}
         </ul>

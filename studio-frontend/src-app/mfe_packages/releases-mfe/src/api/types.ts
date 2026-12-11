@@ -411,6 +411,8 @@ export type DeploymentState =
 
 /** One deploy: asked for, decided, run -- the record of what runs where. */
 export interface Deployment {
+  /** A deploy of a build of several components: each further release. */
+  components?: { release: string; chart_ref?: string | null; chart_version?: string | null; images: { app: string; image: string }[]; source?: string | null }[];
   id: string;
   project_id: string;
   project_name: string;
@@ -551,6 +553,37 @@ export interface MyResearchProjects {
 }
 
 /** `POST /studio-environments/v1/builds`: a build Studio started. */
+/** One branch of the project's repository, as the server's checkout last fetched it. */
+export interface BuildRefBranch {
+  name: string;
+  /** The full SHA of its tip. */
+  commit: string;
+  /** RFC 3339. */
+  committed_at?: string | null;
+  subject?: string | null;
+}
+
+/** `GET /studio-environments/v1/project-build/refs`: what a build of the project can take. */
+export interface BuildRefs {
+  /** `owner/name`. */
+  repository: string;
+  /** What a build takes when no ref is named. */
+  base_branch: string;
+  /** The ref proposed: the branch last pushed (or the IDE's), else the base. */
+  suggested: string;
+  /** The server's checkout was synced; without it, no branches. */
+  synced: boolean;
+  /** Newest tip first. */
+  items: BuildRefBranch[];
+  total: number;
+  /** Asked with `fetch=true` and the branches could not be fetched from the
+   *  provider: why. `items` is then the list as the server last had it. */
+  fetch_warning?: string | null;
+  /** The project's other repositories, each with its own refs: what a build
+   *  of several repositories takes from each (`refs` of a build request). */
+  sources?: { items: Omit<BuildRefs, 'sources'>[]; total: number };
+}
+
 export interface StudioBuildStarted {
   build_id: string;
   run_id: string;
@@ -802,5 +835,109 @@ export interface ArtifactNodePage {
  *  that builds the product (ADR-0045). The rest is kept as it is. */
 export interface ProjectBuildConfig {
   build?: { repo: string; workflow: string };
+  /** The project's repositories (`project.config` `sources[]`). */
+  sources?: ProjectConfigSource[];
   [key: string]: unknown;
+}
+
+/** One repository of the project, as its config keeps it. */
+export interface ProjectConfigSource {
+  full_path?: string;
+  clone_url?: string;
+  connection_id?: string | null;
+  branch?: string | null;
+  /** A published description goes here: the home repository. */
+  publish_here?: boolean;
+  [key: string]: unknown;
+}
+
+/** One component of an own build (ADR-0054 §7): a repository of the project,
+ *  its images and the chart that runs them -- a release of its own. */
+export interface OwnBuildComponent {
+  /** `full_path` of one of the project's repositories; absent, the home one. */
+  source?: string | null;
+  images?: OwnBuildImage[];
+  chart?: string | null;
+  web?: WebApp | null;
+}
+
+/** One image of a project's own build (ADR-0054 §7): a Dockerfile of its repository. */
+export interface OwnBuildImage {
+  /** The application: the chart's values key its image goes under. */
+  app: string;
+  /** The image's name under the environment's registry. */
+  name: string;
+  /** From the repository's root. */
+  dockerfile: string;
+  /** From the repository's root; `.` by default. */
+  context?: string | null;
+  /** The Dockerfile's `ARG`s. */
+  build_args?: Record<string, string>;
+  /** The stage of a multi-stage Dockerfile; the last when absent. */
+  target?: string | null;
+  /** Secrets the Dockerfile reads while it builds: id -> configuration secret key. */
+  build_secrets?: Record<string, string>;
+  repository_path?: string | null;
+  tag_path?: string | null;
+  image_path?: string | null;
+  secret_name_path?: string | null;
+  secret_keys_path?: string | null;
+}
+
+/** How a project builds (`GET/PUT …/project-build`): `gears`, from its
+ *  product description, or `own`, its repository's Dockerfiles and chart. */
+export interface ProjectBuild {
+  kind: 'gears' | 'own' | string;
+  images?: OwnBuildImage[];
+  /** For `own`: the chart's folder in the repository. */
+  chart?: string | null;
+  /** For `own`: BuildKit's state kept on a claim between builds. */
+  cache?: { size?: string | null; storage_class?: string | null } | null;
+  /** For `own` with no chart: how Studio's default chart runs the one image. */
+  web?: WebApp | null;
+  /** For `own`: every component, one per repository it builds from. When
+   *  sent (not empty) it is the whole build; an answer always lists them and
+   *  repeats the first in `images`, `chart` and `web`. */
+  components?: OwnBuildComponent[];
+}
+
+/** A build arg a Dockerfile declares without a default and uses. */
+export interface RequiredBuildArg {
+  name: string;
+  /** What the Dockerfile says of it: its error when missing, else a comment. */
+  comment?: string | null;
+  /** The Dockerfile refuses to build without it. */
+  enforced?: boolean;
+}
+
+/** One Dockerfile of the repository, as Studio read it. */
+export interface DetectedDockerfile {
+  path: string;
+  stages?: string[];
+  port?: number | null;
+  user?: string | null;
+  run_as_user?: number | null;
+  health_path?: string | null;
+  required_args?: RequiredBuildArg[];
+}
+
+/** An own build proposed from the repository (`GET …/project-build/detected`); nothing saved. */
+export interface DetectedBuild {
+  /** `kind: own`, ready to save once `required_args` have values; absent without a Dockerfile. */
+  build?: ProjectBuild | null;
+  required_args?: RequiredBuildArg[];
+  /** Every Dockerfile found, the proposed one first. */
+  dockerfiles?: DetectedDockerfile[];
+  notes?: string[];
+}
+
+/** Studio's default chart for an own build that names no chart. */
+export interface WebApp {
+  port?: number | null;
+  health_path?: string | null;
+  writable_paths?: string[] | null;
+  run_as_user?: number | null;
+  read_only_root_filesystem?: boolean | null;
+  resources?: unknown;
+  env?: Record<string, string> | null;
 }

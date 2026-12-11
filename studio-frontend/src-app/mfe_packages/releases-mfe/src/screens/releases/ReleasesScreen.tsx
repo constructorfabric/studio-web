@@ -34,7 +34,11 @@ import {
   stagesOf,
   type PathStage,
 } from '@constructor-studio/mfe-shared/path';
-import type { Deployment, PathAction, PathStep, ProjectPath, ProjectTargets } from '../../api/types';
+import type { Deployment, PathAction, PathStep, ProjectBuild, ProjectPath, ProjectTargets } from '../../api/types';
+import { isOwnBuild } from '../../model/project-build';
+import { ownStep } from '../../model/own-environment';
+import { deployableBuilds } from '../../model/project-deploys';
+import { OwnEnvironment } from './OwnEnvironment';
 import { ROUTES, deploymentFromSearch, intentOf, type Intent } from '../../model/path';
 import { anyRunning, ideBuildsOf, type IdeBuild } from '@constructor-studio/mfe-shared';
 import { ladderSteps } from '../../model/releases';
@@ -53,19 +57,31 @@ import {
   type ReleaseMap,
   type StageId,
 } from '../../model/release-map';
-import { noProduct } from '../../model/environment-targets';
+import { noProduct, targetKindOf } from '../../model/environment-targets';
+import { initialRef, refError, refToSend } from '../../model/build-ref';
 import { useReleasesTranslations } from '../../i18n';
 import { DeployDialog } from './DeployDialog';
 import { DeploymentDetail } from './DeploymentDetail';
 import { PathStepNote } from './ProjectPath';
 import { ProjectBindings } from './Bindings';
 import { ProjectBuilds } from './Builds';
+import { BuildSetup } from './BuildSetup';
+import { BuildRefPicker, useBuildRefs } from './BuildRef';
 import { EnvironmentConfig, EnvironmentPreviews } from './DeployActions';
 import { NoProductLine, useTargetNames } from './Targets';
 import { ENVIRONMENTS_ADDRESS, EnvironmentsGrid, environmentRows } from './EnvironmentsGrid';
 import { EnvironmentDetail } from './Ladder';
 import { DeployStage, ImagesStage, StageHead } from './Stages';
-import { ErrorLine, ReleasesProvider, errText, useApi, useReleases, type ReleasesContextValue } from './parts';
+import {
+  ErrorLine,
+  OwnBuildProvider,
+  ReleasesProvider,
+  errText,
+  useApi,
+  useReleases,
+  type OwnBuildValue,
+  type ReleasesContextValue,
+} from './parts';
 import styles from './ReleasesScreen.module.css';
 
 /** The project in scope, from the shell's shared property. */
@@ -252,12 +268,71 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
     };
   }, [api, projectId, round, onOrganization, orgId]);
 
+  // How the project builds: with its own build there is one implicit profile,
+  // bound by itself, and the environment asks only for an address.
+  const [projectBuild, setProjectBuild] = useState<ProjectBuild | null>(null);
+  const [projectBuildRead, setProjectBuildRead] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api
+      .projectBuild({ projectId })
+      .fetch({ staleTime: 0 })
+      .then((b) => live && setProjectBuild(b))
+      .catch(() => live && setProjectBuild(null))
+      .finally(() => live && setProjectBuildRead(true));
+    return () => {
+      live = false;
+    };
+  }, [api, projectId, round]);
+  const own = isOwnBuild(projectBuild);
+  const ownValue = useMemo<OwnBuildValue | null>(
+    () => (own ? { bindings: targets?.bindings ?? [], defaultChart: !projectBuild?.chart } : null),
+    [own, targets, projectBuild]
+  );
+
   const environments = useMemo(() => targets?.environments.map((x) => x.environment) ?? [], [targets]);
   const names = useTargetNames(environments, path);
   // No product yet: nothing to build or deploy, and the screen says so.
   const productMissing = noProduct(path);
   const blocked = productMissing ? t('no_product_short') : null;
   const productAction = path?.steps.find((step) => step.id === 'product')?.action;
+  // Without Research (a project with its own build, or no kit) the build runs
+  // in the cluster of the environment the path is about: a Kubernetes one.
+  const clusterTarget =
+    path && !path.research_kit
+      ? (environments.find((e) => e.id === path.environment_id && targetKindOf(e) === 'kubernetes') ??
+        environments.find((e) => targetKindOf(e) === 'kubernetes') ??
+        null)
+      : null;
+  const [starting, setStarting] = useState(false);
+  // The ref the build takes: the branch last pushed from the IDE when the
+  // server knows it, else the base -- until somebody picks or types another.
+  const { refs: buildRefs, refreshing: refreshingRefs, refreshFailed: refsRefreshFailed, refresh: refreshRefs } = useBuildRefs(
+    projectId,
+    !!clusterTarget,
+    round
+  );
+  const [buildRef, setBuildRef] = useState<string | null>(null);
+  const shownRef = buildRef ?? initialRef(buildRefs);
+  const buildInCluster = async () => {
+    if (!clusterTarget) return;
+    setStarting(true);
+    try {
+      const ref = refToSend(shownRef, buildRefs);
+      const started = await api
+        .startBuild(projectId)
+        .fetch({ environment_id: clusterTarget.id, ...(ref ? { ref } : {}) });
+      changed(
+        ref
+          ? t('cluster_build_started_ref', { build: started.build_id, environment: clusterTarget.name, ref })
+          : t('cluster_build_started', { build: started.build_id, environment: clusterTarget.name })
+      );
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const steps = useMemo(
     () => (targets ? ladderSteps(targets.environments, deployments, builds) : []),
@@ -278,7 +353,7 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
       }),
     [product, steps, deployments, address.build, address.env, productMissing, now]
   );
-  const ready = (!!targets || unavailable) && buildRead !== 'loading';
+  const ready = (!!targets || unavailable) && buildRead !== 'loading' && projectBuildRead;
   // Set once, as the first answers render (React's state derived in render).
   if (ready && opening === null) setOpening(attentionStage(map));
   const stage: StageId = address.stage ?? opening ?? 'deploy';
@@ -313,6 +388,10 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
         return;
       case 'url':
         window.open(intent.url, '_blank', 'noopener,noreferrer');
+        return;
+      case 'rebuild':
+        if (clusterTarget) void buildInCluster();
+        else show('build');
         return;
       default:
     }
@@ -351,9 +430,60 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
   const chosen = map.environment.step;
   // Build's own line says what comes next; the path speaks there only of what failed or blocks.
   const buildNote = [pathStep('build')].find((s) => s?.state === 'failed' || s?.state === 'blocked');
-  const environmentNote = pathStep('environment');
+  const environmentNote = ownStep(pathStep('environment'), own);
+  // With an own build: the build a deploy to the chosen environment takes --
+  // the chosen images when they fit there, else the newest that does.
+  const ownDeployBuild =
+    own && chosen
+      ? imagesBuild && imagesFit(imagesBuild, chosen.environment)
+        ? imagesBuild
+        : (deployableBuilds(product, chosen.environment)[0] ?? null)
+      : null;
+  const previewsHere = !!chosen && chosen.environment.kind !== 'research' && !!chosen.environment.previews;
 
-  return (
+  // A project with its own build: every deploy here binds its environment by itself.
+  // The chosen environment's settings: opened under its row in the environments grid.
+  const chosenDetail = (): React.ReactNode => (
+    <>
+      {targets && chosen && own && chosen.environment.kind !== 'research' && (
+        <section className={styles.stack} data-environment-chosen={chosen.environment.name}>
+          <h3 className={styles.subTitle}>{t('own_environment_title', { environment: chosen.environment.name })}</h3>
+          <OwnEnvironment
+            key={`${chosen.environment.id}-${round}`}
+            step={chosen}
+            names={names}
+            bindings={targets.bindings}
+            secrets={targets.secrets ?? []}
+            defaultChart={!projectBuild?.chart}
+            build={ownDeployBuild}
+            blocked={blocked}
+            onChanged={changed}
+          />
+          <EnvironmentPreviews env={chosen.environment} deployments={deployments} onChanged={changed} />
+        </section>
+      )}
+      {targets && chosen && !(own && chosen.environment.kind !== 'research') && (
+        <section className={styles.stack} data-environment-chosen={chosen.environment.name}>
+          <h3 className={styles.subTitle}>
+            {t(previewsHere ? 'environment_settings' : 'environment_settings_plain', {
+              environment: chosen.environment.name,
+            })}
+          </h3>
+          <EnvironmentDetail step={chosen} bindings={targets.bindings} />
+          <EnvironmentPreviews env={chosen.environment} deployments={deployments} onChanged={changed} />
+          <EnvironmentConfig
+            key={`${chosen.environment.id}-${round}`}
+            env={chosen.environment}
+            bindings={targets.bindings}
+            secrets={targets.secrets ?? []}
+            onChanged={changed}
+          />
+        </section>
+      )}
+    </>
+  );
+
+  const page = (
     <ProjectPage
       title={t('title')}
       chips={unavailable && <Badge variant="secondary">{t('no_environments_here')}</Badge>}
@@ -440,8 +570,33 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                     {t('research_run')}
                   </Button>
                 )}
+                {clusterTarget && (
+                  <BuildRefPicker
+                    refs={buildRefs}
+                    value={shownRef}
+                    onChange={setBuildRef}
+                    disabled={starting}
+                    refreshing={refreshingRefs}
+                    refreshFailed={refsRefreshFailed}
+                    onRefresh={refreshRefs}
+                  />
+                )}
+                {clusterTarget && (
+                  <Button
+                    size="sm"
+                    disabled={!!blocked || starting || refError(shownRef) !== null}
+                    title={blocked ?? t('cluster_build_title', { environment: clusterTarget.name })}
+                    onClick={() => void buildInCluster()}
+                    data-cluster-build
+                  >
+                    {t('cluster_build', { environment: clusterTarget.name })}
+                  </Button>
+                )}
               </StageHead>
               {buildNote && <PathStepNote step={buildNote} onIntent={onIntent} />}
+              {targets && (
+                <BuildSetup round={round} bindings={targets.bindings} onChanged={changed} onEnvironment={() => show('environment')} />
+              )}
               {buildRead === 'ready' && product.length === 0 && (
                 <div className={styles.emptyState} data-releases-empty="builds">
                   <p className={styles.muted}>{t('builds_empty')}</p>
@@ -513,27 +668,15 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                         selected={chosen?.environment.id ?? null}
                         blocked={blocked}
                         build={imagesBuild?.buildId ?? null}
+                        own={own}
                         onSelect={chooseEnvironment}
+                        detail={chosenDetail}
                       />
                     )}
                   </>
                 )
               )}
-              {targets && chosen && (
-                <section className={styles.stack} data-environment-chosen={chosen.environment.name}>
-                  <h3 className={styles.subTitle}>{t('environment_settings', { environment: chosen.environment.name })}</h3>
-                  <EnvironmentDetail step={chosen} bindings={targets.bindings} />
-                  <EnvironmentPreviews env={chosen.environment} deployments={deployments} onChanged={changed} />
-                  <EnvironmentConfig
-                    key={`${chosen.environment.id}-${round}`}
-                    env={chosen.environment}
-                    bindings={targets.bindings}
-                    secrets={targets.secrets ?? []}
-                    onChanged={changed}
-                  />
-                </section>
-              )}
-              {targets && targets.environments.length > 0 && (
+              {targets && targets.environments.length > 0 && !own && (
                 // Folded: the exception, not the way a release goes (ADR-0056 §1).
                 <details className={styles.card} data-project-own-environments>
                   <summary className={styles.summary}>
@@ -560,4 +703,5 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
       )}
     </ProjectPage>
   );
+  return <OwnBuildProvider value={ownValue}>{page}</OwnBuildProvider>;
 }

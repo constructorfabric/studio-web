@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# publish-snapshot -- the vendor publishes its code at a ref into a company's
+# repository in the installation's Git, through Studio, and waits for it.
+#
+# Glasshouse never reaches the vendor's Git on a company's behalf and never
+# lets a company reach it: the vendor (the operator, signed in to Studio)
+# asks Studio once, and Studio's run reads the vendor's repository through the
+# vendor's connection and pushes the tree at the ref as ONE commit, without
+# the vendor's history, into the company's repository through the
+# installation Git's connection (making the repository, empty, when it is
+# missing). The first snapshot is `main`; a later one goes on `vendor`, for
+# the company to merge. See docs/glasshouse/learn-demo.md, "Vendor snapshot".
+#
+# Usage:
+#   publish-snapshot --source-connection <id> --source <group/name> --ref <ref> \
+#                    --target-connection <id> --target <group/company/name> \
+#                    [--tenant <id>] [--label Learn] [--company <name>] [--public]
+#
+# Environment:
+#   STUDIO_API         the gateway, e.g. https://studio-glasshouse.cfabric.org/cf
+#                      (local stand: http://localhost:8090/cf)
+#   STUDIO_TOKEN_FILE  a file holding the caller's Studio access token (kept
+#                      out of argv and the environment of child processes);
+#                      or STUDIO_TOKEN
+#   PUBLISH_WAIT_SECS  how long to wait for the run (default 900)
+set -euo pipefail
+
+die() { echo "publish-snapshot: $*" >&2; exit 1; }
+say() { echo "==> $*" >&2; }
+
+SRC_CONN="" SRC="" REF="" DST_CONN="" DST="" TENANT="" LABEL="" COMPANY="" PRIVATE=true
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --source-connection) SRC_CONN="${2:-}"; shift 2 ;;
+    --source) SRC="${2:-}"; shift 2 ;;
+    --ref) REF="${2:-}"; shift 2 ;;
+    --target-connection) DST_CONN="${2:-}"; shift 2 ;;
+    --target) DST="${2:-}"; shift 2 ;;
+    --tenant) TENANT="${2:-}"; shift 2 ;;
+    --label) LABEL="${2:-}"; shift 2 ;;
+    --company) COMPANY="${2:-}"; shift 2 ;;
+    --public) PRIVATE=false; shift ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    *) die "unknown argument: $1 (--help)" ;;
+  esac
+done
+for v in SRC_CONN SRC REF DST_CONN DST; do
+  [ -n "${!v}" ] || die "missing --$(echo "$v" | tr 'A-Z_' 'a-z-' | sed 's/src/source/;s/dst/target/;s/conn/connection/') (--help)"
+done
+API="${STUDIO_API:-}"
+[ -n "$API" ] || die "STUDIO_API is not set (the gateway, …/cf)"
+API="${API%/}"
+for tool in curl node; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+chmod 700 "$WORK"
+# The token goes to curl in a header file, never on its command line.
+if [ -n "${STUDIO_TOKEN_FILE:-}" ]; then
+  [ -r "$STUDIO_TOKEN_FILE" ] || die "$STUDIO_TOKEN_FILE is not readable"
+  TOKEN="$(tr -d '\r\n' < "$STUDIO_TOKEN_FILE")"
+else
+  TOKEN="${STUDIO_TOKEN:-}"
+fi
+[ -n "$TOKEN" ] || die "no token: set STUDIO_TOKEN_FILE (or STUDIO_TOKEN)"
+( umask 077; printf 'Authorization: Bearer %s\n' "$TOKEN" > "$WORK/auth" )
+unset TOKEN STUDIO_TOKEN
+
+# json FIELD < body -> the field (dotted path), empty when absent.
+json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let v=JSON.parse(s);for(const k of process.argv[1].split("."))v=v==null?v:v[k];process.stdout.write(v==null?"":typeof v==="object"?JSON.stringify(v,null,2):String(v))})' "$1"; }
+
+node -e '
+const [f, srcConn, src, ref, dstConn, dst, tenant, label, company, priv] = process.argv.slice(1);
+const side = (id, repo) => Object.assign({ connection_id: id, repository: repo }, tenant ? { tenant } : {});
+const body = { source: side(srcConn, src), git_ref: ref, target: side(dstConn, dst), private: priv === "true" };
+if (label) body.label = label;
+if (company) body.company = company;
+require("fs").writeFileSync(f, JSON.stringify(body));
+' "$WORK/body.json" "$SRC_CONN" "$SRC" "$REF" "$DST_CONN" "$DST" "$TENANT" "$LABEL" "$COMPANY" "$PRIVATE"
+
+say "publishing $SRC $REF into $DST"
+code=$(curl -sS -o "$WORK/answer.json" -w '%{http_code}' -X POST -H @"$WORK/auth" \
+  -H 'content-type: application/json' --data-binary @"$WORK/body.json" \
+  "$API/studio-vendor-code/v1/snapshots") || die "Studio did not answer at $API"
+[ "$code" = 202 ] || die "Studio refused it ($code): $(cat "$WORK/answer.json")"
+RUN="$(json run_id < "$WORK/answer.json")"
+[ -n "$RUN" ] || die "the answer has no run_id: $(cat "$WORK/answer.json")"
+say "run $RUN"
+
+deadline=$(( $(date +%s) + ${PUBLISH_WAIT_SECS:-900} ))
+last=""
+while :; do
+  curl -fsS -H @"$WORK/auth" "$API/studio-tasks/v1/runs/$RUN" > "$WORK/run.json" \
+    || die "the run could not be read"
+  state="$(json state < "$WORK/run.json")"
+  phase="$(json progress < "$WORK/run.json")"
+  [ -n "$phase" ] && [ "$phase" != "$last" ] && { say "$phase"; last="$phase"; }
+  case "$state" in
+    succeeded) break ;;
+    failed|cancelled) die "run $RUN $state: $(json last_error < "$WORK/run.json")" ;;
+  esac
+  [ "$(date +%s)" -lt "$deadline" ] || die "run $RUN still $state; follow GET $API/studio-tasks/v1/runs/$RUN"
+  sleep 3
+done
+say "$(json summary < "$WORK/run.json")"
+json result < "$WORK/run.json"
+echo
+cat >&2 <<EOF
+==> next: the company's organization connects its repository $DST (an
+    organization-level connection to the installation's Git) and creates a
+    "Work on vendor code" project on it, with vendor_repository=$SRC and
+    base_ref=$REF.
+EOF

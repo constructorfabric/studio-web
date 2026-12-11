@@ -49,8 +49,8 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::service::{
-    KitDescriptor, SHELF_BUILTIN, SHELF_ORGANIZATION, is_opt_in_builtin, normalize_slug,
-    normalize_version, now_rfc3339,
+    KitDescriptor, SHELF_BUILTIN, SHELF_ORGANIZATION, is_opt_in_builtin, is_shelf_kit,
+    normalize_slug, normalize_version, now_rfc3339,
 };
 
 /// The installed kits of one tenant: the base kits on the platform root, an
@@ -438,12 +438,14 @@ impl KitInstaller {
     }
 
     /// Kit `slug` of the library as `org` sees it: the shared library, then
-    /// the organization's own shelf.
+    /// the organization's own shelf, then the platform's (#1156). An
+    /// organization's own kit keeps its slug if the platform adds one later.
     pub(super) async fn kit_for(&self, org: Uuid, slug: &str) -> Result<KitDescriptor, Refusal> {
         if let Ok(kit) = self.kit(slug) {
             return Ok(kit);
         }
         if org != PLATFORM_TENANT
+            && !org.is_nil()
             && let Some(own) = self
                 .store
                 .read(&service_context(org)?, org)
@@ -453,6 +455,14 @@ impl KitInstaller {
                 .find(|k| k.kit.slug == slug)
         {
             return Ok(own.kit);
+        }
+        if let Some(platform) = self
+            .platform_shelf()
+            .await?
+            .into_iter()
+            .find(|k| k.kit.slug == slug)
+        {
+            return Ok(platform.kit);
         }
         self.kit(slug)
     }
@@ -588,7 +598,7 @@ impl KitInstaller {
         // An organization's own kit at the version it installed, which the
         // shelf may have moved on from: the manifest kept for it.
         if let Some(v) = version
-            && kit.shelf == SHELF_ORGANIZATION
+            && is_shelf_kit(&kit.shelf)
             && v != kit.default_version
             && let Some(pinned) = self.shelf_kit_at(org, &slug, v).await?
         {
@@ -598,6 +608,7 @@ impl KitInstaller {
             return Err(Refusal::NotAProjectKit(slug));
         }
         let record = record_for(&kit, version, ctx, now_rfc3339()?)?;
+        self.check_edition(org, &kit, &record.version).await?;
         // The model is the organization's (ADR-0067 §6, ADR-0068 §5): a kit
         // that brings one is installed for the organization, never for one
         // project, unless the organization's model already carries it (a
@@ -715,13 +726,29 @@ impl KitInstaller {
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         self.require_platform_admin(ctx).await?;
-        let kit = self.kit(&slug)?;
+        self.record_base(ctx, &slug, version).await
+    }
+
+    /// Record `slug` as a base kit, the caller's authority already settled:
+    /// a platform administrator's by [`Self::install_base_one`], the gear's
+    /// own by [`Self::install_base_as_gear`].
+    async fn record_base(
+        &self,
+        ctx: &SecurityContext,
+        slug: &str,
+        version: Option<&str>,
+    ) -> Result<InstalledKit, Refusal> {
+        let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
+        // The shared library, then the platform's shelf (#1156).
+        let kit = self.kit_for(PLATFORM_TENANT, &slug).await?;
         if kit.shelf == SHELF_ORGANIZATION {
             return Err(Refusal::Invalid(format!(
                 "`{slug}` is an organization's own kit: it is installed for that organization, not as a base kit"
             )));
         }
         let record = record_for(&kit, version, ctx, now_rfc3339()?)?;
+        self.check_edition(PLATFORM_TENANT, &kit, &record.version)
+            .await?;
         // A base kit applies to every organization: what it requires must be
         // a base kit too (ADR-0071 §5).
         let mut root = self
@@ -791,9 +818,10 @@ impl KitInstaller {
         let org = self.require_org_admin(ctx, tenant).await?;
         let kit = self.kit_for(org, &slug).await?;
         let record = record_for(&kit, version, ctx, now_rfc3339()?)?;
+        self.check_edition(org, &kit, &record.version).await?;
         // An organization's own project type creates projects with Studio's
         // steps and opens Studio's screens only (ADR-0073 Amendment 2).
-        if kit.shelf == SHELF_ORGANIZATION
+        if is_shelf_kit(&kit.shelf)
             && let Some(manifest) = self.pinned_manifest(org, &slug, &record.version).await?
         {
             super::project_types::check_project_type(&manifest).map_err(Refusal::Invalid)?;
@@ -906,7 +934,10 @@ impl KitInstaller {
             })
     }
 
-    async fn require_platform_admin(&self, ctx: &SecurityContext) -> Result<(), Refusal> {
+    pub(super) async fn require_platform_admin(
+        &self,
+        ctx: &SecurityContext,
+    ) -> Result<(), Refusal> {
         if self.authority.is_platform_admin(ctx).await {
             Ok(())
         } else {
@@ -1002,6 +1033,25 @@ impl KitInstaller {
                 .await;
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
+    }
+
+    /// Install `slug` as a base kit at its default version, as the gear
+    /// itself (`STUDIO_KIT_PLATFORM_SOURCES`, [`super::platform_sources`]),
+    /// unless the root already records it. `None` when it did. No person is
+    /// checked: nothing a request reaches calls this.
+    pub(super) async fn install_base_as_gear(
+        &self,
+        slug: &str,
+    ) -> Result<Option<InstalledKit>, Refusal> {
+        let ctx = service_context(PLATFORM_TENANT)?;
+        let root = self.store.read(&ctx, PLATFORM_TENANT).await?;
+        if root.kits.iter().any(|r| r.kit_slug == slug) {
+            return Ok(None);
+        }
+        let installed = self.record_base(&ctx, slug, None).await?;
+        self.audit(&ctx, PLATFORM_TENANT, "kit.installed", slug, None)
+            .await;
+        Ok(Some(installed))
     }
 
     /// Stop `slug` being a base kit.
@@ -1158,11 +1208,10 @@ fn record_for(
                 kit.slug, kit.default_version
             )));
         }
-        Some(v) if kit.shelf == SHELF_ORGANIZATION && v != kit.default_version => {
+        Some(v) if is_shelf_kit(&kit.shelf) && v != kit.default_version => {
             return Err(Refusal::Invalid(format!(
-                "`{}` is on the organization's shelf at commit {}, not {v}: refresh the shelf \
-                 kit to move it",
-                kit.slug, kit.default_version
+                "`{}` is on the {} shelf at commit {}, not {v}: refresh the shelf kit to move it",
+                kit.slug, kit.shelf, kit.default_version
             )));
         }
         Some(v) => normalize_version(v).map_err(|e| Refusal::Invalid(e.to_string()))?,

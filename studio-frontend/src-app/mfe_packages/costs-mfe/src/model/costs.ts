@@ -40,11 +40,11 @@ export function periodRange(period: Period, now: Date = new Date()): { from: str
 }
 
 /** Money in the report's currency: cents, or four places below one cent so a
- *  single call still shows. */
-export function money(amount: number, currency: string): string {
+ *  single call still shows; in the reader's language when one is given. */
+export function money(amount: number, currency: string, language?: string | null): string {
   const digits = amount !== 0 && Math.abs(amount) < 0.01 ? 4 : 2;
   try {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat(language || "en-US", {
       style: "currency",
       currency,
       minimumFractionDigits: digits,

@@ -246,3 +246,48 @@ async fn creators_who_are_nobody_never_resolve_the_caller() {
     assert_eq!(mine, [false, false]);
     assert_eq!(*people.callers.lock().unwrap(), 0);
 }
+
+/// A tenant with no connection at all (the platform's on Dev, 2026-12-01):
+/// `open` says so, and a public repository is still read -- anonymously, at
+/// the driver's own host, cloned with no token.
+#[tokio::test]
+async fn with_no_connection_a_public_repository_is_read_anonymously() {
+    let am = tree(&[]);
+    let svc = ConnectorService::new(
+        am.clone(),
+        Arc::new(Secrets::default()),
+        vec![(
+            "github".to_owned(),
+            Arc::new(super::super::github::GitHubDriver::new(
+                reqwest::Client::new(),
+            )) as Arc<dyn ConnectorDriver>,
+        )],
+    );
+    let opened = crate::connectors::sdk::Repository::open(
+        &svc,
+        &caller(),
+        ROOT,
+        None,
+        "github",
+        "constructorfabric/gears-rust",
+        None,
+    )
+    .await;
+    let err = opened.err().expect("no connection to open through");
+    assert!(
+        format!("{err:#}").contains("no github connection"),
+        "{err:#}"
+    );
+
+    let public = crate::connectors::sdk::Repository::public(
+        &svc,
+        "github",
+        "/constructorfabric/gears-rust/",
+        Some(" main "),
+    )
+    .unwrap();
+    assert_eq!(public.git_ref(), Some("main"));
+    let (url, _user, token) = public.clone_source().unwrap();
+    assert_eq!(url, "https://github.com/constructorfabric/gears-rust.git");
+    assert!(token.is_empty(), "no token goes with an anonymous clone");
+}

@@ -1,0 +1,20 @@
+{
+  "kind": "own",
+  "images": [
+    {
+      "app": "gear",
+      "name": "gear-demo",
+      "dockerfile": "deploy/glasshouse/Dockerfile",
+      "context": ".",
+      "build_args": {
+        "GEAR": "simple-user-settings",
+        "BUILD_PROFILE": "release"
+      }
+    }
+  ],
+  "chart": "deploy/glasshouse/chart",
+  "cache": {
+    "size": "60Gi",
+    "storage_class": "cinder-postgres"
+  }
+}

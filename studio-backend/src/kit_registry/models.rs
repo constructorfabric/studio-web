@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use super::installed::{InstalledKit, KitInstaller, PLATFORM_TENANT, Refusal, service_context};
 use super::manifest::{builtin_manifest, overlay_of};
-use super::service::{KitDescriptor, SHELF_BUILTIN, SHELF_ORGANIZATION};
+use super::service::{KitDescriptor, SHELF_BUILTIN, is_shelf_kit};
 use crate::domain_model::port::{DomainObjects, KitModelError, KitOverlay};
 
 /// The `failed_precondition` kind for an overlay the organization's model
@@ -163,10 +163,12 @@ impl KitInstaller {
     ) -> Result<KitModel, Refusal> {
         let manifest = match kit.shelf.as_str() {
             SHELF_BUILTIN => builtin_manifest(&kit.slug),
-            SHELF_ORGANIZATION => match self.pinned_manifest(org, &kit.slug, version).await? {
-                Some(manifest) => Some(manifest),
-                None => return Ok(KitModel::Unknown),
-            },
+            shelf if is_shelf_kit(shelf) => {
+                match self.pinned_manifest(org, &kit.slug, version).await? {
+                    Some(manifest) => Some(manifest),
+                    None => return Ok(KitModel::Unknown),
+                }
+            }
             _ => None,
         };
         Ok(match manifest.map(|m| overlay_of(&m)).transpose() {
@@ -291,7 +293,7 @@ impl KitInstaller {
         // any of its projects may be of that type, and the type is what the
         // project's object is in the model, so it stays while the kit is
         // installed for no more than a project.
-        for kit in super::manifest::project_type_kits() {
+        for kit in super::manifest::every_project_type_kit() {
             if keep.contains(&kit.slug) {
                 continue;
             }

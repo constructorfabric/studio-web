@@ -2,7 +2,29 @@ import { defineConfig, loadEnv, type Plugin, type PreviewServer, type ViteDevSer
 import react from '@vitejs/plugin-react';
 import { federation } from '@module-federation/vite';
 import path from 'path';
+import { readFileSync } from 'fs';
 import { renderRuntimeEnv, resolveStand, standProxy, type Stand } from './scripts/lib/stands';
+
+/**
+ * The version of each module the shell shares with a kit's bundle
+ * (`src-app/app/mfe/kitSharedModules.json`), as installed for this build:
+ * what `runtimeKits.ts` holds a runtime kit's `kit_shared` against.
+ */
+function sharedVersions(): Record<string, string> {
+  const modules = JSON.parse(
+    readFileSync(path.resolve(__dirname, 'src-app/app/mfe/kitSharedModules.json'), 'utf8'),
+  ) as string[];
+  const out: Record<string, string> = {};
+  for (const name of modules) {
+    try {
+      const manifest = JSON.parse(readFileSync(path.resolve(__dirname, 'node_modules', name, 'package.json'), 'utf8'));
+      if (typeof manifest.version === 'string') out[name] = manifest.version;
+    } catch {
+      // Not installed here: the shell does not check that module.
+    }
+  }
+  return out;
+}
 
 /**
  * The dev server stands in for the container (ADR-0031): what nginx and
@@ -49,6 +71,9 @@ export default defineConfig(({ command, mode }) => {
   const shadowed = stand ? Object.keys(loadEnv(mode, __dirname, 'VITE_OIDC_')) : [];
 
   return {
+    define: {
+      __STUDIO_SHARED_VERSIONS__: JSON.stringify(sharedVersions()),
+    },
     server: {
       port: 5173,
       proxy: stand ? standProxy(stand) : undefined,

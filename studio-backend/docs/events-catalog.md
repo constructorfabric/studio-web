@@ -124,7 +124,7 @@ again. A rename made straight in account-management publishes nothing.
 | --- | --- | --- |
 | `tenant.renamed` | an organization or a workspace was renamed | `tenant_id`, `organization_id`, `name`, `tenant_type` |
 | `tenant.logo_changed` | a tenant's logo was set or removed | `tenant_id`, `organization_id`, `has_logo` |
-| `tenant.deleted` | the organization was deleted | `tenant_id`, `organization_id`, `tenant_type` |
+| `tenant.deleted` | an organization, a workspace or a project was deleted (one event each, the cascade included) | `tenant_id`, `organization_id`, `tenant_type` |
 | `tenant.access_changed` | a grant of the organization's access config changed | `tenant_id`, `organization_id` |
 
 ## `workspace` — the IDE bridge

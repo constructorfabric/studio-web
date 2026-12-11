@@ -126,3 +126,41 @@ pub mod clone_status {
 
     impl ActiveModelBehavior for ActiveModel {}
 }
+
+pub mod source_languages {
+    use super::{DeriveEntityModel, Scopable, Uuid};
+    use sea_orm::entity::prelude::*;
+
+    /// The languages of one project source at the commit a sync read (see
+    /// `artifact_ingest::source_languages`). One row per source, replaced
+    /// when the synced commit moves.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel, Scopable)]
+    #[sea_orm(table_name = "studio_source_languages")]
+    // The tenant is the project, as for the clone status.
+    #[secure(tenant_col = "tenant_id", no_owner, no_type, no_resource)]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub tenant_id: Uuid,
+        /// `host/owner/repo`, as `clone_status::repository_of` keys it.
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub repository: String,
+        /// The full SHA the languages were counted at.
+        pub commit_sha: String,
+        pub computed_at_ms: i64,
+        /// `[{name, kind, bytes, files, share}]`, biggest first
+        /// (`languages::LanguageShare`).
+        #[sea_orm(column_type = "JsonBinary")]
+        pub languages: Json,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter)]
+    pub enum Relation {}
+
+    impl RelationTrait for Relation {
+        fn def(&self) -> RelationDef {
+            unreachable!("studio_source_languages has no relations")
+        }
+    }
+
+    impl ActiveModelBehavior for ActiveModel {}
+}

@@ -66,7 +66,10 @@ vi.mock('./i18n', () => ({
 
 describe('blank-mfe lifecycle', () => {
   beforeEach(() => {
-    getServiceMock.mockReturnValue({ getStatus: { type: 'status' } });
+    getServiceMock.mockReturnValue({
+      getStatus: { type: 'status' },
+      platformShelf: { fetch: () => Promise.resolve({ items: [], total: 0 }) },
+    });
     useScreenTranslationsMock.mockReturnValue({ t: Object.assign((key: string) => key, { count: (key: string) => key }), loading: false });
     useApiQueryMock.mockReturnValue({
       data: {

@@ -1665,21 +1665,36 @@ async fn catalogue(
         .map(|kit| service.describe(kit))
         .collect();
     let mut org = None;
+    // A shelf kit of another edition is not offered here (#1157).
+    let offered =
+        |kit: &&super::shelf::ShelfKit| crate::composition::edition_admits(&kit.manifest.editions);
     // An organization's own kits are listed only for it, and only when it is
     // named: the IDE and other callers see the shared library as before.
+    let mut own_slugs = Vec::new();
     if let Some(named) = query.organization_id {
         let ctx = crate::org_scope::resolve(access.0.as_ref(), &ctx, Some(named)).await?;
         let shelf = installer
             .shelf(&ctx, ctx.subject_tenant_id())
             .await
             .map_err(refused)?;
-        library.extend(shelf.iter().map(super::shelf::detail));
+        own_slugs = shelf.iter().map(|k| k.kit.slug.clone()).collect();
+        library.extend(shelf.iter().filter(offered).map(super::shelf::detail));
         org = Some(
             installer
                 .shelf_organization(&ctx, ctx.subject_tenant_id())
                 .await,
         );
     }
+    // The platform's shelf (#1156), for everyone; an organization's own kit
+    // of the same slug is the one it sees.
+    let platform = installer.platform_shelf().await.map_err(refused)?;
+    library.extend(
+        platform
+            .iter()
+            .filter(offered)
+            .filter(|k| !own_slugs.contains(&k.kit.slug))
+            .map(super::shelf::detail),
+    );
     let bundles = service.bundles();
     let listed: Vec<KitDetail> = library
         .into_iter()
@@ -1704,7 +1719,7 @@ async fn catalogue(
             .into_iter()
             .map(|detail| {
                 // A kit of the shared library names no organization, as `get_kit` answers it.
-                let grant = (detail.kit.shelf == "organization")
+                let grant = super::service::is_shelf_kit(&detail.kit.shelf)
                     .then_some(org)
                     .flatten();
                 detail_dto(detail, &bundles, grant)
@@ -1734,13 +1749,18 @@ async fn get_kit(
             .shelf_organization(&ctx, ctx.subject_tenant_id())
             .await,
     );
-    // Not in the shared library: the organization's own shelf.
+    // Not in the shared library: the organization's own shelf, then the
+    // platform's (#1156).
     let slug = kit_slug.trim().to_ascii_lowercase();
-    match installer
+    let own = installer
         .shelf_kit(&ctx, ctx.subject_tenant_id(), &slug)
         .await
-        .map_err(refused)?
-    {
+        .map_err(refused)?;
+    let found = match own {
+        Some(kit) => Some(kit),
+        None => installer.platform_shelf_kit(&slug).await.map_err(refused)?,
+    };
+    match found {
         Some(kit) => Ok(Json(shelf_detail(kit, &bundles, org))),
         None => Err(
             KitRegistryError::not_found("the kit library does not hold this kit")
@@ -1751,8 +1771,9 @@ async fn get_kit(
 }
 
 /// A kit as the file routes find it: in the shared library, else on the
-/// organization's own shelf; with the organization whose connections read
-/// its repository.
+/// organization's own shelf, else on the platform's; with the tenant whose
+/// connections read its repository (the platform root for a platform shelf
+/// kit).
 async fn find_kit(
     ctx: &SecurityContext,
     service: &KitRegistryService,
@@ -1766,12 +1787,19 @@ async fn find_kit(
         return Ok((detail, None, org));
     }
     let slug = kit_slug.trim().to_ascii_lowercase();
-    match installer
+    if let Some(kit) = installer
         .shelf_kit(ctx, ctx.subject_tenant_id(), &slug)
         .await
         .map_err(refused)?
     {
-        Some(kit) => Ok((super::shelf::detail(&kit), Some(kit), org)),
+        return Ok((super::shelf::detail(&kit), Some(kit), org));
+    }
+    match installer.platform_shelf_kit(&slug).await.map_err(refused)? {
+        Some(kit) => Ok((
+            super::shelf::detail(&kit),
+            Some(kit),
+            super::installed::PLATFORM_TENANT,
+        )),
         None => Err(
             KitRegistryError::not_found("the kit library does not hold this kit")
                 .with_resource(kit_slug.to_owned())
@@ -2002,6 +2030,187 @@ async fn remove_shelf_kit(
         .await
         .map_err(refused)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_platform_shelf(
+    Extension(installer): Extension<Arc<KitInstaller>>,
+    Extension(bundles): Extension<Arc<KitBundles>>,
+    Query(page): Query<PageQuery>,
+) -> ApiResult<JsonBody<ShelfListDto>> {
+    let shelf = installer.platform_shelf().await.map_err(refused)?;
+    // No organization is named, so no bundle grant: icons come with the
+    // catalogue an organization reads.
+    let items: Vec<KitDetailDto> = shelf
+        .into_iter()
+        .map(|kit| shelf_detail(kit, &bundles, None))
+        .collect();
+    let (items, total) = page_of(items, page);
+    Ok(Json(ShelfListDto { items, total }))
+}
+
+async fn preview_platform_shelf_kit(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(installer): Extension<Arc<KitInstaller>>,
+    Extension(bundles): Extension<Arc<KitBundles>>,
+    Json(body): Json<ShelfSourceDto>,
+) -> ApiResult<JsonBody<KitDetailDto>> {
+    let kit = installer
+        .preview_platform_shelf_kit(&ctx, source_of(body))
+        .await
+        .map_err(refused)?;
+    Ok(Json(shelf_detail(kit, &bundles, None)))
+}
+
+async fn add_platform_shelf_kit(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(installer): Extension<Arc<KitInstaller>>,
+    Extension(bundles): Extension<Arc<KitBundles>>,
+    Json(body): Json<ShelfSourceDto>,
+) -> ApiResult<JsonBody<KitDetailDto>> {
+    let kit = installer
+        .add_platform_shelf_kit(&ctx, source_of(body))
+        .await
+        .map_err(refused)?;
+    Ok(Json(shelf_detail(kit, &bundles, None)))
+}
+
+async fn refresh_platform_shelf_kit(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(installer): Extension<Arc<KitInstaller>>,
+    Extension(bundles): Extension<Arc<KitBundles>>,
+    Path(kit_slug): Path<String>,
+) -> ApiResult<JsonBody<KitDetailDto>> {
+    let kit = installer
+        .refresh_platform_shelf_kit(&ctx, &kit_slug)
+        .await
+        .map_err(refused)?;
+    Ok(Json(shelf_detail(kit, &bundles, None)))
+}
+
+async fn remove_platform_shelf_kit(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(installer): Extension<Arc<KitInstaller>>,
+    Path(kit_slug): Path<String>,
+) -> ApiResult<StatusCode> {
+    installer
+        .remove_platform_shelf_kit(&ctx, &kit_slug)
+        .await
+        .map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The platform's shelf (#1156): kits a platform administrator adds from a
+/// repository for every organization.
+fn register_platform_shelf_routes(mut router: Router, openapi: &dyn OpenApiRegistry) -> Router {
+    router = OperationBuilder::get("/studio-kits/v1/platform-shelf")
+        .operation_id("studio_kits.list_platform_shelf")
+        .summary("The kits the platform added from repositories for every organization")
+        .description(
+            "Any signed-in person. Each kit as `GET /catalog/{kit_slug}` describes it, with \
+                 `origin`: the platform's connection, repository, directory and ref it was read \
+                 from and the commit it is pinned to. Every organization's catalogue lists \
+                 them (`shelf` = `platform`), except one of another edition.",
+        )
+        .tag("StudioKits")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed(
+            "offset",
+            false,
+            "Zero-based index of the first item",
+            "integer",
+        )
+        .query_param_typed("limit", false, "Page size, 1..=200 (default 50)", "integer")
+        .handler(list_platform_shelf)
+        .json_response_with_schema::<ShelfListDto>(openapi, StatusCode::OK, "The shelf")
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::post("/studio-kits/v1/platform-shelf/preview")
+        .operation_id("studio_kits.probe_platform_shelf_kit")
+        .summary("Read a kit for the platform's shelf without adding it")
+        .description(
+            "Platform administrators only (403 `PLATFORM_ADMIN_REQUIRED`). As \
+                 `POST /organization-shelf/preview`, through a connection the platform root \
+                 holds. A slug a built-in or official kit has is 400 `failed_precondition` \
+                 (`KIT_SLUG_TAKEN`); a kit whose `editions` do not name this Studio's edition \
+                 is 400 `failed_precondition` (`KIT_NOT_IN_EDITION`).",
+        )
+        .tag("StudioKits")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<ShelfSourceDto>(openapi, "Where the kit is")
+        .handler(preview_platform_shelf_kit)
+        .json_response_with_schema::<KitDetailDto>(openapi, StatusCode::OK, "The kit it would add")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::post("/studio-kits/v1/platform-shelf")
+        .operation_id("studio_kits.create_platform_shelf_kit")
+        .summary("Add a kit from a repository to the platform's shelf")
+        .description(
+            "Platform administrators only. Reads the kit as the preview does, pins it, and \
+                 keeps it on the platform's shelf, replacing a kit of the same slug there. It \
+                 is then installed like any kit: as a base kit (`PUT /base-kits/{kit_slug}`) \
+                 or by an organization. The preview's refusals apply.",
+        )
+        .tag("StudioKits")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<ShelfSourceDto>(openapi, "Where the kit is")
+        .handler(add_platform_shelf_kit)
+        .json_response_with_schema::<KitDetailDto>(openapi, StatusCode::OK, "The kit added")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::post("/studio-kits/v1/platform-shelf/{kit_slug}/refresh")
+        .operation_id("studio_kits.sync_platform_shelf_kit")
+        .summary("Read a platform shelf kit again at its ref and re-pin it")
+        .description(
+            "Platform administrators only. Installations keep the commit they installed until \
+                 they install the kit again. A slug not on the shelf is 404.",
+        )
+        .tag("StudioKits")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("kit_slug", "Kit slug")
+        .handler(refresh_platform_shelf_kit)
+        .json_response_with_schema::<KitDetailDto>(openapi, StatusCode::OK, "The kit, re-pinned")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    OperationBuilder::delete("/studio-kits/v1/platform-shelf/{kit_slug}")
+        .operation_id("studio_kits.delete_platform_shelf_kit")
+        .summary("Take a kit off the platform's shelf")
+        .description(
+            "Platform administrators only. A base kit stays: 400 `failed_precondition` \
+                 (`KIT_INSTALLED`); uninstall it as a base kit first. Organizations that \
+                 installed it keep it at the version they installed; nobody else is offered it. \
+                 A slug not on the shelf is 404.",
+        )
+        .tag("StudioKits")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("kit_slug", "Kit slug")
+        .handler(remove_platform_shelf_kit)
+        .no_content_response(StatusCode::NO_CONTENT, "Removed from the shelf")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi)
 }
 
 /// The organization's shelf (ADR-0068 phase 7).
@@ -2422,6 +2631,7 @@ pub fn register_routes(
 ) -> Router {
     router = register_installer_routes(router, openapi);
     router = register_shelf_routes(router, openapi);
+    router = register_platform_shelf_routes(router, openapi);
     router = register_inbox_routes(router, openapi);
     router = OperationBuilder::get("/studio-kits/v1/catalog")
         .operation_id("studio_kits.list_catalog")

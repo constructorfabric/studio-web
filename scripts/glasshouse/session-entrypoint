@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Entrypoint of cf-studio-theia-rust (theia/Dockerfile, targets `rust` and
+# `glasshouse`): seed CARGO_HOME, point pnpm at /workspace, hand an optional
+# npm token to ~/.npmrc, then the session's own entrypoint.
+#
+# The image carries gears-rust's dependencies, fetched at build time, in
+# /opt/cargo-seed (theia/Dockerfile, target `rust`). A workspace whose
+# CARGO_HOME has no registry yet (a fresh volume on compose, a fresh claim on
+# Kubernetes) gets a copy, so the first build works with CARGO_NET_OFFLINE=true
+# and does not download ~800 crates on a demo network. An existing registry is
+# never touched: it is newer than the seed.
+set -u
+seed=/opt/cargo-seed
+home=${CARGO_HOME:-/workspace/.cargo}
+if [ -d "$seed/registry" ] && [ ! -d "$home/registry" ]; then
+    if mkdir -p "$home" 2>/dev/null && cp -a "$seed/." "$home/" 2>/dev/null; then
+        echo "[glasshouse] seeded $home from $seed"
+    else
+        echo "[glasshouse] WARNING: could not seed $home from $seed (not writable?) — builds will download crates" >&2
+    fi
+fi
+
+# Replaces the block between the two markers in $1 with stdin (an empty
+# stdin removes it), keeping every other line of the file as it was.
+managed_block() {
+    local file=$1 begin='# >>> glasshouse session (session-entrypoint) >>>' \
+        end='# <<< glasshouse session <<<' body tmp
+    body=$(cat)
+    mkdir -p "$(dirname "$file")" || return 1
+    tmp=$(mktemp "$file.XXXXXX") || return 1
+    if [ -f "$file" ]; then
+        awk -v b="$begin" -v e="$end" '$0==b{skip=1;next} $0==e{skip=0;next} !skip' \
+            "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
+    fi
+    if [ -n "$body" ]; then
+        printf '%s\n%s\n%s\n' "$begin" "$body" "$end" >> "$tmp"
+    fi
+    chmod 600 "$tmp" && mv -f "$tmp" "$file"
+}
+
+# pnpm's store and metadata cache on /workspace (the `glasshouse` target sets
+# GLASSHOUSE_PNPM_*): beside the checkouts, so pnpm hard-links into
+# node_modules, and on the workspace volume/claim, so a relaunch is warm.
+# pnpm's own global rc, not ~/.npmrc: npm would warn about keys it does not
+# know.
+if [ -n "${GLASSHOUSE_PNPM_STORE_DIR:-}" ]; then
+    rc="${XDG_CONFIG_HOME:-$HOME/.config}/pnpm/rc"
+    {
+        echo "store-dir=$GLASSHOUSE_PNPM_STORE_DIR"
+        [ -n "${GLASSHOUSE_PNPM_CACHE_DIR:-}" ] && echo "cache-dir=$GLASSHOUSE_PNPM_CACHE_DIR"
+    } | managed_block "$rc" \
+        || echo "[glasshouse] WARNING: could not write $rc — pnpm keeps its default store" >&2
+fi
+
+# An npm token for the registry Constructor's packages come from, only when
+# the installation passes one (Nexus answers the Constructor network
+# anonymously). ~/.npmrc names the variable rather than holding its value:
+# npm and pnpm expand ${GLASSHOUSE_NPM_TOKEN} from the environment every
+# process in the session inherits, and nothing secret lands on disk. A
+# session without the variable gets the block removed.
+npm_registry=${GLASSHOUSE_NPM_REGISTRY:-https://nexus.constr.dev/repository/npm-gitlab-frontend/}
+npm_registry=${npm_registry#http:}
+npm_registry=${npm_registry#https:}
+case "$npm_registry" in */) ;; *) npm_registry="$npm_registry/" ;; esac
+if [ -n "${GLASSHOUSE_NPM_TOKEN:-}" ]; then
+    # shellcheck disable=SC2016 # the literal ${…} is for npm to expand
+    printf '%s:_authToken=${GLASSHOUSE_NPM_TOKEN}\n' "$npm_registry" \
+        | managed_block "$HOME/.npmrc" \
+        && echo "[glasshouse] ~/.npmrc: token for $npm_registry from GLASSHOUSE_NPM_TOKEN" \
+        || echo "[glasshouse] WARNING: could not write ~/.npmrc" >&2
+elif [ -f "$HOME/.npmrc" ]; then
+    managed_block "$HOME/.npmrc" < /dev/null || true
+fi
+
+exec /bin/bash /entrypoint.sh "$@"

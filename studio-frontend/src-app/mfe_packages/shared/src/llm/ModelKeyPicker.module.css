@@ -1,0 +1,25 @@
+/* The key picker beside an LLM-backed button: wraps inside the header, never runs under its neighbours. */
+
+.picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.picker select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.none {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted-foreground);
+}

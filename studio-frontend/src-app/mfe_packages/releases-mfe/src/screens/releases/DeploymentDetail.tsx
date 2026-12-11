@@ -12,7 +12,7 @@ import { runWhenVisible } from '@constructor-studio/mfe-shared';
 import type { ContainerLog, Deployment, PathAction } from '../../api/types';
 import { ended, type Intent } from '../../model/path';
 import { CauseView } from './ProjectPath';
-import { ErrorLine, StateBadge, When, errText, useApi, useReleases } from './parts';
+import { ErrorLine, OpenProduct, StateBadge, When, errText, useApi, useReleases } from './parts';
 import styles from './ReleasesScreen.module.css';
 
 /** How often a deploy that runs is read again. */
@@ -97,12 +97,9 @@ export function DeploymentDetail({
             </span>
           </div>
           {d.public_url && d.state === 'succeeded' && (
-            <p data-deployment-url>
-              {t('runs_at')}{' '}
-              <a className={styles.link} href={d.public_url} target="_blank" rel="noreferrer">
-                {d.public_url}
-              </a>
-            </p>
+            <div data-deployment-url>
+              <OpenProduct url={d.public_url} label={t('open_product')} hint={t('runs_at')} />
+            </div>
           )}
           {d.cause && <CauseView cause={d.cause} deploymentId={d.id} onIntent={onIntent} />}
           {!d.cause && d.outcome && <p className={`${styles.muted} ${styles.pre}`}>{d.outcome}</p>}

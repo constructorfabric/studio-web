@@ -13,6 +13,7 @@ import {
   type DataGridTableColumn,
 } from '@gears-frontx/ui-kit';
 import { useThemedRoot } from './useThemedRoot';
+import { GridRowDetail, type GridRowDetailOptions } from './GridRowDetail';
 import styles from './ListGrid.module.css';
 
 /** The page sizes every list tab offers; the first is the default. */
@@ -44,6 +45,8 @@ export interface ListGridProps<T extends DataGridItem> {
   minWidth?: string;
   /** Extra plugins (row select, row click, row actions) and bridges (`reloadBridge`). */
   children?: React.ReactNode;
+  /** What a row opens in place, in a full-width row under it (`GridRowDetail`). */
+  detail?: GridRowDetailOptions<T>;
 }
 
 /**
@@ -67,6 +70,7 @@ export function ListGrid<T extends DataGridItem>({
   pageSize = GRID_PAGE_LIMITS[0],
   minWidth,
   children,
+  detail,
 }: ListGridProps<T>): React.ReactElement {
   const [container, findThemedRoot] = useThemedRoot();
   const style = minWidth
@@ -90,6 +94,7 @@ export function ListGrid<T extends DataGridItem>({
         <DataGridPaginationPlugin defaultLimit={pageSize} limits={[...GRID_PAGE_LIMITS]} />
         <DataGridEmptyStatePlugin component={empty} />
         {children}
+        {detail && <GridRowDetail<T> detail={detail} />}
       </DataGrid>
     </div>
   );

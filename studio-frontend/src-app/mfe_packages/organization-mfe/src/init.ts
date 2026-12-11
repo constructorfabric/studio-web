@@ -25,7 +25,7 @@ import { OverviewApiService } from './api/OverviewApiService';
 import { BackgroundApiService } from './api/BackgroundApiService';
 import { InboxApiService } from './api/InboxApiService';
 import { OrganizationSettingsApiService } from './api/OrganizationSettingsApiService';
-import { AccountsApiService, authShared } from '@constructor-studio/mfe-shared';
+import { AccountsApiService, TenantRemovalApiService, authShared } from '@constructor-studio/mfe-shared';
 
 // Register API services BEFORE build — mock plugin syncs during build(),
 // so services must already be present for mock activation to find them
@@ -35,6 +35,8 @@ apiRegistry.register(OverviewApiService);
 apiRegistry.register(BackgroundApiService);
 apiRegistry.register(InboxApiService);
 apiRegistry.register(OrganizationSettingsApiService);
+// studio-organizations deletes a workspace or the organization, with what it holds.
+apiRegistry.register(TenantRemovalApiService);
 apiRegistry.initialize();
 
 // Create only the local MFE app shell.

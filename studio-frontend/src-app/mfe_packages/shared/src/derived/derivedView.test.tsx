@@ -35,6 +35,13 @@ describe('derived view', () => {
     expect(agoText(null, now)).toBeNull();
   });
 
+  it('names the unit in the reader language, English staying compact', () => {
+    const now = Date.parse('2026-11-24T12:00:00Z');
+    expect(agoText('2026-11-24T09:00:00Z', now, 'en')).toBe('3 h');
+    expect(agoText('2026-11-24T11:55:00Z', now, 'ru')).toBe('5 мин');
+    expect(agoText('2026-11-24T09:00:00Z', now, 'ar')).toBe('3 ساعات');
+  });
+
   it('shows what it was computed from and asks for another computation', () => {
     const onRefresh = vi.fn();
     const { container, getByLabelText } = render(

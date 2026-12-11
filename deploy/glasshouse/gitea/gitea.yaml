@@ -1,0 +1,163 @@
+# Gitea beside Studio on TEST (namespace studio-test): the installation's Git,
+# where vendor snapshots land (docs/glasshouse/test-rollout.md). Applied by
+# scripts/glasshouse/test-gitea.sh; the admin and its token are made there.
+#
+# Served at https://studio-test.cfabric.org/gitea/ -- a path, not a host:
+# *.cfabric.org has no wildcard, so a new name needs DNS from the admin.
+# Gitea cannot serve a sub-path itself (it wants the prefix stripped) and
+# Traefik here runs no kubernetescrd provider (no Middleware), so an nginx
+# sidecar strips /gitea. TLS ends at Cloudflare, as for the portal.
+#
+# One replica, SQLite, its own claim on cinder-postgres (fsType set, so
+# fsGroup hands it to uid 1000, #854). Sizes fit studio-test's LimitRange
+# (max 4 CPU / 8Gi) and quota (16 CPU / 32Gi limits) with room to spare.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitea-proxy
+  namespace: studio-test
+  labels: { app.kubernetes.io/name: gitea, app.kubernetes.io/part-of: glasshouse }
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      client_max_body_size 1g;
+      location = /healthz { return 200 "ok\n"; }
+      location = /gitea { return 301 /gitea/; }
+      location /gitea/ {
+        proxy_pass http://127.0.0.1:3000/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 600s;
+      }
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitea-data
+  namespace: studio-test
+  labels: { app.kubernetes.io/name: gitea, app.kubernetes.io/part-of: glasshouse }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: cinder-postgres
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitea
+  namespace: studio-test
+  labels: { app.kubernetes.io/name: gitea, app.kubernetes.io/part-of: glasshouse }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: gitea }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: gitea, app.kubernetes.io/part-of: glasshouse }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gitea
+          image: gitea/gitea:28.4.0-rootless@sha256:15ab7fadb44981a2b781f40c712cad07066197f395100ea1c6326e14e5bb073a
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          env:
+            - { name: GITEA__security__INSTALL_LOCK, value: "true" }
+            - { name: GITEA__database__DB_TYPE, value: sqlite3 }
+            - { name: GITEA__server__HTTP_PORT, value: "3000" }
+            - { name: GITEA__server__DOMAIN, value: studio-test.cfabric.org }
+            - { name: GITEA__server__ROOT_URL, value: "https://studio-test.cfabric.org/gitea/" }
+            - { name: GITEA__server__DISABLE_SSH, value: "true" }
+            - { name: GITEA__server__START_SSH_SERVER, value: "false" }
+            - { name: GITEA__server__OFFLINE_MODE, value: "true" }
+            - { name: GITEA__service__DISABLE_REGISTRATION, value: "true" }
+            - { name: GITEA__service__REQUIRE_SIGNIN_VIEW, value: "true" }
+            - { name: GITEA__service__DEFAULT_ALLOW_CREATE_ORGANIZATION, value: "false" }
+            - { name: GITEA__session__COOKIE_SECURE, value: "true" }
+            - { name: GITEA__repository__DEFAULT_BRANCH, value: main }
+            - { name: GITEA__repository__DEFAULT_PRIVATE, value: private }
+            - { name: GITEA__picture__DISABLE_GRAVATAR, value: "true" }
+            - { name: GITEA__log__LEVEL, value: Warn }
+          ports:
+            - { name: gitea, containerPort: 3000 }
+          readinessProbe:
+            httpGet: { path: /api/healthz, port: gitea }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/healthz, port: gitea }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/gitea, subPath: data }
+            - { name: data, mountPath: /etc/gitea, subPath: config }
+        - name: proxy
+          image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          volumeMounts:
+            - { name: proxy, mountPath: /etc/nginx/conf.d }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: gitea-data }
+        - name: proxy
+          configMap: { name: gitea-proxy }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitea
+  namespace: studio-test
+  labels: { app.kubernetes.io/name: gitea, app.kubernetes.io/part-of: glasshouse }
+spec:
+  selector: { app.kubernetes.io/name: gitea }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gitea
+  namespace: studio-test
+  labels: { app.kubernetes.io/name: gitea, app.kubernetes.io/part-of: glasshouse }
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: studio-test.cfabric.org
+      http:
+        paths:
+          - path: /gitea
+            pathType: Prefix
+            backend:
+              service: { name: gitea, port: { name: http } }

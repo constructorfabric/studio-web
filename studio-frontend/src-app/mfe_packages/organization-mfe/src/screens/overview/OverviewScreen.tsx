@@ -29,6 +29,7 @@ import {
 } from '@gears-frontx/react';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import {
+  AccountsApiService,
   isRunEnding,
   KitContentSlot,
   openPlace,
@@ -130,6 +131,10 @@ function OrganizationOverview({
   // attention: read again, from the organization on screen's live channel.
   useStudioEventRefresh(isRunEnding, () => void read.refetch());
   const o: OrgOverview | undefined = read.data;
+  // The name is the tenant's, the read Settings refetches after a rename: the
+  // overview's own copy is as old as the overview and stays until a reload.
+  const tenant = useApiQuery(apiRegistry.getService(AccountsApiService).getTenant({ tenantId: organizationId }));
+  const title = tenant.data?.name || o?.name || name;
   const words: SayOptions = {
     language,
     money: (value, currency) => money(value, currency, language),
@@ -145,7 +150,7 @@ function OrganizationOverview({
     <div className={styles.screen} data-org-overview>
       <header className={styles.header}>
         <h2 className={styles.title} title={t('about')}>
-          {o?.name ?? name}
+          {title}
         </h2>
         {o ? (
           <Badge variant={others.length > 0 ? 'warning' : 'success'} dot data-attention-status>

@@ -13,8 +13,19 @@ const h = vi.hoisted(() => ({
   setLogo: vi.fn(),
   deleteLogo: vi.fn(),
   openScreen: vi.fn(),
+  openPlace: vi.fn(),
   service: undefined as unknown,
-  dialogs: {} as Record<string, { open: boolean; onSave?: (n: string) => Promise<unknown>; onConfirm?: () => Promise<unknown>; title?: string }>,
+  dialogs: {} as Record<
+    string,
+    {
+      open: boolean;
+      onSave?: (n: string) => Promise<unknown>;
+      onConfirm?: () => Promise<unknown>;
+      title?: string;
+      name?: string;
+      body?: React.ReactNode;
+    }
+  >,
 }));
 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
@@ -26,7 +37,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
       getMe: { kind: 'me' },
       getWorkspaces: () => ({ kind: 'workspaces' }),
       renameTenant: (id: string) => ({ fetch: (body: unknown) => h.rename(id, body) }),
-      deleteTenant: (id: string) => ({ fetch: () => h.remove(id) }),
+      deleteOrganization: (id: string, cascade: boolean) => ({ fetch: () => h.remove(id, cascade) }),
       requestConversion: (id: string) => ({ fetch: (body: unknown) => h.conversion(id, body) }),
       logo: () => ({ fetch: () => h.logo() }),
       setLogo: (id: string) => ({ fetch: (body: unknown) => h.setLogo(id, body) }),
@@ -41,6 +52,14 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useOrganization: () => ({ org: h.org.current, loading: false }),
   openScreen: h.openScreen,
+  openPlace: h.openPlace,
+}));
+
+vi.mock('@constructor-studio/mfe-shared/page', () => ({
+  DeleteTenantDialog: (props: { open: boolean; name: string; body: React.ReactNode; onConfirm: () => Promise<unknown> }) => {
+    h.dialogs.delete = props;
+    return null;
+  },
 }));
 
 vi.mock('../../i18n', () => {
@@ -56,7 +75,7 @@ vi.mock('../../components/dialogs', async (importOriginal) => ({
     return null;
   },
   ConfirmDialog: (props: { open: boolean; title: string; onConfirm: () => Promise<unknown> }) => {
-    h.dialogs[props.title.startsWith('delete') ? 'delete' : 'mode'] = props;
+    h.dialogs.mode = props;
     return null;
   },
 }));
@@ -160,15 +179,25 @@ describe('Organization › Settings', () => {
     expect(document.querySelector('[data-org-mode]')).toBeNull();
   });
 
-  it('deletes after the confirmation and says the organization is gone', async () => {
+  it('names what goes, deletes it all with the organization, and leaves for the home organization', async () => {
+    // Two workspaces with three projects between them, and one project straight under the organization.
+    h.queries.tenant = tenant({ child_count: 3 });
+    h.queries.workspaces = { data: { items: [{ id: 'w1', child_count: 2 }, { id: 'w2', child_count: 1 }] } };
     render(<SettingsScreen />);
     fireEvent.click(document.querySelector('[data-org-delete]')!);
     expect(h.dialogs.delete.open).toBe(true);
+    // The name typed back is the organization's as kept.
+    expect(h.dialogs.delete.name).toBe('Fabric Inc');
+    const { container } = render(<>{h.dialogs.delete.body}</>);
+    expect(container.querySelector('[data-org-delete-holds]')?.textContent).toBe(
+      'delete_holds {"workspaces":"holds_workspaces 2","projects":"holds_projects 4"}'
+    );
     await act(async () => {
       await h.dialogs.delete.onConfirm!();
     });
-    expect(h.remove).toHaveBeenCalledWith('org-1');
+    expect(h.remove).toHaveBeenCalledWith('org-1', true);
     expect(document.querySelector('[data-org-deleted]')).toBeTruthy();
+    expect(h.openPlace).toHaveBeenCalledWith(null, { organizationId: 'root' });
   });
 
   it("opens Admin's sections and the workspaces", () => {

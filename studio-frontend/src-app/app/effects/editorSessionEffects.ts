@@ -28,6 +28,7 @@ import {
   isNotFound,
   parseProblemDetails,
   readCursor,
+  refusalReason,
   sessionSources,
   type ProjectConfig,
   type ProjectSource,
@@ -37,6 +38,9 @@ import {
   type StudioRunState,
 } from '@constructor-studio/mfe-shared';
 import { StudioSessionApiService, type StudioSession } from '@/app/api';
+import { ideRefusedHere } from '@/app/config/constructBrowser';
+import { env } from '@/app/config/env';
+import { ideUrlFor } from '@/app/config/ideLayout';
 import { shellPort } from '@/app/ports/shellPorts';
 import type { EditorChannel, EditorOpen, EditorRuntime, EditorTheme } from '@/app/ports/editorPort';
 import { liveChannel } from '@/app/live/liveChannel';
@@ -52,14 +56,20 @@ import {
   editorSessionFailed,
   editorSessionLaunching,
   editorSessionReady,
+  editorSessionReloaded,
   editorSessionReset,
   editorSessionRuntime,
   editorSessionShown,
+  editorSessionStage,
   readEditorSession,
+  type EditorLaunchStage,
   type EditorSessionFailure,
 } from '@/app/slices/editorSessionSlice';
+import { launchStageOf } from '@/app/mfe/editorLaunchSteps';
 
 const POLL_INTERVAL_MS = 2_000;
+/** How often the sources' clone status is read again while the session clones them and the loader shows it. */
+const CLONE_POLL_MS = 5_000;
 const RECORD_DEADLINE_MS = 3 * 60_000;
 /** Consecutive reads of the run or the record that may fail (not 404) before the wait ends: ten seconds of 401, 403 or 5xx. */
 const MAX_READ_FAILURES = 5;
@@ -70,6 +80,16 @@ const MAX_READ_FAILURES = 5;
  * of seconds before the IDE loads and answers.
  */
 const ANSWER_DEADLINE_MS = 2 * 60_000;
+/**
+ * How long the IDE in the frame may stay silent before the frame is drawn
+ * again, once per launch, on a session asked for anew. A warm Theia answers
+ * in about ten seconds from its container's start (Test, 2026-12-02); a frame
+ * still silent after this sits on a session that went away under it (a
+ * launch that reused one being stopped) or on a load the bridge missed.
+ * The relaunch is the same idempotent `POST`: a live session comes back as it
+ * is, a gone one is started again with a fresh address.
+ */
+const RELOAD_AFTER_MS = 40_000;
 
 /**
  * The frame the editor's bridge attaches to: the one whose address is the
@@ -87,6 +107,12 @@ export interface EditorScope {
   projectId: string | null;
   orgId: string | null;
   editor: boolean;
+  /**
+   * Whether this Studio has an editor screen at all (a kit declares one): a
+   * project opened elsewhere then starts its session in the background, so
+   * Open IDE finds it up. Left out: no background start.
+   */
+  ide?: boolean;
   /** What the editor shows; told to the IDE when its kind is one the editor opens. */
   artifact: StudioArtifact | null;
   /**
@@ -131,10 +157,13 @@ function endOf(read: StudioRun | 'gone' | null): Outcome | null {
 }
 
 
+/** The backend's refusal of a browser it does not open IDEs in (`studio_session/device.rs`). */
+const DEVICE_NOT_TRUSTED = 'DEVICE_NOT_TRUSTED';
+
 function launchRefusal(error: unknown): EditorSessionFailure {
-  return isNotFound(error)
-    ? { kind: 'unavailable' }
-    : { kind: 'refused', detail: parseProblemDetails(error).detail };
+  if (isNotFound(error)) return { kind: 'unavailable' };
+  if (refusalReason(error) === DEVICE_NOT_TRUSTED) return { kind: 'device' };
+  return { kind: 'refused', detail: parseProblemDetails(error).detail };
 }
 
 export function createEditorSession(app: FrontXApp): EditorSession {
@@ -161,6 +190,9 @@ export function createEditorSession(app: FrontXApp): EditorSession {
   let runtime: EditorRuntime | null = null;
   let answered = false;
   let answerTimer: ReturnType<typeof setTimeout> | undefined;
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  /** This launch has drawn its frame again once already (`RELOAD_AFTER_MS`); never twice. */
+  let reloadedOnce = false;
   let token: string | undefined;
   /** The session the frame shows, and its address: kept for Reload and Stop, never in the store. */
   let live: { sessionId: string; url: string } | null = null;
@@ -192,21 +224,43 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     return { repos: sessionSources(sources, connections.items), sources };
   };
 
+  /** What the launch in flight does with the readiness run's phase: the loader's step. */
+  let runPhase: (phase: string | null | undefined) => void = () => undefined;
+  let cloneTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopCloneReads = (): void => {
+    clearTimeout(cloneTimer);
+    cloneTimer = undefined;
+  };
+
   /**
-   * The project's sources whose last clone failed, into the status, from the
-   * kit that fills `editor.cloneProblems`; best effort: no such kit, or a
-   * failed read, says nothing.
+   * The project's sources with their last clone, into the status, from the
+   * kit that fills `editor.cloneStatus`; best effort: no such kit, or a
+   * failed read, says nothing. Read again every few seconds while the
+   * session is cloning (its container runs) and a source has no outcome yet.
    */
   const readClones = async (projectId: string, superseded: () => boolean): Promise<void> => {
-    const read = shellPort('editor.cloneProblems');
+    const read = shellPort('editor.cloneStatus');
     if (!read) return;
+    stopCloneReads();
     try {
-      const problems = await read(projectId);
+      const clones = await read(projectId);
       if (superseded()) return;
-      dispatch(editorSessionClones(problems));
+      dispatch(editorSessionClones(clones));
+      const { phase, stage } = readEditorSession(app);
+      const cloning = phase === 'launching' && (stage === 'editor' || stage === 'opening');
+      if (cloning && clones.some((clone) => clone.state === 'never')) {
+        cloneTimer = setTimeout(() => void readClones(projectId, superseded), CLONE_POLL_MS);
+      }
     } catch (error) {
       console.warn('[editor-session] clone status unreadable:', errorMessage(error));
     }
+  };
+
+  /** The step the loader shows; a new one reads the sources' clone status again. */
+  const advance = (stage: EditorLaunchStage | null, projectId: string, superseded: () => boolean): void => {
+    if (!stage || superseded() || readEditorSession(app).stage === stage) return;
+    dispatch(editorSessionStage(stage));
+    void readClones(projectId, superseded);
   };
 
   /** The run on the stream from `cursor`; read every two seconds when the stream cannot answer */
@@ -216,7 +270,10 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       const follower = createRunFollower({
         events: events(),
         tasks: tasks(),
-        onRun: ({ state, error }) => answer(state, error),
+        onRun: ({ state, error, phase }) => {
+          if (!settled && !superseded()) runPhase(phase);
+          answer(state, error);
+        },
         onLost: (_runId, error) => settle(isNotFound(error) ? RUN_GONE : UNREADABLE),
         onReadFailed: (_runId, error, failures) => {
           // Not a deadline on the run: reads that keep failing would otherwise spin here unseen.
@@ -283,6 +340,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     if (superseded()) return null;
     // Unreadable is not "not ended yet": the run may have ended before the cursor, and the stream would never say. Poll.
     if (read === null) return waitForRun(runId, null, superseded);
+    if (read !== 'gone') runPhase(read.progress);
     const ended = endOf(read);
     if (!ended) return waitForRun(runId, cursor, superseded);
     if (ended.ready || !retrying || ended === RUN_GONE) return ended;
@@ -308,6 +366,8 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     retrying: boolean,
     superseded: () => boolean
   ): Promise<Launched | null> => {
+    // The backend would refuse this browser (`DEVICE_NOT_TRUSTED`): say so without asking it.
+    if (ideRefusedHere()) return { ready: false, failure: { kind: 'device' } };
     const cursor = await readCursor(events(), 'editor-session');
     let read: Awaited<ReturnType<typeof readSources>>;
     try {
@@ -339,6 +399,8 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     if (session.state === 'running') return { ready: true, url, sessionId };
     if (session.state !== 'starting') return { ready: false, failure: { kind: 'stopped' } };
     dispatch(editorSessionLaunching());
+    advance('workspace', projectId, superseded);
+    runPhase = (phase) => advance(launchStageOf(phase), projectId, superseded);
     const waited = session.ready_run_id
       ? await followRun(session.ready_run_id, cursor, retrying, superseded)
       : await waitForRecord(session.id, superseded);
@@ -346,20 +408,30 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     return waited.ready ? { ready: true, url, sessionId } : waited;
   };
 
-  const launch = async (projectId: string, orgId: string, retrying: boolean): Promise<void> => {
+  const launch = async (projectId: string, orgId: string, retrying: boolean, reloading = false): Promise<void> => {
     if (!apiRegistry.has(StudioSessionApiService)) return;
+    // A launch somebody asked for may reload its frame once again; the reload's own launch may not.
+    if (!reloading) {
+      reloadedOnce = false;
+      if (readEditorSession(app).reloaded) dispatch(editorSessionReloaded(false));
+    }
     generation += 1;
     const mine = generation;
     const superseded = (): boolean => generation !== mine;
     inFlight = true;
+    // A new launch starts its steps over.
+    if (readEditorSession(app).stage !== null) dispatch(editorSessionStage(null));
     // Drawn at once only when somebody is waiting on an answer; otherwise from the address on, until the IDE answers.
     if (retrying || readEditorSession(app).phase === 'failed') dispatch(editorSessionLaunching());
     try {
       const outcome = await reuseOrLaunch(projectId, orgId, retrying, superseded);
       if (!outcome || superseded()) return;
       if (outcome.ready) {
-        live = { sessionId: outcome.sessionId, url: outcome.url };
-        publishFrameUrl(app, outcome.url);
+        // On Glasshouse the IDE opens in its own layout; reload keeps the same address.
+        live = { sessionId: outcome.sessionId, url: ideUrlFor(outcome.url, env.edition) };
+        // The session is up: what is left is the IDE in the frame loading and answering.
+        advance('opening', projectId, superseded);
+        publishFrameUrl(app, live.url);
         // Up for the backend; ready once the IDE in the frame says so.
         awaitAnswer();
       } else {
@@ -378,7 +450,27 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     }
   };
 
-  const clearAnswerTimer = (): void => clearTimeout(answerTimer);
+  const clearAnswerTimer = (): void => {
+    clearTimeout(answerTimer);
+    clearTimeout(reloadTimer);
+  };
+
+  /**
+   * Once per launch: the frame is taken away, the session asked for again
+   * (the launch `POST` is idempotent: a live one answers as it is, a gone one
+   * starts anew with a fresh address and token), and a new frame drawn on
+   * what comes back. The loader says so. Before this, a frame on a session
+   * that went away under it showed "Opening" until the two-minute deadline,
+   * and a frame whose first load the bridge missed was never greeted at all.
+   */
+  const reloadOnce = (why: string): void => {
+    if (answered || inFlight || reloadedOnce || !project || !org) return;
+    reloadedOnce = true;
+    console.warn(`[editor-session] ${why}; opening the IDE once more`);
+    dispatch(editorSessionReloaded(true));
+    publishFrameUrl(app, null);
+    void launch(project, org, false, true);
+  };
 
   const armAnswerTimer = (): void => {
     clearAnswerTimer();
@@ -387,6 +479,25 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       if (answered || inFlight) return;
       dispatch(editorSessionFailed({ kind: 'unanswered' }));
     }, ANSWER_DEADLINE_MS);
+    if (!reloadedOnce) {
+      reloadTimer = setTimeout(() => reloadOnce(`no answer from the IDE in ${RELOAD_AFTER_MS / 1000} s`), RELOAD_AFTER_MS);
+    }
+  };
+
+  /**
+   * A frame that loaded without its IDE answering: whether its session is
+   * still there. A 404 or a stopped record means the frame shows the proxy's
+   * "no such IDE session" or "upstream unreachable", which no wait mends.
+   */
+  const checkSessionUnder = async (sessionId: string, mine: () => boolean): Promise<void> => {
+    let gone = false;
+    try {
+      const record = await sessions().session({ sessionId }).fetch({ staleTime: 0 });
+      gone = record?.state === 'stopped';
+    } catch (error) {
+      gone = isNotFound(error);
+    }
+    if (gone && mine() && !answered) reloadOnce('the session under the frame is gone');
   };
 
   // @cpt-begin:cpt-studiofrontend-flow-editor-bridge-open:p1:inst-3
@@ -405,8 +516,35 @@ export function createEditorSession(app: FrontXApp): EditorSession {
   const abandon = (): void => {
     generation += 1;
     inFlight = false;
+    runPhase = () => undefined;
     stopWait?.();
     clearAnswerTimer();
+    stopCloneReads();
+  };
+
+  /** Projects whose session this tab has started (or opened) already: one background start each. */
+  const warmed = new Set<string>();
+
+  /**
+   * Starts the project's session without opening it, so Open IDE attaches to
+   * one that is up instead of waiting for a Pod and a cold IDE. The launch is
+   * the same idempotent `POST` the editor makes; the backend serializes two
+   * that race. Silent: a refusal (sessions off, no capacity, terms pending) is
+   * the editor's to explain when it is opened. One left unopened is stopped
+   * by the backend's idle reaper (`idle_session_secs`).
+   */
+  const prewarm = (projectId: string, orgId: string): void => {
+    if (warmed.has(projectId)) return;
+    warmed.add(projectId);
+    if (!apiRegistry.has(StudioSessionApiService) || ideRefusedHere()) return;
+    void (async () => {
+      try {
+        const { repos } = await readSources(projectId, orgId);
+        await sessions().launch.fetch({ workspace_id: projectId, repos });
+      } catch (error) {
+        console.info('[editor-session] background start skipped:', errorMessage(error));
+      }
+    })();
   };
 
   /** What the IDE is asked to open, as `{ kind, ref }` and how the editor addresses the kind; the kit says it. */
@@ -506,7 +644,9 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       // A disposed bridge reports nothing, so these come from the current frame only.
       onAnswer: () => {
         answered = true;
+        reloadedOnce = false;
         clearAnswerTimer();
+        stopCloneReads();
         dispatch(editorSessionReady());
       },
       onReload: () => {
@@ -542,8 +682,16 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     // A frame that has just been made has not answered yet.
     dispatch(editorSessionLaunching());
     armAnswerTimer();
+    // Each load before the answer: is the session the frame shows still there?
+    const shownSession = live?.sessionId;
+    const onLoad = (): void => {
+      if (answered || !shownSession) return;
+      void checkSessionUnder(shownSession, () => bridge === mine);
+    };
+    element.addEventListener('load', onLoad);
 
     return () => {
+      element.removeEventListener('load', onLoad);
       unsubscribeTheme();
       unsubscribeAuth?.();
       mine.dispose();
@@ -555,7 +703,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
   };
   // @cpt-end:cpt-studiofrontend-flow-editor-bridge-open:p1:inst-4
 
-  const sync = ({ projectId, orgId, editor, artifact, opens }: EditorScope): void => {
+  const sync = ({ projectId, orgId, editor, ide = false, artifact, opens }: EditorScope): void => {
     if (projectId !== project) {
       if (project !== null) publishFrameUrl(app, null);
       live = null;
@@ -563,6 +711,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       abandon();
       project = projectId;
       entered = false;
+      reloadedOnce = false;
       dispatch(editorSessionReset());
     }
     org = orgId;
@@ -570,11 +719,15 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     if (readEditorSession(app).shown !== shown) dispatch(editorSessionShown(shown));
     if (!shown) {
       entered = false;
+      // Any other screen of a project: its session starts in the background, once per tab.
+      if (ide && projectId && orgId && !inFlight && !live) prewarm(projectId, orgId);
       return;
     }
     showArtifact(artifact, opens);
     if (entered || !projectId || !orgId) return;
     entered = true;
+    // Opened for real: no background start for it after this.
+    warmed.add(projectId);
     if (!inFlight) void launch(projectId, orgId, false);
   };
 

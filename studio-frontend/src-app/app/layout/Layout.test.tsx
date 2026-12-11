@@ -29,10 +29,13 @@ vi.mock('./OrganizationAccessGate', () => ({
   useHasNoOrganization: () => noOrganization.value,
 }));
 
-vi.mock('@/app/preferences/shellLayout', () => ({
+vi.mock('@/app/preferences/shellLayout', async (importOriginal) => ({
+  shownLayout: (await importOriginal<typeof import('@/app/preferences/shellLayout')>()).shownLayout,
   useShellLayout: () => [shell.layout, vi.fn()],
   useSidebarCollapsed: () => [shell.collapsed, vi.fn()],
 }));
+const editor = vi.hoisted(() => ({ shown: false }));
+vi.mock('@/app/mfe/EditorActions', () => ({ useEditorShown: () => editor.shown }));
 vi.mock('./sidebar/recentProjects', () => ({ useRecordRecentProject: () => undefined }));
 vi.mock('./sidebar/SidebarLayout', () => ({
   useNarrowViewport: () => shell.narrow,
@@ -58,6 +61,7 @@ describe('Layout', () => {
     shell.layout = 'top';
     shell.collapsed = false;
     shell.narrow = false;
+    editor.shown = false;
   });
 
   it("draws the level's tabs between the top bar and the screen (the name is in the path)", () => {
@@ -86,6 +90,23 @@ describe('Layout', () => {
     expect(screen.getByTestId('access-gate')).toBeTruthy();
   });
 
+  // A phone: the top bar's path and buttons do not fit, the drawer does.
+  it('draws the sidebar as a drawer under 900px even where the top bar was chosen', () => {
+    shell.narrow = true;
+    renderLayout();
+    expect(screen.queryByTestId('top-bar')).toBeNull();
+    expect(screen.queryByTestId('level-tabs')).toBeNull();
+    expect(screen.getByTestId('sidebar').getAttribute('data-narrow')).toBe('true');
+    expect(screen.getByTestId('screen-bar')).toBeTruthy();
+    expect(screen.getByTestId('mounted-screen')).toBeTruthy();
+  });
+
+  it('keeps the top bar on a wide window where it was chosen', () => {
+    renderLayout();
+    expect(screen.getByTestId('top-bar')).toBeTruthy();
+    expect(screen.queryByTestId('sidebar')).toBeNull();
+  });
+
   describe('the sidebar layout', () => {
     it('puts the sidebar beside the screen and the bar that names it over it, with no top bar or tab row', () => {
       shell.layout = 'sidebar';
@@ -97,12 +118,21 @@ describe('Layout', () => {
       expect(screen.getByTestId('mounted-screen')).toBeTruthy();
     });
 
-    it('gives the tab row back to the screen when the sidebar is folded to its rail', () => {
+    it('keeps the one-line bar and no tab row when the sidebar is folded to its rail', () => {
       shell.layout = 'sidebar';
       shell.collapsed = true;
       renderLayout();
       expect(screen.getByTestId('sidebar').getAttribute('data-rail')).toBe('true');
-      expect(screen.getByTestId('level-tabs')).toBeTruthy();
+      expect(screen.getByTestId('screen-bar')).toBeTruthy();
+      expect(screen.queryByTestId('level-tabs')).toBeNull();
+    });
+
+    it('folds to its rail by itself over the IDE, whatever the person chose', () => {
+      shell.layout = 'sidebar';
+      shell.collapsed = false;
+      editor.shown = true;
+      renderLayout();
+      expect(screen.getByTestId('sidebar').getAttribute('data-rail')).toBe('true');
     });
 
     it('is a drawer under 900px, never a rail, its tabs in the drawer', () => {

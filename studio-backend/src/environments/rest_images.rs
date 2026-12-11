@@ -854,6 +854,7 @@ async fn plan_build(
             &profile,
             body.product_file.as_deref(),
             body.git_ref,
+            &body.refs,
             true,
             false,
         )

@@ -17,14 +17,17 @@ import { apiRegistry, useApiQuery, useMfeBridge } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, Skeleton } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
+  TenantRemovalApiService,
+  openPlace,
   openScreen,
   useOrganization,
   type OrganizationRef,
 } from '@constructor-studio/mfe-shared';
+import { DeleteTenantDialog } from '@constructor-studio/mfe-shared/page';
 import { OrganizationSettingsApiService } from '../../api/OrganizationSettingsApiService';
 import { ConfirmDialog, NameDialog, errText } from '../../components/dialogs';
 import { useSettingsTranslations } from '../../i18n';
-import { ADMIN_LINKS, LOGO_TYPES, base64Of, logoProblem, logoSrc, modeAction } from './model';
+import { ADMIN_LINKS, LOGO_TYPES, base64Of, heldBy, logoProblem, logoSrc, modeAction } from './model';
 import styles from './SettingsScreen.module.css';
 
 type Text = ReturnType<typeof useSettingsTranslations>['t'];
@@ -58,6 +61,7 @@ const OrganizationSettings: React.FC<{ org: OrganizationRef; t: Text }> = ({ org
   const bridge = useMfeBridge();
   const accounts = apiRegistry.getService(AccountsApiService);
   const settings = apiRegistry.getService(OrganizationSettingsApiService);
+  const removal = apiRegistry.getService(TenantRemovalApiService);
   const container = useRef<HTMLDivElement>(null);
   const tenant = useApiQuery(accounts.getTenant({ tenantId: org.id }), { staleTime: 0 });
   const me = useApiQuery(accounts.getMe);
@@ -77,6 +81,7 @@ const OrganizationSettings: React.FC<{ org: OrganizationRef; t: Text }> = ({ org
   const isHome = me.data?.subject_tenant_id === org.id;
   const mode = modeAction(selfManaged, isHome);
   const labels = { cancel: t('cancel'), close: t('close') };
+  const held = heldBy(tenant.data?.child_count, workspaces.data?.items);
 
   const request = async () => {
     if (mode.kind !== 'request') return;
@@ -259,16 +264,38 @@ const OrganizationSettings: React.FC<{ org: OrganizationRef; t: Text }> = ({ org
         onConfirm={request}
         onClose={() => setAskingMode(false)}
       />
-      <ConfirmDialog
+      <DeleteTenantDialog
         open={deleting}
         title={t('delete_confirm', { name })}
-        body={t('delete_confirm_body')}
+        body={
+          <>
+            <p>{t('delete_confirm_body')}</p>
+            <p data-org-delete-holds>
+              {held === null
+                ? t('delete_holds_unknown')
+                : held.workspaces + held.projects === 0
+                  ? t('delete_holds_nothing')
+                  : t('delete_holds', {
+                      workspaces: t.count('holds_workspaces', held.workspaces),
+                      projects: t.count('holds_projects', held.projects),
+                    })}
+            </p>
+            <p>{t('delete_keeps')}</p>
+          </>
+        }
+        name={name}
+        typePrompt={t('delete_type_name', { name })}
         confirmLabel={t('delete')}
+        busyLabel={t('deleting')}
         labels={labels}
         container={container}
         onConfirm={async () => {
-          await accounts.deleteTenant(org.id).fetch(undefined);
+          // What it holds was named above, so it goes with it.
+          await removal.deleteOrganization(org.id, true).fetch(undefined);
           setDeleted(true);
+          // Up and out: to the caller's home organization, which this is not.
+          const home = me.data?.subject_tenant_id;
+          if (home && home !== org.id) openPlace(bridge, { organizationId: home });
         }}
         onClose={() => setDeleting(false)}
       />

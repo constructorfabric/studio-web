@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { listMfePackages } from './lib/kits-layout.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const mfeRoot = path.join(repoRoot, 'src-app/mfe_packages');
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 // Per-MFE type-check timeout. Type-checking rarely takes more than a couple
@@ -96,16 +96,13 @@ function parseTimeoutValue(raw) {
 }
 
 async function discoverMfeProjects() {
-  const entries = await readdir(mfeRoot, { withFileTypes: true }).catch(() => []);
+  // src-app/mfe_packages/<name> and a kit's ../kits/<slug>/mfe.
+  const entries = listMfePackages(repoRoot);
   const projects = [];
   const missingTypeCheckScript = [];
 
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-
-    const cwd = path.join(mfeRoot, entry.name);
+    const cwd = entry.dir;
     const packageJsonPath = path.join(cwd, 'package.json');
     let packageJson;
 

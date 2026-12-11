@@ -125,6 +125,15 @@ pub fn build_index(docs: &[SourceDoc<'_>]) -> ReferenceIndex {
                 ));
             }
         }
+        for line in prose_lines(doc.text) {
+            if let Some(id) = step_id(line.text) {
+                index.defined_ids.entry(id).or_default().push(Side::at(
+                    doc.path,
+                    line.number,
+                    line.text,
+                ));
+            }
+        }
         for line in code_or_prose_lines(doc.text) {
             for id in anchor_ids(line.text) {
                 index.defined_ids.entry(id).or_default().push(Side::at(
@@ -771,6 +780,32 @@ pub(super) fn defined_id(text: &str) -> Option<String> {
     is_id_shaped(id).then(|| id.to_string())
 }
 
+/// The identifier a numbered step names as its last word, after a dash, the
+/// way a feature's flows (CDSL) number their steps so code and other
+/// documents can point at one:
+///
+/// ```text
+/// 3. [ ] - `p1` - Show the list - `inst-terms-show-list`
+/// ```
+///
+/// It defines a step, not a requirement: the index knows it, so a reference
+/// to it resolves, and [`labelled_ids`] does not list it.
+pub(super) fn step_id(text: &str) -> Option<String> {
+    let t = text.trim_start();
+    let digits = t.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 || !t[digits..].starts_with(". ") {
+        return None;
+    }
+    let rest = t.trim_end().strip_suffix('`')?;
+    let open = rest.rfind('`')?;
+    let id = &rest[open + 1..];
+    let before = rest[..open].trim_end();
+    let after_dash = [" -", " \u{2014}", " \u{2013}"]
+        .iter()
+        .any(|d| before.ends_with(d));
+    (after_dash && is_id_shaped(id)).then(|| id.to_string())
+}
+
 /// `word-word-word…`: lower case, at least three segments. Plain words with
 /// hyphens are rarely back-ticked; identifiers almost always are.
 pub(super) fn is_id_shaped(s: &str) -> bool {
@@ -815,6 +850,17 @@ fn check_ids(
     out: &mut Vec<Finding>,
 ) {
     if families.is_empty() || defined_id(line.text).is_some() {
+        return;
+    }
+    // A table row that writes an identifier scheme out (`cpt-x-fr-*`,
+    // `cpt-x-<system>-comp-*`) explains the naming: its other identifiers
+    // are examples of the scheme, not references (a CyPilot guide's table).
+    // In prose a pattern sits beside real references, which still count.
+    if line.text.trim_start().starts_with('|')
+        && backticked(line.text)
+            .iter()
+            .any(|t| t.ends_with("-*") || t.contains('<'))
+    {
         return;
     }
     for id in backticked(line.text) {

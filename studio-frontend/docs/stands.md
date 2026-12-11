@@ -65,6 +65,16 @@ serves the same file with the stand's issuer. The app reads it through
 `scripts/lib/stands.ts`. `npm run preview` faces the same stand: Vite gives
 preview the dev server's proxy, and the plugin serves it the same `/env.js`.
 
+Besides the sign-in issuer, `/env.js` carries the installation's switches
+(`docker/10-runtime-env.sh`, read through `env.ts`). These are about
+what a person sees:
+
+| Variable | Helm value | Default | What |
+|---|---|---|---|
+| `STUDIO_DEV_OVERLAY` | `frontend.devOverlay` | off | FrontX's developer panel (the round button bottom right: theme, language, API mocks). Always there in a dev build (`npm run dev`); in a production image only when this is `true`. |
+| `STUDIO_REQUIRED_BROWSER_NAME` | `frontend.requiredBrowser.name` | unset: a neutral wording | The browser an IDE opens in where the installation requires one; the IDE tab names it to any other browser. Glasshouse: `Construct Browser` ([construct-browser.md](../../docs/glasshouse/construct-browser.md)). |
+| `STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL` | `frontend.requiredBrowser.downloadUrl` | unset: no download button | Where the IDE tab sends that other browser to get it. `STUDIO_CONSTRUCT_DOWNLOAD_URL` (`frontend.constructDownloadUrl`) is its deprecated name, read when this is unset. |
+
 One path is treated specially. `/studio/{id}/` is an IDE session. nginx
 rewrites it to the backend's `/cf/studio-session/v1/ide/{id}/`, and so does
 the proxy — on a stand `/cf` goes straight to the backend, and `local` is a

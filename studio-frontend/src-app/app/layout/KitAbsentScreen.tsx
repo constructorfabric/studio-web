@@ -26,6 +26,7 @@ import { useMountedExtensions } from '@/app/mfe/domainOccupancy';
 import { levelOf, type StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import {
   screenShows,
   typesNeeded,
@@ -48,6 +49,7 @@ export function itemOnScreen(
 
 export function KitAbsentScreen() {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const registered = useDomainExtensions(FRONTX_SCREEN_DOMAIN) as StudioScreenExtension[];
   const mounted = useMountedExtensions(FRONTX_SCREEN_DOMAIN)[0] as StudioScreenExtension | undefined;
   const section = useAppSelector(
@@ -61,7 +63,7 @@ export function KitAbsentScreen() {
 
   const kit = item.presentation.kit;
   const kitMissing = kit !== undefined && installed !== null && !installed.has(kit);
-  const label = item.presentation.label ?? item.presentation.route;
+  const label = screenLabel(item.presentation.label) || item.presentation.route;
   return (
     <div
       className="absolute inset-0 flex flex-col gap-2 bg-card p-6"

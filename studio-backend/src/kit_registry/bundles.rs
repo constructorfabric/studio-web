@@ -56,7 +56,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::kit_gdl::{FILE as KIT_GDL_FILE, read as read_kit_gdl};
-use super::service::{KitDescriptor, SHELF_ORGANIZATION, normalize_slug};
+use super::service::{KitDescriptor, SHELF_ORGANIZATION, is_shelf_kit, normalize_slug};
 
 /// A directory of kits, each a subdirectory with a `kit.gdl` (development).
 pub const BUNDLES_DIR_ENV: &str = "STUDIO_KIT_BUNDLES_DIR";
@@ -374,7 +374,7 @@ impl KitBundles {
             return None;
         };
         let (slug, version) = (&kit.slug, &kit.default_version);
-        let grant = if kit.shelf == SHELF_ORGANIZATION && kit.source != SOURCE_BUNDLE_DIR {
+        let grant = if is_shelf_kit(&kit.shelf) && kit.source != SOURCE_BUNDLE_DIR {
             self.org_grant(org?, slug, version)
         } else {
             self.grant(slug, version)

@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# gear-demo-ship -- ship this checkout's branch: push it, have Studio build it in
+# the organization's cluster, deploy that build, print where it answers.
+#
+# Glasshouse demo B (docs/glasshouse/demo-b.md). Runs in a terminal (or an
+# agent) of a hosted IDE session, in the checkout of the project's repository.
+# Nothing is built here and the session holds no token:
+#
+#   1. `git push` the current branch (the session's git credential helper),
+#      then wait until the remote has HEAD;
+#   2. ask the IDE for a grant (studio-session-api): someone at an IDE window
+#      allows it, and from then on THEIR WINDOW makes each call below with
+#      their own Studio token -- the token never enters this shell;
+#   3. POST /studio-environments/v1/builds?project_id= {environment_id, ref:
+#      <branch>}: a Job in the environment's cluster clones the branch, builds
+#      the project's images (its own Dockerfile + chart, ADR-0054 §7, or its
+#      gears) and publishes them under the environment's registry;
+#   4. follow GET /builds/{id}/log until GET /builds/{id} is passed or failed;
+#   5. POST /deployments {environment_id, profile, product, build}: the
+#      environment's run installs what the build published, recorded as the
+#      person's deployment;
+#   6. poll GET /deployments/{id}/status until it succeeds; print its hosts.
+#
+# The grant covers exactly those calls, for this project and this environment,
+# for 30 minutes, and is revoked on exit.
+#
+# Usage: gear-demo-ship [environment-id]
+#
+# Environment:
+#   STUDIO_ENVIRONMENT_ID  the environment, when not given as the argument
+#                          (portal › project › Environments)
+#   STUDIO_SESSION_DELEGATE set by the session's IDE: its delegation broker
+#   STUDIO_SESSION_API     the helper (default: studio-session-api beside this
+#                          script, else on PATH)
+#   STUDIO_WORKSPACE_ID    set by the session: the project
+#   GEAR_DEMO_REPO         the checkout (default: the current directory)
+#   GEAR_DEMO_REMOTE       default origin
+#   GEAR_DEMO_PROFILE      the build's profile (default: the one the project
+#                          binds to the environment, else prod)
+#   GEAR_DEMO_PRODUCT_FILE the product description, for a project on gears
+#   GEAR_DEMO_BUILD_SECS   how long to wait for the build (default 1200; the grant lasts 30 min)
+#   GEAR_DEMO_WAIT_SECS    how long to wait for the deploy (default 600)
+set -euo pipefail
+
+die() { echo "gear-demo-ship: $*" >&2; exit 1; }
+say() { echo "==> $*" >&2; }
+
+ENV_ID="${1:-${STUDIO_ENVIRONMENT_ID:-}}"
+[ -n "$ENV_ID" ] || die "usage: gear-demo-ship <environment-id> (or set STUDIO_ENVIRONMENT_ID)"
+[[ "$ENV_ID" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]] || die "'$ENV_ID' is not an environment id"
+PROJECT="${STUDIO_WORKSPACE_ID:-}"
+[ -n "$PROJECT" ] || die "STUDIO_WORKSPACE_ID is not set: run this in a Studio IDE session"
+[ -n "${STUDIO_SESSION_DELEGATE:-}" ] || die "no STUDIO_SESSION_DELEGATE: this IDE session cannot act for anyone (open it from the portal)"
+for tool in git node; do
+  command -v "$tool" >/dev/null || die "$tool is not in this image"
+done
+DELEGATE="${STUDIO_SESSION_API:-}"
+if [ -z "$DELEGATE" ]; then
+  for d in "$(dirname "${BASH_SOURCE[0]}")/studio-session-api" "$(command -v studio-session-api || true)"; do
+    [ -n "$d" ] && [ -f "$d" ] && { DELEGATE="$d"; break; }
+  done
+fi
+[ -n "$DELEGATE" ] || die "studio-session-api is not in this image"
+
+REPO="${GEAR_DEMO_REPO:-$PWD}"
+REMOTE="${GEAR_DEMO_REMOTE:-origin}"
+BUILD_SECS="${GEAR_DEMO_BUILD_SECS:-1200}"
+WAIT="${GEAR_DEMO_WAIT_SECS:-600}"
+Q="project_id=$PROJECT"
+ENVS="/studio-environments/v1"
+
+WORK="$(mktemp -d)"
+GRANT=""
+cleanup() {
+  [ -n "$GRANT" ] && node "$DELEGATE" revoke "$GRANT" >/dev/null 2>&1 || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+chmod 700 "$WORK"
+
+# api METHOD PATH [JSON-FILE] -> body on stdout; a refusal or non-2xx dies.
+api() { node "$DELEGATE" call "$GRANT" "$@" || die "$1 $2 failed (above)"; }
+# json FIELD < body -> the field (dotted path), empty when absent.
+json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let v=JSON.parse(s);for(const k of process.argv[1].split("."))v=v==null?v:v[k];process.stdout.write(v==null?"":Array.isArray(v)?v.join(" "):String(v))})' "$1"; }
+# payload FILE KEY=VALUE... -> a JSON object of the non-empty values.
+payload() { local out="$1"; shift; node -e 'const o={};for(const a of process.argv.slice(2)){const i=a.indexOf("=");const v=a.slice(i+1);if(v!=="")o[a.slice(0,i)]=v}require("fs").writeFileSync(process.argv[1],JSON.stringify(o))' "$out" "$@"; }
+
+# 1. The branch, on the remote.
+cd "$REPO"
+git rev-parse --git-dir >/dev/null 2>&1 || die "$REPO is not a git checkout (GEAR_DEMO_REPO)"
+BRANCH="$(git symbolic-ref --quiet --short HEAD)" || die "HEAD is detached: check out a branch"
+HEAD_SHA="$(git rev-parse HEAD)"
+git diff --quiet HEAD -- || say "uncommitted changes are not shipped: only $BRANCH at ${HEAD_SHA:0:12}"
+remote_sha() { git ls-remote "$REMOTE" "refs/heads/$BRANCH" 2>/dev/null | cut -f1; }
+if [ "$(remote_sha)" != "$HEAD_SHA" ]; then
+  say "pushing $BRANCH to $REMOTE"
+  git push "$REMOTE" "HEAD:refs/heads/$BRANCH" >&2 || die "git push failed"
+  for _ in $(seq 1 30); do
+    [ "$(remote_sha)" = "$HEAD_SHA" ] && break
+    sleep 2
+  done
+  [ "$(remote_sha)" = "$HEAD_SHA" ] || die "$REMOTE does not show $BRANCH at ${HEAD_SHA:0:12} yet"
+fi
+say "$BRANCH at ${HEAD_SHA:0:12} is on $REMOTE"
+
+# 2. As whom: whoever allows it at an IDE window.
+GRANT="$(node "$DELEGATE" grant "$ENV_ID" "gear-demo-ship $BRANCH")" || die "nobody allowed it"
+
+# 3. The build, in the environment's cluster.
+payload "$WORK/build.json" "environment_id=$ENV_ID" "ref=$BRANCH" \
+  "profile=${GEAR_DEMO_PROFILE:-}" "product_file=${GEAR_DEMO_PRODUCT_FILE:-}"
+B="$(api POST "$ENVS/builds?$Q" "$WORK/build.json")"
+BUILD="$(printf '%s' "$B" | json build_id)"
+[ -n "$BUILD" ] || die "the build answer has no build_id: $B"
+say "build $BUILD running in $(printf '%s' "$B" | json namespace)"
+
+# 4. Its log, as it grows, until it ends. A log line seen before is not
+#    printed again; the log is the end of each step's output, so it slides.
+printf '{}' > "$WORK/seen.json"
+deadline=$(( $(date +%s) + BUILD_SECS ))
+while :; do
+  if node "$DELEGATE" call "$GRANT" GET "$ENVS/builds/$BUILD/log?$Q" > "$WORK/log.json" 2>/dev/null; then
+    node -e '
+const fs=require("fs");const [logf,seenf]=process.argv.slice(1);
+const log=JSON.parse(fs.readFileSync(logf,"utf8"));const seen=JSON.parse(fs.readFileSync(seenf,"utf8"));
+for(const s of log.steps||[]){
+  const lines=(s.log||"").split("\n").filter(l=>l!=="");const prev=seen[s.step]||[];
+  let start=0;
+  if(prev.length){const last=prev[prev.length-1];const at=lines.lastIndexOf(last);start=at>=0?at+1:0;}
+  for(const l of lines.slice(start))process.stderr.write(`[${s.step}] ${l}\n`);
+  seen[s.step]=lines;
+}
+fs.writeFileSync(seenf,JSON.stringify(seen));' "$WORK/log.json" "$WORK/seen.json"
+  fi
+  B="$(api GET "$ENVS/builds/$BUILD?$Q")"
+  STATUS="$(printf '%s' "$B" | json status)"
+  case "$STATUS" in
+    passed) break ;;
+    failed|cancelled)
+      die "build $BUILD $STATUS at $(printf '%s' "$B" | json failure_step): $(printf '%s' "$B" | json failure)" ;;
+  esac
+  [ "$(date +%s)" -lt "$deadline" ] || die "build $BUILD still $STATUS after ${BUILD_SECS}s"
+  sleep 5
+done
+COMMIT="$(printf '%s' "$B" | json commit)"
+[ -z "$COMMIT" ] || [ "$COMMIT" = "$HEAD_SHA" ] || say "note: the build took $COMMIT, not ${HEAD_SHA:0:12} (the branch moved)"
+say "build $BUILD passed: $(printf '%s' "$B" | json chart_ref) $(printf '%s' "$B" | json chart_version)"
+
+# 5. Deploy what it published.
+payload "$WORK/deploy.json" "environment_id=$ENV_ID" "build=$BUILD" \
+  "profile=$(printf '%s' "$B" | json profile)" "product=$(printf '%s' "$B" | json product)" "commit=$COMMIT"
+# `product` may be empty (the build's): the backend reads it from the build.
+node -e 'const f=process.argv[1];const o=JSON.parse(require("fs").readFileSync(f,"utf8"));o.product??="";o.profile??="prod";require("fs").writeFileSync(f,JSON.stringify(o))' "$WORK/deploy.json"
+D="$(api POST "$ENVS/deployments?$Q" "$WORK/deploy.json")"
+DID="$(printf '%s' "$D" | json id)"
+STATE="$(printf '%s' "$D" | json state)"
+[ -n "$DID" ] || die "the deploy answer has no id: $D"
+say "deployment $DID: $STATE"
+[ "$STATE" = awaiting_approval ] && { say "the environment is protected: an administrator approves it in the portal"; exit 0; }
+
+# 6. Until it runs.
+deadline=$(( $(date +%s) + WAIT ))
+while :; do
+  S="$(api GET "$ENVS/deployments/$DID/status?$Q")"
+  STATE="$(printf '%s' "$S" | json deployment.state)"
+  case "$STATE" in
+    succeeded) break ;;
+    failed|declined|cancelled)
+      die "deployment $DID $STATE: $(printf '%s' "$S" | json deployment.outcome) $(printf '%s' "$S" | json problems)" ;;
+  esac
+  [ "$(date +%s)" -lt "$deadline" ] || die "deployment $DID still $STATE after ${WAIT}s"
+  sleep 5
+done
+HOSTS="$(printf '%s' "$S" | json hosts)"
+say "running: build $BUILD, deployment $DID"
+if [ -n "$HOSTS" ]; then
+  for h in $HOSTS; do echo "https://$h/"; done
+else
+  say "the release has no ingress host (see the portal's Deploys tab)"
+fi

@@ -219,6 +219,7 @@ pub fn plugin_instances() -> Vec<Value> {
         ("studio-connector", connectors::GITLAB_INSTANCE_ID),
         ("studio-connector", connectors::GITHUB_INSTANCE_ID),
         ("studio-connector", connectors::BITBUCKET_INSTANCE_ID),
+        ("studio-connector", connectors::GITEA_INSTANCE_ID),
         ("studio-connector", connectors::SLACK_INSTANCE_ID),
         ("studio-connector", connectors::SLACK_WEBHOOK_INSTANCE_ID),
         ("studio-connector", connectors::ZULIP_INSTANCE_ID),

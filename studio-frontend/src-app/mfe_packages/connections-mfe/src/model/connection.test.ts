@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { Github, Plug, Slack, Webhook } from 'lucide-react';
+import { Coffee, Github, Plug, Slack, Sparkles, Webhook } from 'lucide-react';
 import { healthTone, iconFor } from './connection';
 
 describe('provider glyphs', () => {
   it('draws a known provider with its own icon', () => {
     expect(iconFor('github')).toBe(Github);
     expect(iconFor('slack')).toBe(Slack);
+    expect(iconFor('llm-gateway')).toBe(Sparkles);
+    expect(iconFor('token-factory')).toBe(Sparkles);
+    expect(iconFor('gitea')).toBe(Coffee);
   });
 
   it('draws every webhook variant as a webhook, not as its platform', () => {

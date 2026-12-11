@@ -57,3 +57,6 @@ for which Studio the dev server talks to and the `STUDIO_STAND` switch
 ([ADR-0031](../../docs/adr/0031-the-portal-is-developed-against-a-shared-stand.md)).
 It lives here for the same reason the pages above do — it is ours, not the
 template's.
+
+[`phone-layout.md`](phone-layout.md) explains what the shell does under 900px
+(drawer, 16px gutter, tap targets) and how to check a screen at phone width.

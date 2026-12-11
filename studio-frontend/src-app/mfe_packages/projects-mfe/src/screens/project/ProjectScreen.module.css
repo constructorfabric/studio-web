@@ -31,3 +31,30 @@
   font-size: var(--text-body-size);
   line-height: var(--text-body-line-height);
 }
+
+.danger {
+  margin-top: var(--space-4);
+  border-color: var(--danger);
+}
+
+.dangerTitle {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.dangerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.dangerNote {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  color: var(--muted-foreground);
+}

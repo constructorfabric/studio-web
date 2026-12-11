@@ -109,7 +109,18 @@ impl EnvironmentService {
         // A gear reading as itself (the project's status) has no Research
         // sign-in of its own: whoever deploys brings theirs.
         let as_gear = ctx.subject_type() == Some("service");
+        // A project with its own build (vendor code, ADR-0054 §7) has no
+        // product on gears to compose and nothing Research builds: its
+        // repository is the product, built in the environment's cluster.
+        // What only a product on gears needs is not read for it, so a read it
+        // does not need cannot take its whole path away: the project's status
+        // reads this path as a gear for the Overview's stages, and a refused
+        // read there left the Overview on the CI runs alone (TEST, 2026-12-02).
+        let own_build = targets.own_build;
         let research = async {
+            if own_build {
+                return Ok::<_, Refusal>((false, None));
+            }
             let research_kit = self.research_kit_applies(ctx, project).await?;
             let research = if research_kit && !as_gear {
                 Some(self.research_sign_in(ctx, org, project).await)
@@ -128,6 +139,10 @@ impl EnvironmentService {
             }
         };
         let product_revision = async {
+            // An own build's product is its repository (`Some(0)` below).
+            if own_build {
+                return Ok::<_, Refusal>(None);
+            }
             match self.hub.get::<dyn crate::product::port::ProjectProducts>() {
                 Ok(products) => {
                     let latest = products
@@ -176,18 +191,22 @@ impl EnvironmentService {
         let (research, builds, product_revision, deployments, record, ci) =
             tokio::join!(research, builds, product_revision, deployments, record, ci);
         let (research_kit, research) = research?;
+        let research_kit = research_kit && !own_build;
+        let research = research.filter(|_| research_kit);
         let builds = self.reconcile_research_builds(org, project, builds?).await;
         let product_revision: Option<i64> = product_revision?;
         let deployments = deployments?;
         // A product built before Studio kept its description is one.
-        let product_revision = product_revision.or((!builds.is_empty()).then_some(0));
+        let product_revision = product_revision.or((own_build || !builds.is_empty()).then_some(0));
 
         let mut environments: Vec<PathEnvironment> = targets
             .environments
             .iter()
             .filter(|(e, _)| research_kit || e.kind != EnvironmentKind::Research)
             .map(|(env, _namespace)| PathEnvironment {
-                bound: targets.bindings.iter().any(|b| b.environment_id == env.id),
+                // An own build has one profile (`profile_for`'s default),
+                // bound by itself on the first deploy: nothing to bind first.
+                bound: own_build || targets.bindings.iter().any(|b| b.environment_id == env.id),
                 env: env.clone(),
                 missing_secrets: Vec::new(),
             })
@@ -217,7 +236,20 @@ impl EnvironmentService {
                 None => SignInState::None,
             },
         };
-        let delivery = path::project_path(&facts);
+        let mut delivery = path::project_path(&facts);
+        // Without the Project product kit (Glasshouse) nothing is composed
+        // from gears: a project with no build yet sets the repository's own.
+        if !crate::composition::kit_on("project-product")
+            && let Some(step) = delivery
+                .steps
+                .iter_mut()
+                .find(|s| s.id == "product" && s.state != path::StepState::Done)
+        {
+            step.reason = "No build is set up yet: build the repository's own Dockerfile and \
+                           deploy it with its chart or Studio's (Releases › Build setup)."
+                .to_owned();
+            step.action = Some(path::PathAction::new("set_own_build", "Set an own build"));
+        }
         let (product, check) = match &record {
             Some((product, check)) => (Some(product), check.as_ref()),
             None => (None, None),

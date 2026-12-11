@@ -32,6 +32,7 @@ export default defineConfig({
       dts: false,
       exposes: {
         './lifecycle': './src/lifecycle.tsx',
+        './overviewTeam': './src/overviewTeam.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided
@@ -48,7 +49,13 @@ export default defineConfig({
     modulePreload: false,
     /** Default Vite prod behavior; MfeHandlerMF integration test asserts compatibility. */
     minify: true,
-    cssCodeSplit: true,
+    /*
+     * OFF with several exposes, as in projects-mfe and activity-mfe: Rollup
+     * lifts what the entries share into a common chunk whose CSS
+     * `mf-manifest.json` credits to no expose, and the handler never injects
+     * it into the shadow root.
+     */
+    cssCodeSplit: false,
     rollupOptions: {
       // Preserve bare specifiers for shared deps in the output chunks.
       // The handler rewrites these to blob URLs at runtime.

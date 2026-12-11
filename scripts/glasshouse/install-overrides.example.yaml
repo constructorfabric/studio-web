@@ -1,0 +1,55 @@
+# Overrides for scripts/glasshouse/install.sh, on top of
+# deploy/helm/values-glasshouse.example.yaml. Copy, fill in, pass with -f.
+# Images and tags are easier as flags (--image-prefix, --tag, --keycloak-tag).
+#
+# This variant follows the current plan: the gear is built by Studio's build
+# Job in the project's build namespace (environments/build.rs), not in the
+# IDE. The session is therefore the plain image at the normal size, and the
+# Glasshouse LimitRange raise (8 CPU / 16Gi) is no longer needed for sessions.
+
+# The fork's packages on ghcr.io, as on Dev/Test (deploy-without-GitHub).
+# The pull Secret is created by --pull-token-file or by the admin.
+imagePullSecrets:
+  - name: ghcr-pull
+
+backend:
+  # A subject id of THIS installation's realm; empty until the first sign-in.
+  platformAdmins: ""
+  sessions:
+    # Back to the backend's defaults (250m/2 CPU, 512Mi/2Gi): no cargo in the IDE.
+    resources:
+      requests: { cpu: "", memory: "" }
+      limits: { cpu: "", memory: "" }
+    # Nothing cargo-specific in the session's environment.
+    extraEnv: null
+    # A small claim keeps the clones across relaunches; set persistent: false
+    # for an emptyDir (then the Role needs no persistentvolumeclaims rule).
+    workspace:
+      persistent: true
+      size: 5Gi
+      storageClass: cinder-postgres
+
+keycloak:
+  image:
+    tag: infra-v0.1.5
+
+# The spec-graph service (Spec graph kit), on in the base values. Its image is
+# on Docker Hub, not under --image-prefix; point it at a mirror the cluster
+# pulls from if Docker Hub is not one. Its Secret `studio-spec-graph` is the
+# admin's (admin-request.md §6); `enabled: false` installs without it, and the
+# kit's routes then answer 503.
+specGraph:
+  enabled: true
+  image:
+    repository: vasylcf/spec-graph
+    tag: "0.1.1"
+  # Set after the Secret changed, to roll the Pod: any new value.
+  secretRevision: ""
+
+# Sessions are normal size, the build runs elsewhere: the chart's own
+# container ceiling is enough again.
+capacity:
+  limits: { cpu: 16, memory: 24Gi }
+  requests: { cpu: 6, memory: 12Gi, storage: 100Gi }
+  containerDefaults:
+    max: { cpu: 4, memory: 8Gi }

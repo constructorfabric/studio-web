@@ -6,6 +6,10 @@
 #
 # Built once, launched per workspace by the studio-session gear:
 #   docker build -t cf-studio-theia:latest .
+# A Rust-capable variant (gears-rust builds in the IDE) is the `rust` target at
+# the end of this file, and the Glasshouse session image is the `glasshouse`
+# target after it (`rust` plus Node 24 and pnpm for terminals and agents):
+#   docker build --target glasshouse --build-context glasshouse-scripts=../scripts/glasshouse -t cf-studio-theia-rust:local .
 #
 # The container serves one Theia session for one workspace mounted at
 # /workspace. It has NO authentication of its own (single-user PoC) — the
@@ -43,6 +47,9 @@ COPY electron-app/package.json electron-app/package.json
 # on a missing entry point, and without those bundles mermaid-view.js and
 # katex-runtime.js have no `mermaid.js` / `katex.js` script to load.
 COPY esbuild.mjs gen-esbuild.browser.mjs gen-esbuild.node.mjs mermaid-entry.mjs katex-entry.mjs ./
+# What browser-app/esbuild.mjs answers two inlined libraries with (mermaid,
+# date-fns locales); without them the main build fails to resolve.
+COPY esbuild-shims/ esbuild-shims/
 # patch-package runs from `postinstall`; without patches/ in the build
 # context it silently no-ops and the THEIA_CODEX_PATH / THEIA_CLAUDE_CODE_PATH
 # overrides in @theia/ai-codex and @theia/ai-claude-code are never applied.
@@ -110,6 +117,22 @@ RUN set -eu; \
     }; \
     fetch_vsix Anthropic claude-code 2.1.292 anthropic.claude-code; \
     fetch_vsix openai chatgpt 26.5803.61601 openai.chatgpt
+
+# ── Build: the Glasshouse IDE (the `glasshouse` target below) ──
+# The same app without the Theia extensions the Glasshouse workbench never
+# shows: drawio-editor (diagrams) and gearbox-studio (Gearbox, whose engine a
+# portal session never starts anyway: STUDIO_GEARBOX_ENABLED=0 in
+# entrypoint.sh). Taken off the app's dependencies and built again, so they
+# are gone from bundle.js and from lib/backend alike; the Studio image keeps
+# the build above. Measured 2026-12-02 on Test's image: bundle.js 626 KB
+# smaller (167 KB gzipped) than the same build with them.
+FROM build AS build-glasshouse
+ARG STUDIO_BUNDLE_MODE=production
+ARG GLASSHOUSE_LEFT_OUT_EXTENSIONS="drawio-editor gearbox-studio"
+RUN --mount=type=bind,source=docker/edition-extensions.mjs,target=/tmp/edition-extensions.mjs \
+    node /tmp/edition-extensions.mjs browser-app/package.json $GLASSHOUSE_LEFT_OUT_EXTENSIONS \
+    && cd browser-app \
+    && npx theia build --mode "$STUDIO_BUNDLE_MODE"
 
 
 # Constructor Studio deliberately requires a newer Python patch release than
@@ -234,7 +257,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && gearbox --version
 
 # ── Runtime ──
-FROM node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3
+FROM node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 AS session
 # procps: Theia's process-tree termination shells out to `ps`; without it a
 # plugin-host teardown (e.g. after a ws ping timeout) throws an uncaught
 # ENOENT that kills the whole backend — the container exits mid-session.
@@ -286,16 +309,46 @@ COPY --from=cfs --chown=node:node /home/node/.cf-studio/cache/ /home/node/.cf-st
 # The /app trim (build stage, above) is fine where it is for the same reason
 # read the other way round: `COPY --from=build` copies the tree as it stands at
 # the end, so a separate RUN there costs nothing.
+#
+# npm itself goes first: the npm 10.9.8 bundled with node 22.23.1 ships
+# cross-spawn 7.0.6 and tar 7.5.11, both CRITICAL in the image scan. 11.21.3
+# bundles tar 7.5.22 and no cross-spawn at all.
 ARG TARGETARCH
+ARG STUDIO_OPENCHAMBER_OPENCODE_VERSION=2.4.4
 RUN --mount=type=bind,source=docker/trim-vendor-binaries.sh,target=/tmp/trim-vendor.sh \
-    npm install -g \
+    npm install -g npm@11.21.3 \
+    && npm install -g \
       @openai/codex@0.49.0 \
       @anthropic-ai/claude-agent-sdk@0.3.292 \
       @anthropic-ai/claude-code@2.1.292 \
       opencode-ai@1.18.30 \
+    && case "${TARGETARCH:-amd64}" in \
+      amd64) opencode_platform=linux-x64-baseline ;; \
+      arm64) opencode_platform=linux-arm64 ;; \
+      *) echo "unsupported TARGETARCH '${TARGETARCH}' for OpenChamber" >&2; exit 1 ;; \
+    esac \
+    && opencode_tmp="$(mktemp -d)" \
+    && opencode_archive="$(npm pack --ignore-scripts --silent --pack-destination "$opencode_tmp" \
+      "@opencode/cli-${opencode_platform}@${STUDIO_OPENCHAMBER_OPENCODE_VERSION}")" \
+    && tar -xzf "$opencode_tmp/$opencode_archive" -C "$opencode_tmp" package/bin/opencode \
+    && install -D -m 0755 "$opencode_tmp/package/bin/opencode" /opt/openchamber/bin/opencode \
+    && rm -rf "$opencode_tmp" \
     && npm cache clean --force \
     && sh /tmp/trim-vendor.sh "${TARGETARCH:-amd64}" /usr/local/lib/node_modules \
-    && codex --version && claude --version && opencode --version
+    && codex --version && claude --version && opencode --version \
+    && /opt/openchamber/bin/opencode --version | grep -Fx "opencode v${STUDIO_OPENCHAMBER_OPENCODE_VERSION}"
+
+# OpenChamber requires OpenCode 2. Orca resolves its existing CLI through PATH.
+ENV OPENCHAMBER_OPENCODE_PATH=/opt/openchamber/bin/opencode
+# The OpenCode under OpenChamber is pinned above: its own update check would
+# offer an Update button in the chat ("OpenCode update · Version x available")
+# that the session must not act on. OPENCODE_DISABLE_AUTOUPDATE switches the
+# check off.
+ENV OPENCODE_DISABLE_AUTOUPDATE=1
+ARG STUDIO_OPENCODE_PROVIDER
+ARG STUDIO_OPENCODE_MODEL
+ENV STUDIO_OPENCODE_PROVIDER=${STUDIO_OPENCODE_PROVIDER} \
+    STUDIO_OPENCODE_MODEL=${STUDIO_OPENCODE_MODEL}
 
 # ── Orca runtime (the IDE's Agents panel drives it) ───────────────────────
 # Shipped by default. It used to be opt-in, and the result was a session whose
@@ -438,3 +491,257 @@ EXPOSE 3003
 
 # bash-wrapped: survives a lost exec bit on Windows checkouts
 ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
+
+# ── Rust variant: cf-studio-theia-rust (opt-in, Glasshouse) ──────────────────
+# The session image plus what building constructorfabric/gears-rust needs, for
+# an installation where the people in the IDE build, test and run gears
+# (docs/glasshouse/demo-a.md). The default image stays lean: this stage is
+# built only when asked for by name, and the stage after it puts the default
+# target back on the plain session image.
+#
+#   docker build --target rust --build-context glasshouse-scripts=scripts/glasshouse -t cf-studio-theia-rust:local theia
+#   (compose and CI build the `glasshouse` target below, which adds Node 24)
+#
+# What is in it, read off gears-rust itself (its rust-toolchain.toml, the apt
+# line of its Linux setup page, .gears-dna/gears.mk's tool minimums):
+#   * Rust via rustup (minimal profile + rustfmt, clippy, rust-src). A later
+#     gears-rust that pins a newer toolchain still works: rustup is owned by
+#     the session user and installs it on first use.
+#   * build-essential, cmake, protobuf-compiler (tonic-prost-build), pkg-config,
+#     libssl-dev, clang, and mold as the linker (the link of a ~90-crate debug
+#     binary is the part of an incremental build a person waits for).
+#   * cargo-nextest, cargo-deny (prebuilt) and cargo-gears (built here: it has
+#     no binary releases). `make test GEAR=x` installs whichever is missing,
+#     which would turn the first test run into a ten-minute compile.
+#   * docker CLI (gear-demo-deploy, through the host socket the compose
+#     override mounts), crane and helm (the Kubernetes variant pushes and
+#     installs from the session).
+#
+# Caches live under /workspace by default (CARGO_HOME, CARGO_TARGET_DIR), so on
+# Kubernetes they persist with the workspace claim; compose mounts volumes at
+# the same paths. Both are plain ENV, overridable per installation.
+# CARGO_BUILD_JOBS is deliberately unset: it belongs to the host's memory.
+FROM session AS rust
+USER root
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake protobuf-compiler pkg-config libssl-dev \
+      clang mold curl make \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG GLASSHOUSE_DOCKER_CLI_VERSION=29.10.1
+ARG GLASSHOUSE_DOCKER_CLI_SHA256_AMD64=061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962
+ARG GLASSHOUSE_DOCKER_CLI_SHA256_ARM64=a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e
+ARG GLASSHOUSE_NEXTEST_VERSION=0.9.152
+ARG GLASSHOUSE_NEXTEST_SHA256_AMD64=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
+ARG GLASSHOUSE_NEXTEST_SHA256_ARM64=ca1f81a5b86533eb45ab97e0064aa88e925e53aab9a698ca6331a7cad1f85f07
+ARG GLASSHOUSE_DENY_VERSION=0.22.2
+ARG GLASSHOUSE_DENY_SHA256_AMD64=9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+ARG GLASSHOUSE_DENY_SHA256_ARM64=e35a08517fd126a360361b316af76fbbbb55e608ce765010a9b5a537851b80fd
+ARG GLASSHOUSE_CRANE_VERSION=0.22.1
+ARG GLASSHOUSE_CRANE_SHA256_AMD64=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+ARG GLASSHOUSE_CRANE_SHA256_ARM64=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
+# The same Helm as studio-backend/Dockerfile.
+ARG GLASSHOUSE_HELM_VERSION=v3.18.4
+ARG GLASSHOUSE_HELM_SHA256_AMD64=f8180838c23d7c7d797b208861fecb591d9ce1690d8704ed1e4cb8e2add966c1
+ARG GLASSHOUSE_HELM_SHA256_ARM64=c0a45e67eef0c7416a8a8c9e9d5d2d30d70e4f4d3f7bea5de28241fffa8f3b89
+RUN set -eux; \
+    arch="${TARGETARCH:-amd64}"; \
+    case "$arch" in \
+      amd64) uarch=x86_64; crarch=x86_64; \
+             docker_sha="$GLASSHOUSE_DOCKER_CLI_SHA256_AMD64"; nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_AMD64"; \
+             deny_sha="$GLASSHOUSE_DENY_SHA256_AMD64"; crane_sha="$GLASSHOUSE_CRANE_SHA256_AMD64"; \
+             helm_sha="$GLASSHOUSE_HELM_SHA256_AMD64" ;; \
+      arm64) uarch=aarch64; crarch=arm64; \
+             docker_sha="$GLASSHOUSE_DOCKER_CLI_SHA256_ARM64"; nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_ARM64"; \
+             deny_sha="$GLASSHOUSE_DENY_SHA256_ARM64"; crane_sha="$GLASSHOUSE_CRANE_SHA256_ARM64"; \
+             helm_sha="$GLASSHOUSE_HELM_SHA256_ARM64" ;; \
+      *) echo "rust variant: no pinned tools for $arch"; exit 1 ;; \
+    esac; \
+    fetch() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }; \
+    cd /tmp; \
+    fetch "https://download.docker.com/linux/static/stable/${uarch}/docker-${GLASSHOUSE_DOCKER_CLI_VERSION}.tgz" docker.tgz "$docker_sha"; \
+    tar -xzf docker.tgz docker/docker; install -m 0755 docker/docker /usr/local/bin/docker; \
+    fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${GLASSHOUSE_NEXTEST_VERSION}/cargo-nextest-${GLASSHOUSE_NEXTEST_VERSION}-${uarch}-unknown-linux-gnu.tar.gz" nextest.tgz "$nextest_sha"; \
+    tar -xzf nextest.tgz cargo-nextest; install -m 0755 cargo-nextest /usr/local/bin/cargo-nextest; \
+    deny="cargo-deny-${GLASSHOUSE_DENY_VERSION}-${uarch}-unknown-linux-musl"; \
+    fetch "https://github.com/EmbarkStudios/cargo-deny/releases/download/${GLASSHOUSE_DENY_VERSION}/${deny}.tar.gz" deny.tgz "$deny_sha"; \
+    tar -xzf deny.tgz "${deny}/cargo-deny"; install -m 0755 "${deny}/cargo-deny" /usr/local/bin/cargo-deny; \
+    fetch "https://github.com/google/go-containerregistry/releases/download/v${GLASSHOUSE_CRANE_VERSION}/go-containerregistry_Linux_${crarch}.tar.gz" crane.tgz "$crane_sha"; \
+    tar -xzf crane.tgz crane; install -m 0755 crane /usr/local/bin/crane; \
+    fetch "https://get.helm.sh/helm-${GLASSHOUSE_HELM_VERSION}-linux-${arch}.tar.gz" helm.tgz "$helm_sha"; \
+    tar -xzf helm.tgz "linux-${arch}/helm"; install -m 0755 "linux-${arch}/helm" /usr/local/bin/helm; \
+    rm -rf /tmp/*; \
+    docker --version; cargo-nextest --version; cargo-deny --version; crane version; helm version --short
+
+# rustup and the toolchain belong to the session user, so a gears-rust that
+# bumps rust-toolchain.toml installs its toolchain without root. Installed AS
+# that user rather than chown'd afterwards: a recursive chown copies the whole
+# toolchain into a second layer.
+ARG GLASSHOUSE_RUSTUP_VERSION=1.29.3
+ARG GLASSHOUSE_RUSTUP_SHA256_AMD64=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+ARG GLASSHOUSE_RUSTUP_SHA256_ARM64=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
+# gears-rust's rust-toolchain.toml channel.
+ARG GLASSHOUSE_RUST_TOOLCHAIN=1.98.1
+# .gears-dna/gears.mk asks for >= 0.0.8; this is the newest published.
+ARG GLASSHOUSE_CARGO_GEARS_VERSION=0.0.10
+ENV RUSTUP_HOME=/usr/local/rustup \
+    PATH=/usr/local/cargo/bin:$PATH
+RUN mkdir -p /usr/local/rustup /usr/local/cargo \
+    && chown node:node /usr/local/rustup /usr/local/cargo
+USER node
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) uarch=x86_64; sha="$GLASSHOUSE_RUSTUP_SHA256_AMD64" ;; \
+      arm64) uarch=aarch64; sha="$GLASSHOUSE_RUSTUP_SHA256_ARM64" ;; \
+      *) echo "rust variant: no rustup pin for $TARGETARCH"; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 -o /tmp/rustup-init \
+      "https://static.rust-lang.org/rustup/archive/${GLASSHOUSE_RUSTUP_VERSION}/${uarch}-unknown-linux-gnu/rustup-init"; \
+    echo "$sha  /tmp/rustup-init" | sha256sum -c -; \
+    chmod +x /tmp/rustup-init; \
+    export CARGO_HOME=/usr/local/cargo; \
+    /tmp/rustup-init -y --no-modify-path --profile minimal \
+      --default-toolchain "$GLASSHOUSE_RUST_TOOLCHAIN" -c rustfmt -c clippy -c rust-src; \
+    rm /tmp/rustup-init; \
+    cargo install --locked --root /usr/local/cargo "cargo-gears@${GLASSHOUSE_CARGO_GEARS_VERSION}"; \
+    rm -rf /usr/local/cargo/registry /usr/local/cargo/git /usr/local/cargo/.crates.toml /usr/local/cargo/.crates2.json; \
+    rustc --version; cargo --version; cargo nextest --version; cargo gears --help >/dev/null
+
+# Offline seed: gears-rust's dependencies, fetched here, copied into an empty
+# CARGO_HOME when a session starts (session-entrypoint), so a fresh workspace
+# builds with CARGO_NET_OFFLINE=true. Only what cargo needs offline is kept:
+# the index, the .crate archives and the git databases; it unpacks sources and
+# checks out git deps from those on demand. Pin the commit the demo works on:
+# a crate its Cargo.lock adds after this commit is not in the seed.
+ARG GLASSHOUSE_SEED_REPO=https://github.com/constructorfabric/gears-rust.git
+ARG GLASSHOUSE_SEED_REF=2f66aafbf270f30d7c6d355d02eb9fd55208c19b
+USER root
+RUN mkdir -p /opt/cargo-seed && chown node:node /opt/cargo-seed
+USER node
+RUN set -eux; \
+    git init -q /tmp/seed; cd /tmp/seed; \
+    git fetch -q --depth 1 "$GLASSHOUSE_SEED_REPO" "$GLASSHOUSE_SEED_REF"; \
+    git checkout -q FETCH_HEAD; \
+    CARGO_HOME=/opt/cargo-seed cargo fetch --locked; \
+    rm -rf /opt/cargo-seed/registry/src /opt/cargo-seed/git/checkouts /tmp/seed; \
+    du -sh /opt/cargo-seed
+
+# Named build context `glasshouse` = scripts/glasshouse (compose passes it as
+# an additional context; by hand, see the commands above).
+# gear-demo-deploy runs a gear on the host's Docker (option A);
+# gear-demo-ship has Studio build and deploy the pushed branch in a cluster (option B).
+USER root
+COPY --from=glasshouse-scripts --chmod=0755 gear-demo-deploy /usr/local/bin/gear-demo-deploy
+COPY --from=glasshouse-scripts --chmod=0755 gear-demo-ship /usr/local/bin/gear-demo-ship
+# learn-demo-local builds a Learn fragment's preview with the host's Docker
+# (docs/glasshouse/learn-demo.md).
+COPY --from=glasshouse-scripts --chmod=0755 learn-demo-local /usr/local/bin/learn-demo-local
+# Its calls to Studio, made by the IDE window of whoever allows them.
+COPY --from=glasshouse-scripts --chmod=0755 studio-session-api /usr/local/bin/studio-session-api
+COPY --from=glasshouse-scripts --chmod=0755 session-entrypoint /usr/local/bin/glasshouse-session-entrypoint
+USER node
+
+# CARGO_HOME holds the registry and git caches only; the tools above stay on
+# PATH from /usr/local/cargo/bin, which cargo does not need CARGO_HOME to find.
+# mold through gcc (`-fuse-ld=mold` needs gcc >= 12.1; bookworm has 12.2).
+# gears-rust's .cargo/config.toml sets no rustflags, so nothing is overridden.
+# GEARS_NO_HOOKS: the first `make` would otherwise install push hooks that run
+# clippy and the architecture lints on every push from the IDE.
+# GEAR_DEMO_RUNTIME_IMAGE: what gear-demo-deploy runs the binary in -- this
+# image, which the host already has, so a deploy pulls nothing.
+ENV CARGO_HOME=/workspace/.cargo \
+    CARGO_TARGET_DIR=/workspace/.target \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=mold" \
+    GEARS_NO_HOOKS=1 \
+    GEAR_DEMO_RUNTIME_IMAGE=cf-studio-theia-rust:local
+
+# Seeds CARGO_HOME, then execs the session's own /entrypoint.sh unchanged.
+ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
+
+# ── Glasshouse variant: the Rust image plus Node 24 + pnpm (opt-in) ──────────
+# What a session needs for Constructor Learn's frontend (docs/glasshouse/
+# learn-demo.md, "The IDE session for Learn"), read off that repository:
+# `.nvmrc` 24.22.2 with `engine-strict` and engines `>=24.22.2` (the image's
+# Node 22 is refused), `packageManager: pnpm@10.30.2` through corepack,
+# `@constructor/*` from Nexus (its .npmrc; anonymous from the Constructor
+# network), `constructor-cli` and husky in `prepare`, vitest, and a Claude
+# Code hook (.claude/hooks/validate-architecture.sh) that pipes through jq.
+#
+# Node 24 goes to /opt/node24 and first on PATH, so every terminal, git hook
+# and agent (Claude Code from the chat or a terminal, Codex, Orca's CLIs)
+# runs on it. Theia itself does NOT: STUDIO_THEIA_NODE makes entrypoint.sh
+# start the IDE with the image's own Node 22 (/usr/local/bin/node), and its
+# backend and plugin host follow that binary. Two Nodes, one PATH.
+#
+# The Rust toolchain stays (FROM rust): one image serves both Glasshouse
+# tracks, and Node is ~60 MB on top of a multi-GB Rust image. The `rust`
+# target alone is still buildable and has no Node 24.
+#
+#   docker build --target glasshouse --build-context glasshouse-scripts=../scripts/glasshouse -t cf-studio-theia-rust:local .
+#
+# Caches: pnpm's store and metadata cache live under /workspace (the
+# session-entrypoint writes pnpm's global rc), next to the checkouts so
+# pnpm hard-links instead of copying, and they persist with the workspace
+# claim. corepack's own cache (/opt/corepack) is seeded with pnpm 10.30.2 and
+# writable by the session user, so a project pinning another pnpm fetches it
+# without root. A Nexus token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN
+# in the session's environment, referenced from ~/.npmrc at session start
+# (session-entrypoint); nothing of it is in the image.
+FROM rust AS glasshouse
+USER root
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends jq xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+# Learn's .nvmrc. The checksums are nodejs.org's SHASUMS256.txt for the release.
+ARG GLASSHOUSE_NODE_VERSION=24.22.2
+ARG GLASSHOUSE_NODE_SHA256_AMD64=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
+ARG GLASSHOUSE_NODE_SHA256_ARM64=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b17d9ba8
+# Learn's packageManager.
+ARG GLASSHOUSE_PNPM_VERSION=10.30.2
+ENV COREPACK_HOME=/opt/corepack \
+    COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) narch=x64; sha="$GLASSHOUSE_NODE_SHA256_AMD64" ;; \
+      arm64) narch=arm64; sha="$GLASSHOUSE_NODE_SHA256_ARM64" ;; \
+      *) echo "glasshouse variant: no Node pin for $TARGETARCH"; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 -o /tmp/node.tar.xz \
+      "https://nodejs.org/dist/v${GLASSHOUSE_NODE_VERSION}/node-v${GLASSHOUSE_NODE_VERSION}-linux-${narch}.tar.xz"; \
+    echo "$sha  /tmp/node.tar.xz" | sha256sum -c -; \
+    mkdir -p /opt/node24; \
+    tar -xJf /tmp/node.tar.xz -C /opt/node24 --strip-components=1 --no-same-owner; \
+    rm -rf /tmp/node.tar.xz /opt/node24/share/doc /opt/node24/share/man; \
+    export PATH=/opt/node24/bin:$PATH; \
+    mkdir -p "$COREPACK_HOME"; \
+    corepack enable --install-directory /opt/node24/bin; \
+    corepack install -g "pnpm@${GLASSHOUSE_PNPM_VERSION}"; \
+    chown -R node:node "$COREPACK_HOME"; \
+    test "$(node --version)" = "v${GLASSHOUSE_NODE_VERSION}"; \
+    test "$(pnpm --version)" = "${GLASSHOUSE_PNPM_VERSION}"; \
+    /usr/local/bin/node --version
+USER node
+# The Glasshouse IDE build (stage `build-glasshouse`), over the Studio one:
+# every file of the same name replaced, nothing else there.
+COPY --from=build-glasshouse --chown=node:node /app/browser-app/package.json /app/browser-app/package.json
+COPY --from=build-glasshouse --chown=node:node /app/browser-app/lib /app/browser-app/lib
+# The assistants' own extensions (anthropic.claude-code, openai.chatgpt)
+# activate `onStartupFinished` in every session, and this workbench chats
+# through OpenChamber: left out of the IDE's start (start-browser.js). They
+# stay in the image; a session given an empty STUDIO_DISABLED_PLUGINS starts
+# them again. Claude Code and Codex themselves stay: the CLIs in the terminal
+# and Theia's own agents (@theia/ai-claude-code, @theia/ai-codex).
+ENV STUDIO_DISABLED_PLUGINS="anthropic.claude-code openai.chatgpt"
+# PATH first for everyone in the session; STUDIO_THEIA_NODE for the IDE only
+# (entrypoint.sh). GLASSHOUSE_PNPM_* are read by session-entrypoint.
+ENV PATH=/opt/node24/bin:$PATH \
+    STUDIO_THEIA_NODE=/usr/local/bin/node \
+    GLASSHOUSE_PNPM_STORE_DIR=/workspace/.pnpm-store \
+    GLASSHOUSE_PNPM_CACHE_DIR=/workspace/.pnpm-cache
+
+# ── Default target: the plain session image ──
+# Keep this the LAST stage: `docker build` without --target builds the last
+# stage, and the plain session image is what every other installation runs.
+FROM session

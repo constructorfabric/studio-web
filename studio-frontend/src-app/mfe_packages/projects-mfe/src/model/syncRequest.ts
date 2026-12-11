@@ -12,8 +12,12 @@ import { ARTIFACT_NODE_TYPES, type ArtifactNodeDto } from '../api/artifactTypes'
 import type { SyncRequest } from '../events/artifactEvents';
 
 // TODO: take this from the gear once it says which drivers can sync.
-/** Bitbucket only lists repositories; a sync for one fails five times. */
-export const SYNCABLE_PROVIDERS: readonly string[] = ['github', 'gitlab'];
+/**
+ * Bitbucket only lists repositories; a sync for one fails five times. A Gitea
+ * source syncs its files (from its clone); issues and pull requests are not
+ * read from Gitea yet.
+ */
+export const SYNCABLE_PROVIDERS: readonly string[] = ['github', 'gitlab', 'gitea'];
 
 export type SyncPlan = Pick<SyncRequest, 'repos' | 'unsyncable'>;
 

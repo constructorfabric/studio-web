@@ -93,6 +93,8 @@ function branchPath(provider: string | null, branch: string): string | null {
       return `/-/tree/${ref}`;
     case 'bitbucket':
       return `/src/${ref}`;
+    case 'gitea':
+      return `/src/branch/${ref}`;
     default:
       return null;
   }

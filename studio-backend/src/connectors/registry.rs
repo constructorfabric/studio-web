@@ -8,6 +8,11 @@
 //! secret. A bare token logs in as `studio`, which a registry that only reads
 //! the token (ghcr.io with a PAT) accepts.
 //!
+//! A local stand's anonymous registry is reached over plain http when the
+//! stand lists it in `STUDIO_PLAIN_HTTP_REGISTRIES` (`url_guard`,
+//! [`HostRule::Registry`]); any credential then logs in, since it is not
+//! asked for.
+//!
 //! The credential is used by the server only: a deploy writes it into the
 //! project's namespace as the pull secret, and pulls the chart with it. A
 //! member's machine never holds it (ADR-0027).
@@ -60,6 +65,11 @@ impl ConnectorDriver for RegistryDriver {
         ConnectorCategory::Registry
     }
 
+    /// Any public host, and a local stand's own registry over plain http.
+    fn base_url_rule(&self) -> HostRule {
+        HostRule::Registry
+    }
+
     fn credential_label(&self) -> &'static str {
         "username:token"
     }
@@ -73,8 +83,7 @@ impl ConnectorDriver for RegistryDriver {
     /// service. A refused login is a refused credential.
     async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
         let access = RegistryAccess::parse(&auth.base_url, &auth.token)?;
-        let base = check_url(&auth.base_url, "the registry address", HostRule::AnyPublic)?;
-        let v2 = base.join("/v2/")?;
+        let v2 = access.url("/v2/")?;
         let res = self
             .http
             .get(v2.clone())
@@ -99,7 +108,7 @@ impl ConnectorDriver for RegistryDriver {
                 let mut url = check_url(
                     &realm.realm,
                     "the registry's token service",
-                    HostRule::AnyPublic,
+                    HostRule::Registry,
                 )?;
                 if let Some(service) = &realm.service {
                     url.query_pairs_mut().append_pair("service", service);
@@ -202,6 +211,8 @@ pub(crate) fn bearer_challenge(header: &str) -> Option<Challenge> {
 pub struct RegistryAccess {
     /// `ghcr.io`, `harbor.acme.example:8443`: what image references start with.
     pub host: String,
+    /// `https`, or `http` for a stand's registry the guard let through.
+    scheme: String,
     username: String,
     password: String,
 }
@@ -210,6 +221,7 @@ impl std::fmt::Debug for RegistryAccess {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RegistryAccess")
             .field("host", &self.host)
+            .field("scheme", &self.scheme)
             .field("username", &self.username)
             .finish_non_exhaustive()
     }
@@ -218,7 +230,12 @@ impl std::fmt::Debug for RegistryAccess {
 impl RegistryAccess {
     /// The access a connection's address and credential give.
     pub fn parse(base_url: &str, credential: &str) -> anyhow::Result<Self> {
-        let url = check_url(base_url, "the registry address", HostRule::AnyPublic)?;
+        let url = check_url(base_url, "the registry address", HostRule::Registry)?;
+        Self::from_checked(&url, credential)
+    }
+
+    /// The access of an address the guard already let through.
+    fn from_checked(url: &reqwest::Url, credential: &str) -> anyhow::Result<Self> {
         let host = match url.port() {
             Some(p) => format!("{}:{p}", url.host_str().unwrap_or_default()),
             None => url.host_str().unwrap_or_default().to_owned(),
@@ -236,9 +253,25 @@ impl RegistryAccess {
         };
         Ok(Self {
             host,
+            scheme: url.scheme().to_owned(),
             username,
             password,
         })
+    }
+
+    /// Whether the registry is a stand's, reached over plain http.
+    pub fn plain_http(&self) -> bool {
+        self.scheme == "http"
+    }
+
+    /// `path` on the registry, checked by the guard as the address was.
+    pub(crate) fn url(&self, path: &str) -> anyhow::Result<reqwest::Url> {
+        let base = check_url(
+            &format!("{}://{}", self.scheme, self.host),
+            "the registry address",
+            HostRule::Registry,
+        )?;
+        Ok(base.join(path)?)
     }
 
     /// Whether `prefix` (`ghcr.io/acme`, no scheme) is on this registry.
@@ -287,13 +320,8 @@ impl RegistryAccess {
         http: &reqwest::Client,
         paths: &[String],
     ) -> anyhow::Result<(String, Option<u64>)> {
-        let base = check_url(
-            &format!("https://{}", self.host),
-            "the registry address",
-            HostRule::AnyPublic,
-        )?;
         let res = http
-            .get(base.join("/v2/")?)
+            .get(self.url("/v2/")?)
             .send()
             .await
             .map_err(|e| anyhow!("the registry did not answer: {e}"))?;
@@ -312,7 +340,7 @@ impl RegistryAccess {
         let mut url = check_url(
             &challenge.realm,
             "the registry's token service",
-            HostRule::AnyPublic,
+            HostRule::Registry,
         )?;
         {
             let mut q = url.query_pairs_mut();
@@ -381,6 +409,20 @@ mod tests {
             format!("{a:?}").find("ghp_x").is_none(),
             "Debug must not print the token"
         );
+    }
+
+    #[test]
+    fn a_stand_registry_the_guard_let_through_is_reached_over_its_scheme() {
+        let url = reqwest::Url::parse("http://kind-registry:5000").unwrap();
+        let a = RegistryAccess::from_checked(&url, "studio:local").unwrap();
+        assert_eq!(a.host, "kind-registry:5000");
+        assert!(a.plain_http());
+        assert!(a.holds("kind-registry:5000/glasshouse"));
+        let b = RegistryAccess::parse("https://ghcr.io", "u:p").unwrap();
+        assert!(!b.plain_http());
+        // Unlisted, a plain-http registry stays refused (the guard's list is
+        // empty in tests).
+        assert!(RegistryAccess::parse("http://kind-registry:5000", "studio:local").is_err());
     }
 
     #[test]

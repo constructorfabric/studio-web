@@ -159,7 +159,7 @@ export function NoProductLine({
   const { t } = useReleases();
   return (
     <div className={styles.noProduct} role="note" data-releases-no-product>
-      <span>{t('no_product_actions')}</span>
+      <span>{t(action?.kind === 'set_own_build' ? 'no_build_setup_actions' : 'no_product_actions')}</span>
       {action && <ActionButton action={action} onIntent={onIntent} />}
     </div>
   );

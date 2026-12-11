@@ -52,6 +52,29 @@ describe("a level's tabs in the Studio domain model", () => {
     expect(modelTabs(model, 'project')).toEqual([]);
   });
 
+  it('leave out a tab whose type a gear this deployment does not run holds', () => {
+    const minimal = modelOf({
+      can_edit_model: false,
+      ontology: {
+        entities: [
+          {
+            id: 'organization',
+            properties: [
+              { name: 'people', type: 'Person', relation: 'person', extends: 'edge', relationType: 'shows' },
+              { name: 'repository_file', type: 'Repository file', relation: 'repository-file', extends: 'edge', relationType: 'shows' },
+              { name: 'catalogue', type: 'Gear', relation: 'gear', extends: 'edge', relationType: 'shows' },
+            ],
+          },
+          { id: 'person' },
+          { id: 'repository-file', meta: { held_by: 'studio-artifact-ingest', writer_off: true } },
+          // Held by a gear that runs: its tab stays.
+          { id: 'gear', meta: { held_by: 'studio-components-catalog' } },
+        ],
+      },
+    });
+    expect(modelTabs(minimal, 'organization').map((t) => t.name)).toEqual(['people', 'catalogue']);
+  });
+
   it('only the three levels carry them', () => {
     expect(['organization', 'workspace', 'project'].every(isTabLevel)).toBe(true);
     expect(isTabLevel('admin')).toBe(false);

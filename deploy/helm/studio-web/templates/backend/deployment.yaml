@@ -222,6 +222,9 @@ spec:
               value: {{ if kindIs "slice" .Values.backend.kits.enabled }}{{ join "," .Values.backend.kits.enabled | quote }}{{ else }}{{ .Values.backend.kits.enabled | default "all" | quote }}{{ end }}
             - name: STUDIO_KITS_DISABLED
               value: {{ join "," (.Values.backend.kits.disabled | default list) | quote }}
+            # Private-network hosts a connection may name (a self-hosted GitLab).
+            - name: STUDIO_CONNECTOR_PRIVATE_HOSTS
+              value: {{ join "," ((.Values.backend.connections).privateHosts | default list) | quote }}
             - name: STUDIO_EMBEDDING_PROVIDER
               value: {{ .Values.backend.embedding.provider | quote }}
             - name: STUDIO_EMBED_BASE_URL
@@ -296,9 +299,26 @@ spec:
             - name: STUDIO_FRONTX_SOURCE
               value: {{ . | quote }}
             {{- end }}
+            # A model gateway's hosts; unset offers none.
+            {{- with .Values.backend.llmGateway.hosts }}
+            - name: STUDIO_LLM_GATEWAY_HOSTS
+              value: {{ . | quote }}
+            {{- end }}
+            # The installation's OpenAI-compatible gateways (llm_proxy); unset
+            # offers none.
+            {{- with .Values.backend.llmGateways }}
+            - name: STUDIO_LLM_GATEWAYS
+              value: {{ toJson . | quote }}
+            {{- end }}
             # The kit catalogue (kit_registry); unset is Constructor's own kits.
             {{- with .Values.backend.kitCatalogue }}
             - name: STUDIO_KIT_CATALOGUE
+              value: {{ . | quote }}
+            {{- end }}
+            # The platform shelf's kits added at start (kit_registry); unset
+            # adds none.
+            {{- with .Values.backend.kitPlatformSources }}
+            - name: STUDIO_KIT_PLATFORM_SOURCES
               value: {{ . | quote }}
             {{- end }}
             {{- if and .Values.backend.sessions.enabled .Values.backend.sessions.sharedWorkspaces.enabled }}
@@ -338,14 +358,121 @@ spec:
               value: {{ .Values.backend.builds.builderImage | quote }}
             - name: STUDIO_BUILDKIT_IMAGE
               value: {{ .Values.backend.builds.buildkitImage | quote }}
+            {{- /* The build Job's BuildKit container: each rendered only when
+                   set, so an installation that sets none keeps the backend's
+                   defaults (2 CPU / 4Gi asked, 6 CPU / 10Gi at most). */}}
+            {{- with .Values.backend.builds.resources }}
+            {{- with (.requests | default dict).cpu }}
+            - name: STUDIO_BUILD_CPU_REQUEST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.requests | default dict).memory }}
+            - name: STUDIO_BUILD_MEMORY_REQUEST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.limits | default dict).cpu }}
+            - name: STUDIO_BUILD_CPU_LIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.limits | default dict).memory }}
+            - name: STUDIO_BUILD_MEMORY_LIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             - name: STUDIO_SESSION_ENABLED
               value: {{ .Values.backend.sessions.enabled | quote }}
+            # IDE only from Construct Browser (backend.sessions.requireConstructBrowser),
+            # implied by the whole Studio only there (backend.requireConstructBrowser).
+            - name: STUDIO_IDE_REQUIRES_CONSTRUCT
+              value: {{ or .Values.backend.sessions.requireConstructBrowser .Values.backend.requireConstructBrowser | default false | quote }}
+            - name: STUDIO_REQUIRES_CONSTRUCT
+              value: {{ .Values.backend.requireConstructBrowser | default false | quote }}
+            {{- with .Values.backend.tokenFactory }}
+            {{- if .baseUrl }}
+            # DEPRECATED values (backend.tokenFactory): read by the backend as
+            # one llmGateways entry of id token-factory. Use llmGateways.
+            - name: STUDIO_TOKEN_FACTORY_BASE_URL
+              value: {{ .baseUrl | quote }}
+            - name: STUDIO_TOKEN_FACTORY_MODEL
+              value: {{ .model | default "" | quote }}
+            - name: STUDIO_TOKEN_FACTORY_STAGING_TLS
+              value: {{ .stagingTls | default false | quote }}
+            {{- end }}
+            {{- end }}
+            # The session Pods pull with the release's first pull secret.
+            - name: STUDIO_SESSION_IMAGE_PULL_SECRET
+              value: {{ (first (default (list) .Values.imagePullSecrets) | default dict).name | default "" | quote }}
             - name: STUDIO_SESSION_IMAGE
               value: "{{ .Values.backend.sessions.image.repository }}:{{ default .Values.backend.image.tag .Values.backend.sessions.image.tag }}"
             - name: STUDIO_SESSION_GATEWAY_URL
               # Address the Kubernetes Service port (80), not the backend
               # container port (8090). The Service maps 80 -> targetPort http.
               value: "http://{{ include "studio-web.fullname" . }}-backend/cf"
+            {{- /* Session size, workspace claim and extra environment: each
+                   rendered only when set, so an installation that sets none
+                   keeps config/k8s.yaml's defaults and renders as before. */}}
+            {{- /* Memory: resources.* wins over the older memoryRequest /
+                   memoryLimit shorthands; each name is rendered once. */}}
+            {{- $sessions := .Values.backend.sessions }}
+            {{- $sr := $sessions.resources | default dict }}
+            {{- with ($sr.requests | default dict).cpu }}
+            - name: STUDIO_SESSION_CPU_REQUEST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (($sr.requests | default dict).memory | default $sessions.memoryRequest) }}
+            - name: STUDIO_SESSION_MEMORY_REQUEST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with ($sr.limits | default dict).cpu }}
+            - name: STUDIO_SESSION_CPU_LIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (($sr.limits | default dict).memory | default $sessions.memoryLimit) }}
+            - name: STUDIO_SESSION_MEMORY_LIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.backend.sessions.workspace }}
+            {{- if .persistent }}
+            - name: STUDIO_WORKSPACE_PERSISTENT
+              value: "true"
+            {{- with .size }}
+            - name: STUDIO_WORKSPACE_VOLUME_SIZE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .storageClass }}
+            - name: STUDIO_WORKSPACE_STORAGE_CLASS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .Values.backend.sessions.idleSeconds) }}
+            {{- if ne (toString .Values.backend.sessions.idleSeconds) "" }}
+            - name: STUDIO_SESSION_IDLE_SECS
+              value: {{ .Values.backend.sessions.idleSeconds | toString | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.backend.sessions.extraEnv }}
+            {{- $entries := list }}
+            {{- range $name, $value := . }}
+            {{- $v := toString $value }}
+            {{- if or (contains ";" $v) (contains "\"" $v) (contains "\\" $v) (contains "\n" $v) }}
+            {{- fail (printf "backend.sessions.extraEnv.%s: a value holds no ; \" \\ or newline (it is expanded into config/k8s.yaml as text)" $name) }}
+            {{- end }}
+            {{- $entries = append $entries (printf "%s=%s" $name $v) }}
+            {{- end }}
+            - name: STUDIO_SESSION_EXTRA_ENV
+              value: {{ join ";" $entries | quote }}
+            {{- end }}
+            {{- with .Values.backend.sessions.boundary }}
+            {{- $policy := toJson . }}
+            {{- if contains "'" $policy }}
+            {{- fail "backend.sessions.boundary: no value may hold a ' (the JSON is expanded into config/k8s.yaml inside single quotes)" }}
+            {{- end }}
+            # The IDE's boundary policy (#1146): studio-session hands it to every
+            # session as STUDIO_IDE_BOUNDARY. Unset: the sessions have none.
+            - name: STUDIO_IDE_BOUNDARY
+              value: {{ $policy | quote }}
+            {{- end }}
             - name: STUDIO_PG_HOST
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.database.existingSecret }}, key: {{ .Values.backend.database.keys.host }} } }
             - name: STUDIO_PG_PORT
@@ -393,15 +520,29 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: gears_matcher_secret, optional: true } }
             # The spec-graph service (studio-spec-graph): its address, its key
             # (secret key spec_graph_secret), and the gateway address it clones
-            # projects' sources through.
+            # projects' sources through. With specGraph.enabled the service runs
+            # in this release and each one defaults to it (templates/spec-graph).
+            {{- $sg := .Values.specGraph | default dict }}
+            {{- $sgUrl := "" }}{{ $sgGit := "" }}{{ $sgSubject := "" }}
+            {{- if $sg.enabled }}
+            {{- $sgUrl = include "studio-web.specGraphUrl" . }}
+            {{- $sgGit = include "studio-web.specGraphGatewayUrl" . }}
+            {{- $sgSubject = $sg.serviceSubject | default "" }}
+            {{- end }}
             - name: STUDIO_SPEC_GRAPH_URL
-              value: {{ .Values.backend.specGraph.url | default "" | quote }}
+              value: {{ .Values.backend.specGraph.url | default $sgUrl | quote }}
             - name: STUDIO_SPEC_GRAPH_GIT_URL
-              value: {{ .Values.backend.specGraph.gitUrl | default "" | quote }}
+              value: {{ .Values.backend.specGraph.gitUrl | default $sgGit | quote }}
             - name: STUDIO_SPEC_GRAPH_SUBJECT
-              value: {{ .Values.backend.specGraph.serviceSubject | default "" | quote }}
+              value: {{ .Values.backend.specGraph.serviceSubject | default $sgSubject | quote }}
+            {{- if $sg.enabled }}
+            # The same key the service checks: its own Secret's NS_API_KEY.
+            - name: STUDIO_SPEC_GRAPH_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $sg.existingSecret }}, key: NS_API_KEY } }
+            {{- else }}
             - name: STUDIO_SPEC_GRAPH_SECRET
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: spec_graph_secret, optional: true } }
+            {{- end }}
             - name: GITHUB_TOKEN
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: github_token, optional: true } }
             - name: STUDIO_LLM_HOST

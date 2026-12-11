@@ -13,7 +13,8 @@ import {
   type Language,
 } from '@gears-frontx/react';
 
-const RTL_LANGUAGES = ['ar', 'he', 'fa', 'ur'];
+/** Languages written right to left: the shadow host of a screen in one gets `dir="rtl"`. */
+export const RTL_LANGUAGES: readonly string[] = ['ar', 'he', 'fa', 'ur'];
 
 const DARK_HOST_THEMES = ['dark', 'dracula', 'dracula-large'];
 

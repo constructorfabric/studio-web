@@ -41,10 +41,15 @@ export interface ModelTab {
   target: string;
 }
 
-/** The `shows` relations `level`'s type declares itself, in its order. */
+/** The `shows` relations `level`'s type declares itself, in its order --
+ *  without one whose type a gear this deployment does not run holds
+ *  (`meta.writer_off`, set by the server): nobody writes it here, so a minimal Studio
+ *  drew empty tabs like `repository_file` (2026-12-01). */
 export function modelTabs(model: DomainModel, level: string): ModelTab[] {
+  const writerOff = (target: string) => model.byId.get(target)?.meta?.writer_off === true;
   return (model.byId.get(level)?.properties ?? [])
     .filter((p) => p.relationType === SHOWS && !!p.name)
+    .filter((p) => !writerOff(String(p.relation ?? p.type ?? '')))
     .map((p) => ({
       name: p.name,
       label: p.relationLabel?.trim() || p.name.replace(/_/g, ' '),

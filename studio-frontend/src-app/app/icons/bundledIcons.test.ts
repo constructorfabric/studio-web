@@ -1,11 +1,13 @@
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 import { BUNDLED_ICONS, FALLBACK_ICON, bundledIcon, lucideNameOf } from './bundledIcons';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const MFE_PACKAGES = path.resolve(here, '../../mfe_packages');
+/** studio-frontend: its src-app/mfe_packages and a kit's ../kits/<slug>/mfe. */
+const FRONTEND = path.resolve(here, '../../..');
 
 interface Declared {
   file: string;
@@ -15,8 +17,8 @@ interface Declared {
 /** Every `presentation.icon` the built-in screens' `mfe.json` files declare. */
 function declaredIcons(): Declared[] {
   const found: Declared[] = [];
-  for (const dir of readdirSync(MFE_PACKAGES)) {
-    const file = path.join(MFE_PACKAGES, dir, 'mfe.json');
+  for (const { name: dir, dir: folder } of listMfePackages(FRONTEND)) {
+    const file = path.join(folder, 'mfe.json');
     if (!existsSync(file)) continue;
     const manifest = JSON.parse(readFileSync(file, 'utf8')) as {
       extensions?: Array<{ presentation?: { icon?: unknown } }>;

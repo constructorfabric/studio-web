@@ -394,7 +394,7 @@ the providers it links.
 `plugin.rs`, one gear per provider, each in a child module because two gears
 in one module that both depend on `types_registry` emit the same alias and
 fail to compile: `github-connector-plugin`, `gitlab-connector-plugin`,
-`bitbucket-connector-plugin`, `slack-connector-plugin`,
+`bitbucket-connector-plugin`, `gitea-connector-plugin`, `slack-connector-plugin`,
 `slack-webhook-connector-plugin`, `zulip-connector-plugin`,
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
 `discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,

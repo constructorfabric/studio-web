@@ -4,11 +4,11 @@ import { DOCUMENTS_PERSPECTIVE_ID, FULL_PERSPECTIVE_ID, ORCA_PERSPECTIVE_ID, WOR
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { ARCHITECT_PERSPECTIVE_ID, MODES, RibbonCommands, keepsMenu, offersModeSwitch, ribbonAction, ribbonBadgeCount, roleOf } from './studio-mode-bar';
+import { ARCHITECT_PERSPECTIVE_ID, DESKTOP_MODES, MODES, RibbonCommands, keepsMenu, offersModeSwitch, ribbonAction, ribbonBadgeCount, roleOf } from './studio-mode-bar';
 
 describe('Studio modes', () => {
     it('names the modes by the work, one perspective each', () => {
-        expect(MODES.map(m => m.label)).toEqual(['Doc editing', 'Building', 'Development', 'Agent development', 'Full functionality']);
+        expect(MODES.map(m => m.label)).toEqual(['Doc editing', 'Building', 'Development', 'Agent development', 'Glasshouse', 'Full functionality']);
         expect(new Set(MODES.map(m => m.perspective)).size).toBe(MODES.length);
     });
 
@@ -18,6 +18,7 @@ describe('Studio modes', () => {
         expect(roleOf(WORKBENCH_PERSPECTIVE_ID)).toBe('development');
         expect(roleOf(ORCA_PERSPECTIVE_ID)).toBe('orca');
         expect(roleOf(FULL_PERSPECTIVE_ID)).toBe('full');
+        expect(roleOf('studio.glasshouse')).toBe('glasshouse');
     });
 
     it('reads a perspective it does not know as Development', () => {
@@ -38,12 +39,25 @@ describe('Studio modes', () => {
         const full = MODES.find(m => m.role === 'full');
         const commands = (full?.groups ?? []).flatMap(g => g.actions.map(a => a.command));
         expect(new Set(commands).size).toBe(commands.length);
-        const everyOther = new Set(MODES.filter(m => m.role !== 'full').flatMap(m => m.groups.flatMap(g => g.actions.map(a => a.command))));
+        const everyOther = new Set(MODES.filter(m => m.role !== 'full' && m.perspective !== 'studio.glasshouse').flatMap(m => m.groups.flatMap(g => g.actions.map(a => a.command))));
         expect(new Set(commands)).toEqual(everyOther);
     });
 
+    it('keeps Glasshouse free of ribbon groups when the menu bar is enabled', () => {
+        const actions = MODES.find(mode => mode.role === roleOf('studio.glasshouse'))?.groups.flatMap(group => group.actions);
+        expect(actions).toEqual([]);
+    });
+
+    it.each(['docs', 'development', 'full'])('offers the OpenChamber editor command in %s mode', role => {
+        const actions = MODES.find(mode => mode.role === role)?.groups.flatMap(group => group.actions);
+        expect(actions).toContainEqual(expect.objectContaining({
+            command: 'openchamber.openCurrentOrNewSessionInEditor',
+            label: 'OpenChamber',
+        }));
+    });
+
     it('gives every mode a ribbon with captioned, non-empty groups', () => {
-        for (const mode of MODES) {
+        for (const mode of DESKTOP_MODES) {
             expect(mode.groups.length).toBeGreaterThan(0);
             for (const group of mode.groups) {
                 expect(group.label).not.toBe('');

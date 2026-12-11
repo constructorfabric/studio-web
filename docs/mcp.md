@@ -245,6 +245,10 @@ without the portal; each step is the REST route the portal calls for it.
 | | `deployment_decide` | *changes:* approves or declines (organization administrators) |
 | | `deployment_status` | the release as its cluster reports it now |
 | | `deployment_logs` | the end of each container's log |
+| Ship | `project_build_start` | *changes:* builds a branch (`ref` or `branch`) in an environment; answers `build_id` |
+| | `project_build_status` | a build's state, failure and `cause`, its steps, and the end of the failed step's log (40 lines, at most 200) |
+| | `project_deploy` | *changes:* deploys a passed build (`build_id`) and nothing else; answers `deployment_id` and its state |
+| | `project_deployment_status` | a deployment's state, why it failed, and `url`, where the application answers |
 | Research (Constructor Research kit) | `research_projects` | the Constructor Research projects a `research` sign-in may run products in; `KIT_NOT_INSTALLED` without the kit |
 | | `research_hardware` | the hardware a Research project's services may run on, trial ones marked |
 | Runs | `task_run` | the background run an import, build or deploy started |
@@ -292,6 +296,11 @@ The tool list itself does not change with the kits.
 | `kit_shelf_add` | *changes:* adds a kit from a repository to the organization's shelf, pinned to a commit (kit administrators); a slug Studio's library has is refused (`KIT_SLUG_TAKEN`) |
 | `kit_shelf_refresh` | *changes:* reads a shelf kit again at its ref and re-pins it |
 | `kit_shelf_remove` | *changes:* takes a kit off the shelf; refused while the organization has it installed (`KIT_INSTALLED`) |
+| `kits_platform_shelf` | the kits the platform added from repositories for every organization (`shelf` = `platform`), each with its `origin` |
+| `kit_platform_shelf_preview` | reads a kit from a repository through a platform connection without adding it (platform administrators) |
+| `kit_platform_shelf_add` | *changes:* adds a kit to the platform's shelf, offered to every organization (platform administrators); `KIT_SLUG_TAKEN`, `KIT_NOT_IN_EDITION` |
+| `kit_platform_shelf_refresh` | *changes:* reads a platform shelf kit again at its ref and re-pins it |
+| `kit_platform_shelf_remove` | *changes:* takes a kit off the platform's shelf; refused while it is a base kit (`KIT_INSTALLED`) |
 | `project_phase` | a project's phase (Project lifecycle): the phase, its owner, since when, and the moves open |
 | `project_phase_set` | *changes:* moves a project to a phase along the declared lifecycle (`NO_SUCH_TRANSITION` otherwise) |
 | `project_phases` | an organization's projects with their phases |
@@ -375,6 +384,54 @@ Things to ask:
 - "Which fields does the `project` type have, including inherited ones?"
 - "What does project `<id>` need that its code does not provide?"
 
+## Ship from Claude Code
+
+From your own Claude Code, next to your working copy, you can ask Studio to
+build a branch you pushed and deploy it, and read the specs, findings and
+domain model while you work. Every call acts as you, through the same REST
+routes and checks as the portal's Build and Deploy buttons: what you may not
+do in the portal, the tool refuses with the same `403` or refusal code.
+
+1. **Connect.** Register the server once (section 2):
+
+   ```sh
+   claude mcp add --transport http --scope user --client-id studio-mcp \
+     studio https://studio-dev.cfabric.org/cf/studio-mcp/v1/messages
+   ```
+
+2. **Sign in.** In Claude Code, `/mcp`, *studio*, *Authenticate*: your
+   browser opens Studio's sign-in, and the agent keeps the token. When it
+   expires, *Authenticate* again.
+3. **Ask.** Name the project by the id in its portal address, then say what
+   you want, for example:
+
+   - "Which environments can project `<id>` deploy to?" (`deploy_targets`)
+   - "Build branch `feature/checkout` of project `<id>` in `dev` and tell me
+     when it is done." (`project_build_start`, then `project_build_status`
+     until `ended`; a failed build answers its `cause` and the end of the
+     failed step's log)
+   - "Deploy that build to `dev` and give me the URL." (`project_deploy`,
+     then `project_deployment_status` until `succeeded`; `url` is where the
+     application answers)
+   - "What do the specs require of checkout, and which findings are open?"
+     (`project_requirements`, `project_domain_model_issues`,
+     `spec_graph_findings`)
+
+A deploy to a protected environment stops at `awaiting_approval` until an
+organization administrator decides; `project_deploy` deploys a passed build
+only (a rollback, a promotion or an uninstall is `deploy_request`). The four
+`project_*` ship tools are the Builds, releases & environments kit's
+(`delivery`), so a project without it answers `KIT_NOT_INSTALLED`.
+
+**In Glasshouse** (`STUDIO_EDITION=glasshouse`) the vendor's code never
+leaves the installation: the agent gets the specs, the findings, the project
+domain model, builds and deploys, and no tool answers a file of the
+repository. The tools that would (`product_description*`, `gdl_file`) are
+Product's (`project-product`), which Glasshouse does not run, so they are not
+listed. You push your branch with Git as usual; Studio builds it in the
+environment's cluster. `project_build_status` answers the end of a build's
+log, which can quote a compiler's message about a line of code.
+
 ## 4. When something is wrong
 
 | What you see | Why |
@@ -430,6 +487,7 @@ list is in ADR-0049 §6.
 | `authorization_server`: the issuer in the metadata | `STUDIO_OIDC_ISSUER` (the Helm chart sets it) | empty: no issuer is named, and a token is given by hand (Compose) |
 | `public_url`: the endpoint's base as seen from outside | `STUDIO_MCP_PUBLIC_URL` | the request's forwarded host and scheme |
 | `spec_checks_per_hour` | | `60` (0: no limit) |
+| `ide_agent_asks_per_hour`: questions to an IDE session's agent (`ide_agent_ask`, ADR-0082) | | `30` (0: no limit) |
 
 A realm imported before this change has no `studio-mcp` client: the realm
 file is read on Keycloak's first boot only. Create it from the definition in

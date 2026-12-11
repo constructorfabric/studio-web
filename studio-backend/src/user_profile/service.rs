@@ -807,6 +807,29 @@ impl IdentityService {
             || (cfg.is_roles_model() && (cfg.grants_privilege_to(&keys, privilege) || projected))
     }
 
+    /// May the caller use what a member privilege names in `org_id` (opening
+    /// a session, editing documents)? Not administration: on the `tenant`
+    /// model every active member may, as they do today; on the roles model
+    /// only who holds the privilege, by a grant or the role of their
+    /// membership, and the owner (ADR-0082).
+    pub async fn may_use(&self, ctx: &SecurityContext, org_id: Uuid, privilege: &str) -> bool {
+        let Some(role) = self.caller_active_role(ctx, org_id).await else {
+            return false;
+        };
+        // `try_read`, not `read`: a config that could not be read must deny,
+        // not read as the tenant model that admits every member.
+        let Some(cfg) = crate::access_config::try_read(self.am.as_ref(), ctx, org_id).await else {
+            return false;
+        };
+        if !cfg.is_roles_model() {
+            return true;
+        }
+        let keys = self.caller_grant_keys(ctx).await;
+        let projected = crate::access_config::projected_role(&role, "active")
+            .is_some_and(|r| cfg.projected_role_carries(r, privilege));
+        cfg.grants_ownership_to(&keys) || cfg.grants_privilege_to(&keys, privilege) || projected
+    }
+
     /// May the caller dispose of `org_id` — hand it over or delete it?
     ///
     /// Its owner may, and a platform administrator may (ADR-0018 §6's

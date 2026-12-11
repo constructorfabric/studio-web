@@ -20,12 +20,14 @@ import {
   useOrganization,
   AccountsApiService,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
+  TenantRemovalApiService,
   type OrganizationRef,
   type Tenant,
 } from "@constructor-studio/mfe-shared";
+import { DeleteTenantDialog } from "@constructor-studio/mfe-shared/page";
 import { requestWorkspace } from "../../actions/workspaceActions";
 import { OverviewApiService } from "../../api/OverviewApiService";
-import { ConfirmDialog, NameDialog } from "../../components/dialogs";
+import { NameDialog } from "../../components/dialogs";
 import { useWorkspacesScreenTranslations, useWorkspacesText } from "../../i18n";
 import { WorkspacesToolbar } from "./components/WorkspacesToolbar";
 import { WorkspacesGrid } from "./components/WorkspacesGrid";
@@ -50,6 +52,7 @@ const WorkspaceList: React.FC<{
 }> = ({ organization, translationsPending }) => {
   const bridge = useMfeBridge();
   const accounts = apiRegistry.getService(AccountsApiService);
+  const removal = apiRegistry.getService(TenantRemovalApiService);
   const t = useWorkspacesText();
   const [renaming, setRenaming] = useState<Tenant | null>(null);
   const [deleting, setDeleting] = useState<Tenant | null>(null);
@@ -123,9 +126,13 @@ const WorkspaceList: React.FC<{
     await accounts.renameTenant(renaming.id).fetch({ name });
     await refetch();
   };
+  // How many projects the confirmation names: the row's own count.
+  const deletingProjects = deleting ? projectCountOf(deleting, healthOf(overview, deleting.id)) : undefined;
   const remove = async () => {
     if (!deleting) return;
-    await accounts.deleteTenant(deleting.id).fetch(undefined);
+    // The projects it holds go with it: the confirmation said so, or said
+    // that whatever it still holds would.
+    await removal.deleteWorkspace(deleting.id, deletingProjects !== 0).fetch(undefined);
     await refetch();
   };
   const dialogLabels = { cancel: t("cancel"), close: t("close") };
@@ -194,11 +201,26 @@ const WorkspaceList: React.FC<{
         onSave={rename}
         onClose={() => setRenaming(null)}
       />
-      <ConfirmDialog
+      <DeleteTenantDialog
         open={deleting !== null}
         title={t("delete_title", { name: deleting?.name ?? "" })}
-        body={t("delete_body")}
+        body={
+          <>
+            <p>{t("delete_body")}</p>
+            <p data-workspace-delete-holds>
+              {deletingProjects === undefined
+                ? t("delete_projects_unknown")
+                : deletingProjects === 0
+                  ? t("delete_empty")
+                  : t.count("delete_with_projects", deletingProjects)}
+            </p>
+            <p>{t("delete_keeps")}</p>
+          </>
+        }
+        name={deleting?.name ?? ""}
+        typePrompt={t("delete_type_name", { name: deleting?.name ?? "" })}
         confirmLabel={t("delete")}
+        busyLabel={t("deleting")}
         labels={dialogLabels}
         container={container}
         onConfirm={remove}

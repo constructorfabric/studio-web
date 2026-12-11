@@ -37,4 +37,16 @@ describe('refusalText', () => {
     expect(refusalText({ response: { data: 'plain text' } })).toBe('plain text');
     expect(refusalText(new Error('offline'))).toBe('offline');
   });
+
+  it("says an invalid argument's field sentences instead of Request validation failed", () => {
+    const error = {
+      response: {
+        data: {
+          detail: "Request validation failed",
+          context: { field_violations: [{ field: "sources[0].connection_id", description: "there is no connection x you can use here", reason: "INVALID" }] },
+        },
+      },
+    };
+    expect(refusalText(error)).toBe("there is no connection x you can use here");
+  });
 });

@@ -176,6 +176,12 @@ backend:
     edition: studio
     enabled: all
     disabled: []
+  # Connections (studio-connector). `privateHosts`: hosts on a private network
+  # a connection's address may name, exact names or IP literals, e.g. a
+  # self-hosted GitLab at `[gitlab.corp.internal]`. A GitLab on a public name
+  # needs nothing here; the cluster's egress still has to reach it.
+  connections:
+    privateHosts: []
   # Knowledge-graph embeddings (graph-storage gear). ONE provider per
   # deployment; switching it over a populated graph blocks vector search until
   # the graph is re-embedded, and the backend logs that at boot.
@@ -289,6 +295,31 @@ backend:
   # `slug`, `name`, `repository_url`, `default_version`. Empty is
   # Constructor's own kits; a value that does not read stops the backend.
   kitCatalogue: ""
+  # The platform shelf's kits a fresh installation comes up with
+  # (kit_registry/README.md, #1156): a JSON array of `{connection_id,
+  # repository, path?, ref?, slug?, base?}`, added at start through a
+  # connection the platform root holds. Empty adds none; a value that does not
+  # read stops the backend.
+  kitPlatformSources: ""
+  # A model gateway (provider llm-gateway, src/llm_proxy/README.md): the
+  # hosts a gateway connection may point at, comma separated. Empty offers
+  # none.
+  llmGateway:
+    hosts: ""
+  # The installation's own OpenAI-compatible gateways (src/llm_proxy/README.md,
+  # "STUDIO_LLM_GATEWAYS"), rendered as that JSON list. Each is a provider of
+  # its own after Anthropic and OpenAI, in this order, and an AI connection
+  # pinned to its host. Per entry: id (provider id, [a-z0-9-]), displayName,
+  # baseUrl (OpenAI-compatible root), model (asked for when a connection
+  # names none), keyEntry (profile entry, default <id>-key), insecureTls
+  # (accept an invalid certificate at exactly baseUrl, for /models and
+  # /chat/completions only). Empty: none.
+  #   llmGateways:
+  #     - id: acme-llm
+  #       displayName: ACME LLM
+  #       baseUrl: https://llm.acme.example/v1
+  #       model: acme-chat-1
+  llmGateways: []
   # Repository syncs one backend Pod runs at once (1..=8), as
   # STUDIO_INGEST_PARALLEL. Each sync adds its own memory peak: one since the
   # OOM kills of #561 (#563); raise it only with the memory limit.
@@ -401,8 +432,33 @@ backend:
   builds:
     builderImage: ""
     buildkitImage: "moby/buildkit:v0.20.0-rootless"
+    # The BuildKit (`build`) container of every build Job. Empty keeps the
+    # backend's defaults: requests 2 CPU / 4Gi, limits 6 CPU / 10Gi. A Rust
+    # workspace (gears-rust) wants e.g. requests 6 / 12Gi, limits 8 / 14Gi on
+    # an 8 CPU / ~15.5Gi worker. Keep the build namespace's LimitRange and
+    # quota, if any, above it.
+    resources: {}
+    #   requests: { cpu: "6", memory: 12Gi }
+    #   limits: { cpu: "8", memory: 14Gi }
+  # The whole Studio only in Construct Browser (STUDIO_REQUIRES_CONSTRUCT, in
+  # the backend and frontend Deployments): a browser without `Construct/` in
+  # its User-Agent gets "Open Studio in Construct Browser" (403) for the
+  # portal and 403 DEVICE_NOT_TRUSTED from the API; non-browser clients pass.
+  # Implies sessions.requireConstructBrowser. Off by default; demo-grade, a
+  # User-Agent is spoofable (docs/glasshouse/construct-browser.md).
+  requireConstructBrowser: false
+  # DEPRECATED: `tokenFactory: {baseUrl, model, stagingTls}` is still
+  # rendered (STUDIO_TOKEN_FACTORY_*), and read as one llmGateways entry of
+  # id token-factory. Use llmGateways.
   sessions:
     enabled: false
+    # Open an IDE only from Construct Browser, which adds `Construct/<version>`
+    # to its User-Agent: any other browser gets 403 DEVICE_NOT_TRUSTED on the
+    # launch and on every request through the IDE proxy, and the portal shows
+    # Open IDE disabled there (docs/glasshouse/construct-browser.md). Off by default and
+    # NOT implied by `kits.edition: glasshouse`: turn it on for a Glasshouse
+    # demo. Demo-grade only, a User-Agent is spoofable (studio_session/device.rs).
+    requireConstructBrowser: false
     # One checkout, read by the IDE and by the analyses.
     #
     # A claim the backend mounts and every session Pod mounts too, each
@@ -441,9 +497,18 @@ backend:
       # empty tag follows backend.image.tag, preserving one immutable release.
       repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia
       tag: ""
+    # Memory of each session Pod. Empty keeps config/k8s.yaml's defaults
+    # (request 512Mi, limit 2Gi). Set both to one value where the namespace
+    # quota wants requests = limits; the request may not exceed the limit, or
+    # Kubernetes refuses the Pod.
+    memoryRequest: ""
+    memoryLimit: ""
     # One idle Pod of the session image per node, so a deploy pulls it
     # everywhere and the first IDE after it does not wait for the pull
     # (templates/backend/session-image-prepull.yaml). replicas = worker nodes.
+    # Seconds before a session no browser has open is stopped, including one the
+    # portal started on project open that nobody opened. Empty: 900. 0: never.
+    idleSeconds: ""
     prepull:
       enabled: false
       replicas: 3
@@ -463,6 +528,43 @@ backend:
       # Git hosts the session entrypoint may clone from (CIDRs, since a bare
       # NetworkPolicy cannot name FQDNs). Empty = DNS only (no external clone).
       egressCidrs: []
+    # What one session Pod asks for and may burst to. Each key left empty
+    # keeps the backend's default (config/k8s.yaml): 250m/2 CPU, 512Mi/2Gi.
+    # A ResourceQuota counts the limits: size `capacity` from them, and keep
+    # each under `capacity.containerDefaults.max` (the LimitRange refuses a
+    # container above it). Glasshouse: values-glasshouse.example.yaml.
+    resources:
+      requests: { cpu: "", memory: "" }
+      limits: { cpu: "", memory: "" }
+    # `/workspace` on a claim per workspace instead of an emptyDir, so a
+    # relaunch keeps the clones and whatever the session cached there (Cargo's
+    # registry and target directory). Nothing deletes the claim when the
+    # session ends; size the quota's storage and PVC count for one per
+    # workspace. The session runs as uid 1000 with fsGroup, and fsGroup only
+    # reaches a claim whose class sets fsType (#854): on this cluster
+    # `cinder-postgres`, not `cinder-default`, or the IDE cannot write.
+    workspace:
+      persistent: false
+      size: ""
+      storageClass: ""
+    # More environment for every session container, name: value. Never a
+    # STUDIO_* name or one the session sets (they are dropped with a warning);
+    # a value holds no `;`, `"`, `\` or newline.
+    #   extraEnv: { CARGO_HOME: /workspace/.cargo, CARGO_BUILD_JOBS: "6" }
+    extraEnv: {}
+    # The web IDE's boundary policy (#1146), handed to every session as
+    # STUDIO_IDE_BOUNDARY; the IDE applies it and keeps no policy of its own.
+    # Empty: the IDE has no boundary (the `studio` edition). The Glasshouse
+    # edition sets its lists in editions/glasshouse.yaml. Keys (theia/README.md,
+    # "Glasshouse boundary"), each left out = the strict choice:
+    #   enabled         a member who never chose starts with it on (default true)
+    #   locked          the member cannot turn it off (default false)
+    #   shellAllow      commands the agent may run, `*` globs (default none)
+    #   protectedPaths  workspace files the agent cannot change, `*` globs
+    #   textFiles       extensions "text files only" shows, e.g. [md, txt]
+    #   terminal        the terminal stays while it is on (default false)
+    # No value may hold a `'`.
+    boundary: {}
 
 # The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
 # served at the root of `global.hostname` and of every `global.customDomains`
@@ -490,6 +592,34 @@ frontend:
     minAvailable: 1
   # Optional Discord invite shown on the Home hub (runtime env.js).
   discordUrl: ""
+  # The browser an IDE opens in where the installation requires one
+  # (backend.sessions.requireConstructBrowser): the IDE tab names it to any
+  # other browser and links its download (STUDIO_REQUIRED_BROWSER_NAME,
+  # STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL). The edition's values set them
+  # (editions/glasshouse.yaml). Empty name: a neutral wording; empty address:
+  # no download button. The deprecated frontend.constructDownloadUrl is still
+  # read for the address.
+  requiredBrowser:
+    name: ""
+    downloadUrl: ""
+  # FrontX's developer panel (theme, language, API mocks) in this production
+  # build (STUDIO_DEV_OVERLAY). Off: people using the portal never see it.
+  devOverlay: false
+  # The sign-in screen offers GitHub (STUDIO_GITHUB_SIGN_IN). Only `false`
+  # hides it, for a realm with no `github` broker (keycloak/GITHUB_SSO.md).
+  githubSignIn: true
+  # The social brokers the sign-in screen offers beside GitHub
+  # (STUDIO_SIGN_IN_PROVIDERS), from
+  # studio-frontend/src-app/app/auth/socialProviders.tsx: google, microsoft,
+  # linkedin, facebook, twitter, bitbucket, apple. An entry is the provider,
+  # whose name is also the realm alias, or `provider=alias` where the realm
+  # brokers it under another alias; `:soon` after either shows the button
+  # switched off. List only brokers the realm has; unknown providers are
+  # ignored. A realm that brokers Microsoft Entra as `entra` and has no GitHub:
+  #   githubSignIn: false
+  #   signInProviders: ["microsoft=entra"]
+  # Others: ["google", "microsoft", "apple:soon"].
+  signInProviders: []
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     # 100m, measured: nginx serving a static bundle peaks at 0.000 CPU over
@@ -611,6 +741,62 @@ researchEmulator:
   resources:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { cpu: 500m, memory: 256Mi }
+
+# The spec-graph service, the Spec graph kit's engine, run IN THIS RELEASE
+# (opt-in; templates/spec-graph). The same service as the standalone chart
+# deploy/helm/spec-graph, for an installation that wants one release (the
+# Glasshouse demo). On, it sets the backend's backend.specGraph.url, gitUrl
+# and serviceSubject to itself unless they are set, and reads the backend's key
+# from its own Secret. Called by the backend only (no ingress).
+#
+# What it reads and does not create: the Secret `existingSecret`, made by the
+# operator, with
+#   NS_API_KEY              the bearer key between backend and service
+#                           (`nsq_` + 40 random characters)
+#   NS_GRAPH_CLIENT_SECRET  the secret of the realm's Keycloak client `clientId`
+#                           (client_credentials, keycloak/realm-studio.json)
+#   NS_OPENAI_KEY           optional: the model runs; without it the
+#                           deterministic check and review still work
+# Bump `secretRevision` to roll the Pod after the Secret changed. The Spec graph
+# kit is opt-in too: install it for the organization (or every one) --
+# scripts/glasshouse/install-kits.sh.
+specGraph:
+  enabled: false
+  image:
+    repository: vasylcf/spec-graph
+    tag: "0.1.1"
+    pullPolicy: IfNotPresent
+  port: 8099
+  existingSecret: studio-spec-graph
+  secretRevision: ""
+  # The gateway with /cf as the Pod reaches it; empty: this release's backend
+  # Service (http://<release>-studio-web-backend/cf).
+  gatewayUrl: ""
+  # Keycloak's token endpoint of `realm`; empty: this release's Keycloak in the
+  # cluster when keycloak.enabled, else https://<global.hostname>/auth/realms/<realm>/....
+  tokenUrl: ""
+  realm: studio
+  clientId: spec-graph
+  # The service account id of `clientId`; the realm file fixes it.
+  serviceSubject: "00000000-0000-4000-8000-000005ec9a4f"
+  # A ConfigMap with `ca.pem`, only when the token endpoint's certificate is private.
+  caConfigMap: ""
+  # More settings of the service, e.g. NS_RUN_SLOTS, NS_REVIEW_TAU.
+  extraEnv: {}
+  # One ReadWriteOnce volume (keys' hashes, projects, clones, runs, labels):
+  # one replica, Recreate; kept on uninstall. claimOwner as in the standalone
+  # chart: fresh (chown in the rollout that creates the claim), always, never.
+  persistence:
+    size: 10Gi
+    storageClass: ""
+    existingClaim: ""
+    claimOwner: fresh
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: "1", memory: 2Gi }
+  # Only the backend's Pods may call it.
+  networkPolicy:
+    enabled: true
 
 ingress:
   enabled: true

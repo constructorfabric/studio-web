@@ -1,0 +1,231 @@
+export const glasshouseBoundaryPath = '/services/studio-glasshouse-boundary';
+
+/** Appears in Theia's Settings; turns the vendor-code boundary on for this IDE. */
+export const GLASSHOUSE_BOUNDARY_PREFERENCE = 'glasshouse.boundary.enabled';
+
+/** With the boundary on, show and open only plain documents: the code stays with the agent. */
+export const GLASSHOUSE_TEXT_ONLY_PREFERENCE = 'glasshouse.boundary.textFilesOnly';
+
+/** How the model relay treats text that leaves for the model. */
+export type BoundaryModelFilter = 'off' | 'log' | 'replace';
+export const GLASSHOUSE_MODEL_FILTER_PREFERENCE = 'glasshouse.boundary.modelFilter';
+
+/**
+ * The environment variable the session is launched with (#1146): the
+ * installation's boundary policy as JSON, or `off` for none. studio-backend
+ * sets it on every launch from `studio-session.config.ide_boundary` (Helm
+ * `backend.sessions.boundary`), so the IDE applies a policy and decides none.
+ */
+export const BOUNDARY_POLICY_ENV = 'STUDIO_IDE_BOUNDARY';
+
+/**
+ * What the boundary does in this session. Data, not code: it arrives in
+ * {@link BOUNDARY_POLICY_ENV}, and a product on Go, .NET or Python lists its
+ * own commands instead of rebuilding the IDE.
+ */
+export interface BoundaryPolicy {
+    /** Whether a member who never chose starts with the boundary on (the Settings switch's default). */
+    enabled: boolean;
+    /** The member cannot turn it off: the switch in Settings has no effect. */
+    locked: boolean;
+    /** Shell commands the agent keeps, as `*` globs over the whole command line. Everything else is refused. */
+    shellAllow: string[];
+    /** Workspace paths the agent cannot change (`*` globs): the files that decide what the allowed commands run. */
+    protectedPaths: string[];
+    /** File extensions, without the dot, that "text files only" leaves visible. */
+    textFiles: string[];
+    /** Whether the terminal stays available while the boundary is on. */
+    terminal: boolean;
+}
+
+/** What {@link BOUNDARY_POLICY_ENV} said. */
+export type BoundaryPolicyReading =
+    /** A policy: the boundary exists in this IDE. */
+    | { kind: 'policy'; policy: BoundaryPolicy }
+    /** `off`: this installation has no boundary. */
+    | { kind: 'none' }
+    /** Not set at all: a backend from before #1146 launched this session. */
+    | { kind: 'absent' }
+    /** Set, but not a policy. Treated as the Glasshouse fallback, so a typo never opens the boundary. */
+    | { kind: 'invalid'; error: string };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BACK-COMPAT FALLBACK ONLY (#1146). Today's lists, from before the policy was
+// data. They apply ONLY when the session got no STUDIO_IDE_BOUNDARY at all (a
+// backend from before #1146) and the IDE was opened in the Glasshouse layout
+// (`?studioLayout=glasshouse`), and when the variable cannot be read. The
+// installation's copy of them is the Glasshouse edition's Helm values
+// (deploy/helm/editions/glasshouse.yaml, `backend.sessions.boundary`); change
+// the policy there, not here. Delete this block once no such backend runs.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Fallback only: shell commands the agent keeps, reading Git state and the project's own checks. */
+export const BOUNDARY_SHELL_ALLOWLIST = [
+    'git status*', 'git diff*', 'git log*', 'git blame*', 'git show*',
+    // Scripts the project defines. The agent cannot change the `scripts` section, so these stay the developer's.
+    'cd *', 'npm test*', 'npm run *', 'npm --prefix * run *', 'pnpm run *', 'pnpm test*', 'yarn run *', 'yarn test*',
+    'npx tsc*', 'npx jest*', 'npx eslint*', 'npx prettier*',
+    'cargo check*', 'cargo test*', 'cargo fmt*', 'cargo clippy*',
+    'make test*', 'make lint*', 'make fmt*',
+];
+
+/** Fallback only: files that decide what the agent and the allowed commands may run. */
+export const BOUNDARY_PROTECTED_PATHS = [
+    'opencode.json', 'opencode.jsonc', '*/opencode.json', '*/opencode.jsonc',
+    '.opencode/*', '*/.opencode/*', '.claude/*', '*/.claude/*',
+    '.github/workflows/*', '.gitlab-ci.yml',
+    'Makefile', '*/Makefile', 'build.rs', '*/build.rs',
+    'jest.config.*', '*/jest.config.*', 'vitest.config.*', '*/vitest.config.*',
+    'eslint.config.*', '*/eslint.config.*', '.eslintrc*', '*/.eslintrc*', '.prettierrc*', '*/.prettierrc*',
+];
+
+/** Fallback only: the Glasshouse boundary as it was hardcoded before #1146. */
+export const GLASSHOUSE_FALLBACK_POLICY: BoundaryPolicy = Object.freeze({
+    enabled: true,
+    locked: false,
+    shellAllow: BOUNDARY_SHELL_ALLOWLIST,
+    protectedPaths: BOUNDARY_PROTECTED_PATHS,
+    textFiles: ['txt', 'md', 'csv'],
+    terminal: false,
+});
+
+// ── end of the fallback ─────────────────────────────────────────────────────
+
+const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()) : [];
+
+/**
+ * Reads {@link BOUNDARY_POLICY_ENV}. A field the policy leaves out is the
+ * strict choice: no commands, no protected paths beyond the guard's own, no
+ * visible file kinds, no terminal; `enabled` defaults to on.
+ */
+export function parseBoundaryPolicy(raw: string | undefined): BoundaryPolicyReading {
+    const text = raw?.trim();
+    if (text === undefined || text === '') {
+        return { kind: 'absent' };
+    }
+    if (/^(off|none|false)$/i.test(text)) {
+        return { kind: 'none' };
+    }
+    let value: unknown;
+    try {
+        value = JSON.parse(text);
+    } catch (error) {
+        return { kind: 'invalid', error: `${BOUNDARY_POLICY_ENV} is not JSON: ${error}` };
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return { kind: 'invalid', error: `${BOUNDARY_POLICY_ENV} is not a JSON object` };
+    }
+    const given = value as Record<string, unknown>;
+    return {
+        kind: 'policy',
+        policy: {
+            enabled: given.enabled !== false,
+            locked: given.locked === true,
+            shellAllow: strings(given.shellAllow),
+            protectedPaths: strings(given.protectedPaths),
+            textFiles: strings(given.textFiles).map(kind => kind.replace(/^\./, '')).filter(kind => /^[A-Za-z0-9_+-]+$/.test(kind)),
+            terminal: given.terminal === true,
+        },
+    };
+}
+
+/**
+ * The policy this IDE window applies, or `undefined` for no boundary.
+ * `glasshouseLaunch`: the window was opened with `?studioLayout=glasshouse`.
+ */
+export function effectiveBoundaryPolicy(reading: BoundaryPolicyReading, glasshouseLaunch: boolean): BoundaryPolicy | undefined {
+    switch (reading.kind) {
+        case 'policy': return reading.policy;
+        case 'none': return undefined;
+        case 'invalid': return GLASSHOUSE_FALLBACK_POLICY;
+        case 'absent': return glasshouseLaunch ? GLASSHOUSE_FALLBACK_POLICY : undefined;
+    }
+}
+
+/** Whether "text files only" leaves a file visible under `textFiles`. Folders are always visible. */
+export function boundaryShowsFile(path: string, textFiles: readonly string[] = GLASSHOUSE_FALLBACK_POLICY.textFiles): boolean {
+    const dot = path.lastIndexOf('.');
+    const kind = dot >= 0 ? path.slice(dot + 1).toLowerCase() : undefined;
+    return kind !== undefined && textFiles.some(listed => listed.toLowerCase() === kind);
+}
+
+/** `.txt, .md and .csv`, for messages. */
+export function describeTextFiles(textFiles: readonly string[]): string {
+    const kinds = textFiles.map(kind => `.${kind}`);
+    return kinds.length === 0 ? 'no files' : kinds.length === 1 ? kinds[0] : `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}`;
+}
+
+export interface GlasshouseBoundary {
+    /**
+     * Stores the choice for the next agent start. `applied` is the state the
+     * agent of this connection was started with, which differs from `enabled`
+     * until the window reloads.
+     */
+    setEnabled(enabled: boolean, modelFilter?: BoundaryModelFilter): Promise<{ applied: boolean }>;
+    /** What the session was launched with ({@link BOUNDARY_POLICY_ENV}); the window adds its layout. */
+    policy(): Promise<BoundaryPolicyReading>;
+}
+
+interface Rule { action: string; resource: string; effect: 'allow' | 'deny' }
+
+export interface BoundaryAgentOptions {
+    /** The guard plugin's directory. */
+    guard: string;
+    workspace: string;
+    audit: string;
+}
+
+/**
+ * The OpenCode configuration the boundary adds under `policy`.
+ *
+ * Three layers, each checked by OpenCode's code and none by the model:
+ * permission rules (the inline document is applied after a repository's own,
+ * and a later rule wins), policies (never prompt, and survive "Allow always"),
+ * and the guard plugin, whose hooks see each call's real arguments. The
+ * backend also sets OPENCODE_DISABLE_PROJECT_CONFIG, without which a
+ * repository's own file can lift an inline policy or switch the plugin off.
+ */
+export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: BoundaryAgentOptions): Record<string, unknown> {
+    const deny = (action: string, resource = '*'): Rule => ({ action, resource, effect: 'deny' });
+    const rule = (action: string, resource: string, effect: 'allow' | 'deny' = 'deny'): Rule => ({ action, resource, effect });
+    return {
+        share: 'disabled',
+        update: 'disable',
+        ...(options ? {
+            plugins: [{
+                package: options.guard,
+                options: {
+                    workspace: options.workspace,
+                    audit: options.audit,
+                    shellAllow: policy.shellAllow,
+                    protectedPaths: policy.protectedPaths,
+                },
+            }],
+        } : {}),
+        policies: [
+            rule('tool.use', 'shell:*'),
+            ...policy.shellAllow.map(resource => rule('tool.use', `shell:${resource}`, 'allow')),
+            rule('tool.use', 'webfetch:*'),
+            rule('tool.use', 'websearch:*'),
+            rule('tool.use', 'browser:*'),
+            rule('tool.use', 'external_directory:*'),
+            rule('websearch.use', '*'),
+            rule('mcp.use', '*'),
+            rule('plugin.use', '*'),
+            rule('plugin.use', 'opencode.*', 'allow'),
+            ...(options ? [rule('plugin.use', options.guard, 'allow'), rule('plugin.use', 'glasshouse-guard', 'allow')] : []),
+        ],
+        permissions: [
+            deny('shell'),
+            ...policy.shellAllow.map(resource => ({ action: 'shell', resource, effect: 'allow' as const })),
+            deny('webfetch'),
+            deny('websearch'),
+            deny('browser'),
+            deny('external_directory'),
+            deny('read', '*.env'),
+            deny('read', '*.env.*'),
+            ...policy.protectedPaths.map(resource => deny('edit', resource)),
+        ],
+    };
+}

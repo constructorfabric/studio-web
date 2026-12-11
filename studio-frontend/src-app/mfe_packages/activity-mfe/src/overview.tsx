@@ -1,38 +1,88 @@
+/**
+ * The Git kit's cards on Project › Overview's main column (the
+ * `project.overview.content` slot): the open pull requests by whom they wait
+ * on, and the recent activity — a list of what happened, each row its kind's
+ * icon, what and to what, who, and how long ago, with a link to the Activity
+ * tab.
+ */
+
 import React, { useEffect, useState } from 'react';
 import { apiRegistry, useApiQuery, useMfeBridge, useSharedProperty } from '@gears-frontx/react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import {
+  agoText,
   anchorKitThemeOnShadowHost,
   openScreen,
   type OpenPullRequest,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   StudioMfeLifecycle,
+  useScreenLanguage,
 } from '@constructor-studio/mfe-shared';
 import kitTheme from '@gears-frontx/ui-kit/theme.css?inline';
 import { ActivityApiService } from './api/ActivityApiService';
+import type { ActivityEvent } from './api/types';
 import { useActivityTranslations } from './i18n';
 import { mfeApp } from './init';
 import { pullQueues } from './model/pullQueues';
+import styles from './overview.module.css';
 
-function RecentActivity({ projectId }: { projectId: string }) {
+/** How many of the latest events the card lists; the Activity tab has the rest. */
+const RECENT_COUNT = 5;
+
+/** A comment's speech bubble or a check's tick, drawn here: the kit bundles no icon set. */
+function KindIcon({ kind }: { kind: ActivityEvent['kind'] }) {
+  return (
+    <span className={styles.icon} data-kind={kind} aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        {kind === 'comment' ? (
+          <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
+        ) : (
+          <>
+            <circle cx="8" cy="8" r="5.5" />
+            <path d="M5.5 8.2l1.7 1.7 3.3-3.4" />
+          </>
+        )}
+      </svg>
+    </span>
+  );
+}
+
+export function RecentActivity({ projectId }: { projectId: string }) {
   const bridge = useMfeBridge();
   const { t, loading } = useActivityTranslations();
+  const language = useScreenLanguage();
   const feed = useApiQuery(apiRegistry.getService(ActivityApiService).activity({ projectId }), { staleTime: 60_000 });
   if (loading || feed.isLoading) return <Skeleton />;
   if (feed.isError || !feed.data?.items?.length) return null;
 
   return (
-    <Card>
+    <Card data-overview-recent>
       <CardHeader>
-        <CardTitle>{t('recent_activity')}</CardTitle>
+        <CardTitle render={<h2 />}>{t('recent_activity')}</CardTitle>
       </CardHeader>
-      <CardContent>
-        <ul>
-          {feed.data.items.slice(0, 5).map((item) => (
-            <li key={item.id}>{item.event} · {item.subject} · {item.by}</li>
-          ))}
+      <CardContent className={styles.body}>
+        <ul className={styles.list}>
+          {feed.data.items.slice(0, RECENT_COUNT).map((item) => {
+            const ago = agoText(item.recorded, undefined, language);
+            return (
+              <li key={item.id} className={styles.item} data-activity-item={item.id}>
+                <KindIcon kind={item.kind} />
+                <span className={styles.text}>
+                  <span className={styles.line}>
+                    <b>{item.event}</b> <span className={styles.subject}>{item.subject}</span>
+                  </span>
+                  <span className={styles.by}>{item.by}</span>
+                </span>
+                {ago && item.recorded && (
+                  <time className={styles.time} dateTime={item.recorded} title={item.recorded}>
+                    {t('activity_ago', { ago })}
+                  </time>
+                )}
+              </li>
+            );
+          })}
         </ul>
-        <Button variant="link" size="sm" onClick={() => openScreen(bridge, '/projects/activity')}>
+        <Button variant="link" size="sm" className={styles.more} onClick={() => openScreen(bridge, '/projects/activity')}>
           {t('open_activity')}
         </Button>
       </CardContent>

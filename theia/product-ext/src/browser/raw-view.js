@@ -73,6 +73,9 @@ function rawBlockNodeView({ node }, options) {
     dom.append(bar, pre);
 
     function paint(current) {
+        // TOC delimiters are generator metadata; the links between them are
+        // ordinary editable Markdown and the markers stay in the document.
+        dom.hidden = current.attrs.kind === 'html' && /^<!--\s*\/?toc\s*-->$/i.test((current.attrs.source || '').trim());
         label.textContent = 'Preserved source · ' + (current.attrs.kind || 'markdown');
         pre.textContent = current.attrs.source || '';
     }

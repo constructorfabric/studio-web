@@ -14,6 +14,13 @@ rules:
   - apiGroups: [""]
     resources: ["services"]
     verbs: ["create", "get", "list", "watch", "delete"]
+  {{- if .Values.backend.sessions.workspace.persistent }}
+  # A persistent workspace: the driver creates the workspace's claim on its
+  # first launch and finds it again on the next.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

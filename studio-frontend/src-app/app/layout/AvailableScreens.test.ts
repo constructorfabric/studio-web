@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
-import { availableScreens, shellTabs } from './AvailableScreens';
+import { availableScreens, IDE_ROUTE, shellTabs } from './AvailableScreens';
 
 function screen(route: string, kit?: string, more: Record<string, unknown> = {}): StudioScreenExtension {
   return {
@@ -51,6 +51,15 @@ describe('availableScreens', () => {
     const none = availableScreens(withNeeds, new Set(['project-tests', 'project-lifecycle']), new Set());
     expect(none.routes).toEqual(['/tests']);
     expect(none.types).toEqual([]);
+  });
+
+  it('refuses the IDE only where this browser may not open it', () => {
+    const withIde = [...screens, screen('/space')];
+    expect(availableScreens(withIde, null).refused).toBeUndefined();
+    const refused = availableScreens(withIde, null, null, true);
+    // The IDE still shows: refused names why it cannot be opened from here.
+    expect(refused.routes).toContain(IDE_ROUTE);
+    expect(refused.refused).toEqual({ [IDE_ROUTE]: 'construct_browser' });
   });
 
   it("lists every level's tabs, installed or not, for a kit's page", () => {

@@ -30,15 +30,12 @@ import {
   ACCESS_CONFIG_TYPE,
   AccountsApiService,
   OrganizationProvider,
-  PeopleApiService,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   defaultTeamRole,
   errorMessage,
   grantsForProject,
   holderName,
-  normalizeAccessConfig,
   openScreen,
-  orgPeople,
   projectGrant,
   refusalText,
   useHostChrome,
@@ -50,13 +47,13 @@ import {
   type GrantDef,
   type Member,
   type OrganizationRef,
-  type RoleDef,
   type ScreenText,
 } from '@constructor-studio/mfe-shared';
 import { GridFailed } from '@constructor-studio/mfe-shared/grid';
 import { PageEmpty, PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { useTeamTranslations } from '../../i18n';
 import { TeamGrid, type TeamCells, type TeamGridRow } from './TeamGrid';
+import { readTeam } from './readTeam';
 import styles from './TeamScreen.module.css';
 
 const errText = (e: unknown): string => refusalText(e) ?? errorMessage(e);
@@ -64,42 +61,6 @@ const errText = (e: unknown): string => refusalText(e) ?? errorMessage(e);
 /** Where the organization's access model is switched, and where people are invited. */
 export const ACCESS_ROUTE = '/admin/access';
 export const PEOPLE_ROUTE = '/people';
-
-/** The members, the access config and the project's name; fails only when nobody can be read. */
-async function readTeam(
-  orgId: string,
-  projectId: string
-): Promise<{ members: Member[]; cfg: AccessConfig; projectName: string | null }> {
-  const api = apiRegistry.getService(PeopleApiService);
-  const accounts = apiRegistry.getService(AccountsApiService);
-  const [members, access, seeded, projectName] = await Promise.all([
-    orgPeople(
-      orgId,
-      (id) => api.orgMembers(id),
-      () => api.myColleagues()
-    ),
-    accounts
-      .getTenantMetadata<Partial<AccessConfig>>({ tenantId: orgId, metadataType: ACCESS_CONFIG_TYPE })
-      .fetch({ staleTime: 0 })
-      .then(
-        (entry) => entry?.value ?? null,
-        () => null
-      ),
-    // The ladder a fresh organization is seeded with, from the side that seeds it.
-    api.accessCatalogue.fetch().then(
-      (c) => c.default_roles,
-      () => [] as RoleDef[]
-    ),
-    accounts
-      .getTenant({ tenantId: projectId })
-      .fetch()
-      .then(
-        (p) => p.name,
-        () => null
-      ),
-  ]);
-  return { members, cfg: normalizeAccessConfig(access, seeded), projectName };
-}
 
 export const TeamScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) => {
   const { containerRef, dataTheme } = useHostChrome();

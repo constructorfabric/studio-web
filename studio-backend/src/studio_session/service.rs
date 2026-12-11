@@ -311,12 +311,25 @@ pub struct SessionService {
     /// (ADR-0081 §3): the terms a caller has yet to accept. Unwired, or no
     /// port in the hub, gates nothing.
     hub: RwLock<Option<Arc<toolkit::client_hub::ClientHub>>>,
+    /// Whose key a model call goes out on, for the model names a session's
+    /// agents ask for ([`SessionService::agent_model_env`]). `None`: the
+    /// [`super::sdk::SessionModelNames`] from the hub.
+    model_names: RwLock<Option<Arc<dyn super::sdk::SessionModelNames>>>,
     /// Wakes the background image keeper (see [`Self::image_keeper`]) for a
     /// refresh pull. Launch requests never pull inline: a registry pull of a
     /// ~1.5 GB image takes minutes and the gateway deadline is 30 s.
     pull_notify: tokio::sync::Notify,
     /// How the reaper learns a session has gone without a browser.
     activity: Arc<dyn SessionActivity>,
+    /// One launch at a time per session id. The portal starts a project's
+    /// session in the background when the project is opened, and the person
+    /// may click Open IDE before that answer is back: two creates racing for
+    /// one name used to end with the second launch destroying the first's
+    /// Pod (the driver clears the name before it creates). Held from the
+    /// reuse check to the cache write, so the second create finds the first's
+    /// session and reuses it. Per process — the chart runs one replica while
+    /// sessions are on.
+    launching: std::sync::Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 fn now_secs() -> u64 {
@@ -344,9 +357,20 @@ impl SessionService {
             account_management: RwLock::new(None),
             access: RwLock::new(None),
             hub: RwLock::new(None),
+            model_names: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
+            launching: std::sync::Mutex::new(HashMap::new()),
         })
+    }
+
+    /// The lock one session's launches take turns on (see `launching`).
+    fn launch_lock(&self, session_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .launching
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(locks.entry(session_id).or_default())
     }
 
     /// Every session the runtime has, keyed by id.
@@ -454,6 +478,14 @@ impl SessionService {
 
     pub async fn set_workspace_access(&self, access: Arc<dyn WorkspaceAccess>) {
         *self.access.write().await = Some(access);
+    }
+
+    /// Where a launch reads the model names its agents ask for
+    /// ([`Self::agent_model_env`]). Unset, the hub's
+    /// [`super::sdk::SessionModelNames`], if any kit contributes one.
+    #[allow(dead_code)] // the tests' seam; production reads the hub
+    pub async fn set_model_names(&self, names: Arc<dyn super::sdk::SessionModelNames>) {
+        *self.model_names.write().await = Some(names);
     }
 
     /// May this caller reach this workspace?
@@ -581,6 +613,37 @@ impl SessionService {
         ]
     }
 
+    /// The model names the session's agents ask for, when their calls go out
+    /// on a model gateway with an allow-list: Claude Code's
+    /// `ANTHROPIC_MODEL` / `ANTHROPIC_SMALL_FAST_MODEL` and aliases for a
+    /// gateway speaking Anthropic's API, Codex's `STUDIO_CODEX_MODEL` for one
+    /// speaking OpenAI's, as the kit that proxies model calls answers them
+    /// ([`super::sdk::SessionModelNames`]).
+    ///
+    /// Whose key decides it is the launcher's, resolved in the proxy's own
+    /// order (profile key, personal, workspace, organization, the platform's
+    /// gateway): the container is shared, but a gateway is set once for an
+    /// organization or the whole installation, so it is the same for everyone
+    /// in it. A person whose own key goes elsewhere asks for a name the
+    /// agent's settings pick. Nothing is set when the key is not a gateway's,
+    /// the gateway lets every model through, or nothing answers. Only names
+    /// go into the container, never a key.
+    async fn agent_model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String> {
+        let names = match self.model_names.read().await.clone() {
+            Some(names) => names,
+            None => {
+                let Some(hub) = self.hub.read().await.clone() else {
+                    return Vec::new();
+                };
+                match hub.get::<dyn super::sdk::SessionModelNames>() {
+                    Ok(names) => names,
+                    Err(_) => return Vec::new(),
+                }
+            }
+        };
+        names.model_env(ctx, workspace_id).await
+    }
+
     /// Provider keys for the session container, read from credstore under
     /// the caller's identity. Best-effort by design: a reference that is
     /// absent or unreadable is logged and skipped, because a workspace
@@ -637,6 +700,26 @@ impl SessionService {
         crate::project_sources::git_sources(client.as_ref(), ctx, workspace_id)
             .await
             .unwrap_or_default()
+    }
+
+    /// The caller acting in the organization project `workspace_id` belongs
+    /// to: where its sources' connection tokens live. Credstore answers an
+    /// organization's connection token only in that organization, and a
+    /// member's home may be another one (the project's sources were read as
+    /// the caller just before, so the caller reaches it).
+    pub async fn in_project_org(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+    ) -> SecurityContext {
+        let client = {
+            let guard = self.account_management.read().await;
+            match guard.as_ref() {
+                Some(client) => Arc::clone(client),
+                None => return ctx.clone(),
+            }
+        };
+        crate::org_scope::in_org_of(client.as_ref(), ctx, workspace_id).await
     }
 
     /// Commit authorship for a session, read from the caller's IdP record.
@@ -721,6 +804,13 @@ impl SessionService {
             format!("STUDIO_GIT_AUTHOR_NAME={name}"),
             format!("STUDIO_GIT_AUTHOR_EMAIL={email}"),
         ]
+    }
+
+    /// Whether an IDE opens only from Construct Browser (`device.rs`): this
+    /// gear's own setting, or the installation-wide `STUDIO_REQUIRES_CONSTRUCT`,
+    /// which implies it.
+    pub fn requires_construct_browser(&self) -> bool {
+        self.cfg.require_construct_browser || super::device::requires_construct_everywhere()
     }
 
     /// The URL the portal opens for a session, from its driver address.
@@ -843,6 +933,10 @@ impl SessionService {
         let runtime = crate::ide_runtime::resolve(self.cfg.ide.as_deref())?;
         let owner = (!runtime.can(crate::ide_runtime::Capability::SharedSession))
             .then(|| ctx.subject_id().to_string());
+        // Until this create has reused or launched: a second one for the same
+        // session waits here, then finds this one's session (`launching`).
+        let launch_lock = self.launch_lock(session_id_for_owner(workspace_id, owner.as_deref()));
+        let _launching = launch_lock.lock().await;
         {
             // Keyed by the workspace ALONE, because that is what a session is
             // keyed by everywhere else that decides: `session_id_for` derives
@@ -1039,6 +1133,10 @@ impl SessionService {
         if !allowed_origins.is_empty() {
             env.push(format!("STUDIO_ALLOWED_ORIGINS={allowed_origins}"));
         }
+        // The IDE's boundary policy (#1146), always set: `off` tells the IDE
+        // this installation has none, where an unset variable would mean a
+        // backend from before the policy was data.
+        env.push(boundary_env(&self.cfg.ide_boundary));
         // Hand the container its S2S control token so the IDE can
         // authenticate studio-backend's control calls (ADR-0022), in the env
         // its runtime reads it from (ADR-0080).
@@ -1055,6 +1153,9 @@ impl SessionService {
         // is. Commits carry the entrypoint's neutral author until the author
         // comes from the connection.
         env.extend(self.agent_proxy_env(workspace_id));
+        // The gateway's model names, when the calls go out on one with an
+        // allow-list, or on an installation's gateway: no key, only names.
+        env.extend(self.agent_model_env(ctx, workspace_id).await);
         // Orca runtime for the IDE's Agents panel. Container-local: the
         // entrypoint starts `orca serve` beside Theia and the panel's backend
         // shells out to `orca` in the same container, so nothing is published
@@ -1407,6 +1508,14 @@ impl SessionService {
         }
     }
 
+    /// How far a starting session's runtime has come, for the readiness run's
+    /// phase; `None` when the session is unknown or its driver cannot say.
+    /// Like [`Self::probe`], no access decision: only that run asks.
+    pub async fn launch_stage(&self, id: Uuid) -> Option<super::driver::LaunchStage> {
+        let handle = self.snapshot().await.get(&id)?.handle.clone();
+        self.driver.launch_stage(&handle).await
+    }
+
     /// Proxy lookup by session id ALONE. The browser opens the IDE in an
     /// iframe and cannot carry the caller's platform token, so the tenant
     /// check the REST API does is impossible here — the per-session gate token
@@ -1512,6 +1621,28 @@ impl SessionService {
         self.driver.destroy(&session.handle).await?;
         self.cache_forget(id).await;
         Ok(true)
+    }
+
+    /// End every session of `workspace_id` — the shared one and each person's
+    /// own — because the project itself is being deleted. Not a person's
+    /// action on their session: whoever asked was authorized for the deletion
+    /// by the gear that deletes it, so no session is "not yours" here.
+    ///
+    /// Listed fresh from the runtime, not from the cache, so a session another
+    /// replica launched a moment ago is not left running in a deleted project.
+    /// Answers how many were ended; a session the runtime refuses to stop is an
+    /// error, and the deletion it was for does not go ahead.
+    pub async fn end_all_of(&self, workspace_id: Uuid) -> anyhow::Result<usize> {
+        let mut ended = 0;
+        for session in self.refresh().await?.into_values() {
+            if session.workspace_id != workspace_id {
+                continue;
+            }
+            self.driver.destroy(&session.handle).await?;
+            self.cache_forget(session.id).await;
+            ended += 1;
+        }
+        Ok(ended)
     }
 
     /// Next free port in the configured range (not used by known sessions).
@@ -1719,11 +1850,49 @@ fn git_author_name(
     }
 }
 
+/// `STUDIO_IDE_BOUNDARY=…` for a session (#1146): the configured policy as
+/// compact JSON, or `off` when none is configured.
+///
+/// A value that is not a JSON object is passed on as it is, and logged: the
+/// IDE reads an unreadable policy as its strict built-in one, so a typo in the
+/// values never opens the boundary.
+fn boundary_env(configured: &str) -> String {
+    let raw = configured.trim();
+    if raw.is_empty() {
+        return "STUDIO_IDE_BOUNDARY=off".to_owned();
+    }
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(policy @ serde_json::Value::Object(_)) => format!("STUDIO_IDE_BOUNDARY={policy}"),
+        _ => {
+            tracing::error!(
+                "studio-session: ide_boundary is not a JSON object; sessions get it as it is \
+                 and the IDE falls back to its strict built-in boundary"
+            );
+            format!("STUDIO_IDE_BOUNDARY={raw}")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
 
-    use super::{git_author_name, session_id_for};
+    use super::{boundary_env, git_author_name, session_id_for};
+
+    /// THE IDE BOUNDARY IS DATA (#1146). An installation without one says so
+    /// (`off`), because an unset variable means a backend from before the
+    /// policy, and the IDE keeps its old Glasshouse lists for that case.
+    #[test]
+    fn the_boundary_policy_reaches_the_session_as_compact_json_or_off() {
+        assert_eq!(boundary_env(""), "STUDIO_IDE_BOUNDARY=off");
+        assert_eq!(boundary_env("  \n"), "STUDIO_IDE_BOUNDARY=off");
+        assert_eq!(
+            boundary_env("{ \"shellAllow\": [\"go test*\"],\n \"terminal\": false }"),
+            r#"STUDIO_IDE_BOUNDARY={"shellAllow":["go test*"],"terminal":false}"#
+        );
+        // Passed on unread: the IDE treats it as its strict built-in boundary.
+        assert_eq!(boundary_env("[1]"), "STUDIO_IDE_BOUNDARY=[1]");
+    }
 
     /// The property the whole change rests on: two processes — a restart, or a
     /// second replica — reach the same id for the same workspace without ever
@@ -1961,6 +2130,30 @@ mod tests {
         assert!(two.proxy_target(id).await.is_some());
     }
 
+    /// A deleted project leaves nothing running: its shared session and every
+    /// person's own end, whoever they are for, and another project's stay.
+    #[tokio::test]
+    async fn ending_a_project_ends_every_session_of_it_and_no_other() {
+        let gone = Uuid::from_u128(0xD1);
+        let kept = Uuid::from_u128(0xD2);
+        let mut own = running_session(gone, 41001);
+        own.owner = Some("someone-else".into());
+        own.handle = format!("pod-{gone}-own");
+        let runtime = FakeRuntime::with(vec![
+            running_session(gone, 41000),
+            own,
+            running_session(kept, 41002),
+        ]);
+        let service = service(runtime.clone()).await;
+
+        assert_eq!(service.end_all_of(gone).await.unwrap(), 2);
+        let left = runtime.listed.lock().unwrap().clone();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].workspace_id, kept);
+        // Nothing of it is left to end a second time.
+        assert_eq!(service.end_all_of(gone).await.unwrap(), 0);
+    }
+
     /// THE REGRESSION THIS GUARD EXISTS FOR: two people, one project.
     ///
     /// These two differ in exactly the way the dev stand's two accounts did — a
@@ -2010,6 +2203,8 @@ mod tests {
             Ok(())
         }
         async fn launch(&self, spec: &LaunchSpec) -> anyhow::Result<LaunchedSession> {
+            // A real launch waits on the runtime: give a racing create its turn.
+            tokio::task::yield_now().await;
             let workspace = spec.labels[super::WS_LABEL].parse()?;
             let launch = spec
                 .labels
@@ -2150,6 +2345,65 @@ mod tests {
         ] {
             assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
         }
+    }
+
+    /// The names as the model-proxy kit would answer them for a gateway key.
+    struct GatewayNames;
+
+    #[async_trait]
+    impl super::super::sdk::SessionModelNames for GatewayNames {
+        async fn model_env(&self, _ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String> {
+            assert_eq!(workspace_id, Uuid::from_u128(0xD2), "the session's");
+            vec![
+                "ANTHROPIC_MODEL=tf-sonnet".into(),
+                "ANTHROPIC_SMALL_FAST_MODEL=tf-haiku".into(),
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL=tf-haiku".into(),
+            ]
+        }
+    }
+
+    /// A GATEWAY'S NAMES. When the session's model calls go out on a
+    /// gateway with an allow-list, the agents ask for the gateway's names,
+    /// not their own defaults; a provider reached directly sets nothing.
+    #[tokio::test]
+    async fn a_session_asks_a_gateway_for_its_allowed_models() {
+        let root = std::env::temp_dir().join(format!("studio-session-models-{}", Uuid::new_v4()));
+        let runtime = Arc::new(LaunchingRuntime::default());
+        let service = SessionService::new(
+            StudioSessionConfig {
+                workspaces_root: root.to_string_lossy().into_owned(),
+                gateway_url: "http://gateway.test/cf/".into(),
+                ..config()
+            },
+            runtime.clone(),
+        );
+        service
+            .set_workspace_access(Arc::new(Reachable(true)))
+            .await;
+        service.set_model_names(Arc::new(GatewayNames)).await;
+
+        service
+            .create(&person(0x7A5), Uuid::from_u128(0xD2), None, None, vec![])
+            .await
+            .expect("the session opens");
+        let env = runtime.launched.lock().unwrap()[0].1.clone();
+        let _ = std::fs::remove_dir_all(&root);
+
+        for wanted in [
+            "ANTHROPIC_MODEL=tf-sonnet",
+            "ANTHROPIC_SMALL_FAST_MODEL=tf-haiku",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL=tf-haiku",
+        ] {
+            assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
+        }
+        assert!(
+            !env.iter().any(|v| v.starts_with("STUDIO_CODEX_MODEL=")),
+            "OpenAI is reached directly: Codex keeps its own model"
+        );
+        assert!(
+            !env.iter().any(|v| v.ends_with("=k")),
+            "no key reaches the container"
+        );
     }
 
     /// A session whose runtime died is removed before its replacement is
@@ -2298,6 +2552,11 @@ mod tests {
             !unset
                 .iter()
                 .any(|v| v.starts_with("STUDIO_ALLOWED_ORIGINS="))
+        );
+        // No boundary configured: the session is told there is none (#1146).
+        assert!(
+            unset.iter().any(|v| v == "STUDIO_IDE_BOUNDARY=off"),
+            "{unset:?}"
         );
     }
 
@@ -2624,6 +2883,41 @@ mod tests {
         assert!(!existed, "a stopped session is launched again, not reused");
         assert_eq!(first.id, second.id, "one session per workspace, by name");
         assert_ne!(first.readiness_key(), second.readiness_key());
+    }
+
+    /// The portal's background start and the person's Open IDE can arrive
+    /// together: one launch, and the second create reuses it rather than
+    /// launching over it.
+    #[tokio::test]
+    async fn two_creates_at_once_launch_one_session() {
+        let root = std::env::temp_dir().join(format!("studio-session-race-{}", Uuid::new_v4()));
+        let runtime = Arc::new(LaunchingRuntime::default());
+        let service = SessionService::new(
+            StudioSessionConfig {
+                workspaces_root: root.to_string_lossy().into_owned(),
+                ..config()
+            },
+            runtime.clone(),
+        );
+        service
+            .set_workspace_access(Arc::new(Reachable(true)))
+            .await;
+        let ws = Uuid::from_u128(0xD6);
+
+        let (first_caller, second_caller) = (ctx(), ctx());
+        let (one, two) = tokio::join!(
+            service.create(&first_caller, ws, None, None, vec![]),
+            service.create(&second_caller, ws, None, None, vec![]),
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let (one, existed_one) = one.expect("the first create");
+        let (two, existed_two) = two.expect("the second create");
+
+        assert_eq!(runtime.launched.lock().unwrap().len(), 1);
+        assert!(runtime.destroyed.lock().unwrap().is_empty());
+        assert_eq!(one.id, two.id);
+        assert!(existed_one != existed_two, "one launched, the other reused");
+        assert_eq!(one.readiness_key(), two.readiness_key());
     }
 
     /// Repeated launches while one is starting follow the same probe.

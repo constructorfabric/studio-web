@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "spec-mapping",
+  "version": "0.1.0",
   "icon": "lucide:git-compare-arrows",
   "name": "Spec mapping",
   "description": "The gears that could provide each capability a project's specifications name, matched by words and contracts: the plan on Components, the product map and the gear match, and a product assembled from it. Instant, free and deterministic.",

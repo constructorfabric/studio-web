@@ -80,8 +80,9 @@ export function KitContentsSection({
   io?: KitFileIo;
 }) {
   const { kit, contents: c } = detail;
-  // An organization's own kit is only found in its organization.
-  const org = kit.shelf === 'organization' ? organizationId : null;
+  // A shelf kit (an organization's own, or the platform's) is found from the
+  // organization in view.
+  const org = kit.shelf === 'organization' || kit.shelf === 'platform' ? organizationId : null;
   const url = (file: KitFile) => kitFileUrl(kit.slug, file, org);
   const [shown, setShown] = useState<Shown | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

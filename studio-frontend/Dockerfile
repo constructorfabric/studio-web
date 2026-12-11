@@ -15,11 +15,16 @@ COPY docker/10-runtime-env.sh /docker-entrypoint.d/10-runtime-env.sh
 # Sourced by the entrypoint before the template is rendered: the backend's
 # resolver and absolute name (see nginx.conf.template).
 COPY docker/15-backend-upstream.envsh /docker-entrypoint.d/15-backend-upstream.envsh
+# Sourced likewise: the Construct Browser gate (STUDIO_REQUIRES_CONSTRUCT) and
+# the page it answers with (docker/16-construct-gate.envsh).
+COPY docker/16-construct-gate.envsh /docker-entrypoint.d/16-construct-gate.envsh
+COPY docker/construct-browser.html /usr/share/nginx/html/construct-browser.html
 USER root
 # apk upgrade: the nginx image lags Alpine's security fixes (brotli-libs in
 # 1.31-alpine), and the CI image scan fails on a fixed CRITICAL.
 RUN apk upgrade --no-cache \
  && chmod +x /docker-entrypoint.d/10-runtime-env.sh /docker-entrypoint.d/15-backend-upstream.envsh \
+    /docker-entrypoint.d/16-construct-gate.envsh \
  && touch /usr/share/nginx/html/env.js \
  && chown 101:101 /usr/share/nginx/html/env.js
 USER 101

@@ -148,6 +148,12 @@ vi.mock('./useScreenLevel', () => ({ useScreenLevel: () => level.value }));
 // The kits' slot at the end of the row has its own suite (KitSlot.test.tsx).
 vi.mock('./KitSlot', () => ({ KitSlot: () => null }));
 vi.mock('./OrganizationRequests', () => ({ useDecidesRequests: () => false }));
+// The editor's own actions have their suite (EditorActions.test.tsx); here only where they go.
+const { editorShown } = vi.hoisted(() => ({ editorShown: { value: false } }));
+vi.mock('@/app/mfe/EditorActions', () => ({
+  EditorActions: () => <span data-editor-actions-probe />,
+  useEditorShown: () => editorShown.value,
+}));
 
 import { LevelTabs } from './LevelTabs';
 import { setPreferenceStoreForTests, type PreferenceStore } from '@/app/preferences/uiPreferences';
@@ -459,6 +465,25 @@ describe('LevelTabs: Pin (pins.ts)', () => {
     mounted.value = [];
     render(<LevelTabs />);
     expect(document.querySelector('[data-pin-toggle]')).toBeNull();
+  });
+
+  it('over the editor, carries the editor’s actions and draws Pin as an icon with its name kept', () => {
+    editorShown.value = true;
+    try {
+      render(<LevelTabs />);
+      expect(document.querySelector('[data-editor-actions-probe]')).toBeTruthy();
+      const pin = document.querySelector('[data-pin-toggle]') as HTMLElement;
+      expect(pin.querySelector('.sr-only')?.textContent).toBe('pin_pin');
+      expect(pin.getAttribute('title')).toBe('pin_add_hint');
+    } finally {
+      editorShown.value = false;
+    }
+  });
+
+  it('off the editor, has no editor actions and names Pin in words', () => {
+    render(<LevelTabs />);
+    expect(document.querySelector('[data-editor-actions-probe]')).toBeNull();
+    expect((document.querySelector('[data-pin-toggle]') as HTMLElement).querySelector('.sr-only')).toBeNull();
   });
 });
 

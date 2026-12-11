@@ -110,6 +110,21 @@ describe('sourceWebUrls', () => {
     });
   });
 
+  it('opens a Gitea repository and its branch under /src/branch', () => {
+    expect(
+      sourceWebUrls(
+        source({
+          provider: 'gitea',
+          cloneUrl: 'http://glasshouse-gitea:3000/glasshouse/learn.git',
+          fullPath: 'glasshouse/learn',
+        })
+      )
+    ).toEqual({
+      repository: 'http://glasshouse-gitea:3000/glasshouse/learn',
+      branch: 'http://glasshouse-gitea:3000/glasshouse/learn/src/branch/main',
+    });
+  });
+
   it('builds a self-hosted repository from the connection base when the clone URL is SSH', () => {
     expect(
       sourceWebUrls(

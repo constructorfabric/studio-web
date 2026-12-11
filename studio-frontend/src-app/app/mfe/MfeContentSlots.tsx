@@ -5,7 +5,9 @@ import { KitSlot } from '@/app/layout/KitSlot';
 import { SHELL_SLOTS } from './slots';
 
 const slots = {
+  'project.overview.lead': SHELL_SLOTS.projectOverviewLead,
   'project.overview.content': SHELL_SLOTS.projectOverviewContent,
+  'project.overview.side': SHELL_SLOTS.projectOverviewSide,
   'organization.overview.content': SHELL_SLOTS.organizationOverviewContent,
   'organization.inbox.content': SHELL_SLOTS.organizationInboxContent,
 } satisfies Record<KitContentSlotName, (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS]>;

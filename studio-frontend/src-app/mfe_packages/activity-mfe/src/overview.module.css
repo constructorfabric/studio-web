@@ -1,0 +1,76 @@
+/* Project › Overview › Recent activity, over ui-kit semantic tokens. */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 0.5rem);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3, 0.75rem);
+  padding-block: var(--space-2, 0.5rem);
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+
+.item + .item {
+  border-top: 1px solid var(--border);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.icon[data-kind='check'] {
+  color: var(--primary);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.line {
+  overflow-wrap: anywhere;
+}
+
+.subject {
+  color: var(--foreground);
+}
+
+.by,
+.time {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.time {
+  flex: none;
+  white-space: nowrap;
+}
+
+.more {
+  align-self: flex-start;
+  padding-inline: 0;
+}

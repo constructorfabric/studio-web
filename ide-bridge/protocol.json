@@ -22,7 +22,9 @@
       "openInEditor": "open_file",
       "openDocument": "open_document",
       "notifyEditor": "notify",
-      "installKit": "install_kit"
+      "installKit": "install_kit",
+      "agentAsk": "agent",
+      "agentRun": "agent"
     }
   },
   "capabilities": [
@@ -35,7 +37,8 @@
     "shared_session",
     "idle_report",
     "desktop",
-    "frame_channel"
+    "frame_channel",
+    "agent"
   ],
   "events": {
     "ingressHeaders": ["X-CFS-Theia-Token", "X-CFS-Ide-Token"],

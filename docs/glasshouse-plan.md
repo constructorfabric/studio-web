@@ -116,7 +116,13 @@ How it is kept (a proposal):
 
 ### The built-in kits
 
-From `studio-backend/src/kit_registry/builtin/`, 19 kits.
+From `studio-backend/src/kit_registry/builtin/` and `kits/<slug>/kit.json`,
+20 kits. In code since 2026-12-01: the `editions` field, the
+`vendor.studio.kits.edition` setting (`STUDIO_EDITION`,
+`studio-backend/src/composition.rs`), and the ten kits Glasshouse runs today
+(the demo: a company's project on the vendor's code, its specs and domain
+model, the spec graph, the IDE, builds and deploys; not a product assembled
+from gears).
 
 | Kit | Editions | What it does in Glasshouse |
 |---|---|---|
@@ -132,26 +138,28 @@ From `studio-backend/src/kit_registry/builtin/`, 19 kits.
 | `constructor-research` | studio | |
 | `gears-matcher` | studio | |
 | `gears-project` | studio | |
-| `project-domain-model` | studio | |
+| `project-domain-model` | studio, glasshouse | The domain model read from the company's documents of the vendor's code, and the open questions they leave. Its `studio-spec-mapping` gear runs with it (capabilities and requirements, its two MCP tools); the plan and the product findings stay Spec mapping's and answer `KIT_NOT_INSTALLED` |
 | `project-lifecycle` | studio | |
 | `project-product` | studio | |
 | `project-specs` | studio, glasshouse | The PRD, DESIGN, decomposition and ADRs written with the agent (DV-7 to DV-9, DV-22; added after the user-stories walk) |
-| `spec-graph` | studio | |
+| `spec-graph` | studio, glasshouse | Contradictions and review threads on the company's specs; opt-in, needs the spec-graph service |
 | `spec-mapping` | studio | |
 | `studio-api-docs` | studio | Studio's own API reference; a partner does not need it |
+| `vendor-code` | glasshouse | See "The new kits": its first cut, a project type |
 
 ### The new kits
 
 | Kit | Editions |
 |---|---|
 | `partnership` | glasshouse |
-| `vendor-code` | glasshouse |
+| `vendor-code` | glasshouse. Built so far (`kits/vendor-code/kit.json`, 2026-12-01): a manifest and one gear, no MFE. A project type, "Work on vendor code" (fields `vendor_repository`, `base_ref`, `gear`), requiring `project-git`, `project-specs`, `project-domain-model`, `ide` and `delivery`; its next steps connect the fork of the vendor's repository, check the specs, build the domain model, open the IDE, and build and deploy the change. A gear, `studio-vendor-code` (`kits/vendor-code/backend/`): the vendor's snapshot at a ref published into a company's repository in the installation's Git as one commit, `main` first and `vendor` after (`POST /studio-vendor-code/v1/snapshots`, `scripts/glasshouse/publish-snapshot`, [learn-demo.md](glasshouse/learn-demo.md) "Vendor snapshot"). Release descriptions, the code owner's approval and moving onto a new vendor release with the agent are still to come |
 | `contributions` | glasshouse |
 | `device-trust` | glasshouse |
 | `proctoring` | glasshouse |
 | `audit` | glasshouse, studio? (an audit trail is useful to any organization) |
 
-Glasshouse runs 14 kits: 6 shared with Studio, 2 in question, 6 new.
+Glasshouse runs 17 kits: 9 shared with Studio, 2 in question, 6 new (one of
+them, `vendor-code`, started).
 
 ### To decide
 
@@ -276,6 +284,8 @@ stay as the first cut, so the difference can be read.
 | `org-costs` | existing | studio, glasshouse | AM-3, AM-4, CA-3, CA-8, DV-21; limits in units |
 | `project-specs` | existing | studio, glasshouse | DV-7, DV-8, DV-9, DV-22 |
 | `project-tests` | existing | studio, glasshouse | DV-17 (results against the thread) |
+| `project-domain-model` | existing | studio, glasshouse | DV-7 to DV-9 (the domain model and open questions of the company's specs; the demo, 2026-12-01) |
+| `spec-graph` | existing | studio, glasshouse | DV-22 (contradictions and review threads on the specs; the demo, 2026-12-01) |
 
 `features` is ADR-0047's change, the unit that walks the delivery stages, with
 threads added. It may be worth having in Studio too.
@@ -554,6 +564,58 @@ critical path as it is.
   fixed rule, one approval and none from the author.
 - **The guardrail** that recognises the vendor's code in prompts is in no story.
   The deck's Phase 1 has it. Ask the Glasshouse team.
+
+## The Learn demo track (2026-12-01)
+
+The demo keeps the first case: a company customizes Constructor Learn. It is
+built on Learn's frontend, `gitlab.constr.dev:frontend/learn`: pnpm and Turbo,
+Vue fragments (`learner-app`, `instructor-app`, `instructor-reports`,
+`practice-experiments`) that the Constructor shell mounts at `/learn`, and
+CyPilot specifications in `documentation/architecture` (PRD, DESIGN,
+DECOMPOSITION, 15 feature specs, `cpt-*` IDs, a glossary). The build is fast,
+the change is visible, and the specifications are real. Learn's backend
+(`platform/alms/core`, .NET 10, 104 projects, Platform services and images in
+Harbor, a private NuGet feed, 6–20 minute builds) stays out of the demo.
+
+The flow: a `vendor-code` project on the company's fork → findings on the
+specifications, the project domain model and the spec graph → the agent makes a
+visible change in the IDE, opened from Construct Browser only → the branch is
+pushed → Studio builds it in Kubernetes pods (own build, ADR-0054 §7) → the
+result is shown against `dev-constructor.dev`.
+
+The Dockerfile, chart, build bodies, the one-host script and the demo change
+for items 5–6: [glasshouse/learn-demo.md](glasshouse/learn-demo.md).
+
+Estimates in person-days.
+
+| # | Task | Estimate | Risk or dependency |
+|---|---|---|---|
+| 0 | Access from the Learn team: a read-only PAT on `frontend/learn`, a read-only Nexus npm token, a `dev-constructor.dev` login, how a fragment is overridden in the shell | waiting | Blocks everything |
+| 1 | The Glasshouse installation: namespace `studio-glasshouse`, `scripts/glasshouse/install.sh --apply`, Postgres, Keycloak, edition `glasshouse` | 1.5–2 | DNS `studio-glasshouse.cfabric.org` from the cluster administrator |
+| 2 | The repository through GitLab: the organization's connection to `gitlab.constr.dev`, the company's fork, the `vendor-code` project | 0.5–1 | Whether the cluster reaches `gitlab.constr.dev`; otherwise a GitHub mirror |
+| 3 | Specifications, domain model, spec graph on `documentation/architecture`: CyPilot documents recognised, the spec-graph service running | 1.5–2.5 | Detectors are nondeterministic: run them before the demo |
+| 4 | The IDE session for Learn: Node and pnpm 10, Nexus access, `pnpm install`, vitest, Claude Code with the repository's `.claude` skills | 1 | The Nexus token sits in the session for the demo: short-lived, read-only |
+| 5 | The build in Kubernetes: a Dockerfile and chart for Learn (`learner-app` → static nginx), the npm token as a BuildKit secret (own builds have no `--secret` yet), the first real run (PSA privileged, `flock`, pnpm cache) | 2–2.5 | BuildKit on a claim has never run |
+| 6 | Showing the result: the playground or the fragment in the shell against `dev-constructor.dev`, a spike with the Learn team | 0.5–1 | The playground from our host may fail sign-in or CORS against dev; then `serve:cloud` or a fragment override, the Learn team's call |
+| 7 | Construct Browser live: the IDE only in the Glasshouse panel, Theia's WebSocket passes the check | 0.5 | Construct with the Glasshouse panel |
+| 8 | Rehearsal, runbook, a fallback branch with the change ready, a warm build cache | 1 | — |
+| 9 | Token Factory for the assistant: a provider driver in the LLM proxy, a model allow-list, Claude Code and Codex through it | 1–2 | An Anthropic- or OpenAI-compatible API; OpenAI only means LiteLLM for Claude Code, +1 |
+| 10 | The portal on a phone, read-only: project status, specifications and findings, review, builds and deploys, the product link; measured at phone width | 1–2 | No IDE on a phone |
+| 11 | Claude CLI: it already runs in the session; locally through MCP, with build and deploy tools added | 1 | Locally without the code: the Glasshouse rule |
+
+The main flow (0–8) is 9–12 person-days; the feedback items (9–11) another 3–5.
+Two people have about 8 person-days before 2026-12-05.
+
+For 2026-12-05: live, items 1–5 and 7 (a project on Learn, findings, the domain
+model, the spec graph, the agent's change in the IDE from Construct, a green
+build in Kubernetes pods). Item 6 if its spike passes, otherwise a recording of
+`serve:cloud`. Item 9 if the API fits and the key comes by 2026-12-03. Items 10
+and 11 as "how it will be". Shipping the fragment into the Learn shell, the end
+of the SDLC, the week after, with the Learn team.
+
+Repository-independent work starts now: build secrets and the PSA label of
+build namespaces, the Token Factory driver, MCP build and deploy tools, the
+portal on a phone.
 
 ## What does not change
 

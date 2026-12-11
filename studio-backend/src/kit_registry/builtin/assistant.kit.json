@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "assistant",
+  "version": "0.1.0",
   "icon": "lucide:sparkles",
   "name": "Assistant",
   "description": "Studio AI: the chat assistant docked beside every screen, and the model endpoints, tools and messages it works with.",

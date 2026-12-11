@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn preview sign-in</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+  textarea { width: 100%; min-height: 8rem; font-family: ui-monospace, monospace; }
+  button { margin-top: .5rem; padding: .4rem 1rem; }
+  code { font-size: .9em; }
+</style>
+</head>
+<body>
+<h1>Learn preview: sign in</h1>
+<p>This preview calls Learn's backend with your access token. Sign in at the
+backend's own site, copy the value of its <code>ap_access_token</code> cookie
+(DevTools, Application, Cookies), and paste it here. It is kept as a cookie of
+this host and sent only to <code>/api</code>.</p>
+<form action="set" method="get">
+  <label for="token">Access token</label>
+  <textarea id="token" name="token" required spellcheck="false" autocomplete="off"></textarea>
+  <button type="submit">Sign in</button>
+</form>
+<p><a href="out">Sign out</a> (forget the token).</p>
+</body>
+</html>

@@ -37,6 +37,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, statSync } from 'node:fs';
 import { dirname, join, extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { listMfePackages } from '../studio-frontend/scripts/lib/kits-layout.mjs';
 
 // ── arguments ───────────────────────────────────────────────────────────────
 
@@ -86,12 +87,25 @@ export function screensOf(dir, mfeJson, packageJson) {
   return { dir, name, version, screens };
 }
 
+/**
+ * The packages under `root` (`studio-frontend/src-app/mfe_packages`), by
+ * folder, and a kit's MFE in its own folder (`kits/<slug>/mfe`, beside
+ * studio-frontend), by package name: `[name, folder]`, sorted.
+ */
+function packageDirs(root) {
+  const byName = new Map(readdirSync(root).map((dir) => [dir, join(root, dir)]));
+  for (const p of listMfePackages(resolve(root, '..', '..'))) {
+    if (p.kit !== null) byName.set(p.name, p.dir);
+  }
+  return [...byName].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
 export function readMfes(root) {
   const out = [];
-  for (const dir of readdirSync(root).sort()) {
-    const mfePath = join(root, dir, 'mfe.json');
+  for (const [dir, folder] of packageDirs(root)) {
+    const mfePath = join(folder, 'mfe.json');
     if (!existsSync(mfePath)) continue;
-    const pkgPath = join(root, dir, 'package.json');
+    const pkgPath = join(folder, 'package.json');
     const pkg = existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, 'utf8')) : null;
     const m = screensOf(dir, JSON.parse(readFileSync(mfePath, 'utf8')), pkg);
     if (m && m.screens.length) out.push(m);
@@ -106,8 +120,8 @@ export function readMfes(root) {
  */
 export function kitsOf(root) {
   const kits = new Set();
-  for (const dir of readdirSync(root)) {
-    const mfePath = join(root, dir, 'mfe.json');
+  for (const [, folder] of packageDirs(root)) {
+    const mfePath = join(folder, 'mfe.json');
     if (!existsSync(mfePath)) continue;
     for (const ext of JSON.parse(readFileSync(mfePath, 'utf8')).extensions ?? []) {
       if (typeof ext?.presentation?.kit === 'string') kits.add(ext.presentation.kit);

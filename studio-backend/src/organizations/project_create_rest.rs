@@ -986,7 +986,15 @@ mod tests {
             .filter_map(|kit| type_dto(kit, None, SHELF_BUILTIN))
             .collect();
         let slugs: Vec<&str> = items.iter().map(|t| t.slug.as_str()).collect();
-        assert_eq!(slugs, ["gears-project", "constructor-research", "mna"]);
+        assert_eq!(
+            slugs,
+            [
+                "gears-project",
+                "constructor-research",
+                "mna",
+                "vendor-code"
+            ]
+        );
         let gears = &items[0];
         assert_eq!(
             gears.type_id,
@@ -1028,6 +1036,19 @@ mod tests {
                 ("/deal", "")
             ]
         );
+        let vendor = &items[3];
+        assert_eq!(
+            vendor.type_id,
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~"
+        );
+        assert_eq!(vendor.mode, "modernize");
+        assert_eq!(vendor.steps, ["sources"]);
+        let done: Vec<&str> = vendor
+            .next_steps
+            .iter()
+            .map(|n| n.done_when.as_deref().unwrap_or(""))
+            .collect();
+        assert_eq!(done, ["repos", "types", "model", "", "build"]);
     }
 
     #[test]

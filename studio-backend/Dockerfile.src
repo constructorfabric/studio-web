@@ -50,6 +50,10 @@ COPY --from=planner /src/studio-backend/recipe.json recipe.json
 COPY studio-backend/plugins/ plugins/
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
+# The kits' own folders (kits/<slug>/): their gear folders are modules of this
+# crate (`#[path]` in src/lib.rs) and their kit.json is compiled in. The MFEs
+# beside them come along; they are small and the frontend image builds them.
+COPY kits/ /src/kits/
 # The gear designs, for studio-assembly: build.rs compiles each one's purpose
 # into the binary (../docs/design from here). After the cook, so editing a
 # design never invalidates the dependency layer.

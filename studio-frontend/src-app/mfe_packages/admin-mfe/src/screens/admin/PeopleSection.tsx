@@ -195,8 +195,19 @@ function Members({ org }: { org: OrganizationRef }) {
   const pending = invitations.filter((i) => !i.accepted_at_epoch_ms && i.expires_at_epoch_ms > now);
   const activeOwners = list.filter((m) => m.role === 'owner' && m.status === 'active').length;
   const roleLabel = (r: string) => (ROLES.includes(r as MembershipRole) ? t(`role_${r}`) : r);
-  const opened = open ? list.find((m) => m.user_id === open) : undefined;
   const toggle = useCallback((m: OrgMember) => setOpen((was) => (was === m.user_id ? null : m.user_id)), []);
+  const close = useCallback(() => setOpen(null), []);
+  // What a person is known by opens in place, under their row.
+  const renderOpen = (m: OrgMember) => (
+    <MemberPanel
+      orgId={org.id}
+      member={list.find((x) => x.user_id === m.user_id) ?? m}
+      members={list}
+      directory={directory}
+      roleLabel={roleLabel}
+      onSaved={load}
+    />
+  );
   const remove = useCallback(
     (m: OrgMember) =>
       ask(
@@ -248,19 +259,10 @@ function Members({ org }: { org: OrganizationRef }) {
               open={open}
               nameOfId={nameOfId}
               onToggle={toggle}
+              renderOpen={renderOpen}
+              onClose={close}
               onStanding={setStandingOf}
               onRemove={remove}
-            />
-          )}
-          {/* What a person is known by opens below the list, not under their row. */}
-          {opened && (
-            <MemberPanel
-              orgId={org.id}
-              member={opened}
-              members={list}
-              directory={directory}
-              roleLabel={roleLabel}
-              onSaved={load}
             />
           )}
         </CardContent>
@@ -368,7 +370,7 @@ function Members({ org }: { org: OrganizationRef }) {
   );
 }
 
-/** Everything one member is known by, opened below the list: how the
+/** Everything one member is known by, opened under their row: how the
  *  organization describes them, each address, each way they sign in, and each
  *  external account attributed to them. A platform administrator also sees
  *  what the IdP says about each realm login. */

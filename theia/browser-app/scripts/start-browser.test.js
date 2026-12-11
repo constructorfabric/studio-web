@@ -86,3 +86,19 @@ test('a git write mode with a repository still reads its defaults', () => {
     assert.equal(env.STUDIO_REPOSITORY_ROOT, '/srv/repo');
     assert.equal(env.STUDIO_GIT_BRANCH, 'main');
 });
+
+test('STUDIO_DISABLED_PLUGINS leaves the named plugins out of the start, and nothing else', () => {
+    const { disabledRuntimePlugins, stageRuntimePlugins } = require('./start-browser.js');
+    assert.deepEqual([...disabledRuntimePlugins({})], []);
+    assert.deepEqual([...disabledRuntimePlugins({ STUDIO_DISABLED_PLUGINS: '' })], []);
+    const disabled = disabledRuntimePlugins({ STUDIO_DISABLED_PLUGINS: ' anthropic.claude-code, openai.chatgpt\n' });
+    assert.deepEqual([...disabled].sort(), ['anthropic.claude-code', 'openai.chatgpt']);
+
+    const source = makeTempDirectory();
+    const target = path.join(makeTempDirectory(), 'staged');
+    for (const name of ['anthropic.claude-code', 'openai.chatgpt', 'FedaykinDev.openchamber', 'vscode.git']) {
+        fs.mkdirSync(path.join(source, name));
+    }
+    stageRuntimePlugins(source, target, disabled);
+    assert.deepEqual(fs.readdirSync(target).sort(), ['FedaykinDev.openchamber', 'vscode.git']);
+});

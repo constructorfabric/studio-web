@@ -84,4 +84,10 @@ A driver module implementing `driver::ConnectorDriver` (only the capabilities
 the provider has; the rest refuse by default), a plugin gear in its own child
 module of `plugin.rs`, an instance id in `gts.rs`, and that id in
 `KNOWN_DRIVERS` in `mod.rs`. Its base URL rule (`url_guard::HostRule`) is
-`OneOf` its own hosts unless the provider can be self-hosted.
+`OneOf` its own hosts unless the provider can be self-hosted. The registry
+driver's rule is `Registry`: any public host, and over plain `http://` only
+the exact `host:port` a local stand lists in `STUDIO_PLAIN_HTTP_REGISTRIES`
+(its anonymous registry beside a kind cluster,
+[docs/glasshouse/run.md](../../../docs/glasshouse/run.md) "Local"); unset
+everywhere else. The Gitea driver's (`gitea.rs`) is `GitHost`: the same,
+with the stand's Gitea listed in `STUDIO_PLAIN_HTTP_GIT_HOSTS`.

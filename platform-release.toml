@@ -45,7 +45,7 @@ sha256_darwin_arm64 = "b8ff4472a8545a14cb0bfebf4b113b32fb8f768374615783d57878d69
 # The platform toolkit studio-backend links from crates.io: Cargo.toml pins it
 # with `=` and Cargo.lock must resolve exactly this version.
 [toolkit]
-version = "0.13.1"
+version = "0.16.0"
 
 # The gears-rust commits the gears matcher's catalogue is read at (its
 # docs/GEARS.md and its gear.gdl files), and so the snapshot in

@@ -24,11 +24,13 @@ use serde::{Deserialize, Serialize};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::installed::{KitInstaller, Refusal, service_context};
+use super::installed::{KitInstaller, PLATFORM_TENANT, Refusal, service_context};
 use super::manifest::{
     CF_STUDIO_KIT_TOML, KIT_JSON, KitManifest, MANIFEST_FILES, read_cf_studio_kit, read_kit_json,
 };
-use super::service::{KitDescriptor, SHELF_ORGANIZATION, normalize_version, now_rfc3339};
+use super::service::{
+    KitDescriptor, SHELF_ORGANIZATION, SHELF_PLATFORM, is_shelf_kit, normalize_version, now_rfc3339,
+};
 
 /// The `failed_precondition` kind for a shelf kit whose slug a built-in or
 /// official kit already has.
@@ -36,6 +38,26 @@ pub const KIT_SLUG_TAKEN: &str = "KIT_SLUG_TAKEN";
 /// The `failed_precondition` kind for removing from the shelf a kit the
 /// organization has installed.
 pub const KIT_INSTALLED: &str = "KIT_INSTALLED";
+/// The `failed_precondition` kind for a shelf kit whose `editions` do not
+/// name the deployment's edition (#1157): not added, not installed.
+pub const KIT_NOT_IN_EDITION: &str = "KIT_NOT_IN_EDITION";
+
+/// The refusal for a shelf kit `manifest` that does not run in this
+/// deployment's edition, if it does not.
+pub fn edition_refusal(manifest: &KitManifest) -> Option<Refusal> {
+    (!crate::composition::edition_admits(&manifest.editions)).then(|| {
+        Refusal::Precondition(
+            "kit",
+            format!(
+                "`{}` runs in the editions {}, and this Studio is the `{}` edition",
+                manifest.slug,
+                manifest.editions.join(", "),
+                crate::composition::edition()
+            ),
+            KIT_NOT_IN_EDITION,
+        )
+    })
+}
 
 /// One kit on an organization's shelf, as stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,9 +295,11 @@ pub fn detail(kit: &ShelfKit) -> super::contents::KitDetail {
     }
 }
 
-/// The shelf kit a fetched manifest makes: read, checked, its catalogue
-/// entry built. `taken` says whether the library already has a slug.
-pub fn shelf_kit(
+/// The kit of `shelf` ([`SHELF_ORGANIZATION`] or [`SHELF_PLATFORM`]) a
+/// fetched manifest makes: read, checked, its catalogue entry built. `taken`
+/// says whether the library already has a slug.
+pub fn shelf_kit_on(
+    shelf: &str,
     input: &SourceInput,
     fetched: Fetched,
     by: String,
@@ -297,6 +321,9 @@ pub fn shelf_kit(
     }
     if taken(&manifest.slug) {
         return Err(Refusal::SlugTaken(manifest.slug));
+    }
+    if let Some(refusal) = edition_refusal(&manifest) {
+        return Err(refusal);
     }
     // One type, tool or write route, one kit (ADR-0071 §1): what a built-in
     // kit claims, the core's types and the shell's tools are not a shelf
@@ -325,12 +352,16 @@ pub fn shelf_kit(
             name: manifest.name.trim().to_owned(),
             description: manifest.description.clone(),
             publisher: manifest.publisher.clone(),
-            visibility: "private".to_owned(),
+            visibility: if shelf == SHELF_PLATFORM {
+                "public".to_owned()
+            } else {
+                "private".to_owned()
+            },
             source: fetched.provider.clone(),
             repository_url: fetched.repository_url,
             default_version: commit.clone(),
             manifest_path,
-            shelf: SHELF_ORGANIZATION.to_owned(),
+            shelf: shelf.to_owned(),
             levels,
             icon: manifest.icon.clone(),
         },
@@ -359,10 +390,21 @@ impl KitInstaller {
         tenant: Uuid,
     ) -> Result<Vec<ShelfKit>, Refusal> {
         let org = self.store().organization_of(ctx, tenant).await;
-        if org == super::installed::PLATFORM_TENANT {
+        if org == PLATFORM_TENANT {
             return Ok(Vec::new());
         }
         Ok(self.store().read(&service_context(org)?, org).await?.shelf)
+    }
+
+    /// The platform's shelf (#1156): kits a platform administrator added
+    /// from a repository for every organization. Every signed-in person may
+    /// list it, as the shared library.
+    pub async fn platform_shelf(&self) -> Result<Vec<ShelfKit>, Refusal> {
+        Ok(self
+            .store()
+            .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
+            .await?
+            .shelf)
     }
 
     /// The organization whose shelf `tenant` reads: what a shelf kit's
@@ -385,6 +427,15 @@ impl KitInstaller {
             .find(|k| k.kit.slug == slug))
     }
 
+    /// One kit of the platform's shelf.
+    pub async fn platform_shelf_kit(&self, slug: &str) -> Result<Option<ShelfKit>, Refusal> {
+        Ok(self
+            .platform_shelf()
+            .await?
+            .into_iter()
+            .find(|k| k.kit.slug == slug))
+    }
+
     /// Read a source without keeping it: what adding it would add.
     pub async fn preview_shelf_kit(
         &self,
@@ -393,15 +444,7 @@ impl KitInstaller {
         input: SourceInput,
     ) -> Result<ShelfKit, Refusal> {
         let org = self.require_shelf_admin(ctx, tenant).await?;
-        let input = normalize_input(input)?;
-        self.read_source(
-            ctx,
-            org,
-            &input,
-            ctx.subject_id().to_string(),
-            now_rfc3339()?,
-        )
-        .await
+        self.preview_on(ctx, org, input).await
     }
 
     /// Read a source and put its kit on the organization's shelf, replacing
@@ -413,18 +456,7 @@ impl KitInstaller {
         input: SourceInput,
     ) -> Result<ShelfKit, Refusal> {
         let org = self.require_shelf_admin(ctx, tenant).await?;
-        let input = normalize_input(input)?;
-        let kit = self
-            .read_source(
-                ctx,
-                org,
-                &input,
-                ctx.subject_id().to_string(),
-                now_rfc3339()?,
-            )
-            .await?;
-        self.put_on_shelf(org, kit.clone()).await?;
-        Ok(kit)
+        self.add_on(ctx, org, input).await
     }
 
     /// Read a shelf kit's source again at its ref and re-pin it. An
@@ -443,25 +475,7 @@ impl KitInstaller {
                 "the organization's shelf has no such kit".into(),
             ));
         };
-        let input = SourceInput {
-            connection_id: old.origin.connection_id,
-            repository: old.origin.repository.clone(),
-            path: old.origin.path.clone(),
-            git_ref: old.origin.git_ref.clone(),
-            slug: Some(old.kit.slug.clone()),
-        };
-        let mut kit = self
-            .read_source(
-                ctx,
-                org,
-                &input,
-                old.origin.added_by.clone(),
-                old.origin.added_at.clone(),
-            )
-            .await?;
-        kit.origin.refreshed_at = Some(now_rfc3339()?);
-        self.put_on_shelf(org, kit.clone()).await?;
-        Ok(kit)
+        self.refresh_on(ctx, org, old).await
     }
 
     /// Take a kit off the organization's shelf. Refused while the
@@ -473,46 +487,176 @@ impl KitInstaller {
         slug: &str,
     ) -> Result<(), Refusal> {
         let org = self.require_shelf_admin(ctx, tenant).await?;
+        self.remove_from(org, slug).await
+    }
+
+    /// The platform shelf's preview: what adding a source would add, read
+    /// through a connection the platform root holds. Platform administrators.
+    pub async fn preview_platform_shelf_kit(
+        &self,
+        ctx: &SecurityContext,
+        input: SourceInput,
+    ) -> Result<ShelfKit, Refusal> {
+        self.require_platform_admin(ctx).await?;
+        self.preview_on(ctx, PLATFORM_TENANT, input).await
+    }
+
+    /// Put a kit on the platform's shelf, replacing one of the same slug.
+    pub async fn add_platform_shelf_kit(
+        &self,
+        ctx: &SecurityContext,
+        input: SourceInput,
+    ) -> Result<ShelfKit, Refusal> {
+        self.require_platform_admin(ctx).await?;
+        self.add_on(ctx, PLATFORM_TENANT, input).await
+    }
+
+    /// [`Self::add_platform_shelf_kit`] as the gear itself, for the sources
+    /// the deployment names (`STUDIO_KIT_PLATFORM_SOURCES`,
+    /// [`super::platform_sources`]). No person is checked: nothing a request
+    /// reaches calls this.
+    pub(super) async fn add_platform_shelf_kit_as_gear(
+        &self,
+        input: SourceInput,
+    ) -> Result<ShelfKit, Refusal> {
+        let ctx = service_context(PLATFORM_TENANT)?;
+        self.add_on(&ctx, PLATFORM_TENANT, input).await
+    }
+
+    /// Re-pin a platform shelf kit at its ref. Installations keep the
+    /// version they installed.
+    pub async fn refresh_platform_shelf_kit(
+        &self,
+        ctx: &SecurityContext,
+        slug: &str,
+    ) -> Result<ShelfKit, Refusal> {
+        self.require_platform_admin(ctx).await?;
+        let Some(old) = self.platform_shelf_kit(slug).await? else {
+            return Err(Refusal::NotFound(
+                slug.to_owned(),
+                "the platform's shelf has no such kit".into(),
+            ));
+        };
+        self.refresh_on(ctx, PLATFORM_TENANT, old).await
+    }
+
+    /// Take a kit off the platform's shelf: refused while it is a base kit.
+    /// Organizations that installed it keep it at the version they installed
+    /// (its manifest stays among the shelf's kept versions); nobody new is
+    /// offered it.
+    pub async fn remove_platform_shelf_kit(
+        &self,
+        ctx: &SecurityContext,
+        slug: &str,
+    ) -> Result<(), Refusal> {
+        self.require_platform_admin(ctx).await?;
+        self.remove_from(PLATFORM_TENANT, slug).await
+    }
+
+    async fn preview_on(
+        &self,
+        ctx: &SecurityContext,
+        holder: Uuid,
+        input: SourceInput,
+    ) -> Result<ShelfKit, Refusal> {
+        let input = normalize_input(input)?;
+        self.read_source(
+            ctx,
+            holder,
+            &input,
+            ctx.subject_id().to_string(),
+            now_rfc3339()?,
+        )
+        .await
+    }
+
+    async fn add_on(
+        &self,
+        ctx: &SecurityContext,
+        holder: Uuid,
+        input: SourceInput,
+    ) -> Result<ShelfKit, Refusal> {
+        let kit = self.preview_on(ctx, holder, input).await?;
+        self.put_on_shelf(holder, kit.clone()).await?;
+        Ok(kit)
+    }
+
+    async fn refresh_on(
+        &self,
+        ctx: &SecurityContext,
+        holder: Uuid,
+        old: ShelfKit,
+    ) -> Result<ShelfKit, Refusal> {
+        let input = SourceInput {
+            connection_id: old.origin.connection_id,
+            repository: old.origin.repository.clone(),
+            path: old.origin.path.clone(),
+            git_ref: old.origin.git_ref.clone(),
+            slug: Some(old.kit.slug.clone()),
+        };
+        let mut kit = self
+            .read_source(
+                ctx,
+                holder,
+                &input,
+                old.origin.added_by.clone(),
+                old.origin.added_at.clone(),
+            )
+            .await?;
+        kit.origin.refreshed_at = Some(now_rfc3339()?);
+        self.put_on_shelf(holder, kit.clone()).await?;
+        Ok(kit)
+    }
+
+    async fn remove_from(&self, holder: Uuid, slug: &str) -> Result<(), Refusal> {
         let slug = slug.trim().to_ascii_lowercase();
+        let whose = if holder == PLATFORM_TENANT {
+            "the platform's"
+        } else {
+            "the organization's"
+        };
         self.store()
-            .update(org, &mut |doc| {
+            .update(holder, &mut |doc| {
                 if doc.kits.iter().any(|k| k.kit_slug == slug) {
                     return Err(Refusal::KitInstalled(slug.clone()));
                 }
-                let before = doc.shelf.len();
-                doc.shelf.retain(|k| k.kit.slug != slug);
-                if doc.shelf.len() == before {
+                let Some(at) = doc.shelf.iter().position(|k| k.kit.slug == slug) else {
                     return Err(Refusal::NotFound(
                         slug.clone(),
-                        "the organization's shelf has no such kit".into(),
+                        format!("{whose} shelf has no such kit"),
                     ));
+                };
+                let gone = doc.shelf.remove(at);
+                if holder == PLATFORM_TENANT {
+                    // Organizations elsewhere may have installed it: their
+                    // installations keep reading its manifest and bundles.
+                    keep_version(doc, gone);
+                } else {
+                    doc.shelf_versions.retain(|k| k.kit.slug != slug);
                 }
-                doc.shelf_versions.retain(|k| k.kit.slug != slug);
                 Ok(None)
             })
             .await?;
         Ok(())
     }
 
-    async fn put_on_shelf(&self, org: Uuid, kit: ShelfKit) -> Result<(), Refusal> {
+    async fn put_on_shelf(&self, holder: Uuid, kit: ShelfKit) -> Result<(), Refusal> {
         self.store()
-            .update(org, &mut |doc| {
+            .update(holder, &mut |doc| {
                 // Refreshing the shelf does not upgrade its installations. Keep
                 // their pinned manifests, including Inbox sources and overlays.
+                // The platform's installations are in every organization's
+                // document, so the platform keeps every version it replaces.
                 if let Some(old) = doc.shelf.iter().find(|k| {
                     k.kit.slug == kit.kit.slug && k.kit.default_version != kit.kit.default_version
                 }) {
                     let old = old.clone();
-                    if doc
-                        .kits
-                        .iter()
-                        .any(|k| k.kit_slug == old.kit.slug && k.version == old.kit.default_version)
-                        && !doc.shelf_versions.iter().any(|k| {
-                            k.kit.slug == old.kit.slug
-                                && k.kit.default_version == old.kit.default_version
+                    if holder == PLATFORM_TENANT
+                        || doc.kits.iter().any(|k| {
+                            k.kit_slug == old.kit.slug && k.version == old.kit.default_version
                         })
                     {
-                        doc.shelf_versions.push(old);
+                        keep_version(doc, old);
                     }
                 }
                 doc.shelf.retain(|k| k.kit.slug != kit.kit.slug);
@@ -538,36 +682,83 @@ impl KitInstaller {
     }
 
     /// `org`'s shelf kit `slug` at `version` (its pinned commit): the
-    /// shelf's current one, or one kept for an installation after a refresh.
+    /// organization's shelf's current one or one kept for an installation
+    /// after a refresh, else the platform's.
     pub(super) async fn shelf_kit_at(
         &self,
         org: Uuid,
         slug: &str,
         version: &str,
     ) -> Result<Option<ShelfKit>, Refusal> {
-        if org == super::installed::PLATFORM_TENANT || org.is_nil() {
-            return Ok(None);
+        Ok(self
+            .shelf_kit_held_at(org, slug, version)
+            .await?
+            .map(|(_, kit)| kit))
+    }
+
+    /// As [`Self::shelf_kit_at`], with the tenant whose shelf holds it: the
+    /// one whose connection reads its files.
+    pub(super) async fn shelf_kit_held_at(
+        &self,
+        org: Uuid,
+        slug: &str,
+        version: &str,
+    ) -> Result<Option<(Uuid, ShelfKit)>, Refusal> {
+        let find = |doc: super::installed::InstalledDocument| {
+            doc.shelf
+                .into_iter()
+                .chain(doc.shelf_versions)
+                .find(|k| k.kit.slug == slug && k.kit.default_version == version)
+        };
+        if org != PLATFORM_TENANT && !org.is_nil() {
+            let doc = self.store().read(&service_context(org)?, org).await?;
+            if let Some(kit) = find(doc) {
+                return Ok(Some((org, kit)));
+            }
         }
-        let doc = self.store().read(&service_context(org)?, org).await?;
-        Ok(doc
-            .shelf
-            .into_iter()
-            .chain(doc.shelf_versions)
-            .find(|k| k.kit.slug == slug && k.kit.default_version == version))
+        let root = self
+            .store()
+            .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
+            .await?;
+        Ok(find(root).map(|kit| (PLATFORM_TENANT, kit)))
+    }
+
+    /// Refuse installing a shelf kit whose manifest at `version` does not
+    /// run in this deployment's edition (#1157). Every other kit passes: a
+    /// built-in kit is governed by the composition switch.
+    pub(super) async fn check_edition(
+        &self,
+        org: Uuid,
+        kit: &KitDescriptor,
+        version: &str,
+    ) -> Result<(), Refusal> {
+        if !is_shelf_kit(&kit.shelf) {
+            return Ok(());
+        }
+        match self.pinned_manifest(org, &kit.slug, version).await? {
+            Some(manifest) => edition_refusal(&manifest).map_or(Ok(()), Err),
+            None => Ok(()),
+        }
     }
 
     async fn read_source(
         &self,
         ctx: &SecurityContext,
-        org: Uuid,
+        holder: Uuid,
         input: &SourceInput,
         by: String,
         at: String,
     ) -> Result<ShelfKit, Refusal> {
-        let fetched = self.reader().fetch(ctx, org, input).await?;
+        let fetched = self.reader().fetch(ctx, holder, input).await?;
         let library = self.library();
-        shelf_kit(input, fetched, by, at, &|slug: &str| {
-            library.iter().any(|k| k.slug == slug)
+        let (shelf, platform) = if holder == PLATFORM_TENANT {
+            (SHELF_PLATFORM, Vec::new())
+        } else {
+            // An organization's kit does not shadow one the platform offers.
+            (SHELF_ORGANIZATION, self.platform_shelf().await?)
+        };
+        shelf_kit_on(shelf, input, fetched, by, at, &|slug: &str| {
+            library.iter().any(|k| k.slug == slug) || platform.iter().any(|k| k.kit.slug == slug)
         })
     }
 
@@ -578,6 +769,18 @@ impl KitInstaller {
         tenant: Uuid,
     ) -> Result<Uuid, Refusal> {
         self.require_org_admin_pub(ctx, tenant).await
+    }
+}
+
+/// Keep `kit` among the shelf's versions an installation may still use,
+/// once.
+fn keep_version(doc: &mut super::installed::InstalledDocument, kit: ShelfKit) {
+    if !doc
+        .shelf_versions
+        .iter()
+        .any(|k| k.kit.slug == kit.kit.slug && k.kit.default_version == kit.kit.default_version)
+    {
+        doc.shelf_versions.push(kit);
     }
 }
 
