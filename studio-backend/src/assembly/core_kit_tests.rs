@@ -145,8 +145,7 @@ fn a_kit_crate_names_only_the_ports() {
             .lines()
             .map(|l| l.split('#').next().unwrap_or(""))
             .collect::<Vec<_>>()
-            .join("
-");
+            .join("\n");
         assert!(
             !manifest.contains("cf-studio-backend") && manifest.contains("studio-kit-ports"),
             "{}: a kit's crate depends on studio-kit-ports, never on cf-studio-backend",
