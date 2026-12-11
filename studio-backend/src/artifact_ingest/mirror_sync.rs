@@ -136,12 +136,11 @@ pub(super) async fn sync_mirror(
     let session_url = |id: &str| format!("{base}/github-mirror/v1/sessions/{id}");
 
     let mut reusable = None;
-    if let Some(id) = earlier {
-        if let Some(found) = session(&http, &session_url(&id), platform_token).await
-            && !matches!(found.status.as_str(), "failed" | "interrupted")
-        {
-            reusable = Some(id);
-        }
+    if let Some(id) = earlier
+        && let Some(found) = session(&http, &session_url(&id), platform_token).await
+        && !matches!(found.status.as_str(), "failed" | "interrupted")
+    {
+        reusable = Some(id);
     }
     let session_id = match reusable {
         Some(id) => id,
