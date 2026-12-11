@@ -34,7 +34,7 @@ use std::time::Duration;
 use anyhow::{Context, anyhow, bail};
 use async_trait::async_trait;
 use k8s_openapi::api::batch::v1::Job;
-use k8s_openapi::api::core::v1::{Pod, Secret};
+use k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod, Secret};
 use kube::api::{DeleteParams, ListParams, LogParams, Patch, PatchParams};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -167,7 +167,265 @@ pub struct BuildPayload {
     /// (ADR-0060 §5); absent or `prod` as the description says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strictness: Option<String>,
+    /// What the `build` step (BuildKit) asks of its node; a build queued
+    /// before it was recorded gets the defaults.
+    #[serde(default)]
+    pub build_resources: BuildResources,
+    /// The project's other repositories an own build's components build
+    /// from, beyond [`Self::repo`]: each cloned with its own connection's
+    /// credentials. Empty for a build of the home repository alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_sources: Vec<OwnSource>,
 }
+
+/// One more repository of the project an own build clones (ADR-0054 §7).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OwnSource {
+    /// `full_path`, as the project's config and the build's components
+    /// name it.
+    pub full_path: String,
+    /// The tenant whose connection reaches it, when it has one.
+    pub tenant: Uuid,
+    /// Its connection; `None` clones [`Self::clone_url`] without
+    /// credentials.
+    #[serde(default)]
+    pub connection_id: Option<Uuid>,
+    /// The clone URL the project's config holds: what a source without a
+    /// connection is cloned from.
+    pub clone_url: String,
+    /// The branch, tag or commit it is built at: the one asked for this
+    /// source, else the branch its config names, else its default branch.
+    #[serde(default)]
+    pub git_ref: Option<String>,
+}
+
+/// How `prepare` clones one more repository of an own build
+/// (`--own-sources`, JSON): its clone URL, the ref, and the number `n` of
+/// the `GIT_USERNAME_<n>` / `GIT_PASSWORD_<n>` its credentials are in, when
+/// it has any. Never a credential itself.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OwnClone {
+    pub full_path: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials: Option<usize>,
+}
+
+/// The `prepare` container's `--own-sources` and the credentials' variables
+/// for an own build's other repositories, `clones` in [`BuildPayload::own_sources`]
+/// order: added to a manifest [`job_manifest`] made. A clone with
+/// credentials reads them from the build's git Secret, keys `username-<n>`
+/// and `password-<n>`, which the run writes beside the home repository's.
+pub fn with_own_sources(
+    mut job: serde_json::Value,
+    build_id: &str,
+    clones: &[OwnClone],
+) -> serde_json::Value {
+    if clones.is_empty() {
+        return job;
+    }
+    let Some(prepare) = job.pointer_mut("/spec/template/spec/initContainers/0") else {
+        return job;
+    };
+    if let Some(args) = prepare.get_mut("args").and_then(|a| a.as_array_mut()) {
+        args.push("--own-sources".into());
+        args.push(serde_json::to_string(clones).unwrap_or_default().into());
+    }
+    if let Some(env) = prepare.get_mut("env").and_then(|e| e.as_array_mut()) {
+        for n in clones.iter().filter_map(|c| c.credentials) {
+            for (var, key) in [("GIT_USERNAME", "username"), ("GIT_PASSWORD", "password")] {
+                env.push(serde_json::json!({
+                    "name": format!("{var}_{n}"),
+                    "valueFrom": { "secretKeyRef": {
+                        "name": git_secret_name(build_id),
+                        "key": format!("{key}-{n}"),
+                    } },
+                }));
+            }
+        }
+    }
+    job
+}
+
+/// The `build` container's requests and limits: the installation's
+/// (`STUDIO_BUILD_{CPU,MEMORY}_{REQUEST,LIMIT}`, Helm
+/// `backend.builds.resources`), else 2 CPU / 4Gi asked, 6 CPU / 10Gi at most.
+/// A Rust workspace wants more: ~8 CPU / 12-14Gi.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildResources {
+    pub cpu_request: String,
+    pub memory_request: String,
+    pub cpu_limit: String,
+    pub memory_limit: String,
+}
+
+impl Default for BuildResources {
+    fn default() -> Self {
+        Self {
+            cpu_request: "2".into(),
+            memory_request: "4Gi".into(),
+            cpu_limit: "6".into(),
+            memory_limit: "10Gi".into(),
+        }
+    }
+}
+
+impl BuildResources {
+    /// The defaults with each quantity `var` names in place of its own;
+    /// one that is not a quantity is left out, with a warning.
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Self {
+        let d = Self::default();
+        let pick = |name: &str, default: String| match var(name)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+        {
+            Some(v) if is_quantity(&v) => v,
+            Some(v) => {
+                warn!(%name, value = %v, "studio-environments: not a Kubernetes quantity; the build container keeps its default");
+                default
+            }
+            None => default,
+        };
+        Self {
+            cpu_request: pick("STUDIO_BUILD_CPU_REQUEST", d.cpu_request),
+            memory_request: pick("STUDIO_BUILD_MEMORY_REQUEST", d.memory_request),
+            cpu_limit: pick("STUDIO_BUILD_CPU_LIMIT", d.cpu_limit),
+            memory_limit: pick("STUDIO_BUILD_MEMORY_LIMIT", d.memory_limit),
+        }
+    }
+}
+
+/// The build container's size this server gives a new build.
+pub fn build_resources() -> BuildResources {
+    BuildResources::from_vars(|n| std::env::var(n).ok())
+}
+
+/// `500m`, `8`, `1.5`, `12Gi`, `512Mi`: digits with at most one `.`, then a
+/// unit or none.
+pub(super) fn is_quantity(v: &str) -> bool {
+    let number = v.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = &v[number.len()..];
+    !number.is_empty()
+        && number.len() <= 12
+        && number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        && number.bytes().filter(|b| *b == b'.').count() <= 1
+        && number.bytes().any(|b| b.is_ascii_digit())
+        && matches!(
+            unit,
+            "" | "m" | "k" | "M" | "G" | "T" | "Ki" | "Mi" | "Gi" | "Ti"
+        )
+}
+
+/// The claim an own build's BuildKit state lives on, one per build
+/// namespace (a build namespace is one project's, ADR-0062 §7).
+pub const CACHE_CLAIM: &str = "studio-buildkit-cache";
+
+/// Where rootless BuildKit keeps its state in the `build` container.
+const BUILDKIT_STATE: &str = "/home/user/.local/share/buildkit";
+
+/// The claim [`CACHE_CLAIM`] as Studio makes it.
+pub fn cache_claim_manifest(cache: &super::model::BuildCache, project: Uuid) -> serde_json::Value {
+    let mut spec = serde_json::json!({
+        "accessModes": ["ReadWriteOnce"],
+        "resources": { "requests": { "storage": cache.size } },
+    });
+    if let Some(class) = &cache.storage_class {
+        spec["storageClassName"] = class.clone().into();
+    }
+    serde_json::json!({
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+            "name": CACHE_CLAIM,
+            "labels": {
+                "app.kubernetes.io/managed-by": "constructor-studio",
+                "app.kubernetes.io/name": "studio-build-cache",
+                "studio.constructor.tech/project": project.to_string(),
+            },
+        },
+        "spec": spec,
+    })
+}
+
+/// Make the cache claim in `namespace` unless it is there. A claim found is
+/// kept as it is: its class cannot change, and a bigger size is an
+/// administrator's resize.
+async fn ensure_cache_claim(
+    client: &kube::Client,
+    namespace: &str,
+    cache: &super::model::BuildCache,
+    project: Uuid,
+) -> anyhow::Result<()> {
+    let claims: kube::Api<PersistentVolumeClaim> = kube::Api::namespaced(client.clone(), namespace);
+    if claims
+        .get_opt(CACHE_CLAIM)
+        .await
+        .map_err(|e| anyhow!("the build cache claim could not be read in {namespace}: {e}"))?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let claim: PersistentVolumeClaim =
+        serde_json::from_value(cache_claim_manifest(cache, project))?;
+    match claims
+        .create(&kube::api::PostParams::default(), &claim)
+        .await
+    {
+        Ok(_) => Ok(()),
+        // Another build of the project made it a moment ago.
+        Err(kube::Error::Api(e)) if e.code == 409 => Ok(()),
+        Err(e) => Err(anyhow!(
+            "the build cache claim could not be made in {namespace}: {e}"
+        )),
+    }
+}
+
+/// What each image's BuildKit build takes beyond its Dockerfile, one
+/// `<app> <kind> <value>` a line, as the `build` step reads them
+/// (`STUDIO_BUILD_OPTS`): `arg NAME=value` (`--opt build-arg:`),
+/// `target <stage>` (`--opt target=`) and `secret <id>` (`--secret`, from
+/// the file `<app>.<id>` of [`BUILD_SECRETS_DIR`]). Only a secret's id is
+/// here, never its value. Values are one line (`model::checked_own_build`);
+/// a line break that got through anyway ends the value there rather than
+/// start another option.
+pub fn build_options_env(own: &super::model::OwnBuild) -> String {
+    let line = |v: &str| v.lines().next().unwrap_or_default().to_owned();
+    own.images()
+        .flat_map(|i| {
+            let args = i
+                .build_args
+                .iter()
+                .map(move |(k, v)| format!("{} arg {k}={}", i.app, line(v)));
+            let target = i
+                .target
+                .iter()
+                .map(move |t| format!("{} target {}", i.app, line(t)));
+            let secrets = i
+                .build_secrets
+                .keys()
+                .map(move |id| format!("{} secret {}", i.app, line(id)));
+            args.chain(target).chain(secrets)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The build secrets of every image: `(<app>.<id>, configuration secret
+/// key)`, the file BuildKit reads each from and the value it is.
+pub fn build_secret_files(own: &super::model::OwnBuild) -> Vec<(String, String)> {
+    own.images()
+        .flat_map(|i| {
+            i.build_secrets
+                .iter()
+                .map(move |(id, key)| (format!("{}.{id}", i.app), key.clone()))
+        })
+        .collect()
+}
+
+/// Where the `build` container finds its build secrets, a file each.
+pub const BUILD_SECRETS_DIR: &str = "/home/user/.studio-build-secrets";
 
 /// How `prepare` takes the description's sources beyond the repository it
 /// clones (ADR-0060 §3, §5).
@@ -326,6 +584,26 @@ pub fn builder_secret_name(build_id: &str) -> String {
         .collect()
 }
 
+/// The build-secrets Secret of an own build whose images read secrets while
+/// they build: one file per `<app>.<id>`, for the Job's lifetime.
+pub fn build_secrets_name(build_id: &str) -> String {
+    format!("{}-secrets", job_name(build_id))
+        .chars()
+        .take(63)
+        .collect()
+}
+
+/// Every Secret a build leaves in its build namespace, removed when the
+/// build is recorded.
+pub fn build_secret_names(build_id: &str) -> [String; 4] {
+    [
+        git_secret_name(build_id),
+        push_secret_name(build_id),
+        builder_secret_name(build_id),
+        build_secrets_name(build_id),
+    ]
+}
+
 /// The image BuildKit runs in: `STUDIO_BUILDKIT_IMAGE`, else [`BUILDKIT_IMAGE`].
 pub fn buildkit_image() -> String {
     std::env::var("STUDIO_BUILDKIT_IMAGE")
@@ -476,6 +754,21 @@ pub fn image_labels(
     out
 }
 
+/// Whether `url` is plain `http://` on exactly the scheme, host and port of
+/// the project's own clone URL: a stand's Gitea (STUDIO_PLAIN_HTTP_GIT_HOSTS),
+/// whose address the server's connection already passed the URL guard with.
+/// Any other plain-http source is refused.
+pub fn same_plain_http_origin(url: &str, repo_url: &str) -> bool {
+    let (Ok(a), Ok(b)) = (reqwest::Url::parse(url), reqwest::Url::parse(repo_url)) else {
+        return false;
+    };
+    a.scheme() == "http"
+        && b.scheme() == "http"
+        && a.host_str().is_some()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
 /// The web address of a repository a clone URL names, without credentials:
 /// what `org.opencontainers.image.source` says.
 pub fn source_url(clone_url: &str) -> String {
@@ -500,21 +793,61 @@ until [ -f /home/user/.studio-registry/ready ]; do
   if [ "$i" -gt 180 ]; then echo "Studio gave no push token in 15 minutes" >&2; exit 1; fi
   sleep 5
 done
+# A kept BuildKit state (the build cache claim) is one BuildKit's at a time:
+# a second build of the project waits for the first.
+if [ -n "${STUDIO_CACHE_LOCK:-}" ] && command -v flock >/dev/null 2>&1; then
+  exec 9>"$STUDIO_CACHE_LOCK"
+  if ! flock -n 9; then
+    echo "another build of this project holds the build cache; waiting for it"
+    flock 9
+  fi
+fi
 TAG="$(cat /work/tag)"
 REV="$(cat /work/commit 2>/dev/null || true)"
 mkdir -p /work/meta
-OPTS=""
-ANN=""
-for kv in ${STUDIO_LABELS:-} ${REV:+org.opencontainers.image.revision=$REV}; do
-  OPTS="$OPTS --opt label:$kv"
-  ANN="$ANN,annotation.$kv"
-done
 while read -r app name dockerfile context filename; do
+  # An application of a build of several repositories says which one it came
+  # from: prepare left "<commit> <source>" for it, over the build's own.
+  AREV="$REV"
+  ASRC=""
+  if [ -f "/work/origin/$app" ]; then
+    read -r AREV ASRC < "/work/origin/$app" || true
+  fi
+  OPTS=""
+  ANN=""
+  for kv in ${STUDIO_LABELS:-} ${AREV:+org.opencontainers.image.revision=$AREV} ${ASRC:+org.opencontainers.image.source=$ASRC}; do
+    case "$kv" in
+      org.opencontainers.image.source=*)
+        if [ -n "$ASRC" ] && [ "$kv" != "org.opencontainers.image.source=$ASRC" ]; then continue; fi ;;
+    esac
+    OPTS="$OPTS --opt label:$kv"
+    ANN="$ANN,annotation.$kv"
+  done
   echo "building $app as $PREFIX/$name:$TAG"
+  # This application's build args, stage and secrets, each one argument
+  # however it is spelled. A secret is a file BuildKit reads; only its id is
+  # said.
+  set --
+  while read -r owner kind v; do
+    if [ "$owner" != "$app" ] || [ -z "$v" ]; then continue; fi
+    case "$kind" in
+      arg)
+        set -- "$@" --opt "build-arg:$v"
+        echo "  build arg ${v%%=*}" ;;
+      target)
+        set -- "$@" --opt "target=$v"
+        echo "  target $v" ;;
+      secret)
+        set -- "$@" --secret "id=$v,src=$STUDIO_BUILD_SECRETS/$app.$v"
+        echo "  build secret $v" ;;
+    esac
+  done <<OPTS
+${STUDIO_BUILD_OPTS:-}
+OPTS
   # shellcheck disable=SC2086 # the labels are meant to split
   buildctl-daemonless.sh build --frontend dockerfile.v0 \
     --local context="$context" --local dockerfile="$dockerfile" --opt filename="${filename:-Dockerfile}" \
-    $OPTS \
+    $OPTS "$@" \
     --output "type=image,name=$PREFIX/$name:$TAG,push=true$ANN" \
     --metadata-file "/work/meta/$app.json"
 done < /work/apps
@@ -625,6 +958,146 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
     } else {
         serde_json::json!([])
     };
+    // An own build's build args, and its kept BuildKit state.
+    let cache = p.own.as_ref().and_then(|o| o.cache.as_ref());
+    let mut buildkitd_flags = "--oci-worker-no-process-sandbox".to_owned();
+    let mut build_env = vec![
+        serde_json::json!({ "name": "PREFIX", "value": p.prefix }),
+        serde_json::json!({ "name": "DOCKER_CONFIG", "value": "/home/user/.studio-registry" }),
+        serde_json::json!({ "name": "STUDIO_LABELS", "value": labels_env }),
+    ];
+    if let Some(opts) = p
+        .own
+        .as_ref()
+        .map(build_options_env)
+        .filter(|a| !a.is_empty())
+    {
+        build_env.push(serde_json::json!({ "name": "STUDIO_BUILD_OPTS", "value": opts }));
+    }
+    // The build secrets: a Secret of the build's own, mounted for BuildKit
+    // alone; the Job's spec names the files, never a value.
+    let build_secrets = p
+        .own
+        .as_ref()
+        .is_some_and(|o| !build_secret_files(o).is_empty());
+    if build_secrets {
+        build_env.push(
+            serde_json::json!({ "name": "STUDIO_BUILD_SECRETS", "value": BUILD_SECRETS_DIR }),
+        );
+    }
+    if let Some(c) = cache {
+        // BuildKit's own GC keeps a tenth of the disk by default, which
+        // would drop a Cargo target dir between builds: keep three quarters
+        // of the claim.
+        if let Some(gib) = c.gibibytes() {
+            buildkitd_flags.push_str(&format!(
+                " --oci-worker-gc --oci-worker-gc-keepstorage={}",
+                u64::from(gib) * 1024 * 3 / 4
+            ));
+        }
+        build_env.push(serde_json::json!({
+            "name": "STUDIO_CACHE_LOCK",
+            "value": format!("{BUILDKIT_STATE}/studio-build.lock"),
+        }));
+    }
+    build_env.insert(
+        1,
+        serde_json::json!({ "name": "BUILDKITD_FLAGS", "value": buildkitd_flags }),
+    );
+    let buildkit_volume = match cache {
+        Some(_) => serde_json::json!({
+            "name": "buildkit",
+            "persistentVolumeClaim": { "claimName": CACHE_CLAIM },
+        }),
+        None => serde_json::json!({ "name": "buildkit", "emptyDir": { "sizeLimit": "40Gi" } }),
+    };
+    let r = &p.build_resources;
+    let mut build_mounts = vec![
+        serde_json::json!({ "name": "work", "mountPath": "/work" }),
+        serde_json::json!({ "name": "buildkit", "mountPath": BUILDKIT_STATE }),
+        serde_json::json!({ "name": "registry", "mountPath": "/home/user/.studio-registry", "readOnly": true }),
+    ];
+    if build_secrets {
+        build_mounts.push(serde_json::json!({
+            "name": "build-secrets", "mountPath": BUILD_SECRETS_DIR, "readOnly": true,
+        }));
+    }
+    let build = serde_json::json!({
+        "name": "build",
+        "image": p.buildkit_image,
+        "command": ["sh", "-c", BUILD_SCRIPT],
+        "env": build_env,
+        // What rootless BuildKit needs, and no more: no privilege, a
+        // non-root user, seccomp and AppArmor off for its own user
+        // namespace.
+        "securityContext": {
+            "runAsUser": 1000, "runAsGroup": 1000,
+            "seccompProfile": { "type": "Unconfined" },
+            "appArmorProfile": { "type": "Unconfined" },
+        },
+        "terminationMessagePolicy": "FallbackToLogsOnError",
+        "resources": {
+            "requests": { "cpu": r.cpu_request, "memory": r.memory_request },
+            "limits": { "cpu": r.cpu_limit, "memory": r.memory_limit },
+        },
+        "volumeMounts": build_mounts,
+    });
+    let prepare = serde_json::json!({
+        "name": "prepare",
+        "image": p.builder_image,
+        "args": prepare_args,
+        "env": git_env,
+        "securityContext": restricted,
+        "terminationMessagePolicy": "FallbackToLogsOnError",
+        "resources": {
+            "requests": { "cpu": "250m", "memory": "512Mi" },
+            "limits": { "cpu": "2", "memory": "2Gi" },
+        },
+        "volumeMounts": [{ "name": "work", "mountPath": "/work" }],
+    });
+    let mut init = vec![prepare];
+    if cache.is_some() {
+        // A Cinder claim whose class sets no fsType ignores fsGroup and
+        // mounts root:root 755 (#854): hand the mount point to BuildKit's
+        // user, as the backend's own claim-owner does. Only the mount point;
+        // what is inside BuildKit writes as 1000 itself.
+        init.push(serde_json::json!({
+            "name": "cache-owner",
+            "image": p.buildkit_image,
+            "command": ["chown", "1000:1000", BUILDKIT_STATE],
+            "securityContext": {
+                "runAsNonRoot": false, "runAsUser": 0,
+                "allowPrivilegeEscalation": false,
+                "capabilities": { "drop": ["ALL"], "add": ["CHOWN"] },
+                "seccompProfile": { "type": "RuntimeDefault" },
+            },
+            "terminationMessagePolicy": "FallbackToLogsOnError",
+            "resources": {
+                "requests": { "cpu": "10m", "memory": "16Mi" },
+                "limits": { "cpu": "100m", "memory": "64Mi" },
+            },
+            "volumeMounts": [{ "name": "buildkit", "mountPath": BUILDKIT_STATE }],
+        }));
+    }
+    init.push(build);
+    let mut volumes = vec![
+        serde_json::json!({ "name": "work", "emptyDir": { "sizeLimit": "20Gi" } }),
+        buildkit_volume,
+        // The push token, scoped to the images the build pushes under the
+        // project's path: the only registry credential the Job holds.
+        // Mounted whole, so the token written after `prepare` reaches the
+        // pod.
+        serde_json::json!({ "name": "registry", "secret": {
+            "secretName": push_secret_name(&p.build_id),
+        } }),
+    ];
+    if build_secrets {
+        // Readable by BuildKit's group (fsGroup) alone.
+        volumes.push(serde_json::json!({ "name": "build-secrets", "secret": {
+            "secretName": build_secrets_name(&p.build_id),
+            "defaultMode": 0o440,
+        } }));
+    }
     serde_json::json!({
         "apiVersion": "batch/v1",
         "kind": "Job",
@@ -640,50 +1113,7 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
                     "securityContext": { "fsGroup": 1000 },
                     "automountServiceAccountToken": false,
                     "imagePullSecrets": pull_secrets,
-                    "initContainers": [
-                        {
-                            "name": "prepare",
-                            "image": p.builder_image,
-                            "args": prepare_args,
-                            "env": git_env,
-                            "securityContext": restricted,
-                            "terminationMessagePolicy": "FallbackToLogsOnError",
-                            "resources": {
-                                "requests": { "cpu": "250m", "memory": "512Mi" },
-                                "limits": { "cpu": "2", "memory": "2Gi" },
-                            },
-                            "volumeMounts": [{ "name": "work", "mountPath": "/work" }],
-                        },
-                        {
-                            "name": "build",
-                            "image": p.buildkit_image,
-                            "command": ["sh", "-c", BUILD_SCRIPT],
-                            "env": [
-                                { "name": "PREFIX", "value": p.prefix },
-                                { "name": "BUILDKITD_FLAGS", "value": "--oci-worker-no-process-sandbox" },
-                                { "name": "DOCKER_CONFIG", "value": "/home/user/.studio-registry" },
-                                { "name": "STUDIO_LABELS", "value": labels_env },
-                            ],
-                            // What rootless BuildKit needs, and no more: no
-                            // privilege, a non-root user, seccomp and AppArmor
-                            // off for its own user namespace.
-                            "securityContext": {
-                                "runAsUser": 1000, "runAsGroup": 1000,
-                                "seccompProfile": { "type": "Unconfined" },
-                                "appArmorProfile": { "type": "Unconfined" },
-                            },
-                            "terminationMessagePolicy": "FallbackToLogsOnError",
-                            "resources": {
-                                "requests": { "cpu": "2", "memory": "4Gi" },
-                                "limits": { "cpu": "6", "memory": "10Gi" },
-                            },
-                            "volumeMounts": [
-                                { "name": "work", "mountPath": "/work" },
-                                { "name": "buildkit", "mountPath": "/home/user/.local/share/buildkit" },
-                                { "name": "registry", "mountPath": "/home/user/.studio-registry", "readOnly": true },
-                            ],
-                        },
-                    ],
+                    "initContainers": init,
                     "containers": [{
                         "name": "publish",
                         "image": p.builder_image,
@@ -700,17 +1130,7 @@ pub fn job_manifest(p: &BuildPayload, git_secret: bool) -> serde_json::Value {
                             { "name": "registry", "mountPath": "/registry", "readOnly": true },
                         ],
                     }],
-                    "volumes": [
-                        { "name": "work", "emptyDir": { "sizeLimit": "20Gi" } },
-                        { "name": "buildkit", "emptyDir": { "sizeLimit": "40Gi" } },
-                        // The push token, scoped to the images the build
-                        // pushes under the project's path: the only registry
-                        // credential the Job holds. Mounted whole, so the
-                        // token written after `prepare` reaches the pod.
-                        { "name": "registry", "secret": {
-                            "secretName": push_secret_name(&p.build_id),
-                        } },
-                    ],
+                    "volumes": volumes,
                 },
             },
         },
@@ -893,11 +1313,38 @@ impl BuildTask {
         let client = access.client().await?;
         let build_ns = p.job_namespace().to_owned();
         // The runtime namespace gets the pull identity alone; the build
-        // namespace holds the Job and its tokens (ADR-0062 §7).
+        // namespace holds the Job and its tokens (ADR-0062 §7), and lets
+        // rootless BuildKit run (pod security `privileged`).
         deploy::prepare_namespace(&client, &p.namespace, p.project_id).await?;
-        if build_ns != p.namespace {
-            deploy::prepare_namespace(&client, &build_ns, p.project_id).await?;
+        if build_ns != p.namespace
+            && let Some(note) =
+                deploy::prepare_build_namespace(&client, &build_ns, p.project_id).await?
+        {
+            ctx.progress(note).await;
         }
+        let started = self
+            .start_in(ctx, p, &client, &reader, from, &build_ns)
+            .await;
+        if started.is_err() {
+            // A build that did not start is recorded as failed: what it was
+            // given goes with it.
+            remove_build_secrets(&client, &build_ns, &p.build_id).await;
+        }
+        started
+    }
+
+    /// [`Self::start`] once the namespaces are there: the build's Secrets,
+    /// its Job, and the watch that follows it.
+    async fn start_in(
+        &self,
+        ctx: &TaskContext,
+        p: &BuildPayload,
+        client: &kube::Client,
+        reader: &toolkit_security::SecurityContext,
+        from: Uuid,
+        build_ns: &str,
+    ) -> anyhow::Result<String> {
+        let (client, reader, build_ns) = (client.clone(), reader.clone(), build_ns.to_owned());
         if let Some(environment) = p.environment_id {
             super::placement::record(
                 &self.hub,
@@ -965,6 +1412,29 @@ impl BuildTask {
                 .map_err(|e| anyhow!("the builder's pull secret could not be written: {e}"))?;
         }
 
+        // An own build that keeps BuildKit's state: its claim, made once.
+        if let Some(cache) = p.own.as_ref().and_then(|o| o.cache.as_ref()) {
+            ensure_cache_claim(&client, &build_ns, cache, p.project_id).await?;
+        }
+
+        // The secrets the Dockerfiles read while they build: the project's
+        // configuration secrets in this environment, read from credstore as
+        // the service now, into a Secret of this build's alone.
+        let files = p.own.as_ref().map(build_secret_files).unwrap_or_default();
+        if !files.is_empty() {
+            ctx.progress("giving the build its build secrets").await;
+            let data = self.build_secret_values(ctx, p, &files).await?;
+            let name = build_secrets_name(&p.build_id);
+            secrets
+                .patch(
+                    &name,
+                    &PatchParams::apply("constructor-studio").force(),
+                    &Patch::Apply(&managed(&name, "Opaque", data)),
+                )
+                .await
+                .map_err(|e| anyhow!("the build secrets could not be given to the build: {e}"))?;
+        }
+
         ctx.progress("reading the repository's access").await;
         let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&self.hub))
             .get()
@@ -978,13 +1448,55 @@ impl BuildTask {
         let url = driver.clone_url(&auth.base_url, &p.repo.repo)?;
         let (username, password) = driver.clone_credentials(&auth.token);
         let git_secret = !password.trim().is_empty();
+        let mut git_data = serde_json::Map::new();
         if git_secret {
+            git_data.insert("username".into(), username.into());
+            git_data.insert("password".into(), password.into());
+        }
+        // An own build's other repositories, each through its own
+        // connection (connections may differ), read as the home one is.
+        let mut clones = Vec::new();
+        for (n, s) in p.own_sources.iter().enumerate() {
+            let n = n + 1;
+            let Some(connection) = s.connection_id else {
+                clones.push(OwnClone {
+                    full_path: s.full_path.clone(),
+                    url: s.clone_url.clone(),
+                    git_ref: s.git_ref.clone(),
+                    credentials: None,
+                });
+                continue;
+            };
+            let (driver, auth, _) = connectors
+                .driver_and_auth(&ctx.security, s.tenant, connection)
+                .await
+                .map_err(|e| {
+                    anyhow!(
+                        "the connection of {} cannot be used by the server: {e:#}",
+                        s.full_path
+                    )
+                })?;
+            let source_url = driver.clone_url(&auth.base_url, &s.full_path)?;
+            let (username, password) = driver.clone_credentials(&auth.token);
+            let credentials = (!password.trim().is_empty()).then_some(n);
+            if credentials.is_some() {
+                git_data.insert(format!("username-{n}"), username.into());
+                git_data.insert(format!("password-{n}"), password.into());
+            }
+            clones.push(OwnClone {
+                full_path: s.full_path.clone(),
+                url: source_url,
+                git_ref: s.git_ref.clone(),
+                credentials,
+            });
+        }
+        if !git_data.is_empty() {
             let name = git_secret_name(&p.build_id);
             let object = serde_json::json!({
                 "apiVersion": "v1", "kind": "Secret",
                 "metadata": { "name": name, "labels": { "app.kubernetes.io/managed-by": "constructor-studio", "studio.constructor.tech/build": p.build_id } },
                 "type": "Opaque",
-                "stringData": { "username": username, "password": password },
+                "stringData": git_data,
             });
             secrets
                 .patch(
@@ -1016,7 +1528,11 @@ impl BuildTask {
                     .insert(0, ("org.opencontainers.image.source".into(), source));
             }
         }
-        let manifest = with_clone_url(job_manifest(&labelled, git_secret), &url);
+        let manifest = with_own_sources(
+            with_clone_url(job_manifest(&labelled, git_secret), &url),
+            &p.build_id,
+            &clones,
+        );
         let jobs: kube::Api<Job> = kube::Api::namespaced(client.clone(), &build_ns);
         jobs.patch(
             &job,
@@ -1056,6 +1572,45 @@ impl BuildTask {
         )
         .await?;
         Ok(job)
+    }
+
+    /// Each build secret file's value, `{<app>.<id>: value}`: the
+    /// configuration secret it names, in the environment the build runs in,
+    /// read from credstore as the run's service. A failure names the key,
+    /// never a value.
+    async fn build_secret_values(
+        &self,
+        ctx: &TaskContext,
+        p: &BuildPayload,
+        files: &[(String, String)],
+    ) -> anyhow::Result<serde_json::Value> {
+        let environment = p.environment_id.ok_or_else(|| {
+            anyhow!("this build names no environment, so its build secrets cannot be read")
+        })?;
+        let credstore = self
+            .hub
+            .get::<dyn credstore_sdk::CredStoreClientV1>()
+            .map_err(|_| anyhow!("credstore is not available in this deployment"))?;
+        let mut data = serde_json::Map::new();
+        for (file, key) in files {
+            let reference = super::model::config_secret_ref(p.project_id, environment, key);
+            let sref = credstore_sdk::SecretRef::new(&reference)
+                .map_err(|e| anyhow!("bad secret reference {reference}: {e}"))?;
+            let value = credstore
+                .get(&ctx.security, &sref)
+                .await
+                .map_err(|e| anyhow!("credstore: {e}"))?
+                .ok_or_else(|| {
+                    anyhow!(
+                        "configuration secret {key}, a build secret, has no value in this \
+                         environment: set it"
+                    )
+                })?;
+            let text = String::from_utf8(value.value.as_bytes().to_vec())
+                .map_err(|_| anyhow!("configuration secret {key} is not text"))?;
+            data.insert(file.clone(), text.into());
+        }
+        Ok(serde_json::Value::Object(data))
     }
 }
 
@@ -1519,11 +2074,14 @@ impl WatchTask {
         use crate::artifact_ingest::port::BuildOutcome;
         let mut chart_digest = None;
         let mut infra = Vec::new();
+        // A build of several components: each further chart and its digest.
+        let mut more_charts: Vec<ComponentChart> = Vec::new();
         let mut record_of = match outcome {
             Ok(manifest) => match serde_json::from_str::<Manifest>(manifest.trim()) {
                 Ok(m) => {
                     chart_digest = m.chart.digest.clone();
                     infra = m.infra;
+                    more_charts = m.charts.iter().skip(1).cloned().collect();
                     BuildOutcome {
                         build_id: p.build_id.clone(),
                         status: "passed".into(),
@@ -1535,6 +2093,18 @@ impl WatchTask {
                         images: m.images.into_iter().map(|i| (i.app, i.image)).collect(),
                         chart_ref: Some(m.chart.reference),
                         chart_version: Some(m.chart.version),
+                        charts: m
+                            .charts
+                            .into_iter()
+                            .map(|c| crate::artifact_ingest::port::BuildChart {
+                                product: c.product,
+                                reference: c.reference,
+                                version: c.version,
+                                source: c.source,
+                                commit: c.commit,
+                                apps: c.apps,
+                            })
+                            .collect(),
                         place: crate::artifact_ingest::port::BuildPlace {
                             gearbox_version: m.gearbox,
                             source_commits: (!m.sources.is_empty()).then(|| {
@@ -1611,6 +2181,27 @@ impl WatchTask {
                     .zip(record_of.chart_version.as_deref())
                     .map(|(r, v)| (r, v, chart_digest.as_deref())),
             );
+            // Each further chart of a build of several components is a
+            // record too, so its deploy pins it by digest as the first's.
+            let made = made.into_iter().chain(more_charts.iter().flat_map(|c| {
+                super::images::from_manifest(
+                    p.organization_id,
+                    p.project_id,
+                    p.registry_connection_id,
+                    &p.build_id,
+                    c.commit.as_deref(),
+                    p.description_revision,
+                    None,
+                    p.requested_by.as_deref().unwrap_or("studio"),
+                    super::records::now_ms(),
+                    &[],
+                    Some((
+                        c.reference.as_str(),
+                        c.version.as_str(),
+                        c.digest.as_deref(),
+                    )),
+                )
+            }));
             for image in made {
                 if let Err(e) = records.record_image(&image).await {
                     warn!(build = %p.build_id, "studio-environments: an image of the build could not be recorded ({e:#})");
@@ -1625,20 +2216,23 @@ impl WatchTask {
             record_of,
         )
         .await?;
-        // The repository's and the registry's tokens go with the build.
-        let secrets: kube::Api<Secret> = kube::Api::namespaced(client.clone(), &p.namespace);
-        for name in [
-            git_secret_name(&p.build_id),
-            push_secret_name(&p.build_id),
-            builder_secret_name(&p.build_id),
-        ] {
-            if let Err(e) = secrets.delete(&name, &DeleteParams::default()).await
-                && !matches!(&e, kube::Error::Api(s) if s.code == 404)
-            {
-                warn!(build = %p.build_id, "studio-environments: the build's secret {name} could not be removed ({e})");
-            }
-        }
+        // The repository's and the registry's tokens, and the build
+        // secrets, go with the build.
+        remove_build_secrets(client, &p.namespace, &p.build_id).await;
         Ok(())
+    }
+}
+
+/// Remove every Secret [`build_secret_names`] names from `namespace`; one
+/// that is not there is fine, one that cannot be removed is warned of.
+async fn remove_build_secrets(client: &kube::Client, namespace: &str, build_id: &str) {
+    let secrets: kube::Api<Secret> = kube::Api::namespaced(client.clone(), namespace);
+    for name in build_secret_names(build_id) {
+        if let Err(e) = secrets.delete(&name, &DeleteParams::default()).await
+            && !matches!(&e, kube::Error::Api(s) if s.code == 404)
+        {
+            warn!(build = %build_id, "studio-environments: the build's secret {name} could not be removed ({e})");
+        }
     }
 }
 
@@ -1755,6 +2349,30 @@ pub struct Manifest {
     /// for a product without `infra`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infra: Vec<super::infra::LockedService>,
+    /// Every chart of a build of several components (ADR-0054 §7), the
+    /// first being [`Self::chart`]; empty for a build of one chart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<ComponentChart>,
+}
+
+/// One component's chart, as a build of several published it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ComponentChart {
+    /// The chart's name: the release a deploy installs it as.
+    pub product: String,
+    pub reference: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    /// The repository it was built from, `full_path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The commit of that repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The applications whose images it runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1763,7 +2381,7 @@ pub struct ManifestImage {
     pub image: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManifestChart {
     pub reference: String,
     pub version: String,
@@ -1805,6 +2423,24 @@ pub struct Prepared {
     /// with the lock, what tells two builds of one commit apart.
     #[serde(default)]
     pub description_revision: Option<i64>,
+    /// An own build of several components: each component's chart, the
+    /// first being [`Self::chart_dir`]'s (ADR-0054 §7). Empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<PreparedChart>,
+}
+
+/// One component's chart, as `prepare` leaves it for `publish`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PreparedChart {
+    pub product: String,
+    pub chart_dir: String,
+    pub chart_base: String,
+    /// The commit of the component's repository: its chart's version.
+    pub commit: String,
+    /// The repository, `full_path`; the home one's when the component
+    /// names none.
+    pub source: String,
+    pub apps: Vec<String>,
 }
 
 /// The version a build publishes its chart at: `{base}-sha.{commit:12}`,
@@ -2183,6 +2819,7 @@ pub fn prepare(
     product_file: &str,
     profile: &str,
     own: Option<&str>,
+    own_sources: Option<&str>,
     options: &SourceOptions,
 ) -> anyhow::Result<()> {
     let username = std::env::var("GIT_USERNAME").unwrap_or_default();
@@ -2190,7 +2827,36 @@ pub fn prepare(
     if let Some(own) = own {
         let own: super::model::OwnBuild =
             serde_json::from_str(own).context("--own is not a build of the repository's own")?;
-        return prepare_own(work, repo_url, (&username, &password), git_ref, &own);
+        let clones: Vec<OwnClone> = match own_sources {
+            Some(text) => serde_json::from_str(text)
+                .context("--own-sources is not a list of the build's other repositories")?,
+            None => Vec::new(),
+        };
+        // Each repository's credentials from the variables the Job set from
+        // the build's git Secret, never argv.
+        let others: Vec<(OwnClone, (String, String))> = clones
+            .into_iter()
+            .map(|c| {
+                let creds = c
+                    .credentials
+                    .map(|n| {
+                        (
+                            std::env::var(format!("GIT_USERNAME_{n}")).unwrap_or_default(),
+                            std::env::var(format!("GIT_PASSWORD_{n}")).unwrap_or_default(),
+                        )
+                    })
+                    .unwrap_or_default();
+                (c, creds)
+            })
+            .collect();
+        return prepare_own(
+            work,
+            repo_url,
+            (&username, &password),
+            git_ref,
+            &own,
+            &others,
+        );
     }
     prepare_as(
         work,
@@ -2263,82 +2929,207 @@ fn lay_description(
 }
 
 /// `build-prepare` for a project built without a product description
-/// (ADR-0054 §7): the repository cloned, and its own Dockerfiles and chart
-/// listed for `build` and `publish` as a generated tree's would be.
+/// (ADR-0054 §7): each repository its components build from cloned, and
+/// their own Dockerfiles and charts listed for `build` and `publish` as a
+/// generated tree's would be.
+///
+/// The home repository (`repo_url`) is cloned into `repo` at `git_ref`, as
+/// before components; each of `others` -- the project's other repositories,
+/// with the credentials each is cloned with -- into `sources/<n>-<dir>` at
+/// its own ref. Only the repositories a component uses are cloned. The
+/// images are tagged with the first component's commit; in a build of
+/// several repositories each image is labelled with its own repository and
+/// commit, and each component's chart is versioned by its own commit.
 pub fn prepare_own(
     work: &Path,
     repo_url: &str,
     (username, password): (&str, &str),
     git_ref: Option<&str>,
     own: &super::model::OwnBuild,
+    others: &[(OwnClone, (String, String))],
 ) -> anyhow::Result<()> {
     let own = super::model::checked_own_build(own.clone()).map_err(|e| anyhow!("{e}"))?;
-    let repo = work.join("repo");
-    crate::connectors::sdk::git_checkout::clone_or_update_into(
-        &repo, repo_url, username, password, git_ref,
-    )
-    .context("the repository could not be cloned")?;
-    let commit = crate::connectors::sdk::git_checkout::head_commit(&repo)
-        .ok_or_else(|| anyhow!("the clone has no commit"))?;
+    let home_path = repository_path(repo_url);
+    // Each repository cloned so far: (index into `others`, or None for the
+    // home one; its folder; its commit; its full path; its clone URL).
+    let mut cloned: Vec<(Option<usize>, PathBuf, String, String, String)> = Vec::new();
+    let mut at_component: Vec<usize> = Vec::new();
+    for c in &own.components {
+        let which = match c.source.as_deref() {
+            None => None,
+            Some(s) if s.eq_ignore_ascii_case(&home_path) => None,
+            Some(s) => Some(
+                others
+                    .iter()
+                    .position(|(o, _)| o.full_path.eq_ignore_ascii_case(s))
+                    .ok_or_else(|| {
+                        anyhow!("{s} is not a repository this build was given to clone")
+                    })?,
+            ),
+        };
+        if let Some(at) = cloned.iter().position(|(w, ..)| *w == which) {
+            at_component.push(at);
+            continue;
+        }
+        let entry = match which {
+            None => {
+                let repo = work.join("repo");
+                crate::connectors::sdk::git_checkout::clone_or_update_into(
+                    &repo, repo_url, username, password, git_ref,
+                )
+                .context("the repository could not be cloned")?;
+                let commit = crate::connectors::sdk::git_checkout::head_commit(&repo)
+                    .ok_or_else(|| anyhow!("the clone has no commit"))?;
+                (None, repo, commit, home_path.clone(), repo_url.to_owned())
+            }
+            Some(n) => {
+                let (clone, (user, pass)) = &others[n];
+                let dir = work.join("sources").join(format!(
+                    "{}-{}",
+                    n + 1,
+                    crate::project_sources::checkout_dir(&clone.full_path)
+                ));
+                crate::connectors::sdk::git_checkout::clone_or_update_into(
+                    &dir,
+                    &clone.url,
+                    user,
+                    pass,
+                    clone.git_ref.as_deref(),
+                )
+                .with_context(|| format!("{} could not be cloned", clone.full_path))?;
+                let commit = crate::connectors::sdk::git_checkout::head_commit(&dir)
+                    .ok_or_else(|| anyhow!("the clone of {} has no commit", clone.full_path))?;
+                println!(
+                    "{} cloned at {}",
+                    clone.full_path,
+                    clone.git_ref.as_deref().unwrap_or("its default branch")
+                );
+                (
+                    Some(n),
+                    dir,
+                    commit,
+                    clone.full_path.clone(),
+                    clone.url.clone(),
+                )
+            }
+        };
+        cloned.push(entry);
+        at_component.push(cloned.len() - 1);
+    }
+    // A build of more than the home repository says where each image came
+    // from, image by image; one of the home repository alone stays as it was.
+    let several = cloned.iter().any(|(w, ..)| w.is_some());
     let mut list = String::new();
     let mut named = Vec::new();
-    for i in &own.images {
-        let dockerfile = repo.join(&i.dockerfile);
-        if !dockerfile.is_file() {
-            bail!("{} is not in the repository at {commit}", i.dockerfile);
-        }
-        let folder = dockerfile.parent().unwrap_or(&repo).to_path_buf();
-        let filename = dockerfile
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("Dockerfile")
-            .to_owned();
-        let context = if i.context == "." {
-            repo.clone()
+    let mut charts: Vec<PreparedChart> = Vec::new();
+    if several {
+        std::fs::create_dir_all(work.join("origin"))?;
+    }
+    for (c, &at) in own.components.iter().zip(&at_component) {
+        let (_, repo, commit, full_path, url) = &cloned[at];
+        let in_repo = if several {
+            format!(" in {full_path}")
         } else {
-            repo.join(&i.context)
+            " in the repository".to_owned()
         };
-        if !context.is_dir() {
+        for i in &c.images {
+            let dockerfile = repo.join(&i.dockerfile);
+            if !dockerfile.is_file() {
+                bail!("{} is not{in_repo} at {commit}", i.dockerfile);
+            }
+            let folder = dockerfile.parent().unwrap_or(repo).to_path_buf();
+            let filename = dockerfile
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Dockerfile")
+                .to_owned();
+            let context = if i.context == "." {
+                repo.clone()
+            } else {
+                repo.join(&i.context)
+            };
+            if !context.is_dir() {
+                bail!("the build context {} is not a folder{in_repo}", i.context);
+            }
+            list.push_str(&format!(
+                "{} {} {} {} {}\n",
+                i.app,
+                i.name,
+                folder.display(),
+                context.display(),
+                filename
+            ));
+            named.push((i.app.clone(), i.name.clone()));
+            if several {
+                // `org.opencontainers.image.revision` and `.source` of this
+                // image, which the `build` step reads over the build's own.
+                std::fs::write(
+                    work.join("origin").join(&i.app),
+                    format!("{commit} {}\n", label_value(&source_url(url))),
+                )?;
+            }
+        }
+        let (chart_dir, chart_at) = own_chart_dir(work, repo, c)?;
+        let chart_yaml = std::fs::read_to_string(chart_dir.join("Chart.yaml"))
+            .with_context(|| format!("{chart_at}{in_repo} has no Chart.yaml"))?;
+        let product = chart_yaml
+            .lines()
+            .find_map(|l| l.strip_prefix("name:"))
+            .map(|n| n.trim().trim_matches('"').trim_matches('\'').to_owned())
+            .filter(|n| !n.is_empty())
+            .ok_or_else(|| anyhow!("{chart_at}/Chart.yaml names no chart"))?;
+        // Each chart of several is a release of its own in the environment's
+        // namespace, named after the chart.
+        if own.components.len() > 1 && !super::model::is_dns_label(&product) {
             bail!(
-                "the build context {} is not a folder in the repository",
-                i.context
+                "{chart_at}{in_repo} is chart '{product}', which is no release name: lowercase \
+                 letters, digits and '-'"
             );
         }
-        list.push_str(&format!(
-            "{} {} {} {} {}\n",
-            i.app,
-            i.name,
-            folder.display(),
-            context.display(),
-            filename
-        ));
-        named.push((i.app.clone(), i.name.clone()));
+        if charts.iter().any(|x| x.product == product) {
+            bail!(
+                "two components publish a chart named {product}: each component's chart is a \
+                 release of its own, so their names differ"
+            );
+        }
+        charts.push(PreparedChart {
+            product,
+            chart_dir: chart_dir.display().to_string(),
+            chart_base: chart_base_version(&chart_yaml),
+            commit: commit.clone(),
+            source: full_path.clone(),
+            apps: c.images.iter().map(|i| i.app.clone()).collect(),
+        });
     }
     std::fs::write(work.join("apps"), list)?;
-    let short: String = commit.chars().take(12).collect();
+    let main = charts
+        .first()
+        .cloned()
+        .ok_or_else(|| anyhow!("the build names no component"))?;
+    let short: String = main.commit.chars().take(12).collect();
     std::fs::write(work.join("tag"), format!("sha-{short}"))?;
     // The commit the images are labelled with (`org.opencontainers.image.revision`).
-    std::fs::write(work.join("commit"), &commit)?;
-    let chart_dir = repo.join(&own.chart);
-    let chart_yaml = std::fs::read_to_string(chart_dir.join("Chart.yaml"))
-        .with_context(|| format!("{} has no Chart.yaml", own.chart))?;
-    let product = chart_yaml
-        .lines()
-        .find_map(|l| l.strip_prefix("name:"))
-        .map(|n| n.trim().trim_matches('"').trim_matches('\'').to_owned())
-        .filter(|n| !n.is_empty())
-        .ok_or_else(|| anyhow!("{}/Chart.yaml names no chart", own.chart))?;
+    std::fs::write(work.join("commit"), &main.commit)?;
     let prepared = Prepared {
-        product,
+        product: main.product.clone(),
         profile: "own".to_owned(),
-        commit,
+        commit: main.commit.clone(),
         lock_hash: None,
-        chart_dir: chart_dir.display().to_string(),
-        chart_base: chart_base_version(&chart_yaml),
+        chart_dir: main.chart_dir.clone(),
+        chart_base: main.chart_base.clone(),
         apps: named,
-        sources: Vec::new(),
+        // Every repository's commit, when there is more than one.
+        sources: if several {
+            cloned
+                .iter()
+                .map(|(_, _, commit, path, _)| (path.clone(), commit.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        },
         infra: Vec::new(),
         description_revision: None,
+        charts: if charts.len() > 1 { charts } else { Vec::new() },
     };
     std::fs::write(
         work.join("build.json"),
@@ -2346,11 +3137,63 @@ pub fn prepare_own(
     )?;
     name_for_studio(&prepared);
     println!(
-        "prepared {} and chart {} of the repository's own",
+        "prepared {} and {} of the repository's own",
         plural(prepared.apps.len(), "image", "images"),
-        prepared.product
+        if prepared.charts.is_empty() {
+            format!("chart {}", prepared.product)
+        } else {
+            format!(
+                "charts {}",
+                prepared
+                    .charts
+                    .iter()
+                    .map(|c| c.product.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }
     );
     Ok(())
+}
+
+/// `owner/name` of the repository a clone URL names: the path of its web
+/// address ([`source_url`]), without the host.
+pub fn repository_path(clone_url: &str) -> String {
+    let url = source_url(clone_url);
+    url.split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(&url)
+        .split_once('/')
+        .map(|(_, path)| path.trim_matches('/').to_owned())
+        .unwrap_or_default()
+}
+
+/// The folder of the chart a component publishes, and how a message names
+/// it: the repository's, or, when the component names none, Studio's
+/// default chart written into the work folder (beside the clone, never
+/// inside it), which `publish` then packages and pushes like any other.
+fn own_chart_dir(
+    work: &Path,
+    repo: &Path,
+    own: &super::model::OwnComponent,
+) -> anyhow::Result<(PathBuf, String)> {
+    if let Some(chart) = &own.chart {
+        return Ok((repo.join(chart), chart.clone()));
+    }
+    let image = own
+        .images
+        .first()
+        .ok_or_else(|| anyhow!("the build names no image"))?;
+    let name = super::default_chart::chart_name(&image.app, &image.name);
+    let dir = work.join("default-chart").join(&name);
+    let web = own.web.clone().unwrap_or_default();
+    super::default_chart::write(&dir, &name, &image.app, &web)
+        .context("Studio's default chart could not be written")?;
+    println!(
+        "the repository names no chart: Studio's default chart {name} runs {} on port {}",
+        image.app, web.port
+    );
+    Ok((dir, "Studio's default chart".to_owned()))
 }
 
 /// [`prepare`] with the repository's credentials given, not read from the
@@ -2427,7 +3270,9 @@ pub fn prepare_as(
                     let rev = chosen
                         .or_else(|| s.get("rev").and_then(|v| v.as_str()))
                         .unwrap_or_default();
-                    if !url.starts_with("https://") || rev.is_empty() {
+                    if !(url.starts_with("https://") || same_plain_http_origin(url, repo_url))
+                        || rev.is_empty()
+                    {
                         bail!("source '{id}' is not an https git URL at a revision");
                     }
                     if let Some(r) = chosen {
@@ -2608,6 +3453,7 @@ pub fn prepare_as(
             DescriptionFrom::Text { revision, .. } => *revision,
             _ => None,
         },
+        charts: Vec::new(),
     };
     std::fs::write(
         work.join("build.json"),
@@ -2701,12 +3547,6 @@ pub fn publish(work: &Path, prefix: &str, registry_config: &Path) -> anyhow::Res
             image: format!("{prefix}/{name}:{tag}@{digest}"),
         });
     }
-    let version = chart_version(
-        &prepared.chart_base,
-        &prepared.commit,
-        prepared.description_revision,
-        prepared.lock_hash.as_deref(),
-    );
     let charts = work.join("charts");
     std::fs::create_dir_all(&charts)?;
     let home = work.join("helm");
@@ -2720,36 +3560,71 @@ pub fn publish(work: &Path, prefix: &str, registry_config: &Path) -> anyhow::Res
             &format!("helm {}", args.first().copied().unwrap_or_default()),
         )
     };
-    helm(&[
-        "package",
-        &prepared.chart_dir,
-        "--version",
-        &version,
-        "--destination",
-        &charts.display().to_string(),
-    ])?;
-    let packaged = charts.join(format!("{}-{version}.tgz", prepared.product));
-    let pushed = helm(&[
-        "push",
-        &packaged.display().to_string(),
-        &format!("oci://{prefix}/charts"),
-        "--registry-config",
-        &registry_config.display().to_string(),
-    ])?;
+    // Package and push one chart at `version`: its reference and digest.
+    let push = |product: &str, dir: &str, version: &str| -> anyhow::Result<ManifestChart> {
+        helm(&[
+            "package",
+            dir,
+            "--version",
+            version,
+            "--destination",
+            &charts.display().to_string(),
+        ])?;
+        let packaged = charts.join(format!("{product}-{version}.tgz"));
+        let pushed = helm(&[
+            "push",
+            &packaged.display().to_string(),
+            &format!("oci://{prefix}/charts"),
+            "--registry-config",
+            &registry_config.display().to_string(),
+        ])?;
+        Ok(ManifestChart {
+            reference: format!("oci://{prefix}/charts/{product}"),
+            version: version.to_owned(),
+            digest: pushed_digest(&pushed),
+        })
+    };
+    let version = chart_version(
+        &prepared.chart_base,
+        &prepared.commit,
+        prepared.description_revision,
+        prepared.lock_hash.as_deref(),
+    );
+    let chart = push(&prepared.product, &prepared.chart_dir, &version)?;
+    // A build of several components: every further chart, each at its own
+    // repository's commit (ADR-0054 §7).
+    let mut published = Vec::new();
+    for (n, c) in prepared.charts.iter().enumerate() {
+        let pushed = if n == 0 {
+            chart.clone()
+        } else {
+            push(
+                &c.product,
+                &c.chart_dir,
+                &chart_version(&c.chart_base, &c.commit, None, None),
+            )?
+        };
+        published.push(ComponentChart {
+            product: c.product.clone(),
+            reference: pushed.reference,
+            version: pushed.version,
+            digest: pushed.digest,
+            source: Some(c.source.clone()),
+            commit: Some(c.commit.clone()),
+            apps: c.apps.clone(),
+        });
+    }
     let manifest = Manifest {
         product: prepared.product.clone(),
         profile: prepared.profile,
         commit: prepared.commit,
         lock_hash: prepared.lock_hash,
         images,
-        chart: ManifestChart {
-            reference: format!("oci://{prefix}/charts/{}", prepared.product),
-            version,
-            digest: pushed_digest(&pushed),
-        },
+        chart,
         gearbox: engine_revision(),
         sources: prepared.sources,
         infra: prepared.infra,
+        charts: published,
     };
     let text = serde_json::to_string(&manifest)?;
     // The kubelet keeps a container's termination message (at most 4 KiB):
@@ -2810,6 +3685,8 @@ mod tests {
             )],
             requested_by: None,
             environment_id: None,
+            build_resources: BuildResources::default(),
+            own_sources: Vec::new(),
         }
     }
 
@@ -2953,6 +3830,29 @@ mod tests {
                 .iter()
                 .any(|(k, v)| k == "studio.constructor.tech/description-revision" && v == "4")
         );
+    }
+
+    /// A stand's Gitea serves plain http: a source on exactly the project's
+    /// own repository's origin is taken, any other plain-http one is not.
+    #[test]
+    fn a_plain_http_gitea_source_is_taken_only_on_the_projects_own_origin() {
+        let repo = "http://glasshouse-gitea:3000/glasshouse/learn.git";
+        assert!(same_plain_http_origin(
+            "http://glasshouse-gitea:3000/glasshouse/gears.git",
+            repo
+        ));
+        for other in [
+            "http://glasshouse-gitea:3001/glasshouse/gears.git",
+            "http://evil.example/glasshouse/gears.git",
+            "https://glasshouse-gitea:3000/glasshouse/gears.git",
+            "file:///etc",
+        ] {
+            assert!(!same_plain_http_origin(other, repo), "{other}");
+        }
+        assert!(!same_plain_http_origin(
+            "http://github.com/acme/shop.git",
+            "https://github.com/acme/shop.git"
+        ));
     }
 
     #[test]
@@ -3351,16 +4251,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 .iter()
                 .any(|a| a == "--own")
         );
-        p.own = Some(super::super::model::OwnBuild {
-            images: vec![super::super::model::OwnImage {
+        p.own = Some(super::super::model::OwnBuild::one(
+            vec![super::super::model::OwnImage {
                 app: "hello".into(),
                 name: "csharp-hello".into(),
                 dockerfile: "Dockerfile".into(),
                 context: ".".into(),
                 values: Default::default(),
+                build_args: Default::default(),
+                target: None,
+                build_secrets: Default::default(),
             }],
-            chart: "chart/csharp-hello".into(),
-        });
+            Some("chart/csharp-hello".into()),
+            None,
+            None,
+        ));
         let job = job_manifest(&p, true);
         let args = job["spec"]["template"]["spec"]["initContainers"][0]["args"]
             .as_array()
@@ -3371,6 +4276,96 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             serde_json::from_str(args[at + 1].as_str().unwrap()).unwrap();
         assert_eq!(own, p.own.unwrap());
         assert!(BUILD_SCRIPT.contains("--opt filename=\"${filename:-Dockerfile}\""));
+    }
+
+    /// A build of frontx-showcase: one image, no chart in the repository.
+    fn showcase_build() -> super::super::model::OwnBuild {
+        let own = super::super::model::OwnBuild::one(
+            vec![super::super::model::OwnImage {
+                app: "showcase".into(),
+                name: "showcase".into(),
+                dockerfile: "Dockerfile".into(),
+                context: ".".into(),
+                values: Default::default(),
+                build_args: [(
+                    "SITE_ORIGIN".to_owned(),
+                    "https://showcase.example".to_owned(),
+                )]
+                .into(),
+                target: None,
+                build_secrets: Default::default(),
+            }],
+            None,
+            Some(super::super::default_chart::WebApp {
+                writable_paths: vec!["/data".into(), "/config".into()],
+                run_as_user: Some(10001),
+                read_only_root_filesystem: true,
+                ..Default::default()
+            }),
+            None,
+        );
+        super::super::model::checked_own_build(own).unwrap()
+    }
+
+    #[test]
+    fn a_build_without_a_chart_hands_prepare_its_web_section() {
+        let mut p = payload();
+        p.own = Some(showcase_build());
+        let job = job_manifest(&p, true);
+        let args = job["spec"]["template"]["spec"]["initContainers"][0]["args"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let at = args.iter().position(|a| a == "--own").unwrap();
+        let text = args[at + 1].as_str().unwrap();
+        assert!(!text.contains("\"chart\""), "{text}");
+        let own: super::super::model::OwnBuild = serde_json::from_str(text).unwrap();
+        assert_eq!(own, p.own.unwrap());
+    }
+
+    #[test]
+    fn a_build_without_a_chart_publishes_studios_default_chart() {
+        let work = std::env::temp_dir().join(format!("studio-own-chart-{}", Uuid::new_v4()));
+        let repo = work.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let (dir, named) = own_chart_dir(&work, &repo, &showcase_build().components[0]).unwrap();
+        // Beside the clone, never inside the repository's tree.
+        assert_eq!(dir, work.join("default-chart").join("showcase"));
+        assert!(!dir.starts_with(&repo));
+        assert_eq!(named, "Studio's default chart");
+        // What prepare reads of it, and so what publish packages and pushes:
+        // `oci://<prefix>/charts/showcase`, version `0.1.0-sha.<commit>`.
+        let chart_yaml = std::fs::read_to_string(dir.join("Chart.yaml")).unwrap();
+        assert!(chart_yaml.lines().any(|l| l == "name: showcase"));
+        assert_eq!(chart_base_version(&chart_yaml), "0.1.0");
+        assert_eq!(
+            chart_version(
+                &chart_base_version(&chart_yaml),
+                "0123456789abcdef",
+                None,
+                None
+            ),
+            "0.1.0-sha.0123456789ab"
+        );
+        let values: serde_json::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(dir.join("values.yaml")).unwrap())
+                .unwrap();
+        assert_eq!(values["showcase"]["runAsUser"], 10001);
+        assert_eq!(values["showcase"]["readOnlyRootFilesystem"], true);
+        assert_eq!(
+            values["showcase"]["writablePaths"],
+            serde_json::json!(["/data", "/config"])
+        );
+        let template = std::fs::read_to_string(dir.join("templates/app.yaml")).unwrap();
+        assert!(template.contains(r#"index .Values "showcase""#));
+        // A repository's chart is read where it is; nothing is written.
+        let mut theirs = showcase_build().components[0].clone();
+        theirs.chart = Some("deploy/chart".into());
+        theirs.web = None;
+        let (dir, named) = own_chart_dir(&work, &repo, &theirs).unwrap();
+        assert_eq!(dir, repo.join("deploy/chart"));
+        assert_eq!(named, "deploy/chart");
+        let _ = std::fs::remove_dir_all(&work);
     }
 
     #[test]
@@ -3412,6 +4407,396 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 .iter()
                 .all(|e| e["name"] != "GIT_PASSWORD")
         );
+    }
+
+    fn own_build(cache: Option<super::super::model::BuildCache>) -> super::super::model::OwnBuild {
+        super::super::model::OwnBuild::one(
+            vec![
+                super::super::model::OwnImage {
+                    app: "gear".into(),
+                    name: "gear-demo".into(),
+                    dockerfile: "deploy/glasshouse/Dockerfile".into(),
+                    context: ".".into(),
+                    values: Default::default(),
+                    build_args: [
+                        ("GEAR".to_owned(), "simple-user-settings".to_owned()),
+                        ("NOTE".to_owned(), "two words".to_owned()),
+                    ]
+                    .into(),
+                    target: None,
+                    build_secrets: Default::default(),
+                },
+                super::super::model::OwnImage {
+                    app: "plain".into(),
+                    name: "plain".into(),
+                    dockerfile: "Dockerfile".into(),
+                    context: ".".into(),
+                    values: Default::default(),
+                    build_args: Default::default(),
+                    target: None,
+                    build_secrets: Default::default(),
+                },
+            ],
+            Some("deploy/glasshouse/chart".into()),
+            None,
+            cache,
+        )
+    }
+
+    fn build_step(job: &serde_json::Value) -> serde_json::Value {
+        job["spec"]["template"]["spec"]["initContainers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "build")
+            .unwrap()
+            .clone()
+    }
+
+    fn env_of(container: &serde_json::Value, name: &str) -> Option<String> {
+        container["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .map(|e| e["value"].as_str().unwrap().to_owned())
+    }
+
+    #[test]
+    fn an_own_images_build_args_reach_buildkit_as_build_arg_options() {
+        let mut p = payload();
+        assert_eq!(
+            env_of(&build_step(&job_manifest(&p, true)), "STUDIO_BUILD_OPTS"),
+            None
+        );
+        p.own = Some(own_build(None));
+        let build = build_step(&job_manifest(&p, true));
+        assert_eq!(
+            env_of(&build, "STUDIO_BUILD_OPTS").as_deref(),
+            Some("gear arg GEAR=simple-user-settings\ngear arg NOTE=two words")
+        );
+        // Each arrives as one `--opt build-arg:K=V` of its own application.
+        assert!(BUILD_SCRIPT.contains(r#"set -- "$@" --opt "build-arg:$v""#));
+        assert!(BUILD_SCRIPT.contains(r#"[ "$owner" != "$app" ]"#));
+        assert!(BUILD_SCRIPT.contains(r#"$OPTS "$@" \"#));
+        // A line break that slipped past the model's check ends the value.
+        let mut sneaky = own_build(None);
+        sneaky.components[0].images[0].build_args =
+            [("GEAR".to_owned(), "x\nplain arg EVIL=1".to_owned())].into();
+        assert_eq!(build_options_env(&sneaky), "gear arg GEAR=x");
+    }
+
+    /// [`own_build`] with a stage and build secrets on its first image, and
+    /// a secret of the same id on its second.
+    fn own_build_with_secrets() -> super::super::model::OwnBuild {
+        let mut own = own_build(None);
+        own.components[0].images[0].target = Some("learn-api".into());
+        own.components[0].images[0].build_secrets = [
+            ("npmrc".to_owned(), "NPMRC".to_owned()),
+            ("nuget.config".to_owned(), "NUGET_CONFIG".to_owned()),
+        ]
+        .into();
+        own.components[0].images[1].build_secrets =
+            [("npmrc".to_owned(), "OTHER_NPMRC".to_owned())].into();
+        own
+    }
+
+    /// The part of [`BUILD_SCRIPT`] that reads `STUDIO_BUILD_OPTS` into
+    /// BuildKit's arguments, run by `sh` for `app`: the arguments it ends
+    /// with, one a line. `None` where there is no `sh`.
+    fn build_arguments(app: &str, opts: &str) -> Option<Vec<String>> {
+        let from = BUILD_SCRIPT.find("  set --\n")?;
+        let to = BUILD_SCRIPT[from..].find("\nOPTS\n")? + from + "\nOPTS\n".len();
+        let script = format!(
+            "{}\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n",
+            &BUILD_SCRIPT[from..to]
+        );
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .env("app", app)
+            .env("STUDIO_BUILD_OPTS", opts)
+            .env("STUDIO_BUILD_SECRETS", BUILD_SECRETS_DIR)
+            .output()
+            .ok()?;
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Some(
+            String::from_utf8(out.stdout)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.starts_with("  "))
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn each_option_reaches_buildctl_as_one_argument_of_its_own_application() {
+        let opts = build_options_env(&own_build_with_secrets());
+        assert_eq!(
+            opts,
+            "gear arg GEAR=simple-user-settings\ngear arg NOTE=two words\ngear target learn-api\n\
+             gear secret npmrc\ngear secret nuget.config\nplain secret npmrc"
+        );
+        let Some(gear) = build_arguments("gear", &opts) else {
+            return;
+        };
+        assert_eq!(
+            gear,
+            [
+                "--opt",
+                "build-arg:GEAR=simple-user-settings",
+                "--opt",
+                "build-arg:NOTE=two words",
+                "--opt",
+                "target=learn-api",
+                "--secret",
+                "id=npmrc,src=/home/user/.studio-build-secrets/gear.npmrc",
+                "--secret",
+                "id=nuget.config,src=/home/user/.studio-build-secrets/gear.nuget.config",
+            ]
+        );
+        assert_eq!(
+            build_arguments("plain", &opts).unwrap(),
+            [
+                "--secret",
+                "id=npmrc,src=/home/user/.studio-build-secrets/plain.npmrc"
+            ]
+        );
+        // A value is never split, globbed or expanded.
+        let tricky = "gear arg NOTE=$(touch /tmp/x) * ; \"q\"\ngear target a b";
+        assert_eq!(
+            build_arguments("gear", tricky).unwrap(),
+            [
+                "--opt",
+                "build-arg:NOTE=$(touch /tmp/x) * ; \"q\"",
+                "--opt",
+                "target=a b"
+            ]
+        );
+        assert!(build_arguments("other", &opts).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_build_without_build_secrets_mounts_none() {
+        let mut p = payload();
+        p.own = Some(own_build(None));
+        let job = job_manifest(&p, true);
+        let text = job.to_string();
+        assert!(!text.contains("build-secrets"), "{text}");
+        assert!(!text.contains(&build_secrets_name(&p.build_id)));
+        assert_eq!(env_of(&build_step(&job), "STUDIO_BUILD_SECRETS"), None);
+        // Nor does a build on gears.
+        assert!(
+            !job_manifest(&payload(), true)
+                .to_string()
+                .contains("build-secrets")
+        );
+    }
+
+    #[test]
+    fn build_secrets_reach_buildkit_alone_as_files_never_as_values() {
+        let mut p = payload();
+        p.own = Some(own_build_with_secrets());
+        let job = job_manifest(&p, true);
+        let spec = &job["spec"]["template"]["spec"];
+        let volume = spec["volumes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "build-secrets")
+            .unwrap();
+        assert_eq!(
+            volume["secret"]["secretName"],
+            "studio-build-0123456789ab-secrets"
+        );
+        assert_eq!(volume["secret"]["defaultMode"], 0o440);
+        let build = build_step(&job);
+        assert!(
+            build["volumeMounts"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!({
+                    "name": "build-secrets", "mountPath": BUILD_SECRETS_DIR, "readOnly": true,
+                }))
+        );
+        assert_eq!(
+            env_of(&build, "STUDIO_BUILD_SECRETS").as_deref(),
+            Some(BUILD_SECRETS_DIR)
+        );
+        // Only BuildKit's step sees them.
+        for c in spec["initContainers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(spec["containers"].as_array().unwrap())
+            .filter(|c| c["name"] != "build")
+        {
+            assert!(!c.to_string().contains("build-secrets"), "{}", c["name"]);
+        }
+        // The files, one per application and id, and the keys they are read
+        // from; the manifest names neither a key nor a value.
+        assert_eq!(
+            build_secret_files(p.own.as_ref().unwrap()),
+            [
+                ("gear.npmrc".to_owned(), "NPMRC".to_owned()),
+                ("gear.nuget.config".to_owned(), "NUGET_CONFIG".to_owned()),
+                ("plain.npmrc".to_owned(), "OTHER_NPMRC".to_owned()),
+            ]
+        );
+        let text = job.to_string();
+        let prepare_args = spec["initContainers"][0]["args"].to_string();
+        for key in ["NUGET_CONFIG", "OTHER_NPMRC"] {
+            // The record of the build (`--own`) names the keys for prepare;
+            // nothing else does.
+            assert_eq!(
+                text.matches(key).count(),
+                prepare_args.matches(key).count(),
+                "{key}"
+            );
+        }
+        assert!(super::super::model::is_dns_label(&build_secrets_name(
+            "studio-0123456789ab"
+        )));
+    }
+
+    #[test]
+    fn every_secret_a_build_was_given_is_removed_with_it() {
+        let names = build_secret_names("studio-0123456789ab");
+        for n in [
+            git_secret_name("studio-0123456789ab"),
+            push_secret_name("studio-0123456789ab"),
+            builder_secret_name("studio-0123456789ab"),
+            build_secrets_name("studio-0123456789ab"),
+        ] {
+            assert!(names.contains(&n), "{n}");
+        }
+        let distinct: std::collections::BTreeSet<_> = names.iter().collect();
+        assert_eq!(distinct.len(), names.len());
+    }
+
+    #[test]
+    fn an_own_build_without_a_cache_starts_cold_as_before() {
+        let mut p = payload();
+        p.own = Some(own_build(None));
+        let job = job_manifest(&p, true);
+        let spec = &job["spec"]["template"]["spec"];
+        let names: Vec<_> = spec["initContainers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["prepare", "build"]);
+        assert_eq!(spec["volumes"][1]["emptyDir"]["sizeLimit"], "40Gi");
+        let build = build_step(&job);
+        assert_eq!(
+            env_of(&build, "BUILDKITD_FLAGS").as_deref(),
+            Some("--oci-worker-no-process-sandbox")
+        );
+        assert_eq!(env_of(&build, "STUDIO_CACHE_LOCK"), None);
+    }
+
+    #[test]
+    fn an_own_build_with_a_cache_keeps_buildkits_state_on_the_projects_claim() {
+        let mut p = payload();
+        p.own = Some(own_build(Some(super::super::model::BuildCache {
+            size: "60Gi".into(),
+            storage_class: Some("cinder-postgres".into()),
+        })));
+        let job = job_manifest(&p, true);
+        let spec = &job["spec"]["template"]["spec"];
+        let init = spec["initContainers"].as_array().unwrap();
+        // The clone URL still goes to the first step.
+        assert_eq!(init[0]["name"], "prepare");
+        assert_eq!(
+            with_clone_url(job.clone(), "https://x/y.git")["spec"]["template"]["spec"]["initContainers"]
+                [0]["args"][4],
+            "https://x/y.git"
+        );
+        // The mount point is BuildKit's user's before BuildKit starts.
+        assert_eq!(init[1]["name"], "cache-owner");
+        assert_eq!(init[1]["command"][2], "/home/user/.local/share/buildkit");
+        assert_eq!(
+            init[1]["securityContext"]["capabilities"]["add"][0],
+            "CHOWN"
+        );
+        assert_eq!(init[2]["name"], "build");
+        assert_eq!(
+            spec["volumes"][1],
+            serde_json::json!({ "name": "buildkit", "persistentVolumeClaim": { "claimName": CACHE_CLAIM } })
+        );
+        let build = build_step(&job);
+        assert_eq!(
+            env_of(&build, "BUILDKITD_FLAGS").as_deref(),
+            Some(
+                "--oci-worker-no-process-sandbox --oci-worker-gc --oci-worker-gc-keepstorage=46080"
+            )
+        );
+        assert!(env_of(&build, "STUDIO_CACHE_LOCK").is_some());
+        assert!(BUILD_SCRIPT.contains("flock 9"));
+        let claim = cache_claim_manifest(
+            p.own.as_ref().unwrap().cache.as_ref().unwrap(),
+            Uuid::from_u128(7),
+        );
+        assert_eq!(claim["metadata"]["name"], CACHE_CLAIM);
+        assert_eq!(claim["spec"]["storageClassName"], "cinder-postgres");
+        assert_eq!(claim["spec"]["resources"]["requests"]["storage"], "60Gi");
+        assert_eq!(claim["spec"]["accessModes"][0], "ReadWriteOnce");
+        let _: PersistentVolumeClaim = serde_json::from_value(claim).unwrap();
+        let default_class = cache_claim_manifest(
+            &super::super::model::BuildCache {
+                size: "50Gi".into(),
+                storage_class: None,
+            },
+            Uuid::nil(),
+        );
+        assert!(default_class["spec"].get("storageClassName").is_none());
+    }
+
+    #[test]
+    fn the_build_container_is_sized_by_the_installation() {
+        let p = payload();
+        let build = build_step(&job_manifest(&p, true));
+        assert_eq!(
+            build["resources"],
+            serde_json::json!({
+                "requests": { "cpu": "2", "memory": "4Gi" },
+                "limits": { "cpu": "6", "memory": "10Gi" },
+            })
+        );
+        let vars = |n: &str| match n {
+            "STUDIO_BUILD_CPU_REQUEST" => Some("6".to_owned()),
+            "STUDIO_BUILD_MEMORY_REQUEST" => Some(" 12Gi ".to_owned()),
+            "STUDIO_BUILD_CPU_LIMIT" => Some("8".to_owned()),
+            "STUDIO_BUILD_MEMORY_LIMIT" => Some("14Gi; rm -rf".to_owned()),
+            _ => None,
+        };
+        let mut p = payload();
+        p.build_resources = BuildResources::from_vars(vars);
+        let build = build_step(&job_manifest(&p, true));
+        assert_eq!(
+            build["resources"],
+            serde_json::json!({
+                "requests": { "cpu": "6", "memory": "12Gi" },
+                "limits": { "cpu": "8", "memory": "10Gi" },
+            })
+        );
+        for ok in ["500m", "8", "1.5", "12Gi", "512Mi", "1G"] {
+            assert!(is_quantity(ok), "{ok}");
+        }
+        for bad in ["", "Gi", "1..5", "12 Gi", "12gi", "-1", "1e3x"] {
+            assert!(!is_quantity(bad), "{bad}");
+        }
+        // A build queued before the field existed reads the defaults.
+        let mut old = serde_json::to_value(payload()).unwrap();
+        old.as_object_mut().unwrap().remove("build_resources");
+        let read: BuildPayload = serde_json::from_value(old).unwrap();
+        assert_eq!(read.build_resources, BuildResources::default());
     }
 
     #[test]
@@ -3503,5 +4888,268 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             "studio-0123456789ab"
         )));
         assert!(job_name(&"x".repeat(100)).len() <= 63);
+    }
+
+    /// A git repository at `dir` holding `files`, one commit: what a clone
+    /// URL `file://<dir>` hands `prepare` (the clone mirrors a local
+    /// checkout as a cluster build fetches a remote one).
+    fn repository(dir: &Path, files: &[(&str, &str)]) -> String {
+        for (path, text) in files {
+            let at = dir.join(path);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        }
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "first"]);
+        git(&["rev-parse", "HEAD"])
+    }
+
+    fn image(app: &str, dockerfile: &str) -> super::super::model::OwnImage {
+        super::super::model::OwnImage {
+            app: app.into(),
+            name: format!("{app}-image"),
+            dockerfile: dockerfile.into(),
+            context: ".".into(),
+            values: Default::default(),
+            build_args: Default::default(),
+            target: None,
+            build_secrets: Default::default(),
+        }
+    }
+
+    /// Two repositories, one component each: the home one with its own
+    /// chart, another (another connection, its own credentials' number) with
+    /// Studio's default chart. Prepare clones both, lists both images with
+    /// their own folders, labels each with its repository and commit, and
+    /// leaves a chart per component, each at its repository's commit.
+    #[test]
+    fn a_build_of_two_repositories_clones_both_and_prepares_a_chart_each() {
+        use super::super::model::{OwnBuild, OwnComponent};
+        let root = std::env::temp_dir().join(format!("studio-own-two-{}", Uuid::new_v4()));
+        let home = root.join("web");
+        let other = root.join("api");
+        let home_commit = repository(
+            &home,
+            &[
+                ("web/Dockerfile", "FROM scratch\n"),
+                (
+                    "deploy/chart/Chart.yaml",
+                    "apiVersion: v2\nname: web-app\nversion: 1.2.0\n",
+                ),
+            ],
+        );
+        let other_commit = repository(&other, &[("Dockerfile", "FROM scratch\n")]);
+        let own = OwnBuild {
+            components: vec![
+                OwnComponent {
+                    source: None,
+                    images: vec![image("web", "web/Dockerfile")],
+                    chart: Some("deploy/chart".into()),
+                    web: None,
+                },
+                OwnComponent {
+                    source: Some("acme/api".into()),
+                    images: vec![image("api", "Dockerfile")],
+                    chart: None,
+                    web: None,
+                },
+            ],
+            cache: None,
+        };
+        let clone = OwnClone {
+            full_path: "acme/api".into(),
+            url: format!("file://{}", other.display()),
+            git_ref: None,
+            credentials: Some(1),
+        };
+        let work = root.join("work");
+        prepare_own(
+            &work,
+            &format!("file://{}", home.display()),
+            ("", ""),
+            None,
+            &own,
+            &[(clone.clone(), (String::new(), String::new()))],
+        )
+        .unwrap();
+
+        let apps = std::fs::read_to_string(work.join("apps")).unwrap();
+        let lines: Vec<&str> = apps.lines().collect();
+        assert_eq!(lines.len(), 2, "{apps}");
+        assert!(lines[0].starts_with("web web-image "), "{apps}");
+        assert!(lines[0].contains(&work.join("repo").join("web").display().to_string()));
+        let second = work.join("sources").join("1-api");
+        assert!(lines[1].starts_with("api api-image "), "{apps}");
+        assert!(lines[1].contains(&second.display().to_string()), "{apps}");
+        assert!(second.join("Dockerfile").is_file());
+
+        // The images are tagged with the first component's commit; each says
+        // its own repository and commit.
+        let short: String = home_commit.chars().take(12).collect();
+        assert_eq!(
+            std::fs::read_to_string(work.join("tag")).unwrap(),
+            format!("sha-{short}")
+        );
+        let origin = |app: &str| std::fs::read_to_string(work.join("origin").join(app)).unwrap();
+        assert!(origin("web").starts_with(&format!("{home_commit} ")));
+        assert!(origin("api").starts_with(&format!("{other_commit} ")));
+        assert!(BUILD_SCRIPT.contains(r#"read -r AREV ASRC < "/work/origin/$app""#));
+
+        let prepared: Prepared =
+            serde_json::from_slice(&std::fs::read(work.join("build.json")).unwrap()).unwrap();
+        assert_eq!(prepared.product, "web-app");
+        assert_eq!(prepared.commit, home_commit);
+        assert_eq!(prepared.charts.len(), 2);
+        assert_eq!(prepared.charts[0].product, "web-app");
+        assert_eq!(prepared.charts[0].chart_base, "1.2.0");
+        assert_eq!(prepared.charts[0].apps, ["web"]);
+        assert_eq!(prepared.charts[1].source, "acme/api");
+        assert_eq!(prepared.charts[1].commit, other_commit);
+        assert_eq!(prepared.charts[1].apps, ["api"]);
+        assert!(prepared.charts[1].chart_dir.contains("default-chart"));
+        // Both repositories' commits go on the build's record.
+        assert!(
+            prepared
+                .sources
+                .contains(&("acme/api".to_owned(), other_commit.clone()))
+        );
+        assert!(prepared.sources.iter().any(|(_, c)| *c == home_commit));
+
+        // A component of a repository the build was not given is refused,
+        // and so are two charts of one name.
+        let mut stray = own.clone();
+        stray.components[1].source = Some("acme/other".into());
+        let err = prepare_own(
+            &root.join("work-2"),
+            &format!("file://{}", home.display()),
+            ("", ""),
+            None,
+            &stray,
+            &[(clone.clone(), (String::new(), String::new()))],
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("acme/other"), "{err:#}");
+        let mut twins = own.clone();
+        twins.components[1].chart = Some("chart".into());
+        repository(
+            &other,
+            &[(
+                "chart/Chart.yaml",
+                "apiVersion: v2\nname: web-app\nversion: 0.1.0\n",
+            )],
+        );
+        let err = prepare_own(
+            &root.join("work-3"),
+            &format!("file://{}", home.display()),
+            ("", ""),
+            None,
+            &twins,
+            &[(clone, (String::new(), String::new()))],
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("two components"), "{err:#}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// One repository alone: nothing of the several-repositories path shows
+    /// -- no `origin` labels, no chart list -- so a build is as it was.
+    #[test]
+    fn a_build_of_the_home_repository_alone_prepares_as_before() {
+        let root = std::env::temp_dir().join(format!("studio-own-one-{}", Uuid::new_v4()));
+        let home = root.join("web");
+        repository(
+            &home,
+            &[
+                ("Dockerfile", "FROM scratch\n"),
+                (
+                    "chart/Chart.yaml",
+                    "apiVersion: v2\nname: shop\nversion: 0.1.0\n",
+                ),
+            ],
+        );
+        let own = super::super::model::OwnBuild::one(
+            vec![image("web", "Dockerfile")],
+            Some("chart".into()),
+            None,
+            None,
+        );
+        let work = root.join("work");
+        prepare_own(
+            &work,
+            &format!("file://{}", home.display()),
+            ("", ""),
+            None,
+            &own,
+            &[],
+        )
+        .unwrap();
+        assert!(!work.join("origin").exists());
+        let prepared: Prepared =
+            serde_json::from_slice(&std::fs::read(work.join("build.json")).unwrap()).unwrap();
+        assert!(prepared.charts.is_empty());
+        assert!(prepared.sources.is_empty());
+        assert_eq!(prepared.product, "shop");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The Job of a build of several repositories hands prepare each other
+    /// repository's clone URL and ref, and its credentials from the build's
+    /// git Secret by number -- never a credential in the spec.
+    #[test]
+    fn the_job_carries_each_other_repositorys_clone() {
+        let mut p = payload();
+        p.own = Some(own_build(None));
+        let clones = vec![
+            OwnClone {
+                full_path: "acme/api".into(),
+                url: "https://git.example/acme/api.git".into(),
+                git_ref: Some("develop".into()),
+                credentials: Some(1),
+            },
+            OwnClone {
+                full_path: "acme/public".into(),
+                url: "https://git.example/acme/public.git".into(),
+                git_ref: None,
+                credentials: None,
+            },
+        ];
+        let job = with_own_sources(
+            with_clone_url(job_manifest(&p, true), "https://git.example/acme/web.git"),
+            &p.build_id,
+            &clones,
+        );
+        let prepare = &job["spec"]["template"]["spec"]["initContainers"][0];
+        let args = prepare["args"].as_array().unwrap();
+        let at = args.iter().position(|a| a == "--own-sources").unwrap();
+        let sent: Vec<OwnClone> = serde_json::from_str(args[at + 1].as_str().unwrap()).unwrap();
+        assert_eq!(sent, clones);
+        let env = prepare["env"].as_array().unwrap();
+        let var = |name: &str| env.iter().find(|e| e["name"] == name).cloned();
+        let password = var("GIT_PASSWORD_1").expect("the second clone's token");
+        assert_eq!(
+            password["valueFrom"]["secretKeyRef"]["name"],
+            git_secret_name(&p.build_id)
+        );
+        assert_eq!(password["valueFrom"]["secretKeyRef"]["key"], "password-1");
+        assert!(var("GIT_USERNAME_1").is_some());
+        assert!(var("GIT_PASSWORD_2").is_none());
+        assert!(!job.to_string().contains("password\":\""));
+        // No other repository: the manifest is the one-repository manifest.
+        let alone = with_clone_url(job_manifest(&p, true), "https://git.example/acme/web.git");
+        assert_eq!(with_own_sources(alone.clone(), &p.build_id, &[]), alone);
+        // The flag parses as the Job passes it.
+        assert!(args.iter().any(|a| a == "--own"));
     }
 }

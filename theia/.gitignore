@@ -37,7 +37,11 @@ electron-app/scripts/*
 !electron-app/scripts/smoke.test.mjs
 
 # Generated plugin download and test output.
+/plugins/FedaykinDev.openchamber/
 /plugins/openai.chatgpt/
+/plugins/vscode.javascript/
+/plugins/vscode.rust/
+/plugins/vscode.typescript/
 /test-results/
 
 # Native Claude Code runtime state is local to the workspace.

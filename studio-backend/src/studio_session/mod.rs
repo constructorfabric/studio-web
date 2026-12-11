@@ -10,6 +10,7 @@ pub mod access;
 pub mod config;
 pub mod desktop;
 pub mod desktop_rest;
+pub mod device;
 pub mod docker;
 pub mod driver;
 pub mod gear;
@@ -22,6 +23,11 @@ pub mod reap_task;
 pub mod rest;
 pub mod sdk;
 pub mod service;
+
+/// The Construct Browser whole-Studio gate (`STUDIO_REQUIRES_CONSTRUCT`), for
+/// every gear to put on its router as the last thing its `register_rest` does.
+/// Exported here so no gear reaches into this gear's `device` module.
+pub use device::gate_api;
 
 // Contributed through studio-tasks' background-work port (ADR-0079 §4).
 inventory::submit! {

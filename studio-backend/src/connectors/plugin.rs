@@ -37,6 +37,24 @@ pub async fn register_driver(
     priority: i16,
     driver: Arc<dyn ConnectorDriver>,
 ) -> anyhow::Result<()> {
+    register_drivers(ctx, instance_id, vendor, priority, vec![driver]).await
+}
+
+/// [`register_driver`] for a plugin that brings several drivers under its one
+/// instance id, each of its own provider -- the providers an installation
+/// configures as data, whose number no instance id can know. The first is
+/// what the id resolves to alone; studio-connector takes them all
+/// ([`super::driver::DriverSet`]). None: nothing is registered.
+pub async fn register_drivers(
+    ctx: &GearCtx,
+    instance_id: &str,
+    vendor: &str,
+    priority: i16,
+    drivers: Vec<Arc<dyn ConnectorDriver>>,
+) -> anyhow::Result<()> {
+    let Some(driver) = drivers.first().cloned() else {
+        return Ok(());
+    };
     let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
     let doc = plugin_registration(instance_id, vendor, priority);
     // A profile that does not declare the connector contract (older config,
@@ -61,6 +79,13 @@ pub async fn register_driver(
     }
     ctx.client_hub()
         .register_scoped::<dyn ConnectorDriver>(ClientScope::gts_id(instance_id), driver);
+    if drivers.len() > 1 {
+        ctx.client_hub()
+            .register_scoped::<super::driver::DriverSet>(
+                ClientScope::gts_id(instance_id),
+                Arc::new(super::driver::DriverSet(drivers)),
+            );
+    }
     // What it registered under, beside it: studio-connector selects drivers
     // by vendor in its own init, before the registry serves what was
     // registered in this one.
@@ -105,6 +130,9 @@ mod github_plugin;
 
 #[path = "plugins/bitbucket/mod.rs"]
 mod bitbucket_plugin;
+
+#[path = "plugins/gitea/mod.rs"]
+mod gitea_plugin;
 
 // The model providers' drivers (Anthropic, OpenAI) are the assistant kit's:
 // `llm_proxy::connector_drivers`, through the connector-driver port

@@ -392,6 +392,21 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-kits/v1/platform-shelf/{kit_slug}",
+      "operation_id": "studio_kits.delete_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Take a kit off the platform's shelf",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-kits/v1/project-kits/{kit_slug}",
       "operation_id": "studio_kits.delete_project_kit",
       "tag": "StudioKits",
@@ -474,6 +489,36 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-organizations/v1/projects",
+      "operation_id": "studio_organizations.delete_project",
+      "tag": "StudioOrganizations",
+      "summary": "Delete a project",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-organizations/v1/workspaces",
+      "operation_id": "studio_organizations.delete_workspace",
+      "tag": "StudioOrganizations",
+      "summary": "Delete a workspace",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -768,6 +813,23 @@
       "authenticated": true,
       "responses": [
         "SourceCloneStatusListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-artifact-ingest/v1/sources/languages",
+      "operation_id": "studio_artifact_ingest.list_source_languages",
+      "tag": "StudioArtifactIngest",
+      "summary": "Which languages each of a project's repositories is written in",
+      "authenticated": true,
+      "responses": [
+        "SourceLanguagesListDto"
       ],
       "errors": [
         "400",
@@ -2896,6 +2958,57 @@
     },
     {
       "method": "GET",
+      "path": "/studio-environments/v1/project-build/detected",
+      "operation_id": "studio_environments.get_project_build_detected",
+      "tag": "",
+      "summary": "An own build proposed from the project's repository",
+      "authenticated": true,
+      "responses": [
+        "DetectedBuildDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-environments/v1/project-build/file",
+      "operation_id": "studio_environments.get_project_build_file",
+      "tag": "",
+      "summary": "A project build as a file in its repository writes it",
+      "authenticated": true,
+      "responses": [
+        "ProjectBuildDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-environments/v1/project-build/refs",
+      "operation_id": "studio_environments.list_project_build_refs",
+      "tag": "",
+      "summary": "The refs a build of the project can take",
+      "authenticated": true,
+      "responses": [
+        "BuildRefsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-environments/v1/project-environments",
       "operation_id": "studio_environments.list_project_environments",
       "tag": "",
@@ -3452,6 +3565,21 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/platform-shelf",
+      "operation_id": "studio_kits.list_platform_shelf",
+      "tag": "StudioKits",
+      "summary": "The kits the platform added from repositories for every organization",
+      "authenticated": true,
+      "responses": [
+        "ShelfListDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-kits/v1/project-phase",
       "operation_id": "studio_kits.get_project_phase",
       "tag": "StudioKits",
@@ -3532,11 +3660,41 @@
     },
     {
       "method": "GET",
+      "path": "/studio-llm/v1/keys",
+      "operation_id": "studio_llm.list_keys",
+      "tag": "StudioLlm",
+      "summary": "The keys the caller may have Studio's model calls go out on",
+      "authenticated": true,
+      "responses": [
+        "LlmKeyListDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-llm/v1/models",
       "operation_id": "studio_llm.list_models",
       "tag": "StudioLlm",
       "summary": "OpenAI-compatible model list: the chat model this caller gets",
       "authenticated": true,
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-llm/v1/providers",
+      "operation_id": "studio_llm.list_providers",
+      "tag": "StudioLlm",
+      "summary": "The model providers a member may keep a profile key for",
+      "authenticated": true,
+      "responses": [
+        "LlmProviderListDto"
+      ],
       "errors": [
         "401",
         "500"
@@ -4730,6 +4888,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-theia/v1/agent-runs/{run_id}",
+      "operation_id": "studio_theia.get_agent_run",
+      "tag": "StudioTheia",
+      "summary": "Where a question to a project's IDE agent stands",
+      "authenticated": true,
+      "responses": [
+        "AgentRunDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-theia/v1/workspaces/{workspace_id}/operations",
       "operation_id": "studio_theia.get_operation_deltas",
       "tag": "StudioTheia",
@@ -5191,6 +5366,23 @@
       "errors": [
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-vendor-code/v1/snapshots",
+      "operation_id": "studio_vendor_code.list_snapshots",
+      "tag": "StudioVendorCode",
+      "summary": "The snapshots an organization published, newest first",
+      "authenticated": true,
+      "responses": [
+        "VendorSnapshotListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
         "500"
       ]
     },
@@ -7428,6 +7620,60 @@
     },
     {
       "method": "POST",
+      "path": "/studio-kits/v1/platform-shelf",
+      "operation_id": "studio_kits.create_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Add a kit from a repository to the platform's shelf",
+      "authenticated": true,
+      "request": "ShelfSourceDto",
+      "responses": [
+        "KitDetailDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/platform-shelf/preview",
+      "operation_id": "studio_kits.probe_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Read a kit for the platform's shelf without adding it",
+      "authenticated": true,
+      "request": "ShelfSourceDto",
+      "responses": [
+        "KitDetailDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/platform-shelf/{kit_slug}/refresh",
+      "operation_id": "studio_kits.sync_platform_shelf_kit",
+      "tag": "StudioKits",
+      "summary": "Read a platform shelf kit again at its ref and re-pin it",
+      "authenticated": true,
+      "responses": [
+        "KitDetailDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-kits/v1/projects/{project_id}/installations",
       "operation_id": "studio_kits.request_installation",
       "tag": "StudioKits",
@@ -8125,6 +8371,7 @@
       "errors": [
         "400",
         "401",
+        "403",
         "500"
       ]
     },
@@ -8376,6 +8623,25 @@
       "errors": [
         "400",
         "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-theia/v1/agent-runs",
+      "operation_id": "studio_theia.start_agent_run",
+      "tag": "StudioTheia",
+      "summary": "Ask the coding agent in a project's IDE session",
+      "authenticated": true,
+      "request": "StartAgentRunRequest",
+      "responses": [
+        "AgentRunDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "404",
         "500"
       ]
@@ -8691,6 +8957,23 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-vendor-code/v1/snapshots",
+      "operation_id": "studio_vendor_code.create_snapshot",
+      "tag": "StudioVendorCode",
+      "summary": "Publish the vendor's code at a ref into a company's repository",
+      "authenticated": true,
+      "request": "VendorSnapshotRequest",
+      "responses": [
+        "VendorSnapshotAcceptedDto"
+      ],
+      "errors": [
+        "400",
+        "401",
         "500"
       ]
     },

@@ -20,13 +20,14 @@
 
 import React from 'react';
 import { X } from 'lucide-react';
-import { apiRegistry } from '@gears-frontx/react';
+import { apiRegistry, useTranslation } from '@gears-frontx/react';
 import { responseStatus } from '@constructor-studio/mfe-shared';
 import {
   OrganizationsApiService,
   type OrganizationRequest,
   type OrganizationRequestStatus,
 } from '@/app/api';
+import { useShellText } from '@/app/i18n/shellTranslations';
 import { formatWhen, messageOf } from './OrganizationAccessGate';
 
 /** One page of the list: an administrator works through it oldest first. */
@@ -69,6 +70,9 @@ type Draft =
   | { kind: 'reject'; id: string; reason: string };
 
 export const OrganizationRequestsList: React.FC = () => {
+  const t = useShellText();
+  const { language } = useTranslation();
+  const failed = t('org_gate_failed');
   const [status, setStatus] = React.useState<OrganizationRequestStatus>('pending');
   const [offset, setOffset] = React.useState(0);
   const [items, setItems] = React.useState<OrganizationRequest[]>([]);
@@ -96,7 +100,7 @@ export const OrganizationRequestsList: React.FC = () => {
         setError(null);
       })
       .catch((failure: unknown) => {
-        if (live) setError(messageOf(failure));
+        if (live) setError(messageOf(failure, failed));
       })
       .finally(() => {
         if (live) setShownKey(readKey);
@@ -104,7 +108,7 @@ export const OrganizationRequestsList: React.FC = () => {
     return () => {
       live = false;
     };
-  }, [status, offset, generation, readKey]);
+  }, [status, offset, generation, readKey, failed]);
 
   const decide = async (current: Draft) => {
     if (deciding) return;
@@ -130,8 +134,8 @@ export const OrganizationRequestsList: React.FC = () => {
       const status = responseStatus(failure);
       setError(
         current.kind === 'approve' && status !== undefined && status >= 500
-          ? `${messageOf(failure)} — the organization may be half-created; approve again to finish it.`
-          : messageOf(failure)
+          ? t('org_requests_half_created', { message: messageOf(failure, failed) })
+          : messageOf(failure, failed)
       );
     }
     setDeciding(false);
@@ -153,7 +157,7 @@ export const OrganizationRequestsList: React.FC = () => {
           }}
         >
           <input
-            aria-label="Organization name to approve"
+            aria-label={t('org_requests_approve_name')}
             className="rounded border px-2 py-1 text-sm"
             maxLength={120}
             value={draft.name}
@@ -166,14 +170,14 @@ export const OrganizationRequestsList: React.FC = () => {
               className="rounded border px-2 py-1 text-sm"
               disabled={deciding || draft.name.trim() === ''}
             >
-              Confirm approval
+              {t('org_requests_confirm_approval')}
             </button>
             <button
               type="button"
               className="rounded px-2 py-1 text-sm"
               onClick={() => setDraft(null)}
             >
-              Cancel
+              {t('org_requests_cancel')}
             </button>
           </span>
         </form>
@@ -189,9 +193,9 @@ export const OrganizationRequestsList: React.FC = () => {
           }}
         >
           <textarea
-            aria-label="Reason the requester will read"
+            aria-label={t('org_requests_reason_label')}
             className="rounded border px-2 py-1 text-sm"
-            placeholder="Why not (the requester reads this)"
+            placeholder={t('org_requests_reason_placeholder')}
             rows={2}
             value={draft.reason}
             onChange={(event) => setDraft({ ...draft, reason: event.target.value })}
@@ -203,14 +207,14 @@ export const OrganizationRequestsList: React.FC = () => {
               className="rounded border px-2 py-1 text-sm"
               disabled={deciding}
             >
-              Confirm rejection
+              {t('org_requests_confirm_rejection')}
             </button>
             <button
               type="button"
               className="rounded px-2 py-1 text-sm"
               onClick={() => setDraft(null)}
             >
-              Cancel
+              {t('org_requests_cancel')}
             </button>
           </span>
         </form>
@@ -224,7 +228,7 @@ export const OrganizationRequestsList: React.FC = () => {
           disabled={deciding}
           onClick={() => setDraft({ kind: 'approve', id: request.id, name: request.name })}
         >
-          Approve
+          {t('org_requests_approve')}
         </button>
         <button
           type="button"
@@ -232,7 +236,7 @@ export const OrganizationRequestsList: React.FC = () => {
           disabled={deciding}
           onClick={() => setDraft({ kind: 'reject', id: request.id, reason: '' })}
         >
-          Reject
+          {t('org_requests_reject')}
         </button>
       </span>
     );
@@ -242,7 +246,7 @@ export const OrganizationRequestsList: React.FC = () => {
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <label htmlFor="organization-requests-status" className="text-sm">
-          Show
+          {t('org_requests_show')}
         </label>
         <select
           id="organization-requests-status"
@@ -256,35 +260,35 @@ export const OrganizationRequestsList: React.FC = () => {
         >
           {STATUSES.map((value) => (
             <option key={value} value={value}>
-              {value}
+              {t(`org_requests_status_${value}`)}
             </option>
           ))}
         </select>
-        <span className="text-sm opacity-70">{loading ? 'Loading…' : `${total} in all`}</span>
+        <span className="text-sm opacity-70">
+          {loading ? t('org_requests_loading') : t('org_requests_total', { count: total })}
+        </span>
       </div>
 
       {!loading && items.length === 0 && error === null && (
-        <p className="text-sm opacity-70">
-          {status === 'pending' ? 'Nobody is waiting for an answer.' : `No ${status} requests.`}
-        </p>
+        <p className="text-sm opacity-70">{t(`org_requests_empty_${status}`)}</p>
       )}
 
       {items.length > 0 && (
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b">
-              <th className="py-1 pr-3 font-medium">Who asked</th>
-              <th className="py-1 pr-3 font-medium">Organization</th>
-              <th className="py-1 pr-3 font-medium">Note</th>
-              <th className="py-1 pr-3 font-medium">Asked</th>
-              <th className="py-1 font-medium" aria-label="Decision" />
+              <th className="py-1 pr-3 font-medium">{t('org_requests_col_requester')}</th>
+              <th className="py-1 pr-3 font-medium">{t('org_requests_col_organization')}</th>
+              <th className="py-1 pr-3 font-medium">{t('org_requests_col_note')}</th>
+              <th className="py-1 pr-3 font-medium">{t('org_requests_col_asked')}</th>
+              <th className="py-1 font-medium" aria-label={t('org_requests_col_decision')} />
             </tr>
           </thead>
           <tbody>
             {items.map((request) => (
               <tr key={request.id} className="border-b align-top">
                 <td className="py-2 pr-3">
-                  {request.requester_name || 'Unnamed'}
+                  {request.requester_name || t('org_requests_unnamed')}
                   {request.requester_email && (
                     <span className="block opacity-70">{request.requester_email}</span>
                   )}
@@ -293,7 +297,7 @@ export const OrganizationRequestsList: React.FC = () => {
                 <td className="max-w-xs whitespace-pre-wrap break-words py-2 pr-3">
                   {request.note}
                 </td>
-                <td className="whitespace-nowrap py-2 pr-3">{formatWhen(request.created_at_ms)}</td>
+                <td className="whitespace-nowrap py-2 pr-3">{formatWhen(request.created_at_ms, language)}</td>
                 <td className="py-2">{renderActions(request)}</td>
               </tr>
             ))}
@@ -309,10 +313,14 @@ export const OrganizationRequestsList: React.FC = () => {
             disabled={offset === 0 || loading}
             onClick={() => setOffset(Math.max(0, offset - REQUESTS_PAGE))}
           >
-            Previous
+            {t('org_requests_previous')}
           </button>
           <span>
-            {offset + 1}–{Math.min(offset + REQUESTS_PAGE, total)} of {total}
+            {t('org_requests_range', {
+              from: offset + 1,
+              to: Math.min(offset + REQUESTS_PAGE, total),
+              total,
+            })}
           </span>
           <button
             type="button"
@@ -320,7 +328,7 @@ export const OrganizationRequestsList: React.FC = () => {
             disabled={offset + REQUESTS_PAGE >= total || loading}
             onClick={() => setOffset(offset + REQUESTS_PAGE)}
           >
-            Next
+            {t('org_requests_next')}
           </button>
         </div>
       )}
@@ -345,6 +353,7 @@ export const OrganizationRequestsDialog: React.FC<{ onClose: () => void }> = ({ 
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
+  const t = useShellText();
 
   return (
     <div className="fixed inset-0 z-modal flex items-center justify-center">
@@ -363,9 +372,9 @@ export const OrganizationRequestsDialog: React.FC<{ onClose: () => void }> = ({ 
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 id="organization-requests-title" className="text-lg font-semibold">
-            Organization requests
+            {t('org_requests_title')}
           </h2>
-          <button type="button" aria-label="Close" className="rounded p-1" onClick={onClose}>
+          <button type="button" aria-label={t('org_requests_close')} className="rounded p-1" onClick={onClose}>
             <X aria-hidden="true" className="size-4" />
           </button>
         </div>

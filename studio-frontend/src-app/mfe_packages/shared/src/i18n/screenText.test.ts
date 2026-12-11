@@ -110,3 +110,16 @@ describe('createText', () => {
     expect(result.current.count('n', 2)).toBe('few');
   });
 });
+
+describe('Arabic counts', () => {
+  it('takes the exact CLDR category, then folds as for other languages', () => {
+    const dict: Record<string, string> = {
+      files_zero: 'zero', files_one: 'one', files_two: 'two', files_few: 'few', files_many: 'many', files_other: 'other',
+      tabs_one: 'tab one', tabs_many: 'tabs many',
+    };
+    const t = screenText((key) => dict[key] ?? key, 'ar');
+    expect([0, 1, 2, 3, 11, 100].map((n) => t.count('files', n))).toEqual(['zero', 'one', 'two', 'few', 'many', 'other']);
+    expect([1, 2, 100].map((n) => t.count('tabs', n))).toEqual(['tab one', 'tabs many', 'tabs many']);
+  });
+});
+

@@ -35,15 +35,21 @@ export function parseProblemDetails(error: unknown): ProblemDetails {
 
   const record = data as { detail?: unknown; message?: unknown; context?: unknown };
   const context = record.context;
-  const list =
-    typeof context === 'object' && context !== null
-      ? (context as { violations?: unknown }).violations
-      : undefined;
+  const ctx = typeof context === 'object' && context !== null ? (context as { violations?: unknown; field_violations?: unknown }) : null;
+  const list = Array.isArray(ctx?.violations) ? (ctx.violations as Violation[]) : [];
+  // An invalid argument names its fields (`context.field_violations`, each
+  // `{field, description, reason}`) and says only "Request validation failed"
+  // in `detail`: the field's own sentence is the explanation.
+  const fields = Array.isArray(ctx?.field_violations)
+    ? (ctx.field_violations as { field?: unknown; description?: unknown; reason?: unknown }[]).map(
+        (f): Violation => ({ type: f.reason, subject: f.field, description: f.description }),
+      )
+    : [];
 
   return {
     detail: text(record.detail),
     message: text(record.message),
-    violations: Array.isArray(list) ? (list as Violation[]) : [],
+    violations: [...list, ...fields],
   };
 }
 

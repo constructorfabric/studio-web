@@ -18,6 +18,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { listKitManifests, listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 import {
   overlayDomain,
   screenDomain,
@@ -104,25 +105,26 @@ const REQUEST_FROM_HOST_ENTRIES: Record<string, string[]> = {
   ],
 };
 
-const MFE_PACKAGES = path.resolve(__dirname, '../../mfe_packages');
+/** studio-frontend: its src-app/mfe_packages, a kit's ../kits/<slug>/mfe, the kits' kit.json. */
+const FRONTEND = path.resolve(__dirname, '../../..');
 
-/** The built-in kits' slugs, from their manifests (`studio-backend/src/kit_registry/builtin`). */
-const BUILTIN_KITS = path.resolve(__dirname, '../../../../studio-backend/src/kit_registry/builtin');
+/** The built-in kits' slugs, from their manifests (`studio-backend/src/kit_registry/builtin`, `kits/<slug>/kit.json`). */
 function builtinKitSlugs(): string[] {
-  return readdirSync(BUILTIN_KITS)
-    .filter((name) => name.endsWith('.kit.json'))
-    .map((name) => (JSON.parse(readFileSync(path.join(BUILTIN_KITS, name), 'utf8')) as { slug: string }).slug);
+  return listKitManifests(FRONTEND).map(
+    (file) => (JSON.parse(readFileSync(file, 'utf8')) as { slug: string }).slug
+  );
 }
 
 /** The MFE packages whose own sources call `requestFromHost`; mfe-shared only defines it. */
 function packagesCallingRequestFromHost(): string[] {
-  return readdirSync(MFE_PACKAGES)
-    .filter((name) => name !== 'shared' && existsSync(path.join(MFE_PACKAGES, name, 'src')))
-    .filter((name) =>
-      readdirSync(path.join(MFE_PACKAGES, name, 'src'), { recursive: true, encoding: 'utf8' })
+  return listMfePackages(FRONTEND)
+    .filter(({ name, dir }) => name !== 'shared' && existsSync(path.join(dir, 'src')))
+    .filter(({ dir }) =>
+      readdirSync(path.join(dir, 'src'), { recursive: true, encoding: 'utf8' })
         .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
-        .some((file) => /\brequestFromHost\(/.test(readFileSync(path.join(MFE_PACKAGES, name, 'src', file), 'utf8')))
+        .some((file) => /\brequestFromHost\(/.test(readFileSync(path.join(dir, 'src', file), 'utf8')))
     )
+    .map(({ name }) => name)
     .sort();
 }
 

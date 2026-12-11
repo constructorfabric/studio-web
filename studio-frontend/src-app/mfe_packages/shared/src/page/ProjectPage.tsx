@@ -60,7 +60,7 @@ export const ProjectPage: React.FC<ProjectPageProps> = ({
   return (
     <div ref={attach} className={styles.page} data-project-page>
       <PageHeader className={styles.header}>
-        <PageHeaderContent>
+        <PageHeaderContent className={styles.content}>
           <PageHeaderTitle render={<h2 />} data-project-page-title>
             {busy ? <Skeleton className={styles.titleSkeleton} /> : title}
           </PageHeaderTitle>
@@ -90,7 +90,7 @@ export const ProjectPage: React.FC<ProjectPageProps> = ({
           )}
           {description && !busy && <PageHeaderDescription>{description}</PageHeaderDescription>}
         </PageHeaderContent>
-        {actions && !busy && <PageHeaderActions>{actions}</PageHeaderActions>}
+        {actions && !busy && <PageHeaderActions className={styles.actions}>{actions}</PageHeaderActions>}
       </PageHeader>
       <div className={bodyClassName ? `${styles.body} ${bodyClassName}` : styles.body} data-section={section}>
         {children}

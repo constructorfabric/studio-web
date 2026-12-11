@@ -2,13 +2,13 @@
 // `npm ls` showing one version of each is what keeps one framework runtime per
 // page (framework allows one `build()`); a pin missed in one MFE during a bump
 // installs a nested copy that no other test notices (#946).
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { listMfePackages } from '../scripts/lib/kits-layout.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WORKSPACES = path.join(ROOT, 'src-app', 'mfe_packages');
 /** The root package itself, linked into the workspaces through `overrides`: not a pin. */
 const SELF = '@gears-frontx/frontx-template-shell';
 const SHARED_RUNTIME = /^(@gears-frontx\/|@tanstack\/react-query$|@reduxjs\/toolkit$|react-redux$)/;
@@ -29,9 +29,8 @@ function pinsOf(manifest: Manifest): Map<string, string> {
 }
 
 const rootPins = pinsOf(readManifest(ROOT));
-const workspaces = readdirSync(WORKSPACES)
-  .map((entry) => path.join(WORKSPACES, entry))
-  .filter((dir) => existsSync(path.join(dir, 'package.json')));
+// src-app/mfe_packages/* and a kit's ../kits/<slug>/mfe: the package.json workspaces.
+const workspaces = listMfePackages(ROOT).map((p) => p.dir);
 
 describe('workspace pins', () => {
   it('reads the root pins and the workspaces', () => {

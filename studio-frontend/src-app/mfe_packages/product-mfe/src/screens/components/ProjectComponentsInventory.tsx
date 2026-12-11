@@ -334,12 +334,38 @@ export function ProjectComponentsInventory({
     drafted: !!kept,
     onCreate: setScaffold,
     onOpenCatalogue: () => openScreen(bridge, ORGANIZATION_COMPONENTS_ROUTE),
-    onToggleCandidate: (key) => setOpened((was) => (was === key ? null : key)),
+    onToggleCandidate: (key) => {
+      setExpanded(null);
+      setOpened((was) => (was === key ? null : key));
+    },
     onOpenProduct: openProduct,
   };
-  const toggle = (row: InventoryRow) => setExpanded((was) => (was === row.key ? null : row.key));
+  const toggle = (row: InventoryRow) => {
+    setOpened(null);
+    setExpanded((was) => (was === row.key ? null : row.key));
+  };
   const explained = expanded ? rows?.find((r) => r.key === expanded) : undefined;
   const candidate = opened ? rows?.find((r) => r.key === opened && r.role === 'could') : undefined;
+  // Why a row is there, or a code candidate made a gear, opens in place under its row: one row at a time.
+  const detail = {
+    openId: (candidate ?? explained)?.key ?? null,
+    onClose: () => {
+      setExpanded(null);
+      setOpened(null);
+    },
+    label: (r: InventoryRow) => r.name,
+    render: (r: InventoryRow) =>
+      candidate?.key === r.key ? (
+        <div className={styles.detail} data-inventory-candidate={r.key}>
+          <ProjectCandidate name={r.name} projectId={projectId} />
+        </div>
+      ) : (
+        <div className={`${styles.detail} ${styles.muted}`} data-inventory-detail={r.key}>
+          <b>{r.name}</b>
+          {explain(r)}
+        </div>
+      ),
+  };
 
   const lead = (
     <p className={framed ? undefined : styles.lead}>
@@ -391,19 +417,7 @@ export function ProjectComponentsInventory({
       ) : !rows ? (
         <Skeleton className={styles.skeleton} />
       ) : (
-        <InventoryGrid rows={rows} cells={cells} onToggle={toggle} />
-      )}
-      {/* Why a row is there, and a code candidate made a gear, open under the list: the kit's grid has no detail row. */}
-      {explained && (
-        <div className={`${styles.detail} ${styles.muted}`} data-inventory-detail={explained.key}>
-          <b>{explained.name}</b>
-          {explain(explained)}
-        </div>
-      )}
-      {candidate && (
-        <div className={styles.detail} data-inventory-candidate={candidate.key}>
-          <ProjectCandidate name={candidate.name} projectId={projectId} />
-        </div>
+        <InventoryGrid rows={rows} cells={cells} onToggle={toggle} detail={detail} />
       )}
       {/* Opened once the project domain model is read, so the draft it starts with is the whole one. */}
       {scaffold && draft && kept && (

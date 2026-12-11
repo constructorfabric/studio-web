@@ -11,14 +11,14 @@
  */
 
 import type { EditorConnect } from '@/app/ports/editorPort';
-import type { EditorCloneProblem } from '@/app/slices/editorSessionSlice';
+import type { EditorSourceClone } from '@/app/slices/editorSessionSlice';
 
 export interface ShellPorts {
   /**
-   * Why a project's sources could not be cloned, for the editor's status: the
-   * failed ones only, [] when none failed or nothing is known.
+   * A project's sources, each with its last clone (cloned, failed and why, or
+   * not yet), for the editor's loader; [] when nothing is known.
    */
-  'editor.cloneProblems': (projectId: string) => Promise<EditorCloneProblem[]>;
+  'editor.cloneStatus': (projectId: string) => Promise<EditorSourceClone[]>;
   /**
    * Hand a project file to the IDE of a desktop the member holds open
    * (ADR-0027 §5); rejects when the desktop could not be told.

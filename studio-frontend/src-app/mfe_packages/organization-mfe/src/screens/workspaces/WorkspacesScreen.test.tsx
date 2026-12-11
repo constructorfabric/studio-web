@@ -18,7 +18,12 @@ const { tableProps, queryResult, overviewResult, org, rename, remove, dialogs } 
   remove: vi.fn(),
   dialogs: {
     name: null as null | { open: boolean; onSave: (n: string) => Promise<unknown> },
-    confirm: null as null | { open: boolean; onConfirm: () => Promise<unknown> },
+    confirm: null as null | {
+      open: boolean;
+      name: string;
+      body: React.ReactNode;
+      onConfirm: () => Promise<unknown>;
+    },
   },
 }));
 
@@ -29,7 +34,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
       getWorkspaces: vi.fn(() => ({ kind: 'workspaces' })),
       overview: vi.fn(() => ({ kind: 'overview' })),
       renameTenant: (id: string) => ({ fetch: (body: unknown) => rename(id, body) }),
-      deleteTenant: (id: string) => ({ fetch: () => remove(id) }),
+      deleteWorkspace: (id: string, cascade: boolean) => ({ fetch: () => remove(id, cascade) }),
     }),
   },
   useApiQuery: (descriptor: { kind: string }) =>
@@ -43,9 +48,20 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useOrganization: () => ({ org: org.current, loading: false }),
 }));
 
-vi.mock('../../i18n', () => ({
-  useWorkspacesScreenTranslations: () => ({ isLoaded: true, error: null }),
-  useWorkspacesText: () => (key: string) => key,
+vi.mock('../../i18n', () => {
+  const t = (key: string) => key;
+  t.count = (key: string, count: number) => `${key} ${count}`;
+  return {
+    useWorkspacesScreenTranslations: () => ({ isLoaded: true, error: null }),
+    useWorkspacesText: () => t,
+  };
+});
+
+vi.mock('@constructor-studio/mfe-shared/page', () => ({
+  DeleteTenantDialog: (props: NonNullable<typeof dialogs.confirm>) => {
+    dialogs.confirm = props;
+    return null;
+  },
 }));
 
 vi.mock('./components/WorkspacesToolbar', () => ({
@@ -57,10 +73,6 @@ vi.mock('./components/WorkspacesToolbar', () => ({
 vi.mock('../../components/dialogs', () => ({
   NameDialog: (props: { open: boolean; onSave: (n: string) => Promise<unknown> }) => {
     dialogs.name = props;
-    return null;
-  },
-  ConfirmDialog: (props: { open: boolean; onConfirm: () => Promise<unknown> }) => {
-    dialogs.confirm = props;
     return null;
   },
 }));
@@ -143,13 +155,30 @@ describe('WorkspacesScreen', () => {
     expect(queryResult.current.refetch).toHaveBeenCalled();
   });
 
-  it('deletes a workspace only after the confirmation, and passes a refusal on', async () => {
-    remove.mockRejectedValueOnce(new Error('has projects'));
+  it('deletes a workspace with its projects only after the confirmation names them, and passes a refusal on', async () => {
+    remove.mockRejectedValueOnce(new Error('not an administrator'));
     render(<WorkspacesScreen />);
     expect(dialogs.confirm?.open).toBe(false);
-    act(() => tableProps.current?.onDelete({ id: 'w4', name: 'Workspace 4' }));
+    act(() => tableProps.current?.onDelete({ id: 'w4', name: 'Workspace 4', child_count: 3 }));
     expect(dialogs.confirm?.open).toBe(true);
-    await expect(dialogs.confirm?.onConfirm()).rejects.toThrow('has projects');
-    expect(remove).toHaveBeenCalledWith('w4');
+    // The name to type back is the workspace's, and the projects are counted.
+    expect(dialogs.confirm?.name).toBe('Workspace 4');
+    render(<>{dialogs.confirm?.body}</>);
+    expect(screen.getByText('delete_with_projects 3')).toBeTruthy();
+    await expect(dialogs.confirm?.onConfirm()).rejects.toThrow('not an administrator');
+    expect(remove).toHaveBeenCalledWith('w4', true);
+  });
+
+  it('deletes an empty workspace without asking for its projects to go', async () => {
+    remove.mockResolvedValueOnce(undefined);
+    render(<WorkspacesScreen />);
+    act(() => tableProps.current?.onDelete({ id: 'w5', name: 'Workspace 5', child_count: 0 }));
+    render(<>{dialogs.confirm?.body}</>);
+    expect(screen.getByText('delete_empty')).toBeTruthy();
+    await act(async () => {
+      await dialogs.confirm?.onConfirm();
+    });
+    expect(remove).toHaveBeenCalledWith('w5', false);
+    expect(queryResult.current.refetch).toHaveBeenCalled();
   });
 });

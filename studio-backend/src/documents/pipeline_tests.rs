@@ -165,6 +165,27 @@ fn the_model_is_not_built_again_while_its_documents_are_unchanged() {
 }
 
 #[test]
+fn a_build_where_every_document_failed_is_a_stop_not_done() {
+    let ended = BuildState {
+        documents: 2,
+        done: 2,
+        failed: 2,
+        failure: Some("anthropic 401 Invalid Anthropic API Key".into()),
+        finished_at: Some(OffsetDateTime::now_utc()),
+        ..BuildState::default()
+    };
+    assert_eq!(
+        domain_action(Some(&step(StepState::Running, "d1")), "d1", &ended),
+        DomainAction::Finished(Some("anthropic 401 Invalid Anthropic API Key".into()))
+    );
+    let some = BuildState { done: 5, ..ended };
+    assert_eq!(
+        domain_action(Some(&step(StepState::Running, "d1")), "d1", &some),
+        DomainAction::Finished(None)
+    );
+}
+
+#[test]
 fn a_build_somebody_runs_is_waited_for_not_doubled() {
     let running = BuildState {
         running: true,
@@ -288,6 +309,41 @@ async fn without_a_usable_key_the_build_stops_and_the_step_says_why_and_stays_st
     assert_eq!(
         domain_action(Some(&stopped), "d2", &ended),
         DomainAction::Start
+    );
+}
+
+/// The model layer's "no key for you" is a person's message (their profile,
+/// their Connections). The pipeline runs as the organization, so it says
+/// where the organization's AI connection is added and which providers this
+/// installation offers -- its own gateways among them when configured.
+#[test]
+fn a_missing_key_is_told_in_the_organizations_terms() {
+    let refused = crate::llm_proxy::port::no_key_message("anthropic, openai or acme-llm");
+    let shown = stopped_reason(&refused);
+    assert!(!shown.contains("Studio profile, or connect one"), "{shown}");
+    assert!(
+        shown.contains(
+            "No AI connection of the organization answers for Anthropic, OpenAI or acme-llm"
+        ),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Add connection, AI: Anthropic, OpenAI, acme-llm"),
+        "{shown}"
+    );
+
+    // Without a gateway configured, none is offered.
+    let shown = stopped_reason(&crate::llm_proxy::port::no_key_message(
+        "anthropic or openai",
+    ));
+    assert!(shown.contains("for Anthropic or OpenAI."), "{shown}");
+    assert!(!shown.contains("acme-llm"), "{shown}");
+
+    // Any other stop keeps its own words.
+    let shown = stopped_reason("acme-llm 429 Too Many Requests: slow down");
+    assert!(
+        shown.starts_with("acme-llm 429 Too Many Requests: slow down. The pipeline"),
+        "{shown}"
     );
 }
 

@@ -29,3 +29,36 @@ it('mounts and releases kit contributions inside a screen shadow root', async ()
   expect(anchor?.textContent).toBe('');
   expect(shadow.textContent).toBe('');
 });
+
+it("mounts each of the Overview's placements into its own anchor: lead, content and side", async () => {
+  function Host() {
+    const screens = useRef<HTMLDivElement>(null);
+    return <div ref={screens} data-testid="placements"><MfeContentSlots screens={screens} /></div>;
+  }
+
+  const { getByTestId } = render(<Host />);
+  const element = document.createElement('div');
+  getByTestId('placements').append(element);
+  const shadow = element.attachShadow({ mode: 'open' });
+  const screenRoot = createRoot(shadow);
+
+  await act(() =>
+    screenRoot.render(
+      <>
+        <main>
+          <KitContentSlot name="project.overview.lead" />
+          <KitContentSlot name="project.overview.content" />
+        </main>
+        <aside>
+          <KitContentSlot name="project.overview.side" />
+        </aside>
+      </>
+    )
+  );
+  const inMain = [...shadow.querySelectorAll('main [data-kit-content-anchor]')].map((a) => a.textContent);
+  const inSide = [...shadow.querySelectorAll('aside [data-kit-content-anchor]')].map((a) => a.textContent);
+  expect(inMain).toEqual(['project.overview.lead contribution', 'project.overview.content contribution']);
+  expect(inSide).toEqual(['project.overview.side contribution']);
+
+  await act(() => screenRoot.unmount());
+});

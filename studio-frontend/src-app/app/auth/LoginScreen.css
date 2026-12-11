@@ -35,10 +35,11 @@
 .auth-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   margin: 0;
-  font-size: 20px;
-  font-weight: 500;
+  font-size: clamp(28px, 3.2vw, 40px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .auth-title {
   margin: 40px 0 0;
@@ -76,6 +77,31 @@
   grid-column: 3;
   grid-row: 1;
   padding-top: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* A provider shown switched off until the installation brokers it. */
+.auth-shell .auth-soon {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--auth-line);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.7);
+}
+/* The kicker keeps its own spacing above the first provider. */
+.auth-federated .auth-kicker {
+  margin-bottom: 2px;
+}
+/* No federated provider at all: the form alone, without the rule. */
+.auth-panel-solo {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 404px;
+}
+.auth-panel-solo::before {
+  display: none;
 }
 
 .auth-tabs {
@@ -156,13 +182,13 @@
 }
 .auth-eye {
   position: absolute;
-  right: 6px;
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   background: none;

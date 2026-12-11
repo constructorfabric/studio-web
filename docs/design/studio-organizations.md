@@ -340,7 +340,9 @@ it exists because the alternative was that composition in every portal.
 | Method | Path | Description | Stability |
 |--------|------|-------------|-----------|
 | `POST` | `/studio-organizations/v1/organizations` | Create one and own it, or finish one with `organization_id` | stable |
-| `DELETE` | `/studio-organizations/v1/organizations/{org_id}` | Delete it, with how many people and connections went | stable |
+| `DELETE` | `/studio-organizations/v1/organizations/{org_id}` | Delete it (its owner or a platform administrator); refused with `NOT_EMPTY` while it holds workspaces or projects, unless `cascade=true` | stable |
+| `DELETE` | `/studio-organizations/v1/workspaces?workspace_id=` | Delete a workspace (`people.manage`); `NOT_EMPTY` while it holds projects, unless `cascade=true` | unstable |
+| `DELETE` | `/studio-organizations/v1/projects?project_id=` | Delete a project (`people.manage`): its IDE sessions end, then its tenant; repositories and cluster namespaces stay | unstable |
 | `GET` | `/studio-organizations/v1/capabilities` | Whether a person may create an organization here | stable |
 | `GET` | `/studio-organizations/v1/access-catalogue` | Every privilege id the PDP understands, and the seeded role ladder; no labels | stable |
 | `GET` | `/studio-organizations/v1/rollups` | The portfolio, or one workspace or project; every count nullable | stable |
@@ -356,7 +358,8 @@ it exists because the alternative was that composition in every portal.
 | Dependency Gear | Interface Used | Purpose |
 |-------------------|----------------|----------|
 | `cpt-studio-component-account-management` | SDK client | Create, read, list and delete tenants |
-| `cpt-studio-component-user` | `AssignmentRecorder`, `MembershipEvictor`, `OrgAuthority`, `OrganizationRoster` | Owner membership and grant, eviction, the deletion gate, the team count |
+| `cpt-studio-component-user` | `AssignmentRecorder`, `MembershipEvictor`, `OrgAuthority`, `OrganizationRoster` | Owner membership and grant, eviction, the deletion gates, the team count |
+| `cpt-studio-component-session` | `ProjectSessionsClientV1` (optional) | End a deleted project's IDE sessions |
 | `cpt-studio-component-access-config` | `access_config` module | Read the access model and project grants for the team count; the privilege catalogue |
 | `cpt-studio-component-documents` | `DocumentCounter` (optional) | Rollup counts |
 | `cpt-studio-component-artifact-ingest` | `ArtifactCounter`, `ProjectSignalSource`, `OpenPullRequests` (optional) | Rollup counts and activity; the overview's stuck work |

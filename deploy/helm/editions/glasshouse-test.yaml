@@ -1,0 +1,45 @@
+# TEST (studio-test, release `studio`) as a Glasshouse installation: what
+# only TEST needs on top of editions/glasshouse.yaml
+# (docs/glasshouse/test-rollout.md). Rollback: helm rollback studio <rev>.
+backend:
+  # Virtuozzo Token Factory staging (LiteLLM), an OpenAI-compatible gateway
+  # (src/llm_proxy/README.md). The id stays token-factory: existing
+  # connections and the profile entry token-factory-key keep working. The
+  # staging address has no trusted certificate yet: insecureTls accepts it
+  # there only. A member with a key for it gets OpenCode (and Codex without
+  # an OpenAI key) on it in the IDE, from the proxy.
+  llmGateways:
+    - id: token-factory
+      displayName: Token Factory
+      baseUrl: https://23.111.239.47/v1
+      model: deepseek-v4.1-flash-1017
+      insecureTls: true
+  sessions:
+    # The image TEST pulls today (pull secret `ghcr-pull`); the deploy
+    # workflow replaces the prefix with its STUDIO_IMAGE_PREFIX.
+    image:
+      repository: ghcr.io/andrejk666/studio-web/cf-studio-theia-glasshouse
+    prepull:
+      enabled: true
+      replicas: 3
+    # npm and the installation's Gitea (public https) on 443; the models go
+    # through the backend, which the policy already allows.
+    networkPolicy:
+      enabled: true
+      egressCidrs: ["0.0.0.0/0"]
+    # A session lives in studio-test: within its LimitRange max (4 CPU / 8Gi).
+    resources:
+      requests: { cpu: "1", memory: 3Gi }
+      limits: { cpu: "4", memory: 8Gi }
+    workspace:
+      persistent: true
+      size: 30Gi
+      storageClass: cinder-postgres
+  # The BuildKit container of a build Job, in the project's `<slug>-build`
+  # namespace (no LimitRange there); sized like studio-test's max anyway.
+  builds:
+    resources:
+      requests: { cpu: "2", memory: 6Gi }
+      limits: { cpu: "4", memory: 8Gi }
+# Not here: STUDIO_PLAIN_HTTP_* (Gitea is https, the registry ghcr.io);
+# specGraph (its own release); image tags (command line).

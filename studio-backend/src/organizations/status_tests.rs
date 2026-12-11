@@ -552,6 +552,62 @@ fn a_signal_of_a_kit_not_installed_is_left_out_and_the_verdict_is_the_rest_s() {
     assert_eq!((v.state, v.reason.as_str()), ("on_track", "path complete"));
 }
 
+/// The kits this binary knows, but for `off`, switched on.
+fn deployment_without(off: &[&str]) -> crate::composition::Composition {
+    crate::composition::Composition::Only(
+        crate::composition::known_kits()
+            .into_iter()
+            .filter(|k| !off.contains(&k.as_str()))
+            .collect(),
+    )
+}
+
+#[test]
+fn a_minimal_studio_has_no_path_and_its_verdict_never_speaks_of_one() {
+    use crate::composition::{Composition, with};
+    // STUDIO_KITS_ENABLED=none: no kit runs, so nothing draws a path.
+    with(Composition::Only(Default::default()), || {
+        let mut f = facts();
+        let steps = project_path_for(f.path.as_ref().unwrap(), &Kits::All);
+        assert!(
+            steps.is_empty(),
+            "no step without the kit that draws the path"
+        );
+        let signals = project_signals_for(&f, &Kits::All);
+        assert!(signals.is_empty());
+        let v = project_verdict(&signals, Some(&steps));
+        assert_eq!(
+            (v.state, v.reason.as_str()),
+            ("on_track", "nothing needs attention")
+        );
+        assert_eq!(
+            project_verdict(&signals, None).reason,
+            "nothing needs attention"
+        );
+        // The signals still decide: a refused connection is the shell's own.
+        f.health = Some(Health {
+            refused: true,
+            ..Health::default()
+        });
+        let signals = project_signals_for(&f, &Kits::All);
+        let v = project_verdict(&signals, Some(&steps));
+        assert_eq!(v.state, "blocked");
+        assert!(!v.reason.contains("path"), "{}", v.reason);
+    });
+    // Only the kit that draws the path off: still no path, whatever runs.
+    with(deployment_without(&[GIT_KIT]), || {
+        let f = finished();
+        assert!(project_path_for(&f, &Kits::All).is_empty());
+    });
+    // The kit that draws it on: the path is there, the verdict as before.
+    with(deployment_without(&[SPECS_KIT]), || {
+        let f = finished();
+        let steps = project_path_for(&f, &Kits::All);
+        assert!(steps.iter().any(|s| s.id == "repos"));
+        assert_eq!(project_verdict(&[], Some(&steps)).reason, "path complete");
+    });
+}
+
 #[test]
 fn a_step_of_a_kit_not_installed_is_never_current() {
     // Specs is where a new project stands; without the kit, the next step

@@ -1154,6 +1154,10 @@ function timeLabel(iso) {
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
+function specificationLayout() {
+    return typeof document !== 'undefined' && document.body?.dataset.studioPerspective === 'studio.specification';
+}
+
 class MarkdownEditorWidget extends Widget {
 
     constructor(uri, ctx) {
@@ -1203,7 +1207,7 @@ class MarkdownEditorWidget extends Widget {
          */
         this.suggestions = [];
         this.rejections = {};
-        this.suggesting = suggestMode.suggesting();
+        this.suggesting = !specificationLayout() && suggestMode.suggesting();
         // Set while a counter-suggestion is being composed, so the record says
         // which suggestion it answers.
         this.counterTo = undefined;
@@ -3060,7 +3064,7 @@ class MarkdownEditorWidget extends Widget {
      * something nobody approved, so the reset is not optional.
      */
     async applySuggestMode() {
-        const next = suggestMode.suggesting();
+        const next = !specificationLayout() && suggestMode.suggesting();
         if (next === this.suggesting) { this.renderSuggestSwitch(); return; }
         clearTimeout(this.suggestTimer);
         if (!next) { await this.captureSuggestion(); }
@@ -4053,7 +4057,7 @@ class MarkdownEditorWidget extends Widget {
             });
         } else if (this.willReformat) {
             banners.push({
-                tone: 'note',
+                tone: 'note format',
                 html: 'Formatting normalizes on save · no content is lost.'
             });
         }

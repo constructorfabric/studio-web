@@ -40,9 +40,11 @@ import {
   relTime,
   useApi,
   anyUnnamed,
+  useOwnBuild,
   usePeople,
   useReleases,
 } from './parts';
+import { bindingsForDeploy } from '../../model/own-environment';
 import styles from './ReleasesScreen.module.css';
 
 /** Whether an environment is a Constructor Research one (ADR-0049). */
@@ -57,10 +59,23 @@ export function useDeployRequest(onChanged: (message: string) => void) {
   const api = useApi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const send = async (request: () => Promise<Deployment>, what: string): Promise<Deployment | null> => {
+  const own = useOwnBuild();
+  /** A project with its own build has one profile: an environment nothing is
+   *  bound to yet is bound to it before the first deploy there. */
+  const bindFirst = async (environment: string | null) => {
+    if (!own || !environment) return;
+    const items = bindingsForDeploy(own.bindings, environment);
+    if (items) await api.saveBindings(projectId).fetch({ items });
+  };
+  const send = async (
+    request: () => Promise<Deployment>,
+    what: string,
+    bind: string | null = null
+  ): Promise<Deployment | null> => {
     setBusy(true);
     setError(null);
     try {
+      await bindFirst(bind);
       const d = await request();
       onChanged(t(d.state === 'awaiting_approval' ? 'asked_waits' : 'asked_queued', { what }));
       return d;
@@ -72,7 +87,11 @@ export function useDeployRequest(onChanged: (message: string) => void) {
     }
   };
   const ask = async (body: DeploymentRequest, what: string): Promise<boolean> =>
-    (await send(() => api.createDeployment(projectId).fetch(body), what)) !== null;
+    (await send(
+      () => api.createDeployment(projectId).fetch(body),
+      what,
+      body.build && body.action !== 'uninstall' ? body.environment_id : null
+    )) !== null;
   /** Deploy a build's images to an environment by the route its kind takes:
    *  a cluster installs the build's published chart; Constructor Research
    *  runs the images it built, building nothing (deploy-only). */
@@ -82,7 +101,8 @@ export function useDeployRequest(onChanged: (message: string) => void) {
         isResearch(env)
           ? api.deployBuiltImages(projectId, buildId).fetch({ environment_id: env.id })
           : api.createDeployment(projectId).fetch({ environment_id: env.id, build: buildId }),
-      what
+      what,
+      isResearch(env) ? null : env.id
     );
   return { busy, error, ask, askBuild };
 }
@@ -359,8 +379,6 @@ export function EnvironmentConfig({
   const [texts, setTexts] = useState<Record<string, string>>(() =>
     Object.fromEntries(mine.map((b) => [b.profile, valuesText(b.values)]))
   );
-  const [key, setKey] = useState('');
-  const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (f: () => Promise<unknown>, message: string) => {
@@ -417,7 +435,44 @@ export function EnvironmentConfig({
           </label>
         ))
       )}
-      <div className={styles.field}>
+      <EnvironmentSecrets env={env} keys={keys} onChanged={onChanged} />
+      {error && <ErrorLine>{error}</ErrorLine>}
+    </details>
+  );
+}
+
+/** The configuration secrets of one environment: their keys, set and removed
+ *  one by one; their values never come back. */
+export function EnvironmentSecrets({
+  env,
+  keys,
+  onChanged,
+}: {
+  env: DeployEnvironment;
+  keys: string[];
+  onChanged: (message: string) => void;
+}) {
+  const { t, projectId } = useReleases();
+  const api = useApi();
+  const [key, setKey] = useState('');
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (f: () => Promise<unknown>, message: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+      onChanged(message);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className={styles.field} data-environment-secrets={env.name}>
         <span>
           {t('secrets')} <span className={styles.muted}>— {t('secrets_where')}</span>{' '}
           {isResearch(env) && (
@@ -477,7 +532,7 @@ export function EnvironmentConfig({
         </div>
       </div>
       {error && <ErrorLine>{error}</ErrorLine>}
-    </details>
+    </>
   );
 }
 

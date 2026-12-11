@@ -1,0 +1,534 @@
+//! The routes under `/studio-vendor-code/v1`: the vendor's snapshot of its
+//! code, published into a company's repository in the installation's Git.
+//!
+//! Who may publish is who may use both connections: the vendor's (to read its
+//! repository) and the installation Git's (to write the company's). Both are
+//! resolved with the caller's identity before the run is queued, so a wrong id
+//! or an unreadable token is answered at once rather than found by a poll.
+//!
+//! A snapshot's run is filed under the source's tenant -- the vendor's
+//! organization -- so `GET /snapshots?tenant=` lists what that organization
+//! published, to whoever reaches it.
+
+use std::sync::Arc;
+
+use axum::extract::Query;
+use axum::{Extension, Router};
+use serde::Deserialize;
+use toolkit::api::canonical_prelude::*;
+use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
+use toolkit::api::{OpenApiRegistry, OperationBuilder};
+use toolkit::client_hub::{ClientHub, ClientScope};
+use toolkit_canonical_errors::resource_error;
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+use super::snapshot::ref_ok;
+use super::task::{Side, SnapshotPayload, TASK_TYPE};
+
+#[resource_error(gts_id!("cf.studio._.vendor_code.v1~"))]
+pub struct VendorCodeError;
+
+struct License;
+impl AsRef<str> for License {
+    fn as_ref(&self) -> &'static str {
+        CORE_GLOBAL_BASE_LICENSE_FEATURE
+    }
+}
+impl LicenseFeature for License {}
+
+pub struct State {
+    pub hub: Arc<ClientHub>,
+}
+
+fn invalid(field: &str, why: impl Into<String>) -> CanonicalError {
+    VendorCodeError::invalid_argument()
+        .with_field_violation(field, why.into(), "INVALID")
+        .create()
+}
+
+fn unavailable(why: impl Into<String>) -> CanonicalError {
+    CanonicalError::service_unavailable()
+        .with_detail(why.into())
+        .create()
+}
+
+/// A repository path: `owner/name`, or a GitLab group path of any depth.
+pub fn repository_ok(r: &str) -> bool {
+    let r = r.trim().trim_matches('/');
+    r.contains('/')
+        && r.split('/').all(|s| {
+            !s.is_empty()
+                && s != "."
+                && s != ".."
+                && !s.starts_with('-')
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        })
+}
+
+/// One side of a snapshot.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct SnapshotSideRequest {
+    /// The connection that reaches the repository.
+    pub connection_id: Uuid,
+    /// The tenant the connection is looked up from; the caller's when absent.
+    pub tenant: Option<Uuid>,
+    /// `group/subgroup/name` (GitLab) or `owner/name` (GitHub).
+    pub repository: String,
+}
+
+/// A snapshot to publish.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct VendorSnapshotRequest {
+    /// The vendor's repository, read through the vendor's connection.
+    pub source: SnapshotSideRequest,
+    /// The vendor's branch, tag or commit to take the tree of.
+    pub git_ref: String,
+    /// The company's repository in the installation's Git; made when missing.
+    pub target: SnapshotSideRequest,
+    /// The product's name in the commit's subject, "Learn v1.4 snapshot";
+    /// the source repository's last segment when absent.
+    pub label: Option<String>,
+    /// The company the snapshot is for, as the record names it.
+    pub company: Option<String>,
+    /// Whether a repository made by the run is private (default true).
+    pub private: Option<bool>,
+}
+
+/// The queued snapshot.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct VendorSnapshotAcceptedDto {
+    /// The studio-tasks run: `GET /studio-tasks/v1/runs/{run_id}`; its result
+    /// is the snapshot's record.
+    pub run_id: String,
+    pub status: String,
+}
+
+fn side(
+    field: &str,
+    s: &SnapshotSideRequest,
+    ctx: &SecurityContext,
+) -> Result<Side, CanonicalError> {
+    if !repository_ok(&s.repository) {
+        return Err(invalid(
+            &format!("{field}.repository"),
+            "a repository is owner/name or group/subgroup/name",
+        ));
+    }
+    Ok(Side {
+        tenant: s.tenant.unwrap_or_else(|| ctx.subject_tenant_id()),
+        connection_id: s.connection_id,
+        repository: s.repository.trim().trim_matches('/').to_owned(),
+    })
+}
+
+/// The payload a request asks for, checked.
+pub fn payload_of(
+    req: VendorSnapshotRequest,
+    ctx: &SecurityContext,
+) -> Result<SnapshotPayload, CanonicalError> {
+    let source = side("source", &req.source, ctx)?;
+    let target = side("target", &req.target, ctx)?;
+    let git_ref = req.git_ref.trim().to_owned();
+    if !ref_ok(&git_ref) {
+        return Err(invalid("git_ref", "a branch, tag or commit"));
+    }
+    let label = req
+        .label
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty() && l.len() <= 80 && !l.contains('\n'))
+        .unwrap_or_else(|| {
+            let last = source.repository.rsplit('/').next().unwrap_or("Vendor");
+            let mut c = last.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        });
+    Ok(SnapshotPayload {
+        source,
+        git_ref,
+        target,
+        label,
+        private: req.private.unwrap_or(true),
+        company: req
+            .company
+            .map(|c| c.trim().to_owned())
+            .filter(|c| !c.is_empty()),
+    })
+}
+
+async fn publish_snapshot(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Json(req): Json<VendorSnapshotRequest>,
+) -> ApiResult<(StatusCode, JsonBody<VendorSnapshotAcceptedDto>)> {
+    let payload = payload_of(req, &ctx)?;
+    let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&st.hub))
+        .get()
+        .ok_or_else(|| unavailable("connections are not available in this deployment"))?;
+    for (field, s) in [("source", &payload.source), ("target", &payload.target)] {
+        // Each side's connection is read in its own organization: credstore
+        // answers an organization's connection token only there, and the
+        // vendor's and the company's are two organizations.
+        // Only an organization the caller is shown to reach.
+        reached(&st, &ctx, Some(s.tenant)).await?;
+        let in_side = crate::org_scope::acting_in_org(&ctx, s.tenant).map_err(|e| {
+            invalid(
+                &format!("{field}.tenant"),
+                format!("the organization cannot be acted in: {e}"),
+            )
+        })?;
+        connectors
+            .driver_and_auth(&in_side, s.tenant, s.connection_id)
+            .await
+            .map_err(|e| {
+                invalid(
+                    &format!("{field}.connection_id"),
+                    format!("the connection cannot be used: {e:#}"),
+                )
+            })?;
+    }
+    let queue = st
+        .hub
+        .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
+            crate::tasks::TASK_QUEUE_INSTANCE_ID,
+        ))
+        .map_err(|_| unavailable("background work is not available in this deployment"))?;
+    // One company repository takes one snapshot at a time.
+    let partition = format!(
+        "{}:{}",
+        payload.target.connection_id, payload.target.repository
+    );
+    let value = serde_json::to_value(&payload)
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let run_id = queue
+        .enqueue(
+            &ctx,
+            crate::tasks::sdk::NewRun {
+                // The vendor's organization: where its snapshots are listed.
+                tenant: payload.source.tenant,
+                task_type: TASK_TYPE,
+                payload: value,
+                partition_key: Some(&partition),
+                idempotency_key: None,
+                coalesce_queued: true,
+                notify_workspace_id: None,
+            },
+        )
+        .await
+        .map_err(|e| unavailable(format!("the snapshot could not be queued: {e:#}")))?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(VendorSnapshotAcceptedDto {
+            run_id: run_id.to_string(),
+            status: "queued".to_owned(),
+        }),
+    ))
+}
+
+/// One snapshot an organization published, as its run has it.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct VendorSnapshotDto {
+    /// The studio-tasks run: `GET /studio-tasks/v1/runs/{run_id}?tenant=`.
+    pub run_id: String,
+    /// `queued` | `running` | `succeeded` | `failed` | `cancelled`.
+    pub status: String,
+    pub source_connection_id: String,
+    /// The vendor's repository.
+    pub source_repository: String,
+    /// The vendor's branch, tag or commit asked for.
+    pub git_ref: String,
+    /// The tenant the company's connection is looked up from: its organization.
+    pub target_tenant: String,
+    pub target_connection_id: String,
+    /// The company's repository.
+    pub target_repository: String,
+    pub label: String,
+    pub company: Option<String>,
+    pub private: bool,
+    /// The company's branch the snapshot went on, once it succeeded.
+    pub branch: Option<String>,
+    /// The snapshot commit, once it succeeded.
+    pub commit: Option<String>,
+    /// The vendor's commit whose tree it is, once it succeeded.
+    pub source_commit: Option<String>,
+    /// The run made the company's repository.
+    pub created_repository: Option<bool>,
+    /// The branch already held this vendor commit: nothing was pushed.
+    pub already_published: Option<bool>,
+    /// The phase the run last reported.
+    pub progress: Option<String>,
+    pub summary: Option<String>,
+    /// Why it failed.
+    pub error: Option<String>,
+    /// The subject who asked for it.
+    pub requested_by: String,
+    pub created_at: String,
+    pub finished_at: Option<String>,
+}
+
+/// An organization's snapshots, newest first.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct VendorSnapshotListDto {
+    pub items: Vec<VendorSnapshotDto>,
+    /// Every snapshot the organization has, across pages: another page exists
+    /// exactly when `offset + items.len() < total`.
+    pub total: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SnapshotsQuery {
+    /// The vendor's organization; the caller's home when absent.
+    #[serde(default)]
+    tenant: Option<Uuid>,
+    /// `?offset=&limit=` (docs/api-conventions.md B2): default 50, at most 200.
+    #[serde(flatten)]
+    page: crate::pagination::PageQuery,
+}
+
+fn rfc3339(at: time::OffsetDateTime) -> String {
+    at.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| at.unix_timestamp().to_string())
+}
+
+/// A run of [`TASK_TYPE`] as a snapshot; `None` for a payload that is not one.
+pub fn record_of(run: crate::tasks::RunRecord) -> Option<VendorSnapshotDto> {
+    let p: SnapshotPayload = serde_json::from_value(run.payload).ok()?;
+    let result = run.result.unwrap_or(serde_json::Value::Null);
+    let text = |key: &str| {
+        result
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    let flag = |key: &str| result.get(key).and_then(serde_json::Value::as_bool);
+    Some(VendorSnapshotDto {
+        run_id: run.id.to_string(),
+        status: run.state,
+        source_connection_id: p.source.connection_id.to_string(),
+        source_repository: p.source.repository,
+        git_ref: p.git_ref,
+        target_tenant: p.target.tenant.to_string(),
+        target_connection_id: p.target.connection_id.to_string(),
+        target_repository: p.target.repository,
+        label: p.label,
+        company: p.company,
+        private: p.private,
+        branch: text("branch"),
+        commit: text("commit"),
+        source_commit: text("source_commit"),
+        created_repository: flag("created_repository"),
+        already_published: flag("already_published"),
+        progress: run.progress,
+        summary: run.summary,
+        error: run.last_error,
+        requested_by: run.requested_by.to_string(),
+        created_at: rfc3339(run.created_at),
+        finished_at: run.finished_at.map(rfc3339),
+    })
+}
+
+/// `tenant`, once the caller is shown to reach it (account-management answers
+/// it for them); the caller's home when absent.
+async fn reached(
+    st: &State,
+    ctx: &SecurityContext,
+    tenant: Option<Uuid>,
+) -> Result<Uuid, CanonicalError> {
+    let own = ctx.subject_tenant_id();
+    let Some(tenant) = tenant.filter(|t| *t != own) else {
+        return Ok(own);
+    };
+    let am = st
+        .hub
+        .get::<dyn account_management_sdk::AccountManagementClient>()
+        .map_err(|_| unavailable("account-management is not available"))?;
+    am.get_tenant(ctx, tenant).await.map_err(|_| {
+        VendorCodeError::not_found(format!("tenant {tenant} is not found"))
+            .with_resource(tenant.to_string())
+            .create()
+    })?;
+    Ok(tenant)
+}
+
+async fn list_snapshots(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<SnapshotsQuery>,
+) -> ApiResult<JsonBody<VendorSnapshotListDto>> {
+    let tenant = reached(&st, &ctx, q.tenant).await?;
+    let runs = st
+        .hub
+        .get::<dyn crate::tasks::RecentRuns>()
+        .map_err(|_| unavailable("background work is not available in this deployment"))?;
+    let (runs, total) = runs
+        .runs_of_type(
+            tenant,
+            TASK_TYPE,
+            q.page.offset() as u64,
+            q.page.limit() as u64,
+        )
+        .await
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    let items = runs.into_iter().filter_map(record_of).collect();
+    let total = u32::try_from(total).unwrap_or(u32::MAX);
+    Ok(Json(VendorSnapshotListDto { items, total }))
+}
+
+pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc<State>) -> Router {
+    let router = OperationBuilder::get("/studio-vendor-code/v1/snapshots")
+        .operation_id("studio_vendor_code.list_snapshots")
+        .summary("The snapshots an organization published, newest first")
+        .description(
+            "Every `vendor_code.snapshot` run filed under `tenant` (the vendor's organization; \
+             the caller's home when absent): the source repository and ref, the company's \
+             repository, the run's status and, once it succeeded, the branch and commit it \
+             pushed. Answered to whoever reaches the organization.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param(
+            "tenant",
+            false,
+            "The vendor's organization, when it is not the caller's",
+        )
+        .query_param_typed(
+            "offset",
+            false,
+            "Zero-based index of the first item",
+            "integer",
+        )
+        .query_param_typed("limit", false, "1..=200 (default 50)", "integer")
+        .handler(list_snapshots)
+        .json_response_with_schema::<VendorSnapshotListDto>(openapi, StatusCode::OK, "Snapshots")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-vendor-code/v1/snapshots")
+        .operation_id("studio_vendor_code.create_snapshot")
+        .summary("Publish the vendor's code at a ref into a company's repository")
+        .description(
+            "Takes the tree of the vendor's repository at `git_ref`, through the vendor's \
+             connection, and pushes it as one commit, without the vendor's history, into the \
+             company's repository in the installation's Git, which the run makes (empty) when it \
+             is missing. The first snapshot is `main`'s first commit; a later one goes on the \
+             `vendor` branch over the previous snapshot, for the company to merge. The commit's \
+             trailers record the source repository, the ref and the vendor's commit. Answers 202 \
+             with the studio-tasks `run_id`: follow `GET /studio-tasks/v1/runs/{run_id}`, whose \
+             result is the snapshot's record.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(publish_snapshot)
+        .json_request::<VendorSnapshotRequest>(openapi, "The source, its ref and the target")
+        .json_response_with_schema::<VendorSnapshotAcceptedDto>(
+            openapi,
+            StatusCode::ACCEPTED,
+            "The run to follow",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router.layer(Extension(state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_groups_are_repositories_and_paths_that_climb_are_not() {
+        for good in ["frontend/learn", "glasshouse/acme/learn", "a/b/c/d.e_f-g"] {
+            assert!(repository_ok(good), "{good}");
+        }
+        for bad in [
+            "learn",
+            "",
+            "a//b",
+            "a/../b",
+            "a/-b",
+            "a/b c",
+            "https://x/a/b",
+        ] {
+            assert!(!repository_ok(bad), "{bad}");
+        }
+    }
+
+    fn run(state: &str, result: Option<serde_json::Value>) -> crate::tasks::RunRecord {
+        let side = |t: u128, repo: &str| {
+            serde_json::json!({
+                "tenant": Uuid::from_u128(t),
+                "connection_id": Uuid::from_u128(t + 1),
+                "repository": repo,
+            })
+        };
+        crate::tasks::RunRecord {
+            id: Uuid::from_u128(9),
+            state: state.to_owned(),
+            payload: serde_json::json!({
+                "source": side(1, "frontend/learn"),
+                "git_ref": "v1.4",
+                "target": side(3, "glasshouse/learn"),
+                "label": "Learn",
+                "company": "Constructor Labs",
+            }),
+            progress: Some("publishing".to_owned()),
+            summary: None,
+            result,
+            last_error: None,
+            requested_by: Uuid::from_u128(7),
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
+            finished_at: None,
+        }
+    }
+
+    #[test]
+    fn a_succeeded_run_is_a_snapshot_with_its_commit() {
+        let dto = record_of(run(
+            "succeeded",
+            Some(serde_json::json!({
+                "branch": "main",
+                "commit": "abc123",
+                "source_commit": "def456",
+                "created_repository": true,
+                "already_published": false,
+            })),
+        ))
+        .unwrap();
+        assert_eq!(dto.status, "succeeded");
+        assert_eq!(dto.source_repository, "frontend/learn");
+        assert_eq!(dto.git_ref, "v1.4");
+        assert_eq!(dto.target_tenant, Uuid::from_u128(3).to_string());
+        assert_eq!(dto.target_connection_id, Uuid::from_u128(4).to_string());
+        assert_eq!(dto.target_repository, "glasshouse/learn");
+        assert_eq!(dto.commit.as_deref(), Some("abc123"));
+        assert_eq!(dto.branch.as_deref(), Some("main"));
+        assert_eq!(dto.created_repository, Some(true));
+        assert!(dto.private);
+        assert_eq!(dto.company.as_deref(), Some("Constructor Labs"));
+        assert_eq!(dto.created_at, "1970-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn a_queued_run_has_no_commit_and_a_foreign_payload_is_no_snapshot() {
+        let dto = record_of(run("queued", None)).unwrap();
+        assert_eq!(dto.commit, None);
+        assert_eq!(dto.progress.as_deref(), Some("publishing"));
+        let mut other = run("succeeded", None);
+        other.payload = serde_json::json!({ "project_id": "x" });
+        assert!(record_of(other).is_none());
+    }
+}

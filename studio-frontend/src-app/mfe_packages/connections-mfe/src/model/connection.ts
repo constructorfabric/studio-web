@@ -5,6 +5,7 @@
 // @cpt-dod:cpt-studiofrontend-dod-connection-list-glyph:p1
 import {
   Bot,
+  Coffee,
   GitBranch,
   Github,
   Gitlab,
@@ -28,8 +29,14 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   gitlab: Gitlab,
   // lucide has no Bitbucket mark; a repository glyph is the honest stand-in.
   bitbucket: GitBranch,
+  // Nor a Gitea one; its mark is a cup of tea.
+  gitea: Coffee,
   anthropic: Sparkles,
   openai: Bot,
+  // A model gateway (Token Factory) is an AI provider too.
+  'llm-gateway': Sparkles,
+  // The installation's Token Factory (`STUDIO_TOKEN_FACTORY_BASE_URL`).
+  'token-factory': Sparkles,
   slack: Slack,
   // No Zulip or Discord mark either, so a chat glyph each, distinct enough to
   // tell apart in a list.

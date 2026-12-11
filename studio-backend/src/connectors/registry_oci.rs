@@ -68,6 +68,8 @@ pub trait RegistryCatalog: Send + Sync {
 pub struct Oci {
     http: reqwest::Client,
     host: String,
+    /// `https`, or `http` for a stand's registry ([`RegistryAccess::plain_http`]).
+    scheme: &'static str,
     auth: Option<(String, String)>,
     tokens: Mutex<HashMap<String, String>>,
 }
@@ -77,6 +79,7 @@ impl Oci {
         Self {
             http,
             host: access.host.clone(),
+            scheme: if access.plain_http() { "http" } else { "https" },
             auth: Some((access.username.clone(), access.password.clone())),
             tokens: Mutex::new(HashMap::new()),
         }
@@ -87,6 +90,7 @@ impl Oci {
         Self {
             http,
             host: host.to_owned(),
+            scheme: "https",
             auth: None,
             tokens: Mutex::new(HashMap::new()),
         }
@@ -94,9 +98,9 @@ impl Oci {
 
     fn url(&self, path: &str) -> anyhow::Result<reqwest::Url> {
         let base = check_url(
-            &format!("https://{}", api_host(&self.host)),
+            &format!("{}://{}", self.scheme, api_host(&self.host)),
             "the registry address",
-            HostRule::AnyPublic,
+            HostRule::Registry,
         )?;
         Ok(base.join(path)?)
     }
@@ -139,7 +143,7 @@ impl Oci {
         let mut realm = check_url(
             &challenge.realm,
             "the registry's token service",
-            HostRule::AnyPublic,
+            HostRule::Registry,
         )?;
         {
             let mut q = realm.query_pairs_mut();
@@ -355,7 +359,7 @@ impl Oci {
             check_url(
                 &location,
                 "the registry's upload address",
-                HostRule::AnyPublic,
+                HostRule::Registry,
             )?
         } else {
             self.url(&location)?
@@ -892,11 +896,7 @@ pub async fn catalog_for(
             owner_kind: Mutex::new(HashMap::new()),
         }));
     }
-    let base = check_url(
-        &format!("https://{}", access.host),
-        "the registry address",
-        HostRule::AnyPublic,
-    )?;
+    let base = access.url("/")?;
     let harbor = http
         .get(base.join("/api/v2.0/systeminfo")?)
         .send()
@@ -930,10 +930,18 @@ pub enum TokenScopes {
 /// The scopes among `scopes` that reach past pushing and pulling images:
 /// administration, deletion, the repositories themselves.
 pub fn too_broad(scopes: &[String]) -> Vec<String> {
+    // GitHub's classic tokens cannot hold `write:packages` without `repo`:
+    // its token form ticks `repo` with it and will not untick it. A token
+    // that pushes packages therefore always reads as `repo` too, and that
+    // pair is the narrowest push token GHCR takes.
+    let pushes_packages = scopes.iter().any(|s| s.trim() == "write:packages");
     scopes
         .iter()
         .filter(|s| {
             let s = s.trim();
+            if pushes_packages && s == "repo" {
+                return false;
+            }
             s.starts_with("admin:")
                 || s.starts_with("delete:")
                 || matches!(
@@ -1018,11 +1026,20 @@ mod tests {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        assert_eq!(
-            too_broad(&scopes),
-            vec!["admin:org", "delete:packages", "repo"]
-        );
+        assert_eq!(too_broad(&scopes), vec!["admin:org", "delete:packages"]);
         assert!(too_broad(&["write:packages".to_owned(), "read:packages".to_owned()]).is_empty());
+    }
+
+    /// GitHub ticks `repo` with `write:packages` and will not untick it, so
+    /// that pair is GHCR's narrowest push token; `repo` alone still is not.
+    #[test]
+    fn repo_beside_write_packages_is_the_narrowest_ghcr_push_token() {
+        let pair = ["repo".to_owned(), "write:packages".to_owned()];
+        assert!(too_broad(&pair).is_empty());
+        assert_eq!(
+            too_broad(&["repo".to_owned(), "read:packages".to_owned()]),
+            vec!["repo"]
+        );
     }
 
     #[test]

@@ -12,7 +12,8 @@ use uuid::Uuid;
 
 use super::port::{CiRun, DeliveryEvidence, OpenPull, OpenPullRequests};
 use crate::organizations::port::{
-    BuildFacts, ProjectKitParts, Pull, StatusContributor, StatusPart, StatusSource, build_facts,
+    BuildFacts, ProjectKitParts, ProjectPathOwner, Pull, StatusContributor, StatusPart,
+    StatusSource, build_facts,
 };
 
 /// CI runs read for the last build, newest first.
@@ -35,6 +36,14 @@ inventory::submit! {
         signals: &["stuck", "nobody", "threads", "quiet"],
         stages: &[],
         opens: &[],
+    }
+}
+
+// The project's path is drawn by the Git kit (activity-mfe `overviewPath`):
+// without it a project's status has no path (ADR-0079 §5).
+inventory::submit! {
+    ProjectPathOwner {
+        kit: super::overview_block::GIT_KIT,
     }
 }
 

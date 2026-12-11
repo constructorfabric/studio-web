@@ -42,19 +42,36 @@ fn the_builtin_screens_are_today_s_tabs() {
             ("Open pull requests".to_owned(), Some("/tests".to_owned()))
         ]
     );
-    // Connections, the project's People and Artifacts are the shell's
-    // (ADR-0071 step 6): no kit brings them.
+    // Connections and the project's People are the shell's (ADR-0071 step 6):
+    // no kit brings them. Artifacts -- what artifact-ingest synced from the
+    // repositories -- is the Git kit's since 2026-12-01: a Studio with no kit
+    // has no sync to show.
     for gone in ["org-connections", "project-team", "project-artifacts"] {
         assert!(builtin_catalogue().iter().all(|k| k.slug != gone), "{gone}");
     }
     assert_eq!(
         screens("project-git"),
-        [("Activity".to_owned(), Some("/projects/activity".to_owned()))]
+        [
+            ("Activity".to_owned(), Some("/projects/activity".to_owned())),
+            (
+                "Artifacts".to_owned(),
+                Some("/projects/artifacts".to_owned())
+            )
+        ]
     );
     // The Spec graph kit's one tab, drawn by spec-graph-mfe.
     assert_eq!(
         screens("spec-graph"),
         [("Spec graph".to_owned(), Some("/spec-graph".to_owned()))]
+    );
+    // Vendor code is a project type over other kits' tabs; its one screen is
+    // the vendor organization's snapshots, drawn by vendor-code-mfe.
+    assert_eq!(
+        screens("vendor-code"),
+        [(
+            "Vendor snapshots".to_owned(),
+            Some("/vendor-snapshots".to_owned())
+        )]
     );
     // Issues went to the Project model, as Open questions; Timeline to
     // Planning, with no `needs` (ADR-0071 step 4); Activity to Git
@@ -449,21 +466,21 @@ type = "directory"
 fn builtin_kits_and_the_portal_s_mfes_name_each_other() {
     use std::collections::BTreeSet;
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../studio-frontend/src-app/mfe_packages");
-    let Ok(dirs) = std::fs::read_dir(&root) else {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // `src-app/mfe_packages/<package>/` and `kits/<slug>/mfe/`, by package.
+    let packages = crate::kits_layout::portal_mfe_packages(root);
+    if packages.is_empty() {
         // A checkout without the frontend (a crate-only build) has nothing to
         // hold the manifests to.
         return;
-    };
+    }
     // (package, kit) and (package, route, kit), as the portal declares them.
     let mut portal: BTreeSet<(String, String)> = BTreeSet::new();
     let mut portal_routes: BTreeSet<(String, String, String)> = BTreeSet::new();
-    for dir in dirs.flatten() {
-        let Ok(body) = std::fs::read_to_string(dir.path().join("mfe.json")) else {
+    for (package, dir) in packages {
+        let Ok(body) = std::fs::read_to_string(dir.join("mfe.json")) else {
             continue;
         };
-        let package = dir.file_name().to_string_lossy().into_owned();
         let doc: serde_json::Value = serde_json::from_str(&body).unwrap();
         for ext in doc["extensions"].as_array().into_iter().flatten() {
             let Some(kit) = ext["presentation"]["kit"].as_str() else {

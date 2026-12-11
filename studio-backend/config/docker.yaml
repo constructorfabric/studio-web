@@ -1043,6 +1043,10 @@ gears:
       # Orca runtime: off, like the k8s profile — a portal session runs the
       # assistants without it, and Orca is Constructor Studio Desktop's.
       orca_enabled: false
+      # Open an IDE only from Construct Browser (studio_session/device.rs).
+      # Only the launch is checked here: a Docker session's port is opened by
+      # the browser directly, past the backend.
+      require_construct_browser: ${STUDIO_IDE_REQUIRES_CONSTRUCT:-false}
       # ADR-0022: mint the per-session S2S control token and inject
       # STUDIO_THEIA_S2S_TOKEN + STUDIO_GATEWAY_URL into the session container,
       # so the forwarder self-arms and the studio-theia gear can dial the node.
@@ -1051,6 +1055,18 @@ gears:
       # on the HOST, so 127.0.0.1 would be the backend itself. Reach siblings
       # via the host gateway (Docker Desktop provides this name automatically).
       control_reach_host: "host.docker.internal"
+      # Opt-in extras for every session container, all empty unless
+      # docker-compose.glasshouse.yml sets them (comma-separated; see
+      # studio_session/config.rs). The Glasshouse override binds the HOST
+      # DOCKER SOCKET into sessions: root on the host, demo host only.
+      docker_extra_binds: "${STUDIO_SESSION_EXTRA_BINDS:-}"
+      docker_extra_env: "${STUDIO_SESSION_EXTRA_ENV:-}"
+      docker_extra_groups: "${STUDIO_SESSION_DOCKER_GROUPS:-}"
+      docker_extra_networks: "${STUDIO_SESSION_EXTRA_NETWORKS:-}"
+      # The IDE's boundary policy (#1146), JSON, handed to every session as
+      # STUDIO_IDE_BOUNDARY; docker-compose.glasshouse.yml sets the Glasshouse
+      # one. Single-quoted: the JSON holds `"` and no `'`. Empty: none.
+      ide_boundary: '${STUDIO_IDE_BOUNDARY:-}'
 
   # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
   # Every call goes out on the CALLER's key: their profile key, else an AI

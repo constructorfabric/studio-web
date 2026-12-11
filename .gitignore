@@ -44,3 +44,7 @@ local-run/
 # Python bytecode (e.g. studio-backend/scripts/graph-storage-bench)
 __pycache__/
 *.py[cod]
+
+# The frontend install links kits/node_modules to studio-frontend/node_modules
+# (studio-frontend/scripts/link-kits-node-modules.mjs).
+/kits/node_modules

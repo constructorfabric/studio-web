@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "gears-project",
+  "version": "0.1.0",
   "name": "Gears",
   "description": "Compose a product from Gears, configure its components and ship it through Releases.",
   "publisher": "Constructor Fabric",

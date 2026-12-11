@@ -34,12 +34,15 @@
 //! are built and pushed before a deploy, by CI or by the desktop.
 
 pub(crate) mod build; // a product built by Studio in the organization's cluster (ADR-0048 §9)
+mod build_detect; // an own build proposed from the repository's Dockerfiles and chart
 mod build_records; // a project's build records, kept in its organization's model
+mod build_refs; // the refs a project's build can take, read from its checkout
 mod cli; // the build Job's steps on the command line (the command-line port, ADR-0079)
 /// A cluster connection's driver, contributed through studio-connector's
 /// connector-driver port (ADR-0079).
 pub(crate) mod cluster_driver;
 mod database;
+mod default_chart; // the chart an own build without one of its own deploys with (ADR-0054 §7)
 mod deploy;
 mod failure; // why a build or a deploy failed, and the action that fixes it (#1054)
 mod gear_overrides; // a configuration secret that sets a gear's field the description sets
@@ -49,6 +52,7 @@ pub(crate) mod images_sink; // a pipeline's published images, recorded (ADR-0062
 mod inbox; // deploys awaiting approval in the Inbox tool (the Inbox port, ADR-0079)
 pub(crate) mod infra; // a product's infra services, placed and installed with it (ADR-0064)
 mod mcp;
+mod mcp_ship; // build, follow and deploy a branch from an agent (docs/mcp.md)
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
     crate::mcp::sdk::ToolSet {

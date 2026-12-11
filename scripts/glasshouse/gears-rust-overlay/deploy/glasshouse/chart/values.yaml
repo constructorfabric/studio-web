@@ -1,0 +1,27 @@
+# The project's binding to the environment sets `gearName` and `host`
+# (PUT /studio-environments/v1/bindings, values); the deploy sets
+# `gear.image.*` to the built image and `global.imagePullSecrets` when the
+# environment has a registry login.
+gearName: ""          # REQUIRED: the gear, the build arg GEAR, e.g. simple-user-settings
+host: ""              # REQUIRED: the Studio host, e.g. studio-glasshouse.cfabric.org
+# Where people open what this release runs. The Ingress carries it as the
+# annotation studio.constructor.tech/url, which Studio reads after the deploy
+# ("Open the product" on Releases). Empty: the gear's routes,
+# https://<host><pathPrefix>/v1/<gearName>/.
+studio:
+  url: ""
+ingressClassName: traefik
+# The example server's api-gateway: bind 0.0.0.0:8087, prefix_path /api (the
+# Dockerfile writes both), so the gear answers at /api/v1/<gear>/... and the
+# ingress strips nothing.
+port: 8087
+pathPrefix: /api
+global:
+  imagePullSecrets: []
+gear:
+  image:
+    repository: ""
+    tag: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 512Mi }

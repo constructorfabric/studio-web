@@ -1,7 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
 
 /** Named, single-outlet placements owned by the host. */
-export type KitContentSlotName = 'project.overview.content' | 'organization.overview.content' | 'organization.inbox.content';
+export type KitContentSlotName =
+  | 'project.overview.lead'
+  | 'project.overview.content'
+  | 'project.overview.side'
+  | 'organization.overview.content'
+  | 'organization.inbox.content';
 
 export const KIT_CONTENT_SLOT_EVENT = 'studio:kit-content-slot';
 

@@ -10,10 +10,10 @@ use serde_json::json;
 use toolkit_security::SecurityContext;
 
 use crate::studio_theia::sdk::{
-    EnqueueOperation, EnqueueOperationResult, InstallKit, InstallKitResult, NotifyEditor,
-    NotifyEditorResult, OpenDocument, OpenDocumentResult, OpenInEditor, OpenInEditorResult,
-    OperationDeltas, OperationSnapshot, RepositoryDescriptor, RuntimeStatus, SessionInfo,
-    SessionTarget, TheiaControlClientV1, TheiaControlError,
+    AgentAsk, AgentRun, AgentRunQuery, EnqueueOperation, EnqueueOperationResult, InstallKit,
+    InstallKitResult, NotifyEditor, NotifyEditorResult, OpenDocument, OpenDocumentResult,
+    OpenInEditor, OpenInEditorResult, OperationDeltas, OperationSnapshot, RepositoryDescriptor,
+    RuntimeStatus, SessionInfo, SessionTarget, TheiaControlClientV1, TheiaControlError,
 };
 use crate::studio_theia::service::TheiaService;
 
@@ -142,5 +142,23 @@ impl TheiaControlClientV1 for TheiaControlLocalClient {
         request: &InstallKit,
     ) -> Result<InstallKitResult, TheiaControlError> {
         self.service.call(ctx, target, "installKit", request).await
+    }
+
+    async fn ask_agent(
+        &self,
+        ctx: &SecurityContext,
+        target: &SessionTarget,
+        request: &AgentAsk,
+    ) -> Result<AgentRun, TheiaControlError> {
+        self.service.call(ctx, target, "agentAsk", request).await
+    }
+
+    async fn get_agent_run(
+        &self,
+        ctx: &SecurityContext,
+        target: &SessionTarget,
+        query: &AgentRunQuery,
+    ) -> Result<AgentRun, TheiaControlError> {
+        self.service.call(ctx, target, "agentRun", query).await
     }
 }

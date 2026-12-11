@@ -79,14 +79,18 @@ describe('Project › Activity', () => {
     await waitFor(() => expect(screen.queryByText('Commented')).toBeNull());
   });
 
-  it('folds a run of checks into one row that opens to its documents under the list', async () => {
+  it('folds a run of checks into one row that opens to its documents in place, under that row', async () => {
     service.activity = feed([check('a'), check('b'), check('c')]);
     render(<ActivityScreen projectId="p1" t={t} language="en" />);
     await screen.findByText('run_documents:3');
     expect(screen.queryByText('doc-b.md')).toBeNull();
-    fireEvent.click(document.querySelector('[data-activity-run-toggle]')!);
+    const toggle = document.querySelector('[data-activity-run-toggle]') as HTMLElement;
+    fireEvent.click(toggle);
     expect(screen.getByText('doc-b.md')).toBeTruthy();
-    expect(document.querySelector('[data-list-grid="activity"] [data-activity-run]')).toBeNull();
+    const detail = document.querySelector('[data-list-grid="activity"] [data-activity-run]')?.closest('tr');
+    expect(detail?.hasAttribute('data-grid-row-detail')).toBe(true);
+    expect(detail?.previousElementSibling).toBe(toggle.closest('tr'));
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('searches every column, a run’s documents too, and says when nothing matched', async () => {

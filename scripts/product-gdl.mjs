@@ -18,7 +18,7 @@
 //   node scripts/product-gdl.mjs --gears /tmp/gears.json --gears-rust ../gears-rust --image studio-backend
 //
 // The product file is <repo>/product.gdl. Its sources are `studio-backend`
-// (this repository's gears) and `gears-rust`, a checkout beside the
+// (this repository's gears), `kits` (the gears in a kit's own folder) and `gears-rust`, a checkout beside the
 // repository (`../gears-rust`), as the desktop corpus lays them out.
 // `cargo test` (assembly::product_description) fails when the file names
 // other gears than the binary links.
@@ -43,7 +43,9 @@ if (basename(gearsRust) !== "gears-rust") throw new Error("the gears-rust checko
 const at = image
   ? { repo: "/w/studio-web", gearsRust: "/w/gears-rust" }
   : { repo, gearsRust };
-const roots = [at.gearsRust, `${at.repo}/studio-backend`];
+// `kits`: a kit's gears are described in its own folder,
+// kits/<slug>/backend/<gear>/gear.gdl (still cf-studio-backend's modules).
+const roots = [at.gearsRust, `${at.repo}/studio-backend`, `${at.repo}/kits`];
 const productPath = `${at.repo}/product.gdl`;
 
 /** The engine command, with `args`, as a [program, args] pair. */
@@ -167,6 +169,7 @@ try {
     name: "Constructor Studio",
     sources: [
       { id: "studio-backend", at: "studio-backend" },
+      { id: "kits", at: "kits" },
       { id: "gears-rust", at: relative(at.repo, at.gearsRust).replace(/\\/g, "/") },
     ],
   });

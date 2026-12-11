@@ -20,10 +20,12 @@ export {
   kitAvailable,
   typeAvailable,
   routeAvailable,
+  routeRefusal,
   shellTabsOf,
   useScreenAvailability,
   type AvailableScreens,
   type ScreenAvailability,
+  type ScreenRefusal,
   type ShellTab,
 } from './host/screens';
 export { STUDIO_MFE_ENTRY_IFRAME } from './host/hostTypes';
@@ -61,6 +63,7 @@ export {
 } from './host/chainOutcome';
 export { useNotify } from './host/useNotify';
 export { KitContentSlot, KIT_CONTENT_SLOT_EVENT, type KitContentSlotName } from './host/KitContentSlot';
+export { OverviewSideNote, OverviewSideSection, overviewSideClasses, type OverviewSideSectionProps } from './overview/OverviewSideSection';
 export {
   BUILT_PREVIEWS_DIR,
   BUILT_PREVIEWS_INDEX,
@@ -159,6 +162,14 @@ export {
   type CreateTenantBody,
 } from './accounts/AccountsApiService';
 export {
+  TenantRemovalApiService,
+  ORGANIZATIONS_API_BASE_URL,
+  confirmsName,
+  organizationRemovalPath,
+  projectRemovalPath,
+  workspaceRemovalPath,
+} from './accounts/TenantRemovalApiService';
+export {
   TENANT_TYPES,
   CHILDREN_PAGE_LIMIT,
   type Tenant,
@@ -193,6 +204,7 @@ export {
   screenText,
   type ScreenText,
 } from './i18n/screenText';
+export { useScreenLanguage } from './i18n/screenLanguage';
 export { errorMessage } from './errors/message';
 export { typeAbsence, type TypeAbsence } from './errors/typeAbsent';
 export { kitAbsent, KIT_NOT_INSTALLED, type KitAbsence } from './errors/kitAbsent';
@@ -421,5 +433,20 @@ export {
 } from './components/componentType';
 
 export { onFrameMessage } from './frames/frameMessages';
+// Which key an LLM-backed action runs on (issue #1130): the caller's keys and the picker.
+export {
+  LLM_API_BASE_URL,
+  ModelKeysApiService,
+  PROFILE_MODEL_KEYS_VIEW,
+  isNoKeyRefusal,
+  openProfileModelKeys,
+  keyInUse,
+  keyToSend,
+  useModelKeys,
+  type ModelKey,
+  type ModelKeyList,
+  type ModelKeyScope,
+} from './llm/modelKeys';
+export { ModelKeyPicker, type ModelKeyPickerProps } from './llm/ModelKeyPicker';
 // A list on the kit's DataGrid (#1076) has its own entry, `@constructor-studio/mfe-shared/grid`
 // (`grid.ts`), so importing this one does not load the kit's DataGrid.

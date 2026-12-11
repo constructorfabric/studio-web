@@ -833,6 +833,7 @@ async fn upsert_build(
         images: req.images.into_iter().map(|i| (i.app, i.image)).collect(),
         chart_ref: req.chart_ref,
         chart_version: req.chart_version,
+        charts: Vec::new(),
         description_revision: req.description_revision,
         place: Default::default(),
     };

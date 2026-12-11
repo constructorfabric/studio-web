@@ -704,10 +704,52 @@ async fn list_types(
         .map_err(|error| CanonicalError::internal(error.to_string()).create())?;
     let gts = super::gts::catalog_of(&ontology);
     Ok(Json(TypesResponse {
-        ontology: with_origins(ontology.into_document()),
+        ontology: with_writers_off(
+            with_origins(ontology.into_document()),
+            &crate::composition::gears_off(),
+        ),
         can_edit_model,
         gts,
     }))
+}
+
+/// Mark `meta.writer_off = true` on every type a gear this deployment does
+/// not run holds (`meta.held_by`, `STUDIO_KITS_ENABLED`): nobody writes it
+/// here, so a portal draws no tab for it. A minimal Studio drew empty tabs
+/// like `repository_file` from an organization's model (2026-12-01).
+fn with_writers_off(mut ontology: Value, gears_off: &[&str]) -> Value {
+    if gears_off.is_empty() {
+        return ontology;
+    }
+    if let Some(entities) = ontology.get_mut("entities").and_then(Value::as_array_mut) {
+        for e in entities {
+            let held_by = e.pointer("/meta/held_by").and_then(Value::as_str);
+            if held_by.is_some_and(|gear| gears_off.contains(&gear)) {
+                e["meta"]["writer_off"] = Value::Bool(true);
+            }
+        }
+    }
+    ontology
+}
+
+#[cfg(test)]
+mod writers_off_tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_type_a_stopped_gear_holds_is_marked_and_no_other() {
+        let doc = json!({"entities": [
+            {"id": "repository-file", "meta": {"held_by": "studio-artifact-ingest"}},
+            {"id": "gear", "meta": {"held_by": "studio-components-catalog"}},
+            {"id": "person"},
+        ]});
+        let out = super::with_writers_off(doc.clone(), &["studio-artifact-ingest"]);
+        assert_eq!(out["entities"][0]["meta"]["writer_off"], json!(true));
+        assert!(out["entities"][1]["meta"].get("writer_off").is_none());
+        assert!(out["entities"][2].get("meta").is_none());
+        // Every kit running: the document is left as it is.
+        assert_eq!(super::with_writers_off(doc.clone(), &[]), doc);
+    }
 }
 
 /// Mark Studio's own types `meta.origin = "studio"` in the document a

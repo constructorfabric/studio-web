@@ -41,7 +41,16 @@ export interface ModelEntity {
   /** `held_by`: the gear whose records this type's objects are; `origin`
    *  (`upload`, `organization`, `studio`, `kit`) and `upload`: where it came
    *  from; `kit` and `kit_version`: the kit that brought it (ADR-0067 §6). */
-  meta?: { declared_by?: string; held_by?: string; origin?: string; upload?: string; kit?: string; kit_version?: string } | null;
+  meta?: {
+    declared_by?: string;
+    held_by?: string;
+    origin?: string;
+    upload?: string;
+    kit?: string;
+    kit_version?: string;
+    /** Set by the server on a type a gear this deployment does not run holds. */
+    writer_off?: boolean;
+  } | null;
 }
 
 /** A payload field of an entity, own or inherited, with what a screen needs to edit it. */
@@ -114,7 +123,15 @@ function build(
   studioTypes: string[] = [],
   gts: GtsCatalog = { types: {}, relations: {} },
 ): DomainModel {
-  return { entities, byId: new Map(entities.map((e) => [e.id, e])), buckets, canEdit, source, studioTypes: new Set(studioTypes), gts };
+  return {
+    entities,
+    byId: new Map(entities.map((e) => [e.id, e])),
+    buckets,
+    canEdit,
+    source,
+    studioTypes: new Set(studioTypes),
+    gts,
+  };
 }
 
 /** What `GET /studio-domain-model/v1/types` answers, as the prototype's

@@ -982,6 +982,26 @@ async fn read_reachable_project(
     })
 }
 
+/// The caller acting in the organization the project belongs to, once the
+/// project is shown to be the caller's. The `organization_id` a request
+/// names is not trusted for it: on Dev a plan of a Constructor Fabric
+/// project asked "in" Acronis was answered from Acronis's catalogue
+/// (2026-12-01). Without account management, the named one stands.
+async fn project_org(
+    ports: &Ports,
+    ctx: &SecurityContext,
+    asked: SecurityContext,
+    project_id: Uuid,
+) -> SecurityContext {
+    match ports
+        .hub
+        .get::<dyn account_management_sdk::AccountManagementClient>()
+    {
+        Ok(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, project_id).await,
+        Err(_) => asked,
+    }
+}
+
 /// `GET /plan?project_id=`: everything read on the server.
 async fn get_project_plan(
     Extension(ctx): Extension<SecurityContext>,
@@ -993,6 +1013,7 @@ async fn get_project_plan(
     // The project is shown to be the caller's, then the kit is asked, before
     // anything is read for it.
     let workspace_id = project_workspace(&ports.documents()?, &ctx, project_id).await?;
+    let org = project_org(&ports, &ctx, org, project_id).await;
     require_spec_mapping(&ports, &ctx, project_id).await?;
     let ProjectReading {
         vocabulary,
@@ -1052,6 +1073,7 @@ async fn list_product_findings(
     // the code is read beside the documents: the two are the slow halves of
     // this answer and neither needs the other.
     let workspace_id = project_workspace(&ports.documents()?, &ctx, project_id).await?;
+    let org = project_org(&ports, &ctx, org, project_id).await;
     require_spec_mapping(&ports, &ctx, project_id).await?;
     let project = project_id.to_string();
     let (reading, code) = tokio::join!(

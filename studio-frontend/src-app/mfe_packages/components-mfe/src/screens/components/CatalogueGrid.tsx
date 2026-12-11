@@ -34,7 +34,7 @@ import { categoriesOf, filterCatalogue, nameOf, rowFacts, schemaFor, type RowFac
 import { COMPONENT_KIND_LABELS, NOT_COMPONENTS, inKindFilter, kindChips } from '../../model/component-kinds';
 import { readinessOf } from '../../model/readiness';
 import { reviewCounts, reviewOf, type ReviewPart } from '../../model/review-summary';
-import { catalogueComponentType, ComponentTypeIcon } from '@constructor-studio/mfe-shared';
+import { catalogueComponentType, ComponentTypeIcon, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import { hostsOf, typeCounts } from '../../model/component-page';
 import { useScope, type Text } from './common';
 import { ComponentTile, TypeBadge, ViewFromPreference, tilesPlugin, typeLabel, useVisibleRows } from './ComponentCards';
@@ -200,10 +200,12 @@ const ReadinessColumn: React.FC<{ item: CatalogueRow }> = ({ item }) => {
   return f ? <ReadinessCell values={f.values} t={t} /> : null;
 };
 
-const DownloadsCell: React.FC<{ item: CatalogueRow }> = ({ item }) =>
-  item.node.value.downloads != null ? (
-    <div className={styles.num}>{Number(item.node.value.downloads).toLocaleString('en-US')}</div>
+const DownloadsCell: React.FC<{ item: CatalogueRow }> = ({ item }) => {
+  const language = useScreenLanguage();
+  return item.node.value.downloads != null ? (
+    <div className={styles.num}>{Number(item.node.value.downloads).toLocaleString(language)}</div>
   ) : null;
+};
 
 const ReviewColumn: React.FC<{ item: CatalogueRow }> = ({ item }) => {
   const { t, facts } = useCatalogueCells();

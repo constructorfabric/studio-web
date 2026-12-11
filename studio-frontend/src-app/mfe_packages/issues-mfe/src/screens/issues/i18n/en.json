@@ -6,6 +6,7 @@
   "documents_one": "{count} document",
   "documents_many": "{count} documents",
   "build_title": "Reads every document not yet read at its current revision, on your own model key, four at once",
+  "build_no_key_title": "No model key to build on: add one with \"Add a key\" beside this button",
   "build_timed": "timed on earlier builds",
   "build_guess": "a first guess",
   "building": "Building…",

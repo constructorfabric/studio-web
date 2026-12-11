@@ -15,7 +15,66 @@ impl MigratorTrait for Migrator {
             Box::new(m0001::Migration),
             Box::new(m0002::Migration),
             Box::new(m0003::Migration),
+            Box::new(m0004::Migration),
         ]
+    }
+}
+
+/// The languages of each project source, counted once per synced commit
+/// (see [`super::source_languages`]).
+mod m0004 {
+    use toolkit_db::sea_orm_migration::prelude::*;
+    use toolkit_db::sea_orm_migration::sea_orm;
+    use toolkit_db::sea_orm_migration::sea_orm::ConnectionTrait;
+
+    const ONLY_POSTGRES: &str =
+        "studio-artifact-ingest migrations: only PostgreSQL is supported (see the module docs)";
+
+    pub struct Migration;
+
+    impl MigrationName for Migration {
+        fn name(&self) -> &str {
+            "m0004_studio_source_languages"
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MigrationTrait for Migration {
+        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            if manager.get_database_backend() != sea_orm::DatabaseBackend::Postgres {
+                return Err(DbErr::Custom(ONLY_POSTGRES.to_owned()));
+            }
+            manager
+                .get_connection()
+                .execute_unprepared(
+                    r"
+-- One row per (project, repository): the languages at `commit`, replaced
+-- when a sync reads another commit. A cache: dropping a row only costs a
+-- recount.
+CREATE TABLE IF NOT EXISTS studio_source_languages (
+    tenant_id      UUID   NOT NULL,
+    repository     TEXT   NOT NULL,
+    commit_sha     TEXT   NOT NULL,
+    computed_at_ms BIGINT NOT NULL,
+    languages      JSONB  NOT NULL DEFAULT '[]'::jsonb,
+    PRIMARY KEY (tenant_id, repository)
+)
+",
+                )
+                .await?;
+            Ok(())
+        }
+
+        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            if manager.get_database_backend() != sea_orm::DatabaseBackend::Postgres {
+                return Err(DbErr::Custom(ONLY_POSTGRES.to_owned()));
+            }
+            manager
+                .get_connection()
+                .execute_unprepared("DROP TABLE IF EXISTS studio_source_languages")
+                .await?;
+            Ok(())
+        }
     }
 }
 

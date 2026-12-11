@@ -13,11 +13,12 @@ beforeAll(() => {
   globalThis.PointerEvent ??= MouseEvent as unknown as typeof PointerEvent;
 });
 
-const { translations, service, scope, sendToHost } = vi.hoisted(() => ({
+const { translations, service, scope, sendToHost, openProfileModelKeys } = vi.hoisted(() => ({
   translations: vi.fn(),
   scope: { project: 'p1' as string | null, workspace: { id: 'w1' } as { id: string } | null },
   service: {} as Record<string, unknown>,
   sendToHost: vi.fn(),
+  openProfileModelKeys: vi.fn(),
 }));
 
 vi.mock('../../i18n', () => ({ useIssuesTranslations: translations }));
@@ -36,6 +37,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   sendToHost,
+  openProfileModelKeys,
 }));
 
 import { IssuesScreen } from './IssuesScreen';
@@ -140,7 +142,10 @@ describe('IssuesScreen', () => {
     });
   });
 
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+    delete service.keys;
+  });
 
   it("says what stops a build and lists the server's queue with its status", async () => {
     render(<IssuesScreen bridge={bridge()} />);
@@ -269,6 +274,30 @@ describe('IssuesScreen', () => {
     render(<IssuesScreen bridge={bridge()} />);
     await waitFor(() => expect(document.querySelector('[data-kit-absent="project-domain-model"]')).toBeTruthy());
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('with no key says so once, turns the build off, and "Add a key" opens the profile', async () => {
+    const refusal =
+      'No anthropic, openai or token-factory key for you: add one to your Studio profile, or connect one (for yourself or this workspace) under Connections.';
+    Object.assign(service, {
+      // `useModelKeys` reads `keys.fetch`: the person has none.
+      keys: query({ items: [], total: 0 })(),
+      model: query({
+        build: { running: false, documents: 2, done: 0, candidates: 0, judged: 0, error: refusal },
+        documents: [{ path: 'docs/a.md', revision: 'r1', state: 'extracted', facts: 0, dropped: 0 }],
+        facts: [],
+        unread_documents: 0,
+      }),
+    });
+    render(<IssuesScreen bridge={bridge()} />);
+    await waitFor(() => expect(document.querySelector('[data-model-key-add]')).toBeTruthy());
+    const build = document.querySelector('[data-build-button]') as HTMLButtonElement;
+    expect(build.disabled).toBe(true);
+    expect(build.title).toBe('build_no_key_title');
+    expect(screen.queryByText(/No anthropic/)).toBeNull();
+    expect(document.querySelector('[data-build-line]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-model-key-add]')!);
+    expect(openProfileModelKeys).toHaveBeenCalledTimes(1);
   });
 
   it('asks for a project when none is open', () => {

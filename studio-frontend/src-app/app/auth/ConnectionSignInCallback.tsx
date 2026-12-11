@@ -21,13 +21,18 @@ import {
   type CallbackParams,
   type ConnectionTestDto,
 } from '@constructor-studio/mfe-shared';
+import { useShellText } from '@/app/i18n/shellTranslations';
+
+/** Stands for the account while the "connected" sentence is split around its bold name. */
+const ACCOUNT = '\u0000';
 
 /** Whether the address is the callback page. */
 export function isConnectionSignInCallback(pathname: string = window.location.pathname): boolean {
   return pathname === SIGN_IN_CALLBACK_PATH;
 }
 
-type Outcome = { kind: 'working' } | { kind: 'done'; test: ConnectionTestDto } | { kind: 'failed'; reason: string };
+/** A failure's reason; `null` when nothing came back, worded at render in the chosen language. */
+type Outcome = { kind: 'working' } | { kind: 'done'; test: ConnectionTestDto } | { kind: 'failed'; reason: string | null };
 
 // The code is single-use; read once, before anything can rewrite the address.
 let arrived: CallbackParams | null = null;
@@ -45,13 +50,14 @@ export function resetConnectionSignInArrivalForTests(): void {
 }
 
 export const ConnectionSignInCallback: React.FC = () => {
+  const t = useShellText();
   const [params] = useState(takeArrival);
   const [back] = useState(takeSignInReturn);
   const [outcome, setOutcome] = useState<Outcome>(() =>
     params.kind === 'refused'
       ? { kind: 'failed', reason: params.reason }
       : params.kind === 'empty'
-        ? { kind: 'failed', reason: 'Nothing came back from the sign-in. Start it again.' }
+        ? { kind: 'failed', reason: null }
         : { kind: 'working' }
   );
 
@@ -76,25 +82,31 @@ export const ConnectionSignInCallback: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [outcome, back]);
 
+  const [connectedBefore, connectedAfter = ''] =
+    outcome.kind === 'done'
+      ? t('login_callback_done', { connection: outcome.test.connection.label, account: ACCOUNT }).split(ACCOUNT)
+      : [''];
+
   return (
     <main className="flex h-full items-center justify-center p-6" data-connection-sign-in-callback>
       <div className="flex max-w-lg flex-col gap-3 rounded-lg border border-border p-6 text-sm">
-        <h2 className="text-lg font-semibold">Connecting your account</h2>
-        {outcome.kind === 'working' && <p className="text-muted-foreground">Finishing the sign-in…</p>}
+        <h2 className="text-lg font-semibold">{t('login_callback_title')}</h2>
+        {outcome.kind === 'working' && <p className="text-muted-foreground">{t('login_callback_working')}</p>}
         {outcome.kind === 'done' && (
           <p>
-            Connected {outcome.test.connection.label} as{' '}
-            <strong>{outcome.test.display_name ?? outcome.test.account}</strong>. Taking you back…
+            {connectedBefore}
+            <strong>{outcome.test.display_name ?? outcome.test.account}</strong>
+            {connectedAfter}
           </p>
         )}
         {outcome.kind === 'failed' && (
           <p role="alert" className="text-destructive">
-            {outcome.reason}
+            {outcome.reason ?? t('login_callback_empty')}
           </p>
         )}
         <p>
           <a className="underline" href={back}>
-            ← Back
+            {t('login_callback_back')}
           </a>
         </p>
       </div>

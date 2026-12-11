@@ -5,26 +5,33 @@
 
 # node 24 to match .nvmrc and the CI jobs.
 FROM node:24-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS build
-WORKDIR /src
+WORKDIR /src/studio-frontend
 # The manifests-first layer-cache trick the prototype used does not survive
 # npm workspaces: `npm ci` walks every workspace's package.json
-# (src-app/mfe_packages/*), so the full tree has to be present before install.
+# (src-app/mfe_packages/* and a kit's ../kits/*/mfe), so the full tree has to
+# be present before install.
 COPY studio-frontend/ ./
+COPY kits/ ../kits/
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 COPY studio-frontend/nginx.conf.template /etc/nginx/templates/default.conf.template
 ENV BACKEND_HOST=studio-backend:8090
-COPY --from=build /src/dist/ /usr/share/nginx/html/
+COPY --from=build /src/studio-frontend/dist/ /usr/share/nginx/html/
 COPY studio-frontend/docker/10-runtime-env.sh /docker-entrypoint.d/10-runtime-env.sh
 # Sourced by the entrypoint before the template is rendered: the backend's
 # resolver and absolute name (see nginx.conf.template).
 COPY studio-frontend/docker/15-backend-upstream.envsh /docker-entrypoint.d/15-backend-upstream.envsh
+# Sourced likewise: the Construct Browser gate (STUDIO_REQUIRES_CONSTRUCT) and
+# the page it answers with (docker/16-construct-gate.envsh).
+COPY studio-frontend/docker/16-construct-gate.envsh /docker-entrypoint.d/16-construct-gate.envsh
+COPY studio-frontend/docker/construct-browser.html /usr/share/nginx/html/construct-browser.html
 USER root
 # apk upgrade: see Dockerfile.
 RUN apk upgrade --no-cache \
  && chmod +x /docker-entrypoint.d/10-runtime-env.sh /docker-entrypoint.d/15-backend-upstream.envsh \
+    /docker-entrypoint.d/16-construct-gate.envsh \
  && touch /usr/share/nginx/html/env.js \
  && chown 101:101 /usr/share/nginx/html/env.js
 USER 101

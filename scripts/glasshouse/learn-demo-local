@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# learn-demo-local — build a Learn fragment's preview image from the session's
+# checkout and run it on this host, replacing the one that ran before.
+#
+#   learn-demo-local [--app <app>]               build + run
+#   learn-demo-local --build-only [--app <app>]  build the image only (pre-warm)
+#   learn-demo-local --rollback [--app <app>]    put the previous run back
+#   learn-demo-local --stop [--app <app>]        remove the running preview
+#
+# The one-host twin of Studio's own build in Kubernetes (docs/glasshouse/
+# learn-demo.md): the same deploy/glasshouse/Dockerfile (scripts/glasshouse/
+# learn-overlay in studio-web), built by the HOST's Docker through
+# /var/run/docker.sock, which only docker-compose.glasshouse.yml mounts into a
+# session -- that socket is root on the host. pnpm's store stays in BuildKit's
+# cache between builds, so a repeat build installs offline.
+#
+# BuildKit: the Dockerfile uses RUN --mount. With `docker buildx` here it
+# builds directly; without it (the session image ships the static docker CLI
+# only) it streams the checkout as a tar into a docker:cli container on the
+# host, whose buildx drives the same daemon.
+#
+# Env:
+#   LEARN_DIR                the Learn checkout (default: the git top level of $PWD)
+#   LEARN_DEMO_APP           the app under apps/ (default learner-app; --app wins)
+#   LEARN_DEMO_FRAGMENT      the fragment's name if not the app's (instructor-reports
+#                            is learn-instructor-reports)
+#   LEARN_DEMO_VERSION       the version it is built and served as (default glasshouse)
+#   LEARN_DEMO_PORT          host port (default 8095)
+#   LEARN_DEMO_PUBLIC_HOST   host name the browsers use, for the printed URL
+#   LEARN_DEMO_UPSTREAM      Learn's backend (default https://dev-constructor.dev)
+#   LEARN_DEMO_DOCKERFILE    the Dockerfile, from the checkout's root
+#                            (default deploy/glasshouse/Dockerfile)
+#   LEARN_DEMO_RUN_TESTS     1 runs the app's unit tests in the build
+#   LEARN_DEMO_NPMRC         an npmrc with a Nexus token, passed as a BuildKit secret
+#   LEARN_DEMO_BUILDX_IMAGE  the fallback builder image (default docker:29-cli)
+set -euo pipefail
+
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
+
+mode=deploy
+app=${LEARN_DEMO_APP:-learner-app}
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --build-only) mode=build; shift ;;
+        --rollback) mode=rollback; shift ;;
+        --stop) mode=stop; shift ;;
+        --app) [ $# -ge 2 ] || usage; app=$2; shift 2 ;;
+        --app=*) app=${1#--app=}; shift ;;
+        -h|--help) usage 0 ;;
+        *) echo "learn-demo-local: unknown argument $1" >&2; usage ;;
+    esac
+done
+case "$app" in
+    *[!a-z0-9-]*|'') echo "learn-demo-local: '$app' is not an app name (a directory under apps/)" >&2; exit 2 ;;
+esac
+
+fragment=${LEARN_DEMO_FRAGMENT:-$app}
+version=${LEARN_DEMO_VERSION:-glasshouse}
+port=${LEARN_DEMO_PORT:-8095}
+public_host=${LEARN_DEMO_PUBLIC_HOST:-localhost}
+upstream=${LEARN_DEMO_UPSTREAM:-https://dev-constructor.dev}
+dockerfile=${LEARN_DEMO_DOCKERFILE:-deploy/glasshouse/Dockerfile}
+builder_image=${LEARN_DEMO_BUILDX_IMAGE:-docker:29-cli}
+name="learn-preview-$app"
+prev="$name-prev"
+image_repo="learn-preview-$app"
+label=cf.glasshouse.learn-preview
+
+say() { printf '\033[1;36m[learn-demo]\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31m[learn-demo]\033[0m %s\n' "$*" >&2; exit 1; }
+
+need_docker() {
+    command -v docker >/dev/null || die "no docker CLI in this image"
+    docker version --format '{{.Server.Version}}' >/dev/null 2>&1 \
+        || die "cannot reach the Docker daemon: this session was not started with docker-compose.glasshouse.yml (no /var/run/docker.sock), or the session user is not in the socket's group (STUDIO_SESSION_DOCKER_GROUPS)"
+}
+
+page_url() {
+    local p=""
+    [ "$port" = 80 ] || p=":$port"
+    echo "http://$public_host$p/fragments-playground/$fragment/$version/"
+}
+
+# Wait until nginx answers on the container's own address (session and
+# preview share the default bridge), then print where it is.
+wait_ready() {
+    local ip code=000 _
+    ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$name" | awk '{print $1}')
+    for _ in $(seq 1 30); do
+        if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then
+            docker logs --tail 40 "$name" >&2 || true
+            die "$name exited during start -- logs above; \`learn-demo-local --rollback --app $app\` puts the previous one back"
+        fi
+        code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://$ip:8080/fragments-playground/$fragment/$version/" || true)
+        case "$code" in 2*) break ;; esac
+        sleep 1
+    done
+    case "$code" in
+        2*) ;;
+        *) docker logs --tail 40 "$name" >&2 || true
+           die "$name did not serve the playground within 30 s (last HTTP $code)" ;;
+    esac
+    say "up: $(page_url)"
+    say "dev's version for comparison: $(page_url | sed "s#/$version/\$#/main/#")"
+    say "sign in (paste a token of $upstream): http://$public_host$([ "$port" = 80 ] || echo ":$port")/fragments-playground/_signin/"
+}
+
+case "$mode" in
+    stop)
+        need_docker
+        if docker rm -f "$name" >/dev/null 2>&1; then say "removed $name"; else say "$name was not running"; fi
+        exit 0 ;;
+    rollback)
+        need_docker
+        docker container inspect "$prev" >/dev/null 2>&1 || die "no previous run ($prev) to roll back to"
+        docker rm -f "$name" >/dev/null 2>&1 || true
+        docker rename "$prev" "$name"
+        docker start "$name" >/dev/null
+        wait_ready
+        exit 0 ;;
+esac
+
+# ── Build ──────────────────────────────────────────────────────────────────
+root=${LEARN_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
+[ -f "$root/pnpm-workspace.yaml" ] && [ -f "$root/apps/$app/package.json" ] \
+    || die "$root is not a Learn checkout with apps/$app (cd into it, or set LEARN_DIR)"
+[ -f "$root/$dockerfile" ] \
+    || die "no $dockerfile in $root: copy studio-web scripts/glasshouse/learn-overlay/deploy into the checkout (or set LEARN_DEMO_DOCKERFILE)"
+cd "$root"
+need_docker
+
+rev=$(git rev-parse --short HEAD 2>/dev/null || echo nogit)
+dirty=""; git diff --quiet HEAD 2>/dev/null || dirty="-dirty"
+tag="$rev$dirty-$(date +%Y%m%d%H%M%S)"
+image="$image_repo:$tag"
+
+build_args=(--build-arg "APP=$app" --build-arg "FRAGMENT_VERSION=$version"
+            --build-arg "RUN_TESTS=${LEARN_DEMO_RUN_TESTS:-0}")
+[ -z "${LEARN_DEMO_FRAGMENT:-}" ] || build_args+=(--build-arg "FRAGMENT=$fragment")
+
+say "building $image from $root ($dockerfile)"
+start=$(date +%s)
+if docker buildx version >/dev/null 2>&1; then
+    secret=()
+    [ -z "${LEARN_DEMO_NPMRC:-}" ] || secret=(--secret "id=npmrc,src=$LEARN_DEMO_NPMRC")
+    docker buildx build --load -f "$dockerfile" "${build_args[@]}" "${secret[@]}" -t "$image" .
+else
+    # No buildx here: the host's daemon builds through a docker:cli container,
+    # the checkout streamed in as the context (what the Dockerfile's own
+    # ignore file leaves out is left out of the tar too).
+    say "no docker buildx in this image: building through $builder_image"
+    [ -z "${LEARN_DEMO_NPMRC:-}" ] \
+        || die "LEARN_DEMO_NPMRC needs docker buildx in the session (the fallback cannot pass a file in)"
+    tar -C "$root" -cf - \
+        --exclude=.git --exclude=node_modules --exclude=dist --exclude=dist-playground \
+        --exclude=storybook-static --exclude=.turbo --exclude=.cache . \
+      | docker run --rm -i -v /var/run/docker.sock:/var/run/docker.sock \
+          "$builder_image" docker buildx build --load -f "$dockerfile" \
+          "${build_args[@]}" -t "$image" -
+fi
+say "built $image in $(( $(date +%s) - start )) s"
+docker tag "$image" "$image_repo:latest"
+[ "$mode" = build ] && exit 0
+
+# ── Replace: current -> prev, new one in its place ─────────────────────────
+docker rm -f "$prev" >/dev/null 2>&1 || true
+if docker container inspect "$name" >/dev/null 2>&1; then
+    docker stop -t 5 "$name" >/dev/null || true
+    docker rename "$name" "$prev"
+fi
+for other in $(docker ps -q --filter "label=$label.port=$port"); do
+    say "stopping $(docker inspect -f '{{.Name}}' "$other" | tr -d /) (port $port)"
+    docker stop -t 5 "$other" >/dev/null || true
+done
+docker run -d --name "$name" \
+    --label "$label=1" --label "$label.app=$app" --label "$label.port=$port" \
+    -e "UPSTREAM_ORIGIN=$upstream" \
+    -p "$port:8080" \
+    --restart unless-stopped \
+    "$image" >/dev/null
+say "started $name from $rev$dirty"
+wait_ready
+
+# Old builds of this app beyond the running and the previous one.
+keep=$(docker inspect -f '{{.Image}}' "$name" "$prev" 2>/dev/null | sort -u)
+for id in $(docker images -q "$image_repo" | sort -u); do
+    full=$(docker image inspect -f '{{.Id}}' "$id")
+    case "$keep" in *"$full"*) continue ;; esac
+    docker rmi "$id" >/dev/null 2>&1 || true
+done

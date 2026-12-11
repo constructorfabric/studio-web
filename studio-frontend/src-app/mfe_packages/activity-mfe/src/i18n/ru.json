@@ -69,5 +69,22 @@
   "save_failed": "Не удалось сохранить веху: {error}",
   "clear_search": "Очистить поиск",
   "help_label": "Об этой вкладке",
-  "loading": "Загрузка…"
+  "loading": "Загрузка…",
+  "phase_label": "Фаза",
+  "phase_none": "фаза не задана",
+  "phase_idea": "Идея",
+  "phase_discovery": "Исследование",
+  "phase_build": "Разработка",
+  "phase_run": "Эксплуатация",
+  "phase_since": "с {date}",
+  "phase_move": "Перевести в «{phase}»",
+  "languages_title": "Языки",
+  "languages_bar": "Языки по доле кода",
+  "languages_other": "Другие",
+  "languages_also": "Также: {names}",
+  "languages_no_code": "Кода пока нет, только конфигурация и документация.",
+  "languages_not_synced": "Языки появятся после синхронизации репозиториев.",
+  "languages_repo_not_synced": "ещё не синхронизирован",
+  "languages_by_repo": "По репозиториям",
+  "activity_ago": "{ago} назад"
 }

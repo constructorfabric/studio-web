@@ -1,0 +1,171 @@
+# Glasshouse demo B (docs/glasshouse/demo-b.md): a separate Studio
+# installation of edition `glasshouse` whose IDE sessions build and test a
+# gears-rust gear. Based on values-test.example.yaml; only what differs from
+# it is explained here. Namespace `studio-glasshouse`, made by a cluster
+# administrator together with the LimitRange max this file asks for.
+global:
+  hostname: studio-glasshouse.cfabric.org
+  customDomains: []
+  environmentName: glasshouse
+  environmentType: test
+
+backend:
+  # A subject id of THIS installation's Keycloak realm (set after first boot).
+  platformAdmins: ""
+  organizations:
+    selfService: "request"
+    maxOwned: "1"
+  image:
+    tag: "sha-REPLACE_ME"
+  replicas: 1
+  rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
+  resources:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { cpu: "2", memory: 4Gi }
+  database:
+    existingSecret: studio-postgres-app
+    keys:
+      host: host
+      port: port
+      user: username
+      password: password
+      dbname: dbname
+  bootstrap:
+    existingSecret: studio-postgres-bootstrap
+    keys:
+      host: host
+      port: port
+      user: username
+      password: password
+      dbname: dbname
+  autoscaling:
+    enabled: false
+  # The Glasshouse kits (ADR-0079 §5).
+  kits:
+    edition: glasshouse
+    enabled: all
+    disabled: []
+  telemetry:
+    metrics: true
+    tracing: false
+  idpAdmin:
+    baseUrl: "https://studio-glasshouse.cfabric.org/auth"
+  sessions:
+    enabled: true
+    # The Glasshouse session image (cf-studio-theia-rust, theia/Dockerfile
+    # target `glasshouse`): the Rust toolchain, Node 24 + pnpm for the shell
+    # and agents (Constructor Learn; Theia stays on Node 22), and
+    # scripts/glasshouse/gear-demo-ship and studio-session-api.
+    # Empty tag = backend.image.tag.
+    image:
+      repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia-rust
+      tag: ""
+    prepull:
+      enabled: true
+      replicas: 3
+    rbac:
+      create: false
+    # DNS and the backend only. crates.io and GitHub are reached, if at all,
+    # through a CiliumNetworkPolicy (toFQDNs) a cluster administrator adds in
+    # cluster-specific-bundles; the demo itself builds offline from the
+    # registry cache on the workspace claim (demo-b.md, "Egress").
+    networkPolicy:
+      enabled: true
+      egressCidrs: []
+    # A worker node is 8 CPU / ~15.5Gi allocatable: one compiling session
+    # reserves half a node and may burst to all of it. Above the live
+    # LimitRange max (4 CPU / 8Gi), hence `capacity.containerDefaults.max`.
+    resources:
+      requests: { cpu: "4", memory: 10Gi }
+      limits: { cpu: "8", memory: 14Gi }
+    # Cargo's registry and target directory live on /workspace, so a
+    # relaunch of the same project starts warm. cinder-postgres sets fsType,
+    # which fsGroup needs to hand the claim to uid 1000 (#854).
+    workspace:
+      persistent: true
+      size: 50Gi
+      storageClass: cinder-postgres
+    extraEnv:
+      CARGO_HOME: /workspace/.cargo
+      CARGO_TARGET_DIR: /workspace/.target
+      CARGO_BUILD_JOBS: "6"
+      # Builds use only what `cargo fetch` put in CARGO_HOME (prewarm).
+      CARGO_NET_OFFLINE: "true"
+      # Learn (learn-demo.md): pnpm's store is /workspace/.pnpm-store by
+      # default (GLASSHOUSE_PNPM_STORE_DIR). `pnpm install` in a session needs
+      # egress to nexus.constr.dev and registry.npmjs.org (a toFQDNs policy,
+      # as for crates.io above). Nexus answers our network anonymously; a
+      # token, if ever needed, is referenced from ~/.npmrc at session start.
+      # It would sit here in plain text (extraEnv is expanded into the
+      # backend's config), so leave it out unless Nexus starts refusing.
+      # GLASSHOUSE_NPM_TOKEN: ""
+  fileStorage:
+    enabled: false
+
+frontend:
+  image:
+    tag: "sha-REPLACE_ME"
+  replicas: 1
+  rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
+  autoscaling:
+    enabled: false
+
+keycloak:
+  enabled: true
+  replicas: 1
+  hostname: studio-glasshouse.cfabric.org
+  relativePath: /auth
+  image:
+    tag: "sha-REPLACE_ME"
+
+ingress:
+  enabled: true
+  className: traefik
+
+# The Spec graph kit's service in this release (values.yaml `specGraph`):
+# the backend's backend.specGraph.* point at it by themselves. Before the
+# install, the Secret `studio-spec-graph` (NS_API_KEY = nsq_ + 40 random
+# characters; NS_GRAPH_CLIENT_SECRET = the realm client `spec-graph`'s secret;
+# NS_OPENAI_KEY optional), admin-request.md §6. After it, install the kit for
+# the demo organization: scripts/glasshouse/install-kits.sh.
+specGraph:
+  enabled: true
+  # cinder-postgres sets fsType, so fsGroup hands the claim to the service's
+  # user and no root chown is needed (#854).
+  persistence:
+    size: 5Gi
+    storageClass: cinder-postgres
+    claimOwner: never
+
+# The namespace is Glasshouse's own. One project session (people share it,
+# ADR-0030) plus the one on its way out, plus the platform (~4 CPU / ~6Gi of
+# limits, ~1 CPU / ~2Gi of requests):
+#   limits   2 x 8 CPU + 4 = 20 -> 24;  2 x 14Gi + 6 = 34 -> 40Gi
+#   requests 2 x 4 CPU + 1 =  9 -> 10;  2 x 10Gi + 2 = 22 -> 24Gi
+capacity:
+  enabled: true
+  limits:
+    cpu: 24
+    memory: 40Gi
+  requests:
+    cpu: 10
+    memory: 24Gi
+    # Two 50Gi workspace claims, the backend's 20Gi clones, headroom.
+    storage: 200Gi
+  counts:
+    pods: 50
+    services: 20
+    persistentVolumeClaims: 10
+    configMaps: 100
+    secrets: 100
+  containerDefaults:
+    limits:
+      cpu: 1
+      memory: 2Gi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    # Raised from 4 CPU / 8Gi so a session container may ask for the above.
+    max:
+      cpu: 8
+      memory: 16Gi

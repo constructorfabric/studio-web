@@ -294,7 +294,7 @@ pub fn domain_action(prior: Option<&Step>, digest: &str, build: &BuildState) -> 
             if build.running {
                 DomainAction::Running
             } else if build.finished_at.is_some() {
-                DomainAction::Finished(build.error.clone())
+                DomainAction::Finished(build.stopped_because())
             } else {
                 // Lost with the process that ran it: what it kept is kept,
                 // and a new build starts where it stopped.
@@ -325,7 +325,23 @@ pub fn due(prior: Option<&Step>, digest: &str) -> bool {
 
 /// What a stopped build says to a person: the reason, and where a key for
 /// the organization is set.
+///
+/// The model layer's "no key for you" speaks to a person (their profile,
+/// their Connections), but the pipeline runs as the organization and reads no
+/// person's key: that one is said again in the organization's terms, naming
+/// the providers this installation offers (its own gateways among them when
+/// it configures any), as the model layer listed them.
 pub fn stopped_reason(error: &str) -> String {
+    if let Some(providers) = crate::llm_proxy::port::no_key_providers(error) {
+        return format!(
+            "No AI connection of the organization answers for {}. The pipeline runs as the \
+             organization and reads no person's profile key: add an AI connection in the \
+             organization's settings (Connections, Add connection, AI: {}), then run the \
+             pipeline again.",
+            crate::llm_proxy::port::either_of(&providers),
+            providers.join(", ")
+        );
+    }
     format!(
         "{error}. The pipeline reads on the organization's AI connection: check it in the \
          organization's settings (AI connections), then run the pipeline again."

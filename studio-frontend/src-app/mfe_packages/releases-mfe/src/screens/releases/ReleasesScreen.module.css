@@ -4,6 +4,92 @@
  * kit tokens shadow the shell's HSL triplets.
  */
 
+/* Build setup's form. Its own classes, not .card/.formRow/.field: a
+ * .formRow's flex-basis 100% inside a column is a full-height gap, and a
+ * .card's overflow lets a column squeeze it into an inner scroll box. Here
+ * every group takes the height its fields need, fields flow in a grid that
+ * wraps to one column on a phone, and nothing scrolls inside. */
+.buildSetupCard {
+  flex-shrink: 0;
+}
+
+.buildForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.buildForm > * {
+  flex: 0 0 auto;
+}
+
+.buildGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+}
+
+.buildGroupPlain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.buildLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1, 0.25rem);
+  font-weight: 600;
+}
+
+.buildFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+}
+
+.buildField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 0.25rem);
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.buildFieldWide {
+  grid-column: 1 / -1;
+}
+
+.buildInline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.buildArgRow {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .buildArgRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .screen {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--foreground);
@@ -135,6 +221,18 @@
   min-width: 0;
 }
 
+/* The ref beside "Build in <environment>": wide enough for a branch name, never wider than the screen. */
+.refInput {
+  width: 14rem;
+  max-width: 100%;
+}
+
+/* The branch dropdown: a branch's line carries its commit and subject, so it may be wider than a name. */
+.refSelect {
+  min-width: 14rem;
+  max-width: min(28rem, 100%);
+}
+
 .pick {
   padding: var(--space-2) 0;
 }
@@ -176,6 +274,42 @@
 
 .link:hover {
   text-decoration: underline;
+}
+
+/* "Open the product": the running product, the first thing to do after a deploy. */
+.openProductRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+  margin: var(--space-2, 0.5rem) 0;
+  min-width: 0;
+}
+
+.openProductRow > span {
+  overflow-wrap: anywhere;
+}
+
+.openProduct {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.375rem 0.875rem;
+  border-radius: var(--radius-md, 8px);
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.openProduct:hover {
+  opacity: 0.9;
+}
+
+.openProduct:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 2px;
 }
 
 .outcome,

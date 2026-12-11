@@ -47,6 +47,22 @@ export function modeAction(selfManaged: boolean, isHome: boolean): ModeAction {
     : { kind: 'request', target: 'self_managed', confirm: true };
 }
 
+/**
+ * What an organization holds, for the confirmation before deleting it: its
+ * workspaces, and its projects — the workspaces' children, and whatever else
+ * hangs straight under the organization (the New project wizard may put a
+ * project there). Null while either count is unknown.
+ */
+export function heldBy(
+  orgChildCount: number | undefined,
+  workspaces: readonly { child_count: number }[] | undefined
+): { workspaces: number; projects: number } | null {
+  if (orgChildCount === undefined || workspaces === undefined) return null;
+  const inWorkspaces = workspaces.reduce((sum, w) => sum + (w.child_count ?? 0), 0);
+  const direct = Math.max(0, orgChildCount - workspaces.length);
+  return { workspaces: workspaces.length, projects: inWorkspaces + direct };
+}
+
 /** The Admin sections that hold the rest of an organization's settings, as the prototype's "Admin settings" led there. */
 export const ADMIN_LINKS = [
   { key: 'people', route: '/admin/people' },

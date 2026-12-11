@@ -1,0 +1,109 @@
+# Build, pack and publish a kit from its own repository (#1154).
+#
+# A kit repository calls this workflow; it builds the kit's micro-frontend,
+# packs `kit.json` and the bundle (scripts/kit-pack.mjs) and commits the
+# result to the repository's `kit-dist` branch (scripts/kit-publish.sh).
+# A Studio shelf (Organization › Kits, or the platform's shelf) is then
+# pointed at that branch and pins the commit.
+#
+#   # .github/workflows/publish.yml in the kit repository
+#   on:
+#     push:
+#       tags: ['v*']
+#   jobs:
+#     publish:
+#       permissions:
+#         contents: write
+#       uses: AndrejK666/studio-web/.github/workflows/kit-publish.yml@main
+#       with:
+#         kit-dir: .
+#
+# The kit's MFE builds against the Studio SDK it declares in its own
+# package.json (docs/kits-in-their-own-repository.md); this workflow takes
+# only the pack and publish scripts from Studio, at `studio-ref`.
+name: kit-publish
+
+on:
+  workflow_call:
+    inputs:
+      kit-dir:
+        description: The kit's directory in the repository (holds kit.json)
+        type: string
+        default: .
+      mfe-dir:
+        description: The kit's MFE package, relative to kit-dir; empty for a kit without screens
+        type: string
+        default: mfe
+      build-command:
+        description: How the MFE is built, run in mfe-dir
+        type: string
+        default: npm ci && npm run build
+      bundle-dir:
+        description: Where the build writes the bundle, relative to mfe-dir
+        type: string
+        default: dist
+      branch:
+        description: The branch the packed kit is committed to
+        type: string
+        default: kit-dist
+      path:
+        description: The kit's directory in that branch (several kits may share one branch)
+        type: string
+        default: .
+      node-version:
+        type: string
+        default: '22'
+      studio-repository:
+        type: string
+        default: AndrejK666/studio-web
+      studio-ref:
+        description: The Studio commit or branch whose pack and publish scripts are used
+        type: string
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.studio-repository }}
+          ref: ${{ inputs.studio-ref }}
+          path: .studio
+          sparse-checkout: |
+            scripts/kit-pack.mjs
+            scripts/kit-publish.sh
+            studio-frontend/src-app/app/mfe/kitSharedModules.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Build the micro-frontend
+        if: inputs.mfe-dir != ''
+        working-directory: ${{ inputs.kit-dir }}/${{ inputs.mfe-dir }}
+        run: ${{ inputs.build-command }}
+      - name: Pack
+        env:
+          KIT_DIR: ${{ inputs.kit-dir }}
+          MFE_DIR: ${{ inputs.mfe-dir }}
+          BUNDLE_DIR: ${{ inputs.bundle-dir }}
+        run: |
+          slug=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).slug)' "$KIT_DIR/kit.json")
+          args=(--kit "$KIT_DIR" --out "$RUNNER_TEMP/kit")
+          if [ -n "$MFE_DIR" ]; then args+=(--mfe "$slug=$MFE_DIR/$BUNDLE_DIR"); fi
+          node .studio/scripts/kit-pack.mjs "${args[@]}"
+      - name: Publish
+        env:
+          BRANCH: ${{ inputs.branch }}
+          KIT_PATH: ${{ inputs.path }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf .studio/.git
+          bash .studio/scripts/kit-publish.sh "$RUNNER_TEMP/kit" "$BRANCH" "$KIT_PATH"

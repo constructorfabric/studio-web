@@ -22,10 +22,11 @@ const KIT_PAGE = 100;
 
 export const dmApi = {
   specModel: (projectId: string) => svc().specModel({ projectId }).fetch(FRESH),
-  startSpecModelBuild: (projectId: string, path?: string) =>
+  /** `key`: the key the person picked (`GET /studio-llm/v1/keys`); absent is the first they have. */
+  startSpecModelBuild: (projectId: string, path?: string, key?: string) =>
     svc()
       .startBuild()
-      .fetch(path ? { project_id: projectId, path } : { project_id: projectId }),
+      .fetch({ project_id: projectId, ...(path ? { path } : {}), ...(key ? { key } : {}) }),
   specModelBuildEstimate: (projectId: string, path?: string) => svc().buildEstimate({ projectId, path }).fetch(FRESH),
 
   specModelUploads: (projectId: string) => svc().uploads({ projectId }).fetch(FRESH),

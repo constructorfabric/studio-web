@@ -1,0 +1,196 @@
+# Kits in their own repository
+
+A kit can live in its own repository, and a running Studio can install and
+load it with no Studio release. This is how the `glasshouse` edition's kits
+are meant to ship. Umbrella issue: #1153.
+
+This guide covers kits that bring screens (FrontX micro-frontends), a model
+overlay, Inbox sources and project types. A kit's own backend code still has
+to be built into Studio. #1158 tracks moving it out.
+
+## Contents
+
+1. [The repository](#1-the-repository)
+2. [The SDK](#2-the-sdk)
+3. [Build, pack, publish](#3-build-pack-publish)
+4. [Put it on a shelf and install it](#4-put-it-on-a-shelf-and-install-it)
+5. [Editions](#5-editions)
+6. [What is checked, and when](#6-what-is-checked-and-when)
+7. [Open](#7-open)
+
+## 1. The repository
+
+```text
+my-kit/
+├── kit.json            # the manifest (docs/design/studio-kits.md §3.9)
+├── README.md
+└── mfe/                # one FrontX micro-frontend package
+    ├── package.json
+    ├── mfe.json        # entries, extensions; presentation.kit = the slug
+    ├── vite.config.ts  # Module Federation + frontxMfGts, shared deps external
+    └── src/
+```
+
+`studio-frontend/examples/kits/hello-kit` is a working example of this layout.
+Its `vite.config.ts` has the build every kit uses. `kits/vendor-code` has the
+same layout inside this repository.
+
+To start a new kit, copy `studio-frontend/examples/kits/kit-template`: one
+project tab, a publish workflow, and a README with the steps below. Point its
+`mfe/package.json` at an SDK with
+`node scripts/kit-template-sync.mjs --sdk <kit-sdk.json> --dir <kit> [--tarballs <dir or URL prefix>]`.
+
+What `kit.json` says beyond a built-in kit's:
+
+| Field | Meaning |
+|---|---|
+| `kit_api` | The kit API it was built for: `kit-sdk.json`'s `kit_api`. Absent means 1. Studio refuses a newer one. |
+| `editions` | The editions it runs in. Absent means every edition (§5). |
+| `mfe` | Leave it out. The pack writes it from what it packs. |
+
+## 2. The SDK
+
+The shell gives a kit's bundle its shared modules at run time: React, the
+`@gears-frontx/*` runtime, react-query and redux. A kit leaves them external
+and pins them to the shell's versions. Everything else travels inside the
+bundle, including `@constructor-studio/mfe-shared` and the ui-kit.
+
+`node scripts/kit-sdk-pack.mjs --out <dir>` writes the SDK one Studio commit
+offers. Run it after `npm ci` in `studio-frontend/`. It writes three files:
+
+- `constructor-studio-mfe-shared-<v>.tgz`: hooks, page frames, grids;
+- `gears-frontx-frontx-template-shell-<v>.tgz`: the `frontxMfGts` build
+  plugin, which writes `mfe-manifest.json`;
+- `kit-sdk.json`: `kit_api`, plus the exact versions of the shared modules
+  and build packages.
+
+A kit's `mfe/package.json` names both tarballs, by file or by URL, and pins
+the shared modules to the versions in `kit-sdk.json`.
+
+## 3. Build, pack, publish
+
+The kit repository calls the reusable workflow:
+
+```yaml
+# .github/workflows/publish.yml in the kit repository
+on:
+  push:
+    tags: ['v*']
+jobs:
+  publish:
+    permissions:
+      contents: write
+    uses: AndrejK666/studio-web/.github/workflows/kit-publish.yml@main
+    with:
+      kit-dir: .
+```
+
+The workflow runs three steps:
+
+1. It builds `mfe/`: `npm ci && npm run build`, writing `mfe/dist`.
+2. It packs `kit.json` and the bundle into the tree a shelf reads
+   (`scripts/kit-pack.mjs`). Hidden files and HTML pages are left out, since
+   the bundle route never serves them. The pack refuses a bundle with no
+   `mfe-manifest.json` or `remoteEntry.js`, and a file over 16 MiB.
+3. It commits that tree to the repository's `kit-dist` branch
+   (`scripts/kit-publish.sh`). The commit names the source commit, and a tag
+   `<slug>-v<version>` is added. Several kits can share one branch, each in
+   its own `path`.
+
+To do the same by hand:
+
+```bash
+(cd mfe && npm ci && npm run build)
+node <studio>/scripts/kit-pack.mjs --kit . --out /tmp/my-kit --mfe my-kit=mfe/dist
+bash <studio>/scripts/kit-publish.sh /tmp/my-kit
+```
+
+Built files never go into the kit's sources. Integrity comes from the commit
+pin: a shelf serves exactly the commit it pinned. Archives or OCI artifacts
+with signatures come later (#1159, #1009).
+
+## 4. Put it on a shelf and install it
+
+There are two shelves. Both read the kit through a connection, pin the newest
+commit that touched the kit's directory on the ref, and keep the manifest.
+
+| Shelf | Who adds | Route | Who is offered it |
+|---|---|---|---|
+| `organization` | an organization's kit administrators | `POST /studio-kits/v1/organization-shelf?organization_id=` | that organization |
+| `platform` (#1156) | platform administrators, through a connection the platform root holds | `POST /studio-kits/v1/platform-shelf` | every organization |
+
+The body is the same for both:
+`{connection_id, repository, path, ref: "kit-dist", slug?}`.
+
+A platform shelf kit is installed like any kit:
+
+- as a base kit for every organization: `PUT /base-kits/{slug}`;
+- by one organization: `PUT /organization-kits/{slug}`;
+- in a project, if its `levels` allow it.
+
+Its screens load without a portal rebuild. The shell's `runtimeKits.ts`
+registers the bundle that `GET /mfe-manifests` lists. Files are read through
+the platform's connection.
+
+To move a kit to a new version, publish again and refresh the shelf
+(`POST …/{slug}/refresh`). Then install again at the new pin. Until then an
+installation keeps the commit it installed.
+
+A platform shelf kit leaves the shelf only when it is no longer a base kit.
+Organizations that installed it keep it at their version.
+
+The MCP tools are `kits_platform_shelf` and
+`kit_platform_shelf_preview|add|refresh|remove`.
+
+### From configuration
+
+A fresh installation can come up with its platform shelf kits, nobody
+clicking. Name them in `STUDIO_KIT_PLATFORM_SOURCES` (Helm
+`backend.kitPlatformSources`): a JSON array of the same body, plus `base`.
+
+```json
+[{"connection_id": "…", "repository": "acme/studio-kit-ops",
+  "path": "", "ref": "kit-dist", "base": true}]
+```
+
+After start, in the background, Studio adds each source that is not on the
+shelf yet. With `base: true` it also installs the kit as a base kit, unless
+the root already records it. A kit already on the shelf is left alone: no
+refresh, so moving it on stays a refresh by hand. The connection must be one
+the platform root holds and shares.
+
+A source that cannot be read yet is logged and tried again a few times. It
+never stops the backend. A value that is not such an array stops the backend
+at start. Unset or `[]` adds nothing.
+
+A kit taken off the shelf by hand comes back at the next start while the
+variable still names it.
+
+## 5. Editions
+
+A shelf kit's `editions` follow the deployment's edition
+(`STUDIO_EDITION`, Helm `backend.kits.edition`; ADR-0079 §5).
+
+- A kit whose editions do not include the deployment's edition is not added
+  to a shelf and not installed (`KIT_NOT_IN_EDITION`).
+- It is not listed in the catalogue.
+- It shows no screens.
+- A kit that names no editions runs in every edition.
+
+Built-in kits keep their own rule: none named means `studio` only.
+
+## 6. What is checked, and when
+
+| When | What |
+|---|---|
+| pack | `kit.json` reads; bundle names, files and sizes; records `kit_shared`, the shared module versions each bundle was built against |
+| add / refresh | the manifest checks; the slug is not one the library or the platform shelf has (`KIT_SLUG_TAKEN`); the edition; `kit_api` ≤ Studio's `KIT_API`; claims (`KIT_MODEL_CONFLICT`) |
+| install | levels, `requires`, the model overlay, the edition |
+| load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell's own versions: another major (for 0.x, another minor) is refused |
+
+## 7. Open
+
+- Where the SDK tarballs are published: a release of this repository, or a
+  package registry. The scripts make the same files either way.
+- A kit whose backend runs beside Studio (#1158).
+- Signatures and install by digest (#1159).

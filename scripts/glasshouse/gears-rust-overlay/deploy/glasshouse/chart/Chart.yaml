@@ -1,0 +1,10 @@
+apiVersion: v2
+name: gear-demo
+description: >-
+  One gears-rust gear running in cf-gears-example-server, reached at
+  /api/v1/<gear> on the Studio host. Built from deploy/glasshouse/Dockerfile
+  and deployed by Studio (an own build of the project's repository, studio-web
+  docs/glasshouse/demo-b.md "Build in Kubernetes").
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

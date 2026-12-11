@@ -32,7 +32,7 @@ import { DeployHistory } from './History';
 import { DeployProgress, PromoteBuild } from './Ladder';
 import { PathStepNote } from './ProjectPath';
 import { TargetIcon } from './Targets';
-import { Confirm, ErrorLine, StateBadge, TONE_BADGE, When, relTime, useReleases } from './parts';
+import { Confirm, ErrorLine, OpenProduct, StateBadge, TONE_BADGE, When, relTime, useReleases } from './parts';
 import styles from './ReleasesScreen.module.css';
 
 /** A stage's heading: its name and what it is. */
@@ -295,12 +295,9 @@ export function DeployStage({
                 <DeployProgress deployment={latest} onEnded={onChanged} />
               )}
               {map.deploy.url && (
-                <p data-deploy-url>
-                  {t('runs_at')}{' '}
-                  <a className={styles.link} href={map.deploy.url} target="_blank" rel="noreferrer">
-                    {map.deploy.url}
-                  </a>
-                </p>
+                <div data-deploy-url>
+                  <OpenProduct url={map.deploy.url} label={t('open_product')} hint={t('runs_at')} />
+                </div>
               )}
               {/* The path's note above says it already, with the actions that fix it. */}
               {map.deploy.cause && !(pathStep?.state === 'failed' && pathStep.deployment_id === latest.id) && (

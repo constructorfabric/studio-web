@@ -43,5 +43,10 @@
   "no_matches": "В команде никого не нашлось.",
   "clear_search": "Сбросить поиск",
   "retry": "Повторить",
-  "help_label": "Об этой вкладке"
+  "help_label": "Об этой вкладке",
+  "overview_team_title": "Команда",
+  "overview_team_open": "Команда",
+  "overview_team_none": "В команде пока никого.",
+  "overview_team_everyone": "Над ним работают все в {org}.",
+  "overview_team_more": "+{count}"
 }

@@ -41,7 +41,7 @@ import {
 } from '../../background/model';
 import type { TaskRun, TaskSchedule } from '../../background/types';
 import { useBackgroundTranslations } from '../../i18n';
-import { LinkedRun, RunDetails, RunsGrid, SchedulesGrid, type RunQuery } from './BackgroundGrids';
+import { LinkedRun, RunsGrid, SchedulesGrid, type RunQuery } from './BackgroundGrids';
 import styles from './BackgroundScreen.module.css';
 
 const PAGE = 50;
@@ -243,6 +243,7 @@ export const BackgroundScreen: React.FC = () => {
     [schedules]
   );
   const onOpen = useCallback((run: ShownRun) => setOpen((was) => (was === run.id ? null : run.id)), []);
+  const closeRun = useCallback(() => setOpen(null), []);
 
   if (loading) return null;
 
@@ -313,6 +314,8 @@ export const BackgroundScreen: React.FC = () => {
                 onAct={onAct}
                 onQuery={onQuery}
                 onOpen={onOpen}
+                open={opened?.id ?? null}
+                onClose={closeRun}
               />
             )
           )}
@@ -321,8 +324,6 @@ export const BackgroundScreen: React.FC = () => {
               {t('more')}
             </Button>
           )}
-          {/* A run's details open under the list, not under its row. */}
-          {opened && <RunDetails run={opened} t={t} language={language} />}
         </CardContent>
       </Card>
 

@@ -1,0 +1,21 @@
+{
+  "kind": "own",
+  "images": [
+    {
+      "app": "preview",
+      "name": "learn-preview",
+      "dockerfile": "deploy/glasshouse/Dockerfile",
+      "context": ".",
+      "build_args": {
+        "APP": "learner-app",
+        "FRAGMENT_VERSION": "glasshouse",
+        "RUN_TESTS": "0"
+      }
+    }
+  ],
+  "chart": "deploy/glasshouse/chart",
+  "cache": {
+    "size": "20Gi",
+    "storage_class": "cinder-postgres"
+  }
+}

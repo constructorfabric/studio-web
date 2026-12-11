@@ -23,6 +23,7 @@ export const THEIA_CAPABILITIES = [
     'idle_report',
     'desktop',
     'frame_channel',
+    'agent',
 ] as const;
 
 export const IDE_PROTOCOL_VERSION = 2;

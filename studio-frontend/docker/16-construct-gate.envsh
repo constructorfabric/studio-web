@@ -1,0 +1,44 @@
+#!/bin/sh
+# The whole Studio only in Construct Browser (STUDIO_REQUIRES_CONSTRUCT,
+# Helm `backend.requireConstructBrowser`; docs/glasshouse/construct-browser.md).
+#
+# `.envsh`, not `.sh`: the image's entrypoint SOURCES it, so what it exports
+# reaches 20-envsubst-on-templates.sh, which renders nginx.conf.template.
+#
+#   CONSTRUCT_GATE_MAP     http level: `$construct_refused` is 1 for a browser
+#                          (`Mozilla/` in the User-Agent) that does not name
+#                          `Construct/<version>`, else 0.
+#   CONSTRUCT_GATE_REFUSE  in `location /` (the portal's page, its SPA routes
+#                          and its static files): such a browser gets
+#                          /construct-browser.html with status 403.
+#
+# Both are empty with the switch off, so the rendered config has no trace of
+# the gate. What is not a browser passes either way: the image's HEALTHCHECK
+# (wget), kubelet's probes (kube-probe), curl. /cf/ and /studio/ go to the
+# backend, which runs the same check itself (studio_session/device.rs); the
+# page names no external asset, so it renders where nothing else is served.
+#
+# Spoofable like every User-Agent check: it keeps honest people in the right
+# browser and proves nothing about the device.
+
+case "$(printf '%s' "${STUDIO_REQUIRES_CONSTRUCT:-}" | tr 'A-Z' 'a-z' | tr -d ' ')" in
+  true|1|yes|on)
+    # A map's regexes are tried in order and the first match wins: the
+    # Construct token before the generic browser.
+    CONSTRUCT_GATE_MAP='map $http_user_agent $construct_refused {
+    default 0;
+    "~(^|\s)Construct/[^\s]" 0;
+    "~Mozilla/" 1;
+}'
+    CONSTRUCT_GATE_REFUSE='error_page 403 /construct-browser.html;
+        if ($construct_refused) {
+            return 403;
+        }'
+    echo "[construct-gate] the portal opens only in Construct Browser (STUDIO_REQUIRES_CONSTRUCT)"
+    ;;
+  *)
+    CONSTRUCT_GATE_MAP=''
+    CONSTRUCT_GATE_REFUSE=''
+    ;;
+esac
+export CONSTRUCT_GATE_MAP CONSTRUCT_GATE_REFUSE

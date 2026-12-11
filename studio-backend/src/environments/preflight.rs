@@ -167,6 +167,10 @@ pub fn missing_secrets(
                     d.host,
                     plural(d.databases.len(), "database", "databases")
                 ),
+                (Some(d), DatabaseMode::Off) => format!(
+                    "secret {}{keys} holds the password of Postgres '{}', and the environment has no database: set its database to the product's own, or create the secret",
+                    r.secret, d.host
+                ),
                 (None, _) => format!(
                     "secret {}{keys} is read by the chart and nothing creates it: add it to the release's configuration secrets, or create it",
                     r.secret
@@ -596,6 +600,25 @@ spec:
         assert!(why.starts_with("namespace shop-dev lacks"), "{why}");
         assert!(why.contains("secret shop-db (GEARS_PG_PASSWORD)"), "{why}");
         assert!(why.contains("Postgres 'postgres' (2 databases)"), "{why}");
+        assert!(
+            why.contains("set its database to the product's own"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_missing_database_secret_with_no_database_says_the_environment_has_none() {
+        let reads = secrets_read(CHART);
+        let present: BTreeSet<String> = ["shop-config", "shop-tls"].map(str::to_owned).into();
+        let why = missing_secrets(
+            &reads,
+            &present,
+            &[need("shop-db")],
+            DatabaseMode::Off,
+            "shop-dev",
+        )
+        .unwrap();
+        assert!(why.contains("the environment has no database"), "{why}");
         assert!(
             why.contains("set its database to the product's own"),
             "{why}"

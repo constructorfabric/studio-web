@@ -20,6 +20,9 @@ import {
   registryHost,
   runningNow,
   slug,
+  suggestedRegistryPrefix,
+  ghcrOwner,
+  isGhcr,
 } from "./environments";
 
 const env = (over: Partial<DeployEnvironment> = {}): DeployEnvironment => ({
@@ -292,5 +295,30 @@ describe("a cluster's readiness", () => {
       { code: null, text: "b" },
     ]);
     expect(codedWarnings(undefined, undefined)).toEqual([]);
+  });
+});
+
+describe("suggestedRegistryPrefix", () => {
+  const login = (base_url: string, account = "AndrejK666") => ({ base_url, account });
+  it("names the token's account and the organization on GHCR, lowercase", () => {
+    expect(suggestedRegistryPrefix(login("https://ghcr.io"), "Glasshouse Demo", "dev")).toBe(
+      "ghcr.io/andrejk666/glasshouse-demo",
+    );
+  });
+  it("falls back to the environment's name without an organization name", () => {
+    expect(suggestedRegistryPrefix(login("https://ghcr.io"), "", "Dev")).toBe("ghcr.io/andrejk666/dev");
+  });
+  it("is the registry's host elsewhere, or with no account", () => {
+    expect(suggestedRegistryPrefix(login("https://harbor.acme.example:8443"), "Acme", "dev")).toBe(
+      "harbor.acme.example:8443",
+    );
+    expect(suggestedRegistryPrefix(login("https://ghcr.io", ""), "Acme", "dev")).toBe("ghcr.io");
+    expect(suggestedRegistryPrefix(login("not a url"), "Acme", "dev")).toBe("");
+  });
+  it("reads the GHCR owner of a prefix", () => {
+    expect(ghcrOwner("ghcr.io/Acme/shop")).toBe("acme");
+    expect(ghcrOwner("ghcr.io")).toBeNull();
+    expect(ghcrOwner("harbor.acme.example/acme")).toBeNull();
+    expect(isGhcr({ base_url: "https://ghcr.io" })).toBe(true);
   });
 });

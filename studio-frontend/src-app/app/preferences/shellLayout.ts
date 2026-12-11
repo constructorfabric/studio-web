@@ -25,6 +25,17 @@ export function layoutOf(stored: string): ShellLayout {
   return stored === 'sidebar' ? 'sidebar' : 'top';
 }
 
+/**
+ * The layout the shell draws: the chosen one, except on a narrow window (a
+ * phone), where it is always the sidebar. The top bar's path and its row of
+ * buttons do not fit 390px; the sidebar is then a drawer behind one menu
+ * button and reaches everything the top bar does. The choice itself stays as
+ * stored, so the same person on a wide window gets their own layout back.
+ */
+export function shownLayout(chosen: ShellLayout, narrow: boolean): ShellLayout {
+  return narrow ? 'sidebar' : chosen;
+}
+
 /** The chosen layout and a way to change it; the default is stored as absent. */
 export function useShellLayout(): [ShellLayout, (layout: ShellLayout) => void] {
   const [stored, save] = usePreference(SHELL_LAYOUT_PREFERENCE);

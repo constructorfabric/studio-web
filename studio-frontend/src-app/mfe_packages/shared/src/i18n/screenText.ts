@@ -15,7 +15,14 @@ export type ScreenText = ((key: string, params?: TextParams) => string) & {
   count: (key: string, count: number, params?: TextParams) => string;
 };
 
-const TRANSLATED_LANGUAGES: ReadonlySet<string> = new Set(['en', 'ru']);
+const TRANSLATED_LANGUAGES: ReadonlySet<string> = new Set(['en', 'ru', 'ar']);
+
+/**
+ * Languages whose dictionaries write every CLDR category (`_zero`, `_one`,
+ * `_two`, `_few`, `_many`, `_other`): Arabic needs all six. `t.count` looks
+ * for the exact category first, then folds onto the three keys as for others.
+ */
+const FULL_PLURAL_LANGUAGES: ReadonlySet<string> = new Set(['ar']);
 
 /** The form a count takes: CLDR's categories, folded onto the three keys a dictionary writes. */
 export function pluralForm(count: number, language: string | null | undefined): 'one' | 'few' | 'many' {
@@ -36,6 +43,11 @@ export function screenText(
   const text = ((key: string, params?: TextParams) => translate(key, params)) as ScreenText;
   text.count = (key, count, params) => {
     const values = { ...params, count };
+    if (language && FULL_PLURAL_LANGUAGES.has(language)) {
+      const exact = `${key}_${new Intl.PluralRules(language).select(count)}`;
+      const value = translate(exact, values);
+      if (value !== exact && !value.endsWith(`:${exact}`)) return value;
+    }
     const form = pluralForm(count, language);
     if (form === 'few') {
       const few = `${key}_few`;

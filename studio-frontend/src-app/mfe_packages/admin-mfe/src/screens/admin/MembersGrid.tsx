@@ -4,8 +4,8 @@
  * a search over names, addresses, role, standing and position; the standing as
  * a quick filter; header sort, by name at first. A role is changed in its
  * cell; Suspend or Resume and Remove sit in the row's actions, kept from the
- * only active owner. The ▸ of a person opens what they are known by — below
- * the list, not under the row.
+ * only active owner. The ▸ of a person opens what they are known by in place,
+ * under their row.
  */
 
 import React, { useMemo } from 'react';
@@ -186,9 +186,13 @@ const byNumber = (pick: (m: MemberRow) => number | null | undefined) => (a: Memb
 
 export interface MembersGridProps extends MemberCells {
   members: readonly OrgMember[];
+  /** What the open person shows under their row. */
+  renderOpen?: (m: OrgMember) => React.ReactNode;
+  /** Escape in the open person closes it. */
+  onClose?: () => void;
 }
 
-export function MembersGrid({ members, ...cellProps }: MembersGridProps) {
+export function MembersGrid({ members, renderOpen, onClose, ...cellProps }: MembersGridProps) {
   const { t, nameOfId } = cellProps;
   const rows = useMemo<MemberRow[]>(() => members.map((m) => ({ ...m, id: m.user_id })), [members]);
   const { load, reloadBridge } = useLocalGridLoad(rows, {
@@ -242,6 +246,13 @@ export function MembersGrid({ members, ...cellProps }: MembersGridProps) {
     () => ({ t, language, busy, activeOwners, open, nameOfId, onToggle, onStanding, onRemove }),
     [t, language, busy, activeOwners, open, nameOfId, onToggle, onStanding, onRemove]
   );
+  const detail = useMemo(
+    () =>
+      renderOpen && onClose
+        ? { openId: open, render: renderOpen, onClose, label: (m: MemberRow) => memberName(m) }
+        : undefined,
+    [open, renderOpen, onClose]
+  );
 
   return (
     <MemberCellsProvider value={cells}>
@@ -256,6 +267,7 @@ export function MembersGrid({ members, ...cellProps }: MembersGridProps) {
         unsortable={['position']}
         defaultOrder={{ id: 'person', direction: 'asc' }}
         minWidth="64rem"
+        detail={detail}
       >
         <DataGridRowActionsPlugin<MemberRow> component={RowActions} />
         {reloadBridge}

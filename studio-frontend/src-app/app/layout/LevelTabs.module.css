@@ -166,3 +166,23 @@
 .editorSpacer {
   flex: 1;
 }
+
+/* A phone (under NARROW_VIEWPORT_PX, `useNarrowViewport.ts`): the row keeps
+   one line and scrolls sideways instead of wrapping into a block that pushes
+   the screen down, on the 16px gutter; what follows the tabs (Pin, Tabs, in
+   the bar over the screen there) is tall enough for a finger. */
+@media (max-width: 899.98px) {
+  .row {
+    padding-inline: var(--space-4);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .row .list {
+    flex-wrap: nowrap;
+  }
+
+  .aside {
+    height: 2.5rem;
+  }
+}

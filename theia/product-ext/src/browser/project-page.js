@@ -30,6 +30,8 @@ const { identity } = require('./identity');
 const { assistantAuthView, ASSISTANT_AUTH_CSS } = require('./assistant-auth-view');
 const { avatarHtml } = require('./comment-ui');
 
+const WORKBENCH_SETTINGS = 'studio.glasshouse.settings';
+
 // Same two-click confirm window as the comment-thread delete and the old
 // disconnect button: long enough to be a deliberate second click, short enough
 // that a forgotten armed button disarms itself rather than lying in wait.
@@ -47,6 +49,8 @@ class ProjectPageWidget extends Widget {
         super();
         this.workspaceService = ctx.workspaceService;
         this.fileService = ctx.fileService;
+        this.commands = ctx.commandRegistry;
+        this.shell = ctx.shell;
         // Not used by this page today; kept because every product widget
         // receives the same ctx shape and a settings page that grows a "reveal
         // .studio/settings.json" affordance will need it.
@@ -60,6 +64,7 @@ class ProjectPageWidget extends Widget {
         this.title.closable = true;
         this.title.iconClass = 'codicon codicon-settings-gear';
         this.addClass('studio-project-page');
+        this.node.tabIndex = -1;
 
         /*
          * The markup is built once and then only its VALUES are refreshed.
@@ -79,10 +84,26 @@ class ProjectPageWidget extends Widget {
             '<div class="studio-page-column">' +
             '  <header class="studio-page-head">' +
             '    <h2>Project</h2>' +
-            '    <p class="studio-page-lede">Settings for the connected project. They are stored in the project itself, at ' +
-            '<code>.studio/settings.json</code>, so they travel with the branch instead of with this machine. ' +
-            'Your name is the exception, and says so.</p>' +
+            '    <p class="studio-page-lede">Project settings travel with the branch in <code>.studio/settings.json</code>. ' +
+            'Workbench settings apply to this browser.</p>' +
             '  </header>' +
+
+            '  <section class="studio-settings-section" data-page-workbench hidden>' +
+            '    <h3>Workbench</h3>' +
+            '    <div class="studio-workbench-layout">' +
+            '      <label for="studio-workbench-layout">Layout</label>' +
+            '      <select id="studio-workbench-layout" class="studio-input" data-act="workbench-layout">' +
+            '        <option value="" disabled hidden>Choose a layout</option>' +
+            '        <option value="studio.glasshouse">Glasshouse</option>' +
+            '        <option value="default">Development</option>' +
+            '      </select>' +
+            '    </div>' +
+            '    <div class="studio-workbench-options" data-workbench-options>' +
+            '      <label><input type="checkbox" data-act="workbench-explorer"> File Explorer</label>' +
+            '      <label><input type="checkbox" data-act="workbench-menu"> Menu Bar</label>' +
+            '    </div>' +
+            '    <p class="studio-settings-note" data-workbench-error role="alert" hidden>Could not update the workbench.</p>' +
+            '  </section>' +
 
             /*
              * 0. Who you are.
@@ -323,6 +344,12 @@ class ProjectPageWidget extends Widget {
         this.identityAvatarEl = this.node.querySelector('[data-page-identity-avatar]');
         this.identityNoteEl = this.node.querySelector('[data-page-identity-note]');
         this.assistantsEl = this.node.querySelector('[data-page-assistants]');
+        this.workbenchEl = this.node.querySelector('[data-page-workbench]');
+        this.workbenchLayout = this.workbenchEl.querySelector('[data-act="workbench-layout"]');
+        this.workbenchExplorer = this.workbenchEl.querySelector('[data-act="workbench-explorer"]');
+        this.workbenchMenu = this.workbenchEl.querySelector('[data-act="workbench-menu"]');
+        this.workbenchOptions = this.workbenchEl.querySelector('[data-workbench-options]');
+        this.workbenchError = this.workbenchEl.querySelector('[data-workbench-error]');
         /*
          * Signing in is user-scoped, so it is wired here rather than in the
          * project refresh below: it must work on a page with no project
@@ -373,6 +400,11 @@ class ProjectPageWidget extends Widget {
     onAfterAttach(msg) {
         super.onAfterAttach(msg);
         this.refresh();
+    }
+
+    onActivateRequest(msg) {
+        super.onActivateRequest(msg);
+        this.node.focus({ preventScroll: true });
     }
 
     /*
@@ -428,6 +460,11 @@ class ProjectPageWidget extends Widget {
     }
 
     async refresh() {
+        if (!this.updatingWorkbench && this.commands?.getCommand(WORKBENCH_SETTINGS)) {
+            void this.commands.executeCommand(WORKBENCH_SETTINGS).then(state => {
+                if (!this.isDisposed && !this.updatingWorkbench) { this.renderWorkbench(state); }
+            }).catch(error => console.warn('[studio] could not read workbench settings', error));
+        }
         let root;
         try {
             root = await this.activeRoot();
@@ -793,10 +830,47 @@ class ProjectPageWidget extends Widget {
 
     // -- events --------------------------------------------------------------
 
+    renderWorkbench(state) {
+        this.workbenchEl.hidden = false;
+        this.workbenchLayout.value = state.layout || '';
+        this.workbenchOptions.hidden = state.layout !== 'studio.glasshouse';
+        this.workbenchExplorer.checked = state.fileExplorer;
+        this.workbenchMenu.checked = state.menuBar;
+    }
+
+    async updateWorkbench(change) {
+        this.updatingWorkbench = true;
+        this.workbenchError.hidden = true;
+        const fields = [this.workbenchLayout, this.workbenchExplorer, this.workbenchMenu];
+        fields.forEach(field => { field.disabled = true; });
+        try {
+            const state = await this.commands.executeCommand(WORKBENCH_SETTINGS, change);
+            if (change.layout && !this.isDisposed) {
+                if (!this.isAttached) {
+                    await this.shell.addWidget(this, { area: 'main' });
+                }
+                await this.shell.revealWidget(this.id);
+            }
+            if (!this.isDisposed) { this.renderWorkbench(state); }
+        } catch (error) {
+            console.warn('[studio] could not update workbench settings', error);
+            this.workbenchError.hidden = false;
+        } finally {
+            this.updatingWorkbench = false;
+            fields.forEach(field => { field.disabled = false; });
+        }
+    }
+
     onChange(event) {
         const target = event.target;
         if (target.matches('[data-act="type"]')) {
             this.toggleType(target.getAttribute('data-root'), target.getAttribute('data-type'), target.checked);
+        } else if (target === this.workbenchLayout) {
+            void this.updateWorkbench({ layout: target.value });
+        } else if (target === this.workbenchExplorer) {
+            void this.updateWorkbench({ fileExplorer: target.checked });
+        } else if (target === this.workbenchMenu) {
+            void this.updateWorkbench({ menuBar: target.checked });
         }
     }
 
@@ -861,6 +935,11 @@ const PROJECT_PAGE_CSS = ASSISTANT_AUTH_CSS + `
 .studio-settings-section h3 { margin:0; font:600 13px/1.3 inherit; letter-spacing:.01em; }
 .studio-settings-help { margin:6px 0 0; max-width:62ch; color:var(--studio-muted); font:400 12px/1.6 inherit; }
 .studio-settings-row { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:16px; }
+.studio-workbench-layout { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:12px; }
+.studio-workbench-layout select { min-width:155px; }
+.studio-workbench-options:not([hidden]) { display:flex; flex-wrap:wrap; gap:12px 24px; margin-top:14px; }
+.studio-workbench-options label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.studio-workbench-options input { margin:0; accent-color:var(--studio-accent); }
 .studio-settings-note { flex:1 1 20ch; min-width:0; color:var(--studio-muted); font:400 11.5px/1.55 inherit; }
 
 /* You. The disc beside the field is the same one the comment surfaces draw, so

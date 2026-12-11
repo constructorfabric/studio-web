@@ -363,6 +363,9 @@ the shell's.
   `project.artifacts → repository-file` goes back to the core. What its builds produce is
   Delivery's `build-artifact`: the shell's tab shows that part only where Delivery
   applies, as the Overview shows pull requests only where Git collaboration applies.
+  *Amended 2026-12-01:* the Artifacts tab is Git collaboration's (`project-git`), not the
+  shell's: it shows what artifact-ingest synced from the repositories, and a Studio
+  with no kit has no sync to show. The project's path on its Overview went the same way.
 
 **Today → target:**
 

@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "gears-matcher",
+  "version": "0.1.0",
   "icon": "lucide:scan-search",
   "name": "Gears matcher",
   "description": "Which gears of the catalogue cover a project's specifications, as the gears-matcher service reads them requirement by requirement, and a product assembled from what it proposes.",

@@ -309,3 +309,44 @@ fn a_studio_build_records_where_it_ran_and_the_end_keeps_it() {
     assert_eq!(v["gearbox_version"], "361e703");
     assert_eq!(v["source_commits"], "shop=abc,gears-rust=def");
 }
+
+/// A build of several components keeps every chart, each with its source,
+/// commit and applications, and reads them back (ADR-0054 §7).
+#[test]
+fn a_build_of_several_components_keeps_each_chart() {
+    use crate::artifact_ingest::port::{BuildChart, BuildRecord};
+    let chart = |product: &str, source: &str, apps: &[&str]| BuildChart {
+        product: product.into(),
+        reference: format!("oci://ghcr.io/acme/p/charts/{product}"),
+        version: "0.1.0-sha.abc".into(),
+        source: Some(source.into()),
+        commit: Some("abc".into()),
+        apps: apps.iter().map(|a| (*a).to_owned()).collect(),
+    };
+    let now = at("2026-10-15T10:00:00Z");
+    let end = BuildReport {
+        status: "passed".into(),
+        chart_ref: Some("oci://ghcr.io/acme/p/charts/web".into()),
+        chart_version: Some("0.1.0-sha.abc".into()),
+        charts: vec![
+            chart("web", "acme/web", &["web"]),
+            chart("api", "acme/api", &["api", "worker"]),
+        ],
+        ..start()
+    };
+    let v = record(&end, "p1", None, "alice", now, None).expect("recorded");
+    let read = BuildRecord::of(&v);
+    assert_eq!(read.charts, end.charts);
+    assert_eq!(read.chart_ref, end.chart_ref);
+    // One chart: no list, as before.
+    let one = record(&start(), "p1", None, "alice", now, None).unwrap();
+    assert!(one.get("charts").is_none());
+    let bad = BuildReport {
+        charts: vec![BuildChart {
+            reference: "https://x".into(),
+            ..chart("web", "acme/web", &["web"])
+        }],
+        ..end
+    };
+    assert!(record(&bad, "p1", None, "alice", now, None).is_err());
+}

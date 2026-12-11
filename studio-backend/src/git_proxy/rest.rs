@@ -153,10 +153,60 @@ impl GitProxy {
         }
     }
 
+    /// Bring the branch list of the server's checkout of the pushed
+    /// repository up to the host's heads -- the cheap half of a sync, so a
+    /// branch pushed a moment ago is offered to a build (Releases) at once,
+    /// not when the queued sync gets to it. With the token the push went up
+    /// with. Best effort: a checkout never synced has nothing to refresh, and
+    /// a failure is logged.
+    async fn refresh_checkout_heads(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        repo: &str,
+        token: Option<&str>,
+    ) {
+        let Ok(checkouts) = self
+            .hub
+            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+        else {
+            return;
+        };
+        let Some(checkout) = checkouts.checkout_of(ctx, project_id, repo).await else {
+            return;
+        };
+        let (dir, token) = (checkout.dir, token.unwrap_or_default().to_owned());
+        let refreshed = tokio::task::spawn_blocking(move || {
+            // The user name the push went up with (`sources::upstream_authorization`).
+            crate::connectors::sdk::git_checkout::refresh_branch_heads(&dir, "oauth2", &token)
+        })
+        .await;
+        match refreshed {
+            Ok(Ok(done)) => {
+                tracing::info!(%project_id, repo, updated = done.updated, dropped = done.dropped, "studio-git: a push refreshed the checkout's branches");
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(%project_id, repo, error = %format!("{error:#}"), "studio-git: a push could not refresh the checkout's branches");
+            }
+            Err(error) => {
+                tracing::warn!(%project_id, repo, %error, "studio-git: the branches refresh after a push did not finish");
+            }
+        }
+    }
+
     /// Queue a sync of every project source the push went to (ADR-0027 phase
-    /// 2). Best effort and after the fact: the push has already succeeded, so
-    /// a sync that cannot be queued is logged, never answered.
-    async fn refresh_after_push(&self, ctx: &SecurityContext, project_id: Uuid, pushed: &Source) {
+    /// 2), after bringing the branch list of each one's checkout up to the
+    /// host ([`Self::refresh_checkout_heads`]): the two touch one checkout, so
+    /// the refresh goes first. Best effort and after the fact: the push has
+    /// already succeeded, so a sync that cannot be queued is logged, never
+    /// answered.
+    async fn refresh_after_push(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        pushed: &Source,
+        token: Option<&str>,
+    ) {
         let workspace_id = self
             .account_management
             .get_tenant(ctx, project_id)
@@ -173,6 +223,13 @@ impl GitProxy {
         if let Some(sources) =
             crate::project_sources::read(self.account_management.as_ref(), ctx, project_id).await
         {
+            for source in sources
+                .iter()
+                .filter(|s| crate::project_sources::same_repository(&s.clone_url, &pushed.url))
+            {
+                self.refresh_checkout_heads(ctx, project_id, &source.full_path, token)
+                    .await;
+            }
             let mut connections = std::collections::HashMap::new();
             for source in sources
                 .iter()
@@ -460,7 +517,17 @@ async fn forward(
     };
     let token = match found.token_ref.as_deref() {
         None => None,
-        Some(reference) => match proxy.token(&ctx, reference).await {
+        // The organization's connection token, read in that organization:
+        // reading the project's sources above already showed the caller
+        // reaches it.
+        Some(reference) => match proxy
+            .token(
+                &crate::org_scope::in_org_of(proxy.account_management.as_ref(), &ctx, workspace_id)
+                    .await,
+                reference,
+            )
+            .await
+        {
             Ok(token) => Some(token),
             Err(error) => {
                 tracing::warn!(%workspace_id, source, %error, "studio-git: source token unavailable");
@@ -514,7 +581,9 @@ async fn forward(
         let pushed = found.clone();
         let reported = futures_util::stream::once(async move {
             tokio::spawn(async move {
-                proxy.refresh_after_push(&ctx, workspace_id, &pushed).await;
+                proxy
+                    .refresh_after_push(&ctx, workspace_id, &pushed, token.as_deref())
+                    .await;
             });
         })
         .filter_map(|()| {

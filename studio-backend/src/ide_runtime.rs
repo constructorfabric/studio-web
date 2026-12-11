@@ -60,10 +60,13 @@ pub enum Capability {
     Desktop,
     /// The portal's frame `postMessage` channel to the IDE page.
     FrameChannel,
+    /// Run the session's AI coding agent for a caller and hand back its
+    /// answer, without a browser on the IDE (ADR-0082).
+    Agent,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 10] = [
+    pub const ALL: [Capability; 11] = [
         Capability::OpenFile,
         Capability::OpenDocument,
         Capability::Notify,
@@ -74,6 +77,7 @@ impl Capability {
         Capability::IdleReport,
         Capability::Desktop,
         Capability::FrameChannel,
+        Capability::Agent,
     ];
 
     /// The wire name (`ide-bridge/protocol.json`, `capabilities`).
@@ -89,6 +93,7 @@ impl Capability {
             Self::IdleReport => "idle_report",
             Self::Desktop => "desktop",
             Self::FrameChannel => "frame_channel",
+            Self::Agent => "agent",
         }
     }
 
@@ -105,6 +110,7 @@ impl Capability {
             Self::IdleReport => "report whether anyone has it open",
             Self::Desktop => "open in a desktop app",
             Self::FrameChannel => "talk to the portal page it is shown in",
+            Self::Agent => "run its AI agent for a caller outside the IDE",
         }
     }
 }
@@ -121,6 +127,7 @@ pub fn method_capability(method: &str) -> Option<Capability> {
         "openDocument" => Some(Capability::OpenDocument),
         "notifyEditor" => Some(Capability::Notify),
         "installKit" => Some(Capability::InstallKit),
+        "agentAsk" | "agentRun" => Some(Capability::Agent),
         _ => None,
     }
 }

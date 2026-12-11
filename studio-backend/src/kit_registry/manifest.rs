@@ -44,6 +44,16 @@ pub const ORGANIZATION_LEVELS: [&str; 3] = ["organization", "workspace", "projec
 /// The most a manifest file may weigh: a description, not a payload.
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 
+/// The kit API this Studio offers a kit loaded at run time (#1155): the
+/// shell's contract with a kit's bundles (the shared modules the shell
+/// provides, the shared properties and slots it passes) and the manifest
+/// sections it reads. A kit names the version it was built for
+/// (`kit_api`); one built for a newer API than this is refused, since its
+/// bundle may import what this shell does not provide. Raise it when that
+/// contract changes in a way an older kit still works with; a change an
+/// older kit would break on needs a new major of the shell's packages.
+pub const KIT_API: u32 = 1;
+
 /// What a `kit.json` says, as written. Also what an organization's shelf
 /// keeps of a kit: the manifest at the pinned commit, so describing the kit
 /// later reads nothing.
@@ -70,6 +80,9 @@ pub struct KitManifest {
     /// ([`KitManifest::editions`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editions: Vec<String>,
+    /// The kit API it was built for ([`KIT_API`]); absent reads as 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kit_api: Option<u32>,
     /// Says the kit is a project type. Only a cache: a kit is a project type
     /// when its `model` derives a type of its own from the core Project type
     /// (ADR-0073, [`KitManifest::project_subtype`]), and a manifest that says
@@ -849,6 +862,13 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
     // Technical due diligence of an acquisition target (studio-web#1024):
     // a deal is a project of this type; its function is `src/mna`.
     ("mna", include_str!("builtin/mna.kit.json")),
+    // Glasshouse's project type (`docs/glasshouse-plan.md`): a company's work
+    // on its vendor's code. A manifest only, no gear and no MFE: the type,
+    // what it requires and the next steps over those kits' screens.
+    (
+        "vendor-code",
+        include_str!("../../../kits/vendor-code/kit.json"),
+    ),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
     // out of project-product; opt-in.
@@ -866,7 +886,11 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
     // A project's spec graph through the external spec-graph service
     // (studio-spec-graph): its tools and write routes; opt-in, extends
     // Project model.
-    ("spec-graph", include_str!("builtin/spec-graph.kit.json")),
+    // Its folder is `kits/spec-graph/` (the kit/core boundary in the tree).
+    (
+        "spec-graph",
+        include_str!("../../../kits/spec-graph/kit.json"),
+    ),
     // The API reference: a screen and the route it reads.
     (
         "studio-api-docs",
@@ -896,7 +920,16 @@ pub(crate) fn project_type_kit(slug: &str) -> Option<KitManifest> {
     builtin_manifest(slug).filter(|kit| kit.project_subtype().is_some())
 }
 
+/// The built-in project types this deployment offers: those whose kit runs
+/// here (`crate::composition`), so Studio offers no Vendor code project and
+/// Glasshouse no Gears one.
 pub(crate) fn project_type_kits() -> impl Iterator<Item = KitManifest> {
+    every_project_type_kit().filter(|kit| crate::composition::kit_on(&kit.slug))
+}
+
+/// Every built-in project type, whether its kit runs here or not: the model
+/// a type brings stays an organization's either way.
+pub(crate) fn every_project_type_kit() -> impl Iterator<Item = KitManifest> {
     BUILTIN_MANIFESTS
         .iter()
         .filter_map(|(slug, _)| project_type_kit(slug))
@@ -963,6 +996,14 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
     {
         return Err(format!(
             "{KIT_JSON}: manifest_version {v} is not one this Studio reads (1)"
+        ));
+    }
+    if let Some(api) = m.kit_api
+        && (api == 0 || api > KIT_API)
+    {
+        return Err(format!(
+            "{KIT_JSON}: kit_api {api} is not one this Studio offers (1..={KIT_API}): the kit \
+             was built for a newer Studio"
         ));
     }
     let slug = normalize_slug(&m.slug).map_err(|e| format!("{KIT_JSON}: {e}"))?;

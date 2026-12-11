@@ -38,7 +38,10 @@ import {
   emptyEnvironment,
   environmentInput,
   environmentProblems,
+  ghcrOwner,
+  isGhcr,
   namespaceFor,
+  suggestedRegistryPrefix,
   type EnvironmentField,
 } from '../../model/environments';
 import { parseShared, placementText, sharedAllowed, sharedText } from '../../model/infra-services';
@@ -348,6 +351,7 @@ export function EnvironmentForm({
   projects,
   initialCluster,
   focusRegistry = false,
+  focusBroadToken = false,
   onDone,
   onCancel,
   onClusterAdded,
@@ -363,6 +367,9 @@ export function EnvironmentForm({
   /** The place a new environment runs on: the one whose panel is open. */
   initialCluster?: string;
   focusRegistry?: boolean;
+  /** Opened from the registry's REGISTRY_TOKEN_TOO_BROAD line: More settings
+   *  open, at the switch that lets the environment take a broad token. */
+  focusBroadToken?: boolean;
   onDone: () => void;
   onCancel: () => void;
   onClusterAdded: (c: Connection) => void;
@@ -381,11 +388,26 @@ export function EnvironmentForm({
   const [connecting, setConnecting] = useState(false);
   const [connectingRegistry, setConnectingRegistry] = useState(false);
   const registryInput = useRef<HTMLSelectElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (!focusRegistry) return;
     const frame = requestAnimationFrame(() => registryInput.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [focusRegistry]);
+  useEffect(() => {
+    if (!focusBroadToken) return;
+    const frame = requestAnimationFrame(() =>
+      formRef.current?.querySelector<HTMLElement>('[data-broad-token]')?.focus()
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [focusBroadToken]);
+  // A first environment needs a name, a registry prefix and a registry login;
+  // everything else starts at its default under "More settings" (#1133). A
+  // change shows it all: what was set before is what is being changed.
+  const [more, setMore] = useState(editing !== null || focusBroadToken);
+  // The prefix the form wrote from the registry login, so choosing another
+  // login rewrites it while a typed one stays.
+  const [autoPrefix, setAutoPrefix] = useState<string | null>(null);
   // A field says what is wrong once it was touched, or once Add was pressed:
   // a fresh form is not a list of complaints.
   const [touched, setTouched] = useState<Set<EnvironmentField>>(new Set());
@@ -454,18 +476,44 @@ export function EnvironmentForm({
       registry_pull_connection_id: null,
       research_project: null,
       research_hardware: null,
-      database: i.database === 'shared' ? 'none' : i.database,
+      // Research brings the Postgres its gears keep: neither a shared one nor none.
+      database: i.database === 'shared' || (kind === 'research' && i.database === 'off') ? 'none' : i.database,
     }));
+  const login = registries.find((c) => c.id === input.registry_connection_id);
+  // Choosing a login writes the prefix it implies (on GHCR, the token's
+  // account), unless one was typed: then it stays as typed.
+  const chooseLogin = (c: Connection | undefined) => {
+    set('registry_connection_id', c?.id ?? null);
+    if (!c) return;
+    const suggested = suggestedRegistryPrefix(c, org.name, input.name);
+    if (suggested && (!input.registry.trim() || input.registry === autoPrefix)) {
+      set('registry', suggested);
+      setAutoPrefix(suggested);
+    }
+  };
+  const owner = ghcrOwner(input.registry);
+  const account = (login?.account ?? '').trim();
+  /** The fields under More settings: a problem there opens it on Add. */
+  const hidden = (f: EnvironmentField) =>
+    f === 'builder_image' ||
+    f === 'build_namespace' ||
+    f === 'namespaces' ||
+    f === 'namespace_pattern' ||
+    f === 'previews' ||
+    f === 'projects';
   const warnings = editing ? codedWarnings(editing.warnings, editing.warning_codes) : [];
   return (
     <Card>
       <CardContent className={styles.cardBody}>
         <form
+          ref={formRef}
           className={styles.form}
           data-environment-form
           onSubmit={(e) => {
             e.preventDefault();
             setTried(true);
+            const first = (Object.keys(problems) as EnvironmentField[]).find((f) => problems[f]);
+            if (first && hidden(first)) setMore(true);
             if (!problem) void save();
           }}
         >
@@ -480,15 +528,6 @@ export function EnvironmentForm({
               aria-invalid={shown('name') ? true : undefined}
             />
             <FieldError text={shown('name')} />
-          </label>
-          <label className={styles.field}>
-            {t('field_description')}
-            <Input
-              value={input.description}
-              onChange={(e) => set('description', e.target.value)}
-              placeholder={t('optional')}
-              aria-label={t('field_description')}
-            />
           </label>
           {place ? (
             <div className={styles.field} data-environment-place>
@@ -573,7 +612,18 @@ export function EnvironmentForm({
                   placeholder={t('field_registry_placeholder')}
                   aria-label={t('field_registry')}
                   aria-invalid={shown('registry') ? true : undefined}
+                  data-registry-prefix
                 />
+                {login && isGhcr(login) && (
+                  <span className={styles.hint} data-registry-ghcr-hint>
+                    {account ? t('registry_ghcr_hint', { account: account.toLowerCase() }) : t('registry_ghcr_hint_no_account')}
+                  </span>
+                )}
+                {login && isGhcr(login) && account && owner && owner !== account.toLowerCase() && (
+                  <span className={styles.hint} data-registry-ghcr-owner>
+                    {t('registry_ghcr_other_owner', { owner, account: account.toLowerCase() })}
+                  </span>
+                )}
                 <FieldError text={shown('registry')} />
               </label>
               <label className={styles.field}>
@@ -587,7 +637,7 @@ export function EnvironmentForm({
                       return;
                     }
                     setConnectingRegistry(false);
-                    set('registry_connection_id', e.target.value || null);
+                    chooseLogin(registries.find((c) => c.id === e.target.value));
                   }}
                   aria-label={t('field_registry_login')}
                   data-registry-login
@@ -608,11 +658,44 @@ export function EnvironmentForm({
                   onAdded={(c) => {
                     setConnectingRegistry(false);
                     onClusterAdded(c);
-                    set('registry_connection_id', c.id);
-                    if (!input.registry.trim()) set('registry', new URL(c.base_url).host);
+                    chooseLogin(c);
                   }}
                 />
               )}
+              {warnings.length > 0 && (
+                <ul className={styles.hintList} data-environment-warnings>
+                  {warnings.map((w) => (
+                    <li key={w.text} data-warning-code={w.code ?? undefined}>
+                      {w.code ? <code>{w.code}</code> : null}
+                      {w.code ? ' ' : null}
+                      {w.text}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+          <details
+            className={styles.advanced}
+            open={more}
+            onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}
+            data-environment-more
+          >
+            <summary>
+              {t('more_settings')}
+              {!more && <span className={styles.muted}> · {t('more_settings_defaults')}</span>}
+            </summary>
+          <label className={styles.field}>
+            {t('field_description')}
+            <Input
+              value={input.description}
+              onChange={(e) => set('description', e.target.value)}
+              placeholder={t('optional')}
+              aria-label={t('field_description')}
+            />
+          </label>
+          {!research && (
+            <>
               <label className={styles.field}>
                 {t('field_pull_login')}
                 <NativeSelect
@@ -632,20 +715,10 @@ export function EnvironmentForm({
                 </NativeSelect>
                 <span className={styles.muted}>{t('pull_login_hint')}</span>
               </label>
-              {warnings.length > 0 && (
-                <ul className={styles.hintList} data-environment-warnings>
-                  {warnings.map((w) => (
-                    <li key={w.text} data-warning-code={w.code ?? undefined}>
-                      {w.code ? <code>{w.code}</code> : null}
-                      {w.code ? ' ' : null}
-                      {w.text}
-                    </li>
-                  ))}
-                </ul>
-              )}
               <details
                 className={styles.advanced}
                 open={
+                  focusBroadToken ||
                   !!(
                     input.builder_image ||
                     input.build_namespace ||
@@ -728,6 +801,7 @@ export function EnvironmentForm({
                 <Check
                   checked={!!input.allow_broad_registry_token}
                   onChange={(on) => set('allow_broad_registry_token', on)}
+                  data-broad-token
                 >
                   {t('broad_token')}
                 </Check>
@@ -759,12 +833,14 @@ export function EnvironmentForm({
             {t('field_database')}
             <NativeSelect
               value={input.database}
-              onChange={(e) => set('database', e.target.value as 'none' | 'shared' | 'namespace')}
+              onChange={(e) => set('database', e.target.value as DeployEnvironmentInput['database'])}
               aria-label={t('field_database')}
+              data-environment-database
             >
               <NativeSelectOption value="none">
                 {research ? t('database_own_research') : t('database_own_cluster')}
               </NativeSelectOption>
+              {!research && <NativeSelectOption value="off">{t('database_off')}</NativeSelectOption>}
               {input.database === 'namespace' && (
                 <NativeSelectOption value="namespace">{t('database_namespace')}</NativeSelectOption>
               )}
@@ -776,7 +852,7 @@ export function EnvironmentForm({
               )}
             </NativeSelect>
           </label>
-          {input.database !== 'shared' && (
+          {(input.database === 'none' || input.database === 'namespace') && (
             <label className={styles.field}>
               {t('field_postgres_image')}
               <Input
@@ -913,6 +989,7 @@ export function EnvironmentForm({
             </ul>
           )}
           <FieldError text={shown('projects')} />
+          </details>
           {error && (
             <p role="alert" className={styles.error}>
               {error}

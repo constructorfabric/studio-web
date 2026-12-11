@@ -19,3 +19,4 @@ export { TEXT_SEARCH_FILTER_KEY, listChoices, searchQuery, tagGroupChoice } from
 export { useThemedRoot } from './lists/grid/useThemedRoot';
 export { GridAddress, writeGridAddress } from './lists/grid/GridAddress';
 export { GridTreeReplace } from './lists/grid/GridTreeReplace';
+export { GridRowDetail, type GridRowDetailOptions } from './lists/grid/GridRowDetail';

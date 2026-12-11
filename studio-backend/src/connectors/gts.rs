@@ -39,6 +39,9 @@ pub const CONNECTOR_PLUGIN_TYPE: &str =
 pub const GITLAB_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitlab_connector.v1";
 pub const GITHUB_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.github_connector.v1";
 pub const BITBUCKET_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.bitbucket_connector.v1";
+/// A self-hosted Gitea: the installation's own Git (Glasshouse).
+pub const GITEA_INSTANCE_ID: &str =
+    "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitea_connector.v1";
 // A kit's driver names its own instance id, beside its driver, and submits it
 // as a `sdk::drivers::DriverSlot` (ADR-0079): the model providers' are in
 // `llm_proxy::connector_drivers`, a cluster's (Kubernetes) in

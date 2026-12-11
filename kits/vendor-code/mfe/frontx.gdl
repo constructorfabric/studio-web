@@ -1,0 +1,28 @@
+# This micro-frontend's passport: everything a tool that assembles a product
+# from FrontX packages (Gearbox, Constructor Studio) needs to know about it, in
+# one file. It restates what package.json and mfe.json say, and those tools
+# check that they agree, so keep them in step when either changes.
+#
+# The Vendor code kit (Glasshouse): its one screen is Organization › Vendor
+# snapshots -- the snapshots of the vendor's code this organization published
+# into companies' repositories, and the dialog that publishes one.
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/vendor-code-mfe",
+    version = "0.1.0-alpha.0",
+
+    # The backend gears its screen calls, by gear id: the run it follows is
+    # studio-tasks', the connections and repositories studio-connector's, the
+    # organizations account-management's and studio-user's.
+    requires = ["studio-vendor-code", "studio-tasks", "studio-connector", "studio-user", "account-management"],
+
+    screens = ["Vendor snapshots"],
+    mounts = ["/vendor-snapshots"],
+
+    frontx = "0.2.0-alpha.15",
+
+    roles = [],
+
+    preview = ["/vendor-snapshots"],
+)

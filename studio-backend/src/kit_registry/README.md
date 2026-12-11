@@ -240,6 +240,39 @@ This README is what you need to work in the directory.
   `kits_shelf`, `kit_shelf_preview`, `kit_shelf_add`, `kit_shelf_refresh`,
   `kit_shelf_remove`. `kit.json` is documented in
   `docs/design/studio-kits.md` §3.9.
+- The platform's shelf (#1156), `shelf.rs`: the same source shape, through
+  a connection the platform root holds, kept on the root's installed-kits
+  document; `shelf` = `platform` (`service::is_shelf_kit` covers both
+  shelves). Every organization's catalogue lists it; it installs as a base
+  kit or by an organization, and its files are read through the platform's
+  connection (`PinnedBundles::holder`). A replaced or removed version stays in
+  the root's `shelf_versions`, so installations elsewhere keep their
+  manifest; removal is refused while it is a base kit (`KIT_INSTALLED`).
+  An organization's shelf kit may not take a platform shelf kit's slug.
+  Routes `GET /platform-shelf` (any signed-in person), `POST
+  /platform-shelf/preview`, `POST /platform-shelf`, `POST
+  /platform-shelf/{kit_slug}/refresh`, `DELETE /platform-shelf/{kit_slug}`
+  (platform administrators); MCP `kits_platform_shelf`,
+  `kit_platform_shelf_preview|add|refresh|remove`.
+- `STUDIO_KIT_PLATFORM_SOURCES` (#1156, `platform_sources.rs`): the platform
+  shelf's kits a deployment names, so a fresh installation comes up with them.
+  A JSON array of `{connection_id, repository, path?, ref?, slug?, base?}`,
+  the `POST /platform-shelf` body plus `base`. Unset or `[]` adds nothing; a
+  value that does not read stops the gear at start. In the background after
+  start, as the gear's own identity, each source not yet on the shelf (its
+  `slug`, else the same connection, repository and path) is added; one
+  already there is not refreshed. A source this run added with `base: true`
+  is installed as a base kit unless the root already records it. Failures
+  are logged as warnings and tried again five times over about nine minutes
+  (`DELAYS`); they never stop the backend. The internal paths
+  (`add_platform_shelf_kit_as_gear`, `install_base_as_gear`) skip the person
+  check; no route calls them. Helm `backend.kitPlatformSources`.
+- Editions of shelf kits (#1157): a shelf kit's `editions` against
+  `composition::edition()` (`edition_admits`; none named = every edition).
+  Not added, not installed (`KIT_NOT_IN_EDITION`), not listed, no bundles.
+- `kit_api` (#1155): `manifest::KIT_API`, the kit API this Studio offers; a
+  manifest naming a newer one does not read. How a kit is built, packed and
+  published from its own repository: `docs/kits-in-their-own-repository.md`.
 - A kit's model overlay (ADR-0067 §6), `models.rs`: the overlay is `model` in
   a `kit.json` (a built-in kit's in `builtin/<slug>.kit.json`, compiled in;
   format in `docs/design/studio-kits.md` §3.10 and

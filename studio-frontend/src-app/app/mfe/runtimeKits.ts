@@ -25,6 +25,9 @@
  *
  * - contribute to a domain the shell does not have: a kit's sections go into
  *   the shell's named slots (`mfe/slots.ts`), not into domains of its own.
+ * - be built against another major (for 0.x, another minor) of a module the
+ *   shell shares with it, such as React or `@gears-frontx/react`
+ *   (`mfe/kitShared.ts`, #1155).
  *
  * A package that fails any of this, or does not read, is a failure on the
  * error tile (`layout/RuntimeKits.tsx`) and is not registered; the rest of
@@ -52,6 +55,7 @@ import {
 } from '@gears-frontx/react';
 import { registerMfePackage, type MfeManifestConfig } from '@/app/mfe/bootstrap';
 import { forgetLoadedRemote } from '@/app/mfe/remoteCache';
+import { checkKitShared, SHELL_SHARED_VERSIONS } from '@/app/mfe/kitShared';
 import { tokenOf } from '@/app/routing/screenTokens';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
 import type { KitMfeManifest } from '@/app/api/InstalledKitsApiService';
@@ -254,7 +258,14 @@ export class RuntimeKits {
   private scopeSettled = false;
   private changes = 0;
 
-  constructor(private readonly registry: MfeRegistry) {}
+  /**
+   * @param sharedVersions what the shell runs of each module it shares with a
+   *   kit's bundle; a package built against another line of one is refused.
+   */
+  constructor(
+    private readonly registry: MfeRegistry,
+    private readonly sharedVersions: Readonly<Record<string, string>> = SHELL_SHARED_VERSIONS,
+  ) {}
 
   /**
    * Make the registry hold what `items` lists, at the revisions listed: a
@@ -297,6 +308,7 @@ export class RuntimeKits {
       let config: MfeManifestConfig;
       try {
         config = toManifestConfig(item, origin);
+        checkKitShared(item, this.sharedVersions);
         checkAgainst(this.registry, config, new Set(current?.ids ?? []), current?.schemas ?? new Map());
       } catch (error) {
         fail(messageOf(error));

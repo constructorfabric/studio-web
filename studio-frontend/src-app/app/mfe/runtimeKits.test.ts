@@ -224,3 +224,60 @@ describe('RuntimeKits: registration, removal and upgrade', () => {
     expect(ids()).toEqual(['gts.frontx.mfes.ext.extension.v1~example.beta.screens.main.v1']);
   });
 });
+
+describe('RuntimeKits: the shared modules a kit was built against (#1155)', () => {
+  const SHELL = { react: '19.2.4', '@gears-frontx/react': '0.2.0-alpha.15' };
+  const SCREEN_ID = 'gts.frontx.mfes.ext.extension.v1~example.alpha.screens.main.v1';
+  let checked: RuntimeKits;
+
+  beforeEach(() => {
+    checked = new RuntimeKits(registry as unknown as MfeRegistry, SHELL);
+  });
+
+  /** `alpha` built against `shared`, carried inside its mfe-manifest.json. */
+  const inConfig = (shared: Record<string, string>): KitMfeManifest => {
+    const item = pkg('alpha', '1.0.0');
+    return { ...item, config: { ...(item.config as object), kit_shared: shared } };
+  };
+
+  it('registers a kit built against the lines the shell runs', async () => {
+    await checked.sync([inConfig({ react: '19.0.1', '@gears-frontx/react': '0.2.0-alpha.3' })], ORIGIN);
+    expect(ids()).toEqual([SCREEN_ID]);
+    expect(checked.failures()).toEqual([]);
+  });
+
+  it('refuses a kit built against another major, on the tile, and registers nothing', async () => {
+    await checked.sync([inConfig({ react: '18.3.1' })], ORIGIN);
+    expect(ids()).toEqual([]);
+    const [failure] = checked.failures();
+    expect(failure).toMatchObject({ key: 'alpha/main', kit: 'alpha', version: '1.0.0' });
+    expect(failure.reason).toContain('react 18.3.1 (this Studio runs 19.2.4)');
+    expect(failure.reason).toContain('kit SDK');
+  });
+
+  it('refuses a 0.x module at another minor', async () => {
+    await checked.sync([inConfig({ '@gears-frontx/react': '0.3.0' })], ORIGIN);
+    expect(ids()).toEqual([]);
+    expect(checked.failures()[0].reason).toContain('@gears-frontx/react 0.3.0');
+  });
+
+  it('reads the field beside config first, when the backend sends it', async () => {
+    await checked.sync([{ ...inConfig({ react: '19.2.4' }), kit_shared: { react: '18.0.0' } }], ORIGIN);
+    expect(ids()).toEqual([]);
+    expect(checked.failures()[0].reason).toContain('react 18.0.0');
+  });
+
+  it('registers a package that says nothing of what it was built against', async () => {
+    await checked.sync([pkg('alpha', '1.0.0')], ORIGIN);
+    expect(ids()).toEqual([SCREEN_ID]);
+    expect(checked.failures()).toEqual([]);
+  });
+
+  it('keeps the registered version when an upgrade is built against another major', async () => {
+    await checked.sync([pkg('alpha', '1.0.0')], ORIGIN);
+    const upgrade = { ...inConfig({ react: '20.0.0' }), version: '1.1.0', base_path: '/cf/other/' };
+    await checked.sync([upgrade], ORIGIN);
+    expect(ids()).toEqual([SCREEN_ID]);
+    expect(checked.failures()[0]).toMatchObject({ version: '1.1.0' });
+  });
+});

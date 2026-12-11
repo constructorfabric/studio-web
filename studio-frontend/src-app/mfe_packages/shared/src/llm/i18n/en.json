@@ -1,0 +1,15 @@
+{
+  "label": "Key",
+  "title": "Which key the build runs on. The first one is used unless you pick another.",
+  "default": "default",
+  "none": "No model key yet",
+  "add": "Add a key",
+  "add_title": "Open Profile › Model keys to add a key of your own. A workspace or organization key can also be connected under Connections.",
+  "scope_profile": "your profile",
+  "scope_personal": "personal",
+  "scope_workspace": "workspace",
+  "scope_organization": "organization",
+  "scope_platform": "platform gateway",
+  "option": "{provider} · {scope} · {label}",
+  "option_model": "{provider} · {scope} · {label} ({model})"
+}

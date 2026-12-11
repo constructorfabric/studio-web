@@ -21,7 +21,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Input, NativeSelect, NativeSelectOption, Skeleton, Textarea } from '@gears-frontx/ui-kit';
-import { isNotFound, readListState, responseStatus, writeListState } from '@constructor-studio/mfe-shared';
+import { isNotFound, readListState, responseStatus, writeListState, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import {
   coverageTone,
   failureHint,
@@ -88,6 +88,7 @@ export function GearMatchSection() {
 function ProjectGearMatch({ projectId }: { projectId: string }) {
   const productApi = useProductApi();
   const { t } = useMatchTranslations();
+  const language = useScreenLanguage();
   const [strategies, setStrategies] = useState<StrategyKit[]>([]);
   const [strategy, setStrategy] = useState(SHIPPED_SERVICE);
   const [history, setHistory] = useState<GearMatchItem[] | null>(null);
@@ -403,7 +404,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
                     setAnswering(null);
                   }}
                 >
-                  <span>{new Date(h.created_at).toLocaleString()}</span>
+                  <span>{new Date(h.created_at).toLocaleString(language)}</span>
                   <span className={page.small}>
                     {t(`state_${live.state}`)}
                     {live.totals ? ` · ${t('totals', { requirements: String(live.totals.requirements) })}` : ''}
@@ -545,11 +546,12 @@ function MatchHeader({ match, t }: { match: GearMatch; t: T }) {
 }
 
 function DiffView({ diff, history, t }: { diff: GearMatchDiff | 'none'; history: GearMatchItem[]; t: T }) {
+  const language = useScreenLanguage();
   if (diff === 'none') return <p className={page.muted}>{t('compare_none')}</p>;
   const base = history.find((h) => h.match_id === diff.base);
   return (
     <div className={page.card} data-gear-match-diff>
-      <b>{t('diff_title', { date: base ? new Date(base.created_at).toLocaleString() : diff.base })}</b>
+      <b>{t('diff_title', { date: base ? new Date(base.created_at).toLocaleString(language) : diff.base })}</b>
       {diff.changes.length === 0 ? (
         <span>{t('diff_none')}</span>
       ) : (

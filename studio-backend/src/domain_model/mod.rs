@@ -334,8 +334,8 @@ impl RestApiCapability for StudioDomainModelGear {
                     crate::studio_session::sdk::TenantMembership::new(am),
                 ))
             });
-        Ok(rest::register_routes(
+        Ok(crate::studio_session::gate_api(rest::register_routes(
             router, openapi, service, authority, access,
-        ))
+        )))
     }
 }

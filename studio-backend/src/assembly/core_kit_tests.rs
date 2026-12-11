@@ -52,6 +52,7 @@ const KIT_GEARS: &[&str] = &[
     "spec_quality",
     "studio_theia",
     "usage",
+    "vendor_code",
 ];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");
@@ -87,15 +88,107 @@ fn core_to_kit() -> BTreeSet<(String, String)> {
         .collect()
 }
 
+/// The kits' gear folders moved to the kit's own folder,
+/// `kits/<slug>/backend/<module>/` (`crate::kits_layout`), by module.
+fn moved_kit_gears() -> Vec<(String, std::path::PathBuf)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut out = Vec::new();
+    for backend in crate::kits_layout::rust_source_roots(root)
+        .into_iter()
+        .skip(1)
+    {
+        for entry in std::fs::read_dir(&backend).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                out.push((
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path(),
+                ));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 #[test]
 fn every_kit_gear_folder_exists() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let moved = moved_kit_gears();
     for kit in KIT_GEARS {
         assert!(
-            src.join(kit).is_dir(),
-            "src/{kit} is gone: take it out of KIT_GEARS"
+            src.join(kit).is_dir() || moved.iter().any(|(m, _)| m == kit),
+            "neither src/{kit} nor kits/<slug>/backend/{kit} exists: take it out of KIT_GEARS"
         );
     }
+}
+
+/// A folder in a kit's `backend/` is a kit's gear: listed in [`KIT_GEARS`],
+/// and declared once, in `lib.rs`, by its path.
+#[test]
+fn a_kit_folder_holds_only_kit_gears() {
+    let lib = include_str!("../lib.rs").replace("\r\n", "\n");
+    for (module, dir) in moved_kit_gears() {
+        assert!(
+            KIT_GEARS.contains(&module.as_str()),
+            "{} is in a kit's folder but not in KIT_GEARS",
+            dir.display()
+        );
+        let rel = crate::kits_layout::relative_to_crate(
+            &dir.join("mod.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+        );
+        // lib.rs is under src/: `../` + the path from the crate's root.
+        let attr = format!("#[path = \"../{rel}\"]\nmod {module};");
+        assert!(
+            lib.contains(&attr),
+            "lib.rs does not declare {module} from its kit's folder: expected `{attr}`"
+        );
+    }
+}
+
+/// The core does not reach into a kit's folder (`kits/`): only the crate
+/// root declares a kit's gear folders (`#[path]`), the registry compiles a
+/// kit's `kit.json` in, and `kits_layout` says where they are. Test files may
+/// read a kit's files, as they read the frontend's.
+#[test]
+fn the_core_reaches_into_no_kit_folder() {
+    const MAY: &[&str] = &["lib.rs", "kit_registry/manifest.rs", "kits_layout.rs"];
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    walk(&src, &mut files);
+    let mut stray = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(&src)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if MAY.contains(&rel.as_str()) || name.ends_with("tests.rs") || name.ends_with("_test.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        // Production code only: the file up to its first `#[cfg(test)]`.
+        let code = text.split("#[cfg(test)]").next().unwrap_or("");
+        if code.contains("../kits/") {
+            stray.push(rel);
+        }
+    }
+    assert!(
+        stray.is_empty(),
+        "core files reach into a kit's folder (`../kits/`): {stray:?}. The core knows no kit \
+         (ADR-0079): contribute through a core port."
+    );
 }
 
 #[test]

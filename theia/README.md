@@ -21,21 +21,147 @@ npm ci
 
 ## Local browser mode
 
-Build and start Studio with an explicit Workspace path:
+The portal embeds `browser-app`. The same application can run locally against a
+checkout with the Studio workbench, Explorer, and OpenChamber. Use Development
+mode to browse source files and click **OpenChamber** in the **Tools** group to
+open a chat beside the editor. The button also appears in **Doc editing** and
+**Full functionality**.
+
+For a local run with OpenChamber, install [OpenCode 2](https://opencode.ai/docs/)
+and export `OPENCHAMBER_OPENCODE_PATH` with the absolute path to the executable.
+After installing the Theia dependencies, build and run the browser app from
+`theia/`.
+
+```bash
+mkdir -p .cf-studio/.core/schemas
+cp docker/cfs-map.schema.json .cf-studio/.core/schemas/map.schema.json
+npm --prefix drawio-editor run build
+GOMAXPROCS=2 npm run build:browser
+STUDIO_GIT_MODE=disabled THEIA_WEBVIEW_EXTERNAL_ENDPOINT='{{hostname}}' \
+  npm run start:browser -- --hostname=localhost --port=3003 "$(git rev-parse --show-toplevel)"
+```
+
+Open <http://localhost:3003>. OpenChamber starts its own loopback OpenCode server
+when opened. Configure the model provider in OpenChamber or through OpenCode.
+The session image includes OpenChamber 2.8.2 and supplies OpenCode 2.4.4 through
+`OPENCHAMBER_OPENCODE_PATH`. The extension uses the session's plugin host and
+webview configuration.
+
+### Glasshouse workbench
+
+In the embedded web IDE, use **Glasshouse: Open Workbench** from the Command
+Palette. A launcher can select it at startup by appending
+`studioLayout=glasshouse` to the IDE frame URL alongside its other parameters.
+Glasshouse starts with OpenChamber in the main editor area. A single-folder
+workspace opens with a new chat prompt. Open Explorer, Search, or Source Control
+from the activity bar, use Quick Open for files, or return to **OpenChamber**
+from the status bar. Switch to Development in Project settings to use a terminal.
+
+Open the **Project settings** gear in the status bar to switch layouts or
+toggle **File Explorer** and **Menu Bar**. Both are hidden by default. The
+browser remembers these choices.
+
+### Glasshouse boundary
+
+The web IDE can keep a boundary around the workspace's code. Whether it has
+one, and what it allows, is the installation's policy, which the session
+receives at launch in `STUDIO_IDE_BOUNDARY` (#1146); the IDE only applies it.
+studio-backend sets the variable on every launch from
+`studio-session.config.ide_boundary`: Helm `backend.sessions.boundary`, compose
+`STUDIO_IDE_BOUNDARY` on the backend. The `studio` edition has none (`off`);
+the Glasshouse edition's values (`deploy/helm/editions/glasshouse.yaml`) carry
+its lists.
+
+| Policy key | Left out | Effect |
+| --- | --- | --- |
+| `enabled` | `true` | The boundary is on for a member who never chose. |
+| `locked` | `false` | The member cannot turn it off. |
+| `shellAllow` | none | Shell commands the agent may run, `*` globs over the whole command line. |
+| `protectedPaths` | none | Workspace files the agent cannot change, `*` globs. |
+| `textFiles` | none | Extensions "text files only" shows, such as `["txt", "md", "csv"]`. |
+| `terminal` | `false` | The terminal stays available while the boundary is on. |
+
+A session launched without the variable, by a backend from before #1146, gets
+the old built-in Glasshouse lists when the IDE is opened with
+`studioLayout=glasshouse`, and no boundary otherwise. A value that is not a
+JSON object gets the built-in lists too, so a typo never opens the boundary.
+
+Where the installation has a boundary, a member changes it in Settings under
+`glasshouse.boundary`, or by clicking **Boundary on** in the status bar.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `glasshouse.boundary.enabled` | the policy's `enabled` | Text copied in the IDE pastes only inside the IDE, file downloads are off, the terminal is off unless the policy keeps it, and the OpenCode agent runs under the rules below. The IDE part applies at once; the agent's part applies after a reload. No effect when the policy is `locked`. |
+| `glasshouse.boundary.modelFilter` | `log` | What the Studio model relay does with a request: `log` records which workspace files it carries, `replace` sends `[vendor code: file#lines]` and `[secret removed]` in their place, `off` does neither. Applies at once. |
+| `glasshouse.boundary.textFilesOnly` | `false` | Shows and opens only the policy's `textFiles` (Glasshouse: `.txt`, `.md` and `.csv`). The agent still reads and edits the rest. |
+
+The backend writes the agent's rules into `OPENCODE_CONFIG_CONTENT` and sets
+`OPENCODE_DISABLE_PROJECT_CONFIG`, so a repository's own OpenCode files cannot
+lift them. The rules are OpenCode permissions and policies plus the guard
+plugin in `studio/opencode/glasshouse-guard`, which checks each tool call:
+
+- The agent reads and edits files inside the workspace, except `.env` files,
+  `.git`, the `scripts` section of `package.json` (all three always), and the
+  policy's `protectedPaths` (Glasshouse: its own configuration, CI and build
+  runner files).
+- Its shell runs only the policy's `shellAllow` (Glasshouse: read-only Git
+  commands, `cd`, and the scripts the project defines, such as
+  `npm run <script>` and `npm test`). Chained, piped or redirected commands
+  are refused.
+- It has no web access, no MCP servers and no session sharing.
+
+Set `STUDIO_GLASSHOUSE_BOUNDARY` to `on` or `off` in the session environment to
+pin the boundary whatever the member chose (a policy's `locked` and `off` win
+over it). Boundary switches, model requests
+and the guard's decisions are appended to `glasshouse-audit.jsonl` in
+`THEIA_CONFIG_DIR`.
+
+The boundary does not limit the network, and an allowed script runs the
+project's own code. Containment of a hostile workspace needs network rules on
+the session itself.
+
+### Studio model connection
+
+When Studio opens the IDE, OpenChamber offers the **Constructor Studio**
+provider. OpenCode connects through a loopback relay that is scoped to the IDE
+connection. The relay uses the current member token from the portal, including
+silent renewals, to call the workspace's Studio LLM proxy. Studio resolves the
+provider key from credstore or an AI connection the member can access.
+
+The session uses its existing `STUDIO_LLM_AUTH` and `OPENAI_BASE_URL` to locate
+the Studio proxy. Set `STUDIO_OPENCODE_PROVIDER` and `STUDIO_OPENCODE_MODEL` in
+the IDE session environment or pass them as Docker build arguments to select
+an alternate provider and model. The defaults are `openai` and `gpt-4.1-mini`.
+
+An installation's own OpenAI-compatible gateway is configured on the backend
+as data: `STUDIO_LLM_GATEWAYS` (Helm `backend.llmGateways`), each entry an
+`id`, `baseUrl`, `model`, and optionally `displayName`, `keyEntry` and
+`insecureTls` (see `studio-backend/src/llm_proxy/README.md`). A member keeps
+their key for it as a **private** Studio credstore entry named `<id>-key`
+(unless `keyEntry` names another), or reaches one through an AI connection of
+provider `<id>`. The member can create the profile entry through Studio's
+`POST /cf/credstore/v1/secrets` with `reference`, `value`, and
+`sharing: "private"`. A tenant-shared secret is not accepted as a profile key.
+
+A session launched by a member with a key for a gateway gets
+`STUDIO_OPENCODE_PROVIDER=<id>` and `STUDIO_OPENCODE_MODEL` from the backend
+(the first configured gateway the member has a key for); a session's extra
+environment cannot set `STUDIO_` names. `insecureTls` accepts an invalid
+certificate only for model listing and chat completions at that exact
+address; remove it when the gateway has a trusted certificate.
+
+## Native AI providers
+
+The browser and Electron applications include the native
+`@theia/ai-codex` and `@theia/ai-claude-code` providers. For a local browser
+run with both providers, start the IDE with an explicit workspace path.
 
 ```bash
 ./start-browser-ai.sh /absolute/path/to/workspace
 ```
 
-Open <http://127.0.0.1:3003>. The launcher resolves the containing Git
-repository, locks the Workspace so it cannot be changed in the UI, and supplies
-safe defaults for the runtime configuration.
-
-## Native AI providers
-
-The browser and Electron applications include the native
-`@theia/ai-codex` and `@theia/ai-claude-code` providers. The launcher script
-sets the required executable overrides automatically:
+Open <http://localhost:3003>. The launcher resolves the containing Git
+repository and supplies defaults for the runtime and provider executables.
 
 - `THEIA_CODEX_PATH` resolves to `codex` from `PATH` (normally
   `/opt/homebrew/bin/codex` on this machine).

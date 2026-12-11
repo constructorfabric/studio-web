@@ -17,7 +17,7 @@ use bollard::container::{
 use bollard::service::{HostConfig, PortBinding};
 use uuid::Uuid;
 
-use super::config::StudioSessionConfig;
+use super::config::{StudioSessionConfig, comma_list};
 use super::driver::{AdoptedSession, LaunchSpec, LaunchedSession, SessionAddress, SessionDriver};
 
 const SESSION_LABEL: &str = "cf.studio.session";
@@ -105,9 +105,16 @@ impl SessionDriver for DockerDriver {
         for b in &spec.local_binds {
             binds.push(format!("{}:/workspace/{}", b.host_path, b.target));
         }
+        // Opt-in extras (config.rs `docker_extra_*`; only the Glasshouse
+        // compose override sets them). Empty lists change nothing.
+        binds.extend(comma_list(&self.cfg.docker_extra_binds));
+        let mut env = spec.env.clone();
+        env.extend(comma_list(&self.cfg.docker_extra_env));
+        let groups = comma_list(&self.cfg.docker_extra_groups);
 
         let host_config = HostConfig {
             binds: Some(binds),
+            group_add: (!groups.is_empty()).then_some(groups),
             port_bindings: Some(HashMap::from([(
                 format!("{}/tcp", spec.runtime.container_port),
                 Some(vec![PortBinding {
@@ -143,7 +150,7 @@ impl SessionDriver for DockerDriver {
                 }),
                 ContainerConfig {
                     image: Some(spec.image.clone()),
-                    env: Some(spec.env.clone()),
+                    env: Some(env),
                     labels: Some(labels),
                     host_config: Some(host_config),
                     ..Default::default()
@@ -154,6 +161,21 @@ impl SessionDriver for DockerDriver {
                 "docker create failed (name conflict? a stale session container \
                  from a previous run may need removing)",
             )?;
+
+        // Opt-in extra networks (docker_extra_networks): joined before start,
+        // so the IDE reaches them from its first request.
+        for network in comma_list(&self.cfg.docker_extra_networks) {
+            self.docker
+                .connect_network(
+                    &network,
+                    bollard::network::ConnectNetworkOptions {
+                        container: created.id.clone(),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .with_context(|| format!("joining the session to network {network}"))?;
+        }
 
         self.docker
             .start_container::<String>(&created.id, None)

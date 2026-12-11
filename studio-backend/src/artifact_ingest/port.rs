@@ -591,6 +591,9 @@ pub struct BuildRecord {
     pub images: Vec<(String, String)>,
     pub chart_ref: Option<String>,
     pub chart_version: Option<String>,
+    /// Every chart of a build of several components (ADR-0054 §7), the
+    /// first being [`Self::chart_ref`]; empty for a build of one chart.
+    pub charts: Vec<BuildChart>,
     /// Why it failed, and the step it failed in: `start` when it never
     /// reached the cluster.
     pub failure: Option<String>,
@@ -717,6 +720,11 @@ impl BuildRecord {
                 .and_then(|c| c.get("version"))
                 .and_then(|v| v.as_str())
                 .map(str::to_owned),
+            charts: value
+                .get("charts")
+                .and_then(|v| v.as_array())
+                .map(|items| items.iter().filter_map(BuildChart::of).collect())
+                .unwrap_or_default(),
             failure: text("failure"),
             failure_step: text("failure_step"),
             place: BuildPlace::of(value),
@@ -749,12 +757,73 @@ pub struct BuildOutcome {
     pub images: Vec<(String, String)>,
     pub chart_ref: Option<String>,
     pub chart_version: Option<String>,
+    /// Every chart of a build of several components, the first being
+    /// [`Self::chart_ref`]; empty for a build of one chart.
+    pub charts: Vec<BuildChart>,
     /// The revision of the product description it was built with (ADR-0053
     /// §2); `None` when it read the file in the checkout.
     pub description_revision: Option<i64>,
     /// Where it ran and with what. A later record that leaves a field out
     /// keeps what an earlier one said.
     pub place: BuildPlace,
+}
+
+/// One chart of a build of several components (ADR-0054 §7): what a deploy
+/// installs as a release of its own, named [`Self::product`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildChart {
+    /// The chart's name, which is its release.
+    pub product: String,
+    /// `oci://…` and its version.
+    pub reference: String,
+    pub version: String,
+    /// The repository it was built from, `full_path`, and its commit.
+    pub source: Option<String>,
+    pub commit: Option<String>,
+    /// The applications whose images it runs, of the build's `images`.
+    pub apps: Vec<String>,
+}
+
+impl BuildChart {
+    /// One entry of a build node's `charts`.
+    pub fn of(value: &serde_json::Value) -> Option<Self> {
+        let text = |k: &str| value.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+        Some(BuildChart {
+            product: text("product")?,
+            reference: text("reference")?,
+            version: text("version")?,
+            source: text("source"),
+            commit: text("commit"),
+            apps: value
+                .get("apps")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        })
+    }
+
+    /// How a build node keeps it.
+    pub fn to_value(&self) -> serde_json::Value {
+        let mut v = serde_json::json!({
+            "product": self.product,
+            "reference": self.reference,
+            "version": self.version,
+        });
+        if let Some(s) = &self.source {
+            v["source"] = s.clone().into();
+        }
+        if let Some(c) = &self.commit {
+            v["commit"] = c.clone().into();
+        }
+        if !self.apps.is_empty() {
+            v["apps"] = serde_json::json!(self.apps);
+        }
+        v
+    }
 }
 
 impl BuildOutcome {

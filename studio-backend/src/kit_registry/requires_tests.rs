@@ -92,6 +92,23 @@ fn installer() -> KitInstaller {
     KitInstaller::new(catalogue, Arc::new(Memory::default()), Arc::new(Roles))
 }
 
+/// An edition runs what its kits require: a kit whose `requires` names a kit
+/// outside one of its editions would run there with that kit's gear stopped.
+#[test]
+fn every_built_in_kit_s_requires_run_in_its_editions() {
+    for m in builtin_manifests() {
+        for edition in m.editions() {
+            for r in &m.requires {
+                assert!(
+                    crate::kit_registry::builtin_editions(r).contains(&edition),
+                    "{} runs in {edition} and requires {r}, which does not",
+                    m.slug
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn the_built_in_kits_declare_what_they_require() {
     let requires: std::collections::BTreeMap<String, Vec<String>> = builtin_manifests()
@@ -121,6 +138,18 @@ fn the_built_in_kits_declare_what_they_require() {
         // The spec graph extends Project model: its decisions are Project
         // model's, and it reads the same documents and pull requests.
         ("spec-graph", s(&["project-domain-model", "project-git"])),
+        // Glasshouse's project type: the fork's Git, its specs and domain
+        // model, the IDE, and builds and deploys.
+        (
+            "vendor-code",
+            s(&[
+                "project-git",
+                "project-specs",
+                "project-domain-model",
+                "ide",
+                DELIVERY,
+            ]),
+        ),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))

@@ -82,6 +82,18 @@ impl SourceCheckout {
         .map_err(|e| anyhow::anyhow!("the checkout read did not finish: {e}"))
     }
 
+    /// Every file's path at the synced commit (`git ls-tree`).
+    pub async fn files(&self) -> anyhow::Result<Vec<String>> {
+        let (dir, rev) = (self.dir.clone(), self.commit.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::connectors::sdk::git_checkout::ls_tree_at(&dir, &rev)
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("the tree read did not finish: {e}"))?
+        .map(|files| files.into_iter().map(|(path, _, _)| path).collect())
+        .ok_or_else(|| anyhow::anyhow!("{}'s files could not be listed", self.full_path))
+    }
+
     /// `rev` as a full commit id, when the checkout holds it.
     pub async fn resolve(&self, rev: &str) -> Option<String> {
         let (dir, rev) = (self.dir.clone(), rev.to_owned());
@@ -91,6 +103,32 @@ impl SourceCheckout {
         .await
         .ok()
         .flatten()
+    }
+
+    /// The branches of `origin` as the last sync fetched them, newest tip
+    /// first, and the branch the checkout has checked out (`None` on a
+    /// detached `HEAD`) -- where the IDE works, when it shares the checkout.
+    pub async fn branches(
+        &self,
+    ) -> anyhow::Result<(
+        Vec<crate::connectors::sdk::git_checkout::RemoteBranch>,
+        Option<String>,
+    )> {
+        let dir = self.dir.clone();
+        tokio::task::spawn_blocking(move || {
+            use crate::connectors::sdk::git_checkout;
+            (
+                git_checkout::remote_branches(&dir),
+                git_checkout::head_ref(&dir),
+            )
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("the branches read did not finish: {e}"))
+        .and_then(|(branches, head)| {
+            branches
+                .map(|b| (b, head))
+                .ok_or_else(|| anyhow::anyhow!("{}'s branches could not be read", self.full_path))
+        })
     }
 
     /// The newest `max` commits up to the synced commit that touched `path`

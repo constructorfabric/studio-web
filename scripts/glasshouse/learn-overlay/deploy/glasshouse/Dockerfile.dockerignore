@@ -1,0 +1,11 @@
+# BuildKit reads this for deploy/glasshouse/Dockerfile (a Dockerfile's own
+# ignore file wins over the context's .dockerignore).
+.git
+**/node_modules
+**/dist
+**/dist-playground
+**/storybook-static
+**/.turbo
+**/vitest/reports
+**/vitest/coverage
+.cache

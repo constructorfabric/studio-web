@@ -250,7 +250,7 @@ impl RestApiCapability for StudioProductGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let mut sink = crate::catalog_graph::build_sink(&ctx.client_hub(), "studio-product");
         // A project's gear repository and product as domain objects (ADR-0066
@@ -357,10 +357,10 @@ impl RestApiCapability for StudioProductGear {
         );
         // Without it, a request that names an organization is refused rather
         // than served from the caller's home tenant.
-        Ok(match org_access {
+        Ok(crate::studio_session::gate_api(match org_access {
             Some(access) => router.layer(axum::Extension(access)),
             None => router,
-        })
+        }))
     }
 }
 
@@ -371,6 +371,16 @@ inventory::submit! {
     crate::composition::KitGear {
         gear: "studio-product",
         kit: "project-product",
+    }
+}
+// Vendor code brings it too: a vendor-code project builds from its own
+// repository (ADR-0054 §7), and the build reads that repository and its files
+// through this gear's `ProjectFiles` port, so the gear runs in Glasshouse,
+// where composing a product from gears (Project product) does not.
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-product",
+        kit: "vendor-code",
     }
 }
 inventory::submit! { crate::api_contract::ApiDomain("studio-product") }

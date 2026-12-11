@@ -1,0 +1,11 @@
+apiVersion: v2
+name: learn-preview
+description: >-
+  One Constructor Learn fragment and its playground, served by nginx from
+  deploy/glasshouse/Dockerfile at /fragments-playground/<fragment>/<version>/
+  on the Studio host, with /api and other fragments from Learn's backend.
+  Deployed by Studio (an own build of the project's repository, studio-web
+  docs/glasshouse/learn-demo.md).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

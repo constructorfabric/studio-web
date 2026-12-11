@@ -1,0 +1,17 @@
+# Included by the /static/ and /api/ locations of default.conf.template: a
+# request to Learn's backend (UPSTREAM_ORIGIN) as the fragment's Vite dev
+# server makes it (changeOrigin: the backend's own Host).
+proxy_http_version 1.1;
+proxy_set_header Host ${UPSTREAM_HOST};
+proxy_set_header Origin $learn_origin;
+proxy_set_header Referer "";
+proxy_set_header Cookie "";
+proxy_set_header X-Forwarded-For "";
+proxy_set_header Connection "";
+proxy_ssl_server_name on;
+proxy_ssl_name ${UPSTREAM_HOST};
+proxy_hide_header Set-Cookie;
+proxy_hide_header Strict-Transport-Security;
+proxy_redirect ${UPSTREAM_ORIGIN}/ /;
+proxy_connect_timeout 10s;
+proxy_read_timeout 60s;

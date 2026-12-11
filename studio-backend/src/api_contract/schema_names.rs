@@ -116,7 +116,9 @@ fn declarations(crate_root: &Path) -> (BTreeMap<String, BTreeSet<String>>, usize
         }
     };
     let mut own = Vec::new();
-    rust_files(&crate_root.join("src"), &mut own);
+    for root in crate::kits_layout::rust_source_roots(crate_root) {
+        rust_files(&root, &mut own);
+    }
     add("studio-backend".into(), own);
     let lock = fs::read_to_string(crate_root.join("Cargo.lock")).unwrap_or_default();
     let wanted = locked_platform_crates(&lock);

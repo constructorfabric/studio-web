@@ -25,6 +25,11 @@
   width: 4.5rem;
 }
 
+.actionsCell {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .nameCell {
   display: flex;
   align-items: center;

@@ -2,23 +2,21 @@
 
 /** Copy built MFE remotes into the host Vite output for a single deployable image. */
 
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { listMfePackages } from './lib/kits-layout.mjs';
 
 const projectRoot = process.cwd();
-const packagesRoot = join(projectRoot, 'src-app', 'mfe_packages');
 const outputRoot = join(projectRoot, 'dist', 'mfes');
 
 rmSync(outputRoot, { recursive: true, force: true });
 mkdirSync(outputRoot, { recursive: true });
 
-const packages = readdirSync(packagesRoot, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-  .map((entry) => entry.name)
-  .filter((name) => existsSync(join(packagesRoot, name, 'mfe.json')));
+// src-app/mfe_packages/<name> and a kit's ../kits/<slug>/mfe, by package name.
+const packages = listMfePackages(projectRoot).filter((p) => existsSync(join(p.dir, 'mfe.json')));
 
-for (const packageName of packages) {
-  const source = join(packagesRoot, packageName, 'dist');
+for (const { name: packageName, dir } of packages) {
+  const source = join(dir, 'dist');
   if (!existsSync(source)) {
     throw new Error(`[${packageName}] dist directory not found; build the MFE first`);
   }

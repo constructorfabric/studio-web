@@ -211,6 +211,10 @@ export interface RunsGridProps {
   /** The grid's state and type filters, for the screen to ask the server. */
   onQuery: (query: RunQuery) => void;
   onOpen: (run: ShownRun) => void;
+  /** The run open in place, under its row, if any. */
+  open?: string | null;
+  /** Escape in the open run closes it. */
+  onClose?: () => void;
 }
 
 export const RunsGrid: React.FC<RunsGridProps> = ({
@@ -224,6 +228,8 @@ export const RunsGrid: React.FC<RunsGridProps> = ({
   onAct,
   onQuery,
   onOpen,
+  open = null,
+  onClose,
 }) => {
   const { load: localLoad, reloadBridge } = useLocalGridLoad(rows, RUN_OPTIONS);
   const load = useCallback(
@@ -278,6 +284,19 @@ export const RunsGrid: React.FC<RunsGridProps> = ({
   }, [t, stateLabels, typeList]);
 
   const cells = useMemo<RunCells>(() => ({ t, language, now, cadenceOf, onAct }), [t, language, now, cadenceOf, onAct]);
+  // A run's details open in place, under its row.
+  const detail = useMemo(
+    () =>
+      onClose
+        ? {
+            openId: open,
+            onClose,
+            label: (run: ShownRun) => run.task_type,
+            render: (run: ShownRun) => <RunDetails run={run} t={t} language={language} />,
+          }
+        : undefined,
+    [open, onClose, t, language]
+  );
 
   return (
     <RunCellsProvider value={cells}>
@@ -291,6 +310,7 @@ export const RunsGrid: React.FC<RunsGridProps> = ({
         empty={RunsEmpty}
         unsortable={['what', 'took']}
         minWidth="56rem"
+        detail={detail}
       >
         <DataGridRowClickPlugin<ShownRun> click={onOpen} />
         <DataGridRowActionsPlugin<ShownRun> component={RunActions} />
@@ -302,7 +322,7 @@ export const RunsGrid: React.FC<RunsGridProps> = ({
 
 RunsGrid.displayName = 'RunsGrid';
 
-/** A run's details, under the list. */
+/** A run's details, under its row. */
 export const RunDetails: React.FC<{ run: ShownRun; t: Text; language: string }> = ({ run, t, language }) => (
   <dl className={styles.details} data-run-details={run.id}>
     <dt>{t('detail_id')}</dt>
