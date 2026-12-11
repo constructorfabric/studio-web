@@ -43,7 +43,7 @@ import {
   writeGridAddress,
   type LocalGridOptions,
 } from '@constructor-studio/mfe-shared/grid';
-import { actionLabel, addability, coverageTone, shortId, type GearMatch, type GearMatchCandidate, type GearMatchRequirement } from '../../../model/gear-match';
+import { actionLabel, addability, coverageTone, shortId, type GearMatch, type GearMatchCandidate, type GearMatchDecision, type GearMatchRequirement } from '../../../model/gear-match';
 import {
   GEAR_FILTER,
   GEAR_FILTERS,
@@ -83,7 +83,7 @@ export interface MatchCells {
   /** The key of the action running, if any: one at a time. */
   busy: string | null;
   add: (key: string, pick: string, decisions: MatchDecision[]) => void;
-  decide: (key: string, decisions: MatchDecision[], decision: 'rejected' | 'undecided') => void;
+  decide: (key: string, decisions: MatchDecision[], decision: GearMatchDecision) => void;
   createGear: (r: GearMatchRequirement) => void;
   answer: (r: GearMatchRequirement) => void;
 }
@@ -122,7 +122,7 @@ export const REQUIREMENT_OPTIONS: LocalGridOptions<RequirementRow> = {
   search: (row) => [
     row.r.requirement_id,
     row.r.reason,
-    row.kind === 'requirement' ? (row.best?.name ?? row.best?.pick) : null,
+    row.kind === 'requirement' ? (row.best?.name ?? row.best?.pick ?? row.closest?.name ?? row.closest?.pick) : null,
     row.r.passage?.text,
     ...row.r.candidates.map((c) => c.gear_id),
   ],
@@ -209,7 +209,13 @@ const VerdictCell: React.FC<{ item: RequirementRow }> = ({ item }) => {
   const { t } = useMatchCells();
   if (item.kind === 'passage') return null;
   if (item.kind === 'candidate') return <VerdictBadge verdict={item.c.verdict} />;
-  return <StatusChip tone={coverageTone(item.r.coverage)}>{t(`coverage_${item.r.coverage}`)}</StatusChip>;
+  return (
+    <span className={styles.badges}>
+      <StatusChip tone={coverageTone(item.r.coverage)}>{t(`coverage_${item.r.coverage}`)}</StatusChip>
+      {item.r.planned && <Badge variant="secondary">{t('planned')}</Badge>}
+      {item.r.decision && <Badge variant="secondary">{t(`decision_${item.r.decision}`)}</Badge>}
+    </span>
+  );
 };
 
 const VerdictBadge: React.FC<{ verdict: string }> = ({ verdict }) => (
@@ -233,9 +239,17 @@ const GearName: React.FC<{ c: GearMatchCandidate }> = ({ c }) => {
 };
 
 const BestGearCell: React.FC<{ item: RequirementRow }> = ({ item }) => {
+  const { t } = useMatchCells();
   if (item.kind === 'passage') return null;
   if (item.kind === 'candidate') return <GearName c={item.c} />;
-  return item.best ? <span className={styles.name}>{item.best.name ?? item.best.pick}</span> : <Dash />;
+  if (item.best) return <span className={styles.name}>{item.best.name ?? item.best.pick}</span>;
+  if (!item.closest) return <Dash />;
+  return (
+    <span className={styles.cellStack} title={item.closest.rationale || undefined}>
+      <span className={styles.meta}>{t('closest_rejected')}</span>
+      <span className={styles.name}>{item.closest.name ?? item.closest.pick}</span>
+    </span>
+  );
 };
 
 const Confidence: React.FC<{ value: number | null | undefined }> = ({ value }) =>
@@ -297,7 +311,7 @@ const Decide: React.FC<{ id: string; c: GearMatchCandidate; decisions: MatchDeci
 };
 
 const RequirementActionCell: React.FC<{ item: RequirementRow }> = ({ item }) => {
-  const { t, picks, catalogue, createGear, answer, busy } = useMatchCells();
+  const { t, picks, catalogue, createGear, answer, busy, decide } = useMatchCells();
   if (item.kind === 'passage') return null;
   if (item.kind === 'candidate') {
     if (!item.c.proposed) return null;
@@ -311,11 +325,30 @@ const RequirementActionCell: React.FC<{ item: RequirementRow }> = ({ item }) => 
     );
   }
   const r = item.r;
+  const own: MatchDecision[] = [{ requirement_id: r.requirement_id, gear_id: '' }];
+  if (r.decision)
+    return (
+      <span className={styles.actions} data-grid-row-ignore-click>
+        <Button type="button" size="sm" variant="ghost" onClick={() => decide(item.id, own, 'undecided')} disabled={busy !== null} data-gear-match-undo-requirement={r.requirement_id}>
+          {t('undo')}
+        </Button>
+      </span>
+    );
   if (r.action === 'create_gear')
     return (
-      <Button type="button" size="sm" variant="outline" onClick={() => createGear(r)} data-gear-match-create={r.requirement_id} data-grid-row-ignore-click>
-        {t('create_gear')}
-      </Button>
+      <span className={styles.actions} data-grid-row-ignore-click>
+        <Button type="button" size="sm" variant="outline" onClick={() => createGear(r)} data-gear-match-create={r.requirement_id}>
+          {t('create_gear')}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => decide(item.id, own, 'not_a_gear')} disabled={busy !== null} data-gear-match-not-a-gear={r.requirement_id}>
+          {t('not_a_gear')}
+        </Button>
+        {r.planned && (
+          <Button type="button" size="sm" variant="ghost" onClick={() => decide(item.id, own, 'deferred')} disabled={busy !== null} data-gear-match-defer={r.requirement_id}>
+            {t('defer')}
+          </Button>
+        )}
+      </span>
     );
   if (r.action === 'answer')
     return (

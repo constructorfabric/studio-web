@@ -345,6 +345,8 @@ fn new_gear_of(
             .or_else(|| Some(organization).filter(|o| !o.trim().is_empty())),
         problem: body.problem,
         origin: Some("Scaffolded from the organization's Components page.".to_owned()),
+        summary: None,
+        use_when: None,
         parent_dir: body.parent_dir,
         gear_kind: body.gear_kind,
         plugin_host: body.plugin_host,

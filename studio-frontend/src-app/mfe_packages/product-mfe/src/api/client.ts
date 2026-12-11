@@ -39,6 +39,7 @@ import type {
 } from './types';
 
 import type { StrategyId } from '../model/assembly';
+import type { GearMatchDecision } from '../model/gear-match';
 import type { MatcherSettingsUpdate } from '../model/matcher-settings';
 
 export * from './types';
@@ -299,7 +300,7 @@ export const api = {
   putGearMatchDecision: (
     org: Org,
     projectId: string,
-    body: { requirement_id: string; gear_id: string; decision: 'accepted' | 'rejected' | 'undecided'; match_id?: string }
+    body: { requirement_id: string; gear_id: string; decision: GearMatchDecision; match_id?: string }
   ) => svc().putGearMatchDecision(org, projectId).fetch(body),
   putGearMatchAnswer: (
     org: Org,

@@ -22,6 +22,8 @@ pub(super) async fn files(
         app_title: gear.app_title.clone().unwrap_or_default(),
         problem: gear.problem.clone().unwrap_or_default(),
         origin: gear.origin.clone().unwrap_or_default(),
+        summary: gear.summary.clone().unwrap_or_default(),
+        use_when: gear.use_when.clone().unwrap_or_default(),
         parent_dir,
         gear_gdl,
         plugin,
