@@ -1,0 +1,20 @@
+# Studio Vendor Code: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in mod.rs beside it, so not written here: the id,
+# the capabilities, the co-located dependencies. Every Studio gear is a
+# module of the one cf-studio-backend crate; `attr` names the file the
+# attribute is in.
+
+gear(
+    maturity = "preview",
+    name = "Studio Vendor Code",
+    description = "The vendor's code in a company's repository: a snapshot of the vendor's repository at a ref, published as one commit into the installation's Git.",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "cf-studio-backend",
+        lib = "cf_studio_backend",
+        path = "../../../../studio-backend",
+        attr = "../kits/vendor-code/backend/vendor_code/mod.rs",
+    ),
+)

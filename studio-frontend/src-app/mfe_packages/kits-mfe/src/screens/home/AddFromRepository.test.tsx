@@ -1,10 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-const { previewFetch, addFetch } = vi.hoisted(() => ({
+const { previewFetch, addFetch, shelfOwners } = vi.hoisted(() => ({
   previewFetch: vi.fn(),
   addFetch: vi.fn(),
+  shelfOwners: [] as (string | null)[],
 }));
+
+const ROOT = '00000000-0000-0000-0000-000000000001';
 
 const ORG = 'org-1';
 
@@ -18,12 +21,15 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
             items: [
               { id: 'c-own', owner_tenant_id: ORG, provider: 'github', label: 'Acme GitHub', scope: 'organization' },
               { id: 'c-mine', owner_tenant_id: ORG, provider: 'github', label: 'Mine', scope: 'personal' },
-              { id: 'c-root', owner_tenant_id: 'root', provider: 'github', label: 'Platform', scope: 'organization' },
+              { id: 'c-root', owner_tenant_id: ROOT, provider: 'github', label: 'Platform', scope: 'organization' },
               { id: 'c-llm', owner_tenant_id: ORG, provider: 'anthropic', label: 'Model', scope: 'organization' },
             ],
           }),
       }),
-      previewShelfKit: () => ({ fetch: previewFetch }),
+      previewShelfKit: (owner: string | null) => {
+        shelfOwners.push(owner);
+        return { fetch: previewFetch };
+      },
       addShelfKit: () => ({ fetch: addFetch }),
     }),
   },
@@ -93,5 +99,18 @@ describe('AddFromRepository', () => {
     fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'acme/kits' } });
     fireEvent.click(screen.getByRole('button', { name: 'add_read' }));
     expect((await screen.findByRole('alert')).textContent).toContain('a slug Studio already has');
+  });
+
+  it('puts a kit on the platform\'s shelf through a connection the platform root holds (#1156)', async () => {
+    previewFetch.mockResolvedValue(KIT);
+    shelfOwners.length = 0;
+    render(<AddFromRepository organizationId={null} t={Object.assign((k: string) => k, { count: (k: string) => k }) as never} onAdded={() => {}} onCancel={() => {}} />);
+    const select = (await screen.findByRole('combobox')) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['c-root']);
+    expect(screen.getByText('add_hint_platform')).toBeTruthy();
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'acme/kits' } });
+    fireEvent.click(screen.getByRole('button', { name: 'add_read' }));
+    await screen.findByText('Ops runbooks');
+    expect(shelfOwners).toEqual([null]);
   });
 });

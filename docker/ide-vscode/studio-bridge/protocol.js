@@ -23,6 +23,8 @@ const METHODS = Object.freeze({
     openDocument: 'open_document',
     notifyEditor: 'notify',
     installKit: 'install_kit',
+    agentAsk: 'agent',
+    agentRun: 'agent',
 });
 
 /** What a VS Code session does: the minimal set of ADR-0080 P2. */
@@ -31,7 +33,7 @@ const CAPABILITIES = Object.freeze(['open_file', 'open_document', 'notify', 'rep
 /** Every capability the protocol knows, for the sentences below. */
 const ALL_CAPABILITIES = Object.freeze([
     'open_file', 'open_document', 'notify', 'repositories', 'operations',
-    'install_kit', 'shared_session', 'idle_report', 'desktop', 'frame_channel',
+    'install_kit', 'shared_session', 'idle_report', 'desktop', 'frame_channel', 'agent',
 ]);
 
 /** What a refusal says, per capability: "this IDE (VS Code) cannot …". */
@@ -42,6 +44,7 @@ const CANNOT = Object.freeze({
     open_document: 'open a portal document',
     notify: 'show a notification',
     repositories: 'list its repositories',
+    agent: 'run its AI agent for a caller outside the IDE',
 });
 
 const EVENT_KINDS = Object.freeze([

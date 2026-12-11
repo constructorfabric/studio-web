@@ -1,0 +1,56 @@
+/*
+ * The bell's panel. The kit's popup is as wide as its trigger
+ * (`width: var(--anchor-width)`, at least 9rem) -- for a 2rem bell that is
+ * 9rem, where a task's name showed as "Or…". The doubled class outranks the
+ * kit's single one whatever order the sheets load in: wide enough to read,
+ * never wider than the viewport on a phone.
+ */
+.panel.panel {
+  width: min(24rem, calc(100vw - 2rem));
+  min-width: min(20rem, calc(100vw - 2rem));
+  max-width: min(26.25rem, calc(100vw - 2rem));
+}
+
+.run {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1-5, 0.375rem) var(--space-2);
+}
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The name and the time on one line: the name gives way, the time never does. */
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.time {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* What the run said, on its own line below the name. */
+.line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}

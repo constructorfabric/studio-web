@@ -170,6 +170,35 @@ function Secrets({ org }: { org: OrganizationRef }) {
     [ask, t, api]
   );
 
+  const closeRotate = useCallback(() => setRotating(null), []);
+  // A new value is asked for in place, under its row.
+  const renderRotate = (ref: string) => (
+    <form
+      className={styles.inline}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void rotate(ref);
+      }}
+      data-secret-rotating={ref}
+    >
+      <Input
+        className={styles.search}
+        type="password"
+        autoFocus
+        aria-label={t('secrets_new_value_for', { ref })}
+        placeholder={t('secrets_new_value')}
+        value={newValue}
+        onChange={(e) => setNewValue(e.target.value)}
+      />
+      <Button type="submit" size="sm" disabled={!newValue.trim()} data-secret-save>
+        {t('save')}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setRotating(null)}>
+        {t('cancel')}
+      </Button>
+    </form>
+  );
+
   return (
     <>
       <Header title={t('secrets_title')} info={<p>{t('secrets_about')}</p>} />
@@ -188,34 +217,10 @@ function Secrets({ org }: { org: OrganizationRef }) {
               onCheck={onCheck}
               onRotate={onRotate}
               onDelete={onDelete}
+              rotating={rotating}
+              renderRotate={renderRotate}
+              onCloseRotate={closeRotate}
             />
-          )}
-          {/* A new value is asked for below the list, not under its row. */}
-          {rotating && (
-            <form
-              className={styles.inline}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void rotate(rotating);
-              }}
-              data-secret-rotating={rotating}
-            >
-              <Input
-                className={styles.search}
-                type="password"
-                autoFocus
-                aria-label={t('secrets_new_value_for', { ref: rotating })}
-                placeholder={t('secrets_new_value')}
-                value={newValue}
-                onChange={(e) => setNewValue(e.target.value)}
-              />
-              <Button type="submit" size="sm" disabled={!newValue.trim()} data-secret-save>
-                {t('save')}
-              </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setRotating(null)}>
-                {t('cancel')}
-              </Button>
-            </form>
           )}
         </CardContent>
       </Card>

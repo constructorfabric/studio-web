@@ -288,6 +288,7 @@ function OrgInfrastructure({ onOpenConnections, onOpenKits }: { onOpenConnection
   const [entryView, setEntryView] = useState(() => screenView(window.location.search));
   const [focusEnvironment, setFocusEnvironment] = useState<string | null>(null);
   const [focusRegistry, setFocusRegistry] = useState(false);
+  const [focusBroad, setFocusBroad] = useState(false);
   /** The place whose side panel is open. */
   const [panel, setPanel] = useState<string | null>(null);
   /** Each place's answer to a test, asked when the page opens. */
@@ -525,6 +526,16 @@ function OrgInfrastructure({ onOpenConnections, onOpenKits }: { onOpenConnection
     setEditing(null);
     setFocusEnvironment(null);
     setFocusRegistry(false);
+    setFocusBroad(false);
+  };
+  // From the registry's REGISTRY_TOKEN_TOO_BROAD line: the environment's
+  // form, on its cluster's panel, at the switch that accepts such a token.
+  const allowBroad = (e: DeployEnvironment) => {
+    setPanel(e.connection_id);
+    setFocusEnvironment(e.id);
+    setEditing(e);
+    setFocusRegistry(false);
+    setFocusBroad(true);
   };
   const menuFor = (e: DeployEnvironment) =>
     mayManage ? (
@@ -835,7 +846,7 @@ function OrgInfrastructure({ onOpenConnections, onOpenKits }: { onOpenConnection
         {opened && (
           <PlacePanel
             place={opened}
-            focusEnvironment={focusRegistry ? null : focusEnvironment}
+            focusEnvironment={focusRegistry || focusBroad ? null : focusEnvironment}
             health={healthOf(opened)}
             onTestAgain={() => testAgain(opened.id)}
             openToProjects={openClusters.includes(opened.id)}
@@ -854,13 +865,16 @@ function OrgInfrastructure({ onOpenConnections, onOpenKits }: { onOpenConnection
                   projects={projects}
                   initialCluster={editing === 'new' ? opened.id : editing.connection_id}
                   focusRegistry={focusRegistry}
+                  focusBroadToken={focusBroad}
                   onCancel={() => {
                     setEditing(null);
                     setFocusRegistry(false);
+                    setFocusBroad(false);
                   }}
                   onDone={() => {
                     setEditing(null);
                     setFocusRegistry(false);
+                    setFocusBroad(false);
                     load();
                   }}
                   onClusterAdded={(c) => setConnections((cs) => [...cs, c])}
@@ -870,6 +884,7 @@ function OrgInfrastructure({ onOpenConnections, onOpenKits }: { onOpenConnection
             exampleProject={projects[0]?.name ?? 'Studio Web'}
             projectsWord={projectsWord}
             menuFor={menuFor}
+            onAllowBroad={mayManage ? allowBroad : undefined}
             answer={answer}
             people={people}
             confirm={confirmRemove}
@@ -900,6 +915,7 @@ function PlacePanel({
   exampleProject,
   projectsWord,
   menuFor,
+  onAllowBroad,
   answer,
   people,
   confirm,
@@ -917,6 +933,8 @@ function PlacePanel({
   exampleProject: string;
   projectsWord: (e: DeployEnvironment) => string;
   menuFor: (e: DeployEnvironment) => React.ReactNode;
+  /** Opens an environment's form at its broad-token switch. */
+  onAllowBroad?: (e: DeployEnvironment) => void;
   answer: (id: string) => React.ReactNode;
   people: ReadonlyMap<string, string>;
   /** "Remove …?", nested in the panel so the panel stays open beneath it. */
@@ -970,6 +988,22 @@ function PlacePanel({
                 {health?.state === 'checking' ? t('asking') : t('test_again')}
               </button>
             )}
+            {place.kind === 'registry' &&
+              onAllowBroad &&
+              health?.text.includes('REGISTRY_TOKEN_TOO_BROAD') &&
+              place.environments
+                .filter((e) => e.kind !== 'research')
+                .map((e) => (
+                  <button
+                    key={e.id}
+                    type="button"
+                    className={styles.link}
+                    onClick={() => onAllowBroad(e)}
+                    data-allow-broad-token={e.name}
+                  >
+                    {t('broad_token_allow', { name: e.name })}
+                  </button>
+                ))}
           </dd>
           {place.kind === 'cluster' && place.id && (
             <>

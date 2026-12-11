@@ -170,6 +170,10 @@ describe("a Constructor Research environment's deploys (ADR-0049)", () => {
     ]);
     expect(productUrls("studio-web installed into studio-web-dev")).toEqual([]);
     expect(productUrls(null)).toEqual([]);
+    // A cluster deploy names its Ingress's address first, before any warning.
+    expect(
+      productUrls("learn installed into learn-dev; runs at https://gh.example/fragments-playground/learner-app/; warning: see http://x")[0],
+    ).toBe("https://gh.example/fragments-playground/learner-app/");
   });
 });
 

@@ -9,6 +9,8 @@ import { DesktopPluginDeployerHandler } from './desktop-plugin-uninstall';
 import { PluginDeployerHandlerImpl } from '@theia/plugin-ext/lib/hosted/node/plugin-deployer-handler-impl';
 import { StudioEventForwarder, resolveForwarderConfig } from './studio-event-forwarder';
 import { BackendApplicationContribution } from '@theia/core/lib/node';
+import { ConnectionContainerModule } from '@theia/core/lib/node/messaging/connection-container-module';
+import { OpenCodeRelay, openCodeConnectionModule } from './open-code-relay';
 import { ConnectionHandler, Disposable, DisposableCollection, RpcConnectionHandler } from '@theia/core/lib/common';
 import {
     StudioRuntimeService,
@@ -98,6 +100,8 @@ import { MarkdownDiffGitServiceImpl } from './markdown-diff-git-service';
 import { DocumentShareServiceImpl } from './document-share-service';
 import { documentShareServicePath, type DocumentShareService } from '../common/document-share-protocol';
 import { markdownDiffGitServicePath, type MarkdownDiffGitService } from '../common/markdown-diff-git-protocol';
+import { SessionDelegationContribution } from './session-delegation-contribution';
+import { sessionDelegationServicePath, type SessionDelegationClient } from '../common/session-delegation-protocol';
 
 type WorkspaceRuntimeMode = WorkspaceStartupMode;
 
@@ -794,6 +798,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
         )
     ).inSingletonScope();
 
+    bind(OpenCodeRelay).toDynamicValue(() => new OpenCodeRelay()).inSingletonScope();
+    bind(BackendApplicationContribution).toService(OpenCodeRelay);
+    bind(ConnectionContainerModule).toConstantValue(openCodeConnectionModule);
     bind(BackendApplicationContribution).toService(StudioRuntimeConfigService);
     bind(BackendApplicationContribution).toService(StudioRuntimeEndpoint);
     bind(BackendApplicationContribution).toService(WorkspaceGraphServiceImpl);
@@ -851,6 +858,14 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
             client.onDidCloseConnection(() => bridge.dispose());
             return bridge;
         })
+    ).inSingletonScope();
+    // A terminal command acting as the person at a window, through that window
+    // (common/session-delegation-protocol.ts). Dormant outside a hosted session.
+    bind(SessionDelegationContribution).toSelf().inSingletonScope();
+    bind(BackendApplicationContribution).toService(SessionDelegationContribution);
+    bind(ConnectionHandler).toDynamicValue(ctx =>
+        new RpcConnectionHandler<SessionDelegationClient>(sessionDelegationServicePath, client =>
+            ctx.container.get(SessionDelegationContribution).connect(client))
     ).inSingletonScope();
     bind(ConnectionHandler).toDynamicValue(ctx =>
         new RpcConnectionHandler<WorkspaceGraphClient>(workspaceGraphServicePath, client => {

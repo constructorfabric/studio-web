@@ -5,13 +5,21 @@
  */
 
 import { createFrontX, apiRegistry, i18n, queryCacheShared } from '@gears-frontx/react';
-import { AccountsApiService, DomainModelApiService, authShared } from '@constructor-studio/mfe-shared';
+import {
+  AccountsApiService,
+  DomainModelApiService,
+  TenantRemovalApiService,
+  authShared,
+} from '@constructor-studio/mfe-shared';
 import { AdminApiService } from './api/AdminApiService';
 
 apiRegistry.register(AdminApiService);
 apiRegistry.register(AccountsApiService);
 // The generic screens of the three levels: a type's objects and a tenant's attributes (ADR-0066).
 apiRegistry.register(DomainModelApiService);
+// Deleting an organization or a workspace goes through studio-organizations,
+// which ends memberships and deletes what the tenant holds.
+apiRegistry.register(TenantRemovalApiService);
 apiRegistry.initialize();
 
 // authShared(): the host's auth plugin lives in the host's realm, so without it

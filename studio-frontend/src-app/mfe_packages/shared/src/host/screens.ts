@@ -35,7 +35,22 @@ export interface AvailableScreens {
    * Absent from a shell that predates it, which counts as unknown.
    */
   types?: string[] | null;
+  /**
+   * Routes that show but that this browser may not open, by why
+   * (`ScreenRefusal`): the IDE where the deployment opens it only in
+   * Construct Browser and this is another browser. A screen shows such a
+   * button disabled, with the reason, instead of one that fails after the
+   * click. Absent: nothing is refused.
+   */
+  refused?: Record<string, ScreenRefusal>;
 }
+
+/**
+ * Why a route that shows may not be opened from here:
+ * `construct_browser` — the deployment opens it only in Construct Browser
+ * (the backend's `DEVICE_NOT_TRUSTED`, `studio_session/device.rs`).
+ */
+export type ScreenRefusal = 'construct_browser';
 
 /** One registered screen as a level's tab bar lists it (`AvailableScreens.tabs`). */
 export interface ShellTab {
@@ -83,8 +98,18 @@ export function isAvailableScreens(value: unknown): value is AvailableScreens {
     (v.kits === null || (Array.isArray(v.kits) && v.kits.every((k) => typeof k === 'string'))) &&
     (v.types === undefined ||
       v.types === null ||
-      (Array.isArray(v.types) && v.types.every((k) => typeof k === 'string')))
+      (Array.isArray(v.types) && v.types.every((k) => typeof k === 'string'))) &&
+    (v.refused === undefined ||
+      (typeof v.refused === 'object' &&
+        v.refused !== null &&
+        Object.values(v.refused).every((r) => typeof r === 'string')))
   );
+}
+
+/** Why `route` may not be opened from here, or null: unknown refuses nothing. */
+export function routeRefusal(available: AvailableScreens | null, route: string | null | undefined): ScreenRefusal | null {
+  if (!route || !available?.refused) return null;
+  return Object.prototype.hasOwnProperty.call(available.refused, route) ? available.refused[route] : null;
 }
 
 /** Whether `route` may be opened: unknown counts as yes. */
@@ -121,6 +146,11 @@ export interface ScreenAvailability {
    * section a screen shows only with another kit's type (`sectionNeeds`).
    */
   type: (gts: string | null | undefined) => boolean;
+  /**
+   * Why a screen at this route, though it shows, may not be opened from this
+   * browser (`AvailableScreens.refused`), or null.
+   */
+  refusal: (route: string | null | undefined) => ScreenRefusal | null;
 }
 
 /** The shell's answer, as two questions a screen asks before drawing a button. */
@@ -128,7 +158,7 @@ export function useScreenAvailability(options?: { bridge?: ChildMfeBridge }): Sc
   const value = useSharedProperty<unknown>(STUDIO_SHARED_PROPERTY_SCREENS_AVAILABLE, options);
   // By content: the bridge hands a new object on every publish.
   const key = isAvailableScreens(value)
-    ? JSON.stringify({ routes: value.routes, kits: value.kits, types: value.types ?? null })
+    ? JSON.stringify({ routes: value.routes, kits: value.kits, types: value.types ?? null, refused: value.refused })
     : '';
   return useMemo(() => {
     const available = key ? (JSON.parse(key) as AvailableScreens) : null;
@@ -136,6 +166,7 @@ export function useScreenAvailability(options?: { bridge?: ChildMfeBridge }): Sc
       route: (route) => routeAvailable(available, route),
       kit: (slug) => kitAvailable(available, slug),
       type: (gts) => typeAvailable(available, gts),
+      refusal: (route) => routeRefusal(available, route),
     };
   }, [key]);
 }

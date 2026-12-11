@@ -1,0 +1,122 @@
+{
+  "manifest_version": "1",
+  "slug": "vendor-code",
+  "version": "0.1.0",
+  "icon": "lucide:git-fork",
+  "name": "Vendor code",
+  "description": "A company's work on its vendor's code: the project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed.",
+  "publisher": "Constructor Fabric",
+  "editions": [
+    "glasshouse"
+  ],
+  "levels": [
+    "organization",
+    "project"
+  ],
+  "screens": [
+    {
+      "kind": "tab",
+      "level": "organization",
+      "label": "Vendor snapshots",
+      "route": "/vendor-snapshots",
+      "mfe": "vendor-code-mfe"
+    }
+  ],
+  "requires": [
+    "project-git",
+    "project-specs",
+    "project-domain-model",
+    "ide",
+    "delivery"
+  ],
+  "project_type": true,
+  "model": {
+    "types": [
+      {
+        "name": "project",
+        "extends": "project",
+        "label": "Work on vendor code",
+        "description": "A company's project on its vendor's code: a fork of the vendor's repository, the change the company makes in it, and the gear the change is about.",
+        "fields": [
+          {
+            "name": "vendor_repository",
+            "type": "string?",
+            "description": "The vendor's repository the company's code is a snapshot of: owner/name, or a GitLab group path (group/subgroup/name)"
+          },
+          {
+            "name": "base_ref",
+            "type": "string?",
+            "description": "The vendor's branch, tag or commit the work starts from: the ref of the snapshot the company's repository holds"
+          },
+          {
+            "name": "gear",
+            "type": "string?",
+            "description": "The gear of the vendor's code the work is about"
+          }
+        ]
+      }
+    ]
+  },
+  "project_creation": {
+    "mode": "modernize",
+    "steps": [
+      "sources"
+    ],
+    "next_steps": [
+      {
+        "id": "connect-vendor-fork",
+        "label": "Connect the company's repository",
+        "description": "Attach the company's repository in the installation's Git, which holds the vendor's snapshot, through the organization's connection to it. Studio reads its code and documents from it.",
+        "route": "/projects/sources",
+        "done_when": "repos"
+      },
+      {
+        "id": "check-specs",
+        "label": "Check the specs",
+        "description": "Type the fork's documents and improve the specifications of the gear the work is about before changing its code.",
+        "route": "/projects/specs",
+        "done_when": "types"
+      },
+      {
+        "id": "build-domain-model",
+        "label": "Build the domain model",
+        "description": "Read the documents into the project's domain model and decide the open questions they leave.",
+        "route": "/domain-model",
+        "done_when": "model"
+      },
+      {
+        "id": "open-ide",
+        "label": "Open the IDE",
+        "description": "Make the change in the project's IDE, on a branch of the fork.",
+        "route": "/space"
+      },
+      {
+        "id": "ship-change",
+        "label": "Build and deploy the change",
+        "description": "Build the fork with the change and deploy it to the project's environment.",
+        "route": "/releases",
+        "done_when": "build"
+      }
+    ]
+  },
+  "permissions": {
+    "reads": [
+      "GET /studio-vendor-code/v1/snapshots",
+      "GET /studio-tasks/v1/runs/{id}",
+      "GET /studio-connector/v1/connections",
+      "GET /studio-connector/v1/connections/{id}/repositories",
+      "GET /studio-user/v1/me/memberships"
+    ],
+    "writes": [
+      "POST /studio-vendor-code/v1/snapshots"
+    ]
+  },
+  "gears": [
+    {
+      "gear": "studio-vendor-code",
+      "routes": [
+        "POST /studio-vendor-code/v1/snapshots"
+      ]
+    }
+  ]
+}

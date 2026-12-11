@@ -11,17 +11,23 @@
  * project's Overview, where its lifecycle's moves are offered.
  */
 
-import React, { useCallback, useMemo } from 'react';
-import { FileSpreadsheet, Folder } from 'lucide-react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { FileSpreadsheet, Folder, MoreHorizontal } from 'lucide-react';
 import {
   Badge,
+  Button,
   DataGridRowClickPlugin,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   filterTagGroup,
   type DataGridFilterEntity,
   type DataGridTableColumn,
 } from '@gears-frontx/ui-kit';
-import { useFormatters, useMfeBridge } from '@gears-frontx/react';
-import type { Tenant } from '@constructor-studio/mfe-shared';
+import { apiRegistry, useFormatters, useMfeBridge } from '@gears-frontx/react';
+import { TenantRemovalApiService, type Tenant } from '@constructor-studio/mfe-shared';
+import { DeleteTenantDialog } from '@constructor-studio/mfe-shared/page';
 import {
   GridClearFilters,
   GridEmpty,
@@ -74,6 +80,10 @@ interface ProjectCells {
   rollups: Record<string, ProjectRollup>;
   /** Which "nothing here yet" the list says: no organization, no workspace, or no project. */
   emptyNote: string;
+  /** "Delete project…" from a row's menu: the confirmation opens. */
+  onDelete: (row: ProjectRow) => void;
+  /** Where the row menu portals: inside this screen's themed root. */
+  container: React.RefObject<HTMLDivElement | null>;
 }
 
 const [ProjectCellsProvider, useProjectCells] = createGridCells<ProjectCells>('Projects');
@@ -145,6 +155,41 @@ const UpdatedCell: React.FC<{ item: ProjectRow }> = ({ item }) => {
   return <span className={styles.updated}>{formatRelative(item.updated_at)}</span>;
 };
 
+/**
+ * A row's menu: "Delete project…", as Project › Settings' danger zone does it.
+ * Who may is the gear's to say (an administrator of the organization), as
+ * there: its refusal is shown in the dialog. A click here never opens the row.
+ */
+const ActionsCell: React.FC<{ item: ProjectRow }> = ({ item }) => {
+  const { t, onDelete, container } = useProjectCells();
+  return (
+    <span
+      className={styles.actionsCell}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t('row_actions', { name: item.name })}
+              icon={<MoreHorizontal size={16} strokeWidth={1.5} />}
+              data-project-menu={item.id}
+            />
+          }
+        />
+        <DropdownMenuContent align="end" container={container.current ?? undefined}>
+          <DropdownMenuItem variant="destructive" onClick={() => onDelete(item)} data-project-delete={item.id}>
+            {t('row_delete')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  );
+};
+
 const ProjectsEmpty: React.FC = () => {
   const { t, emptyNote } = useProjectCells();
   return (
@@ -170,7 +215,10 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
   const t = useProjectListText();
   const { formatRelative } = useFormatters();
   const bridge = useMfeBridge();
-  const { org, workspace, projects } = useWorkspaceProjects();
+  const { org, workspace, projects, retry } = useWorkspaceProjects();
+  const removal = apiRegistry.getService(TenantRemovalApiService);
+  const container = useRef<HTMLDivElement>(null);
+  const [deleting, setDeleting] = useState<ProjectRow | null>(null);
   // The phase rides on the row, so the filter and the sort read it; the rollup arriving reloads the grid.
   const rows = useMemo<ProjectRow[]>(
     () => projects.map((project) => ({ ...project, phase: rollups[project.id]?.phase ?? null })),
@@ -196,6 +244,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
       { id: 'movement', label: t('col_movement'), component: MovementCell, width: '15%' },
       { id: 'owner', label: t('col_owner'), component: OwnerCell, width: '15%', cellOverflow: 'nowrap' },
       { id: 'updated', label: t('col_updated'), component: UpdatedCell, width: '12%', cellOverflow: 'nowrap' },
+      { id: 'actions', label: t('col_actions'), component: ActionsCell, width: '3rem' },
     ],
     [t]
   );
@@ -224,12 +273,13 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
 
   const emptyNote = !org ? t('empty_no_org') : !workspace ? t('empty_no_workspace') : t('empty_hint');
   const cells = useMemo<ProjectCells>(
-    () => ({ t, formatRelative, rollups, emptyNote }),
+    () => ({ t, formatRelative, rollups, emptyNote, onDelete: setDeleting, container }),
     [t, formatRelative, rollups, emptyNote]
   );
 
   return (
     <ProjectCellsProvider value={cells}>
+      <div ref={container} />
       <ListGrid<ProjectRow>
         name="projects"
         label={t('title')}
@@ -238,7 +288,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
         search={t('search_placeholder')}
         filters={filters}
         empty={ProjectsEmpty}
-        unsortable={['status', 'issues', 'movement', 'owner']}
+        unsortable={['status', 'issues', 'movement', 'owner', 'actions']}
         defaultOrder={{ id: 'updated', direction: 'desc' }}
         minWidth="62rem"
       >
@@ -246,6 +296,31 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
         {reloadBridge}
       </ListGrid>
       {shown && shown.length > 0 && workspace && <GridFooter parts={[`${t('in_workspace')} ${workspace.name}`]} />}
+      <DeleteTenantDialog
+        open={deleting !== null}
+        title={t('delete_project_title', { name: deleting?.name ?? '' })}
+        body={
+          <ul>
+            <li>{t('delete_project_sessions')}</li>
+            <li>{t('delete_project_data')}</li>
+            <li>{t('delete_project_repositories')}</li>
+            <li>{t('delete_project_namespaces')}</li>
+            <li>{t('delete_project_who')}</li>
+          </ul>
+        }
+        name={deleting?.name ?? ''}
+        typePrompt={t('delete_type_name', { name: deleting?.name ?? '' })}
+        confirmLabel={t('delete_project')}
+        busyLabel={t('deleting')}
+        labels={{ cancel: t('cancel'), close: t('close') }}
+        container={container}
+        onConfirm={async () => {
+          if (!deleting) return;
+          await removal.deleteProject(deleting.id).fetch(undefined);
+          retry?.();
+        }}
+        onClose={() => setDeleting(null)}
+      />
     </ProjectCellsProvider>
   );
 };

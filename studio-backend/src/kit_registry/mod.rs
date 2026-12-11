@@ -21,6 +21,7 @@ mod manifest;
 mod mcp;
 mod models;
 mod owners;
+mod platform_sources;
 pub mod port;
 mod project_types;
 mod requires;
@@ -138,6 +139,9 @@ impl Gear for StudioKitsGear {
         // The kit-rename sweep (ADR-0071 §8): every installation and every
         // organization's model moved off the retired slugs, once after start.
         crate::model_sweep::register(Arc::new(sweep::KitRenameSweep(Arc::clone(&installer))));
+        // The platform shelf's kits the deployment names (#1156), added in
+        // the background as the gear; a value that does not read stops it.
+        platform_sources::start(Arc::clone(&installer), platform_sources::from_env()?);
         self.service
             .set(service)
             .map_err(|_| anyhow::anyhow!("studio-kits already initialized"))?;
@@ -188,10 +192,10 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
         }
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): its own routes' and the kit functions' alike.
-        Ok(gate::with_claimed_routes(
+        Ok(crate::studio_session::gate_api(gate::with_claimed_routes(
             router,
             ctx.client_hub(),
             "studio-kits",
-        ))
+        )))
     }
 }

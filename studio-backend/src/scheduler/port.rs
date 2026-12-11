@@ -81,6 +81,15 @@ impl Schedules for SchedulerService {
     }
 
     async fn ensure(&self, ctx: &SecurityContext, spec: ScheduleSpec) -> Result<ScheduleView> {
+        // A kit switched off registers no handler: no schedule is created or
+        // changed for it, for any organization (#1131).
+        if crate::tasks::sdk::handler(spec.task_type).is_none() {
+            anyhow::bail!(
+                "no gear in this deployment runs task type '{}' (its kit is off), so it is not \
+                 scheduled",
+                spec.task_type
+            );
+        }
         let existing =
             self.list().await?.into_iter().find(|s| {
                 s.task_type == spec.task_type && payload_matches(&s.payload, &spec.payload)

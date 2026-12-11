@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "delivery",
+  "version": "0.1.0",
   "icon": "lucide:rocket",
   "name": "Builds, releases & environments",
   "description": "From a build to a running environment: the places an organization holds and the environments on them, a project's builds, images, its own environments and deploys up the ladder.",
@@ -200,7 +201,11 @@
         "deployment_decide",
         "deployment_status",
         "deployment_logs",
-        "project_path"
+        "project_path",
+        "project_build_start",
+        "project_build_status",
+        "project_deploy",
+        "project_deployment_status"
       ]
     },
     {

@@ -10,6 +10,7 @@
   "build_estimate": "Build on my key · {estimate}",
   "building": "Building…",
   "build_title": "Reads every document not yet read at its current revision, on your own model key, four at once",
+  "build_no_key_title": "No model key to build on: add one with \"Add a key\" beside this button",
   "timed_earlier": "timed on earlier builds",
   "first_guess": "a first guess",
   "tab_entities": "Entities",

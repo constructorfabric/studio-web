@@ -1,0 +1,37 @@
+#!/bin/sh
+# helm, with `--plain-http` for a local stand's registry
+# (scripts/glasshouse/local-cluster.sh, docs/glasshouse/run.md "Local").
+#
+# The stand's registry (kind-registry:5000) is anonymous and has no TLS. The
+# backend's own registry client reaches it because the stand lists it in
+# STUDIO_PLAIN_HTTP_REGISTRIES; helm needs `--plain-http`, which neither the
+# backend's deploy nor the build Job's `publish` step passes, since no real
+# registry wants it. So on the stand this wrapper stands in for helm: as
+# STUDIO_HELM in the backend (docker-compose.glasshouse-local.yml) and as
+# `helm` on the PATH of the stand's builder image (local-cluster.sh). Every
+# call that names no listed registry is helm as it is.
+#
+#   GLASSHOUSE_HELM_REAL          the real helm (default: helm.real beside
+#                                 this file, else `helm` on the PATH)
+#   STUDIO_PLAIN_HTTP_REGISTRIES  host:port list (default kind-registry:5000)
+set -eu
+
+here=$(dirname "$0")
+real=${GLASSHOUSE_HELM_REAL:-}
+if [ -z "$real" ]; then
+  if [ -x "$here/helm.real" ]; then real="$here/helm.real"; else real=helm; fi
+fi
+registries=$(printf '%s' "${STUDIO_PLAIN_HTTP_REGISTRIES:-kind-registry:5000}" | tr ',' ' ')
+
+case "${1:-}" in
+  push | pull | show | template | install | upgrade)
+    for arg in "$@"; do
+      for r in $registries; do
+        case "$arg" in
+          "oci://$r"/* | "oci://$r") exec "$real" "$@" --plain-http ;;
+        esac
+      done
+    done
+    ;;
+esac
+exec "$real" "$@"

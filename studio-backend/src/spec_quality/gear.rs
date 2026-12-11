@@ -95,13 +95,15 @@ impl toolkit::contracts::RestApiCapability for SpecQualityGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let state = self
             .state
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-spec-quality not initialized"))?
             .clone();
-        Ok(rest::register_routes(router, openapi, state))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router, openapi, state,
+        )))
     }
 }

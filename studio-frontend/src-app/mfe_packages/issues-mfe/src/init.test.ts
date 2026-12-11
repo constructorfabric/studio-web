@@ -17,16 +17,20 @@ vi.mock('@gears-frontx/react', () => ({
 }));
 
 const { authShared } = vi.hoisted(() => ({ authShared: vi.fn(() => 'auth-shared-plugin') }));
-vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
+vi.mock('@constructor-studio/mfe-shared', () => ({
+  authShared,
+  ModelKeysApiService: class ModelKeysApiService {},
+}));
 
 vi.mock('./api/IssuesApiService', () => ({
   IssuesApiService: class IssuesApiService {},
 }));
 
 describe('issues-mfe init', () => {
-  it('registers its API service before building the app', async () => {
+  it('registers its API services before building the app', async () => {
     const module = await import('./init');
-    expect(register).toHaveBeenCalledTimes(1);
+    // Its own, and the model keys' (the build's key picker).
+    expect(register).toHaveBeenCalledTimes(2);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(register.mock.invocationCallOrder[0]).toBeLessThan(build.mock.invocationCallOrder[0]);
     // authShared last: without it every read goes out with no bearer (401).

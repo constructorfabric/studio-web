@@ -86,6 +86,7 @@ import {
   publishStudioContext,
 } from '@/app/mfe/sharedContext';
 import { KIT_SLOT_EXTENSION_TYPE, SHELL_SLOTS, orderOf, type ShellSlot, type SlotContribution } from '@/app/mfe/slots';
+import { languageChoiceOf } from '@/app/preferences/language';
 
 const MFE_MANIFESTS_URL = '/generated-mfe-manifests.json';
 
@@ -701,9 +702,9 @@ export async function bootstrapMFE(app: FrontXApp): Promise<void> {
 
   const currentThemeId = app.themeRegistry?.getCurrent()?.id ?? 'default';
   registry.updateSharedProperty(FRONTX_SHARED_PROPERTY_THEME, currentThemeId);
-  // Studio has English and Russian dictionaries. Its other dictionary files
-  // fall back to English, so use that locale for dates and numbers as well.
-  const derivedLanguage = app.i18nRegistry.getLanguage() === 'ru' ? 'ru' : 'en';
+  // A language Studio offers (preferences/language.ts) goes to the MFEs as it
+  // is; any other falls back to English, as its dictionaries do.
+  const derivedLanguage = languageChoiceOf(app.i18nRegistry.getLanguage()) ?? 'en';
   registry.updateSharedProperty(FRONTX_SHARED_PROPERTY_LANGUAGE, derivedLanguage);
   publishStudioContext(app);
   // No page before a session: the editor's session publishes its address once

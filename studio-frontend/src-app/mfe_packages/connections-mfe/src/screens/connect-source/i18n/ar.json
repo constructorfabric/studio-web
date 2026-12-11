@@ -1,1 +1,15 @@
-{"title": "ربط مصدر", "field_provider": "المزوّد", "field_provider_placeholder": "اختر مزوّدًا", "field_label": "الاسم", "field_label_hint": "كيف يظهر هذا الاتصال في القائمة", "field_base_url": "رابط التثبيت", "field_token": "بيانات الاعتماد", "cancel": "إلغاء", "create": "إنشاء", "error_no_org": "لا توجد مؤسسة ضمن النطاق، فلا يوجد ما يمكن ربط هذا الاتصال به.", "error_generic": "تعذر إنشاء الاتصال.", "error_providers": "تعذر تحميل قائمة المزوّدين.", "loading_providers": "جارٍ تحميل المزوّدين..."}
+{
+  "title": "ربط مصدر",
+  "field_provider": "المزوّد",
+  "field_provider_placeholder": "اختر مزوّدًا",
+  "field_label": "الاسم",
+  "field_label_hint": "كيف يظهر هذا الاتصال في القائمة",
+  "field_base_url": "عنوان URL للتثبيت",
+  "field_token": "بيانات الاعتماد",
+  "cancel": "إلغاء",
+  "create": "إنشاء",
+  "error_no_org": "لا توجد مؤسسة ضمن النطاق، لذا لا يوجد ما يُربط به هذا الاتصال.",
+  "error_generic": "تعذّر إنشاء الاتصال.",
+  "error_providers": "تعذّر تحميل قائمة المزوّدين.",
+  "loading_providers": "جارٍ تحميل المزوّدين..."
+}

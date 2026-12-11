@@ -22,6 +22,8 @@ pub mod gear;
 #[cfg(feature = "theia-bridge")]
 pub mod ide_bridge;
 #[cfg(feature = "theia-bridge")]
+pub mod mcp;
+#[cfg(feature = "theia-bridge")]
 pub mod rest;
 #[cfg(feature = "theia-bridge")]
 pub mod sdk;
@@ -29,6 +31,18 @@ pub mod sdk;
 pub mod service;
 #[cfg(feature = "theia-bridge")]
 pub mod sink;
+
+// The coding agent in a project's IDE session, for an agent outside Studio
+// (ADR-0082). Only where the bridge is linked: there is no agent to reach
+// without it.
+#[cfg(feature = "theia-bridge")]
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-theia",
+        order: 150,
+        tools: mcp::tools,
+    }
+}
 
 // The kit this gear belongs to, and the API domain it serves: which kits
 // start is the deployment's choice (`crate::composition`, ADR-0079 §5), and

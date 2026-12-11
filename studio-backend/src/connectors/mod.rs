@@ -37,6 +37,7 @@ pub(crate) mod clone;
 mod discord;
 mod driver;
 pub(crate) mod gear_repository; // a repository of gears a tier reads (ADR-0046)
+mod gitea; // the installation's own Git (Glasshouse)
 mod github;
 mod github_write;
 mod gitlab;
@@ -95,10 +96,11 @@ use service::ConnectorService;
 /// Every driver instance id the assembly knows how to look for. Resolution is
 /// by GTS id through ClientHub, so an id whose plugin gear is not linked
 /// simply yields no driver.
-const KNOWN_DRIVERS: [&str; 13] = [
+const KNOWN_DRIVERS: [&str; 14] = [
     gts::GITLAB_INSTANCE_ID,
     gts::GITHUB_INSTANCE_ID,
     gts::BITBUCKET_INSTANCE_ID,
+    gts::GITEA_INSTANCE_ID,
     gts::SLACK_INSTANCE_ID,
     gts::SLACK_WEBHOOK_INSTANCE_ID,
     gts::ZULIP_INSTANCE_ID,
@@ -174,15 +176,16 @@ impl NotificationSender for ConnectorService {
     }
 }
 
-/// Source-host driver plugin ids (github/gitlab/bitbucket), for gears that
+/// Source-host driver plugin ids (github/gitlab/bitbucket/gitea), for gears that
 /// resolve a driver from ClientHub without duplicating the id strings — e.g.
 /// `artifact_ingest`. AI providers are excluded: they have no repositories,
 /// issues or pull requests.
-pub fn source_driver_ids() -> [&'static str; 3] {
+pub fn source_driver_ids() -> [&'static str; 4] {
     [
         gts::GITHUB_INSTANCE_ID,
         gts::GITLAB_INSTANCE_ID,
         gts::BITBUCKET_INSTANCE_ID,
+        gts::GITEA_INSTANCE_ID,
     ]
 }
 
@@ -197,9 +200,34 @@ pub struct ConnectorGearConfig {
     /// Private-network hosts a connection's address may name: a self-hosted
     /// GitLab at `gitlab.corp.internal` or `10.20.0.5`. Exact host names or
     /// IP literals, set by the operator; every other private or internal
-    /// address stays refused (`url_guard`). Empty by default.
-    #[serde(default)]
+    /// address stays refused (`url_guard`). Empty by default. A list, or one
+    /// comma-separated string, which is what an environment variable expanded
+    /// into the config gives (`STUDIO_CONNECTOR_PRIVATE_HOSTS`, the chart's
+    /// `backend.connections.privateHosts`).
+    #[serde(default, deserialize_with = "host_list")]
     pub private_hosts: Vec<String>,
+}
+
+/// A list of hosts, or one string of them separated by commas or spaces.
+fn host_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Hosts {
+        List(Vec<String>),
+        Text(String),
+    }
+    let raw = match Option::<Hosts>::deserialize(d)? {
+        None => Vec::new(),
+        Some(Hosts::List(l)) => l,
+        Some(Hosts::Text(t)) => vec![t],
+    };
+    Ok(raw
+        .iter()
+        .flat_map(|h| h.split([',', ' ']))
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 
 // The default lives in `Default` as a literal, because Gearbox reads a
@@ -265,9 +293,18 @@ impl Gear for StudioConnectorGear {
                               "studio-connector: driver of another vendor left out");
                         continue;
                     }
-                    info!(instance_id = %id, provider = %d.provider(),
-                          "studio-connector: driver resolved");
-                    drivers.push((id.to_string(), d));
+                    // A plugin that brought several drivers under its one
+                    // id (`plugin::register_drivers`): every one of them.
+                    let set = ctx
+                        .client_hub()
+                        .get_scoped::<driver::DriverSet>(&ClientScope::gts_id(id))
+                        .map(|set| set.0.clone())
+                        .unwrap_or_else(|_| vec![d]);
+                    for d in set {
+                        info!(instance_id = %id, provider = %d.provider(),
+                              "studio-connector: driver resolved");
+                        drivers.push((id.to_string(), d));
+                    }
                 }
                 Err(_) => info!(
                     instance_id = %id,
@@ -409,14 +446,14 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
                 .ok(),
         );
 
-        Ok(rest::register_routes(
+        Ok(crate::studio_session::gate_api(rest::register_routes(
             router,
             openapi,
             self.service.get().cloned(),
             people,
             admins,
             graph,
-        ))
+        )))
     }
 }
 
@@ -435,5 +472,32 @@ mod vendor_tests {
             100,
         );
         assert_eq!(doc["vendor"], "constructorfabric");
+    }
+
+    #[test]
+    fn private_hosts_come_as_a_list_or_as_one_string_from_the_environment() {
+        let read = |v: serde_json::Value| -> Vec<String> {
+            serde_json::from_value::<ConnectorGearConfig>(v)
+                .unwrap()
+                .private_hosts
+        };
+        assert_eq!(
+            read(serde_json::json!({ "private_hosts": ["gitlab.corp.internal"] })),
+            ["gitlab.corp.internal"]
+        );
+        assert_eq!(
+            read(serde_json::json!({ "private_hosts": "gitlab.corp.internal, 10.20.0.5" })),
+            ["gitlab.corp.internal", "10.20.0.5"]
+        );
+        assert!(read(serde_json::json!({ "private_hosts": "" })).is_empty());
+        assert!(read(serde_json::json!({ "private_hosts": null })).is_empty());
+        assert!(read(serde_json::json!({})).is_empty());
+        assert_eq!(read(serde_json::json!({})), Vec::<String>::new());
+        assert_eq!(
+            serde_json::from_value::<ConnectorGearConfig>(serde_json::json!({}))
+                .unwrap()
+                .vendor,
+            "constructorfabric"
+        );
     }
 }

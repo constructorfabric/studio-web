@@ -140,7 +140,8 @@
         "route": "/projects/artifacts",
         "order": 20,
         "level": "project",
-        "section": "artifacts"
+        "section": "artifacts",
+        "kit": "project-git"
       }
     },
     {

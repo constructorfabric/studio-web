@@ -916,6 +916,14 @@ gears:
       vendor: "constructorfabric"
       priority: 100
 
+  # A self-hosted Gitea: the installation's own Git (Glasshouse). Plain
+  # http only for the exact host:port in STUDIO_PLAIN_HTTP_GIT_HOSTS (a
+  # local stand's, scripts/glasshouse/local-cluster.sh); unset elsewhere.
+  gitea-connector-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100
+
   # Model providers. These are the credentials the IDE agents authenticate
   # with: an Anthropic key powers @theia/ai-claude-code, an OpenAI key powers
   # @theia/ai-codex. The OpenAI driver also validates any OpenAI-compatible
@@ -928,6 +936,27 @@ gears:
       priority: 100
 
   openai-connector-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100
+
+  # A model gateway: the installation's own LLM endpoint, speaking
+  # Anthropic's or OpenAI's API. Offered only when it has hosts:
+  # STUDIO_LLM_GATEWAY_HOSTS (Helm backend.llmGateway.hosts) replaces `hosts`.
+  # A host on a private network also goes into studio-connector's
+  # private_hosts. See src/llm_proxy/README.md.
+  llm-gateway-connector-plugin:
+    config:
+      vendor: "constructorfabric"
+      priority: 100
+      hosts: []
+      label: "Model gateway"
+
+  # The installation's own OpenAI-compatible gateways, each an AI connection
+  # of provider <id>: offered only when STUDIO_LLM_GATEWAYS configures any
+  # (Helm backend.llmGateways); each pinned to its host, its key used as a
+  # member's profile key `<id>-key` is. See src/llm_proxy/README.md.
+  openai-gateway-connector-plugin:
     config:
       vendor: "constructorfabric"
       priority: 100
@@ -987,8 +1016,10 @@ gears:
   # organization -> shared).
   # `private_hosts: [gitlab.corp.internal]` lets a connection name a
   # self-hosted host on a private network; nothing else private passes.
+  # A comma list in STUDIO_CONNECTOR_PRIVATE_HOSTS works too.
   studio-connector:
-    config: {}
+    config:
+      private_hosts: "${STUDIO_CONNECTOR_PRIVATE_HOSTS:-}"
 
   # ── studio-llm-proxy: the agents' and the IDE chat's way to their providers ──
   # Every call goes out on the CALLER's key: their profile key, else an AI

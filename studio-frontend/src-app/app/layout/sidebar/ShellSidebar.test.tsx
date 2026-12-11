@@ -188,9 +188,14 @@ describe('ShellSidebar', () => {
     expect(document.querySelector('[data-level-tabs="organization"]')).toBeNull();
   });
 
-  it('offers the platform to a platform administrator', () => {
+  it('leaves the platform to the product menu, even for a platform administrator', () => {
     platformAdmin.value = true;
     render(<ShellSidebar models={models('org.overview')} level="organization" screens={screens} />);
+    expect(item('platform')).toBeNull();
+  });
+
+  it('names the platform while it is the level on screen', () => {
+    render(<ShellSidebar models={models('pl.kits')} level="platform" screens={screens} />);
     fireEvent.click(item('platform')!);
     expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', { level: 'platform' });
   });

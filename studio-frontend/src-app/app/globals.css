@@ -57,3 +57,13 @@
     @apply h-screen w-screen;
   }
 }
+
+/* A phone (under NARROW_VIEWPORT_PX, `layout/useNarrowViewport.ts`): every
+ * screen's header sits on the 16px gutter rather than the desktop's 24px. The
+ * kit's PageHeader reads its inset from this token, and a custom property
+ * inherits into each MFE's shadow root, so one line here reaches every kit. */
+@media (max-width: 899.98px) {
+  :root {
+    --page-header-inset: var(--space-4);
+  }
+}

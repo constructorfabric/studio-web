@@ -31,6 +31,7 @@ use gts::GtsTypeId;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use super::tenant_delete::{RemoveError, Removed, Remover, STRUCTURE_PRIVILEGE};
 use crate::user_profile::{
     AssignmentRecorder, MembershipEvictor, OrgAuthority, OrganizationReader, OrganizationRequest,
     OrganizationRequests, RequestRefusal,
@@ -88,6 +89,10 @@ pub fn clean_name(raw: &str) -> Result<String> {
 pub struct Deletion {
     pub people: usize,
     pub connections: usize,
+    /// What it held, gone with it when the caller asked (`cascade`).
+    pub workspaces: usize,
+    pub projects: usize,
+    pub sessions: usize,
 }
 
 pub struct OrganizationService {
@@ -487,7 +492,8 @@ impl OrganizationService {
         Ok(org)
     }
 
-    /// Delete an organization: the memberships first, then the tenant.
+    /// Delete an organization: what it holds (with `cascade`), then the
+    /// memberships, then the tenant.
     ///
     /// The order is creation's, reversed, and for the same reason creation has
     /// one. The memberships and the personal connections that hang off them live
@@ -496,48 +502,136 @@ impl OrganizationService {
     /// the credentials of everybody who was in it would stay behind in
     /// credstore. Membership is also the authority for access (ADR-0011 §2):
     /// while it exists the organization is still somebody's, and it must be the
-    /// first thing to stop being true.
+    /// first thing about the organization itself to stop being true. Its
+    /// workspaces and projects go before it, while its members still reach them.
     ///
     /// Deleting a tenant is a soft delete with a retention window in
     /// account-management, and it refuses a tenant that still has children — a
-    /// workspace or a project. That refusal is the right one and is passed
-    /// through: an organization with work in it is not something to remove by
-    /// answering one prompt.
+    /// workspace or a project. Without `cascade` that refusal is made here,
+    /// first, naming what it holds, and nothing is touched: an organization
+    /// with work in it is not something to remove by answering one prompt.
+    /// With `cascade` the caller asked for that work to go too, after a
+    /// confirmation that named it ([`super::tenant_delete`]).
     ///
     /// Idempotent as far as it can be: emptying an organization with no members
     /// removes nothing, and account-management returns the existing tombstone
     /// for a tenant already deleted.
-    pub async fn delete(&self, ctx: &SecurityContext, org_id: Uuid) -> Result<Deletion> {
-        let tenant = self
-            .am
-            .get_tenant(ctx, org_id)
-            .await
-            .map_err(|e| anyhow!("cannot read organization {org_id}: {e}"))?;
-        // A workspace and a project are tenants too, and this route must not be
-        // a way to delete one of those by naming it an organization.
-        if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
-            return Err(anyhow!("{org_id} is not an organization"));
+    pub async fn delete(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+        cascade: bool,
+    ) -> Result<Deletion, RemoveError> {
+        let sessions = self.project_sessions();
+        // Also the check that this is an organization: a workspace and a
+        // project are tenants too, and this route must not be a way to delete
+        // one of those by naming it an organization.
+        let held = Remover {
+            am: self.am.as_ref(),
+            sessions: sessions.as_deref(),
         }
+        .organization_contents(ctx, org_id, cascade)
+        .await?;
+        self.announce_deleted(org_id, &held.deleted);
 
-        let evicted = self.evictions.evict_everybody(ctx, org_id).await?;
-        self.am
-            .delete_tenant(ctx, org_id)
+        let evicted = self
+            .evictions
+            .evict_everybody(ctx, org_id)
             .await
-            .map_err(|e| anyhow!("cannot delete organization {org_id}: {e}"))?;
+            .map_err(RemoveError::Refused)?;
+        self.am.delete_tenant(ctx, org_id).await.map_err(|e| {
+            RemoveError::Refused(anyhow!("cannot delete organization {org_id}: {e}"))
+        })?;
         // Its own channel: whoever still has it on screen leaves it.
-        if let Some(hub) = &self.hub {
-            super::events::publish(
-                hub,
-                org_id,
-                org_id,
-                super::events::DELETED,
-                serde_json::json!({ "tenant_type": ORGANIZATION_TENANT_TYPE }),
-            );
-        }
+        self.announce_deleted(org_id, &[(org_id, ORGANIZATION_TENANT_TYPE)]);
         Ok(Deletion {
             people: evicted.people,
             connections: evicted.connections,
+            workspaces: held.workspaces,
+            projects: held.projects,
+            sessions: held.sessions,
         })
+    }
+
+    /// May the caller delete this workspace or project? Whoever administers
+    /// its organization ([`STRUCTURE_PRIVILEGE`]), or a platform administrator
+    /// — the only one who may for a tenant that hangs under no organization.
+    pub async fn may_restructure(&self, ctx: &SecurityContext, tenant: Uuid) -> bool {
+        match super::sdk::organization_of(self.am.as_ref(), ctx, tenant).await {
+            Some(org) => {
+                self.authority
+                    .may_administer(ctx, org, STRUCTURE_PRIVILEGE)
+                    .await
+            }
+            None => self.is_platform_admin(ctx).await,
+        }
+    }
+
+    /// Delete a project: its IDE sessions end, then its tenant goes
+    /// ([`super::tenant_delete`]). The route checks the caller first.
+    pub async fn delete_project(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<Removed, RemoveError> {
+        let org = super::sdk::organization_of(self.am.as_ref(), ctx, project).await;
+        let sessions = self.project_sessions();
+        let removed = Remover {
+            am: self.am.as_ref(),
+            sessions: sessions.as_deref(),
+        }
+        .project(ctx, project)
+        .await?;
+        if let Some(org) = org {
+            self.announce_deleted(org, &removed.deleted);
+        }
+        Ok(removed)
+    }
+
+    /// Delete a workspace; with `cascade`, its projects first. The route
+    /// checks the caller first.
+    pub async fn delete_workspace(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Uuid,
+        cascade: bool,
+    ) -> Result<Removed, RemoveError> {
+        let org = super::sdk::organization_of(self.am.as_ref(), ctx, workspace).await;
+        let sessions = self.project_sessions();
+        let removed = Remover {
+            am: self.am.as_ref(),
+            sessions: sessions.as_deref(),
+        }
+        .workspace(ctx, workspace, cascade)
+        .await?;
+        if let Some(org) = org {
+            self.announce_deleted(org, &removed.deleted);
+        }
+        Ok(removed)
+    }
+
+    /// The session gear's port, where container sessions run.
+    fn project_sessions(
+        &self,
+    ) -> Option<Arc<dyn crate::studio_session::sdk::ProjectSessionsClientV1>> {
+        self.hub.as_ref().and_then(|hub| {
+            hub.get::<dyn crate::studio_session::sdk::ProjectSessionsClientV1>()
+                .ok()
+        })
+    }
+
+    /// `tenant.deleted` on `org`'s channel, one per tenant that went.
+    fn announce_deleted(&self, org: Uuid, deleted: &[(Uuid, &'static str)]) {
+        let Some(hub) = &self.hub else { return };
+        for (tenant, kind) in deleted {
+            super::events::publish(
+                hub,
+                org,
+                *tenant,
+                super::events::DELETED,
+                serde_json::json!({ "tenant_type": kind }),
+            );
+        }
     }
 }
 

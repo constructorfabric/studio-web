@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# gear-demo-deploy — build one gear into the gears-rust example server and run
+# it on the host, replacing the one that ran before.
+#
+#   gear-demo-deploy <gear>              build (debug) + deploy
+#   gear-demo-deploy --build-only <gear> build only (what the prewarm runs)
+#   gear-demo-deploy --rollback <gear>   put the previous deploy back
+#   gear-demo-deploy --reset-data <gear> deploy on an empty data volume
+#   gear-demo-deploy --stop <gear>       remove the running deploy
+#
+# Shipped in the `rust` target of theia/Dockerfile (cf-studio-theia-rust,
+# /usr/local/bin/gear-demo-deploy; gear-demo-ship is its cluster twin) for
+# the Glasshouse demo (docs/glasshouse/demo-a.md). It drives the HOST's Docker
+# daemon through /var/run/docker.sock, which only docker-compose.glasshouse.yml
+# mounts into a session — that socket is root on the host.
+#
+# How it builds: exactly what `make run GEAR=<gear>` would build. The cargo
+# arguments are read from `make -n run`, so gears-rust's own feature selection
+# (GEAR_SERVER_FEATURES, the per-gear extras) is the one source of truth and the
+# artifacts are the ones `make run` already left in CARGO_TARGET_DIR.
+#
+# How it runs: the debug binary, stripped of debuginfo, copied into a container
+# of this same image (GEAR_DEMO_RUNTIME_IMAGE — already on the host, same libc
+# and libraries the binary was linked against, so nothing is pulled). The
+# gateway gets an override of config/quickstart.yaml: bind 0.0.0.0:8087, prefix
+# /api. Published on the host as GEAR_DEMO_PORT (default 80).
+#
+# Env:
+#   GEARS_RUST_DIR          gears-rust checkout (default: the git top level of $PWD)
+#   GEAR_DEMO_PORT          host port (default 80)
+#   GEAR_DEMO_PUBLIC_HOST   host name the browsers use, for the printed URL
+#   GEAR_DEMO_RUNTIME_IMAGE image the binary runs in (default cf-studio-theia-rust:local)
+#   GEAR_DEMO_PREFIX        gateway prefix_path (default /api)
+#   GEAR_DEMO_CORS          1 (default) enables the gateway's CORS
+#   GEAR_DEMO_BUILD_CMD     replaces the build (run with $GEAR set); default is
+#                           what `make run GEAR=` builds, read from `make -n run`
+#   GEAR_DEMO_BINARY        the binary that command leaves (default
+#                           $CARGO_TARGET_DIR/debug/cf-gears-example-server)
+set -euo pipefail
+
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
+
+mode=deploy
+reset_data=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --build-only) mode=build; shift ;;
+        --rollback) mode=rollback; shift ;;
+        --stop) mode=stop; shift ;;
+        --reset-data) reset_data=1; shift ;;
+        -h|--help) usage 0 ;;
+        --) shift; break ;;
+        -*) echo "gear-demo-deploy: unknown option $1" >&2; usage ;;
+        *) break ;;
+    esac
+done
+[ $# -eq 1 ] || usage
+gear=$1
+case "$gear" in
+    *[!a-z0-9-]*|'') echo "gear-demo-deploy: '$gear' is not a gear name (kebab-case)" >&2; exit 2 ;;
+esac
+
+port=${GEAR_DEMO_PORT:-80}
+prefix=${GEAR_DEMO_PREFIX:-/api}
+runtime_image=${GEAR_DEMO_RUNTIME_IMAGE:-cf-studio-theia-rust:local}
+public_host=${GEAR_DEMO_PUBLIC_HOST:-localhost}
+name="gear-demo-$gear"
+prev="$name-prev"
+data_volume="$name-data"
+label=cf.glasshouse.gear-demo
+
+say() { printf '\033[1;36m[gear-demo]\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31m[gear-demo]\033[0m %s\n' "$*" >&2; exit 1; }
+
+need_docker() {
+    command -v docker >/dev/null || die "no docker CLI in this image"
+    docker version --format '{{.Server.Version}}' >/dev/null 2>&1 \
+        || die "cannot reach the Docker daemon: this session was not started with docker-compose.glasshouse.yml (no /var/run/docker.sock), or the session user is not in the socket's group (STUDIO_SESSION_DOCKER_GROUPS)"
+}
+
+url_base() {
+    if [ "$port" = 80 ]; then echo "http://$public_host$prefix"; else echo "http://$public_host:$port$prefix"; fi
+}
+
+# Wait until the gateway answers on its own container address (session and
+# demo containers share the default bridge), then print where it is.
+wait_ready() {
+    local ip code=000 _
+    ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$name" | awk '{print $1}')
+    for _ in $(seq 1 120); do
+        if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" != true ]; then
+            docker logs --tail 40 "$name" >&2 || true
+            die "$name exited during start — logs above; \`gear-demo-deploy --rollback $gear\` puts the previous one back"
+        fi
+        for path in "$prefix/healthz" /healthz; do
+            code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://$ip:8087$path" || true)
+            case "$code" in 2*) break 2 ;; esac
+        done
+        sleep 1
+    done
+    case "$code" in
+        2*) ;;
+        *) docker logs --tail 40 "$name" >&2 || true
+           die "$name did not answer within 120 s (last HTTP $code)" ;;
+    esac
+    say "up: $(url_base)/   (docs: $(url_base)/docs, spec: $(url_base)/openapi.json)"
+}
+
+case "$mode" in
+    stop)
+        need_docker
+        if docker rm -f "$name" >/dev/null 2>&1; then say "removed $name"; else say "$name was not running"; fi
+        exit 0 ;;
+    rollback)
+        need_docker
+        docker container inspect "$prev" >/dev/null 2>&1 || die "no previous deploy ($prev) to roll back to"
+        docker rm -f "$name" >/dev/null 2>&1 || true
+        docker rename "$prev" "$name"
+        docker start "$name" >/dev/null
+        wait_ready
+        exit 0 ;;
+esac
+
+# ── Build ──────────────────────────────────────────────────────────────────
+root=${GEARS_RUST_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
+[ -f "$root/Makefile" ] && [ -d "$root/apps/cf-gears-example-server" ] \
+    || die "$root is not a gears-rust checkout (cd into it, or set GEARS_RUST_DIR)"
+cd "$root"
+
+target_dir=${CARGO_TARGET_DIR:-$root/target}
+if [ -n "${GEAR_DEMO_BUILD_CMD:-}" ]; then
+    # An installation whose gears-rust builds differently says how; $GEAR is
+    # set for it, and GEAR_DEMO_BINARY names what it leaves behind.
+    bin=cf-gears-example-server
+    say "GEAR_DEMO_BUILD_CMD: $GEAR_DEMO_BUILD_CMD"
+    GEAR="$gear" bash -c "$GEAR_DEMO_BUILD_CMD"
+    binary=${GEAR_DEMO_BINARY:-$target_dir/debug/$bin}
+    bin=$(basename "$binary")
+else
+    run_line=$(make -n --no-print-directory run GEAR="$gear" 2>/dev/null | grep -m1 -E '^cargo run --bin ' || true)
+    [ -n "$run_line" ] || die "\`make run GEAR=$gear\` builds nothing: '$gear' has no cf-gears-example-server feature (see \`make help\`), or this gears-rust has no \`run\` target (set GEAR_DEMO_BUILD_CMD)"
+    # `cargo run --bin X <features> -- --config ... run` -> `cargo build --bin X <features>`
+    build_args=${run_line#cargo run }
+    build_args=${build_args%% -- *}
+    bin=$(printf '%s\n' "$build_args" | sed -n 's/.*--bin \([^ ]*\).*/\1/p')
+    say "cargo build $build_args"
+    # shellcheck disable=SC2086 # the Makefile's arguments, word-split as make would
+    cargo build $build_args
+    binary="$target_dir/debug/$bin"
+fi
+[ -x "$binary" ] || die "built, but $binary is not there"
+[ "$mode" = build ] && { say "built $binary"; exit 0; }
+
+need_docker
+
+# ── Package: stripped binary + gateway override ────────────────────────────
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+objcopy --strip-debug "$binary" "$stage/$bin"
+cors=false; [ "${GEAR_DEMO_CORS:-1}" = 1 ] && cors=true
+sed -E \
+    -e "s|^([[:space:]]*bind_addr:[[:space:]]*).*$|\1\"0.0.0.0:8087\"|" \
+    -e "s|^([[:space:]]*prefix_path:[[:space:]]*).*$|\1\"$prefix\"|" \
+    -e "s|^([[:space:]]*cors_enabled:[[:space:]]*).*$|\1$cors|" \
+    config/quickstart.yaml > "$stage/config.yaml"
+{ grep -q '"0.0.0.0:8087"' "$stage/config.yaml" && grep -q "prefix_path: \"$prefix\"" "$stage/config.yaml"; } \
+    || die "config/quickstart.yaml no longer has the api-gateway bind_addr/prefix_path lines this script rewrites"
+
+# ── Replace: current -> prev, new one in its place ─────────────────────────
+docker rm -f "$prev" >/dev/null 2>&1 || true
+if docker container inspect "$name" >/dev/null 2>&1; then
+    docker stop -t 5 "$name" >/dev/null || true
+    docker rename "$name" "$prev"
+fi
+# Any other gear's deploy holding the same host port.
+for other in $(docker ps -q --filter "label=$label.port=$port"); do
+    say "stopping $(docker inspect -f '{{.Name}}' "$other" | tr -d /) (port $port)"
+    docker stop -t 5 "$other" >/dev/null || true
+done
+[ "$reset_data" = 1 ] && docker volume rm -f "$data_volume" >/dev/null 2>&1 || true
+
+# Root inside: the data volume is created empty and root-owned; the gateway
+# keeps its SQLite files under home_dir (~/.cf-gears).
+docker create --name "$name" \
+    --label "$label=1" --label "$label.gear=$gear" --label "$label.port=$port" \
+    --user 0:0 -e HOME=/root -e RUST_LOG="${RUST_LOG:-info}" \
+    -v "$data_volume:/root/.cf-gears" \
+    -p "$port:8087" \
+    --restart unless-stopped \
+    --entrypoint "/opt/gear-demo/$bin" \
+    "$runtime_image" --config /opt/gear-demo/config.yaml run >/dev/null
+docker cp "$stage/." "$name:/opt/gear-demo" >/dev/null
+docker start "$name" >/dev/null
+say "started $name from $(git rev-parse --short HEAD 2>/dev/null || echo '?')$(git diff --quiet 2>/dev/null || echo ' + uncommitted changes')"
+wait_ready

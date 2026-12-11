@@ -34,7 +34,9 @@ use crate::connectors::sdk::{
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::documents::port::{DocumentClassifier, IngestedDocument, is_prose_path};
+use crate::documents::port::{
+    DocumentClassifier, IngestedDocument, is_layout_manifest, is_prose_path,
+};
 use crate::tasks::sdk::SyncReporter;
 
 /// Items asked for per page of a listing the sync reads whole (issues, pull
@@ -81,7 +83,7 @@ const EDGE_CHUNK: usize = 1_000;
 /// of each in the graph for a search endpoint nothing called — on studio-dev
 /// 19,950 content nodes, 136 MB with their embeddings (2026-10-05).
 fn synced_text(path: &str) -> bool {
-    is_prose_path(path) || comment_threads::is_sidecar(path)
+    is_prose_path(path) || comment_threads::is_sidecar(path) || is_layout_manifest(path)
 }
 
 /// The stored file nodes of ONE repository in ONE source scope whose path a
@@ -486,6 +488,9 @@ pub struct IngestService {
     /// Where a sync says its fetch of the shared checkout found the source's
     /// branch gone (#1071's clone status). `None` without the gear's database.
     clone_outcomes: Option<Arc<dyn super::port::CloneOutcomes>>,
+    /// Where a sync counts the languages of the commit it read
+    /// (`source_languages`). `None` without the gear's database.
+    source_languages: Option<Arc<super::source_languages::SourceLanguagesStore>>,
     /// Where a project's artifacts live: its organization's model, whoever
     /// asks ([`Self::org_ctx`]). `None` (no account-management) keeps every
     /// read and write in the caller's tenant, as before.
@@ -577,6 +582,7 @@ impl IngestService {
             platform: None,
             kits: None,
             clone_outcomes: None,
+            source_languages: None,
             orgs: None,
         }
     }
@@ -708,6 +714,15 @@ impl IngestService {
         outcomes: Option<Arc<dyn super::port::CloneOutcomes>>,
     ) -> Self {
         self.clone_outcomes = outcomes;
+        self
+    }
+
+    #[must_use]
+    pub fn with_source_languages(
+        mut self,
+        store: Option<Arc<super::source_languages::SourceLanguagesStore>>,
+    ) -> Self {
+        self.source_languages = store;
         self
     }
 
@@ -2070,10 +2085,28 @@ impl IngestService {
             && !dir.as_os_str().is_empty()
         {
             let (dir, commit) = (dir.clone(), commit.clone());
+            let (count_dir, count_commit) = (dir.clone(), commit.clone());
             match tokio::task::spawn_blocking(move || git_checkout::mark_synced(&dir, &commit))
                 .await
             {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) => {
+                    // The languages of the commit just read, once per commit
+                    // (the Overview's language bar).
+                    let url = source
+                        .as_ref()
+                        .map(|s| s.clone_url.clone())
+                        .or_else(|| driver.clone_url(clone_base_url, repo_full_path).ok());
+                    if let (Some(store), Some(project), Some(url)) = (
+                        &self.source_languages,
+                        project_id.and_then(|p| Uuid::parse_str(p).ok()),
+                        url,
+                    ) && let Err(e) = store
+                        .refresh_after_sync(project, &url, count_dir, count_commit)
+                        .await
+                    {
+                        tracing::warn!(%project, repo = repo_full_path, error = %format!("{e:#}"), "studio-artifact-ingest: the source's languages were not counted");
+                    }
+                }
                 Ok(Err(e)) => tracing::warn!(
                     error = %format!("{e:#}"),
                     repo = repo_full_path,
@@ -2144,10 +2177,17 @@ impl IngestService {
                         // Prose the walk could not read is left alone rather
                         // than called undetermined: nothing has looked at it.
                     } else {
+                        // Not a document, but a CyPilot registry is what
+                        // says which files are: the classifier reads it.
+                        let content = if is_layout_manifest(&wf.path) {
+                            wf.text.unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
                         scanned.push(IngestedDocument {
                             node_id: file_id.clone(),
                             path: wf.path.clone(),
-                            content: String::new(),
+                            content,
                         });
                     }
                     // Store the files as the walk goes rather than after it,
@@ -4928,6 +4968,7 @@ impl super::port::BuildRecords for IngestService {
             images: o.images.clone(),
             chart_ref: o.chart_ref.clone(),
             chart_version: o.chart_version.clone(),
+            charts: o.charts.clone(),
             description_revision: o.description_revision,
             place: o.place.clone(),
         };

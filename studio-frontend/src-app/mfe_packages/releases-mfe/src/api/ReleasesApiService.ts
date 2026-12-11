@@ -14,15 +14,18 @@ import { fetchProjectArtifacts, type ArtifactKind } from '@constructor-studio/mf
 import type {
   ArtifactNodePage,
   BuildLog,
+  BuildRefs,
   ConfigSecret,
   Connection,
   Deployment,
   DeploymentList,
   DeploymentRequest,
   DeploymentStatus,
+  DetectedBuild,
   EnvironmentBinding,
   EnvironmentList,
   Items,
+  ProjectBuild,
   ProjectBuildConfig,
   ProjectImage,
   ProjectTargets,
@@ -115,9 +118,15 @@ export class ReleasesApiService extends BaseApiService {
     ({ projectId, buildId }) => `${ENV}/builds/${enc(buildId)}?${project(projectId)}`
   );
 
-  /** Build the product in an environment: its cluster, or Constructor Research. */
+  /** The refs a build of the project can take: its branches from the server's checkout, and the one proposed.
+   *  `fetch` brings the checkout's branches up to the provider first (a branch pushed a moment ago). */
+  readonly buildRefs = this.protocol(RestEndpointProtocol).queryWith<BuildRefs, ProjectParams & { fetch?: boolean }>(
+    ({ projectId, fetch }) => `${ENV}/project-build/refs?${project(projectId)}${fetch ? '&fetch=true' : ''}`
+  );
+
+  /** Build the product in an environment: its cluster, or Constructor Research; `ref` a branch, tag or commit. */
   startBuild(projectId: string) {
-    return this.rest.mutation<StudioBuildStarted, { environment_id: string; then_deploy?: boolean }>(
+    return this.rest.mutation<StudioBuildStarted, { environment_id: string; then_deploy?: boolean; ref?: string; refs?: Record<string, string> }>(
       'POST',
       `${ENV}/builds?${project(projectId)}`
     );
@@ -159,6 +168,28 @@ export class ReleasesApiService extends BaseApiService {
       `${ENV}/builds/${enc(buildId)}/deploy?${project(projectId)}`
     );
   }
+
+  /** How the project builds (ADR-0054 §7): on gears, or from its repository's own Dockerfiles and chart. */
+  readonly projectBuild = this.protocol(RestEndpointProtocol).queryWith<ProjectBuild, ProjectParams>(
+    ({ projectId }) => `${ENV}/project-build?${project(projectId)}`
+  );
+
+  /** Set how the project builds; `{ kind: 'gears' }` goes back to the product description. */
+  saveProjectBuild(projectId: string) {
+    return this.rest.mutation<ProjectBuild, ProjectBuild>('PUT', `${ENV}/project-build?${project(projectId)}`);
+  }
+
+  /** A build as a `.json` file in the project's repository writes it, read from the
+   *  server's checkout to fill the form; nothing is saved. 404 when there is none. */
+  readonly projectBuildFile = this.protocol(RestEndpointProtocol).queryWith<ProjectBuild, ProjectParams & { path: string }>(
+    ({ projectId, path }) => `${ENV}/project-build/file?${project(projectId)}&path=${enc(path)}`
+  );
+
+  /** An own build proposed from the repository's Dockerfile and chart, read from the
+   *  server's checkout; nothing is saved. */
+  readonly projectBuildDetected = this.protocol(RestEndpointProtocol).queryWith<DetectedBuild, ProjectParams>(
+    ({ projectId }) => `${ENV}/project-build/detected?${project(projectId)}`
+  );
 
   /** The organization's environments: read here only for `may_manage`, whether the caller decides deploys. */
   readonly environments = this.protocol(RestEndpointProtocol).queryWith<EnvironmentList, { organizationId: string }>(

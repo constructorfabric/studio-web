@@ -533,6 +533,8 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
       projectId: next.project ?? null,
       orgId: next.org ?? null,
       editor: isEditor && next.project !== undefined,
+      // A Studio with an editor screen starts an opened project's session ahead of Open IDE.
+      ide: editorGroupOf(groups) !== undefined,
       artifact,
       opens: isEditor ? editorOpens(group) : NOTHING_OPENS,
     });

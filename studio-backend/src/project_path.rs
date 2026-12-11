@@ -466,7 +466,12 @@ pub fn focus(mut stages: Vec<Stage>) -> Vec<Stage> {
 
 /// The whole path: stages 1-4 and 5-9 in order, a stage of a kit that does
 /// not apply to the project left out, the focus marked across all of them.
+/// None in a deployment without the kit that draws the path
+/// (`organizations::port::path_on`): a minimal Studio has no path to rank.
 pub fn join(upstream: Vec<Stage>, delivery: Vec<Stage>, kits: &Kits) -> Vec<Stage> {
+    if !crate::organizations::port::path_on() {
+        return Vec::new();
+    }
     let mut all: Vec<Stage> = upstream
         .into_iter()
         .chain(delivery)

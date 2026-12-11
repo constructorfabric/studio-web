@@ -1,0 +1,92 @@
+{{- if not .Values.gearName }}{{ fail "gearName is required" }}{{ end }}
+{{- if not .Values.host }}{{ fail "host is required" }}{{ end }}
+{{- if not .Values.gear.image.repository }}{{ fail "gear.image.repository is required" }}{{ end }}
+{{- $name := printf "gear-demo-%s" .Values.gearName | trunc 63 | trimSuffix "-" }}
+{{- $labels := dict "app.kubernetes.io/name" "gear-demo" "app.kubernetes.io/instance" .Release.Name "cf.studio.gear" .Values.gearName }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  replicas: 1
+  # One replica, replaced in place: the demo has no state worth a surge.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- toYaml $labels | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gear
+          image: "{{ .Values.gear.image.repository }}{{ with .Values.gear.image.tag }}:{{ . }}{{ end }}"
+          # The image's entrypoint (the project's Dockerfile) runs
+          # /app/cf-gears-example-server --config /app/config.yaml.
+          env:
+            # Where the example server keeps its home_dir (sqlite, keys).
+            - { name: HOME, value: /data }
+          ports:
+            - { name: http, containerPort: {{ .Values.port }} }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources: {{- toYaml .Values.gear.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: data, emptyDir: { sizeLimit: 512Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- toYaml $labels | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# The gear on the Studio host itself, at /api/v1/<gear>: the longer prefix
+# wins over the portal's `/` rule. Nothing is stripped; the gateway serves
+# under prefix_path /api. TLS is the host's (Traefik), no secret here.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingressClassName }}
+  rules:
+    - host: {{ .Values.host | quote }}
+      http:
+        paths:
+          - path: {{ printf "%s/v1/%s" (.Values.pathPrefix | trimSuffix "/") .Values.gearName }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port: { name: http }

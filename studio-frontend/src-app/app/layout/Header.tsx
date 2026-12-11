@@ -13,6 +13,7 @@ import { WorkInbox } from './WorkInbox';
 import { useInboxEntry } from './useInboxEntry';
 import { useSearchEntry } from './useSearchEntry';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 
 export interface HeaderProps {
   children?: React.ReactNode;
@@ -67,9 +68,10 @@ export const Header: React.FC<HeaderProps> = ({ children }) => {
   // how many items wait on the person (the prototype's InboxButton).
   const inbox = useInboxEntry();
   const t = useShellText();
+  const screenLabel = useScreenLabel();
 
   return (
-    <header className="flex h-14 shrink-0 items-center border-b border-border bg-card pr-4">
+    <header className="flex h-14 shrink-0 items-center border-b border-border bg-card pr-2 min-[900px]:pr-4">
       <img
         src="/brand/constructor-weave.svg"
         alt=""
@@ -81,16 +83,16 @@ export const Header: React.FC<HeaderProps> = ({ children }) => {
       {/* The product family: Studio, what kits add (Docs & API, ...), Admin. */}
       <ProductMenu />
 
-      <div className="ml-8 flex min-w-0 items-center">
+      <div className="ml-2 flex min-w-0 items-center min-[900px]:ml-8">
         <ContextChain />
         {/* A kit's status chip for the open project (slot project.header.status). */}
         <ProjectStatusSlot />
       </div>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-1 min-[900px]:gap-2">
         <IconPill
           icon={searchExtension?.presentation?.icon ?? 'lucide:search'}
-          label={searchExtension?.presentation?.label ?? 'Search'}
+          label={screenLabel(searchExtension?.presentation?.label ?? 'Search')}
           disabled={!searchExtension}
           onClick={searchExtension ? search.open : undefined}
         />

@@ -19,6 +19,20 @@
       ],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.team.mfe.manifest.v1",
       "exposedModule": "./lifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.team.mfe.overview_team.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.team.mfe.manifest.v1",
+      "exposedModule": "./overviewTeam"
     }
   ],
   "extensions": [
@@ -34,6 +48,16 @@
         "level": "project",
         "section": "team",
         "modelTab": "people"
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~constructor_studio.shell.slots.contribution.v1~constructor_studio.team.slots.project_team.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~constructor_studio.shell.slots.project_overview_side.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.team.mfe.overview_team.v1",
+      "presentation": {
+        "label": "Team",
+        "level": "project",
+        "order": 40
       }
     }
   ]

@@ -1,0 +1,22 @@
+# Build, pack and publish this kit to the `kit-dist` branch on every tag
+# `v*`. A Studio shelf (Organization › Kits, or the platform's shelf) is
+# pointed at that branch and pins the commit.
+#
+# The reusable workflow builds `mfe/` (`npm ci && npm run build`, writing
+# `mfe/dist`), packs `kit.json` and the bundle under the kit's slug
+# (scripts/kit-pack.mjs, which also records the shared versions the bundle
+# was built against), and commits the result (scripts/kit-publish.sh).
+name: publish
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  publish:
+    permissions:
+      contents: write
+    uses: AndrejK666/studio-web/.github/workflows/kit-publish.yml@main
+    with:
+      kit-dir: .

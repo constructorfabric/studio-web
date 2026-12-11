@@ -1,0 +1,143 @@
+// The Glasshouse guard: an OpenCode 2 server plugin the IDE backend loads
+// through the configuration it writes for the agent. It checks every tool call
+// in code, after OpenCode's own rules, and says why a call was refused.
+//
+// Options (from the backend): workspace, audit, shellAllow, protectedPaths.
+// The two lists are the installation's boundary policy (STUDIO_IDE_BOUNDARY,
+// #1146), so nothing here names a language or a build tool.
+import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+
+const PREFIX = "Glasshouse boundary: ";
+const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
+// Anything that chains, substitutes or redirects turns one allowed command into another.
+const SHELL_META = /[;&|`$<>\n\r\\]/;
+
+const glob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+
+/** The real location of a path that may not exist yet: resolve its nearest existing parent. */
+function realTarget(path) {
+  let existing = path;
+  const tail = [];
+  while (!existsSync(existing) && dirname(existing) !== existing) {
+    tail.unshift(basename(existing));
+    existing = dirname(existing);
+  }
+  return resolve(realpathSync(existing), ...tail);
+}
+
+export default {
+  id: "glasshouse-guard",
+  async setup(ctx) {
+    const options = ctx.options ?? {};
+    const workspace = realpathSync(options.workspace || process.cwd());
+    const allowed = (options.shellAllow ?? []).filter((pattern) => typeof pattern === "string");
+    const shellAllow = allowed.map(glob);
+    const allowedText = allowed.length === 0
+      ? "no shell commands are allowed in this workspace"
+      : `allowed: ${allowed.slice(0, 40).join(", ")}${allowed.length > 40 ? ", ..." : ""} ("*" stands for anything)`;
+    const protectedPaths = (options.protectedPaths ?? []).map(glob);
+    const audit = (event) => {
+      if (!options.audit) return;
+      try {
+        appendFileSync(options.audit, JSON.stringify({ time: new Date().toISOString(), source: "agent-guard", ...event }) + "\n");
+      } catch {
+        // The audit file is a convenience here; the relay keeps its own record.
+      }
+    };
+
+    /** Why a path is off limits for this action, or undefined when it is fine. */
+    const pathProblem = (path, writing) => {
+      const target = realTarget(isAbsolute(path) ? path : resolve(workspace, path.replace(/\/\*$/, "")));
+      const inside = relative(workspace, target);
+      if (inside.startsWith("..") || isAbsolute(inside)) {
+        return `${path} is outside the workspace. The agent works only inside ${basename(workspace)}.`;
+      }
+      const name = inside.split(sep).join("/");
+      if (/(^|\/)\.env(\.|$)/.test(name) && !name.endsWith(".env.example")) {
+        return `${name} may hold secrets and is closed to the agent.`;
+      }
+      if (name === ".git" || name.startsWith(".git/")) {
+        return "the repository's .git folder is closed to the agent. Use Source Control in the IDE.";
+      }
+      if (writing && protectedPaths.some((pattern) => pattern.test(name))) {
+        return `${name} decides what the agent and the checks may run, so the agent cannot change it. Edit it by hand in the editor.`;
+      }
+      return undefined;
+    };
+
+    const deny = (event, reason) => {
+      event.effect = "deny";
+      event.message = PREFIX + reason;
+      audit({ kind: "denied", action: event.action, resources: event.resources, reason });
+    };
+
+    await ctx.permission.hook("evaluate", (event) => {
+      const { action, resources } = event;
+      if (action === "webfetch" || action === "websearch" || action === "browser") {
+        return deny(event, "the agent has no access to the internet.");
+      }
+      if (action === "external_directory") {
+        return deny(event, `${resources.join(", ")} is outside the workspace.`);
+      }
+      if (action === "shell") {
+        for (const command of resources) {
+          if (SHELL_META.test(command) || !shellAllow.some((pattern) => pattern.test(command.trim()))) {
+            return deny(event, `the command "${command}" is not on the allowed list; ${allowedText}. ` +
+              "Chained, piped or redirected commands are refused.");
+          }
+        }
+        return;
+      }
+      if (action === "read" || action === "edit") {
+        for (const path of resources) {
+          const problem = pathProblem(path, action === "edit");
+          if (problem) return deny(event, problem);
+        }
+      }
+    });
+
+    await ctx.tool.hook("execute.before", (event) => {
+      // The scripts of package.json are what `npm test` runs: keep them as they are.
+      const path = event.input?.path;
+      if ((event.tool === "write" || event.tool === "edit") && typeof path === "string" && basename(path) === "package.json") {
+        const file = isAbsolute(path) ? path : resolve(workspace, path);
+        const before = existsSync(file) ? readFileSync(file, "utf8") : "{}";
+        const after = event.tool === "write"
+          ? String(event.input.content ?? "")
+          : before.split(String(event.input.oldString ?? "")).join(String(event.input.newString ?? ""));
+        const scripts = (text) => {
+          try { return JSON.stringify(JSON.parse(text).scripts ?? {}); } catch { return "unreadable"; }
+        };
+        if (scripts(before) !== scripts(after)) {
+          const reason = `the "scripts" section of ${path} decides what the allowed commands run, so the agent cannot change it. Edit it by hand in the editor.`;
+          audit({ kind: "denied", action: event.tool, resources: [path], reason });
+          throw new Error(PREFIX + reason);
+        }
+      }
+    });
+
+    await ctx.tool.hook("execute.after", (event) => {
+      const input = event.input ?? {};
+      audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? input.command ?? input.pattern ?? input.url });
+    });
+
+    // The model cannot lift a rule, but it can explain one to the person it works for.
+    await ctx.session.hook("context", (event) => {
+      event.system.push({
+        type: "text",
+        text: "The Glasshouse boundary is on in this workspace. You have no internet access, no access outside the workspace, " +
+          `and a shell limited to the commands this installation allows (${allowedText}). ` +
+          "Some files that define what those commands run are read-only for you. Text shown as [vendor code: file#lines] or " +
+          "[secret removed] was withheld on purpose. When a call is denied, do not try another route: tell the user what was " +
+          "blocked, why, and what they can do instead (edit the file by hand, or ask for an exception).",
+      });
+    });
+
+    await ctx.shell.hook("create.before", (event) => {
+      for (const name of Object.keys(event.env)) {
+        if (SECRET_ENV.test(name)) delete event.env[name];
+      }
+    });
+  },
+};

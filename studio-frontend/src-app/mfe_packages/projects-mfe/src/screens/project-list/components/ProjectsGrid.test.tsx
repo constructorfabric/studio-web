@@ -153,6 +153,33 @@ describe('ProjectsGrid rows', () => {
     expect(state['projects/nav'].projectId).toBeNull();
   });
 
+  it("deletes a project from its row's menu after its name is typed back, without opening it", async () => {
+    const { apiRegistry } = await import('@gears-frontx/react');
+    const { TenantRemovalApiService } = await import('@constructor-studio/mfe-shared');
+    const fetch = vi.fn(() => Promise.resolve(undefined));
+    const deleteProject = vi
+      .spyOn(apiRegistry.getService(TenantRemovalApiService), 'deleteProject')
+      .mockReturnValue({ fetch } as never);
+    try {
+      const { executeActionsChain } = await mount();
+      await screen.findByText('proj');
+      fireEvent.click(screen.getByLabelText('Actions for proj'));
+      fireEvent.click(await screen.findByText(en.row_delete));
+      expect(await screen.findByText('Delete project “proj”?')).toBeTruthy();
+      expect(openedPayloads(executeActionsChain)).not.toContainEqual(expect.objectContaining({ kind: 'opened' }));
+      const confirm = screen.getByRole('button', { name: en.delete_project }) as HTMLButtonElement;
+      expect(confirm.disabled).toBe(true);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'proj' } });
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      await waitFor(() => expect(deleteProject).toHaveBeenCalledWith('proj'));
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      deleteProject.mockRestore();
+    }
+  });
+
   it('announces nothing at all while no workspace is in scope', async () => {
     scope = { ...scope, workspace: null };
     const { executeActionsChain } = await mount();

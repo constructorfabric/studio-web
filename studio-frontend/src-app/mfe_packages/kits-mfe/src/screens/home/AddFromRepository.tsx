@@ -1,5 +1,7 @@
 /**
- * Organization › Kits › "Add a kit from a repository" (ADR-0068 §4, phase 7).
+ * Organization › Kits › "Add a kit from a repository" (ADR-0068 §4, phase 7),
+ * and Platform › Kits, onto the platform's shelf for every organization
+ * (#1156, `organizationId` null: through a connection the platform root holds).
  * The organization's kit administrator picks one of its own shared
  * connections, names the repository, the kit's directory and a ref, and reads
  * the kit there first: what it brings and the commit it would be pinned to.
@@ -15,6 +17,7 @@ import { errorMessage } from '@constructor-studio/mfe-shared';
 import {
   ConnectionsApiService,
   KitsApiService,
+  PLATFORM_ROOT_TENANT_ID,
   shelfConnections,
   type Connection,
   type KitDetail,
@@ -32,7 +35,8 @@ export function AddFromRepository({
   onAdded,
   onCancel,
 }: {
-  organizationId: string;
+  /** The organization whose shelf it goes on; null: the platform's. */
+  organizationId: string | null;
   t: Text;
   onAdded: (kit: KitDetail) => void;
   onCancel: () => void;
@@ -48,16 +52,19 @@ export function AddFromRepository({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const holder = organizationId ?? PLATFORM_ROOT_TENANT_ID;
+  const platform = organizationId === null;
+
   useEffect(() => {
     let alive = true;
     apiRegistry
       .getService(ConnectionsApiService)
-      .connections({ organizationId })
+      .connections({ organizationId: holder })
       .fetch({ staleTime: 0 })
       .then(
         (r) => {
           if (!alive) return;
-          const own = shelfConnections(r.items ?? [], organizationId);
+          const own = shelfConnections(r.items ?? [], holder);
           setConnections(own);
           if (own.length > 0) setConnectionId(own[0].id);
         },
@@ -66,7 +73,7 @@ export function AddFromRepository({
     return () => {
       alive = false;
     };
-  }, [organizationId]);
+  }, [holder]);
 
   const source = (): ShelfSource => ({
     connection_id: connectionId,
@@ -102,12 +109,12 @@ export function AddFromRepository({
   return (
     <section className={styles.addForm} data-add-from-repository>
       <h3 className={styles.cardTitle}>{t('add_title')}</h3>
-      <p className={styles.cardText}>{t('add_hint')}</p>
+      <p className={styles.cardText}>{t(platform ? 'add_hint_platform' : 'add_hint')}</p>
       {connections === null ? (
         <p className={styles.note}>…</p>
       ) : connections.length === 0 ? (
         <p className={styles.note} data-no-connections>
-          {t('add_no_connections')}
+          {t(platform ? 'add_no_connections_platform' : 'add_no_connections')}
         </p>
       ) : (
         <div className={styles.addFields}>

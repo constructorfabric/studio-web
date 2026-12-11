@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "profile": "dev",
+      "environment_id": "00000000-0000-0000-0000-000000000000",
+      "values": {
+        "gearName": "simple-user-settings",
+        "host": "studio-glasshouse.cfabric.org"
+      }
+    }
+  ]
+}

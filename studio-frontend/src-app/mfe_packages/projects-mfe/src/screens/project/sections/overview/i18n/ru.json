@@ -1,6 +1,7 @@
 {
   "more_below": "ещё {count} ниже",
   "open_ide": "Открыть IDE",
+  "open_ide_browser_required": "IDE открывается только в браузере, который требует эта установка. Откройте проект в нём.",
   "refresh": "Обновить",
   "refresh_title": "Прочитать всё заново",
   "status_failed": "Не удалось прочитать состояние проекта: {error}",
@@ -26,5 +27,17 @@
   "next_dismiss_failed": "Шаг не скрыт: {error}",
   "status_computed": "вычислено {ago} назад",
   "status_computing": "вычисляется…",
-  "status_refresh": "Вычислить статус заново сейчас"
+  "status_refresh": "Вычислить статус заново сейчас",
+  "todo_title": "Что сделать сейчас",
+  "sidebar_label": "О проекте",
+  "about_title": "О проекте",
+  "about_no_brief": "Описания пока нет.",
+  "about_type": "Тип",
+  "about_owner": "Владелец",
+  "about_created": "Создан",
+  "repos_title": "Репозитории",
+  "repos_open": "Источники",
+  "repos_none": "Репозитории пока не подключены.",
+  "repos_synced": "синхронизирован {ago} назад",
+  "repos_not_synced": "ещё не синхронизирован"
 }

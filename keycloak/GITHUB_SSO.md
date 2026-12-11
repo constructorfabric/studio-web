@@ -130,6 +130,39 @@ realm, which is the environment-local `studio-web-keycloak-realm` Secret.
    through Admin Console partial import, or by switching the broker on in
    Identity providers.
 
+4. Put the client id into the broker's config as a plain value. Keycloak's
+   built-in `google` and `microsoft` brokers resolve a vault reference only
+   in `clientSecret`: with `${vault.google-client-id}` left in `clientId`,
+   the redirect to the provider fails with `Path parameter not provided
+   vault.google-client-id` (seen on TEST, Keycloak 26.7, 2026-12-05). A
+   client id is not a secret. The vault key `studio_<alias>-client-id` is
+   then unused.
+5. Turn the portal's button on: add the provider to Helm
+   `frontend.signInProviders` (`STUDIO_SIGN_IN_PROVIDERS`), e.g.
+   `["google", "microsoft"]`. Nothing the browser can ask before sign-in
+   lists a realm's brokers, so the deployment says it.
+
+The screen knows Google, Microsoft, LinkedIn, Facebook, X (`twitter`),
+Bitbucket and Apple (`studio-frontend/src-app/app/auth/socialProviders.tsx`);
+an unknown provider in the list is ignored. An entry names the provider, whose
+name is also the realm alias the button sends as `kc_idp_hint`. Where the
+realm brokers the provider under another alias, write `provider=alias`:
+`microsoft=entra` shows the Microsoft button and signs in through the realm's
+`entra` broker. `:soon` after either form (`apple:soon`,
+`microsoft=entra:soon`) shows the button switched off, as coming soon.
+
+A realm without a `github` broker sets `frontend.githubSignIn: false`
+(`STUDIO_GITHUB_SIGN_IN`); the GitHub button would otherwise end on a
+Keycloak error page. The "Create account" tab then names the first provider
+that is offered. A realm that brokers Microsoft Entra as `entra` and nothing
+else:
+
+```yaml
+frontend:
+  githubSignIn: false
+  signInProviders: ["microsoft=entra"]
+```
+
 A brokered user gets the sandbox tenant through the broker's `*-tenant-id`
 mapper, exactly as a GitHub user does, and no organization membership.
 

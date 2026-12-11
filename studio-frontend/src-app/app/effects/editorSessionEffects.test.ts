@@ -33,7 +33,7 @@ import { APP_CONTEXT_SLICE_KEY } from '@/app/slices/appContextSlice';
 import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
 import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
-import { cloneProblems } from '@/kits/project-git/shell';
+import { sourceClones } from '@/kits/project-git/shell';
 import { frameChannel } from '@/kits/ide/frameBridge';
 import { DARK_THEME_ID } from '@/app/themes/dark';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
@@ -68,6 +68,10 @@ const OPENS: ReadonlyMap<string, 'path' | 'workspace'> = new Map([
 const PROFILE = { id: 'u1', displayName: 'Ada Lovelace', email: 'ada@acme.test' };
 const VIEWER = { sub: 'u1', name: 'Ada Lovelace', email: 'ada@acme.test', kind: 'person' };
 const ANSWER_DEADLINE_MS = 2 * 60_000;
+/** Silence after which the frame is drawn again, once, on a session asked for anew. */
+const RELOAD_AFTER_MS = 40_000;
+/** The whole wait on a frame that never answers: the reload, then the deadline on the new frame. */
+const NEVER_ANSWERS_MS = RELOAD_AFTER_MS + ANSWER_DEADLINE_MS;
 
 const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
 const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe => ({
@@ -78,9 +82,9 @@ const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe =>
   urlProperty,
 });
 
-function refusal(status: number, detail?: string): Error {
+function refusal(status: number, detail?: string, reason?: string): Error {
   return Object.assign(new Error(`Request failed with status code ${status}`), {
-    response: { status, data: detail ? { detail } : {} },
+    response: { status, data: { ...(detail ? { detail } : {}), ...(reason ? { context: { reason } } : {}) } },
   });
 }
 
@@ -210,8 +214,8 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
   resetShellPorts();
   // The ide kit's frame channel, as its `shell.ts` fills the port for an IDE that hears its frame.
   shellPortsContext.fill('ide', 'editor.connect', frameChannel);
-  shellPortsContext.fill('project-git', 'editor.cloneProblems', async (projectId) =>
-    cloneProblems(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof cloneProblems>[0] }).items)
+  shellPortsContext.fill('project-git', 'editor.cloneStatus', async (projectId) =>
+    sourceClones(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof sourceClones>[0] }).items)
   );
   const services = new Map<unknown, unknown>([
     [StudioEventsApiService, events],
@@ -380,10 +384,92 @@ describe('createEditorSession', () => {
     h.tasks.run.mockReturnValue({ fetch: vi.fn().mockResolvedValue(run('running')) });
 
     h.open();
-    await vi.waitFor(() => expect(h.state().clones).toHaveLength(1));
+    await vi.waitFor(() => expect(h.state().clones).toHaveLength(2));
     expect(h.cloneStatus).toHaveBeenCalledWith({ projectId: PROJECT });
-    expect(h.state().clones[0]).toMatchObject({ repository: 'acme/web', cause: 'branch_not_found', detail: 'gone' });
+    expect(h.state().clones[0]).toMatchObject({ repository: 'acme/web', state: 'failed', cause: 'branch_not_found', detail: 'gone' });
+    expect(h.state().clones[1]).toMatchObject({ repository: 'acme/api', state: 'cloned' });
     expect(h.state().phase).toBe('launching');
+  });
+
+  it("shows the launch's steps from the readiness run's phase, then opening once the session is up", async () => {
+    const h = harness();
+    h.launch.mockResolvedValue(session('starting', RUN));
+    h.tasks.run.mockReturnValue({ fetch: vi.fn().mockResolvedValue({ ...run('running'), progress: 'scheduling' }) });
+
+    h.open();
+    await vi.waitFor(() => expect(h.stream.onEvent).not.toBeNull());
+    expect(h.state().stage).toBe('workspace');
+
+    h.stream.onEvent?.(taskEvent(1, 'task.progress', RUN, { state: 'running', phase: 'attaching_volume' }));
+    await vi.waitFor(() => expect(h.state().stage).toBe('volume'));
+    h.stream.onEvent?.(taskEvent(2, 'task.progress', RUN, { state: 'running', phase: 'starting_editor' }));
+    await vi.waitFor(() => expect(h.state().stage).toBe('editor'));
+    // A phase this portal has no step for leaves the step where it was.
+    h.stream.onEvent?.(taskEvent(3, 'task.progress', RUN, { state: 'running', phase: 'something_new' }));
+    expect(h.state().stage).toBe('editor');
+
+    h.stream.onEvent?.(taskEvent(4, 'task.succeeded'));
+    await vi.waitFor(() => expect(h.state().stage).toBe('opening'));
+    // Each new step reads the sources' clone status again.
+    expect(h.cloneStatus.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+
+  describe('starting the session ahead of Open IDE', () => {
+    const elsewhere = (h: ReturnType<typeof harness>, projectId = PROJECT): void =>
+      h.editor.sync({ projectId, orgId: ORG, editor: false, ide: true, artifact: null, opens: new Map() });
+
+    it('starts the project session in the background when the project is opened, once per project', async () => {
+      const h = harness();
+      h.launch.mockResolvedValue(session('starting', RUN));
+
+      elsewhere(h);
+      await vi.waitFor(() => expect(h.launch).toHaveBeenCalledTimes(1));
+      expect(h.launch).toHaveBeenCalledWith({
+        workspace_id: PROJECT,
+        repos: expect.any(Array),
+      });
+      // Nothing on screen: the editor is not shown, and its status untouched.
+      expect(h.state().phase).toBe('idle');
+      expect(published()).toEqual([]);
+
+      elsewhere(h);
+      elsewhere(h);
+      await settle();
+      expect(h.launch).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts nothing where the Studio has no editor, or the browser would be refused it', async () => {
+      const h = harness();
+      h.launch.mockResolvedValue(session('starting', RUN));
+      h.editor.sync({ projectId: PROJECT, orgId: ORG, editor: false, ide: false, artifact: null, opens: new Map() });
+      await settle();
+      expect(h.launch).not.toHaveBeenCalled();
+
+      window.__STUDIO_ENV__ = { IDE_REQUIRES_CONSTRUCT: 'true' };
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36');
+      try {
+        elsewhere(h, 'p-other');
+        await settle();
+        expect(h.launch).not.toHaveBeenCalled();
+      } finally {
+        delete window.__STUDIO_ENV__;
+      }
+    });
+
+    it('is silent when the backend refuses it, and Open IDE then launches as always', async () => {
+      const h = harness();
+      const warn = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+      h.launch.mockRejectedValueOnce(new Error('sessions are off'));
+
+      elsewhere(h);
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(h.state().phase).toBe('idle');
+      warn.mockRestore();
+
+      h.launch.mockResolvedValue(session('running'));
+      h.open();
+      await vi.waitFor(() => expect(h.launch).toHaveBeenCalledTimes(2));
+    });
   });
 
   it('ends failed with the run error when the backend gives up, and stops listening', async () => {
@@ -607,6 +693,9 @@ describe('createEditorSession', () => {
       { kind: 'refused', detail: 'IDE sessions are not available in this deployment' },
     ],
     ['the project is out of reach (404)', refusal(404), { kind: 'unavailable' }],
+    // Glasshouse: the deployment opens an IDE only in Construct Browser.
+    ['the browser is not Construct Browser (403)', refusal(403, 'Permission denied', 'DEVICE_NOT_TRUSTED'), { kind: 'device' }],
+    ['another 403 keeps its own words', refusal(403, 'Permission denied', 'SOMETHING_ELSE'), { kind: 'refused', detail: 'Permission denied' }],
     // The transport's own message is never shown.
     ['the launch fails with nothing said (500)', refusal(500), { kind: 'refused', detail: null }],
   ])('says why when %s', async (_case, error, failure) => {
@@ -617,6 +706,36 @@ describe('createEditorSession', () => {
     await vi.waitFor(() => expect(h.state().phase).toBe('failed'));
     expect(h.state().failure).toEqual(failure);
     expect(published()).toEqual([]);
+  });
+
+  describe('where the deployment opens an IDE only in Construct Browser', () => {
+    afterEach(() => {
+      delete window.__STUDIO_ENV__;
+      vi.restoreAllMocks();
+    });
+
+    it('asks nothing of the backend from another browser and says which browser to use', async () => {
+      window.__STUDIO_ENV__ = { IDE_REQUIRES_CONSTRUCT: 'true' };
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36');
+      const h = harness();
+
+      h.open();
+      await vi.waitFor(() => expect(h.state().phase).toBe('failed'));
+      expect(h.state().failure).toEqual({ kind: 'device' });
+      expect(h.launch).not.toHaveBeenCalled();
+      expect(published()).toEqual([]);
+    });
+
+    it('launches from Construct Browser', async () => {
+      window.__STUDIO_ENV__ = { IDE_REQUIRES_CONSTRUCT: 'true' };
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/131.0.0.0 Construct/0.4.2');
+      const h = harness();
+      h.launch.mockResolvedValue(session('running'));
+
+      h.open();
+      await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
+      expect(h.launch).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('launches nothing when the sources cannot be read', async () => {
@@ -1328,19 +1447,33 @@ describe('createEditorSession', () => {
       beforeEach(() => vi.useFakeTimers());
       afterEach(() => vi.useRealTimers());
 
-      it('fails as unanswered two minutes after the address, and a late answer still opens the editor', async () => {
+      it('opens the IDE once more after 40 s of silence and says so, then fails as unanswered two minutes later; a late answer still opens it', async () => {
         const h = harness();
         h.ide.answers = false;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         h.launch.mockResolvedValue(session('running'));
         h.open();
         await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
 
+        await vi.advanceTimersByTimeAsync(RELOAD_AFTER_MS - 1_000);
+        expect(h.launch).toHaveBeenCalledTimes(1);
+        expect(h.state().reloaded).toBe(false);
+        await vi.advanceTimersByTimeAsync(1_000);
+        // The session asked for again, and a new frame on what came back.
+        expect(h.launch).toHaveBeenCalledTimes(2);
+        expect(published()).toEqual([ADDRESS, null, ADDRESS]);
+        expect(h.frames).toHaveLength(2);
+        expect(h.state()).toMatchObject({ phase: 'launching', reloaded: true });
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('opening the IDE once more'));
+
+        // Only once.
         await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS - 1_000);
+        expect(h.launch).toHaveBeenCalledTimes(2);
         expect(h.state().phase).toBe('launching');
         await vi.advanceTimersByTimeAsync(1_000);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
 
-        answered(h);
+        answered(h, 1);
         expect(h.state().phase).toBe('ready');
       });
 
@@ -1363,7 +1496,7 @@ describe('createEditorSession', () => {
         expect(h.state().phase).toBe('launching');
 
         relaunch.resolve(session('running'));
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
       });
 
@@ -1384,7 +1517,7 @@ describe('createEditorSession', () => {
 
         h.open();
         h.mount();
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
       });
 
@@ -1398,7 +1531,7 @@ describe('createEditorSession', () => {
         h.frames[0]?.load();
         expect(h.state().phase).toBe('launching');
 
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
       });
 
@@ -1408,15 +1541,38 @@ describe('createEditorSession', () => {
         h.launch.mockResolvedValue(session('running'));
         h.open();
         await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
-        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS);
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
 
         h.ide.answers = true;
         h.editor.retry();
         await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
 
-        expect(published()).toEqual([ADDRESS, null, ADDRESS]);
-        expect(h.frames).toHaveLength(2);
+        // The one reload, then Try again's frame; the notice goes with the answer.
+        expect(published()).toEqual([ADDRESS, null, ADDRESS, null, ADDRESS]);
+        expect(h.frames).toHaveLength(3);
+        expect(h.state().reloaded).toBe(false);
+      });
+
+      it('opens the IDE once more at once when the session under the frame is gone, on the fresh address', async () => {
+        const h = harness();
+        h.ide.answers = false;
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        // A launch that reused a session being stopped: up, then gone under the frame (proxy 404).
+        h.launch.mockResolvedValueOnce(session('running'));
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.reject(refusal(404)) });
+        const FRESH = 'https://ide.test/studio/s1/?token=fresh';
+        h.launch.mockResolvedValueOnce({ ...session('running'), url: FRESH });
+        h.open();
+        await vi.waitFor(() => expect(published()).toEqual([ADDRESS, null, FRESH]));
+        expect(h.state().reloaded).toBe(true);
+
+        // The fresh frame answers: no second reload, the notice gone.
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.resolve(session('running')) });
+        answered(h, 1);
+        expect(h.state()).toMatchObject({ phase: 'ready', reloaded: false });
+        await vi.advanceTimersByTimeAsync(NEVER_ANSWERS_MS);
+        expect(h.launch).toHaveBeenCalledTimes(2);
       });
     });
   });

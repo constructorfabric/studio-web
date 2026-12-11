@@ -7,6 +7,7 @@ import {
   isAvailableScreens,
   kitAvailable,
   routeAvailable,
+  routeRefusal,
   shellTabsOf,
   useScreenAvailability,
   type AvailableScreens,
@@ -56,6 +57,17 @@ describe('routeAvailable / kitAvailable', () => {
     expect(shellTabsOf({ ...known, tabs: [tab, { route: 7 }] })).toEqual([tab]);
     expect(shellTabsOf(known)).toBeNull();
     expect(shellTabsOf(null)).toBeNull();
+  });
+
+  it('names why a route that shows may not be opened from this browser, and refuses nothing unknown', () => {
+    const refused: AvailableScreens = { ...known, routes: [...known.routes, '/space'], refused: { '/space': 'construct_browser' } };
+    expect(isAvailableScreens(refused)).toBe(true);
+    expect(isAvailableScreens({ ...known, refused: { '/space': 7 } })).toBe(false);
+    expect(routeRefusal(refused, '/space')).toBe('construct_browser');
+    expect(routeRefusal(refused, '/issues')).toBeNull();
+    expect(routeRefusal(refused, 'toString')).toBeNull();
+    expect(routeRefusal(known, '/space')).toBeNull();
+    expect(routeRefusal(null, '/space')).toBeNull();
   });
 });
 

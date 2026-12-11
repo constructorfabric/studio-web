@@ -23,6 +23,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   apiRegistry: {
     getService: () => ({
       catalog: {},
+      // Platform › Kits reads the platform's shelf (#1156): empty.
+      platformShelf: { fetch: () => Promise.resolve({ items: [], total: 0 }) },
       // Nothing installed yet, wherever it is asked.
       installed: () => ({
         fetch: () => Promise.resolve({ organization_id: 'org-1', base: [], organization: [], project: [], effective: [] }),

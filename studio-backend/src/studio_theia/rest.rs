@@ -26,12 +26,14 @@ use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use secrecy::ExposeSecret;
+
 use crate::studio_session::sdk::SessionIdentity;
 use crate::studio_theia::commands;
 use crate::studio_theia::sdk::{
-    EnqueueOperation, EnqueueOperationResult, OpenDocument, OpenDocumentResult, OpenInEditor,
-    OpenInEditorResult, OperationDeltas, OperationSnapshot, RepositoryDescriptor, RuntimeStatus,
-    SessionInfo, SessionTarget, TheiaControlClientV1,
+    AgentAsk, AgentRun, AgentRunQuery, EnqueueOperation, EnqueueOperationResult, OpenDocument,
+    OpenDocumentResult, OpenInEditor, OpenInEditorResult, OperationDeltas, OperationSnapshot,
+    RepositoryDescriptor, RuntimeStatus, SessionInfo, SessionTarget, TheiaControlClientV1,
 };
 use crate::studio_theia::service::TheiaService;
 use crate::studio_theia::sink::TheiaForwardedEvent;
@@ -203,6 +205,224 @@ pub struct OpenDocumentRequest {
 #[toolkit_macros::api_dto(response)]
 pub struct OpenDocumentDto {
     pub opened: bool,
+}
+
+/* ── The session's coding agent, for a caller outside the IDE (ADR-0082) ── */
+
+/// Errors about a question for the session's coding agent.
+#[resource_error(gts_id!("cf.studio.theia.agent_run.v1~"))]
+pub struct AgentRunError;
+
+/// `?project_id=`: the project whose live IDE session runs the agent.
+#[derive(Debug, serde::Deserialize)]
+struct ProjectQuery {
+    project_id: Uuid,
+}
+
+/// Who may ask a session's agent, and where what was asked is recorded
+/// (ADR-0082).
+#[derive(Clone)]
+pub struct AgentGuard {
+    /// studio-user's answer to "may this person use a privilege". Absent,
+    /// nobody can be shown to hold one, and asking is refused.
+    pub authority: Option<Arc<dyn crate::user_profile::OrgAuthority>>,
+    pub audit: Option<crate::audit::Audit>,
+}
+
+/// To ask the agent: the privilege that opens the IDE.
+const ASK_PRIVILEGE: &str = "session.open";
+/// To let it change the session's files as well.
+const WRITE_PRIVILEGE: &str = "document.edit";
+
+/// May the caller ask, and with `write` let the agent change files? On an
+/// organization on the roles model the privileges are needed; on the tenant
+/// model every member may, as every member opens the IDE today.
+async fn may_ask(guard: &AgentGuard, ctx: &SecurityContext, write: bool) -> ApiResult<()> {
+    let Some(authority) = &guard.authority else {
+        return Err(CanonicalError::service_unavailable()
+            .with_detail("studio-user is not available, so who may ask the IDE agent is unknown")
+            .create());
+    };
+    let org = ctx.subject_tenant_id();
+    if !authority.may_use(ctx, org, ASK_PRIVILEGE).await {
+        return Err(AgentRunError::permission_denied()
+            .with_reason("AGENT_ASK_DENIED")
+            .create());
+    }
+    if write && !authority.may_use(ctx, org, WRITE_PRIVILEGE).await {
+        return Err(AgentRunError::permission_denied()
+            .with_reason("AGENT_WRITE_DENIED")
+            .create());
+    }
+    Ok(())
+}
+
+/// Start a turn of the coding agent in the project's live IDE session, as the
+/// caller: their own token is the turn's model credential (ADR-0030), and the
+/// run is theirs alone to read back.
+async fn start_agent_run(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(portal): Extension<Portal>,
+    Extension(guard): Extension<AgentGuard>,
+    Query(query): Query<ProjectQuery>,
+    Json(body): Json<StartAgentRunRequest>,
+) -> ApiResult<(StatusCode, Json<AgentRunDto>)> {
+    let client = portal.client()?;
+    let prompt = body.prompt.trim().to_owned();
+    if prompt.is_empty() {
+        return Err(AgentRunError::invalid_argument()
+            .with_constraint("prompt must not be empty")
+            .create());
+    }
+    let sandbox = match body.sandbox.as_deref().map(str::trim) {
+        None | Some("") | Some("read-only") => "read-only",
+        Some("workspace-write") => "workspace-write",
+        Some(other) => {
+            return Err(AgentRunError::invalid_argument()
+                .with_constraint(format!(
+                    "sandbox is `read-only` or `workspace-write`, not `{other}`"
+                ))
+                .create());
+        }
+    };
+    may_ask(&guard, &ctx, sandbox == "workspace-write").await?;
+    let token = ctx
+        .bearer_token()
+        .map(|t| t.expose_secret().to_string())
+        .ok_or_else(|| {
+            AgentRunError::invalid_argument()
+                .with_constraint(
+                    "the agent runs with the caller's own token, and this call came without one",
+                )
+                .create()
+        })?;
+    let prompt_chars = prompt.chars().count();
+    let request = AgentAsk {
+        prompt,
+        token,
+        owner: ctx.subject_id().to_string(),
+        thread_id: body
+            .thread_id
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty()),
+        sandbox: Some(sandbox.to_owned()),
+    };
+    let run = client
+        .ask_agent(
+            &ctx,
+            &SessionTarget {
+                workspace_id: query.project_id,
+            },
+            &request,
+        )
+        .await?;
+    // Who asked, where, and how: never the question, which may quote code.
+    if let Some(audit) = &guard.audit {
+        let event = crate::audit::AuditEvent::new(
+            &ctx,
+            query.project_id,
+            "studio-theia",
+            "ide_agent.asked",
+        )
+        .on(run.run_id.clone())
+        .with(serde_json::json!({
+            "sandbox": sandbox,
+            "thread_id": request.thread_id,
+            "prompt_chars": prompt_chars,
+        }));
+        audit.note(&ctx, event).await;
+    }
+    Ok((StatusCode::ACCEPTED, Json(run.into())))
+}
+
+/// Where an agent run stands, for the person who started it.
+async fn get_agent_run(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(portal): Extension<Portal>,
+    Extension(guard): Extension<AgentGuard>,
+    Path(run_id): Path<String>,
+    Query(query): Query<ProjectQuery>,
+) -> ApiResult<Json<AgentRunDto>> {
+    let client = portal.client()?;
+    may_ask(&guard, &ctx, false).await?;
+    let run = client
+        .get_agent_run(
+            &ctx,
+            &SessionTarget {
+                workspace_id: query.project_id,
+            },
+            &AgentRunQuery {
+                run_id,
+                owner: ctx.subject_id().to_string(),
+            },
+        )
+        .await?;
+    Ok(Json(run.into()))
+}
+
+/// A question for the session's coding agent.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct StartAgentRunRequest {
+    /// The question or task, as one would write it in the IDE's chat.
+    pub prompt: String,
+    /// Continue the conversation an earlier run reported, instead of
+    /// starting a new one.
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    /// `read-only` (the default): the agent reads the working tree.
+    /// `workspace-write`: it may also change it.
+    #[serde(default)]
+    pub sandbox: Option<String>,
+}
+
+/// One thing the agent did on the way.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AgentStepDto {
+    /// `command`, `file_change`, `tool`, `search` or `note`.
+    pub kind: String,
+    pub summary: String,
+}
+
+/// Where an agent run stands.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AgentRunDto {
+    pub run_id: String,
+    /// `running`, `done` or `failed`.
+    pub status: String,
+    /// The conversation, to continue with a later question.
+    pub thread_id: Option<String>,
+    /// The agent's last message, once `done`.
+    pub answer: Option<String>,
+    /// Why it failed, once `failed`.
+    pub error: Option<String>,
+    pub steps: Vec<AgentStepDto>,
+    pub started_at: String,
+    pub finished_at: Option<String>,
+}
+
+impl From<AgentRun> for AgentRunDto {
+    fn from(run: AgentRun) -> Self {
+        Self {
+            run_id: run.run_id,
+            status: run.status,
+            thread_id: run.thread_id,
+            answer: run.answer,
+            error: run.error,
+            steps: run
+                .steps
+                .into_iter()
+                .map(|s| AgentStepDto {
+                    kind: s.kind,
+                    summary: s.summary,
+                })
+                .collect(),
+            started_at: run.started_at,
+            finished_at: run.finished_at,
+        }
+    }
 }
 
 /* ── Event ingress (Theia → studio) ── */
@@ -400,6 +620,7 @@ pub fn register_routes(
     event_ingress_path: &str,
     service: Option<Arc<TheiaService>>,
     client: Option<Arc<dyn TheiaControlClientV1>>,
+    agent_guard: AgentGuard,
 ) -> Router {
     router = OperationBuilder::get("/studio-theia/v1/workspaces/{workspace_id}/status")
         .operation_id("studio_theia.get_runtime_status")
@@ -541,6 +762,65 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
+    router = OperationBuilder::post("/studio-theia/v1/agent-runs")
+        .operation_id("studio_theia.start_agent_run")
+        .summary("Ask the coding agent in a project's IDE session")
+        .description(
+            "Starts a turn of the coding agent in the project's live IDE session, \
+             as the caller: their own token is the turn's model credential \
+             (ADR-0082). Answers 202 at once with the run; read it with \
+             `GET /studio-theia/v1/agent-runs/{run_id}`. 404 when the project has \
+             no live session; an IDE that cannot run its agent answers so in a \
+             sentence.",
+        )
+        .tag("StudioTheia")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param(
+            "project_id",
+            true,
+            "The project whose IDE session runs the agent",
+        )
+        .json_request::<StartAgentRunRequest>(openapi, "The question")
+        .handler(start_agent_run)
+        .json_response_with_schema::<AgentRunDto>(
+            openapi,
+            StatusCode::ACCEPTED,
+            "The run as it starts",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    router = OperationBuilder::get("/studio-theia/v1/agent-runs/{run_id}")
+        .operation_id("studio_theia.get_agent_run")
+        .summary("Where a question to a project's IDE agent stands")
+        .description(
+            "Answers where an agent run stands: `running`, `done` with the \
+             agent's answer and the steps it took, or `failed` with why. Only \
+             the person who asked reads it; a session that restarted has \
+             forgotten its runs.",
+        )
+        .tag("StudioTheia")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("run_id", "Agent run id")
+        .query_param(
+            "project_id",
+            true,
+            "The project whose IDE session runs the agent",
+        )
+        .handler(get_agent_run)
+        .json_response_with_schema::<AgentRunDto>(openapi, StatusCode::OK, "The run")
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
     router = OperationBuilder::post("/studio-theia/v1/workspaces/{workspace_id}/open")
         .operation_id("studio_theia.open_in_editor")
         .summary("Reveal/open a file in the running IDE")
@@ -632,16 +912,79 @@ pub fn register_routes(
             .error_500(openapi)
             .register(router, openapi);
 
-    // Both extension layers apply to the whole router.
+    // The extension layers apply to the whole router.
     router
         .layer(Extension(service))
         .layer(Extension(Portal(client)))
+        .layer(Extension(agent_guard))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::response::IntoResponse;
     use serde_json::json;
+
+    /// Holds `session.open` for subjects 1 and 2, `document.edit` for 1 only.
+    struct Privileges;
+
+    #[async_trait::async_trait]
+    impl crate::user_profile::OrgAuthority for Privileges {
+        async fn may_administer(&self, _: &SecurityContext, _: Uuid, _: &str) -> bool {
+            false
+        }
+        async fn may_dispose(&self, _: &SecurityContext, _: Uuid) -> bool {
+            false
+        }
+        async fn may_use(&self, ctx: &SecurityContext, _: Uuid, privilege: &str) -> bool {
+            matches!(
+                (ctx.subject_id().as_u128(), privilege),
+                (1, ASK_PRIVILEGE | WRITE_PRIVILEGE) | (2, ASK_PRIVILEGE)
+            )
+        }
+    }
+
+    fn caller(id: u128) -> SecurityContext {
+        SecurityContext::builder()
+            .subject_id(Uuid::from_u128(id))
+            .subject_tenant_id(Uuid::from_u128(0x0a))
+            .build()
+            .unwrap()
+    }
+
+    fn guard(authority: Option<Arc<dyn crate::user_profile::OrgAuthority>>) -> AgentGuard {
+        AgentGuard {
+            authority,
+            audit: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn asking_needs_session_open_and_writing_needs_document_edit() {
+        let g = guard(Some(Arc::new(Privileges)));
+        assert!(may_ask(&g, &caller(1), true).await.is_ok());
+        assert!(may_ask(&g, &caller(2), false).await.is_ok());
+
+        let write = may_ask(&g, &caller(2), true)
+            .await
+            .expect_err("no document.edit");
+        assert_eq!(write.into_response().status(), StatusCode::FORBIDDEN);
+        let ask = may_ask(&g, &caller(3), false)
+            .await
+            .expect_err("no session.open");
+        assert_eq!(ask.into_response().status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn without_studio_user_nobody_may_ask() {
+        let refused = may_ask(&guard(None), &caller(1), false)
+            .await
+            .expect_err("no authority");
+        assert_eq!(
+            refused.into_response().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
 
     #[test]
     fn a_forwarded_event_belongs_to_the_credential_not_to_the_envelope() {

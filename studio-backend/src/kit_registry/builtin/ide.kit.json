@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "ide",
+  "version": "0.1.0",
   "icon": "lucide:file-code",
   "name": "IDE",
   "description": "A project's IDE in the browser (space-mfe), and a file handed to the desktop app where the project is open there.",
@@ -11,6 +12,15 @@
   ],
   "levels": [
     "project"
+  ],
+  "gears": [
+    {
+      "gear": "studio-theia",
+      "mcp_tools": [
+        "ide_agent_ask",
+        "ide_agent_wait"
+      ]
+    }
   ],
   "screens": [
     {

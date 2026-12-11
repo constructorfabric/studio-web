@@ -140,6 +140,14 @@ vendor:
       disabled: "${STUDIO_KITS_DISABLED:-}"
 
 gears:
+  # The private-network hosts a connection may name: a self-hosted GitLab on
+  # `gitlab.corp.internal` or `10.20.0.5` (comma list; empty: none). A public
+  # name such as `gitlab.example.org` needs nothing here. The chart sets it
+  # from `backend.connections.privateHosts`.
+  studio-connector:
+    config:
+      private_hosts: "${STUDIO_CONNECTOR_PRIVATE_HOSTS:-}"
+
   # Wrapper over the external spec-quality detector service (bloat / purpose /
   # leak / traceability). The service has its OWN bearer secret; it lives here
   # (env STUDIO_SPEC_QUALITY_API_KEY) and never reaches the browser. Unset key
@@ -1199,6 +1207,10 @@ gears:
       # dev on 2026-10-01 the runtime was ~530MB of a 1.33Gi session.
       # STUDIO_ORCA_ENABLED=true brings it back.
       orca_enabled: ${STUDIO_ORCA_ENABLED:-false}
+      # Open an IDE only from Construct Browser (`Construct/` in the
+      # User-Agent): else 403 DEVICE_NOT_TRUSTED on launch and on the IDE
+      # proxy. Demo-grade, the header is spoofable (studio_session/device.rs).
+      require_construct_browser: ${STUDIO_IDE_REQUIRES_CONSTRUCT:-false}
       # 2Gi. It was 4Gi for a day: on 2026-10-01 a studio-web session (two
       # repositories, the Orca runtime, the Gearbox engine) reached 2.03Gi a
       # minute after starting and was OOM-killed three times in a row. Since
@@ -1207,11 +1219,32 @@ gears:
       # Code (~470MB), so 2Gi holds two or three people at once. Raise it with
       # STUDIO_SESSION_MEMORY_LIMIT for a project that needs more.
       k8s_session_memory_limit: "${STUDIO_SESSION_MEMORY_LIMIT:-2Gi}"
+      # The other three numbers of a session's size, defaults unchanged
+      # (config.rs pins them against the chart's quota arithmetic). Helm
+      # backend.sessions.resources sets all four for an installation whose
+      # sessions compile (Glasshouse: docs/glasshouse/demo-b.md).
+      k8s_session_cpu_request: "${STUDIO_SESSION_CPU_REQUEST:-250m}"
+      k8s_session_cpu_limit: "${STUDIO_SESSION_CPU_LIMIT:-2}"
       # What the scheduler holds for a session Pod. 512Mi is below what one
       # window measured (676Mi), so a node can be overbooked; a namespace whose
       # quota wants requests = limits sets it to the limit
       # (STUDIO_SESSION_MEMORY_REQUEST, Helm backend.sessions.memoryRequest).
       k8s_session_memory_request: "${STUDIO_SESSION_MEMORY_REQUEST:-512Mi}"
+      # More environment for every session container, `NAME=value;...`
+      # (Helm backend.sessions.extraEnv). Never a STUDIO_* name or one the
+      # session sets itself. Expanded into this YAML string as text, so a
+      # value holds no `"`, `\` or newline. Empty: none.
+      k8s_session_extra_env: "${STUDIO_SESSION_EXTRA_ENV:-}"
+      # The IDE's boundary policy (#1146), JSON, handed to every session as
+      # STUDIO_IDE_BOUNDARY (Helm backend.sessions.boundary; the Glasshouse
+      # edition's values carry its lists). Single-quoted: the JSON is expanded
+      # here as text and holds `"`; Helm refuses a `'` in it. Empty: none.
+      ide_boundary: '${STUDIO_IDE_BOUNDARY:-}'
+      # Stop a session no browser has had open this long, in seconds; one the
+      # portal started in the background when a project was opened and nobody
+      # then opened counts as idle since it started (Helm
+      # backend.sessions.idleSeconds). 0 never stops one for being idle.
+      idle_session_secs: ${STUDIO_SESSION_IDLE_SECS:-900}
       # Keep /workspace on a per-workspace PersistentVolumeClaim instead of
       # an emptyDir. Off by default: it turns session scratch space into
       # cluster storage that outlives the session, and nothing reclaims a
@@ -1236,7 +1269,9 @@ gears:
       # shared claim; ignored without it.
       k8s_node_name: "${STUDIO_NODE_NAME:-}"
       # Namespace is auto-detected from the mounted ServiceAccount token;
-      # k8s_namespace / k8s_image_pull_secret override only if ever needed.
+      # k8s_namespace overrides only if ever needed. The pull secret is the
+      # release's (chart: the first imagePullSecrets); empty pulls anonymously.
+      k8s_image_pull_secret: "${STUDIO_SESSION_IMAGE_PULL_SECRET:-}"
       git_mode: "disabled"
 
   # ── Self-heal for config-seeded credstore secrets ──

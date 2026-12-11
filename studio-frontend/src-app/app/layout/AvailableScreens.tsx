@@ -8,7 +8,8 @@
  *
  * It also lists every registered tab of every level, installed or not
  * (`tabs`), so a kit's page can draw a level's bar with the kit's tabs among
- * the shell's (#1099).
+ * the shell's (#1099), and the IDE as refused (`refused`) where the
+ * deployment opens it only in Construct Browser and this is another browser.
  *
  * Renders nothing; mounted once by the Layout.
  */
@@ -24,6 +25,7 @@ import {
   type StudioScreenExtension,
 } from '@/app/mfe/screenLevels';
 import { publishAvailableScreens } from '@/app/mfe/sharedContext';
+import { ideRefusedHere } from '@/app/config/constructBrowser';
 import { modelNameOf } from './modelTabs';
 import { screenShows, sectionTypesNeeded, typesNeeded, useInstalledKits, useInstalledTypes } from './useInstalledKits';
 import { useDomainModelInvalidation } from './useModelTabs';
@@ -76,7 +78,8 @@ export function typesDeclared(screens: readonly StudioScreenExtension[]): string
 export function availableScreens(
   screens: readonly StudioScreenExtension[],
   installed: ReadonlySet<string> | null,
-  types: ReadonlySet<string> | null = null
+  types: ReadonlySet<string> | null = null,
+  ideRefused = false
 ): Available {
   const routes = new Set<string>();
   for (const screen of screens) {
@@ -88,8 +91,12 @@ export function availableScreens(
     kits: installed ? [...installed].sort() : null,
     tabs: shellTabs(screens),
     types: types ? typesDeclared(screens).filter((t) => types.has(t)) : null,
+    ...(ideRefused ? { refused: { [IDE_ROUTE]: 'construct_browser' as const } } : {}),
   };
 }
+
+/** The IDE's screen (space-mfe), refused where this browser may not open an IDE. */
+export const IDE_ROUTE = '/space';
 
 export const AvailableScreens: React.FC = () => {
   const app = useFrontX();
@@ -99,10 +106,11 @@ export const AvailableScreens: React.FC = () => {
   useDomainModelInvalidation();
   // Read only where some screen declares a type it needs (ADR-0071 §5).
   const types = useInstalledTypes(typesDeclared(screens).length > 0);
-  const value = availableScreens(screens, installed, types);
+  // The deployment opens an IDE only in Construct Browser and this is another one.
+  const value = availableScreens(screens, installed, types, ideRefusedHere());
   // Published by content: a new array of the same screens is not news.
   const tabsKey = (value.tabs ?? []).map((tab) => `${tab.level}:${tab.route}:${tab.label}:${tab.order}`).join('\n');
-  const key = `${value.routes.join('\n')}|${value.kits?.join('\n') ?? '?'}|${value.types?.join('\n') ?? '?'}|${tabsKey}`;
+  const key = `${value.routes.join('\n')}|${value.kits?.join('\n') ?? '?'}|${value.types?.join('\n') ?? '?'}|${tabsKey}|${JSON.stringify(value.refused ?? {})}`;
   useEffect(() => {
     publishAvailableScreens(app, value);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `value` is read through its key

@@ -22,9 +22,11 @@
     "dist-lib"
   ],
   "workspaces": [
-    "src-app/mfe_packages/*"
+    "src-app/mfe_packages/*",
+    "../kits/*/mfe"
   ],
   "scripts": {
+    "postinstall": "node scripts/link-kits-node-modules.mjs",
     "build:mfes": "npx --yes tsx@4.23.12 scripts/build-mfes.ts",
     "generate:mfe-manifests": "npx --yes tsx@4.23.12 scripts/generate-mfe-manifests.ts",
     "package:mfe-assets": "npx --yes tsx@4.23.12 scripts/package-mfe-assets.ts",
@@ -42,8 +44,9 @@
     "type-check:mfe": "node scripts/run-mfe-type-checks.mjs",
     "type-check:e2e": "tsc -p e2e/tsconfig.json",
     "type-check": "npm run type-check:package && npm run type-check:package:test && npm run type-check:app && npm run type-check:mfe && npm run type-check:e2e",
-    "lint": "eslint . --max-warnings 0",
-    "arch:deps": "npx dependency-cruiser src-app/ --config .dependency-cruiser.cjs --output-type err-long",
+    "lint": "eslint . --max-warnings 0 && npm run lint:kits",
+    "lint:kits": "cd ../kits && eslint --max-warnings 0 .",
+    "arch:deps": "npx dependency-cruiser src-app/ ../kits/ --config .dependency-cruiser.cjs --output-type err-long",
     "test": "npm run test:unit",
     "test:unit": "vitest --run --passWithNoTests=false && vitest --run --config src-app/vitest.config.ts --passWithNoTests=false && npm run test:unit --workspaces --if-present",
     "test:unit:watch": "vitest --watch",

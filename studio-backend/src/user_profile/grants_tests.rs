@@ -783,3 +783,40 @@ async fn a_person_has_one_pending_request_and_only_they_may_withdraw_it() {
     let pending = service.org_requests(Some("pending")).await.unwrap();
     assert!(pending.is_empty());
 }
+
+#[tokio::test]
+async fn a_member_privilege_is_every_members_on_the_tenant_model_and_a_grants_on_the_roles_model() {
+    let (service, store, am) = service().await;
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    let person = person_with_two_logins(&service, &store, first, second).await;
+    let ctx = caller(second);
+
+    // The tenant model (no access document): every active member, nobody else.
+    let tenant_org = Uuid::new_v4();
+    assert!(!service.may_use(&ctx, tenant_org, "session.open").await);
+    service
+        .record_membership(&person, &tenant_org.to_string(), "member", "test")
+        .await
+        .unwrap();
+    assert!(service.may_use(&ctx, tenant_org, "session.open").await);
+    assert!(service.may_use(&ctx, tenant_org, "document.edit").await);
+
+    // The roles model: a viewer may not open a session, an editor may.
+    let roles_org = Uuid::new_v4();
+    let with_role = |role: &str| {
+        json!({
+            "model": "roles", "roles": crate::access_config::default_roles(), "grants": [
+                { "subjectType": "member", "subjectId": person, "roleKey": role, "scopeType": "org" },
+            ],
+        })
+    };
+    am.put(roles_org, with_role("viewer"));
+    service
+        .record_membership(&person, &roles_org.to_string(), "member", "test")
+        .await
+        .unwrap();
+    assert!(!service.may_use(&ctx, roles_org, "session.open").await);
+    am.put(roles_org, with_role("editor"));
+    assert!(service.may_use(&ctx, roles_org, "session.open").await);
+    assert!(service.may_use(&ctx, roles_org, "document.edit").await);
+}

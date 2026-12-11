@@ -3,7 +3,7 @@
 /**
  * Dynamic dev:all orchestrator
  *
- * Scans src-app/mfe_packages/ for MFE packages and automatically starts
+ * Scans src-app/mfe_packages/ and ../kits/<slug>/mfe for MFE packages and automatically starts
  * all found packages in parallel with the main app.
  *
  * Port discovery: reads each package's package.json preview (or dev) script
@@ -40,7 +40,7 @@ function buildPreviewCommands(mfes: MfeInfo[]): string[] {
 
   // MFE preview only (build already done in the sequential step)
   for (const mfe of mfes) {
-    commands.push(`cd src-app/mfe_packages/${mfe.name} && npm run preview`);
+    commands.push(`cd ${JSON.stringify(mfe.dir)} && npm run preview`);
   }
 
   return commands;

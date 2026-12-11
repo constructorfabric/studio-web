@@ -8,6 +8,7 @@ import {
   loginProvider,
   photoProvider,
   primaryEmail,
+  profileKeyChoices,
   toBase64,
 } from './profile';
 import {
@@ -81,6 +82,25 @@ describe('profile', () => {
     expect(
       confirmSummary({ confirmed: [{ kind: 'github', external_id: 'ann' }], already_confirmed: 0, skipped_shared: 1, refused: [] }, t)
     ).toBe('prof_confirmed(list=prof_kind_github ann) prof_skipped_shared(count=1)');
+  });
+
+  it('offers providers without a profile key first, a saved one as a replacement', () => {
+    const providers = [
+      { name: 'anthropic', secret_ref: 'anthropic-key', chat_model: 'claude-sonnet-5-5' },
+      { name: 'openai', secret_ref: 'openai-key' },
+      { name: 'token-factory', secret_ref: 'token-factory-key', chat_model: null },
+    ];
+    const keys = [
+      { provider: 'anthropic', scope: 'profile' },
+      // A connection of a provider is not a profile key.
+      { provider: 'openai', scope: 'personal' },
+    ];
+    expect(profileKeyChoices(providers, keys)).toEqual([
+      { name: 'openai', secret_ref: 'openai-key', saved: false },
+      { name: 'token-factory', secret_ref: 'token-factory-key', saved: false },
+      { name: 'anthropic', secret_ref: 'anthropic-key', saved: true },
+    ]);
+    expect(profileKeyChoices([], keys)).toEqual([]);
   });
 });
 

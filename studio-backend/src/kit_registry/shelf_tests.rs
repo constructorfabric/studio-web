@@ -13,6 +13,7 @@ const PROJECT: Uuid = Uuid::from_u128(0x9a0e);
 const ADMIN: Uuid = Uuid::from_u128(0x0a);
 const MEMBER: Uuid = Uuid::from_u128(0x3e);
 const CONNECTION: Uuid = Uuid::from_u128(0xc0);
+const PLATFORM_ADMIN: Uuid = Uuid::from_u128(0x0b);
 
 #[derive(Default)]
 struct Memory {
@@ -61,8 +62,8 @@ struct Admins;
 
 #[async_trait]
 impl KitAuthority for Admins {
-    async fn is_platform_admin(&self, _: &SecurityContext) -> bool {
-        false
+    async fn is_platform_admin(&self, ctx: &SecurityContext) -> bool {
+        ctx.subject_id() == PLATFORM_ADMIN
     }
     async fn may_manage(&self, ctx: &SecurityContext, org: Uuid) -> bool {
         ctx.subject_id() == ADMIN && (org == ORG || org == OTHER_ORG)
@@ -402,4 +403,171 @@ async fn an_organization_kit_provides_a_service_strategy() {
         "{ids:?}"
     );
     assert!(ids.contains(&("spec_mapping".into(), None)), "{ids:?}");
+}
+
+fn manifest_with(slug: &str, extra: &str) -> String {
+    format!(
+        r#"{{"slug": "{slug}", "name": "Ops", "levels": ["organization", "project"]{extra},
+            "screens": [{{"kind": "tab", "level": "project", "label": "Runbooks"}}]}}"#
+    )
+}
+
+/// #1156: a platform administrator adds a kit from a repository once, every
+/// organization is offered it, and it installs as a base kit or by an
+/// organization.
+#[tokio::test]
+async fn the_platform_shelf_offers_a_kit_to_every_organization() {
+    let (installer, repo) = setup("ops");
+    let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    let admin = caller(ADMIN, ORG);
+    let member = caller(MEMBER, ORG);
+
+    // Only a platform administrator adds to it.
+    assert!(matches!(
+        installer.add_platform_shelf_kit(&admin, source()).await,
+        Err(Refusal::Forbidden(_))
+    ));
+    let added = installer
+        .add_platform_shelf_kit(&platform_admin, source())
+        .await
+        .unwrap();
+    assert_eq!(added.kit.shelf, "platform");
+    assert_eq!(added.kit.visibility, "public");
+    assert_eq!(installer.platform_shelf().await.unwrap().len(), 1);
+    // Not an organization's own shelf.
+    assert!(installer.shelf(&member, ORG).await.unwrap().is_empty());
+
+    // An organization installs it, at its pin.
+    let kit = installer
+        .install_for_organization(&admin, ORG, "ops", None)
+        .await
+        .unwrap();
+    assert_eq!((kit.version.as_str(), kit.shelf.as_str()), (C1, "platform"));
+    // Another organization's kit may not take its slug.
+    assert!(matches!(
+        installer
+            .add_shelf_kit(&caller(ADMIN, OTHER_ORG), OTHER_ORG, source())
+            .await,
+        Err(Refusal::SlugTaken(_))
+    ));
+
+    // A base kit applies to every organization.
+    installer
+        .install_base(&platform_admin, "ops", None)
+        .await
+        .unwrap();
+    let other = installer
+        .installed(&caller(MEMBER, OTHER_ORG), OTHER_ORG)
+        .await
+        .unwrap();
+    assert!(other.effective.iter().any(|k| k.kit_slug == "ops"));
+    // It stays on the shelf while it is a base kit.
+    assert!(matches!(
+        installer
+            .remove_platform_shelf_kit(&platform_admin, "ops")
+            .await,
+        Err(Refusal::KitInstalled(_))
+    ));
+
+    // A refresh re-pins; the organization keeps the commit it installed.
+    *repo.commit.lock().unwrap() = C2.into();
+    installer
+        .refresh_platform_shelf_kit(&platform_admin, "ops")
+        .await
+        .unwrap();
+    assert!(
+        installer
+            .pinned_manifest(ORG, "ops", C1)
+            .await
+            .unwrap()
+            .is_some(),
+        "the installed commit's manifest is kept"
+    );
+
+    // Taken off the shelf once no longer a base kit: nobody new is offered
+    // it, and the organization's installation still reads its manifest.
+    installer
+        .uninstall_base(&platform_admin, "ops")
+        .await
+        .unwrap();
+    installer
+        .remove_platform_shelf_kit(&platform_admin, "ops")
+        .await
+        .unwrap();
+    assert!(installer.platform_shelf().await.unwrap().is_empty());
+    assert!(
+        installer
+            .pinned_manifest(ORG, "ops", C1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(matches!(
+        installer
+            .install_for_organization(&caller(ADMIN, OTHER_ORG), OTHER_ORG, "ops", None)
+            .await,
+        Err(Refusal::NotFound(..))
+    ));
+}
+
+/// #1157: a shelf kit declaring editions is offered only in those.
+#[tokio::test]
+async fn a_shelf_kit_of_another_edition_is_refused() {
+    let (installer, repo) = setup("ops");
+    *repo.body.lock().unwrap() = manifest_with("ops", r#", "editions": ["glasshouse"]"#);
+    let admin = caller(ADMIN, ORG);
+    {
+        let _studio = crate::composition::edition_for_test("studio");
+        let refused = installer.add_shelf_kit(&admin, ORG, source()).await;
+        assert!(
+            matches!(
+                refused,
+                Err(Refusal::Precondition(_, _, KIT_NOT_IN_EDITION))
+            ),
+            "{refused:?}"
+        );
+    }
+    {
+        let _glasshouse = crate::composition::edition_for_test("glasshouse");
+        let added = installer
+            .add_shelf_kit(&admin, ORG, source())
+            .await
+            .unwrap();
+        assert_eq!(added.manifest.editions, vec!["glasshouse".to_owned()]);
+    }
+    // Installed in another edition: refused too.
+    let _studio = crate::composition::edition_for_test("studio");
+    let refused = installer
+        .install_for_organization(&admin, ORG, "ops", None)
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(Refusal::Precondition(_, _, KIT_NOT_IN_EDITION))
+        ),
+        "{refused:?}"
+    );
+}
+
+/// #1155: a kit built for a newer kit API than this Studio offers is not read.
+#[tokio::test]
+async fn a_kit_built_for_a_newer_kit_api_is_refused() {
+    let (installer, repo) = setup("ops");
+    let admin = caller(ADMIN, ORG);
+    *repo.body.lock().unwrap() = manifest_with(
+        "ops",
+        &format!(r#", "kit_api": {}"#, super::super::manifest::KIT_API + 1),
+    );
+    assert!(matches!(
+        installer.preview_shelf_kit(&admin, ORG, source()).await,
+        Err(Refusal::Invalid(why)) if why.contains("kit_api")
+    ));
+    *repo.body.lock().unwrap() = manifest_with(
+        "ops",
+        &format!(r#", "kit_api": {}"#, super::super::manifest::KIT_API),
+    );
+    installer
+        .preview_shelf_kit(&admin, ORG, source())
+        .await
+        .unwrap();
 }

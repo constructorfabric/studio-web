@@ -13,7 +13,8 @@ use time::format_description::well_known::Rfc3339;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::classify::{classify, is_prose_path};
+use super::classify::{classify_in, is_prose_path};
+use super::cypilot::Registry;
 use super::entity::{analysis, capability, doc_type, document, document_binding, stage};
 use super::intake::{self, Answer};
 use super::model::{
@@ -3947,22 +3948,32 @@ fn checkout_tenants(
 /// layout names: the layout's answer is firmer than a score over a
 /// threshold, and for the layout's history (`changes/archive/`) it is "not a
 /// spec" where the pipeline had confirmed one.
+#[cfg(test)]
 fn keep_existing_verdict(prior: &document_binding::Model) -> Option<BindingState> {
+    keep_existing_verdict_in(prior, &Registry::default())
+}
+
+/// [`keep_existing_verdict`], where the repository's CyPilot registry names
+/// files as a layout's rule does: a file it names is read again.
+fn keep_existing_verdict_in(
+    prior: &document_binding::Model,
+    registry: &Registry,
+) -> Option<BindingState> {
+    let named =
+        super::classify::convention_for(&prior.path).is_some() || registry.names(&prior.path);
     let state = BindingState::parse(&prior.state)?;
     let source = prior.source.as_deref().and_then(DetectionSource::parse);
     if state == BindingState::NotADocument && source == Some(DetectionSource::Heuristic) {
         return None;
     }
-    if convention_confirmed(prior)
-        || (auto_confirmed(prior) && super::classify::convention_for(&prior.path).is_some())
-    {
+    if convention_confirmed(prior) || (auto_confirmed(prior) && named) {
         return None;
     }
     if state.is_settled() {
         return Some(state);
     }
     let detected_by_llm = matches!(source, Some(DetectionSource::SpecQuality));
-    (detected_by_llm && super::classify::convention_for(&prior.path).is_none()).then_some(state)
+    (detected_by_llm && !named).then_some(state)
 }
 
 /// Whether a person, rather than the classifier, settled this binding.
@@ -4487,6 +4498,15 @@ impl DocumentsService {
             std::collections::BTreeSet::new()
         };
 
+        // The project's own word on what its documents are: a CyPilot
+        // registry among the files (`.cypilot/config/artifacts.toml`).
+        let registry = Registry::from_files(
+            files
+                .iter()
+                .filter(|f| super::cypilot::is_manifest(&f.path))
+                .map(|f| (f.path.as_str(), f.content.as_str())),
+        );
+
         let now = OffsetDateTime::now_utc();
         let mut written: Vec<document_binding::Model> = Vec::new();
         let mut not_documents = 0usize;
@@ -4519,7 +4539,7 @@ impl DocumentsService {
             // keeping it would leave a kit's example ADR bound for good.
             let document_path = is_prose_path(&file.path);
             let keep = prior
-                .and_then(keep_existing_verdict)
+                .and_then(|p| keep_existing_verdict_in(p, &registry))
                 .filter(|_| document_path || prior.is_some_and(ruled_by_person))
                 // A type the pipeline confirmed stands for the text it was
                 // confirmed on. Text that changed is classified again, and
@@ -4620,7 +4640,7 @@ impl DocumentsService {
                     false,
                 ),
                 None => {
-                    let c = classify(&file.path, &file.content, &types);
+                    let c = classify_in(&file.path, &file.content, &types, &registry);
                     // A spec layout's plan or history: known, and not a spec.
                     // `heuristic`, like a path that is not prose, so it reads
                     // as the scan's call and the next scan reads it again.
@@ -6300,6 +6320,28 @@ mod reclassification_tests {
             assert!(keep_existing_verdict(&auto(path)).is_none(), "{path}");
         }
         assert!(keep_existing_verdict(&auto("docs/login.md")).is_some());
+    }
+
+    /// A file the repository's CyPilot registry names is read again like a
+    /// layout's: the pipeline's confirmation and a detector's guess give way
+    /// to the registry, a person's ruling does not.
+    #[test]
+    fn a_cypilot_registry_outranks_the_pipeline_and_a_detector() {
+        let registry = Registry::from_files([(
+            ".cypilot/config/artifacts.toml",
+            "[[systems]]\nname = \"Shop\"\n\n[[systems.artifacts]]\n\
+             path = \"docs/arch/features/cart.md\"\nkind = \"FEATURE\"\n",
+        )]);
+        let path = "docs/arch/features/cart.md";
+        let mut auto = at(path, row("confirmed", Some("heuristic")));
+        auto.confirmed_by = Some(super::super::pipeline::CONFIRMED_BY_AUTO.into());
+        assert!(keep_existing_verdict_in(&auto, &registry).is_none());
+        assert!(keep_existing_verdict(&auto).is_some());
+        let guess = at(path, row("detected", Some("spec_quality")));
+        assert!(keep_existing_verdict_in(&guess, &registry).is_none());
+        assert!(
+            keep_existing_verdict_in(&at(path, row("manual", Some("manual"))), &registry).is_some()
+        );
     }
 }
 

@@ -3,8 +3,8 @@
  * -- what, where, who and when (the prototype's DeployHistory in
  * environments-screen.tsx at 00828880) -- on the kit's DataGrid, the way
  * Specs draws its list (#1076): search, header sort, pages, the portal theme.
- * A click on a row opens what the deploy said under the list -- its reason,
- * its outcome with a crashed container's error -- and asks the cluster how
+ * A click on a row opens what the deploy said in place, under that row -- its
+ * reason, its outcome with a crashed container's error -- and asks the cluster how
  * the release is now; a second click closes it. A deploy that installed
  * something can be deployed again from there: a rollback to any earlier
  * build is that (the release map's Deploy stage, 2026-11-24).
@@ -44,7 +44,7 @@ import styles from './ReleasesScreen.module.css';
 interface HistoryCells {
   t: Text;
   people: PeopleNames;
-  /** The deploy open under the list, if any. */
+  /** The deploy open under its row, if any. */
   open: string | null;
 }
 
@@ -64,6 +64,9 @@ const WhatCell: React.FC<{ item: Deployment }> = ({ item: d }) => {
   return (
     <span>
       <b>{d.product}</b>
+      {d.components?.length ? (
+        <span className={styles.muted}> {t('history_more_releases', { releases: d.components.map((c) => c.release).join(', ') })}</span>
+      ) : null}
       {versionOf(d) ? <span className={styles.muted}> · {versionOf(d)}</span> : null}{' '}
       {d.preview && <Badge variant="outline">{t('preview_badge', { name: d.preview.name })}</Badge>}
       {(d.action ?? 'install') === 'uninstall' && <Badge variant="outline">{t('taken_out')}</Badge>}
@@ -159,6 +162,24 @@ export function DeployHistory({
   const toggle = useCallback((d: Deployment) => setOpen((current) => (current === d.id ? null : d.id)), []);
   const opened = deployments.find((d) => d.id === open);
   const cells = useMemo<HistoryCells>(() => ({ t, people, open: opened?.id ?? null }), [t, people, opened]);
+  const close = useCallback(() => setOpen(null), []);
+  const detail = useMemo(
+    () => ({
+      openId: opened?.id ?? null,
+      onClose: close,
+      label: (d: Deployment) => [d.product, versionOf(d), d.environment_name].filter(Boolean).join(' · '),
+      // The deploy as last read, not as the grid's page last loaded it.
+      render: (d: Deployment) => (
+        <DeployDetail
+          d={deployments.find((x) => x.id === d.id) ?? d}
+          people={people}
+          deployments={deployments}
+          onChanged={onChanged}
+        />
+      ),
+    }),
+    [opened, close, people, deployments, onChanged]
+  );
   if (deployments.length === 0) return <p className={styles.muted}>{t('nothing_deployed')}</p>;
   return (
     <section className={styles.card} data-deploy-history>
@@ -172,36 +193,52 @@ export function DeployHistory({
           empty={HistoryEmpty}
           unsortable={['commit']}
           minWidth="56rem"
+          detail={detail}
         >
           <DataGridRowClickPlugin<Deployment> click={toggle} />
           {reloadBridge}
         </ListGrid>
       </HistoryCellsProvider>
-      {opened && (
-        <section className={styles.card} data-deploy-history-detail={opened.id}>
-          <h3 className={styles.subTitle}>
-            {opened.product}
-            {versionOf(opened) ? <span className={styles.muted}> · {versionOf(opened)}</span> : null}
-            <span className={styles.muted}> · {opened.environment_name}</span>
-          </h3>
-          <div className={styles.stack}>
-            <div className={styles.muted}>
-              <When iso={opened.requested_at} /> · {personLabel(opened.requested_by, opened.requested_by_name, people, t)}
-            </div>
-            {opened.decided_at && (
-              <div className={styles.muted}>
-                {t(opened.state === 'declined' ? 'declined_by' : 'approved_by', {
-                  who: personLabel(opened.decided_by, opened.decided_by_name, people, t),
-                })}
-              </div>
-            )}
-            {opened.reason && <div className={styles.muted}>“{opened.reason}”</div>}
-            {opened.outcome && <pre className={styles.outcome}>{opened.outcome}</pre>}
-            {canReadStatus(opened) && <StatusButton key={opened.id} d={opened} />}
-            <DeployAgain key={`again-${opened.id}`} d={opened} deployments={deployments} onChanged={onChanged} />
+    </section>
+  );
+}
+
+/** What a deploy said, open in place under its row. */
+function DeployDetail({
+  d,
+  people,
+  deployments,
+  onChanged,
+}: {
+  d: Deployment;
+  people: PeopleNames;
+  deployments: Deployment[];
+  onChanged: (message: string) => void;
+}) {
+  const { t } = useReleases();
+  return (
+    <section data-deploy-history-detail={d.id}>
+      <h3 className={styles.subTitle}>
+        {d.product}
+        {versionOf(d) ? <span className={styles.muted}> · {versionOf(d)}</span> : null}
+        <span className={styles.muted}> · {d.environment_name}</span>
+      </h3>
+      <div className={styles.stack}>
+        <div className={styles.muted}>
+          <When iso={d.requested_at} /> · {personLabel(d.requested_by, d.requested_by_name, people, t)}
+        </div>
+        {d.decided_at && (
+          <div className={styles.muted}>
+            {t(d.state === 'declined' ? 'declined_by' : 'approved_by', {
+              who: personLabel(d.decided_by, d.decided_by_name, people, t),
+            })}
           </div>
-        </section>
-      )}
+        )}
+        {d.reason && <div className={styles.muted}>“{d.reason}”</div>}
+        {d.outcome && <pre className={styles.outcome}>{d.outcome}</pre>}
+        {canReadStatus(d) && <StatusButton key={d.id} d={d} />}
+        <DeployAgain key={`again-${d.id}`} d={d} deployments={deployments} onChanged={onChanged} />
+      </div>
     </section>
   );
 }

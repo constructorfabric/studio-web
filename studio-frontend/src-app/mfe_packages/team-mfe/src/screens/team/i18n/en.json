@@ -42,5 +42,10 @@
   "no_matches": "Nobody on the team matches.",
   "clear_search": "Clear search",
   "retry": "Try again",
-  "help_label": "About this tab"
+  "help_label": "About this tab",
+  "overview_team_title": "Team",
+  "overview_team_open": "Team",
+  "overview_team_none": "Nobody on the team yet.",
+  "overview_team_everyone": "Everyone in {org} works on it.",
+  "overview_team_more": "+{count}"
 }

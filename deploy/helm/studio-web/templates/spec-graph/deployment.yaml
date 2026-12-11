@@ -1,0 +1,179 @@
+{{- if .Values.specGraph.enabled }}
+{{- $s := .Values.specGraph }}
+{{- $name := printf "%s-spec-graph" (include "studio-web.fullname" .) }}
+{{- $tag := required "specGraph.image.tag: a published tag of the spec-graph image" $s.image.tag }}
+{{- $claimOwner := $s.persistence.claimOwner | default "fresh" }}
+{{- if not (has $claimOwner (list "fresh" "always" "never")) }}
+{{- fail (printf "specGraph.persistence.claimOwner must be fresh, always or never, not %q" $claimOwner) }}
+{{- end }}
+{{- $claimName := $s.persistence.existingClaim | default (printf "%s-data" $name) }}
+{{- $ownClaim := or (eq $claimOwner "always") (and (eq $claimOwner "fresh") (not (lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claimName))) }}
+# The spec-graph service (the Spec graph kit's engine) in this release: the
+# standalone chart deploy/helm/spec-graph's Deployment, for one installation.
+# It builds a project's documents into a typed graph in graph-storage (through
+# this backend's gateway, in the project's tenant) and is called only by the
+# backend.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "studio-web.labels" . | nindent 4 }}
+    app.kubernetes.io/component: spec-graph
+spec:
+  # State is files on one ReadWriteOnce volume, and a run is a thread of the
+  # process: one replica, Recreate.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "studio-web.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: spec-graph
+  template:
+    metadata:
+      labels: {{- include "studio-web.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: spec-graph
+      annotations:
+        # A new value rolls the Pod, which reads the Secret again.
+        spec-graph/secret-revision: {{ $s.secretRevision | quote }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      {{- if $ownClaim }}
+      # A new Cinder claim mounts root:root and ignores fsGroup (#854): hand
+      # /data to the service's user before it starts, only in the rollout that
+      # creates the claim (specGraph.persistence.claimOwner).
+      initContainers:
+        - name: claim-owner
+          image: "{{ $s.image.repository }}:{{ $tag }}"
+          imagePullPolicy: {{ $s.image.pullPolicy }}
+          command: ["chown", "10001:10001", "/data"]
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"], add: ["CHOWN"] }
+            seccompProfile: { type: RuntimeDefault }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+      {{- end }}
+      containers:
+        - name: spec-graph
+          image: "{{ $s.image.repository }}:{{ $tag }}"
+          imagePullPolicy: {{ $s.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          ports:
+            - { name: http, containerPort: {{ $s.port }} }
+          env:
+            - name: NS_GRAPH_URL
+              value: {{ include "studio-web.specGraphGatewayUrl" . | quote }}
+            - name: NS_GRAPH_TOKEN_URL
+              value: {{ include "studio-web.specGraphTokenUrl" . | quote }}
+            - name: NS_GRAPH_CLIENT_ID
+              value: {{ $s.clientId | quote }}
+            {{- if $s.caConfigMap }}
+            - name: NS_GRAPH_CA_FILE
+              value: /etc/spec-graph/ca.pem
+            {{- end }}
+            - name: NS_API_KEY
+              valueFrom: { secretKeyRef: { name: {{ $s.existingSecret }}, key: NS_API_KEY } }
+            - name: NS_GRAPH_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $s.existingSecret }}, key: NS_GRAPH_CLIENT_SECRET } }
+            - name: NS_OPENAI_KEY
+              valueFrom: { secretKeyRef: { name: {{ $s.existingSecret }}, key: NS_OPENAI_KEY, optional: true } }
+            {{- range $k, $v := $s.extraEnv }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            {{- if $s.caConfigMap }}
+            - { name: ca, mountPath: /etc/spec-graph, readOnly: true }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            failureThreshold: 4
+          resources: {{- toYaml $s.resources | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $claimName }}
+        {{- if $s.caConfigMap }}
+        - name: ca
+          configMap:
+            name: {{ $s.caConfigMap }}
+            items: [{ key: ca.pem, path: ca.pem }]
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "studio-web.labels" . | nindent 4 }}
+    app.kubernetes.io/component: spec-graph
+spec:
+  type: ClusterIP
+  selector: {{- include "studio-web.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: spec-graph
+  ports:
+    - { name: http, port: {{ $s.port }}, targetPort: http }
+{{- if not $s.persistence.existingClaim }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claimName }}
+  labels: {{- include "studio-web.labels" . | nindent 4 }}
+    app.kubernetes.io/component: spec-graph
+  annotations:
+    # Clones, runs and labels outlive an uninstall by mistake.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $s.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $s.persistence.size }}
+{{- end }}
+{{- if $s.networkPolicy.enabled }}
+---
+# Only the backend's Pods may call it: it runs paid model work for whoever
+# holds the key. Egress is not restricted (gateway, Keycloak, the model).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels: {{- include "studio-web.labels" . | nindent 4 }}
+    app.kubernetes.io/component: spec-graph
+spec:
+  podSelector:
+    matchLabels: {{- include "studio-web.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: spec-graph
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "studio-web.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: backend
+      ports:
+        - { protocol: TCP, port: {{ $s.port }} }
+{{- end }}
+{{- end }}

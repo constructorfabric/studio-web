@@ -4,7 +4,7 @@ import { NavigatableWidgetOpenHandler, NavigatableWidgetOptions, OpenWithService
 import URI from '@theia/core/lib/common/uri';
 import { PerspectiveService } from '@theia/core/lib/browser/perspective-service';
 import { isStudioDocumentUri } from '../../common/studio-document-uri';
-import { DOCUMENTS_PERSPECTIVE_ID, MARKDOWN_PRIORITY } from '../../common/studio-modes';
+import { DOCUMENTS_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID, MARKDOWN_PRIORITY } from '../../common/studio-modes';
 import { MarkdownEditorWidget } from './markdown-editor-widget';
 
 @injectable()
@@ -36,7 +36,8 @@ export class MarkdownEditorOpenHandler extends NavigatableWidgetOpenHandler<Mark
         if (!this.canOpen(uri)) {
             return 0;
         }
-        return this.perspectives?.getActivePerspectiveId() === DOCUMENTS_PERSPECTIVE_ID
+        const active = this.perspectives?.getActivePerspectiveId();
+        return active === DOCUMENTS_PERSPECTIVE_ID || active === SPECIFICATION_PERSPECTIVE_ID
             ? MARKDOWN_PRIORITY.deferred
             : MARKDOWN_PRIORITY.preferred;
     }

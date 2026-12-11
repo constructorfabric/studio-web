@@ -59,8 +59,8 @@ pub mod research {
 }
 pub use super::repository::{Repository, create_repository};
 pub use super::service::{
-    ConnectorService, GearRepositorySource, check_owned, connection_by_id, holder_of_row,
-    own_connection,
+    ConnectorService, GearRepositorySource, ModelKey, ModelKeyQuery, check_owned, connection_by_id,
+    holder_of_row, own_connection,
 };
 
 /// The connector-driver port (ADR-0079 §4): what a kit's gear needs to bring
@@ -77,12 +77,11 @@ pub mod drivers {
     pub use super::super::driver::{
         ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity,
     };
-    /// The form a driver describes (`ConnectorDriver::form_fields`, `holder`).
-    /// No kit's driver describes one of its own yet: the model providers'
-    /// take the default.
+    /// The form a driver describes (`ConnectorDriver::form_fields`, `holder`):
+    /// a model gateway's asks for its API flavour and its model allow-list.
     #[allow(unused_imports)]
     pub use super::super::driver::{FieldKind, FormField, Holder};
-    pub use super::super::plugin::register_driver;
+    pub use super::super::plugin::{register_driver, register_drivers};
     pub(crate) use super::super::url_guard::HostRule;
 
     /// A driver instance id a kit's plugin gear registers its driver under.

@@ -124,7 +124,14 @@ export function PathStepNote({
         <span data-path-reason>{step.reason}</span>
       </span>
       {step.checklist.length > 0 && <Checklist items={step.checklist} onIntent={onIntent} />}
-      {step.cause && <CauseView cause={step.cause} deploymentId={step.deployment_id} onIntent={onIntent} />}
+      {step.cause && (
+        <CauseView
+          // A failed build's "Try again" builds again; a deploy's deploys again.
+          cause={step.id === 'build' ? { ...step.cause, actions: step.cause.actions.map((a) => (a.kind === 'retry' ? { ...a, kind: 'rebuild' } : a)) } : step.cause}
+          deploymentId={step.deployment_id}
+          onIntent={onIntent}
+        />
+      )}
       {!step.cause && step.action && (
         <div className={styles.row}>
           <ActionButton action={step.action} deploymentId={step.deployment_id} onIntent={onIntent} />

@@ -266,6 +266,81 @@ describe('Organization › Infrastructure', () => {
     expect(sent.body).toMatchObject({ name: 'stage', kind: 'kubernetes', connection_id: 'c-k8s' });
   });
 
+  it('adds a first environment from a short form: the registry login fills the GHCR prefix', async () => {
+    renderScreen();
+    fireEvent.click(await screen.findByLabelText('open_place {"name":"main cluster"}'));
+    fireEvent.click(await screen.findByText('add_environment_here'));
+    const form = document.querySelector('[data-environment-form]') as HTMLElement;
+    const more = form.querySelector('[data-environment-more]') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    expect(more.contains(within(form).getByLabelText('field_database'))).toBe(true);
+    expect(more.contains(within(form).getByLabelText('field_description'))).toBe(true);
+    expect(more.contains(within(form).getByLabelText('field_registry'))).toBe(false);
+    fireEvent.change(within(form).getByLabelText('field_name'), { target: { value: 'dev2' } });
+    fireEvent.change(within(form).getByLabelText('field_registry_login'), { target: { value: 'c-reg' } });
+    expect((within(form).getByLabelText('field_registry') as HTMLInputElement).value).toBe('ghcr.io/deployer/acme');
+    expect(form.querySelector('[data-registry-ghcr-hint]')?.textContent).toContain('"account":"deployer"');
+    fireEvent.click(within(form).getByText('add'));
+    await waitFor(() => expect(calls.find((c) => c.name === 'createEnvironment')).toBeTruthy());
+    expect(calls.find((c) => c.name === 'createEnvironment')!.body).toMatchObject({
+      name: 'dev2',
+      registry: 'ghcr.io/deployer/acme',
+      registry_connection_id: 'c-reg',
+      database: 'none',
+    });
+  });
+
+  it('keeps a typed registry prefix, warns of another GHCR owner, and offers no database', async () => {
+    renderScreen();
+    fireEvent.click(await screen.findByLabelText('open_place {"name":"main cluster"}'));
+    fireEvent.click(await screen.findByText('add_environment_here'));
+    const form = document.querySelector('[data-environment-form]') as HTMLElement;
+    fireEvent.change(within(form).getByLabelText('field_registry'), { target: { value: 'ghcr.io/other/shop' } });
+    fireEvent.change(within(form).getByLabelText('field_registry_login'), { target: { value: 'c-reg' } });
+    expect((within(form).getByLabelText('field_registry') as HTMLInputElement).value).toBe('ghcr.io/other/shop');
+    expect(form.querySelector('[data-registry-ghcr-owner]')).not.toBeNull();
+    expect(within(form).getByLabelText('field_postgres_image')).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText('field_database'), { target: { value: 'off' } });
+    expect(within(form).queryByLabelText('field_postgres_image')).toBeNull();
+  });
+
+  it('links a registry whose token is too broad to the switch of each environment pulling from it', async () => {
+    setUp({ environments: [env({ registry_connection_id: 'c-reg' })] });
+    // The registry's panel lists its contents too.
+    Object.assign(service, {
+      orgRegistries: read('orgRegistries', { items: [] }),
+      registryRepositories: read('registryRepositories', { items: [] }),
+      registryOrphans: read('registryOrphans', { items: [] }),
+    });
+    service.testConnection = (id: string) => ({
+      fetch: () =>
+        Promise.resolve({
+          connection: conn({ id }),
+          account: 'acme-bot',
+          checks:
+            id === 'c-reg'
+              ? [{ name: 'token scopes: repo, delete:packages', ok: false, detail: 'refused (REGISTRY_TOKEN_TOO_BROAD)' }]
+              : [],
+        }),
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByLabelText('open_place {"name":"ghcr"}'));
+    const link = await waitFor(() => {
+      const l = document.querySelector('[data-allow-broad-token="dev"]');
+      expect(l).not.toBeNull();
+      return l as HTMLElement;
+    });
+    fireEvent.click(link);
+    const form = await waitFor(() => {
+      const f = document.querySelector('[data-environment-form]');
+      expect(f).not.toBeNull();
+      return f as HTMLElement;
+    });
+    expect(form.closest('[data-place-panel="cluster"]')).toBeTruthy();
+    expect((form.querySelector('[data-environment-more]') as HTMLDetailsElement).open).toBe(true);
+    await waitFor(() => expect(document.activeElement?.hasAttribute('data-broad-token')).toBe(true));
+  });
+
   it('tests and removes an environment from its menu, asking first', async () => {
     Object.assign(service, {
       testEnvironment: write('testEnvironment', { message: 'reached the cluster as deployer' }),

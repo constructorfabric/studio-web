@@ -34,8 +34,12 @@ import {
 } from '@gears-frontx/react';
 import { useMountedExtensions } from '@/app/mfe/domainOccupancy';
 import type { OverlayExtension } from './overlayExtension';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
+import { useShellText } from '@/app/i18n/shellTranslations';
 
 export const OverlayDialog: React.FC = () => {
+  const screenLabel = useScreenLabel();
+  const t = useShellText();
   const app = useFrontX();
   // Visibility is derived, not stored: the dialog is open exactly while
   // something is mounted in the overlay domain. Deliberately NOT the
@@ -46,7 +50,7 @@ export const OverlayDialog: React.FC = () => {
   const openExtension = mounted[0];
   const openExtensionId = openExtension?.id;
   const visible = Boolean(openExtensionId);
-  const label = openExtension?.presentation?.label;
+  const label = screenLabel(openExtension?.presentation?.label) || undefined;
 
   const close = useCallback(() => {
     if (!openExtensionId) return;
@@ -95,8 +99,8 @@ export const OverlayDialog: React.FC = () => {
         )}
         <button
           type="button"
-          aria-label={label ? `Close ${label}` : 'Close'}
-          title="Close"
+          aria-label={label ? t('overlay_close_named', { name: label }) : t('toast_close')}
+          title={t('toast_close')}
           onClick={close}
           className="absolute right-4 top-4 grid size-7 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground"
         >

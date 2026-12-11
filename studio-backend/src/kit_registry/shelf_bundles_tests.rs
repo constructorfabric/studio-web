@@ -25,6 +25,8 @@ fn origin(path: &str) -> KitOrigin {
 /// of its repository, and the files there; counts what is read.
 struct Fake {
     org: Uuid,
+    /// Whose shelf holds the kit: the organization, or the platform root.
+    holder: Uuid,
     files: Vec<(String, Vec<u8>)>,
     reads: AtomicUsize,
     lookups: AtomicUsize,
@@ -36,14 +38,15 @@ impl ShelfLookup for Fake {
         self.lookups.fetch_add(1, Ordering::SeqCst);
         Ok(
             (org == self.org && slug == "hello-kit" && version == COMMIT).then(|| PinnedBundles {
+                holder: self.holder,
                 origin: origin("kits/hello"),
                 packages: vec!["hello".into()],
             }),
         )
     }
 
-    async fn read(&self, org: Uuid, origin: &KitOrigin, path: &str) -> Result<Option<Vec<u8>>> {
-        assert_eq!(org, self.org);
+    async fn read(&self, holder: Uuid, origin: &KitOrigin, path: &str) -> Result<Option<Vec<u8>>> {
+        assert_eq!(holder, self.holder, "read through the holder's connection");
         assert_eq!(origin.commit, COMMIT, "read at the pinned commit");
         self.reads.fetch_add(1, Ordering::SeqCst);
         Ok(self
@@ -57,6 +60,7 @@ impl ShelfLookup for Fake {
 fn fake(org: Uuid) -> Arc<Fake> {
     Arc::new(Fake {
         org,
+        holder: org,
         files: vec![
             (
                 "kits/hello/mfe/hello/mfe-manifest.json".into(),
@@ -298,4 +302,26 @@ fn the_cache_lets_the_oldest_go_first() {
     c.put("d".into(), 4, 11);
     assert_eq!(c.get("d"), None);
     assert_eq!(c.get("b"), Some(2));
+}
+
+/// A platform shelf kit (#1156) is served under the organization that asked,
+/// and its files are read through the platform root's connection.
+#[tokio::test]
+async fn a_platform_shelf_kit_is_read_through_the_platform() {
+    let org = Uuid::from_u128(42);
+    let platform = super::super::installed::PLATFORM_TENANT;
+    let mut source = fake(org);
+    Arc::get_mut(&mut source).expect("one owner").holder = platform;
+    let shelf = ShelfBundles::new(source.clone());
+    assert_eq!(
+        shelf.packages(org, "hello-kit", COMMIT).await.unwrap(),
+        vec!["hello".to_owned()]
+    );
+    let file = BundleFile::parse("remoteEntry.js").expect("a bundle file");
+    let bytes = shelf
+        .read(org, "hello-kit", COMMIT, "hello", &file)
+        .await
+        .unwrap();
+    assert_eq!(bytes.as_deref(), Some(&b"export const x = 1;"[..]));
+    assert_eq!(source.reads.load(Ordering::SeqCst), 1);
 }

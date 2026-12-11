@@ -19,7 +19,7 @@ function sources(dir: string): string[] {
 
 describe('the shell ports', () => {
   it('are absent until a kit fills them', () => {
-    expect(shellPort('editor.cloneProblems')).toBeUndefined();
+    expect(shellPort('editor.cloneStatus')).toBeUndefined();
   });
 
   it("run every kit's shell.ts and keep what it filled", async () => {

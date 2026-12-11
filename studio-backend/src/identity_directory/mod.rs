@@ -204,12 +204,12 @@ impl toolkit::contracts::RestApiCapability for IdentityDirectoryGear {
                 ))
                 .ok(),
         );
-        Ok(rest::register_routes(
+        Ok(crate::studio_session::gate_api(rest::register_routes(
             router,
             openapi,
             service,
             memberships,
             people,
-        ))
+        )))
     }
 }

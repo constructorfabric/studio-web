@@ -379,6 +379,24 @@ impl SchedulerService {
             );
         }
 
+        // A task type no gear here runs -- its kit is switched off in this
+        // deployment (`crate::composition`), so its handler never registered.
+        // Not an error to repeat every tick: the schedule waits, advanced, and
+        // fires again once a deployment runs the kit (#1131).
+        if crate::tasks::sdk::handler(&schedule.task_type).is_none() {
+            if first_idle_notice(schedule.id) {
+                info!(
+                    schedule = %schedule.name,
+                    task_type = %schedule.task_type,
+                    "studio-scheduler: no gear in this deployment runs this schedule's task \
+                     type (its kit is off): it is skipped until one does"
+                );
+            }
+            self.advance(schedule.id, firings.next_run_at, now, None)
+                .await?;
+            return Ok(Vec::new());
+        }
+
         let queue = self.queue()?;
         let mut created = Vec::new();
         let mut blocked = false;
@@ -443,19 +461,13 @@ impl SchedulerService {
 
         // The schedule advances whether or not it fired: a `forbid` that
         // blocked must not stay due and re-block every tick.
-        let conn = self.db.conn()?;
-        let mut update = entity::Entity::update_many()
-            .secure()
-            .scope_with(&AccessScope::for_tenant(self.owner))
-            .filter(Condition::all().add(entity::Column::Id.eq(schedule.id)))
-            .col_expr(entity::Column::NextRunAt, Expr::value(firings.next_run_at))
-            .col_expr(entity::Column::UpdatedAt, Expr::value(now));
-        if let Some(last) = created.last() {
-            update = update
-                .col_expr(entity::Column::LastFiredAt, Expr::value(now))
-                .col_expr(entity::Column::LastRunId, Expr::value(*last));
-        }
-        update.exec(&conn).await?;
+        self.advance(
+            schedule.id,
+            firings.next_run_at,
+            now,
+            created.last().copied(),
+        )
+        .await?;
 
         if !created.is_empty() {
             info!(
@@ -472,6 +484,31 @@ impl SchedulerService {
             );
         }
         Ok(created)
+    }
+
+    /// Move a schedule's next firing to `next_run_at`, and record `last_run`
+    /// as what it fired, when it fired anything.
+    async fn advance(
+        &self,
+        id: Uuid,
+        next_run_at: OffsetDateTime,
+        now: OffsetDateTime,
+        last_run: Option<Uuid>,
+    ) -> anyhow::Result<()> {
+        let conn = self.db.conn()?;
+        let mut update = entity::Entity::update_many()
+            .secure()
+            .scope_with(&AccessScope::for_tenant(self.owner))
+            .filter(Condition::all().add(entity::Column::Id.eq(id)))
+            .col_expr(entity::Column::NextRunAt, Expr::value(next_run_at))
+            .col_expr(entity::Column::UpdatedAt, Expr::value(now));
+        if let Some(last) = last_run {
+            update = update
+                .col_expr(entity::Column::LastFiredAt, Expr::value(now))
+                .col_expr(entity::Column::LastRunId, Expr::value(last));
+        }
+        update.exec(&conn).await?;
+        Ok(())
     }
 
     /// Fire a schedule now, regardless of its cadence.
@@ -520,6 +557,14 @@ impl SchedulerService {
         info!(schedule = %schedule.name, run_id = %run, "studio-scheduler: fired on request");
         Ok(run)
     }
+}
+
+/// Whether this process has not said yet that schedule `id` waits for a gear:
+/// `true` once per schedule, so the log says it once, not every tick.
+fn first_idle_notice(id: Uuid) -> bool {
+    static SAID: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<Uuid>>> =
+        std::sync::LazyLock::new(Default::default);
+    SAID.lock().map(|mut said| said.insert(id)).unwrap_or(false)
 }
 
 /// The form an expression is stored in.
@@ -580,6 +625,16 @@ mod tests {
             .with_hms(h, min, s)
             .unwrap()
             .assume_utc()
+    }
+
+    /// A schedule whose kit is off is skipped every tick; the log says so
+    /// once (#1131).
+    #[test]
+    fn a_schedule_without_a_gear_is_announced_once() {
+        let id = Uuid::new_v4();
+        assert!(first_idle_notice(id));
+        assert!(!first_idle_notice(id));
+        assert!(first_idle_notice(Uuid::new_v4()));
     }
 
     #[test]

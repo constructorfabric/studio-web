@@ -167,12 +167,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
     };
   }, [api, orgId, projectId, tick]);
 
-  // The organization's own kits: an organization's or a project's Kits tab.
+  // The shelf this level manages: the organization's own kits on an
+  // organization's or a project's Kits tab, the platform's (#1156) on
+  // Platform › Kits.
   useEffect(() => {
-    if (!orgId || scope === 'platform') return;
+    if (scope !== 'platform' && !orgId) return;
     let alive = true;
-    api
-      .shelf({ organizationId: orgId })
+    (scope === 'platform' ? api.platformShelf : api.shelf({ organizationId: orgId as string }))
       .fetch({ staleTime: 0 })
       .then(
         (r) => alive && setShelf(r.items ?? []),
@@ -232,6 +233,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
     }
   }, [language]);
 
+  // Whose shelf this level manages: the platform's (null) or the
+  // organization's; undefined where neither is known yet.
+  const shelfOwner: string | null | undefined = scope === 'platform' ? null : orgId ?? undefined;
+
   const controlsFor = (kit: CatalogKit) => (
     <KitControls
       scope={scope}
@@ -252,8 +257,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
         projectId && void act(kit.slug, () => api.removeFromProject(kit.slug, projectId).fetch(undefined))
       }
       shelfKit={onShelf(kit.slug)}
-      onRefreshShelf={() => orgId && void act(kit.slug, () => api.refreshShelfKit(kit.slug, orgId).fetch({}))}
-      onRemoveShelf={() => orgId && void act(kit.slug, () => api.removeShelfKit(kit.slug, orgId).fetch(undefined))}
+      onRefreshShelf={() =>
+        (shelfOwner !== undefined) && void act(kit.slug, () => api.refreshShelfKit(kit.slug, shelfOwner).fetch({}))
+      }
+      onRemoveShelf={() =>
+        (shelfOwner !== undefined) && void act(kit.slug, () => api.removeShelfKit(kit.slug, shelfOwner).fetch(undefined))
+      }
     />
   );
   const open = selected ? kits.find((k) => k.slug === selected) : undefined;
@@ -288,10 +297,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
   return (
     <div ref={containerRef} className={styles.screen} data-theme={toKitTheme(theme)}>
       <ProjectPage title={t('title')} help={t(`description_${scope}`)} helpLabel={t('help_label')}>
-        {scope === 'organization' && orgId && !open && (
+        {(scope === 'platform' || (scope === 'organization' && orgId)) && !open && (
           adding ? (
             <AddFromRepository
-              organizationId={orgId}
+              organizationId={scope === 'platform' ? null : (orgId as string)}
               t={t}
               onCancel={() => setAdding(false)}
               onAdded={(kit) => {

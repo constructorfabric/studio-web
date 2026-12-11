@@ -35,6 +35,11 @@ struct BuildPrepare {
     /// (ADR-0054 §7); without it the product description is built.
     #[arg(long)]
     own: Option<String>,
+    /// The own build's other repositories (`build::OwnClone`, a JSON list):
+    /// where each is cloned from, at which ref, and which `GIT_USERNAME_<n>`
+    /// / `GIT_PASSWORD_<n>` hold its credentials.
+    #[arg(long)]
+    own_sources: Option<String>,
     /// `id=ref`: the description's `git(...)` source `id`, one of the
     /// project's repositories, fetched at `ref` (ADR-0060 §3).
     #[arg(long = "source-ref")]
@@ -96,6 +101,7 @@ fn build_prepare(matches: &clap::ArgMatches) -> anyhow::Result<()> {
         &a.product_file,
         &a.profile,
         a.own.as_deref(),
+        a.own_sources.as_deref(),
         &build::SourceOptions::parse(&a.source_refs, a.strictness.as_deref())?,
     )
     .inspect_err(build::say_failure)

@@ -1703,3 +1703,70 @@ async fn merge_requests_read_several_at_once_keep_the_listing_order() {
         iids.len()
     );
 }
+
+/* ── A repository for a vendor snapshot ── */
+
+#[tokio::test]
+async fn an_empty_project_goes_into_a_nested_group_without_a_readme() {
+    let mock = Mock::builder()
+        .get(
+            "/api/v4/namespaces/glasshouse%2Facme",
+            Reply::json(json!({ "id": 42 })),
+        )
+        .post(
+            "/api/v4/projects",
+            Reply::json(json!({
+                "path_with_namespace": "glasshouse/acme/learn",
+                "web_url": "https://gitlab.example.org/glasshouse/acme/learn",
+                "default_branch": null
+            })),
+        )
+        .start()
+        .await;
+    let made = mock
+        .driver()
+        .create_empty_repository(&mock.auth(), Some("glasshouse/acme"), true, "learn", true)
+        .await
+        .unwrap();
+    assert_eq!(made.full_name, "glasshouse/acme/learn");
+    let posted = mock.calls("/api/v4/projects");
+    assert_eq!(posted.len(), 1);
+    let body = posted[0].body.clone().unwrap();
+    assert_eq!(body["namespace_id"], 42);
+    assert_eq!(body["initialize_with_readme"], false);
+    assert_eq!(body["visibility"], "private");
+}
+
+#[tokio::test]
+async fn a_repository_made_for_a_person_still_starts_with_a_readme() {
+    let mock = Mock::builder()
+        .post(
+            "/api/v4/projects",
+            Reply::json(json!({
+                "path_with_namespace": "ada/app",
+                "web_url": "https://gitlab.example.org/ada/app",
+                "default_branch": "main"
+            })),
+        )
+        .start()
+        .await;
+    mock.driver()
+        .create_repository(&mock.auth(), None, false, "app", true)
+        .await
+        .unwrap();
+    let body = mock.calls("/api/v4/projects")[0].body.clone().unwrap();
+    assert_eq!(body["initialize_with_readme"], true);
+    assert!(body.get("namespace_id").is_none());
+}
+
+#[test]
+fn a_nested_group_path_clones_from_the_installation_root() {
+    let driver = super::GitLabDriver::new(reqwest::Client::new());
+    assert_eq!(
+        driver
+            .clone_url("https://gitlab.example.org/api/v4/", "frontend/web/learn")
+            .unwrap(),
+        "https://gitlab.example.org/frontend/web/learn.git"
+    );
+    assert_eq!(driver.clone_credentials("glpat-x"), ("oauth2", "glpat-x"));
+}

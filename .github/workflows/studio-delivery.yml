@@ -38,6 +38,17 @@ on:
         options:
           - dev
           - test
+      # The Studio edition the deployment runs (docs/deploy/editions.md):
+      # `studio` is the environment's values alone, `glasshouse` adds
+      # deploy/helm/editions/glasshouse.yaml (+ glasshouse-<env>.yaml).
+      edition:
+        description: Studio edition to deploy (deployment operations only)
+        required: false
+        type: choice
+        default: studio
+        options:
+          - studio
+          - glasshouse
       component:
         description: Service component to deploy (Services only)
         required: false
@@ -55,6 +66,18 @@ on:
         description: Published infrastructure release tag infra-vX.Y.Z (Infrastructure only)
         required: false
         type: string
+      # Which editions' IDE session images a build publishes. Backend and
+      # frontend images are one for both editions (the edition is runtime);
+      # only the session image differs. `Build, publish and deploy` with
+      # edition `glasshouse` builds the glasshouse one whatever this says.
+      session_images:
+        description: Session images to build (build operations only)
+        required: false
+        type: choice
+        default: studio
+        options:
+          - studio
+          - studio,glasshouse
 
 permissions:
   contents: write
@@ -158,6 +181,10 @@ jobs:
           filters: |
             backend:
               - 'studio-backend/**'
+              # A kit's folder: its gears are the backend crate's modules
+              # and its kit.json is compiled in (kits/<slug>/).
+              - 'kits/*/kit.json'
+              - 'kits/*/backend/**'
               - '!studio-backend/docker/graph-postgres/**'
               - 'rust-toolchain.toml'
               # These workflows change how a service commit is tested or
@@ -167,6 +194,9 @@ jobs:
               - '.github/workflows/studio-delivery.yml'
             frontend:
               - 'studio-frontend/**'
+              # A kit's MFE is a workspace of the portal (kits/<slug>/mfe);
+              # the portal's tests read every kit.json.
+              - 'kits/**'
               # Shown in its "Connect a cluster" form, read at build time.
               - 'deploy/k8s/studio-environments/**'
               - '.github/workflows/studio-delivery.yml'
@@ -325,6 +355,8 @@ jobs:
       - run: node theia/docker/materialize-workspace.test.mjs
       - run: node theia/docker/workspace-root.test.mjs
       - run: node theia/docker/git-credentials.test.mjs
+      # What the Glasshouse image's IDE build leaves out (theia/Dockerfile).
+      - run: node --test theia/docker/edition-extensions.test.mjs
       # The launcher's half of the workspace-root contract: a workspace that is
       # not a git repository is an ordinary workspace.
       - run: node --test theia/browser-app/scripts/start-browser.test.js
@@ -357,12 +389,18 @@ jobs:
       # Which screens the build's previews visit and what the stand-in backend
       # answers (scripts/mfe-screen-previews.mjs).
       - run: node --test scripts/mfe-screen-previews.test.mjs
+      # Glasshouse demo B: push, build in Studio, deploy that build, through
+      # the session's delegation helper only (docs/glasshouse/demo-b.md).
+      - run: node --test scripts/glasshouse/gear-demo-ship.test.mjs
       # The other contract the portal owes, and the reason it lives in this
       # job rather than test-frontend: the event stream must not be
       # compressed, and a config change that breaks it is invisible in
       # review, invisible in a rendered chart and invisible from outside the
       # cluster (TLS terminates at Cloudflare, which compresses on its own).
       - run: bash scripts/check-portal-nginx.sh
+      # The Construct Browser gate (STUDIO_REQUIRES_CONSTRUCT) renders to
+      # nothing when off and gates only the portal's page when on.
+      - run: bash scripts/check-construct-gate.sh
       # The documents' contract: every spec declares its type, every cited
       # `cpt-` id is defined once, every link resolves and every document is
       # in the index. Here rather than in a job of its own because a runner
@@ -459,6 +497,25 @@ jobs:
 
       - name: Lint test chart
         run: helm lint deploy/helm/studio-web -f deploy/helm/values-test.example.yaml
+
+      # Every environment x edition the deploy offers renders, names its
+      # edition, and holds no DaemonSet (the deployer cannot create one).
+      - name: Render each environment and edition
+        run: |
+          set -euo pipefail
+          for env in dev test; do
+            for edition in studio glasshouse; do
+              mapfile -t args < <(bash deploy/helm/edition-values.sh "$env" "$edition")
+              out=$(helm template guard deploy/helm/studio-web "${args[@]}" \
+                --set-string backend.image.tag=t --set-string frontend.image.tag=t)
+              grep -A1 -- '- name: STUDIO_EDITION$' <<<"$out" | grep -q "value: \"$edition\"" || {
+                echo "$env/$edition: the rendered STUDIO_EDITION is not $edition" >&2; exit 1; }
+              if grep -q '^kind: DaemonSet' <<<"$out"; then
+                echo "$env/$edition renders a DaemonSet" >&2; exit 1
+              fi
+              echo "ok  $env/$edition"
+            done
+          done
 
       # The session registry is process-local, so IDE sessions and a second
       # backend replica cannot both be asked for. The chart refuses to render
@@ -1125,6 +1182,97 @@ jobs:
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The Glasshouse session image (docs/glasshouse/demo-b.md, learn-demo.md,
+  # docs/deploy/editions.md): the `glasshouse` stage of theia/Dockerfile, i.e.
+  # the plain session image plus the Rust toolchain, crane, helm, a cargo seed
+  # of gears-rust and scripts/glasshouse (the named build context
+  # `glasshouse-scripts`) -- the `rust` stage -- and Node 24 + pnpm for the
+  # shell and agents (Constructor Learn; Theia itself stays on Node 22).
+  # Published as `cf-studio-theia-glasshouse:<tag>` (the name
+  # deploy/helm/editions/glasshouse.yaml pulls) and, for the installations
+  # made before that name, as `cf-studio-theia-rust:<tag>` too -- the same
+  # manifest under two names, one build. Tagged as build-service-images'
+  # immutable tag (`sha-<commit>`), plus the release tag on a v* tag build.
+  # Only on request -- `session_images: studio,glasshouse`, or `Build,
+  # publish and deploy` with edition `glasshouse` -- and in a job of its own
+  # beside build-service-images, so no push and no ordinary dispatch waits
+  # for its ~15 min cold Rust stage. Never copied or promoted to edge/latest:
+  # a deployment uses it by the tag it deploys.
+  build-glasshouse-session-image:
+    name: Build Glasshouse session image
+    needs: build-require-ci
+    if: >-
+      always() &&
+      needs.build-require-ci.result == 'success' &&
+      needs.build-require-ci.outputs.scope == 'services' &&
+      github.event_name == 'workflow_dispatch' &&
+      (
+        contains(github.event.inputs.session_images, 'glasshouse') ||
+        (github.event.inputs.operation == 'Build, publish and deploy' &&
+         github.event.inputs.deployment_type == 'Services' &&
+         github.event.inputs.edition == 'glasshouse')
+      )
+    runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-large' }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ env.SOURCE_SHA }}
+      # As in build-service-images: a branch in source_ref becomes the commit
+      # it names, and ghcr wants a lowercase prefix.
+      - name: Name the source commit and the image prefix
+        run: |
+          set -euo pipefail
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          lower=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE_PREFIX=ghcr.io/$lower" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      # The `session` stage is the one cf-studio-theia builds, so its layers
+      # come from that image's cache; the Rust layers have a cache of their
+      # own, written only here (the plain image's cache is never written by
+      # this job). The Rust stage downloads a toolchain and `cargo fetch`es
+      # gears-rust: ~15 min cold, the session layers cached; Node 24 on top
+      # is one download. The cache keeps the old -rust name: renaming it
+      # would throw a warm cache away for nothing.
+      - name: Build & push cf-studio-theia-glasshouse
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags=("sha-$SOURCE_SHA")
+          if [ "$SOURCE_REF_TYPE" = tag ] && [[ "$SOURCE_REF_NAME" == v* ]]; then
+            tags+=("$SOURCE_REF_NAME")
+          fi
+          names=()
+          for tag in "${tags[@]}"; do
+            names+=(-t "$IMAGE_PREFIX/cf-studio-theia-glasshouse:$tag")
+            names+=(-t "$IMAGE_PREFIX/cf-studio-theia-rust:$tag")
+          done
+          session_cache="$IMAGE_PREFIX/cf-studio-theia:buildcache"
+          rust_cache="$IMAGE_PREFIX/cf-studio-theia-rust:buildcache"
+          docker buildx build -f theia/Dockerfile --target glasshouse \
+            --build-context glasshouse-scripts=scripts/glasshouse \
+            --secret id=github_token,env=GITHUB_TOKEN \
+            --cache-from "type=registry,ref=$session_cache" \
+            --cache-from "type=registry,ref=$rust_cache" \
+            --cache-to "type=registry,ref=$rust_cache,mode=max,image-manifest=true,oci-mediatypes=true" \
+            --push \
+            "${names[@]}" theia
+          {
+            echo "### Glasshouse session image"
+            for tag in "${tags[@]}"; do
+              echo "- \`$IMAGE_PREFIX/cf-studio-theia-glasshouse:$tag\` (also \`cf-studio-theia-rust:$tag\`)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build-infra-images:
     needs: build-require-ci
     # always(): without it GitHub adds success(), which treats the test jobs
@@ -1351,12 +1499,13 @@ jobs:
     # consumes an already immutable image. So is this gate now — see the note
     # on `test-complete`: attesting that nothing was published is not worth a
     # runner when runners are what the pipeline waits on.
-    needs: [build-require-ci, build-service-images, build-infra-images, test-e2e]
+    needs: [build-require-ci, build-service-images, build-glasshouse-session-image, build-infra-images, test-e2e]
     if: >-
       always() &&
       github.event.inputs.operation != 'Deploy existing images' &&
       needs.build-require-ci.result == 'success' &&
       (needs.build-service-images.result == 'success' || needs.build-service-images.result == 'skipped') &&
+      (needs.build-glasshouse-session-image.result == 'success' || needs.build-glasshouse-session-image.result == 'skipped') &&
       (needs.build-infra-images.result == 'success' || needs.build-infra-images.result == 'skipped') &&
       (needs.test-e2e.result == 'success' || needs.test-e2e.result == 'skipped')
     runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-small' }}
@@ -1392,7 +1541,17 @@ jobs:
       github.event.inputs.deployment_type == 'Services' &&
       (github.event.inputs.operation == 'Deploy existing images' || needs.build-complete.result == 'success')
     env:
-      IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+      # Where the release's images come from (docs/deploy/editions.md): the
+      # variable STUDIO_IMAGE_PREFIX (repository or GitHub Environment level,
+      # e.g. ghcr.io/andrejk666/studio-web) or, unset, this repository's own
+      # ghcr path, lowercased in "Resolve source and validate target". Set,
+      # it also replaces every image repository in the values; unset, the
+      # values' repositories stay as they are (the behaviour before it).
+      # STUDIO_IMAGE_PULL_SECRET names a docker-registry Secret in the
+      # namespace the release pulls with (imagePullSecrets[0]).
+      IMAGE_PREFIX: ${{ vars.STUDIO_IMAGE_PREFIX }}
+      IMAGE_PULL_SECRET: ${{ vars.STUDIO_IMAGE_PULL_SECRET }}
+      EDITION: ${{ github.event.inputs.edition || 'studio' }}
       # For Build, publish and deploy the source-validation step derives the
       # immutable tag from the selected ref. An existing-image deployment may
       # still specify an explicit tag and must match that same source ref.
@@ -1415,6 +1574,23 @@ jobs:
           set -euo pipefail
           source_ref='${{ github.event.inputs.source_ref || github.ref_name }}'
           git fetch --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
+
+          case "$EDITION" in
+            studio|glasshouse) ;;
+            *) echo "Unsupported edition: $EDITION" >&2; exit 1 ;;
+          esac
+          if [ -n "$IMAGE_PREFIX" ]; then
+            echo "IMAGE_PREFIX_OVERRIDE=true" >> "$GITHUB_ENV"
+          else
+            IMAGE_PREFIX="ghcr.io/$(printf '%s' '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+            echo "IMAGE_PREFIX_OVERRIDE=false" >> "$GITHUB_ENV"
+          fi
+          IMAGE_PREFIX="${IMAGE_PREFIX%/}"
+          [[ "$IMAGE_PREFIX" =~ ^[a-z0-9.:-]+(/[a-z0-9._-]+)+$ ]] || {
+            echo "STUDIO_IMAGE_PREFIX must be a lowercase registry path such as ghcr.io/<owner>/studio-web, got '$IMAGE_PREFIX'" >&2
+            exit 1
+          }
+          echo "IMAGE_PREFIX=$IMAGE_PREFIX" >> "$GITHUB_ENV"
 
           if [[ "$source_ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
             resolved="$(git rev-parse --verify "refs/tags/${source_ref}^{commit}")"
@@ -1475,10 +1651,13 @@ jobs:
             on_main='NO — this commit is not on main'
           fi
           {
-            echo "### ${{ github.event.inputs.environment }} ← $IMAGE_TAG"
+            echo "### ${{ github.event.inputs.environment }} ← $IMAGE_TAG (edition $EDITION)"
             echo
             echo "| | |"
             echo "|---|---|"
+            echo "| environment | \`${{ github.event.inputs.environment }}\` |"
+            echo "| edition | \`$EDITION\` |"
+            echo "| image prefix | \`$IMAGE_PREFIX\` |"
             echo "| source | \`$source_ref\` |"
             echo "| kind | $source_kind |"
             echo "| commit | \`$resolved\` |"
@@ -1507,6 +1686,7 @@ jobs:
           echo "source_kind=$source_kind" >> "$GITHUB_OUTPUT"
           echo "source_commit=$resolved" >> "$GITHUB_OUTPUT"
           echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+          echo "registry=${IMAGE_PREFIX%%/*}" >> "$GITHUB_OUTPUT"
 
       - uses: azure/setup-kubectl@v4
         with:
@@ -1515,6 +1695,18 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v4.2.3
+
+      # The image checks below read manifests, which a private package (a
+      # user's ghcr namespace) answers only to a signed-in client. The
+      # secret STUDIO_REGISTRY_TOKEN (read:packages) and the variable
+      # STUDIO_REGISTRY_USER sign in where the job token cannot; a failed
+      # sign-in is not fatal here, the image check names what is missing.
+      - uses: docker/login-action@v3
+        continue-on-error: true
+        with:
+          registry: ${{ steps.target.outputs.registry }}
+          username: ${{ vars.STUDIO_REGISTRY_USER || github.actor }}
+          password: ${{ secrets.STUDIO_REGISTRY_TOKEN || github.token }}
 
       - name: Configure namespace-scoped cluster access
         env:
@@ -1601,6 +1793,7 @@ jobs:
             -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].env[?(@.name=="STUDIO_SESSION_IMAGE")].value}')"
           test -n "$current_theia_image"
           theia_tag="${current_theia_image##*:}"
+          current_theia_repo="${current_theia_image%:*}"
 
           case "${{ github.event.inputs.component }}" in
             all)
@@ -1629,6 +1822,26 @@ jobs:
             *) echo "Unsupported component" >&2; exit 1 ;;
           esac
 
+          # The session image is the one thing an edition builds apart
+          # (cf-studio-theia vs cf-studio-theia-glasshouse). Its running tag
+          # is kept only while the running image already is this edition's;
+          # switching the edition takes the deployed snapshot's tag, whose
+          # image `session_images: studio,glasshouse` (or Build, publish and
+          # deploy with this edition) published.
+          case "$EDITION" in
+            glasshouse) session_image_name=cf-studio-theia-glasshouse ;;
+            *) session_image_name=cf-studio-theia ;;
+          esac
+          if [[ "$current_theia_repo" != */"$session_image_name" ]]; then
+            theia_tag="$IMAGE_TAG"
+          fi
+          # This run built the glasshouse image of the snapshot it deploys.
+          if [ "$EDITION" = glasshouse ] &&
+             [ "${{ github.event.inputs.operation }}" = "Build, publish and deploy" ]; then
+            theia_tag="$IMAGE_TAG"
+          fi
+          echo "session_image_name=$session_image_name" >> "$GITHUB_OUTPUT"
+
           # The first deploy after the portals became one (2026-11-27). Until
           # then the frontend Deployment runs the FrontX image, and the chart
           # now sends the -poc host to it as well; keeping its running tag
@@ -1645,6 +1858,9 @@ jobs:
           # before GHCR exposes every manifest. More importantly, print the
           # exact missing image: Docker otherwise reports only the unhelpful
           # generic `manifest unknown`.
+          # Written to a file: "Render and validate chart" waits for the
+          # session image with it, once it knows the release runs sessions.
+          cat > "$RUNNER_TEMP/wait-for-image.sh" <<'WAIT'
           wait_for_image() {
             local image="$1"
             local attempts=12
@@ -1654,19 +1870,25 @@ jobs:
                 return 0
               fi
               if [ "$attempt" -lt "$attempts" ]; then
-                echo "Waiting for $image to become available in GHCR ($attempt/$attempts)…"
+                echo "Waiting for $image to become available ($attempt/$attempts)…"
                 sleep 10
               fi
             done
-            echo "Required image is unavailable in GHCR: $image" >&2
+            echo "Required image is unavailable: $image" >&2
             echo "Wait for the Build Images workflow for source_ref to finish successfully, then retry Deploy Services." >&2
+            case "$image" in
+              */cf-studio-theia-glasshouse:*)
+                echo "The glasshouse session image is built only on request: run Build and publish with session_images 'studio,glasshouse' for this source_ref." >&2 ;;
+            esac
             return 1
           }
+          WAIT
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/wait-for-image.sh"
 
           wait_for_image "$IMAGE_PREFIX/studio-backend:$backend_tag"
           wait_for_image "$IMAGE_PREFIX/file-storage-sidecar:$backend_tag"
           wait_for_image "$IMAGE_PREFIX/studio-frontend:$frontend_tag"
-          wait_for_image "$IMAGE_PREFIX/cf-studio-theia:$theia_tag"
           wait_for_image "$IMAGE_PREFIX/cf-studio-keycloak:$keycloak_tag"
 
           # The builder of the same snapshot, by digest (ADR-0062 §1): the
@@ -1699,21 +1921,109 @@ jobs:
             kubectl get secret "$secret" -n "$NAMESPACE" -o name >/dev/null
           done
 
-      - name: Render and validate chart
+      # One argument list for the dry run and the upgrade, so the two cannot
+      # drift: the environment's values, the edition's overlays
+      # (deploy/helm/edition-values.sh, which a hand deploy uses too), the
+      # tags, and -- with STUDIO_IMAGE_PREFIX set -- the repositories.
+      - name: Assemble Helm arguments
         shell: bash
         run: |
           set -euo pipefail
-          values="deploy/helm/values-${{ github.event.inputs.environment }}.example.yaml"
-          common_args=(
-            -f "$values"
-            --set-string "backend.image.tag=${{ steps.versions.outputs.backend_tag }}"
-            --set-string "backend.fileStorage.image.tag=${{ steps.versions.outputs.backend_tag }}"
-            --set-string "backend.sessions.image.tag=${{ steps.versions.outputs.theia_tag }}"
-            --set-string "backend.fileStorage.secretRevision=${{ steps.file_storage.outputs.secret_revision }}"
-            --set-string "backend.builds.builderImage=${{ steps.versions.outputs.builder_image }}"
-            --set-string "frontend.image.tag=${{ steps.versions.outputs.frontend_tag }}"
-            --set-string "keycloak.image.tag=${{ steps.versions.outputs.keycloak_tag }}"
-          )
+          args_file="$RUNNER_TEMP/helm-args"
+          echo "HELM_ARGS_FILE=$args_file" >> "$GITHUB_ENV"
+          bash deploy/helm/edition-values.sh "${{ github.event.inputs.environment }}" "$EDITION" > "$args_file"
+          set_string() { printf -- '--set-string\n%s\n' "$1" >> "$args_file"; }
+          set_string "backend.image.tag=${{ steps.versions.outputs.backend_tag }}"
+          set_string "backend.fileStorage.image.tag=${{ steps.versions.outputs.backend_tag }}"
+          set_string "backend.sessions.image.tag=${{ steps.versions.outputs.theia_tag }}"
+          set_string "backend.fileStorage.secretRevision=${{ steps.file_storage.outputs.secret_revision }}"
+          set_string "backend.builds.builderImage=${{ steps.versions.outputs.builder_image }}"
+          set_string "frontend.image.tag=${{ steps.versions.outputs.frontend_tag }}"
+          set_string "keycloak.image.tag=${{ steps.versions.outputs.keycloak_tag }}"
+          session_repo_override=false
+          if [ "$IMAGE_PREFIX_OVERRIDE" = true ]; then
+            set_string "backend.image.repository=$IMAGE_PREFIX/studio-backend"
+            set_string "backend.fileStorage.image.repository=$IMAGE_PREFIX/file-storage-sidecar"
+            set_string "frontend.image.repository=$IMAGE_PREFIX/studio-frontend"
+            set_string "keycloak.image.repository=$IMAGE_PREFIX/cf-studio-keycloak"
+            session_repo_override=true
+          fi
+          # This workflow publishes the glasshouse image only under its own
+          # prefix, so that edition always pulls it from there.
+          if [ "$EDITION" = glasshouse ]; then
+            session_repo_override=true
+          fi
+          if [ "$session_repo_override" = true ]; then
+            set_string "backend.sessions.image.repository=$IMAGE_PREFIX/${{ steps.versions.outputs.session_image_name }}"
+          fi
+          if [ -n "$IMAGE_PULL_SECRET" ]; then
+            set_string "imagePullSecrets[0].name=$IMAGE_PULL_SECRET"
+          fi
+          echo "Helm arguments:"
+          paste -d' ' - - < "$args_file" | sed 's/^/  /'
+
+      - name: Render and validate chart
+        id: render
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t common_args < "$HELM_ARGS_FILE"
+
+          # What this deploy changes, read from the rendered chart rather
+          # than from the inputs: the overlays are what decide it.
+          rendered="$RUNNER_TEMP/rendered.yaml"
+          helm template studio deploy/helm/studio-web -n "$NAMESPACE" "${common_args[@]}" > "$rendered"
+          backend_env() {
+            awk -v name="$1" '
+              /^kind: / { deploy = ($2 == "Deployment") }
+              /^  name: / && deploy { backend = ($2 ~ /-backend$/) }
+              deploy && backend && $0 ~ "- name: " name "$" { getline; sub(/^ *value: */, ""); gsub(/"/, ""); print; exit }
+            ' "$rendered"
+          }
+          edition="$(backend_env STUDIO_EDITION)"
+          kits="$(backend_env STUDIO_KITS_ENABLED)"
+          sessions="$(backend_env STUDIO_SESSION_ENABLED)"
+          session_image="$(backend_env STUDIO_SESSION_IMAGE)"
+          ide_construct="$(backend_env STUDIO_IDE_REQUIRES_CONSTRUCT)"
+          images="$(grep -E '^ +image: ' "$rendered" | sed -E 's/^ +image: *//; s/"//g' | sort -u)"
+          {
+            echo "#### Effective configuration (rendered)"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| environment / namespace | \`${{ github.event.inputs.environment }}\` / \`$NAMESPACE\` |"
+            echo "| edition (input) | \`$EDITION\` |"
+            echo "| values | \`$(awk 'prev == "-f" { print } { prev = $0 }' "$HELM_ARGS_FILE" | paste -sd' ' -)\` |"
+            echo "| STUDIO_EDITION | \`$edition\` |"
+            echo "| STUDIO_KITS_ENABLED | \`$kits\` |"
+            echo "| STUDIO_SESSION_ENABLED | \`$sessions\` |"
+            echo "| STUDIO_SESSION_IMAGE | \`$session_image\` |"
+            echo "| STUDIO_IDE_REQUIRES_CONSTRUCT | \`$ide_construct\` |"
+            echo "| pull secret | \`${IMAGE_PULL_SECRET:-<values>}\` |"
+            echo
+            echo "<details><summary>Images</summary>"
+            echo
+            sed 's/^/- `/; s/$/`/' <<<"$images"
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$edition" != "$EDITION" ]; then
+            echo "::error::The rendered STUDIO_EDITION is '$edition', the input asked for '$EDITION'." >&2
+            exit 1
+          fi
+          if grep -q '^kind: DaemonSet' "$rendered"; then
+            echo "::error::The release renders a DaemonSet, which the deployer may not create." >&2
+            exit 1
+          fi
+          echo "session_image=$session_image" >> "$GITHUB_OUTPUT"
+
+          # The session image only where the release runs sessions: TEST's
+          # studio edition has them off, and its image need not exist.
+          if [ "$sessions" = true ]; then
+            # shellcheck source=/dev/null
+            . "$RUNNER_TEMP/wait-for-image.sh"
+            wait_for_image "$session_image"
+          fi
 
           helm lint deploy/helm/studio-web "${common_args[@]}"
           # Helm owns pre-install/pre-upgrade hooks. Applying a rendered hook
@@ -1738,16 +2048,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mapfile -t common_args < "$HELM_ARGS_FILE"
           helm upgrade --install studio deploy/helm/studio-web \
             -n "$NAMESPACE" \
-            -f "deploy/helm/values-${{ github.event.inputs.environment }}.example.yaml" \
-            --set-string "backend.image.tag=${{ steps.versions.outputs.backend_tag }}" \
-            --set-string "backend.fileStorage.image.tag=${{ steps.versions.outputs.backend_tag }}" \
-            --set-string "backend.sessions.image.tag=${{ steps.versions.outputs.theia_tag }}" \
-            --set-string "backend.fileStorage.secretRevision=${{ steps.file_storage.outputs.secret_revision }}" \
-            --set-string "backend.builds.builderImage=${{ steps.versions.outputs.builder_image }}" \
-            --set-string "frontend.image.tag=${{ steps.versions.outputs.frontend_tag }}" \
-            --set-string "keycloak.image.tag=${{ steps.versions.outputs.keycloak_tag }}" \
+            "${common_args[@]}" \
             --server-side=true \
             --force-conflicts \
             --rollback-on-failure \
@@ -1781,6 +2085,10 @@ jobs:
           theia_image="$(kubectl get deployment studio-studio-web-backend -n "$NAMESPACE" \
             -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].env[?(@.name=="STUDIO_SESSION_IMAGE")].value}')"
           [[ "$theia_image" == *":${{ steps.versions.outputs.theia_tag }}" ]]
+          test "$theia_image" = "${{ steps.render.outputs.session_image }}"
+          edition="$(kubectl get deployment studio-studio-web-backend -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].env[?(@.name=="STUDIO_EDITION")].value}')"
+          test "$edition" = "$EDITION"
 
           # What a browser actually gets: compression, caching, the API
           # surface and the realm issuer. Everything above this line proves
@@ -1918,7 +2226,13 @@ jobs:
       ) &&
       (github.event.inputs.operation == 'Deploy existing images' || needs.build-complete.result == 'success')
     env:
-      IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+      # As in deploy-services: STUDIO_IMAGE_PREFIX / STUDIO_IMAGE_PULL_SECRET,
+      # and the edition, whose overlays this upgrade of the same release must
+      # apply too -- without them it would turn a Glasshouse release back
+      # into `studio` (no --reuse-values here).
+      IMAGE_PREFIX: ${{ vars.STUDIO_IMAGE_PREFIX }}
+      IMAGE_PULL_SECRET: ${{ vars.STUDIO_IMAGE_PULL_SECRET }}
+      EDITION: ${{ github.event.inputs.edition || 'studio' }}
       INFRA_TAG: ${{ github.event.inputs.operation == 'Build, publish and deploy' && github.ref_name || github.event.inputs.infra_tag }}
       NAMESPACE: studio-${{ github.event.inputs.environment }}
       KUBECONFIG: /tmp/studio-kubeconfig
@@ -1938,6 +2252,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          case "$EDITION" in
+            studio|glasshouse) ;;
+            *) echo "Unsupported edition: $EDITION" >&2; exit 1 ;;
+          esac
+          if [ -n "$IMAGE_PREFIX" ]; then
+            echo "IMAGE_PREFIX_OVERRIDE=true" >> "$GITHUB_ENV"
+          else
+            IMAGE_PREFIX="ghcr.io/$(printf '%s' '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+            echo "IMAGE_PREFIX_OVERRIDE=false" >> "$GITHUB_ENV"
+          fi
+          echo "IMAGE_PREFIX=${IMAGE_PREFIX%/}" >> "$GITHUB_ENV"
+          echo "registry=${IMAGE_PREFIX%%/*}" >> "$GITHUB_OUTPUT"
+          echo "### Infrastructure ${{ github.event.inputs.environment }} ← $INFRA_TAG (edition $EDITION, images ${IMAGE_PREFIX%/})" >> "$GITHUB_STEP_SUMMARY"
+
           if [[ ! "$INFRA_TAG" =~ ^infra-v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
             echo "infra_tag must match infra-v<semver>" >&2
             exit 1
@@ -1991,6 +2319,15 @@ jobs:
             exit 1
           fi
 
+      # As in deploy-services: a private package answers manifests only to a
+      # signed-in client.
+      - uses: docker/login-action@v3
+        continue-on-error: true
+        with:
+          registry: ${{ steps.target.outputs.registry }}
+          username: ${{ vars.STUDIO_REGISTRY_USER || github.actor }}
+          password: ${{ secrets.STUDIO_REGISTRY_TOKEN || github.token }}
+
       - name: Verify images and namespace prerequisites
         id: versions
         shell: bash
@@ -2036,6 +2373,40 @@ jobs:
           echo "backend_tag=$backend_tag" >> "$GITHUB_OUTPUT"
           echo "frontend_tag=$frontend_tag" >> "$GITHUB_OUTPUT"
 
+          # The running session image, kept as it is (an infrastructure
+          # release does not change it, whichever edition runs).
+          session_image="$(kubectl get deployment studio-studio-web-backend -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].env[?(@.name=="STUDIO_SESSION_IMAGE")].value}')"
+          test -n "$session_image"
+          running_edition="$(kubectl get deployment studio-studio-web-backend -n "$NAMESPACE" \
+            -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].env[?(@.name=="STUDIO_EDITION")].value}')"
+          if [ "${running_edition:-studio}" != "$EDITION" ]; then
+            echo "::error::The release runs edition '${running_edition:-studio}', this deploy names '$EDITION'. An infrastructure deploy keeps the edition: pick '${running_edition:-studio}', or switch it with a Services deploy first." >&2
+            exit 1
+          fi
+
+          # The same argument list for the dry run and the upgrade.
+          args_file="$RUNNER_TEMP/helm-args"
+          echo "HELM_ARGS_FILE=$args_file" >> "$GITHUB_ENV"
+          bash deploy/helm/edition-values.sh "${{ github.event.inputs.environment }}" "$EDITION" > "$args_file"
+          set_string() { printf -- '--set-string\n%s\n' "$1" >> "$args_file"; }
+          set_string "backend.image.tag=$backend_tag"
+          set_string "backend.builds.builderImage=$builder_image"
+          set_string "backend.sessions.image.repository=${session_image%:*}"
+          set_string "backend.sessions.image.tag=${session_image##*:}"
+          set_string "frontend.image.tag=$frontend_tag"
+          set_string "keycloak.image.tag=$INFRA_TAG"
+          if [ "$IMAGE_PREFIX_OVERRIDE" = true ]; then
+            set_string "backend.image.repository=$IMAGE_PREFIX/studio-backend"
+            set_string "backend.fileStorage.image.repository=$IMAGE_PREFIX/file-storage-sidecar"
+            set_string "frontend.image.repository=$IMAGE_PREFIX/studio-frontend"
+            set_string "keycloak.image.repository=$IMAGE_PREFIX/cf-studio-keycloak"
+          fi
+          if [ -n "$IMAGE_PULL_SECRET" ]; then
+            set_string "imagePullSecrets[0].name=$IMAGE_PULL_SECRET"
+          fi
+          paste -d' ' - - < "$args_file" | sed 's/^/  /'
+
       - name: Render and validate infrastructure changes
         shell: bash
         run: |
@@ -2047,14 +2418,7 @@ jobs:
                 --field-manager=studio-infra-deployer \
                 --dry-run=server -n "$NAMESPACE" -f - >/dev/null
 
-          values="deploy/helm/values-${{ github.event.inputs.environment }}.example.yaml"
-          common_args=(
-            -f "$values"
-            --set-string "backend.image.tag=${{ steps.versions.outputs.backend_tag }}"
-            --set-string "backend.builds.builderImage=${{ steps.versions.outputs.builder_image }}"
-            --set-string "frontend.image.tag=${{ steps.versions.outputs.frontend_tag }}"
-            --set-string "keycloak.image.tag=$INFRA_TAG"
-          )
+          mapfile -t common_args < "$HELM_ARGS_FILE"
           helm lint deploy/helm/studio-web "${common_args[@]}"
           # --dry-run=server: the chart's `lookup` sees the cluster (#1040).
           helm template studio deploy/helm/studio-web \
@@ -2100,13 +2464,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mapfile -t common_args < "$HELM_ARGS_FILE"
           helm upgrade --install studio deploy/helm/studio-web \
             -n "$NAMESPACE" \
-            -f "deploy/helm/values-${{ github.event.inputs.environment }}.example.yaml" \
-            --set-string "backend.image.tag=${{ steps.versions.outputs.backend_tag }}" \
-            --set-string "backend.builds.builderImage=${{ steps.versions.outputs.builder_image }}" \
-            --set-string "frontend.image.tag=${{ steps.versions.outputs.frontend_tag }}" \
-            --set-string "keycloak.image.tag=$INFRA_TAG" \
+            "${common_args[@]}" \
             --server-side=true \
             --force-conflicts \
             --rollback-on-failure \

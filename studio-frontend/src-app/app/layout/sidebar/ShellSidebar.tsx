@@ -32,6 +32,7 @@ import {
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
 import { entryPointOf, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { usePins } from '@/app/pins/usePins';
 import { pinKey } from '@/app/pins/pins';
 import { tokenOf } from '@/app/routing/screenTokens';
@@ -43,7 +44,6 @@ import { WorkInbox } from '../WorkInbox';
 import { PinsMenu } from '../PinsMenu';
 import { useInboxEntry } from '../useInboxEntry';
 import { useSearchEntry } from '../useSearchEntry';
-import { useDecidesRequests } from '../OrganizationRequests';
 import { chooseTab, type LevelTabsModel } from '../useLevelTabs';
 import { ContextSwitcher } from './ContextSwitcher';
 import { useRecentProjects, type RecentProject } from './recentProjects';
@@ -168,6 +168,7 @@ const TabList: React.FC<{ id: string; model: LevelTabsModel; without?: readonly 
   without = [],
   label,
 }) => {
+  const screenLabel = useScreenLabel();
   const tabs = model.ordered.filter((tab) => !without.includes(tab.extension.id));
   if (tabs.length === 0) return null;
   return (
@@ -185,7 +186,7 @@ const TabList: React.FC<{ id: string; model: LevelTabsModel; without?: readonly 
               onClick={() => chooseTab(extension)}
             >
               {/* No icon, as in the designer's list; its kit's icon stays in the top bar's row. */}
-              <span className={styles.label}>{extension.presentation?.label}</span>
+              <span className={styles.label}>{screenLabel(extension.presentation?.label)}</span>
               {extension.presentation?.experimental && <span className={styles.exp}>EXP</span>}
             </button>
           </li>
@@ -215,13 +216,13 @@ export interface ShellSidebarProps {
 
 export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail = false, onToggleRail, onClose, screens }) => {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const ids = useId();
   const context = useAppSelector((state) => state[APP_CONTEXT_SLICE_KEY] as AppContextState | undefined);
   const inbox = useInboxEntry();
   const search = useSearchEntry();
   const recent = useRecentProjects();
   const { pins, toggle: togglePin } = usePins();
-  const platformAdmin = useDecidesRequests();
   const { isOpen, toggle } = useGroups(level);
   const mounted = models.organization.mounted;
   const root = useRef<HTMLElement | null>(null);
@@ -256,7 +257,9 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
   };
   const others = recent.filter((entry) => entry.project.id !== project?.id && entry.org.id === org?.id);
 
-  const showPlatform = platformAdmin || level === 'platform';
+  // The platform is administration: reached from the product menu ("Constructor
+  // Studio ▾"), named here only while it is the level on screen (2026-12-01).
+  const showPlatform = level === 'platform';
 
   return (
     <nav ref={root} className={cn(styles.sidebar, rail && styles.rail)} aria-label={t('sidebar')} data-sidebar={rail ? 'rail' : 'open'}>
@@ -337,7 +340,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
           {(orgWorkspaces || workspace) && (
             <Row
               icon={<Layers aria-hidden="true" />}
-              label={orgWorkspaces?.presentation?.label ?? t('sidebar_workspaces')}
+              label={screenLabel(orgWorkspaces?.presentation?.label) || t('sidebar_workspaces')}
               onClick={() => orgWorkspaces && chooseTab(orgWorkspaces)}
               active={!!orgWorkspaces && models.organization.isActive(orgWorkspaces)}
               holdsActive={level === 'workspace'}
@@ -438,7 +441,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
             <Row
               key={ext.id}
               icon={<BundledIcon declared={ext.presentation?.icon} />}
-              label={ext.presentation?.label ?? ''}
+              label={screenLabel(ext.presentation?.label)}
               onClick={() => chooseTab(ext)}
               active={models.organization.isActive(ext)}
               rail={rail}

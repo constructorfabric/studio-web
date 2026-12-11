@@ -42,7 +42,7 @@
   "cancel": "Cancel",
   "close": "Close",
   "delete_title": "Delete workspace “{name}”?",
-  "delete_body": "The workspace goes, and the account system may refuse while it still has projects — delete those first.",
+  "delete_body": "The workspace is deleted for everyone in the organization. An administrator of the organization may.",
   "empty_search": "No workspace matches that search.",
   "empty_title": "No workspaces yet",
   "empty_hint": "A workspace holds the organization's projects. Create one to start a project.",
@@ -56,5 +56,12 @@
   "phase_idea": "Idea",
   "phase_discovery": "Discovery",
   "phase_build": "Build",
-  "phase_run": "Run"
+  "phase_run": "Run",
+  "delete_empty": "It holds no projects.",
+  "delete_with_projects_one": "Its {count} project is deleted with it, each as Delete project does: its IDE sessions end and its settings go.",
+  "delete_with_projects_many": "Its {count} projects are deleted with it, each as Delete project does: their IDE sessions end and their settings go.",
+  "delete_projects_unknown": "If it still holds projects they are deleted with it.",
+  "delete_keeps": "Repositories on the git host and the cluster namespaces of environments are not touched.",
+  "delete_type_name": "Type the workspace's name, “{name}”, to confirm.",
+  "deleting": "Deleting…"
 }

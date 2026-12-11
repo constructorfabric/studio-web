@@ -13,6 +13,7 @@
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import { usePollWhileVisible } from '../polling/pollWhileVisible';
+import { useScreenLanguage } from '../i18n/screenLanguage';
 
 /** One repository a view was computed from. */
 export interface DerivedViewInput {
@@ -47,16 +48,42 @@ export function viewCommits(view: DerivedViewState | null | undefined): string[]
   return out;
 }
 
-/** How long ago `iso` was, in the largest whole unit: `5 min`, `3 h`, `2 d`. */
-export function agoText(iso: string | null | undefined, now: number = Date.now()): string | null {
+const AGO_UNITS = [
+  { unit: 'day', seconds: 86400, short: 'd' },
+  { unit: 'hour', seconds: 3600, short: 'h' },
+  { unit: 'minute', seconds: 60, short: 'min' },
+  { unit: 'second', seconds: 1, short: 's' },
+] as const;
+
+/**
+ * How long ago `iso` was, in the largest whole unit: `5 min`, `3 h`, `2 d`.
+ * A duration, not a sentence: the screen's dictionary wraps it ("{ago} ago",
+ * "{ago} назад", "منذ {ago}"). English (and no language) keeps the compact
+ * form; another language names the unit its own way — `5 мин`, `3 ч`,
+ * `منذ 3 ساعات` (Arabic spells the unit out: its short units are one letter).
+ */
+export function agoText(
+  iso: string | null | undefined,
+  now: number = Date.now(),
+  language?: string | null
+): string | null {
   if (!iso) return null;
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return null;
   const s = Math.max(0, Math.round((now - at) / 1000));
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} min`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h`;
-  return `${Math.floor(s / 86400)} d`;
+  const { unit, seconds, short } = AGO_UNITS.find((u) => s >= u.seconds) ?? AGO_UNITS[3];
+  const value = Math.floor(s / seconds);
+  const lang = language?.split('-')[0];
+  if (!language || lang === 'en') return `${value} ${short}`;
+  try {
+    return new Intl.NumberFormat(language, {
+      style: 'unit',
+      unit,
+      unitDisplay: lang === 'ar' ? 'long' : 'short',
+    }).format(value);
+  } catch {
+    return `${value} ${short}`;
+  }
 }
 
 /** Reads `reread` every `ms` while the view is being computed (and the tab is shown). */
@@ -85,9 +112,10 @@ export const DerivedViewStrip: React.FC<{
   onRefresh?: () => void;
   className?: string;
 }> = ({ view, labels, onRefresh, className }) => {
+  const language = useScreenLanguage();
   if (!view) return null;
   const commits = viewCommits(view);
-  const ago = agoText(view.computed_at);
+  const ago = agoText(view.computed_at, undefined, language);
   const parts: string[] = [];
   if (commits.length) parts.push(labels.byCommit(commits.join(', ')));
   parts.push(ago ? labels.computed(ago) : labels.never);

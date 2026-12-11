@@ -435,6 +435,9 @@ describe('Integrations: a connection', () => {
     const own = await row('Acme GitHub');
     click(own, '[data-connection-edit]');
     const editor = document.querySelector('[data-connection-editor]') as HTMLElement;
+    // The editor opens in place, in the row right under the connection's own.
+    expect(editor.closest('tr[data-grid-row-detail="c1"]')?.previousElementSibling).toBe(own);
+    expect(own.querySelector('[data-connection-edit]')?.getAttribute('aria-expanded')).toBe('true');
     fireEvent.change(within(editor).getByLabelText('int_label'), { target: { value: 'Renamed' } });
     const tests = calls.filter((c) => c.what === 'testConnection').length;
     click(editor, '[data-connection-save]');
@@ -454,6 +457,7 @@ describe('Integrations: a connection', () => {
       if (!found) throw new Error('no repositories');
       return found.closest('[data-repo-browser]') as HTMLElement;
     });
+    expect(browser.closest('tr[data-grid-row-detail="c1"]')?.previousElementSibling).toBe(own);
     // acme/web is listed already (however its URL is spelled): attached, not tickable.
     await waitFor(() => expect(within(browser.querySelector('[data-repo="acme/web"]') as HTMLElement).getByText('int_attached_mark')).toBeTruthy());
     fireEvent.click(within(browser.querySelector('[data-repo="acme/api"]') as HTMLElement).getByRole('checkbox'));

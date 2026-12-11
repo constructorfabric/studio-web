@@ -5,14 +5,42 @@ import { factKey } from '../../model/review-state';
 
 vi.mock('../../i18n', async () => (await import('../common/testText')).i18nMock());
 
-const { dmApi, openScreen } = vi.hoisted(() => ({
+const { dmApi, openScreen, openProfileModelKeys, modelKeys } = vi.hoisted(() => ({
   dmApi: {} as Record<string, ReturnType<typeof vi.fn>>,
   openScreen: vi.fn(),
+  openProfileModelKeys: vi.fn(),
+  /** What `useModelKeys` answers: `null` is a backend without the list. */
+  modelKeys: { value: null as { id: string; provider: string; scope: string; label: string }[] | null },
 }));
 vi.mock('../../api/client', () => ({ dmApi }));
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   openScreen,
+  useModelKeys: () => modelKeys.value,
+  // The shared picker is tested on its own; here only what it hands the screen.
+  openProfileModelKeys,
+  ModelKeyPicker: ({
+    keys,
+    onChange,
+    onAddKey,
+  }: {
+    keys: { id: string }[] | null;
+    onChange: (id: string | null) => void;
+    onAddKey?: () => void;
+  }) =>
+    keys && keys.length === 0 ? (
+      <button type="button" onClick={onAddKey}>
+        add a key
+      </button>
+    ) : keys ? (
+      <select aria-label="model key" onChange={(e) => onChange(e.target.value === keys[0].id ? null : e.target.value)}>
+        {keys.map((k) => (
+          <option key={k.id} value={k.id}>
+            {k.id}
+          </option>
+        ))}
+      </select>
+    ) : null,
 }));
 
 import { ScopeContext, type Scope } from '../common/ui';
@@ -84,7 +112,10 @@ describe('DomainModelScreen', () => {
       saveSpecModelEntity: vi.fn().mockResolvedValue({ path: 'docs/domain-model.md', branch: 'studio/x', commit_sha: 'abc' }),
     });
   });
-  afterEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.clearAllMocks();
+    modelKeys.value = null;
+  });
 
   it('opens on the entities of the Domain layer, read from the documents', async () => {
     renderScreen();
@@ -100,6 +131,41 @@ describe('DomainModelScreen', () => {
     const button = await screen.findByRole('button', { name: /build_estimate/ });
     fireEvent.click(button);
     await waitFor(() => expect(dmApi.startSpecModelBuild).toHaveBeenCalledWith('p1', undefined));
+  });
+
+  it('builds on the key the person picked, and on the default without a choice', async () => {
+    modelKeys.value = [
+      { id: 'profile:anthropic', provider: 'anthropic', scope: 'profile', label: 'anthropic-key' },
+      { id: 'c-openai', provider: 'openai', scope: 'personal', label: 'My OpenAI' },
+    ];
+    renderScreen();
+    const button = await screen.findByRole('button', { name: /build_estimate/ });
+    fireEvent.click(button);
+    await waitFor(() => expect(dmApi.startSpecModelBuild).toHaveBeenCalledWith('p1', undefined));
+    fireEvent.change(screen.getByRole('combobox', { name: 'model key' }), { target: { value: 'c-openai' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(dmApi.startSpecModelBuild).toHaveBeenLastCalledWith('p1', undefined, 'c-openai'));
+  });
+
+  it('with no key says so once: no "no key for you" stop beside it, the build off, "Add a key" opens the profile', async () => {
+    modelKeys.value = [];
+    const refusal =
+      'No anthropic, openai or token-factory key for you: add one to your Studio profile, or connect one (for yourself or this workspace) under Connections.';
+    dmApi.specModel.mockResolvedValue(model({ build: { ...model().build, finished_at: null, error: refusal } }));
+    renderScreen();
+    const button = await screen.findByRole('button', { name: /build_estimate/ });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.getAttribute('title')).toBe('build_no_key_title');
+    expect(screen.queryByText(/Stopped/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'add a key' }));
+    expect(openProfileModelKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it('still shows a stop that is not the missing key', async () => {
+    modelKeys.value = [];
+    dmApi.specModel.mockResolvedValue(model({ build: { ...model().build, finished_at: null, error: 'rate limited' } }));
+    renderScreen();
+    expect(await screen.findByText('Stopped: rate limited')).toBeTruthy();
   });
 
   it('opens an entity, accepts a reading under its key, and saves an edit', async () => {

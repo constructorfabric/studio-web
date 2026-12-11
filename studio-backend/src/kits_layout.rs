@@ -1,0 +1,133 @@
+//! Where a kit lives in the tree: `kits/<slug>/` at the repository root.
+//!
+//! * `kits/<slug>/kit.json` -- the kit's manifest (compiled in by
+//!   `kit_registry::manifest`);
+//! * `kits/<slug>/backend/<module>/` -- its gear folders, modules of this one
+//!   crate that `lib.rs` declares by `#[path]`;
+//! * `kits/<slug>/mfe/` -- its micro-frontend, a workspace of the portal
+//!   (`studio-frontend`), built into the one portal image.
+//!
+//! The core stays under `src/`. What reads the crate's sources from disk (the
+//! API contract scan, the source ratchets) reads [`rust_source_roots`], so a
+//! kit's folder counts as the crate's own. The kits not moved yet are still
+//! under `src/` and `src-app/mfe_packages/`.
+
+use std::path::{Path, PathBuf};
+
+/// The kits' folder, from the crate's root (`CARGO_MANIFEST_DIR`).
+pub(crate) fn kits_root(crate_root: &Path) -> PathBuf {
+    crate_root.join("../kits")
+}
+
+/// Every kit folder that has a `kit.json`, sorted: `kits/<slug>/`.
+pub(crate) fn kit_dirs(crate_root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(kits_root(crate_root)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("kit.json").is_file())
+        .collect();
+    out.sort();
+    out
+}
+
+/// The folders whose Rust files are this crate's: `src/`, then each kit's
+/// `backend/`.
+pub(crate) fn rust_source_roots(crate_root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![crate_root.join("src")];
+    out.extend(
+        kit_dirs(crate_root)
+            .into_iter()
+            .map(|k| k.join("backend"))
+            .filter(|b| b.is_dir()),
+    );
+    out
+}
+
+/// A source file's path as the API contract records it: relative to the
+/// crate's root, `src/x/rest.rs`, or `../kits/<slug>/backend/x/rest.rs` for a
+/// kit's, with `/` on every platform.
+pub(crate) fn relative_to_crate(file: &Path, crate_root: &Path) -> String {
+    let relative = match file.strip_prefix(crate_root) {
+        Ok(rel) => rel.to_path_buf(),
+        Err(_) => match crate_root
+            .parent()
+            .and_then(|repo| file.strip_prefix(repo).ok())
+        {
+            Some(rel) => Path::new("..").join(rel),
+            None => file.to_path_buf(),
+        },
+    };
+    relative.to_string_lossy().replace('\\', "/")
+}
+
+/// The portal's micro-frontend packages, as `(package, folder)`: each
+/// `studio-frontend/src-app/mfe_packages/<package>/` (a core MFE, or a kit's
+/// not moved yet), and each `kits/<slug>/mfe/`, named by its `package.json`
+/// without the scope (`@constructor-studio/spec-graph-mfe` is
+/// `spec-graph-mfe`), which is what a `kit.json` screen's `mfe` names.
+#[cfg(test)]
+pub(crate) fn portal_mfe_packages(crate_root: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    if let Ok(dirs) = std::fs::read_dir(crate_root.join("../studio-frontend/src-app/mfe_packages"))
+    {
+        for dir in dirs.flatten() {
+            if dir.path().is_dir() {
+                out.push((dir.file_name().to_string_lossy().into_owned(), dir.path()));
+            }
+        }
+    }
+    for kit in kit_dirs(crate_root) {
+        let mfe = kit.join("mfe");
+        let Ok(body) = std::fs::read_to_string(mfe.join("package.json")) else {
+            continue;
+        };
+        let doc: serde_json::Value = serde_json::from_str(&body)
+            .unwrap_or_else(|e| panic!("{}: {e}", mfe.join("package.json").display()));
+        let name = doc["name"].as_str().unwrap_or_default();
+        let short = name.rsplit('/').next().unwrap_or(name).to_owned();
+        out.push((short, mfe));
+    }
+    out.sort();
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn root() -> &'static Path {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn a_kit_s_files_are_named_from_the_crate_s_root() {
+        let file = root().join("../kits/spec-graph/backend/spec_graph/rest.rs");
+        assert_eq!(
+            relative_to_crate(&file, root()),
+            "../kits/spec-graph/backend/spec_graph/rest.rs"
+        );
+        assert_eq!(
+            relative_to_crate(&root().join("src/lib.rs"), root()),
+            "src/lib.rs"
+        );
+    }
+
+    #[test]
+    fn the_moved_kits_are_found() {
+        let kits = kit_dirs(root());
+        assert!(
+            kits.iter().any(|k| k.ends_with("spec-graph")),
+            "no kits/spec-graph/kit.json under {}",
+            kits_root(root()).display()
+        );
+        assert!(rust_source_roots(root()).len() > 1);
+        assert!(
+            portal_mfe_packages(root())
+                .iter()
+                .any(|(name, dir)| name == "spec-graph-mfe" && dir.ends_with("mfe"))
+        );
+    }
+}

@@ -16,7 +16,7 @@ import {
   type DataGridFilterEntity,
   type DataGridTableColumn,
 } from '@gears-frontx/ui-kit';
-import { ComponentTypeIcon, type ComponentType } from '@constructor-studio/mfe-shared';
+import { ComponentTypeIcon, type ComponentType, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import {
   GridClearFilters,
   GridEmpty,
@@ -209,7 +209,8 @@ const ReleaseCell: React.FC<{ item: RegistryRow }> = ({ item }) => {
 
 const DownloadsCell: React.FC<{ item: RegistryRow }> = ({ item }) => {
   const downloads = downloadsOf(item);
-  return <div className={styles.num}>{downloads === null ? <Dash /> : downloads.toLocaleString('en-US')}</div>;
+  const language = useScreenLanguage();
+  return <div className={styles.num}>{downloads === null ? <Dash /> : downloads.toLocaleString(language)}</div>;
 };
 
 /** "Needs a decision", in the grid's toolbar: opens the candidates. */

@@ -42,6 +42,20 @@
  * Overview and Inbox also expose named anchors inside their screen. The host
  * mounts the slot domain into each anchor while keeping ownership of the
  * lifecycle and contribution visibility.
+ *
+ * Project › Overview is laid out like a repository's home page: a wide main
+ * column and a narrow sidebar. Where a kit's block goes is the slot its
+ * manifest names, so the screen never names a kit:
+ *
+ * | Slot | Where on Project › Overview |
+ * |---|---|
+ * | `project.overview.lead` | the main column's top, before "What to do now" (the path) |
+ * | `project.overview.content` | the main column, after "What to do now" (cards) |
+ * | `project.overview.side` | the sidebar, after About and Repositories (compact sections) |
+ *
+ * A placement is a slot of its own rather than a field on the contribution:
+ * a slot domain mounts its contributions into one container, so two places
+ * on one screen are two domains.
  */
 
 import type { Extension, ExtensionPresentation } from '@gears-frontx/react';
@@ -57,7 +71,9 @@ export const SHELL_SLOTS = {
   projectHeaderStatus: { name: 'project.header.status', domainId: slotDomain('project_header_status') },
   screenToolbarActions: { name: 'screen.toolbar.actions', domainId: slotDomain('screen_toolbar_actions') },
   screenPanels: { name: 'screen.panels', domainId: slotDomain('screen_panels') },
+  projectOverviewLead: { name: 'project.overview.lead', domainId: slotDomain('project_overview_lead') },
   projectOverviewContent: { name: 'project.overview.content', domainId: slotDomain('project_overview_content') },
+  projectOverviewSide: { name: 'project.overview.side', domainId: slotDomain('project_overview_side') },
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
 } as const;

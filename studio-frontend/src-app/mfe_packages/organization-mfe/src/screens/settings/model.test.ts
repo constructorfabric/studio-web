@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_LOGO_BYTES, base64Of, logoProblem, logoSrc, modeAction } from './model';
+import { MAX_LOGO_BYTES, base64Of, heldBy, logoProblem, logoSrc, modeAction } from './model';
 
 describe('organization settings model', () => {
   it('takes a small image as a logo and refuses other types and big files', () => {
@@ -18,5 +18,15 @@ describe('organization settings model', () => {
     expect(modeAction(false, false)).toEqual({ kind: 'request', target: 'self_managed', confirm: true });
     expect(modeAction(true, true)).toEqual({ kind: 'request', target: 'managed', confirm: false });
     expect(modeAction(true, false)).toEqual({ kind: 'inside' });
+  });
+
+  it("counts what an organization holds: its workspaces, their projects and the ones straight under it", () => {
+    expect(heldBy(3, [{ child_count: 2 }, { child_count: 1 }])).toEqual({ workspaces: 2, projects: 4 });
+    expect(heldBy(0, [])).toEqual({ workspaces: 0, projects: 0 });
+    // A count the account system has not caught up with is never negative.
+    expect(heldBy(0, [{ child_count: 0 }])).toEqual({ workspaces: 1, projects: 0 });
+    // Unknown until both are read.
+    expect(heldBy(undefined, [])).toBeNull();
+    expect(heldBy(2, undefined)).toBeNull();
   });
 });

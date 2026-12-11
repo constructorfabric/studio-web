@@ -14,7 +14,11 @@ const catalogCategories = new Map<string, KitCategory>([
   ['project-lifecycle', 'planning'],
   ['project-specs', 'planning'],
   ['project-domain-model', 'planning'],
+  // Extends Project model: the specifications as a graph, checked and judged.
+  ['spec-graph', 'planning'],
   ['sdlc', 'planning'],
+  // Glasshouse's project type: a fork of a vendor's code, built and deployed.
+  ['vendor-code', 'product'],
   ['project-product', 'product'],
   ['components', 'product'],
   ['gears-project', 'product'],

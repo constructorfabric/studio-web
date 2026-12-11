@@ -302,7 +302,7 @@ impl KitPresence for InstalledKits {
         .map_err(|refusal| anyhow::anyhow!("the installed kits could not be read: {refusal}"))?;
         let mut out = Vec::new();
         for k in &installed.effective {
-            let manifest = if k.shelf == super::service::SHELF_ORGANIZATION {
+            let manifest = if super::service::is_shelf_kit(&k.shelf) {
                 // The organization's own kit, as pinned at its installation;
                 // its manifest was checked when it was put on the shelf.
                 self.installer

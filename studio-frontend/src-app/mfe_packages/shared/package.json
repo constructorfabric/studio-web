@@ -3,6 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "description": "What a Studio micro-frontend shares: data hooks, page frames, grids. Packed for kits in their own repository by scripts/kit-sdk-pack.mjs.",
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx",
+    "README.md"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./grid": "./src/grid.ts",

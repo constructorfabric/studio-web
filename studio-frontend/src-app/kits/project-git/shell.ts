@@ -7,7 +7,7 @@
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol, apiRegistry } from '@gears-frontx/react';
 import type { KitShell } from '@/app/ports/shellPorts';
-import type { EditorCloneProblem } from '@/app/slices/editorSessionSlice';
+import type { EditorSourceClone } from '@/app/slices/editorSessionSlice';
 
 export const CLONE_STATUS_API_BASE_URL = '/cf/studio-artifact-ingest/v1';
 
@@ -44,25 +44,24 @@ export class CloneStatusApiService extends BaseApiService {
   );
 }
 
-/** The failed rows of a project's clone status, as the editor's status shows them. */
-export function cloneProblems(items: readonly SourceCloneStatus[]): EditorCloneProblem[] {
-  return items
-    .filter((s) => s.state === 'failed')
-    .map((s) => ({
-      repository: s.full_path,
-      cause: s.cause ?? null,
-      causeText: s.cause_text ?? null,
-      action: s.action ?? null,
-      actionText: s.action_text ?? null,
-      detail: s.detail ?? null,
-    }));
+/** A project's clone status, every source, as the editor's loader lists them. */
+export function sourceClones(items: readonly SourceCloneStatus[]): EditorSourceClone[] {
+  return items.map((s) => ({
+    repository: s.full_path,
+    state: s.state,
+    cause: s.cause ?? null,
+    causeText: s.cause_text ?? null,
+    action: s.action ?? null,
+    actionText: s.action_text ?? null,
+    detail: s.detail ?? null,
+  }));
 }
 
 const projectGit: KitShell = ({ fill }) => {
   apiRegistry.register(CloneStatusApiService);
-  fill('project-git', 'editor.cloneProblems', async (projectId) => {
+  fill('project-git', 'editor.cloneStatus', async (projectId) => {
     const list = await apiRegistry.getService(CloneStatusApiService).cloneStatus({ projectId }).fetch({ staleTime: 0 });
-    return cloneProblems(list.items);
+    return sourceClones(list.items);
   });
 };
 

@@ -40,6 +40,7 @@ import { darkTheme } from '@/app/themes/dark';
 import { lightTheme } from '@/app/themes/light';
 import { draculaTheme } from '@/app/themes/dracula';
 import { draculaLargeTheme } from '@/app/themes/dracula-large';
+import { env } from '@/app/config/env';
 
 // Register the shell's GTS schemas before constructing the FrontX app — why each
 // one has to be there is in mfe/schemas/index.ts.
@@ -143,6 +144,9 @@ app.themeRegistry.apply(DEFAULT_THEME_ID);
  * Note: Mock API is controlled via the FrontX Studio panel.
  * The mock plugin (included in full preset) handles mock plugin lifecycle automatically.
  */
+// The tab names the product of this installation's edition (index.html says
+// Constructor Studio until this runs).
+document.title = env.productName;
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <FrontXProvider app={app}>

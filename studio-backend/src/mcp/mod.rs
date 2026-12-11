@@ -103,6 +103,9 @@ pub struct McpConfig {
     pub public_url_env: String,
     /// `spec_check` calls one person may make in an hour; 0 for no limit.
     pub spec_checks_per_hour: u32,
+    /// Questions one person may ask an IDE session's agent in an hour
+    /// (`ide_agent_ask`, ADR-0082); 0 for no limit.
+    pub ide_agent_asks_per_hour: u32,
 }
 
 impl Default for McpConfig {
@@ -116,6 +119,7 @@ impl Default for McpConfig {
             public_url: String::new(),
             public_url_env: "STUDIO_MCP_PUBLIC_URL".to_owned(),
             spec_checks_per_hour: 60,
+            ide_agent_asks_per_hour: 30,
         }
     }
 }
@@ -184,7 +188,10 @@ impl Gear for McpGear {
             authorization_server: resolve(&cfg.authorization_server, &cfg.authorization_server_env),
             public_url: resolve(&cfg.public_url, &cfg.public_url_env),
             authn,
-            limits: Arc::new(sdk::Limits::new([("spec_check", cfg.spec_checks_per_hour)])),
+            limits: Arc::new(sdk::Limits::new([
+                ("spec_check", cfg.spec_checks_per_hour),
+                ("ide_agent_ask", cfg.ide_agent_asks_per_hour),
+            ])),
             hub: ctx.client_hub(),
         });
         let _ = SELF_API.set((state.client.clone(), state.api_url.clone()));
@@ -214,7 +221,9 @@ impl RestApiCapability for McpGear {
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-mcp not initialized"))?
             .clone();
-        Ok(rest::register_routes(router, openapi, state))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router, openapi, state,
+        )))
     }
 }
 
@@ -278,6 +287,9 @@ mod tests {
             .lines()
             .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
             .map(|l| l.split_once(' ').expect("`<gear> <tool>`"))
+            // studio-theia's tools exist only where the `theia-bridge`
+            // feature links the gear (ADR-0082).
+            .filter(|(gear, _)| cfg!(feature = "theia-bridge") || *gear != "studio-theia")
             .collect();
         let actual: Vec<(&str, &str)> = tools_by_gear()
             .iter()
@@ -351,6 +363,7 @@ mod tests {
             ..McpConfig::default()
         };
         assert_eq!(cfg.spec_checks_per_hour, 60);
+        assert_eq!(cfg.ide_agent_asks_per_hour, 30);
         assert_eq!(cfg.authorization_server_env, "STUDIO_OIDC_ISSUER");
         assert_eq!(cfg.resolve_api_url(), "http://127.0.0.1:8090/cf");
         let from_env =

@@ -69,7 +69,7 @@ pub struct PathAction {
 }
 
 impl PathAction {
-    fn new(kind: &'static str, label: &str) -> Self {
+    pub(super) fn new(kind: &'static str, label: &str) -> Self {
         Self {
             kind,
             label: label.to_owned(),

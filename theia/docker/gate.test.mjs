@@ -19,7 +19,13 @@ await writeFile(gatePath, match[1], 'utf8');
 
 const token = 'integration-test-token';
 const child = spawn(process.execPath, [gatePath], {
-  env: { ...process.env, STUDIO_SESSION_TOKEN: token, STUDIO_GATEWAY_URL: '', STUDIO_IDE_CONTROL_PORT: '3005' },
+  env: {
+    ...process.env,
+    STUDIO_SESSION_TOKEN: token,
+    STUDIO_GATEWAY_URL: '',
+    STUDIO_IDE_CONTROL_PORT: '3005',
+    THEIA_WEBVIEW_EXTERNAL_ENDPOINT: '{{hostname}}',
+  },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let gateStderr = '';
@@ -31,14 +37,15 @@ const gateExited = new Promise((resolve) => child.once('exit', resolve)).then((c
 });
 gateExited.catch(() => {});
 
-const request = (requestPath, headers = {}) =>
+const request = (requestPath, headers = {}, method = 'GET') =>
   new Promise((resolve, reject) => {
-    const req = http.get(
+    const req = http.request(
       {
         hostname: '127.0.0.1',
         port: 3003,
         path: requestPath,
         headers,
+        method,
       },
       (response) => {
         const chunks = [];
@@ -49,6 +56,7 @@ const request = (requestPath, headers = {}) =>
       },
     );
     req.on('error', reject);
+    req.end();
   });
 
 try {
@@ -86,6 +94,10 @@ try {
   // names (a VS Code session's studio-bridge extension), ADR-0080 §4.
   const answering = (port, name) => {
     const server = http.createServer((req, res) => {
+      if (name === 'ide' && req.url === '/webview/service-worker.js') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript' });
+        return res.end('self.addEventListener("fetch", () => {});');
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ by: name, url: req.url, token: req.headers['x-cfs-ide-token'] ?? null }));
     });
@@ -97,6 +109,14 @@ try {
   const ide = await answering(3004, 'ide');
   const bridge = await answering(3005, 'bridge');
   try {
+    const worker = await request('/webview/service-worker.js', { 'Service-Worker': 'script' });
+    assert.equal(worker.response.statusCode, 200, 'the same-origin worker can register without a cookie');
+    assert.equal(worker.response.headers['content-type'], 'text/javascript');
+    assert.match(worker.body, /self\.addEventListener/);
+    for (const route of ['/webview/index.html', '/webview/theia-resource/workspace/README.md', '/studio-api/ide']) {
+      assert.equal((await request(route)).response.statusCode, 403, `${route} still needs a session`);
+    }
+    assert.equal((await request('/webview/service-worker.js', {}, 'POST')).response.statusCode, 403);
     const v1 = await request('/internal/theia/v1/getRuntimeStatus');
     assert.equal(v1.response.statusCode, 200);
     assert.equal(JSON.parse(v1.body).by, 'ide');
@@ -121,6 +141,21 @@ try {
   });
   await new Promise((resolve) => upstream.listen(3004, '127.0.0.1', resolve));
   try {
+    const denied = await new Promise((resolve, reject) => {
+      const client = net.connect(3003, '127.0.0.1', () => {
+        client.write('GET /services HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+      });
+      client.on('error', (error) => {
+        if (error.code !== 'ECONNRESET') reject(error);
+      });
+      client.once('data', () => {
+        client.destroy();
+        resolve(false);
+      });
+      client.once('close', () => resolve(true));
+      client.setTimeout(5000, () => client.destroy(new Error('no upgrade response')));
+    });
+    assert.ok(denied, 'upgrades still need a session cookie');
     for (let round = 0; round < 5; round += 1) {
       const dropped = new Promise((resolve, reject) => {
         const client = net.connect(3003, '127.0.0.1', () => {

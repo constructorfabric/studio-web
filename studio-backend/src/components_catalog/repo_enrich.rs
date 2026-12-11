@@ -177,6 +177,40 @@ fn cargo_fingerprint(manifests: &[(String, String)]) -> String {
     Uuid::new_v5(&Uuid::NAMESPACE_OID, text.as_bytes()).to_string()
 }
 
+/// A catalogue source's repository: through the connection it names, else
+/// the tenant's first usable one -- or, for a source that names none in a
+/// tenant that has none, read anonymously as a public repository. The
+/// platform's catalogue of the public `gears-rust` failed every night on Dev
+/// with "no github connection in this tenant" (31 runs to 2026-12-01), so
+/// its tier stayed months behind the organizations' copies.
+pub(super) async fn open_or_public(
+    connectors: &ConnectorService,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+    connection_id: Option<Uuid>,
+    repo: &str,
+    git_ref: Option<&str>,
+) -> Result<Repository> {
+    match Repository::open(
+        connectors,
+        ctx,
+        tenant,
+        connection_id,
+        "github",
+        repo,
+        git_ref,
+    )
+    .await
+    {
+        Ok(r) => Ok(r),
+        Err(e) if connection_id.is_none() => {
+            warn!(repo, error = %format!("{e:#}"), "studio-gears-catalog: no usable connection; reading the repository as a public one");
+            Repository::public(connectors, "github", repo, git_ref)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Reads gear metadata from a repository, using a Studio GitHub connection for
 /// auth. Constructed per sync from the source the caller chose on the Gears page.
 pub struct RepoEnricher {
@@ -858,12 +892,11 @@ impl RepoEnricher {
                 self.repo
             );
         }
-        Repository::open(
+        open_or_public(
             &self.connectors,
             ctx,
             self.tenant,
             self.connection_id,
-            "github",
             &self.repo,
             Some(&self.git_ref),
         )

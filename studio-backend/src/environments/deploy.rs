@@ -37,6 +37,9 @@ use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 // Installing a product's infra services before its release (ADR-0064 §5).
 #[path = "infra_install.rs"]
 mod infra_install;
+// Where the installed release answers: "Open the product".
+#[path = "app_url.rs"]
+pub(super) mod app_url;
 
 /// Task type. A wire contract: stored on every queued run.
 pub const TASK_TYPE: &str = "environments.deploy";
@@ -139,6 +142,48 @@ pub struct DeployPayload {
     /// The product's infra services, as this run brings them (ADR-0064).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub infra: Vec<super::infra::InfraInstall>,
+    /// A deploy of a build of several components (ADR-0054 §7): each further
+    /// component's release, installed after [`Self::release`] into the same
+    /// namespace. Empty for a deploy of one chart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<DeployPart>,
+}
+
+/// One further release of a deploy of several components.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DeployPart {
+    pub release: String,
+    /// Its chart, published by the build; absent for an uninstall.
+    #[serde(default)]
+    pub chart_ref: Option<ChartRef>,
+    /// Its values: the binding's for this release, the images over them.
+    #[serde(default)]
+    pub values: serde_json::Value,
+    /// The images it runs, under the environment's registry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<DeployImage>,
+}
+
+impl DeployPayload {
+    /// The payload that installs `part` as the release it is: the same
+    /// namespace, connections and configuration; its own chart, values and
+    /// images. The namespace-wide steps (infra, the pull secret, a
+    /// preview's route) are the deployment's own release's, and its
+    /// warnings are said once.
+    pub fn part(&self, part: &DeployPart) -> DeployPayload {
+        DeployPayload {
+            release: part.release.clone(),
+            chart: None,
+            chart_ref: part.chart_ref.clone(),
+            values: part.values.clone(),
+            images: part.images.clone(),
+            warnings: Vec::new(),
+            infra: Vec::new(),
+            preview: None,
+            parts: Vec::new(),
+            ..self.clone()
+        }
+    }
 }
 
 pub struct DeployTask {
@@ -320,18 +365,27 @@ impl TaskHandler for DeployTask {
             Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
         };
         if payload.action == DeploymentAction::Uninstall {
-            ctx.progress(format!(
-                "helm uninstall {} from {}",
-                payload.release, payload.namespace
-            ))
-            .await;
-            return match helm_uninstall(&access, &payload, &ctx.cancel).await {
-                Ok(_) => TaskOutcome::done_with(
-                    format!("{} uninstalled from {}", payload.release, payload.namespace),
-                    serde_json::json!({}),
-                ),
-                Err(e) => TaskOutcome::Failed(format!("{e:#}")),
-            };
+            // Every release of the deploy, the further components' first.
+            let mut gone = Vec::new();
+            for p in payload
+                .parts
+                .iter()
+                .rev()
+                .map(|x| payload.part(x))
+                .chain(std::iter::once(payload.clone()))
+            {
+                ctx.progress(format!("helm uninstall {} from {}", p.release, p.namespace))
+                    .await;
+                if let Err(e) = helm_uninstall(&access, &p, &ctx.cancel).await {
+                    return TaskOutcome::Failed(format!("release {}: {e:#}", p.release));
+                }
+                gone.push(p.release);
+            }
+            gone.reverse();
+            return TaskOutcome::done_with(
+                format!("{} uninstalled from {}", gone.join(", "), payload.namespace),
+                serde_json::json!({}),
+            );
         }
         let registry = match payload.registry_connection_id {
             Some(id) => match registry_access(&self.hub, &reader, from, id).await {
@@ -390,23 +444,111 @@ impl TaskHandler for DeployTask {
         {
             return TaskOutcome::Failed(format!("{e:#}"));
         }
+        // One release per component of the build (ADR-0054 §7): the first
+        // is the deployment's own, then each further one, in order. A
+        // failure names the component's release when there are several.
+        let several = !payload.parts.is_empty();
+        let mut installed: Vec<(String, Installed)> = Vec::new();
+        for p in
+            std::iter::once(payload.clone()).chain(payload.parts.iter().map(|x| payload.part(x)))
+        {
+            if several {
+                ctx.progress(format!("installing release {}", p.release))
+                    .await;
+            }
+            match self
+                .install_release(ctx, &access, &client, &registry, &p)
+                .await
+            {
+                Ok(i) => installed.push((p.release.clone(), i)),
+                Err(why) if several => {
+                    return TaskOutcome::Failed(format!("release {}: {why}", p.release));
+                }
+                Err(why) => return TaskOutcome::Failed(why),
+            }
+        }
+        info!(
+            deployment = %payload.deployment_id,
+            namespace = %payload.namespace,
+            releases = installed.len(),
+            "studio-environments: release installed"
+        );
+        let releases: Vec<&str> = installed.iter().map(|(r, _)| r.as_str()).collect();
+        let mut summary = format!(
+            "{} installed into {}",
+            releases.join(", "),
+            payload.namespace
+        );
+        // Where it answers, first: the first release that says.
+        if let Some(url) = installed.iter().find_map(|(_, i)| i.url.clone()) {
+            summary = format!("{summary}{}{url}", app_url::MARK);
+        }
+        for (_, i) in &installed {
+            for note in &i.notes {
+                summary = format!("{summary}; warning: {note}");
+            }
+        }
+        if let Some(route) = &payload.preview {
+            ctx.progress("routing the preview's address").await;
+            match super::preview::apply_route(&client, &payload.namespace, &payload.release, route)
+                .await
+            {
+                Ok(Some(said)) => summary = format!("{summary}; {said}"),
+                Ok(None) => {}
+                Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            }
+        }
+        let out = installed
+            .iter()
+            .map(|(_, i)| tail(&i.out, 4000 / installed.len().max(1)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        TaskOutcome::done_with(
+            summary.clone(),
+            serde_json::json!({ "output": format!("{out}\n{summary}") }),
+        )
+    }
+}
+
+/// What one release of a deploy left: helm's output, where it answers, and
+/// what it warned of.
+struct Installed {
+    out: String,
+    url: Option<String>,
+    notes: Vec<String>,
+}
+
+impl DeployTask {
+    /// Install one release of the deploy -- `payload`'s chart, values and
+    /// images -- into the namespace the run prepared: its configuration
+    /// secret, its chart pulled and read, the product's database it needs,
+    /// then `helm upgrade --install`. A deploy of a build of several
+    /// components (ADR-0054 §7) calls it once per component, in order.
+    async fn install_release(
+        &self,
+        ctx: &TaskContext,
+        access: &ClusterAccess,
+        client: &kube::Client,
+        registry: &Option<RegistryAccess>,
+        payload: &DeployPayload,
+    ) -> Result<Installed, String> {
         if !payload.secret_keys.is_empty() {
             ctx.progress("writing the release's configuration secrets")
                 .await;
             if let Err(e) = self
-                .write_config_secrets(&ctx.security, &client, &payload)
+                .write_config_secrets(&ctx.security, client, payload)
                 .await
             {
-                return TaskOutcome::Failed(format!("{e:#}"));
+                return Err(format!("{e:#}"));
             }
         }
         let scratch = match Scratch::new() {
             Ok(s) => s,
-            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            Err(e) => return Err(format!("{e:#}")),
         };
-        let mut prepared = match prepare(&scratch, &access, registry.as_ref(), &payload) {
+        let mut prepared = match prepare(&scratch, access, registry.as_ref(), payload) {
             Ok(p) => p,
-            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            Err(e) => return Err(format!("{e:#}")),
         };
         // A build's chart is installed as the build pushed it: pulled by its
         // version, its digest checked, then installed from the pulled file,
@@ -414,26 +556,26 @@ impl TaskHandler for DeployTask {
         if let Some(digest) = payload.chart_ref.as_ref().and_then(|r| r.digest.clone()) {
             ctx.progress(format!("pulling the chart, pinned to {digest}"))
                 .await;
-            match pull_pinned(&scratch, &payload, &prepared, &digest, &ctx.cancel).await {
+            match pull_pinned(&scratch, payload, &prepared, &digest, &ctx.cancel).await {
                 Ok(path) => prepared.chart = path,
-                Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+                Err(e) => return Err(format!("{e:#}")),
             }
         }
         ctx.progress("reading what the chart needs").await;
         let rendered = match helm(
             &scratch,
-            helm_template_args(&payload, &prepared),
+            helm_template_args(payload, &prepared),
             &ctx.cancel,
         )
         .await
         {
             Ok(out) => out,
-            Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+            Err(e) => return Err(format!("{e:#}")),
         };
         // The release runs what was built, or nothing: a chart that reads its
         // images from other values would install its own defaults.
         if let Some(apps) = images_ignored(&rendered, &payload.images) {
-            return TaskOutcome::Failed(format!(
+            return Err(format!(
                 "CHART_IGNORES_BUILT_IMAGES: the rendered chart names none of the images built \
                  for {}: set where the chart reads each image (the build's values paths) or \
                  the chart's values",
@@ -445,7 +587,7 @@ impl TaskHandler for DeployTask {
             ctx.progress(format!("warning: {w}")).await;
             notes.push(w.clone());
         }
-        if let Some(why) = secret_unread(&rendered, &payload) {
+        if let Some(why) = secret_unread(&rendered, payload) {
             ctx.progress(format!("warning: {why}")).await;
             notes.push(why);
         }
@@ -472,13 +614,20 @@ impl TaskHandler for DeployTask {
                 .await;
                 Vec::new()
             }
+            // An environment with no database prepares none, so the
+            // configuration is only read to say what a missing secret is.
+            Err(e) if payload.database == DatabaseMode::Off => {
+                warn!(error = %format!("{e:#}"), "studio-environments: the chart's database configuration could not be read");
+                Vec::new()
+            }
             Err(e) => {
-                return TaskOutcome::Failed(format!("the chart's database configuration: {e:#}"));
+                return Err(format!("the chart's database configuration: {e:#}"));
             }
         };
         // The product's database comes with it (`DatabaseMode`): whatever
         // its gears keep, in its namespace, before the release that reads it.
-        if payload.database != DatabaseMode::Shared {
+        // An environment with no database (`Off`) prepares none.
+        if !matches!(payload.database, DatabaseMode::Shared | DatabaseMode::Off) {
             let image = payload
                 .database_image
                 .clone()
@@ -490,7 +639,7 @@ impl TaskHandler for DeployTask {
                     need.databases.len()
                 ))
                 .await;
-                match database::ensure(&client, &payload.namespace, need, &image).await {
+                match database::ensure(client, &payload.namespace, need, &image).await {
                     Ok(database::Ensured::Studios) => {}
                     Ok(database::Ensured::LeftAlone) => {
                         ctx.progress(format!(
@@ -499,7 +648,7 @@ impl TaskHandler for DeployTask {
                         ))
                         .await;
                     }
-                    Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
+                    Err(e) => return Err(format!("{e:#}")),
                 }
             }
         }
@@ -507,11 +656,11 @@ impl TaskHandler for DeployTask {
         if let Some((code, why)) =
             preflight::platform_idp_refusal(&rendered, preflight::studio_issuer().as_deref())
         {
-            return TaskOutcome::Failed(format!("{code}: {why}"));
+            return Err(format!("{code}: {why}"));
         }
         ctx.progress("checking the namespace has every secret the chart reads")
             .await;
-        match secrets_in(&client, &payload.namespace).await {
+        match secrets_in(client, &payload.namespace).await {
             Ok(present) => {
                 let reads = preflight::secrets_read(&rendered);
                 if let Some(why) = preflight::missing_secrets(
@@ -521,7 +670,7 @@ impl TaskHandler for DeployTask {
                     payload.database,
                     &payload.namespace,
                 ) {
-                    return TaskOutcome::Failed(why);
+                    return Err(why);
                 }
             }
             // Not being allowed to list secrets is no reason to refuse: the
@@ -530,8 +679,8 @@ impl TaskHandler for DeployTask {
                 warn!(error = %e, "studio-environments: the namespace's secrets could not be listed")
             }
         }
-        if let Err(e) = unstick_release(&scratch, &payload, &prepared, &ctx.cancel).await {
-            return TaskOutcome::Failed(format!("{e:#}"));
+        if let Err(e) = unstick_release(&scratch, payload, &prepared, &ctx.cancel).await {
+            return Err(format!("{e:#}"));
         }
         ctx.progress(format!(
             "helm upgrade --install {} into {}",
@@ -539,19 +688,19 @@ impl TaskHandler for DeployTask {
         ))
         .await;
         let stuck = tokio::select! {
-            out = helm(&scratch, helm_args(&payload, &prepared), &ctx.cancel) => Ok(out),
+            out = helm(&scratch, helm_args(payload, &prepared), &ctx.cancel) => Ok(out),
             why = watch_start(client.clone(), &payload.namespace) => Err(why),
         };
         let out = match stuck {
             Ok(Ok(out)) => out,
-            Ok(Err(e)) => return TaskOutcome::Failed(format!("{e:#}")),
+            Ok(Err(e)) => return Err(format!("{e:#}")),
             Err(why) => {
                 // helm was stopped by being dropped and left the release
                 // pending, which would refuse the next install: put it back.
-                if let Err(e) = unstick_release(&scratch, &payload, &prepared, &ctx.cancel).await {
+                if let Err(e) = unstick_release(&scratch, payload, &prepared, &ctx.cancel).await {
                     warn!(error = %e, "studio-environments: a stopped release could not be put back");
                 }
-                return TaskOutcome::Failed(format!(
+                return Err(format!(
                     "the release could not start, so the deploy stopped waiting: {why}"
                 ));
             }
@@ -561,24 +710,13 @@ impl TaskHandler for DeployTask {
             namespace = %payload.namespace,
             "studio-environments: release installed"
         );
-        let mut summary = format!("{} installed into {}", payload.release, payload.namespace);
-        for note in notes {
-            summary = format!("{summary}; warning: {note}");
-        }
-        if let Some(route) = &payload.preview {
-            ctx.progress("routing the preview's address").await;
-            match super::preview::apply_route(&client, &payload.namespace, &payload.release, route)
-                .await
-            {
-                Ok(Some(said)) => summary = format!("{summary}; {said}"),
-                Ok(None) => {}
-                Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
-            }
-        }
-        TaskOutcome::done_with(
-            summary.clone(),
-            serde_json::json!({ "output": format!("{}\n{summary}", tail(&out, 4000)) }),
-        )
+        // Where it answers: the path and the deployment read it back.
+        let url = if payload.preview.is_none() {
+            app_url::read(client, &payload.namespace, &payload.release).await
+        } else {
+            None
+        };
+        Ok(Installed { out, url, notes })
     }
 }
 
@@ -604,16 +742,119 @@ pub(super) async fn prepare_namespace(
     namespace: &str,
     project: Uuid,
 ) -> anyhow::Result<()> {
-    make_namespace(client, namespace, project, None).await
+    make_namespace(client, namespace, project, None, false).await
 }
 
-/// [`prepare_namespace`], for a preview when `expires_at` is given: the
-/// namespace is labelled as one and says when it expires (ADR-0055).
+/// The pod security level a namespace is held to (Pod Security Admission).
+pub const POD_SECURITY_ENFORCE: &str = "pod-security.kubernetes.io/enforce";
+/// What a namespace Studio made is for: `build` for a project's build
+/// namespace (ADR-0062 §7), the only one Studio labels `privileged`.
+pub const NAMESPACE_ROLE_LABEL: &str = "studio.constructor.tech/namespace-role";
+
+/// The labels Studio gives a namespace it makes. A build namespace is
+/// `privileged`: rootless BuildKit runs with seccomp and AppArmor
+/// `Unconfined`, which `baseline` refuses. A runtime namespace gets no pod
+/// security label: the cluster's default holds.
+pub fn namespace_labels(
+    project: Uuid,
+    preview: bool,
+    build: bool,
+) -> std::collections::BTreeMap<String, String> {
+    let mut labels: std::collections::BTreeMap<String, String> = [
+        (
+            "app.kubernetes.io/managed-by".to_owned(),
+            "constructor-studio".to_owned(),
+        ),
+        (
+            "studio.constructor.tech/project".to_owned(),
+            project.to_string(),
+        ),
+    ]
+    .into();
+    if preview {
+        labels.insert(super::preview::PREVIEW_LABEL.to_owned(), "true".to_owned());
+    }
+    if build {
+        labels.extend(build_namespace_labels());
+    }
+    labels
+}
+
+/// What makes a namespace a build namespace that rootless BuildKit runs in.
+fn build_namespace_labels() -> [(String, String); 2] {
+    [
+        (NAMESPACE_ROLE_LABEL.to_owned(), "build".to_owned()),
+        (POD_SECURITY_ENFORCE.to_owned(), "privileged".to_owned()),
+    ]
+}
+
+/// The labels a build namespace Studio finds still lacks, when Studio made
+/// it (`managed-by`); `None` when it has them, or when it was assigned by
+/// hand, whose labels are its administrator's.
+pub fn missing_build_labels(
+    labels: Option<&std::collections::BTreeMap<String, String>>,
+) -> Option<serde_json::Value> {
+    let labels = labels?;
+    if labels
+        .get("app.kubernetes.io/managed-by")
+        .map(String::as_str)
+        != Some(FIELD_MANAGER)
+    {
+        return None;
+    }
+    let missing: serde_json::Map<String, serde_json::Value> = build_namespace_labels()
+        .into_iter()
+        .filter(|(k, v)| labels.get(k) != Some(v))
+        .map(|(k, v)| (k, v.into()))
+        .collect();
+    (!missing.is_empty()).then(|| serde_json::json!({ "metadata": { "labels": missing } }))
+}
+
+/// [`prepare_namespace`] for a project's build namespace: made with the
+/// build labels, or, made by Studio before it gave them, labelled now. A
+/// namespace that cannot be labelled (a bootstrap older than version 3 has
+/// no right to) is still built in -- the cluster's default may allow
+/// BuildKit -- and the note says why a build there may be refused.
+pub(super) async fn prepare_build_namespace(
+    client: &kube::Client,
+    namespace: &str,
+    project: Uuid,
+) -> anyhow::Result<Option<String>> {
+    make_namespace(client, namespace, project, None, true).await?;
+    let namespaces: kube::Api<Namespace> = kube::Api::all(client.clone());
+    let Some(found) = namespaces.get_opt(namespace).await.ok().flatten() else {
+        return Ok(None);
+    };
+    let Some(patch) = missing_build_labels(found.metadata.labels.as_ref()) else {
+        return Ok(None);
+    };
+    match namespaces
+        .patch(namespace, &PatchParams::default(), &Patch::Merge(&patch))
+        .await
+    {
+        Ok(_) => Ok(None),
+        Err(e) => {
+            let note = format!(
+                "build namespace {namespace} could not be labelled {POD_SECURITY_ENFORCE}=privileged \
+                 ({e}); rootless BuildKit needs it unless the cluster's default allows it: apply \
+                 the current {}, or label the namespace",
+                crate::environments::cluster_driver::BOOTSTRAP_FILE
+            );
+            warn!(%namespace, "studio-environments: {note}");
+            Ok(Some(note))
+        }
+    }
+}
+
+/// [`prepare_namespace`], for a preview when `expires_at` is given (the
+/// namespace is labelled as one and says when it expires, ADR-0055), and for
+/// a build namespace when `build` is (its labels, [`namespace_labels`]).
 async fn make_namespace(
     client: &kube::Client,
     namespace: &str,
     project: Uuid,
     expires_at: Option<&str>,
+    build: bool,
 ) -> anyhow::Result<()> {
     let namespaces: kube::Api<Namespace> = kube::Api::all(client.clone());
     match namespaces.get_opt(namespace).await {
@@ -633,20 +874,9 @@ async fn make_namespace(
             }
         }
         Ok(None) => {
-            let mut labels: std::collections::BTreeMap<String, String> = [
-                (
-                    "app.kubernetes.io/managed-by".to_owned(),
-                    "constructor-studio".to_owned(),
-                ),
-                (
-                    "studio.constructor.tech/project".to_owned(),
-                    project.to_string(),
-                ),
-            ]
-            .into();
+            let labels = namespace_labels(project, expires_at.is_some(), build);
             let mut annotations = std::collections::BTreeMap::new();
             if let Some(at) = expires_at {
-                labels.insert(super::preview::PREVIEW_LABEL.to_owned(), "true".to_owned());
                 annotations.insert(super::preview::EXPIRES_ANNOTATION.to_owned(), at.to_owned());
             }
             let ns = Namespace {
@@ -763,7 +993,14 @@ async fn ensure_namespace(client: &kube::Client, p: &DeployPayload) -> anyhow::R
     match &p.preview {
         None => prepare_namespace(client, &p.namespace, p.project_id).await,
         Some(route) => {
-            make_namespace(client, &p.namespace, p.project_id, Some(&route.expires_at)).await
+            make_namespace(
+                client,
+                &p.namespace,
+                p.project_id,
+                Some(&route.expires_at),
+                false,
+            )
+            .await
         }
     }
 }
@@ -1566,6 +1803,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_build_namespace_is_made_privileged_for_rootless_buildkit() {
+        let project = Uuid::from_u128(7);
+        let runtime = namespace_labels(project, false, false);
+        assert_eq!(
+            runtime["app.kubernetes.io/managed-by"],
+            "constructor-studio"
+        );
+        assert!(!runtime.keys().any(|k| k.starts_with("pod-security.")));
+        assert!(!runtime.contains_key(NAMESPACE_ROLE_LABEL));
+        let preview = namespace_labels(project, true, false);
+        assert!(!preview.contains_key(POD_SECURITY_ENFORCE));
+        let build = namespace_labels(project, false, true);
+        assert_eq!(build[POD_SECURITY_ENFORCE], "privileged");
+        assert_eq!(build[NAMESPACE_ROLE_LABEL], "build");
+        assert_eq!(
+            build["studio.constructor.tech/project"],
+            project.to_string()
+        );
+
+        // A build namespace Studio made before gets what it lacks.
+        let made_before = namespace_labels(project, false, false);
+        assert_eq!(
+            missing_build_labels(Some(&made_before)),
+            Some(serde_json::json!({ "metadata": { "labels": {
+                POD_SECURITY_ENFORCE: "privileged",
+                NAMESPACE_ROLE_LABEL: "build",
+            } } }))
+        );
+        let mut baseline = build.clone();
+        baseline.insert(POD_SECURITY_ENFORCE.into(), "baseline".into());
+        assert_eq!(
+            missing_build_labels(Some(&baseline)),
+            Some(serde_json::json!({ "metadata": { "labels": {
+                POD_SECURITY_ENFORCE: "privileged",
+            } } }))
+        );
+        assert_eq!(missing_build_labels(Some(&build)), None);
+        // One assigned by hand is its administrator's.
+        let by_hand: std::collections::BTreeMap<String, String> =
+            [("team".to_owned(), "a".to_owned())].into();
+        assert_eq!(missing_build_labels(Some(&by_hand)), None);
+        assert_eq!(missing_build_labels(None), None);
+    }
+
+    #[test]
+    fn the_bootstrap_lets_studio_label_only_its_own_build_namespaces_privileged() {
+        let text = include_str!("../../../deploy/k8s/studio-environments/bootstrap.yaml");
+        assert!(text.contains(r#"verbs: ["get", "list", "create", "patch", "delete"]"#));
+        assert!(text.contains(r#"bootstrap-version: "3""#));
+        assert!(text.contains("Studio changes only the namespaces it made"));
+        assert!(text.contains(&format!(
+            "object.metadata.labels['{POD_SECURITY_ENFORCE}'] != 'privileged'"
+        )));
+        assert!(text.contains(&format!(
+            "object.metadata.labels['{NAMESPACE_ROLE_LABEL}'] == 'build'"
+        )));
+    }
+
+    #[test]
     fn a_service_account_binds_as_itself_and_anybody_else_as_a_user() {
         let sa = subject_for("system:serviceaccount:studio-environments:deployer");
         assert_eq!(sa.kind, "ServiceAccount");
@@ -1604,6 +1900,7 @@ mod tests {
             warnings: Vec::new(),
             infra: Vec::new(),
             images: Vec::new(),
+            parts: Vec::new(),
         }
     }
 

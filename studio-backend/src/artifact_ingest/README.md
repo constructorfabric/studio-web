@@ -37,6 +37,19 @@ the directory.
 The `projection walked` log line carries the node count, the page count and
 the elapsed time, so a cache budget is measured rather than guessed.
 
+## Source languages
+
+`languages.rs` counts which languages a commit is written in, the way GitHub's
+linguist does: bytes per language by file name and extension, from data tables
+(`EXTENSIONS`, `FILENAMES`, `LANGUAGES` with each language's kind), leaving out
+vendored and generated paths, files over 1 MiB and binaries, with the root
+`.gitattributes`' `linguist-*` attributes overriding per path. A new language
+is a row in those tables (and its color in activity-mfe's `model/languages.ts`),
+never a branch. `source_languages.rs` keeps the count per source in
+`studio_source_languages`, once per synced commit -- after a sync marks its
+commit, or on the first read of `GET .../sources/languages` -- and the Git
+kit's Overview card reads it.
+
 ## Tests
 
 - `cargo test -- artifact_ingest::index` checks the index against the

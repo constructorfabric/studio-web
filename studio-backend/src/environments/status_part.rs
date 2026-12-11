@@ -26,9 +26,21 @@ struct DeliveryStatus;
 impl StatusSource for DeliveryStatus {
     async fn read(&self, hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
         // Stages 5-9 as Releases says them, read as the organizations gear.
+        // A refused read is said in the log: without it the Overview falls
+        // back to the CI runs and stops agreeing with Releases, and nothing
+        // said why (TEST, 2026-12-02).
         let delivery = async {
             let port = hub.get::<dyn ProjectDeliveryStages>().ok()?;
-            port.delivery_stages(ctx, project).await.ok()
+            port.delivery_stages(ctx, project)
+                .await
+                .inspect_err(|e| {
+                    tracing::warn!(
+                        %project,
+                        error = %format!("{e:#}"),
+                        "studio-environments: the project's delivery path could not be read for its status"
+                    );
+                })
+                .ok()
         };
         let deployments = async {
             let port = hub.get::<dyn ProjectDeployments>().ok()?;

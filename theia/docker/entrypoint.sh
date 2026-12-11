@@ -373,6 +373,13 @@ const webviewShellOk = (req) => {
   }
 };
 
+// Registration of the same-origin worker must succeed even if Android WebView
+// doesn't present a valid session cookie. Let that one build asset through to
+// Theia's static handler. Other same-origin requests still use the gate.
+const sameOriginWorkerOk = (req) =>
+  process.env.THEIA_WEBVIEW_EXTERNAL_ENDPOINT === "{{hostname}}" &&
+  req.method === "GET" && req.url === "/webview/service-worker.js";
+
 http
   .createServer((req, res) => {
     // Dedicated readiness contract for the Kubernetes Pod. This endpoint is
@@ -382,7 +389,7 @@ http
       res.writeHead(204, { "Cache-Control": "no-store" });
       return res.end();
     }
-    if (!controlApiOk(req) && !bearerApiOk(req) && !webviewShellOk(req) && !cookieOk(req)) {
+    if (!controlApiOk(req) && !bearerApiOk(req) && !webviewShellOk(req) && !sameOriginWorkerOk(req) && !cookieOk(req)) {
       const url = new URL(req.url, "http://x");
       if (url.searchParams.get("token") === TOKEN) {
         url.searchParams.delete("token");
@@ -528,15 +535,44 @@ if [ -n "${OPENAI_API_KEY:-}" ]; then
   else
     echo "[entrypoint] codex: 'login --with-api-key' failed (codex version/flag?) — codex may 401"
   fi
-  # codex-cli's built-in default model (gpt-5-codex) is retired on the API and
-  # returns "Model not found". Pin a current codex model, overridable per
-  # deployment via STUDIO_CODEX_MODEL. Only sets it when config.toml doesn't
-  # already specify a model, so a user override wins.
+fi
+# codex-cli's built-in default model (gpt-5-codex) is retired on the API and
+# returns "Model not found". Pin a current codex model, overridable per
+# deployment via STUDIO_CODEX_MODEL -- which studio-session also sets from a
+# model gateway's allow-list when the session's OpenAI calls go
+# out on one, with or without a key in this container. Only sets it when
+# config.toml doesn't already specify a model, so a user override wins.
+if [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${STUDIO_CODEX_MODEL:-}" ]; then
   CODEX_CFG="${HOME:-/root}/.codex/config.toml"
   mkdir -p "$(dirname "$CODEX_CFG")"
   if ! grep -qE '^[[:space:]]*model[[:space:]]*=' "$CODEX_CFG" 2>/dev/null; then
-    printf 'model = "%s"\n' "${STUDIO_CODEX_MODEL:-gpt-5.3-codex}" >> "$CODEX_CFG"
-    echo "[entrypoint] codex: default model ${STUDIO_CODEX_MODEL:-gpt-5.3-codex}"
+    # Codex on another provider than OpenAI (studio-session sets
+    # STUDIO_CODEX_PROVIDER when the member has no OpenAI key but the
+    # installation's own gateway). The Studio proxy has a route
+    # per provider beside OpenAI's, so the provider's address is OpenAI's with
+    # its last segment swapped. Chat completions, not the Responses API: a
+    # LiteLLM gateway serves chat completions for every model it lists, and
+    # the proxy forwards that path. The member's Studio token is the bearer:
+    # @theia/ai-codex hands it to codex as CODEX_API_KEY (STUDIO_LLM_AUTH).
+    # Top-level keys first: TOML puts every key after a [table] header into it.
+    if [ -n "${STUDIO_CODEX_PROVIDER:-}" ] && [ -n "${OPENAI_BASE_URL:-}" ] \
+      && ! grep -qE '^[[:space:]]*model_provider[[:space:]]*=' "$CODEX_CFG" 2>/dev/null; then
+      CODEX_TMP="$(mktemp)"
+      {
+        printf 'model = "%s"\n' "${STUDIO_CODEX_MODEL:-}"
+        printf 'model_provider = "studio"\n'
+        cat "$CODEX_CFG" 2>/dev/null || true
+        printf '\n[model_providers.studio]\n'
+        printf 'name = "%s"\n' "$STUDIO_CODEX_PROVIDER"
+        printf 'base_url = "%s/%s"\n' "${OPENAI_BASE_URL%/*}" "$STUDIO_CODEX_PROVIDER"
+        printf 'env_key = "CODEX_API_KEY"\n'
+        printf 'wire_api = "chat"\n'
+      } > "$CODEX_TMP" && mv "$CODEX_TMP" "$CODEX_CFG"
+      echo "[entrypoint] codex: ${STUDIO_CODEX_PROVIDER} (${STUDIO_CODEX_MODEL:-}) through the Studio proxy"
+    else
+      printf 'model = "%s"\n' "${STUDIO_CODEX_MODEL:-gpt-5.3-codex}" >> "$CODEX_CFG"
+      echo "[entrypoint] codex: default model ${STUDIO_CODEX_MODEL:-gpt-5.3-codex}"
+    fi
   fi
 fi
 
@@ -635,6 +671,21 @@ export STUDIO_GEARBOX_ENABLED="${STUDIO_GEARBOX_ENABLED:-0}"
 
 # Theia binds loopback-only behind the gate; the session manager publishes
 # the gate's port on the host.
+#
+# STUDIO_THEIA_NODE pins the Node that runs the IDE itself when the image puts
+# another Node first on PATH for the people and agents in it (the `glasshouse`
+# target: Node 24 for Constructor Learn, while Theia stays on the image's
+# Node 22). npm's `start` would resolve `node` from PATH; this runs the same
+# launcher with the named binary, and Theia's backend and plugin host follow
+# it (they are spawned with process.execPath). PATH itself is passed on as it
+# is, so terminals and agents keep the image's order.
+if [ -n "${STUDIO_THEIA_NODE:-}" ]; then
+  cd /app/browser-app
+  exec "$STUDIO_THEIA_NODE" ./scripts/start-browser.js \
+      --hostname=127.0.0.1 \
+      --port=3004 \
+      "$WORKSPACE"
+fi
 exec npm --prefix /app/browser-app run start -- \
     --hostname=127.0.0.1 \
     --port=3004 \

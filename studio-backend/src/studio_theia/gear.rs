@@ -5,8 +5,9 @@ use std::sync::{Arc, OnceLock};
 use async_trait::async_trait;
 use axum::Router;
 use toolkit::api::OpenApiRegistry;
+use toolkit::client_hub::ClientScope;
 use toolkit::{Gear, GearCtx, RestApiCapability};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::studio_theia::commands::StudioEventsCommandRelay;
 use crate::studio_theia::config::StudioTheiaConfig;
@@ -119,12 +120,12 @@ impl Gear for StudioTheiaGear {
 impl RestApiCapability for StudioTheiaGear {
     fn register_rest(
         &self,
-        _ctx: &GearCtx,
+        ctx: &GearCtx,
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let path = self
             .ingress_path
@@ -136,8 +137,32 @@ impl RestApiCapability for StudioTheiaGear {
         let client: Option<Arc<dyn TheiaControlClientV1>> = service
             .clone()
             .map(|s| Arc::new(TheiaControlLocalClient::new(s)) as Arc<dyn TheiaControlClientV1>);
-        Ok(rest::register_routes(
-            router, openapi, &path, service, client,
-        ))
+        // Who may ask a session's agent (ADR-0082): studio-user publishes the
+        // authority in its `init`, before any gear's REST phase. Absent, asking
+        // is refused rather than open to every member.
+        let authority = ctx
+            .client_hub()
+            .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
+                crate::user_profile::IDENTITY_INSTANCE_ID,
+            ))
+            .inspect_err(|e| {
+                warn!(
+                    error = %e,
+                    "studio-theia: studio-user is not available — asking the IDE agent is refused"
+                );
+            })
+            .ok();
+        let agent_guard = rest::AgentGuard {
+            authority,
+            audit: Some(crate::audit::Audit::new(ctx.client_hub())),
+        };
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router,
+            openapi,
+            &path,
+            service,
+            client,
+            agent_guard,
+        )))
     }
 }

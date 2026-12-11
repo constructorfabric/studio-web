@@ -31,9 +31,11 @@ export interface LevelTabsEditorProps {
   onSave: (hidden: string[]) => Promise<void>;
   /** The names switched off so far while editing; null when done. */
   onPreview: (hidden: string[] | null) => void;
+  /** Its button as an icon, the name in its tooltip (the slim bar over the editor). */
+  compact?: boolean;
 }
 
-export const LevelTabsEditor: React.FC<LevelTabsEditorProps> = ({ tabs, hidden, onSave, onPreview }) => {
+export const LevelTabsEditor: React.FC<LevelTabsEditorProps> = ({ tabs, hidden, onSave, onPreview, compact = false }) => {
   const t = useShellText();
   const [off, setOff] = useState<Set<string> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export const LevelTabsEditor: React.FC<LevelTabsEditorProps> = ({ tabs, hidden, 
         }}
       >
         <SlidersHorizontal aria-hidden="true" className={styles.asideGlyph} />
-        {t('level_tabs_customize')}
+        {compact ? <span className="sr-only">{t('level_tabs_customize')}</span> : t('level_tabs_customize')}
       </button>
       {off && (
         <div className={cn(styles.editor, fromStart && styles.editorFromStart)} role="dialog" aria-label={t('level_tabs_customize_title')}>

@@ -150,9 +150,9 @@ changed=$(
     for ref in upstream/main origin/main main; do
         base=$(git merge-base HEAD "$ref" 2>/dev/null) && break
     done
-    { [ -z "$base" ] || git diff --name-only "$base" -- studio-backend
-      git diff --name-only HEAD -- studio-backend
-      git ls-files --others --exclude-standard -- studio-backend
+    { [ -z "$base" ] || git diff --name-only "$base" -- studio-backend kits
+      git diff --name-only HEAD -- studio-backend kits
+      git ls-files --others --exclude-standard -- studio-backend kits
     } 2>/dev/null | sort -u
 )
 

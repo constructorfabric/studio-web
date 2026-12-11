@@ -18,8 +18,14 @@
 # with itself. So no location below names one: /cf/ goes out as /cf/…, and
 # /studio/ is rewritten first.
 # NB envsubst only substitutes DEFINED env vars (BACKEND_UPSTREAM,
-# BACKEND_RESOLVER), so nginx's own $host / $http_upgrade / $backend below
-# survive untouched.
+# BACKEND_RESOLVER, CONSTRUCT_GATE_*), so nginx's own $host / $http_upgrade /
+# $backend below survive untouched.
+#
+# CONSTRUCT_GATE_MAP and CONSTRUCT_GATE_REFUSE come from
+# docker/16-construct-gate.envsh: empty unless STUDIO_REQUIRES_CONSTRUCT is on,
+# when a browser without `Construct/` in its User-Agent gets "Open Studio in
+# Construct Browser" (403) instead of the portal.
+${CONSTRUCT_GATE_MAP}
 
 # WebSocket upgrade helper for the /studio IDE proxy (conf.d is http context).
 map $http_upgrade $connection_upgrade {
@@ -102,7 +108,16 @@ server {
     # SPA fallback
     location / {
         add_header Cache-Control $frontend_cache_control always;
+        ${CONSTRUCT_GATE_REFUSE}
         try_files $uri $uri/ /index.html;
+    }
+
+    # What a browser other than Construct Browser gets instead of the portal
+    # where STUDIO_REQUIRES_CONSTRUCT is on (see the header). Only as that
+    # answer: asked for by name it is not there.
+    location = /construct-browser.html {
+        internal;
+        add_header Cache-Control "no-store" always;
     }
 
     # Well-known URIs are asked by programs, never by a person, and the SPA

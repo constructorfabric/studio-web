@@ -177,6 +177,8 @@ pub use crate::organizations::port::{DocumentCounter, ProjectDocumentCounts, Spe
 /// second, drifting copy of this rule is how the two ends start disagreeing
 /// about what a document is.
 pub use super::classify::is_prose_path;
+/// A CyPilot artifact registry: a sync reads its text beside the documents'.
+pub use super::cypilot::is_manifest as is_layout_manifest;
 
 /// What each ingested file was decided to BE CALLED, for whoever lists what
 /// happened to it.

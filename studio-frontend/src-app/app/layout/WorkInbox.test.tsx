@@ -89,6 +89,24 @@ describe('WorkInbox', () => {
     expect(count()).toBeNull();
   });
 
+  it("lays a run out to be read: the name on one line with its full text, the time beside it, what it said below", () => {
+    render(<WorkInbox />);
+    hear({ state: 'succeeded', task_type: 'artifact.ingest', summary: 'project / state: 12 files ingested' });
+    fireEvent.click(bell());
+    const panel = document.querySelector('[data-work-inbox-panel]') as HTMLElement;
+    // Its own width class, not the trigger's: the kit's popup is as wide as the bell.
+    expect(panel.className).toMatch(/panel/);
+    expect(panel.className).not.toContain('w-80');
+    const row = document.querySelector('[data-work-inbox-run]') as HTMLElement;
+    const title = row.querySelector('[data-work-inbox-title]') as HTMLElement;
+    expect(title.getAttribute('title')).toBe(title.textContent);
+    // The time sits on the name's line, the summary on its own line below.
+    expect(row.querySelector('[data-work-inbox-time]')?.parentElement).toBe(title.parentElement);
+    const line = row.querySelector('[data-work-inbox-line]') as HTMLElement;
+    expect(line.parentElement).toBe(title.parentElement?.parentElement);
+    expect(line.getAttribute('title')).toBe(line.textContent);
+  });
+
   it('says when nothing has finished yet', () => {
     render(<WorkInbox />);
     fireEvent.click(bell());

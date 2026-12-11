@@ -20,6 +20,13 @@ export interface KitMfeManifest {
   config: unknown;
   /** Why `config` is null. */
   error?: string | null;
+  /**
+   * The shared modules the bundle was built against, `{module: version}`
+   * (`kit.json`'s `kit_shared`, #1155). Not sent by the backend yet: the same
+   * map travels inside `config` (`mfe-manifest.json`'s `kit_shared`), which
+   * the shell reads when this is absent (`mfe/kitShared.ts`).
+   */
+  kit_shared?: Record<string, string> | null;
 }
 
 export interface InstalledKitsSummary {

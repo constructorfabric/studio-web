@@ -24,6 +24,7 @@ import {
   AccountsApiService,
   STUDIO_ACTION_WORKSPACES_PUBLISH,
   TENANT_TYPES,
+  TenantRemovalApiService,
   sendToHost,
   type Tenant,
 } from '@constructor-studio/mfe-shared';
@@ -41,6 +42,7 @@ export function TenantsSection() {
   const { t, bridge } = useAdmin();
   const accounts = apiRegistry.getService(AccountsApiService);
   const api = apiRegistry.getService(AdminApiService);
+  const removal = apiRegistry.getService(TenantRemovalApiService);
   const [ask, confirmDialog] = useConfirm();
   const [orgs, setOrgs] = useState<Tenant[]>([]);
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -201,8 +203,11 @@ export function TenantsSection() {
                               body: t('tenants_delete_body'),
                               confirmLabel: t('delete'),
                             },
+                            // Through studio-organizations, as Organization ›
+                            // Workspaces does: its projects go first (cascade),
+                            // their IDE sessions end.
                             async () => {
-                              await api.deleteTenant(w.id).fetch(undefined);
+                              await removal.deleteWorkspace(w.id, w.child_count !== 0).fetch(undefined);
                               refresh();
                             }
                           )

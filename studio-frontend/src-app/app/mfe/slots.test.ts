@@ -160,3 +160,34 @@ describe('createSlotMounts', () => {
     await vi.waitFor(() => expect(mounted()).toEqual([]));
   });
 });
+
+/**
+ * Project › Overview's columns are slots of their own (a slot domain mounts
+ * into one container): where a kit's block goes is the domain its manifest
+ * names, so the screen names no kit.
+ */
+describe("the Overview's placements", () => {
+  const overview = [SHELL_SLOTS.projectOverviewLead, SHELL_SLOTS.projectOverviewContent, SHELL_SLOTS.projectOverviewSide];
+  const manifests = import.meta.glob('../../mfe_packages/*/mfe.json', { eager: true, import: 'default' }) as Record<
+    string,
+    { extensions: Array<{ domain: string; presentation: { label: string } }> }
+  >;
+  const placed = (label: string) =>
+    Object.values(manifests)
+      .flatMap((m) => m.extensions)
+      .filter((e) => e.presentation.label === label && overview.some((slot) => slot.domainId === e.domain))
+      .map((e) => overview.find((slot) => slot.domainId === e.domain)?.name);
+
+  it('are three slots, each its own domain', () => {
+    expect(overview.map((slot) => slot.name)).toEqual(['project.overview.lead', 'project.overview.content', 'project.overview.side']);
+    expect(new Set(overview.map((slot) => slot.domainId)).size).toBe(3);
+  });
+
+  it("put the kits' blocks where their manifests say: the path first, cards in the main column, compact sections aside", () => {
+    expect(placed('Project path')).toEqual(['project.overview.lead']);
+    expect(placed('Recent activity')).toEqual(['project.overview.content']);
+    expect(placed('Languages')).toEqual(['project.overview.side']);
+    expect(placed('Deployments')).toEqual(['project.overview.side']);
+    expect(placed('Team')).toEqual(['project.overview.side']);
+  });
+});

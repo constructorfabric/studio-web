@@ -107,6 +107,10 @@ studio-environments deployment_logs
 studio-environments project_path
 studio-environments research_projects
 studio-environments research_hardware
+studio-environments project_build_start
+studio-environments project_build_status
+studio-environments project_deploy
+studio-environments project_deployment_status
 studio-artifact-ingest build_list
 studio-tasks task_run
 studio-tasks task_retry
@@ -125,6 +129,11 @@ studio-kits kit_shelf_preview
 studio-kits kit_shelf_add
 studio-kits kit_shelf_refresh
 studio-kits kit_shelf_remove
+studio-kits kits_platform_shelf
+studio-kits kit_platform_shelf_preview
+studio-kits kit_platform_shelf_add
+studio-kits kit_platform_shelf_refresh
+studio-kits kit_platform_shelf_remove
 studio-kits kits_inbox_sources
 studio-kits project_phase
 studio-kits project_phase_set
@@ -135,3 +144,5 @@ studio-kits mna_findings
 studio-kits mna_finding_upsert
 studio-kits mna_risks
 studio-kits mna_risk_upsert
+studio-theia ide_agent_ask
+studio-theia ide_agent_wait

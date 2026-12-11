@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::installed::{KitInstaller, PLATFORM_TENANT, Refusal, service_context};
 use super::manifest::{KitManifest, PROJECT_CREATION_STEPS, project_type_kit, project_type_kits};
-use super::service::{SHELF_BUILTIN, SHELF_ORGANIZATION};
+use super::service::{SHELF_BUILTIN, SHELF_ORGANIZATION, SHELF_PLATFORM, is_shelf_kit};
 
 /// The shell's own screens a next step may open: the sections no kit brings
 /// (`studio-frontend/src-app/mfe_packages/*/mfe.json`; a test holds the two
@@ -51,7 +51,7 @@ pub const SHELL_ROUTES: [&str; 13] = [
 pub struct OrgProjectType {
     pub manifest: KitManifest,
     pub version: Option<String>,
-    /// `builtin` or `organization`.
+    /// `builtin`, `organization` or `platform`.
     pub shelf: &'static str,
 }
 
@@ -105,8 +105,10 @@ pub fn check_project_type(kit: &KitManifest) -> Result<(), String> {
 
 impl KitInstaller {
     /// The project types `org` offers: the built-in ones, in the library's
-    /// order, then the organization's own installed kits that are one, by
-    /// slug, each at the version the organization installed.
+    /// order, then the shelf kits that are one, by slug, each at its
+    /// installed version: the platform's shelf kits installed as base kits
+    /// (#1156), then those the organization installed (its own, or one from
+    /// the platform's shelf). A kit of another edition (#1157) is not offered.
     pub(super) async fn project_types(&self, org: Uuid) -> Result<Vec<OrgProjectType>, Refusal> {
         let mut out: Vec<OrgProjectType> = project_type_kits()
             .map(|manifest| OrgProjectType {
@@ -118,14 +120,24 @@ impl KitInstaller {
         if org == PLATFORM_TENANT || org.is_nil() {
             return Ok(out);
         }
+        let root = self
+            .store()
+            .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
+            .await?;
         let doc = self.store().read(&service_context(org)?, org).await?;
+        let mut base: Vec<_> = root
+            .kits
+            .iter()
+            .filter(|r| r.shelf == SHELF_PLATFORM && !doc.removed_base.contains(&r.kit_slug))
+            .collect();
+        base.sort_by(|a, b| a.kit_slug.cmp(&b.kit_slug));
         let mut own: Vec<_> = doc
             .kits
             .iter()
-            .filter(|r| r.shelf == SHELF_ORGANIZATION)
+            .filter(|r| is_shelf_kit(&r.shelf) && !base.iter().any(|b| b.kit_slug == r.kit_slug))
             .collect();
         own.sort_by(|a, b| a.kit_slug.cmp(&b.kit_slug));
-        for record in own {
+        for record in base.into_iter().chain(own) {
             let Some(manifest) = self
                 .pinned_manifest(org, &record.kit_slug, &record.version)
                 .await?
@@ -134,11 +146,18 @@ impl KitInstaller {
             };
             // One that no longer passes is not offered (it was checked when
             // installed; the rules can tighten since).
-            if manifest.project_subtype().is_some() && check_project_type(&manifest).is_ok() {
+            if manifest.project_subtype().is_some()
+                && check_project_type(&manifest).is_ok()
+                && crate::composition::edition_admits(&manifest.editions)
+            {
                 out.push(OrgProjectType {
                     manifest,
                     version: Some(record.version.clone()),
-                    shelf: SHELF_ORGANIZATION,
+                    shelf: if record.shelf == SHELF_PLATFORM {
+                        SHELF_PLATFORM
+                    } else {
+                        SHELF_ORGANIZATION
+                    },
                 });
             }
         }
@@ -151,7 +170,10 @@ impl KitInstaller {
         org: Uuid,
         slug: &str,
     ) -> Result<Option<OrgProjectType>, Refusal> {
-        if let Some(manifest) = project_type_kit(slug) {
+        // A built-in type whose kit this deployment does not run is offered
+        // nowhere here.
+        if let Some(manifest) = project_type_kit(slug).filter(|_| crate::composition::kit_on(slug))
+        {
             // A built-in type the organization installed itself comes at
             // that version; otherwise at Studio's.
             let version = self.organization_version(org, slug).await?;

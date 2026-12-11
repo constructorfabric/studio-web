@@ -17,8 +17,10 @@ const { mockHas, mockGetService } = vi.hoisted(() => ({
   mockGetService: vi.fn(),
 }));
 
+vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
+  useTranslation: () => ({ language: 'en' }),
   apiRegistry: { has: mockHas, getService: mockGetService },
 }));
 

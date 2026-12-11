@@ -1,0 +1,89 @@
+# Glasshouse on one machine, through the cluster's code path
+# (docs/glasshouse/run.md "Local").
+#
+#   bash scripts/glasshouse/local-cluster.sh up        # kind, registry, ingress, deployer
+#   set -a; . ~/.glasshouse-local/stand.env; set +a
+#   docker compose -f docker-compose.yml -f docker-compose.glasshouse-local.yml up -d --build
+#   STUDIO_TOKEN=... ORG_ID=... bash scripts/glasshouse/local-setup.sh
+#
+# On top of the normal stand:
+#   * the backend runs with STUDIO_EDITION=glasshouse, and so do sessions and
+#     the portal;
+#   * the backend joins the kind cluster's docker network, so the
+#     organization's `kubernetes` connection names the API server as
+#     https://glasshouse-control-plane:6443 and the `registry` connection the
+#     local registry as http://kind-registry:5000;
+#   * that registry is plain http: STUDIO_PLAIN_HTTP_REGISTRIES lets a
+#     registry connection name exactly it (connectors/url_guard.rs), and helm
+#     runs through scripts/glasshouse/local/helm-plain-http (STUDIO_HELM);
+#   * the stand's Gitea (the company's Git, local-cluster.sh) is plain http
+#     too: STUDIO_PLAIN_HTTP_GIT_HOSTS lets a `gitea` connection name exactly
+#     http://glasshouse-gitea:3000;
+#   * builds run in the cluster with the stand's builder and BuildKit images
+#     (local-cluster.sh pushed them by digest), sized for a laptop.
+#
+# Sessions stay Docker containers on this host (config/docker.yaml,
+# studio-session's Docker driver); only builds and deploys go to the cluster.
+# Unlike docker-compose.glasshouse.yml (demo A), no session gets the host's
+# Docker socket. Do not layer both files.
+
+services:
+  backend:
+    environment:
+      STUDIO_EDITION: glasshouse
+      # The Glasshouse session image (theia/Dockerfile target glasshouse: Node 24
+      # + pnpm for Learn, Rust for gears), built locally:
+      #   docker build -f theia/Dockerfile --target glasshouse --build-context glasshouse-scripts=scripts/glasshouse -t cf-studio-theia-rust:local theia
+      STUDIO_SESSION_IMAGE: ${GLASSHOUSE_SESSION_IMAGE:-cf-studio-theia-rust:local}
+      STUDIO_SESSION_ALWAYS_PULL: "false"
+      STUDIO_SESSION_EXTRA_ENV: STUDIO_EDITION=glasshouse
+      # Sessions join the kind network too: the local Gitea (glasshouse-gitea:3000)
+      # is the company's Git the IDE clones and pushes.
+      STUDIO_SESSION_EXTRA_NETWORKS: ${GLASSHOUSE_KIND_NETWORK:-kind}
+      # Token Factory staging (LiteLLM) as the installation's OpenAI-compatible
+      # gateway (studio-backend/src/llm_proxy/README.md) for the agents, chat and
+      # the domain model; a member keeps their key as the profile entry
+      # token-factory-key. Its staging certificate is accepted there only.
+      STUDIO_LLM_GATEWAYS: '[{"id":"token-factory","displayName":"Token Factory","baseUrl":"${GLASSHOUSE_TOKEN_FACTORY_BASE_URL:-https://23.111.239.47/v1}","model":"${GLASSHOUSE_TOKEN_FACTORY_MODEL:-deepseek-v4.1-flash-1017}","insecureTls":true}]'
+      # The IDE's boundary policy (#1146): the Glasshouse edition's lists, the same
+      # as docker-compose.glasshouse.yml and deploy/helm/editions/glasshouse.yaml.
+      STUDIO_IDE_BOUNDARY: >-
+        {"enabled": true, "locked": false, "terminal": false, "textFiles": ["txt", "md", "csv"],
+        "shellAllow": ["git status*", "git diff*", "git log*", "git blame*", "git show*",
+        "cd *", "npm test*", "npm run *", "npm --prefix * run *", "pnpm run *", "pnpm test*", "yarn run *", "yarn test*",
+        "npx tsc*", "npx jest*", "npx eslint*", "npx prettier*",
+        "cargo check*", "cargo test*", "cargo fmt*", "cargo clippy*", "make test*", "make lint*", "make fmt*"],
+        "protectedPaths": ["opencode.json", "opencode.jsonc", "*/opencode.json", "*/opencode.jsonc",
+        ".opencode/*", "*/.opencode/*", ".claude/*", "*/.claude/*", ".github/workflows/*", ".gitlab-ci.yml",
+        "Makefile", "*/Makefile", "build.rs", "*/build.rs", "jest.config.*", "*/jest.config.*",
+        "vitest.config.*", "*/vitest.config.*", "eslint.config.*", "*/eslint.config.*",
+        ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*"]}
+      STUDIO_PLAIN_HTTP_REGISTRIES: ${STUDIO_PLAIN_HTTP_REGISTRIES:-kind-registry:5000}
+      STUDIO_PLAIN_HTTP_GIT_HOSTS: ${STUDIO_PLAIN_HTTP_GIT_HOSTS:-glasshouse-gitea:3000}
+      # Pinned by digest by local-cluster.sh; a tag is still taken on a stand.
+      STUDIO_BUILDER_IMAGE: ${STUDIO_BUILDER_IMAGE:?run scripts/glasshouse/local-cluster.sh up, then source ~/.glasshouse-local/stand.env}
+      STUDIO_BUILDER_ALLOW_TAG: "1"
+      STUDIO_BUILDKIT_IMAGE: ${STUDIO_BUILDKIT_IMAGE:?run scripts/glasshouse/local-cluster.sh up, then source ~/.glasshouse-local/stand.env}
+      # The build container (build.rs, BuildResources): the cluster's default
+      # asks 2 CPU / 4Gi and allows 6 / 10Gi; a laptop's Docker VM has less.
+      STUDIO_BUILD_CPU_REQUEST: ${GLASSHOUSE_BUILD_CPU_REQUEST:-500m}
+      STUDIO_BUILD_MEMORY_REQUEST: ${GLASSHOUSE_BUILD_MEMORY_REQUEST:-1Gi}
+      STUDIO_BUILD_CPU_LIMIT: ${GLASSHOUSE_BUILD_CPU_LIMIT:-4}
+      STUDIO_BUILD_MEMORY_LIMIT: ${GLASSHOUSE_BUILD_MEMORY_LIMIT:-6Gi}
+      STUDIO_HELM: /opt/glasshouse/helm-plain-http
+      GLASSHOUSE_HELM_REAL: helm
+    volumes:
+      - ./scripts/glasshouse/local/helm-plain-http:/opt/glasshouse/helm-plain-http:ro
+    networks:
+      default: {}
+      kind: {}
+
+  frontend:
+    environment:
+      # The product's name follows the backend's edition.
+      STUDIO_EDITION: glasshouse
+
+networks:
+  kind:
+    external: true
+    name: ${GLASSHOUSE_KIND_NETWORK:-kind}

@@ -25,9 +25,10 @@
 // `effective_properties`, `declared_relations` — and `query.rs`'s rule for
 // which relation a name means on a type. Change them together.
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listKitManifests } from "../studio-frontend/scripts/lib/kits-layout.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INPUT = resolve(ROOT, "studio-backend/src/domain_model/ontology.studio.json");
@@ -39,9 +40,15 @@ const entities = doc.entities ?? [];
 // Types that moved out of the core into a built-in kit (ADR-0070 phase 5) are
 // still every base-kit organization's: their whole definitions come from the
 // kits' `kit.json`, with the tabs the kits put on the levels.
-const KITS = resolve(ROOT, "studio-backend/src/kit_registry/builtin");
-for (const file of readdirSync(KITS).filter((f) => f.endsWith(".kit.json")).sort()) {
-  const model = JSON.parse(readFileSync(resolve(KITS, file), "utf8")).model ?? {};
+// The registry's builtin/<slug>.kit.json and a moved kit's kits/<slug>/kit.json,
+// in slug order (the order the builtin folder alone gave).
+const slugOf = (file) =>
+  basename(file) === "kit.json" ? basename(dirname(file)) : basename(file, ".kit.json");
+const KIT_FILES = listKitManifests(resolve(ROOT, "studio-frontend")).sort((a, b) =>
+  slugOf(a) < slugOf(b) ? -1 : slugOf(a) > slugOf(b) ? 1 : 0,
+);
+for (const file of KIT_FILES) {
+  const model = JSON.parse(readFileSync(file, "utf8")).model ?? {};
   for (const t of model.types ?? []) {
     if (t.entity && !entities.some((e) => e.id === t.entity.id)) entities.push(t.entity);
   }
