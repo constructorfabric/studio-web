@@ -245,10 +245,8 @@ impl ObjectPolicy for PdpPolicy {
             .access_scope_with(ctx, &resource, action, None, &request)
             .await
             .map_err(|e| match e {
-                EnforcerError::Denied { .. } | EnforcerError::CompileFailed(_) => {
-                    AccessError::Denied
-                }
                 EnforcerError::EvaluationFailed(m) => AccessError::Unavailable(m.to_string()),
+                _ => AccessError::Denied,
             })?;
         if scope.is_deny_all() {
             return Err(AccessError::Denied);

@@ -27,6 +27,11 @@
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "handlebars": "^4.7.10",
+    "tar": "^7.5.22"
+  },
   "workspaces": [
     "studio",
     "gearbox-studio",

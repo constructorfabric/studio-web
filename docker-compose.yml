@@ -41,7 +41,7 @@ services:
   # workflows that don't need it — but included in the default profile for
   # one-click friendliness; comment out if unwanted.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7@sha256:ff4257d0d64efbe99ed1ddfaf07765cc3c36dc7518bf8324d41961327f441c54
+    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
     container_name: studio-keycloak
     # Comes back after a reboot like the backend that depends on it (2026-11-24).
     restart: unless-stopped
@@ -115,7 +115,7 @@ services:
   # emulator below, which lists the broker's endpoint among its callbacks; the
   # same script runs as a Job in the Helm chart.
   keycloak-constructor-idp:
-    image: quay.io/keycloak/keycloak:26.7@sha256:ff4257d0d64efbe99ed1ddfaf07765cc3c36dc7518bf8324d41961327f441c54
+    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
     container_name: studio-keycloak-constructor-idp
     entrypoint: ["bash", "/scripts/constructor-idp.sh"]
     restart: "no"
@@ -142,7 +142,7 @@ services:
   # GITLAB_IDP_REMOVE=1 deletes it. The same script runs as a Job in the Helm
   # chart.
   keycloak-gitlab-idp:
-    image: quay.io/keycloak/keycloak:26.7@sha256:ff4257d0d64efbe99ed1ddfaf07765cc3c36dc7518bf8324d41961327f441c54
+    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
     container_name: studio-keycloak-gitlab-idp
     entrypoint: ["bash", "/scripts/gitlab-idp.sh"]
     restart: "no"
