@@ -11,17 +11,26 @@ set -eu
 HTML_DIR="${HTML_DIR:-/usr/share/nginx/html}"
 
 js_escape() {
-  # Escape backslashes and double quotes for a JS string literal.
-  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+  # Escape backslashes, double quotes and line breaks for a JS string literal
+  # (a raw newline inside the literal would void the whole env.js). Two
+  # passes: the joining one quits early on a one-line value (busybox), so the
+  # per-line escapes must not wait for it.
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g' | sed ':a;N;$!ba;s/\n/\\n/g'
+}
+
+# One `KEY: "value",` line. printf, not echo: busybox's echo would undo the
+# escapes, and a `"` in a value would then end the literal early.
+js_entry() {
+  printf '  %s: "%s",\n' "$1" "$(js_escape "$2")"
 }
 
 {
   echo "// Generated at container start by 10-runtime-env.sh — do not edit."
   echo "window.__STUDIO_ENV__ = {"
-  [ -n "${STUDIO_OIDC_ISSUER:-}" ]    && echo "  OIDC_ISSUER: \"$(js_escape "$STUDIO_OIDC_ISSUER")\","
-  [ -n "${STUDIO_OIDC_CLIENT_ID:-}" ] && echo "  OIDC_CLIENT_ID: \"$(js_escape "$STUDIO_OIDC_CLIENT_ID")\","
-  [ -n "${STUDIO_DISCORD_URL:-}" ]    && echo "  DISCORD_URL: \"$(js_escape "$STUDIO_DISCORD_URL")\","
-  [ -n "${STUDIO_EDITION:-}" ]       && echo "  EDITION: \"$(js_escape "$STUDIO_EDITION")\","
+  [ -n "${STUDIO_OIDC_ISSUER:-}" ]    && js_entry OIDC_ISSUER "$STUDIO_OIDC_ISSUER"
+  [ -n "${STUDIO_OIDC_CLIENT_ID:-}" ] && js_entry OIDC_CLIENT_ID "$STUDIO_OIDC_CLIENT_ID"
+  [ -n "${STUDIO_DISCORD_URL:-}" ]    && js_entry DISCORD_URL "$STUDIO_DISCORD_URL"
+  [ -n "${STUDIO_EDITION:-}" ]       && js_entry EDITION "$STUDIO_EDITION"
   # The backend opens an IDE only in Construct Browser (studio_session/device.rs):
   # the same STUDIO_IDE_REQUIRES_CONSTRUCT, so the portal offers no Open IDE
   # that the backend would refuse. STUDIO_REQUIRES_CONSTRUCT (the whole Studio
@@ -41,9 +50,9 @@ js_escape() {
   # to get it: the IDE tab names them to any other browser. Both unset: a
   # neutral wording and no download button. STUDIO_CONSTRUCT_DOWNLOAD_URL is
   # the deprecated name of the address, read when the new one is unset.
-  [ -n "${STUDIO_REQUIRED_BROWSER_NAME:-}" ] && echo "  REQUIRED_BROWSER_NAME: \"$(js_escape "$STUDIO_REQUIRED_BROWSER_NAME")\","
+  [ -n "${STUDIO_REQUIRED_BROWSER_NAME:-}" ] && js_entry REQUIRED_BROWSER_NAME "$STUDIO_REQUIRED_BROWSER_NAME"
   required_browser_download_url="${STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL:-${STUDIO_CONSTRUCT_DOWNLOAD_URL:-}}"
-  [ -n "$required_browser_download_url" ] && echo "  REQUIRED_BROWSER_DOWNLOAD_URL: \"$(js_escape "$required_browser_download_url")\","
+  [ -n "$required_browser_download_url" ] && js_entry REQUIRED_BROWSER_DOWNLOAD_URL "$required_browser_download_url"
   # The realm brokers the Constructor IdP: any value but empty, false or 0
   # turns the sign-in button on. Compose passes the broker's issuer, which is
   # empty exactly when its keycloak-constructor-idp job switches the broker off.
@@ -61,11 +70,13 @@ js_escape() {
   # with no `github` broker.
   case "$(printf '%s' "${STUDIO_GITHUB_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
     false|0) echo "  GITHUB_SIGN_IN: \"false\"," ;;
+    true|1) echo "  GITHUB_SIGN_IN: \"true\"," ;;
   esac
   # The social brokers the realm has (src-app/app/auth/socialProviders.tsx):
   # comma-separated `provider` or `provider=alias`, `:soon` for one shown
   # switched off, e.g. "google,microsoft=entra,apple:soon".
-  [ -n "${STUDIO_SIGN_IN_PROVIDERS:-}" ] && echo "  SIGN_IN_PROVIDERS: \"$(js_escape "$STUDIO_SIGN_IN_PROVIDERS")\","
+  # Set but empty is kept: it says "none", over any build-time list.
+  [ -n "${STUDIO_SIGN_IN_PROVIDERS+set}" ] && js_entry SIGN_IN_PROVIDERS "$STUDIO_SIGN_IN_PROVIDERS"
   echo "};"
 } > "$HTML_DIR/env.js"
 
