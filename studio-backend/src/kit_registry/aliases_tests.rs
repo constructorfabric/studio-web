@@ -103,16 +103,23 @@ fn no_code_names_a_retired_slug_outside_the_alias_readers() {
             }
         }
     }
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = root.join("src");
     let mut files = Vec::new();
     walk(&src, &mut files);
+    // A kit's own folder (`kits/<slug>/`): its manifest and its gears.
+    for kit in crate::kits_layout::kit_dirs(root) {
+        files.push(kit.join("kit.json"));
+        if kit.join("backend").is_dir() {
+            walk(&kit.join("backend"), &mut files);
+        }
+    }
     let mut stray: Vec<String> = Vec::new();
     for file in files {
-        let rel = file
-            .strip_prefix(&src)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
+        let rel = match file.strip_prefix(&src) {
+            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+            Err(_) => crate::kits_layout::relative_to_crate(&file, root),
+        };
         if MAY_NAME_A_RETIRED_SLUG.contains(&rel.as_str()) {
             continue;
         }

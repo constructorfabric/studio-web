@@ -52,6 +52,7 @@ import { responsibilityOf } from '../../model/responsibility';
 import { api, errText, useScope, type Text } from './common';
 import { OutLink } from './parts';
 import styles from './ComponentsScreen.module.css';
+import { useScreenLanguage } from '@constructor-studio/mfe-shared';
 
 /** The windows "since" compares over (the prototype's activity windows). */
 export const WINDOWS = [30, 90, 365] as const;
@@ -277,6 +278,7 @@ function HealthStrip({ values, schema }: { values: Values; schema: Schema }) {
 
 /** Size: the composition bar and the facts beside it. */
 function Kpis({ values, schema, t }: { values: Values; schema: Schema; t: Text }) {
+  const language = useScreenLanguage();
   const parts = schema.composition.map((c) => ({ ...c, n: values[c.key]?.n ?? 0 }));
   const total = parts.reduce((a, p) => a + p.n, 0);
   const ratio = values.ratio?.b ?? values.ratio?.v ?? '—';
@@ -295,22 +297,22 @@ function Kpis({ values, schema, t }: { values: Values; schema: Schema; t: Text }
                 <span
                   key={p.key}
                   style={{ width: `${((p.n / total) * 100).toFixed(2)}%`, background: p.color }}
-                  title={`${p.label}: ${p.n.toLocaleString('en-US')}`}
+                  title={`${p.label}: ${p.n.toLocaleString(language)}`}
                 />
               ))}
           </div>
           <div className={styles.chips}>
             {parts.map((p) => (
               <span key={p.key} className={styles.sub}>
-                <i className={styles.swatch} style={{ background: p.color }} /> {p.label} <b>{p.n.toLocaleString('en-US')}</b>
+                <i className={styles.swatch} style={{ background: p.color }} /> {p.label} <b>{p.n.toLocaleString(language)}</b>
               </span>
             ))}
-            <span className={styles.sub}>{t('lines_total', { count: total.toLocaleString('en-US') })}</span>
+            <span className={styles.sub}>{t('lines_total', { count: total.toLocaleString(language) })}</span>
           </div>
         </div>
       )}
       <div className={styles.facts}>
-        {total > 0 && <Fact label={t('total_lines')} value={total.toLocaleString('en-US')} note={t('total_lines_note')} />}
+        {total > 0 && <Fact label={t('total_lines')} value={total.toLocaleString(language)} note={t('total_lines_note')} />}
         {hasRatio && <Fact label={t('spec_to_code')} value={ratio} note={t('spec_to_code_note')} />}
         {adr !== undefined && <Fact label={t('adrs')} value={String(adr)} note={t('adrs_note')} />}
       </div>
@@ -426,11 +428,12 @@ function ChangesPanel({
   onDays: (days: number) => void;
   t: Text;
 }) {
+  const language = useScreenLanguage();
   return (
     <section className={styles.panel} id="panel-changes" data-changes>
       <header className={styles.panelHead}>
         <h2 className={styles.panelTitle}>
-          {trend ? t('since', { when: whenLabel(trend.since) || trend.since }) : t('since_days', { days })}
+          {trend ? t('since', { when: whenLabel(trend.since, language) || trend.since }) : t('since_days', { days })}
         </h2>
         <span className={styles.sub}>
           {trend
@@ -473,6 +476,7 @@ function ChangesPanel({
 }
 
 function Panel({ group, values, view, t }: { group: Group; values: Values; view: View; t: Text }) {
+  const language = useScreenLanguage();
   const health = groupHealth(group, values);
   return (
     <section className={styles.panel} id={`panel-${group.id}`} data-panel={group.id}>
@@ -485,7 +489,7 @@ function Panel({ group, values, view, t }: { group: Group; values: Values; view:
       <div className={styles.rows}>
         {group.fields.map((field) => {
           const raw = values[field.key] ?? null;
-          const dated = view === 'filled' && raw?.u ? whenLabel(raw.u) : '';
+          const dated = view === 'filled' && raw?.u ? whenLabel(raw.u, language) : '';
           return (
             <div key={field.key} className={styles.fieldRow}>
               <span className={styles.sub}>{field.label}</span>
@@ -595,9 +599,10 @@ const PublishedCell: React.FC<{ item: VersionRow }> = ({ item }) => <>{dateText(
 const LicenseCell: React.FC<{ item: VersionRow }> = ({ item }) => <>{String(item.node.value.license ?? '—')}</>;
 const RustCell: React.FC<{ item: VersionRow }> = ({ item }) => <>{String(item.node.value.rust_version ?? '—')}</>;
 const SizeCell: React.FC<{ item: VersionRow }> = ({ item }) => <>{sizeText(item.node.value.crate_size)}</>;
-const DownloadsCell: React.FC<{ item: VersionRow }> = ({ item }) => (
-  <div className={styles.num}>{numText(item.node.value.downloads)}</div>
-);
+const DownloadsCell: React.FC<{ item: VersionRow }> = ({ item }) => {
+  const language = useScreenLanguage();
+  return <div className={styles.num}>{numText(item.node.value.downloads, language)}</div>;
+};
 const ByCell: React.FC<{ item: VersionRow }> = ({ item }) => <>{publishedBy(item.node.value.published_by)}</>;
 
 const VersionsEmpty: React.FC = () => {

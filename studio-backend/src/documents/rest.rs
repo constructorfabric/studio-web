@@ -2951,6 +2951,10 @@ pub struct SpecModelBuildRequest {
     /// across directories, `?` one character (`docs/prd/**`). A pattern that
     /// matches no document refuses the build.
     pub glob: Option<String>,
+    /// The key to build on, by its `id` in `GET /studio-llm/v1/keys`: one
+    /// of the caller's, else the build is refused. Absent: the first there.
+    #[serde(default)]
+    pub key: Option<String>,
 }
 
 /// What a build would read, and about how long it would take.
@@ -3005,7 +3009,11 @@ pub struct SpecModelBuildDto {
     pub candidates: u32,
     pub judged: u32,
     pub current: Option<String>,
-    /// Why it stopped, when it did not finish (no model key, most often).
+    /// Documents it read but could not read whole (`failed` in
+    /// `GET /coverage`).
+    pub failed: u32,
+    /// Why it stopped, when it did not finish (no model key, most often);
+    /// when it finished with `failed` documents, the first one's reason.
     pub error: Option<String>,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
@@ -3018,6 +3026,11 @@ pub struct SpecModelBuildDto {
     /// Every document this build reads again, when it was asked for some
     /// (`path`, `paths`, `glob`); empty when it reads what is not read yet.
     pub paths: Vec<String>,
+    /// The key the build was asked to run on, when one was chosen.
+    pub key: Option<String>,
+    /// The provider and model that answered, once one did.
+    pub provider: Option<String>,
+    pub model: Option<String>,
 }
 
 impl From<super::spec_model::build::BuildState> for SpecModelBuildDto {
@@ -3028,6 +3041,7 @@ impl From<super::spec_model::build::BuildState> for SpecModelBuildDto {
                     .ok()
             })
         };
+        let error = s.reported_error();
         Self {
             running: s.running,
             documents: u32::try_from(s.documents).unwrap_or(u32::MAX),
@@ -3035,12 +3049,16 @@ impl From<super::spec_model::build::BuildState> for SpecModelBuildDto {
             candidates: u32::try_from(s.candidates).unwrap_or(u32::MAX),
             judged: u32::try_from(s.judged).unwrap_or(u32::MAX),
             current: s.current,
-            error: s.error,
+            failed: u32::try_from(s.failed).unwrap_or(u32::MAX),
+            error,
             started_at: at(s.started_at),
             finished_at: at(s.finished_at),
             estimated_seconds: s.estimated_seconds,
             path: s.path,
             paths: s.paths,
+            key: s.key,
+            provider: s.provider,
+            model: s.model,
         }
     }
 }
@@ -3399,7 +3417,19 @@ async fn start_spec_model_build(
     let workspace_id = parent_workspace(&service, &ctx, project_id).await?;
     let reader = quality.reader()?;
     // A deployment without a model answers 503 now, not from the build.
-    let _ = quality.models()?;
+    let models = quality.models()?;
+    // A chosen key must be one of the caller's: refused now, not from the build.
+    if let Some(key) = body.key.as_deref()
+        && !models
+            .available_keys(&ctx)
+            .await
+            .iter()
+            .any(|k| k.id == key)
+    {
+        return Err(DocumentsError::invalid_argument()
+            .with_constraint(crate::llm_proxy::port::not_offered(key))
+            .create());
+    }
     let (sources, _, coverage) =
         spec_model_state(&service, &ctx, workspace_id, project_id, reader.as_ref()).await?;
     let paths = body.paths.clone().unwrap_or_default();
@@ -3422,6 +3452,7 @@ async fn start_spec_model_build(
         s.estimated_seconds = Some(estimate.seconds);
         s.path.clone_from(&body.path);
         s.paths = selected;
+        s.key.clone_from(&body.key);
     });
     tokio::spawn(run_spec_model_build(
         Arc::clone(&service),
@@ -3456,6 +3487,12 @@ pub(super) async fn run_spec_model_build(
     use super::spec_model::build;
     let reason = match quality.models() {
         Ok(models) => {
+            // The key the person chose for this build, every call of it.
+            let models = match build::state(project_id).key {
+                Some(key) => Arc::new(crate::llm_proxy::port::OnKey { inner: models, key })
+                    as Arc<dyn crate::llm_proxy::port::ModelProviders>,
+                None => models,
+            };
             read_judge_record(
                 &service,
                 &quality,

@@ -72,7 +72,7 @@ impl RestApiCapability for SpecMappingGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let router = rest::register_routes(router, openapi, rest::Ports::new(ctx.client_hub()));
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
@@ -84,17 +84,15 @@ impl RestApiCapability for SpecMappingGear {
         );
         // The catalogue is kept per organization: a request that names one is
         // read there, as the catalogue's own routes are (`crate::org_scope`).
-        Ok(
-            match ctx
-                .client_hub()
-                .get::<dyn account_management_sdk::AccountManagementClient>()
-            {
-                Ok(am) => router.layer(axum::Extension(crate::org_scope::OrgAccess(Arc::new(
-                    crate::studio_session::sdk::TenantMembership::new(am),
-                )))),
-                Err(_) => router,
-            },
-        )
+        Ok(crate::studio_session::gate_api(match ctx
+            .client_hub()
+            .get::<dyn account_management_sdk::AccountManagementClient>(
+        ) {
+            Ok(am) => router.layer(axum::Extension(crate::org_scope::OrgAccess(Arc::new(
+                crate::studio_session::sdk::TenantMembership::new(am),
+            )))),
+            Err(_) => router,
+        }))
     }
 }
 
@@ -105,6 +103,17 @@ inventory::submit! {
     crate::composition::KitGear {
         gear: "studio-spec-mapping",
         kit: "spec-mapping",
+    }
+}
+// Project model brings it too: its `project_capabilities` and
+// `project_requirements` tools and the capabilities and requirements it
+// reads are this gear's, so the gear runs wherever Project model does
+// (Glasshouse, without Spec mapping). The plan and the product findings
+// still answer KIT_NOT_INSTALLED there (`rest::require_spec_mapping`).
+inventory::submit! {
+    crate::composition::KitGear {
+        gear: "studio-spec-mapping",
+        kit: "project-domain-model",
     }
 }
 inventory::submit! { crate::api_contract::ApiDomain("studio-spec-mapping") }

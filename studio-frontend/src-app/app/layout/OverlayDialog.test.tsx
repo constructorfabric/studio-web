@@ -20,6 +20,8 @@ vi.mock('@/app/mfe/domainOccupancy', async (importOriginal) => ({
   useMountedExtensions: () => mounted.value,
 }));
 
+vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
+
 import { OverlayDialog } from './OverlayDialog';
 
 describe('OverlayDialog', () => {

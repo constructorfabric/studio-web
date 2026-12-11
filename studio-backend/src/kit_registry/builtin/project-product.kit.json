@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "project-product",
+  "version": "0.1.0",
   "icon": "lucide:package",
   "name": "Product",
   "description": "What a project's product is made of: its map, configurator, description and frontend, and the project's Components.",

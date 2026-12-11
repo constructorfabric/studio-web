@@ -220,6 +220,35 @@ export function registryHost(baseUrl: string): string {
   }
 }
 
+/** Whether a registry login is GitHub's container registry, where an image's
+ *  owner is the token's account or an organization it belongs to. */
+export function isGhcr(login: Pick<Connection, "base_url">): boolean {
+  return registryHost(login.base_url) === "ghcr.io";
+}
+
+/** The image registry prefix a new environment starts with once its registry
+ *  login is chosen: on GHCR `ghcr.io/<account>/<organization or environment>`,
+ *  lowercase, since GHCR takes pushes only under the token's owner; anywhere
+ *  else the registry's host. Empty when the login says nothing to go on. */
+export function suggestedRegistryPrefix(
+  login: Pick<Connection, "base_url" | "account">,
+  organization: string,
+  environment: string,
+): string {
+  const host = registryHost(login.base_url);
+  if (!host) return "";
+  const account = (login.account ?? "").trim().toLowerCase();
+  if (host !== "ghcr.io" || !account) return host;
+  const path = slug(organization) || slug(environment);
+  return path ? `${host}/${account}/${path}` : `${host}/${account}`;
+}
+
+/** The GHCR owner a prefix names (`ghcr.io/<owner>/…`), lowercase; null off GHCR. */
+export function ghcrOwner(prefix: string): string | null {
+  const [host, owner] = prefix.trim().split("/");
+  return host === "ghcr.io" && owner ? owner.toLowerCase() : null;
+}
+
 /** The connections an environment can name: the organization's clusters,
  *  not a personal one -- a deploy runs as the server, which cannot read it. */
 export function clusterConnections(connections: readonly Connection[]): Connection[] {

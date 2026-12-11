@@ -98,7 +98,9 @@ function slotsOf(
   go: Go
 ): ChainSlot[] {
   const head: ChainSlot[] = [];
-  if (hasPlatform) {
+  // The platform is reached from the product menu (administration); the
+  // path names it only while it is the level on screen (2026-12-01).
+  if (hasPlatform && level === 'platform') {
     head.push({
       level: 'platform',
       caps: '',

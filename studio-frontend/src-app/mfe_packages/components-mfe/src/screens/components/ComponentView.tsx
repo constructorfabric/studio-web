@@ -193,7 +193,7 @@ export interface ComponentViewProps {
 }
 
 export function ComponentView({ name, node, entry, type: listType, onBack, lifecycle, profile }: ComponentViewProps) {
-  const { org, t } = useScope();
+  const { org, t, language } = useScope();
   const read = useDetail(org?.id ?? null, name);
   const detail = read.state === 'ready' ? read.detail : null;
   const type = detailType(detail, listType);
@@ -405,7 +405,7 @@ export function ComponentView({ name, node, entry, type: listType, onBack, lifec
                 {downloads !== null && (
                   <>
                     <dt>{t('col_downloads')}</dt>
-                    <dd>{downloads.toLocaleString('en-US')}</dd>
+                    <dd>{downloads.toLocaleString(language)}</dd>
                   </>
                 )}
                 {decisions.length > 0 && (

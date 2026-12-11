@@ -19,7 +19,9 @@
 //! * `at_risk` — specs fail their checks; pull requests have waited a week or
 //!   more; pull requests have nobody asked to review them.
 //! * `on_track` — none of those, with the path's next step as its reason
-//!   ("next: compose the product"), or "path complete".
+//!   ("next: compose the product"), or "path complete". A deployment without
+//!   the kit that draws the path (`kit_parts::path_on`, project-git) has no
+//!   path: no steps, no stages, and the reason is "nothing needs attention".
 //!
 //! Signals of level `info` (comment threads waiting, a quiet project) are
 //! listed and do not move the verdict.
@@ -454,8 +456,12 @@ pub fn project_path(f: &PathFacts) -> Vec<Step> {
 }
 
 /// [`project_path`] of a project with `kits`: a step whose kit does not
-/// apply is not on its path, and is never current.
+/// apply is not on its path, and is never current. A deployment without the
+/// kit that draws the path ([`super::kit_parts::path_on`]) has none: no step.
 pub fn project_path_for(f: &PathFacts, kits: &Kits) -> Vec<Step> {
+    if !super::kit_parts::path_on() {
+        return Vec::new();
+    }
     let mut drafts = vec![repos(f), types(f), model(f), findings(f)];
     if let Some(k) = &f.kind {
         drafts.push(kind(k.as_ref()));
@@ -859,7 +865,9 @@ pub struct Verdict {
 }
 
 /// The worst of the signals; on track, the next step of the path. `steps`
-/// is `None` when the path could not be read at all.
+/// is `None` when the path could not be read at all. A deployment without
+/// the kit that draws the path ([`super::kit_parts::path_on`]) has no path
+/// to speak of: on track, nothing needs attention.
 pub fn project_verdict(signals: &[Signal], steps: Option<&[Step]>) -> Verdict {
     let count = |l: Level| signals.iter().filter(|s| s.level == l).count();
     let (blocked, risk) = (count(Level::Blocked), count(Level::Risk));
@@ -887,6 +895,7 @@ pub fn project_verdict(signals: &[Signal], steps: Option<&[Step]>) -> Verdict {
             more: n(risk - 1),
         };
     }
+    let steps = steps.filter(|_| super::kit_parts::path_on());
     let reason = match steps.and_then(next_step) {
         Some(next) => {
             let mut title = next.title.chars();
@@ -901,6 +910,7 @@ pub fn project_verdict(signals: &[Signal], steps: Option<&[Step]>) -> Verdict {
         {
             "path complete".into()
         }
+        None if !super::kit_parts::path_on() => "nothing needs attention".into(),
         None => "no step blocks the path".into(),
     };
     Verdict {

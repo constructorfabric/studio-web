@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "components",
+  "version": "0.1.0",
   "icon": "lucide:package",
   "name": "Catalogue",
   "description": "The platform's and the organization's component catalogue and registry, their gear repositories and publication requests.",

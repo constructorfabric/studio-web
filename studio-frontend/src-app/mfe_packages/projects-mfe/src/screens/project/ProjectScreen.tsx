@@ -1,5 +1,10 @@
-import { AccountsApiService, type ProjectSource } from '@constructor-studio/mfe-shared';
-import React, { useEffect, useState } from 'react';
+import {
+  AccountsApiService,
+  TenantRemovalApiService,
+  openPlace,
+  type ProjectSource,
+} from '@constructor-studio/mfe-shared';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   apiRegistry,
   useApiQuery,
@@ -8,7 +13,7 @@ import {
   useMfeBridge,
 } from '@gears-frontx/react';
 import { Button, Card, CardContent, Input } from '@gears-frontx/ui-kit';
-import { PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
+import { DeleteTenantDialog, PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
 import { useProjectScreenTranslations, useProjectText } from '../../i18n';
 import { useArtifactCount } from '../../shared/useArtifacts';
@@ -90,6 +95,8 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
   const { isLoaded, error: translationsFailed } = useProjectScreenTranslations();
   const t = useProjectText();
   const accounts = apiRegistry.getService(AccountsApiService);
+  const removal = apiRegistry.getService(TenantRemovalApiService);
+  const bridge = useMfeBridge();
   const {
     data: project,
     refetch: refreshProject,
@@ -124,7 +131,14 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
 
     switch (section) {
       case 'overview':
-        return <OverviewSection projectId={projectId} orgId={org?.id ?? null} />;
+        return (
+          <OverviewSection
+            projectId={projectId}
+            orgId={org?.id ?? null}
+            projectName={project.name}
+            createdAt={project.created_at}
+          />
+        );
       case 'artifacts':
         return <ArtifactsSection projectId={projectId} projectName={project.name} />;
       case 'specs':
@@ -132,10 +146,24 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
       case 'sources':
         return <SourcesSection projectId={projectId} projectName={project.name} />;
       case 'settings':
-        return <ProjectSettings key={projectId} name={project.name} rename={async (name) => {
-          await accounts.renameTenant(projectId).fetch({ name });
-          await refreshProject();
-        }} />;
+        return (
+          <>
+            <ProjectSettings key={projectId} name={project.name} rename={async (name) => {
+              await accounts.renameTenant(projectId).fetch({ name });
+              await refreshProject();
+            }} />
+            <ProjectDangerZone
+              key={`danger-${projectId}`}
+              name={project.name}
+              remove={() => removal.deleteProject(projectId).fetch(undefined)}
+              onDeleted={() => {
+                // Up a level: the workspace it was in, else its organization.
+                if (!org) return;
+                openPlace(bridge, workspace ? { organizationId: org.id, workspaceId: workspace.id } : { organizationId: org.id });
+              }}
+            />
+          </>
+        );
       default:
         return <PlaceholderSection title={t(`section_${section}`)} note={t('no_source_yet')} />;
     }
@@ -213,5 +241,75 @@ function ProjectSettings({ name, rename }: { name: string; rename: (name: string
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Settings' danger zone: delete the project, after its name is typed back.
+ * What goes and what stays is said in the dialog; who may is the gear's to
+ * say (an administrator of the organization), and its refusal is shown there.
+ */
+function ProjectDangerZone({
+  name,
+  remove,
+  onDeleted,
+}: {
+  name: string;
+  remove: () => Promise<unknown>;
+  onDeleted: () => void;
+}) {
+  const t = useProjectText();
+  const container = useRef<HTMLDivElement>(null);
+  const [asking, setAsking] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+
+  if (deleted) {
+    return (
+      <p role="status" data-project-deleted>
+        {t('delete_project_done', { name })}
+      </p>
+    );
+  }
+  return (
+    <div ref={container}>
+      <Card className={styles.danger} data-project-danger>
+        <CardContent className={styles.sectionBody}>
+          <h3 className={styles.dangerTitle}>{t('danger_zone')}</h3>
+          <div className={styles.dangerRow}>
+            <div>
+              <div className={styles.personName}>{t('delete_project')}</div>
+              <div className={styles.dangerNote}>{t('delete_project_about')}</div>
+            </div>
+            <Button variant="destructive" onClick={() => setAsking(true)} data-project-delete>
+              {t('delete_project')}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+      <DeleteTenantDialog
+        open={asking}
+        title={t('delete_project_title', { name })}
+        body={
+          <ul>
+            <li>{t('delete_project_sessions')}</li>
+            <li>{t('delete_project_data')}</li>
+            <li>{t('delete_project_repositories')}</li>
+            <li>{t('delete_project_namespaces')}</li>
+          </ul>
+        }
+        name={name}
+        typePrompt={t('delete_type_name', { name })}
+        confirmLabel={t('delete_project')}
+        busyLabel={t('deleting')}
+        labels={{ cancel: t('cancel'), close: t('close') }}
+        container={container}
+        onConfirm={async () => {
+          await remove();
+          setDeleted(true);
+          onDeleted();
+        }}
+        onClose={() => setAsking(false)}
+      />
+    </div>
   );
 }

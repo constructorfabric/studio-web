@@ -45,7 +45,7 @@ import {
 } from '../../../model/assembly';
 import { isRunning } from '../../../model/gear-match';
 import { useAssemblyTranslations } from '../../../i18n';
-import { openScreen } from '@constructor-studio/mfe-shared';
+import { openScreen, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import { errText, openTab, Segmented, StatusChip, useScope, useProductApi } from '../../common';
 import { catalogueNames, indexCatalogue, pickNames } from '../../../model/product-configurator';
 import page from '../../product.module.css';
@@ -89,6 +89,7 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
   const productApi = useProductApi();
   const { projectId, bridge } = useScope();
   const { t } = useAssemblyTranslations();
+  const language = useScreenLanguage();
   const [a, setA] = useState<AssemblyStrategy | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -184,7 +185,7 @@ export function AssemblyPanel({ round, onChanged }: { round: number; onChanged: 
       items = matcherProposals(match, picks, names);
       skipped = matcherSkipped(match, picks, names);
       if (items.length === 0)
-        return { skipped, note: t('nothing_from_match', { date: new Date(finished.created_at).toLocaleString() }) };
+        return { skipped, note: t('nothing_from_match', { date: new Date(finished.created_at).toLocaleString(language) }) };
     } else {
       const plan = (await productApi.projectPlan(projectId)).items;
       items = specMappingProposals(plan, picks, names, weak);

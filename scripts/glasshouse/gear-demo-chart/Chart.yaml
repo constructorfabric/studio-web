@@ -1,0 +1,11 @@
+apiVersion: v2
+name: gear-demo
+description: >-
+  One gears-rust gear running in cf-gears-example-server, reached at
+  /api/v1/<gear> on the Studio host. A starting point for the project's
+  own chart (ADR-0054 §7): copy it into the repository, set gearName and
+  host there; Studio's build publishes it, scripts/glasshouse/gear-demo-ship
+  deploys that build.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

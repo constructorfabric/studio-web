@@ -39,6 +39,7 @@ mod idempotency; // the Idempotency-Key request header every 202 operation takes
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
 mod insight; // integration seam to Constructor Insight (external decision-intelligence service)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
+mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
 mod mna;
 mod model_metadata; // tenant documents a gear keeps (account-management metadata), held as domain objects
@@ -68,6 +69,10 @@ mod repository_synced; // who is told that a repository's sync finished: a core 
 mod research_emulator; // `research-emulator`: a stand-in for Constructor Research until Studio can reach one (ADR-0049)
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
+// A kit's gears live in its folder at the repository root, `kits/<slug>/backend/`
+// (one crate still: declared here by path). The core under `src/` names none of
+// them (`assembly::core_kit_tests`).
+#[path = "../../kits/spec-graph/backend/spec_graph/mod.rs"]
 mod spec_graph; // studio-spec-graph: a project's spec graph through the external spec-graph service
 mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
 mod spec_quality; // studio-spec-quality: authenticated wrapper over the external spec-quality detector service
@@ -87,6 +92,9 @@ mod test_pg; // one PostgreSQL for the whole test process, shared by the suites 
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod usage; // studio-usage: what model calls and IDE sessions use (usage-collector), and what it costs
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
+// studio-vendor-code: the vendor's snapshot published into a company's repository.
+#[path = "../../kits/vendor-code/backend/vendor_code/mod.rs"]
+mod vendor_code;
 
 use std::path::{Path, PathBuf};
 
@@ -511,7 +519,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 22] = [
+    const REST_MODULES: [(&str, &str); 23] = [
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
         ("assembly", include_str!("assembly/rest.rs")),
         (
@@ -533,13 +541,20 @@ mod operation_docs_tests {
         ("product", include_str!("product/rest.rs")),
         ("reports", include_str!("reports/rest.rs")),
         ("scheduler", include_str!("scheduler/rest.rs")),
-        ("spec_graph", include_str!("spec_graph/rest.rs")),
+        (
+            "spec_graph",
+            include_str!("../../kits/spec-graph/backend/spec_graph/rest.rs"),
+        ),
         ("spec_quality", include_str!("spec_quality/rest.rs")),
         ("studio_session", include_str!("studio_session/rest.rs")),
         ("studio_theia", include_str!("studio_theia/rest.rs")),
         ("tasks", include_str!("tasks/rest.rs")),
         ("usage", include_str!("usage/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
+        (
+            "vendor_code",
+            include_str!("../../kits/vendor-code/backend/vendor_code/rest.rs"),
+        ),
     ];
 
     /// One `OperationBuilder::…().register(…)` chain, as text.

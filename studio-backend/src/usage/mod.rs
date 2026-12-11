@@ -136,7 +136,7 @@ impl RestApiCapability for StudioUsageGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let am = ctx
             .client_hub()
@@ -157,7 +157,9 @@ impl RestApiCapability for StudioUsageGear {
             "studio-usage",
         );
         // `?organization_id=` resolves through it.
-        Ok(router.layer(axum::Extension(access)))
+        Ok(crate::studio_session::gate_api(
+            router.layer(axum::Extension(access)),
+        ))
     }
 }
 

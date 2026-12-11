@@ -30,6 +30,9 @@
 
 import { inject, injectable, optional } from '@theia/core/shared/inversify';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
+import { RemoteConnectionProvider, ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
+import { RpcProxy } from '@theia/core/lib/common/messaging/proxy-factory';
+import { OpenCodeCredentials, openCodeCredentialsPath } from '../common/open-code-credentials';
 import { ThemeService } from '@theia/core/lib/browser/theming';
 import { studioThemeId } from './theme/studio-color-themes';
 import { ApplicationShell } from '@theia/core/lib/browser/shell/application-shell';
@@ -42,12 +45,13 @@ import { OpenInEditorFrontendController } from './open-in-editor-controller';
 import { StudioApi } from './studio-api';
 import { planTheiaAi, StudioLlmClientConfig, studioLlmBase } from './studio-llm-config';
 import { PerspectiveService } from '@theia/core/lib/browser/perspective-service';
-import { DOCUMENTS_PERSPECTIVE_ID } from '../common/studio-modes';
+import { DOCUMENTS_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID } from '../common/studio-modes';
 import { StudioRuntimeService, type StudioRuntimeSession } from '../common/studio-protocol';
 import { StudioDocumentOpener } from './studio-document-opener';
 import { StudioWorkspaceName } from './studio-workspace-name';
 import { StudioDocumentResourceResolver } from './studio-document-resource';
 import { FRAME_V1, FRAME_V2, frameType, readFrameType } from '../common/ide-bridge-names';
+import { PortalOpenRequests } from './portal-open-requests';
 
 /**
  * The person the portal has signed in, as `studio.init` and `studio.token`
@@ -190,6 +194,9 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
 
     // Optional: an application without perspectives still opens documents, it
     // just does not rearrange itself around them.
+    @inject(PortalOpenRequests) @optional()
+    protected readonly openRequests: PortalOpenRequests | undefined;
+
     @inject(PerspectiveService) @optional()
     protected readonly perspectives: PerspectiveService | undefined;
 
@@ -199,6 +206,11 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
     @inject(StudioRuntimeService)
     protected readonly runtime: StudioRuntimeService;
 
+    @inject(RemoteConnectionProvider)
+    protected readonly remote: ServiceConnectionProvider;
+
+    protected openCodeCredentials: RpcProxy<OpenCodeCredentials> | undefined;
+    protected openCodeToken = '';
     protected readonly toDispose = new DisposableCollection();
     /** See [`openWhenLayoutReady`]. */
     protected layoutReady = false;
@@ -309,6 +321,9 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
                 void this.configureTheiaAi(msg.apiToken);
             }
             if (msg.type === 'studio.init' || msg.type === 'studio.token') {
+                if (typeof msg.apiToken === 'string') {
+                    this.updateOpenCodeToken(msg.apiToken);
+                }
                 // Restated on every silent renew, not only at the handshake: a
                 // hosted session outlives a token, and the person can change
                 // under a live page when the portal posts a different one.
@@ -382,12 +397,7 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
                 // and the IDE edit one row rather than two copies.
                 const ref = { workspaceId: msg.workspaceId, documentId: msg.documentId };
                 const title = msg.title;
-                // Asking to edit a document IS the request for the documents
-                // mode — the portal does not have to say both, and a person
-                // who came to write should not have to rearrange the workbench
-                // first. Switching before the open also decides which editor
-                // takes the file: the handlers arbitrate on the active
-                // perspective (see MARKDOWN_PRIORITY).
+                // Switch to the writing layout before opening the document.
                 this.openWhenLayoutReady(() => void this.openDocumentInMode(ref, title));
             }
         };
@@ -440,30 +450,27 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
     }
 
     onStop(): void {
+        this.openCodeToken = '';
         this.toDispose.dispose();
     }
 
-    /** Put the workbench in the documents mode, then open the document. */
-    /**
-     * A file the portal asked for, in the mode that asking implies.
-     *
-     * Only for Markdown, and that restraint is the point. Two editors claim a
-     * `.md` file and the active perspective decides between them: the studio
-     * editor at 600 in the workbench and 400 in documents, the product's rich
-     * surface — the one with diagrams, comments and suggestions — at 500. So
-     * the same file opens in a different editor depending on a mode the person
-     * never chose, and from the portal they had no way to choose it.
-     *
-     * Asking to edit a document from the portal IS the request for the
-     * documents mode, exactly as `studio.openDocument` already treats it. This
-     * is the same sentence applied to a file in a checkout rather than a row in
-     * the documents gear.
-     *
-     * Everything else opens where it is: switching perspective for a `.rs`
-     * file would rearrange the workbench under somebody who came to read code,
-     * and nothing arbitrates on perspective for those anyway — Monaco wins
-     * because Monaco is what wins for them.
-     */
+    protected updateOpenCodeToken(token: string): void {
+        this.openCodeToken = token;
+        if (!this.openCodeCredentials) {
+            this.openCodeCredentials = this.remote.createProxy<OpenCodeCredentials>(openCodeCredentialsPath);
+            this.toDispose.push(this.openCodeCredentials.onDidOpenConnection(() => this.sendOpenCodeToken()));
+        }
+        this.sendOpenCodeToken();
+    }
+
+    protected sendOpenCodeToken(): void {
+        void this.openCodeCredentials?.setToken(this.openCodeToken).catch(() => {
+            console.warn('[studio] Could not update OpenCode credentials');
+        });
+    }
+
+    /** Markdown opened from the portal gets a writing perspective before the
+     * opener selects an editor. Source code stays in the current perspective. */
     /**
      * A product the portal asked for, in the Gearbox perspective and opened
      * through Gearbox. Falls back to opening the description as a file when
@@ -478,11 +485,17 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
         }
     }
 
+    protected documentPerspective(): string {
+        return this.perspectives?.getRegisteredPerspectives().some(p => p.id === SPECIFICATION_PERSPECTIVE_ID)
+            ? SPECIFICATION_PERSPECTIVE_ID : DOCUMENTS_PERSPECTIVE_ID;
+    }
+
     protected async openFileInMode(relativePath: string): Promise<void> {
         if (isMarkdownPath(relativePath)) {
             try {
-                if (this.perspectives && this.perspectives.getActivePerspectiveId() !== DOCUMENTS_PERSPECTIVE_ID) {
-                    await this.perspectives.switchPerspective(DOCUMENTS_PERSPECTIVE_ID);
+                const target = this.documentPerspective();
+                if (this.perspectives && this.perspectives.getActivePerspectiveId() !== target) {
+                    await this.perspectives.switchPerspective(target);
                 }
             } catch (e) {
                 // A perspective that will not switch is not a reason to refuse
@@ -499,8 +512,9 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
         title: string | undefined,
     ): Promise<void> {
         try {
-            if (this.perspectives && this.perspectives.getActivePerspectiveId() !== DOCUMENTS_PERSPECTIVE_ID) {
-                await this.perspectives.switchPerspective(DOCUMENTS_PERSPECTIVE_ID);
+            const target = this.documentPerspective();
+            if (this.perspectives && this.perspectives.getActivePerspectiveId() !== target) {
+                await this.perspectives.switchPerspective(target);
             }
         } catch (error) {
             // A layout that would not rearrange is no reason to withhold the
@@ -519,6 +533,7 @@ export class PortalBridgeContribution implements FrontendApplicationContribution
      * the portal asked for is the thing on top.
      */
     protected openWhenLayoutReady(open: () => void): void {
+        this.openRequests?.note();
         if (this.layoutReady) {
             open();
             return;

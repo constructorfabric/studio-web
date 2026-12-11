@@ -1,0 +1,12 @@
+{
+  "manifest_version": "1",
+  "slug": "my-kit",
+  "name": "My kit",
+  "description": "A kit from its own repository: one project tab.",
+  "publisher": "Acme",
+  "version": "0.1.0",
+  "kit_api": 1,
+  "editions": ["studio", "glasshouse"],
+  "levels": ["organization", "project"],
+  "docs": ["README.md"]
+}

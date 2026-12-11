@@ -1,0 +1,113 @@
+/**
+ * @jest-environment node
+ */
+import { AgentRuns, CodexClient, CodexClientOptions, CodexThreadOptions, stepOf } from './agent-runs';
+
+/** A Codex that plays back `events` and records how it was made and asked. */
+function fakeCodex(events: object[], seen: { options?: CodexClientOptions; thread?: CodexThreadOptions; resumed?: string; prompt?: string }) {
+    return async (options: CodexClientOptions): Promise<CodexClient> => {
+        seen.options = options;
+        const thread = (id: string | null) => ({
+            id,
+            runStreamed: async (input: string) => {
+                seen.prompt = input;
+                return { events: (async function* () { for (const e of events) { yield e as never; } })() };
+            }
+        });
+        return {
+            startThread: o => { seen.thread = o; return thread('t-new'); },
+            resumeThread: (id, o) => { seen.thread = o; seen.resumed = id; return thread(id); }
+        };
+    };
+}
+
+async function settle(runs: AgentRuns, runId: string, owner = 'alice') {
+    for (let i = 0; i < 50; i++) {
+        const snapshot = runs.get({ runId, owner });
+        if (snapshot.status !== 'running') {
+            return snapshot;
+        }
+        await new Promise(r => setTimeout(r, 5));
+    }
+    throw new Error('the run did not settle');
+}
+
+describe('AgentRuns (ADR-0082)', () => {
+    it("runs the IDE's Codex with the caller's token and Studio's endpoint, read-only by default", async () => {
+        const seen: Parameters<typeof fakeCodex>[1] = {};
+        const runs = new AgentRuns(fakeCodex([
+            { type: 'thread.started', thread_id: 't-1' },
+            { type: 'item.completed', item: { type: 'command_execution', command: 'grep -rn Copyable docs', exit_code: 0 } },
+            { type: 'item.completed', item: { type: 'agent_message', text: 'It is in template-mfe-demo/PRD.md, section 4.2.' } },
+            { type: 'turn.completed', usage: {} }
+        ], seen), { THEIA_CODEX_PATH: '/usr/local/bin/codex-studio', OPENAI_BASE_URL: 'http://gw/providers/openai' });
+
+        const started = runs.ask({ prompt: ' find the copyable section ', token: 'jwt-1', owner: 'alice' });
+        expect(started.status).toBe('running');
+        const done = await settle(runs, started.runId);
+
+        expect(done.status).toBe('done');
+        expect(done.answer).toBe('It is in template-mfe-demo/PRD.md, section 4.2.');
+        expect(done.threadId).toBe('t-1');
+        expect(done.steps).toEqual([{ kind: 'command', summary: 'grep -rn Copyable docs' }]);
+        expect(seen.prompt).toBe('find the copyable section');
+        expect(seen.options).toEqual({
+            codexPathOverride: '/usr/local/bin/codex-studio', apiKey: 'jwt-1', baseUrl: 'http://gw/providers/openai'
+        });
+        expect(seen.thread).toEqual({ sandboxMode: 'read-only', skipGitRepoCheck: true });
+        expect(JSON.stringify(done)).not.toContain('jwt-1');
+    });
+
+    it('continues a conversation by its thread id, writing only when asked to', async () => {
+        const seen: Parameters<typeof fakeCodex>[1] = {};
+        const runs = new AgentRuns(fakeCodex([
+            { type: 'item.completed', item: { type: 'file_change', changes: [{ path: 'PRD.md', kind: 'update' }] } },
+            { type: 'item.completed', item: { type: 'agent_message', text: 'Removed.' } },
+            { type: 'turn.completed', usage: {} }
+        ], seen), {});
+        const started = runs.ask({ prompt: 'remove it', token: 'jwt', owner: 'alice', threadId: 't-1', sandbox: 'workspace-write' });
+        const done = await settle(runs, started.runId);
+        expect(seen.resumed).toBe('t-1');
+        expect(seen.thread).toEqual({ sandboxMode: 'workspace-write', skipGitRepoCheck: true });
+        expect(done.steps).toEqual([{ kind: 'file_change', summary: 'update PRD.md' }]);
+        expect(done.threadId).toBe('t-1');
+    });
+
+    it('says why a turn failed', async () => {
+        const runs = new AgentRuns(fakeCodex([{ type: 'turn.failed', error: { message: '403 MODEL_NOT_ALLOWED' } }], {}), {});
+        const started = runs.ask({ prompt: 'q', token: 'jwt', owner: 'alice' });
+        const failed = await settle(runs, started.runId);
+        expect(failed.status).toBe('failed');
+        expect(failed.error).toBe('403 MODEL_NOT_ALLOWED');
+    });
+
+    it('refuses a question without a token, a caller or words', () => {
+        const runs = new AgentRuns(fakeCodex([], {}), {});
+        expect(() => runs.ask({ prompt: 'q', token: ' ', owner: 'alice' })).toThrow(/caller's own credential/);
+        expect(() => runs.ask({ prompt: 'q', token: 'jwt', owner: '' })).toThrow(/belongs to the person/);
+        expect(() => runs.ask({ prompt: '  ', token: 'jwt', owner: 'alice' })).toThrow(/empty/);
+    });
+
+    it("does not show one person's run to another", async () => {
+        const runs = new AgentRuns(fakeCodex([{ type: 'turn.completed', usage: {} }], {}), {});
+        const started = runs.ask({ prompt: 'q', token: 'jwt', owner: 'alice' });
+        expect(() => runs.get({ runId: started.runId, owner: 'bob' })).toThrow(/no agent run/);
+        expect(() => runs.get({ runId: 'nope', owner: 'alice' })).toThrow(/no agent run/);
+    });
+
+    it('keeps the agent to two turns at once in a session', () => {
+        const never = async (): Promise<CodexClient> => new Promise(() => undefined);
+        const runs = new AgentRuns(never, {});
+        runs.ask({ prompt: 'a', token: 'jwt', owner: 'alice' });
+        runs.ask({ prompt: 'b', token: 'jwt', owner: 'bob' });
+        expect(() => runs.ask({ prompt: 'c', token: 'jwt', owner: 'alice' })).toThrow(/already answering 2/);
+    });
+});
+
+describe('stepOf', () => {
+    it("leaves the agent's own words and reasoning out of the steps", () => {
+        expect(stepOf({ type: 'agent_message', text: 'hi' })).toBeUndefined();
+        expect(stepOf({ type: 'reasoning', text: 'thinking' })).toBeUndefined();
+        expect(stepOf({ type: 'command_execution', command: 'false', exit_code: 1 })).toEqual({ kind: 'command', summary: 'false (exit 1)' });
+    });
+});

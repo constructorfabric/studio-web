@@ -108,7 +108,11 @@ export class IssuesApiService extends BaseApiService {
   /* ── writes ── */
 
   /** Read every document not yet read at its revision, on the caller's own model key. */
-  readonly startBuild = this.protocol(RestEndpointProtocol).mutation<SpecModelBuild, { project_id: string }>(
+  readonly startBuild = this.protocol(RestEndpointProtocol).mutation<
+    SpecModelBuild,
+    // `key`: the key the person picked (`GET /studio-llm/v1/keys`); absent is the first they have.
+    { project_id: string; key?: string }
+  >(
     'POST',
     `${DOCS}/builds`
   );

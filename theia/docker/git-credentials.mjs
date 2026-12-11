@@ -113,8 +113,9 @@ async function main() {
     if (!token) {
         return;
     }
-    // "oauth2" satisfies both GitHub and GitLab personal access tokens; the
-    // token is the password in either case.
+    // "oauth2" satisfies GitHub, GitLab and Gitea access tokens; the token is
+    // the password in each case. A host is compared with its port, so a
+    // stand's plain-http Gitea (glasshouse-gitea:3000) matches only itself.
     process.stdout.write(`username=oauth2\npassword=${token}\n`);
 }
 

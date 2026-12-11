@@ -551,6 +551,7 @@ and unscoped listings.
 | `POST` | `/studio-artifact-ingest/v1/files` | Register a file-storage object reference as a `file` node, idempotent by (project, path) | unstable |
 | `POST` | `/studio-artifact-ingest/v1/builds` | Record a build the IDE ran in the project `?project_id=` names: its start, or its end over its start (ADR-0045 phase 2); 404 when the caller does not reach the project | unstable |
 | `GET` | `/studio-artifact-ingest/v1/sources/clone-status` | `?project_id=`: one item per source in the project's config, in its order -- the last clone or fetch of it (`cloned`, `failed`, `never`), `at`, `by` (`desktop` through studio-git, `ide_session` at a session's launch), and for a failure its `cause` and the `action` that fixes it, each also as a sentence. 404 when the caller does not reach the project's config, 503 without the gear's database. The Sources tab's Clone column and the `project_sources` MCP tool. Issue #1071 | unstable |
+| `GET` | `/studio-artifact-ingest/v1/sources/languages` | `?project_id=`: one item per source in the project's config, in its order -- the languages of the commit its last sync read (`state` `counted`, `commit`, `computed_at`, `total_bytes`, `languages: [{name, kind, bytes, files, share}]`, biggest first; `never` before the source has a checkout here) -- and `project.languages`, the sources summed. `kind` is linguist's `programming`, `markup`, `data` or `prose`. 404 when the caller does not reach the project's config, 503 without the gear's database. The Overview's Languages card (activity-mfe `overviewLanguages`, the Git kit's) | unstable |
 | `POST` | `/studio-artifact-ingest/v1/builds/dispatch` | Build in CI: start the `?project_id=` project's build workflow (`project.config` `build`) or the one named, through that repository's connection -- only one the organization owns (`CONNECTION_NOT_OWNED`); a provider's refusal is 400 `CI_REFUSED` (ADR-0045 phase 3) | unstable |
 
 Without a connector driver linked the routes stay mounted and answer 503 with
@@ -727,6 +728,37 @@ own sync is not recorded here: it is the repository node's `synced_at`.
 | repository | state | channel | cause |
 |--------|--------|--------|--------|
 | `github.com/acme/web` | `failed` | `ide_session` | `connection_not_found` |
+
+#### Table: studio_source_languages
+
+**ID**: `cpt-studio-dbtable-source-languages`
+
+**Schema**:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `tenant_id` | UUID | the project |
+| `repository` | TEXT | keyed as `studio_source_clone_status.repository` |
+| `commit_sha` | TEXT | the full SHA the languages were counted at |
+| `computed_at_ms` | BIGINT | when |
+| `languages` | JSONB | `[{name, kind, bytes, files, share}]`, biggest first |
+
+**PK**: `(tenant_id, repository)`
+
+**Constraints**: none beyond the key.
+
+**Additional info**: A cache, counted once per synced commit
+(`source_languages.rs`): the sync counts right after it marks the commit it
+read, and the languages route counts a source whose row is missing or names
+another commit than its checkout now holds. The count (`languages.rs`) is
+linguist's, by name only: bytes per language from `git ls-tree -r -l` of that
+commit, by file name and extension from a data table; vendored directories
+(`node_modules`, `vendor`, `dist`, `build`, `target`, `bin`, `obj`, …),
+generated files (lockfiles, `*.min.js`, `*.Designer.cs`, …), files over 1 MiB
+and binaries (a NUL in the first 8000 bytes, read with one `git cat-file
+--batch`) left out; the root `.gitattributes`' `linguist-vendored`,
+`linguist-generated`, `linguist-documentation` and `linguist-language`
+override it per path. No content is read to guess a language.
 
 ### 3.8 Deployment Topology
 

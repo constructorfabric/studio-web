@@ -209,5 +209,6 @@ export function whatRunsWhere(deployments: readonly Deployment[]): ProjectRuns[]
 /** How an environment gives a product its database, in a few words. */
 export function databaseWord(e: Pick<DeployEnvironment, "database" | "kind">): string {
   if (e.database === "shared") return "a shared Postgres";
+  if (e.database === "off") return "no database";
   return e.kind === "research" ? "its own, in the application" : "its own, in the namespace";
 }

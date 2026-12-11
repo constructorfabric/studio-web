@@ -170,3 +170,25 @@
 .hidden {
   display: none;
 }
+
+/* A cell's second line: one line, cut with an ellipsis (the whole in its title). */
+.clip {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stack,
+.lead {
+  min-width: 0;
+}
+
+/* A row's actions on one line. */
+.actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}

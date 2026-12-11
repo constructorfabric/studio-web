@@ -85,6 +85,7 @@ pub(super) fn lost(
         images: record.images.clone(),
         chart_ref: record.chart_ref.clone(),
         chart_version: record.chart_version.clone(),
+        charts: Vec::new(),
         description_revision: None,
         place: record.place.clone(),
     })
@@ -319,6 +320,7 @@ impl EnvironmentService {
             action: DeploymentAction::Install,
             redeploy_of: None,
             preview: None,
+            components: Vec::new(),
         };
         self.research_deploy_of(ctx, org, project, &env, req, true)
             .await
@@ -417,6 +419,7 @@ impl EnvironmentService {
             action: DeploymentAction::Install,
             redeploy_of: None,
             preview: None,
+            components: Vec::new(),
         };
         // The description the build took (ADR-0053 §2), not a later one.
         let description = p.description_revision.zip(p.description_text.clone());

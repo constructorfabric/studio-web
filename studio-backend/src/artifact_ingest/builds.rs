@@ -77,6 +77,9 @@ pub struct BuildReport {
     /// The chart it published: `oci://…` and its version.
     pub chart_ref: Option<String>,
     pub chart_version: Option<String>,
+    /// Every chart of a build of several components (ADR-0054 §7), the
+    /// first being `chart_ref`'s; empty for a build of one chart.
+    pub charts: Vec<super::port::BuildChart>,
     /// The revision of the product description it was built with, which
     /// Studio keeps (ADR-0053 §2), beside `commit`.
     pub description_revision: Option<i64>,
@@ -148,6 +151,7 @@ pub fn manifest_report(
         images: m.images.into_iter().map(|i| (i.app, i.image)).collect(),
         chart_ref: m.chart.as_ref().map(|c| c.reference.clone()),
         chart_version: m.chart.map(|c| c.version),
+        charts: Vec::new(),
         description_revision: m.description_revision,
         place: Default::default(),
     })
@@ -466,6 +470,25 @@ pub fn record(
         put("images", json!(images));
     }
     put("chart", json!(chart));
+    if !report.charts.is_empty() {
+        let mut charts = Vec::new();
+        for c in report.charts.iter().take(MAX_OUTPUTS) {
+            let ok = super::port::BuildChart::of(&c.to_value()).is_some()
+                && c.reference.starts_with("oci://")
+                && c.reference.len() <= 300
+                && c.version.len() <= 128
+                && c.product.len() <= 100
+                && !c.product.chars().any(char::is_control);
+            if !ok {
+                return Err(BuildRefusal::Invalid(format!(
+                    "'{}' at '{}' is not a published chart",
+                    c.reference, c.version
+                )));
+            }
+            charts.push(c.to_value());
+        }
+        put("charts", json!(charts));
+    }
     // The description beside the code (ADR-0053 §2): what the start named,
     // unless the end names it again.
     put(

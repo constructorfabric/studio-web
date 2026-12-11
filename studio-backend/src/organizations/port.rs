@@ -62,7 +62,9 @@ pub use super::creation_port::{
 };
 /// Which parts of a project's status and delivery path a kit owns (ADR-0079
 /// §4): what a kit's gear registers so the core names no kit.
-pub use super::kit_parts::{PathStage, ProjectKitParts, stage as path_stage};
+pub use super::kit_parts::{
+    PathStage, ProjectKitParts, ProjectPathOwner, path_on, stage as path_stage,
+};
 /// The cost metering port (ADR-0079 §4): what a kit's gear registers to say
 /// what an organization spent.
 pub use super::metering_port::{CostMeter, MeterSource, Metered, MeteredItem};

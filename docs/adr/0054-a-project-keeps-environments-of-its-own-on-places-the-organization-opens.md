@@ -111,6 +111,24 @@ Both kinds give the same build record: images by digest, chart and version. So B
 
 A project of either kind may also build in its own CI and upload the manifest (ADR-0048 §5). Studio records that build the same way.
 
+#### 7a. A build of several repositories: components
+
+A project may be made of several repositories (`project.config` `sources[]`), and its product of parts that live in different ones: a frontend in one, a backend in another, each with its own Dockerfile, and a chart in one or both. So an own build is a list of **components**, one per repository that contributes:
+
+| A component has | Meaning |
+|---|---|
+| `source` | `full_path` of one of the project's repositories; absent means the home repository (the one the description travels with), which is what every build cloned before |
+| `images` | Its Dockerfiles, each path from that repository's root, with build args, stage and build secrets as before |
+| `chart` or `web` | Its chart folder in that repository, or Studio's default chart for its one image |
+
+`cache` stays one for the whole build. A build of one component of the home repository keeps the shape it always had (`images`, `chart`, `web` at the top), so records and older builder images read it unchanged; any other build is written as `components`. Each component names a different repository; applications and image names are unique across the build; each chart's name is unique, because it is a release.
+
+**Build.** One Job clones every repository a component uses, each with its own connection's credentials (connections may differ; tokens reach `prepare` as numbered variables from the build's git Secret, never in its arguments). The build's `ref` is the home repository's; another repository takes the ref asked for it (`refs` in `POST /builds`, by `full_path`), else the branch its source names. All images are built and pushed with the first component's commit as their tag; in a build of several repositories each image is labelled with its own repository and commit (`org.opencontainers.image.source`/`.revision`). Each component publishes one chart, versioned by its repository's commit. The record keeps every repository's commit (`source_commits`), all images, the first chart in `chart_ref`/`chart_version` for readers that know one, and every chart in `charts` with its source, commit and applications.
+
+**Deploy.** A deploy of such a build installs one Helm release per component, named after its chart, into the environment's namespace, in component order; each release gets its own images and its own configuration secret. A binding's values are keyed by release when the build has more than one (`{ "<chart name>": { ... } }`); whatever names no release goes to the first, so a binding written for one release keeps working when a second is added. The deployment's state covers all releases: a failure names the release it stopped at. "Open the product" is the first release that reports an address. An uninstall removes every release the last install put there; a redeploy (rollback, promotion) installs all of them again.
+
+Nothing here knows a language, a file layout or a product: everything product-specific is in the project's build settings, its bindings or its repositories.
+
 A Constructor Research environment builds on gears only for now: Research builds images from files inside its own project, not from a cluster Job.
 
 ## Consequences

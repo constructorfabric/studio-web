@@ -236,6 +236,10 @@ export interface IdeBuild {
   /** The chart it published, when it published one (ADR-0048). */
   chartRef: string | null;
   chartVersion: string | null;
+  /** A build of several repositories (ADR-0054 §7): every chart it
+   *  published, one per component, the first being `chartRef`'s; absent or
+   *  empty for a build of one chart. */
+  charts?: { product: string; reference: string; version: string; source: string | null; apps: string[] }[];
   /** The images it published, by application. */
   images: { app: string; image: string }[];
   /** The step a Studio build is in while it runs: `prepare`, `build` or
@@ -389,6 +393,16 @@ export function ideBuildsOf(nodes: readonly ArtifactNode[]): IdeBuild[] {
         outputs: Array.isArray(v.outputs) ? v.outputs.filter((o): o is string => typeof o === "string") : [],
         chartRef: str((v.chart as Record<string, unknown> | undefined)?.reference),
         chartVersion: str((v.chart as Record<string, unknown> | undefined)?.version),
+        charts: Array.isArray(v.charts)
+          ? v.charts.flatMap((c) => {
+              const r = c as Record<string, unknown>;
+              const product = str(r?.product);
+              const reference = str(r?.reference);
+              const version = str(r?.version);
+              const apps = Array.isArray(r?.apps) ? r.apps.filter((a): a is string => typeof a === "string") : [];
+              return product && reference && version ? [{ product, reference, version, source: str(r?.source), apps }] : [];
+            })
+          : [],
         images: Array.isArray(v.images)
           ? v.images.flatMap((i) => {
               const r = i as Record<string, unknown>;

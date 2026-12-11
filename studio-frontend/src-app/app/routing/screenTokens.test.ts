@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { listMfePackages } from '../../../scripts/lib/kits-layout.mjs';
 import { parseGrammar, serializeGrammar, type ExtensionToken } from '@gears-frontx/routing';
 import { screen } from '@frontx-test-utils/screenFixture';
 import { SCREEN_DOMAIN_KEY } from './route';
@@ -82,10 +83,12 @@ describe('entryTokenOf', () => {
 });
 
 describe('the real manifests', () => {
-  const packagesDir = join(dirname(fileURLToPath(import.meta.url)), '../../mfe_packages');
-  const extensions = readdirSync(packagesDir)
-    .filter((dir) => existsSync(join(packagesDir, dir, 'mfe.json')))
-    .flatMap((dir) => (JSON.parse(readFileSync(join(packagesDir, dir, 'mfe.json'), 'utf-8')).extensions ?? []) as StudioScreenExtension[])
+  // studio-frontend's src-app/mfe_packages and a kit's ../kits/<slug>/mfe.
+  const frontend = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+  const extensions = listMfePackages(frontend)
+    .map((mfe) => join(mfe.dir, 'mfe.json'))
+    .filter((file) => existsSync(file))
+    .flatMap((file) => (JSON.parse(readFileSync(file, 'utf-8')).extensions ?? []) as StudioScreenExtension[])
     .filter((extension) => extension.domain === 'gts.frontx.mfes.ext.domain.v1~frontx.screensets.layout.screen.v1');
 
   // The library is the judge of a token, not `ROUTE_NAME`: a screen whose token

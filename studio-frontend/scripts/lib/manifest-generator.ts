@@ -198,6 +198,11 @@ export class ManifestGenerator {
   private readonly globalBaseUrl: string | null;
   private readonly globalBasePath: string | null;
   private readonly mfeManifestPath: string;
+  /**
+   * Packages outside `mfePackagesDir`: a kit's MFE in its own folder,
+   * `../kits/<slug>/mfe` (scripts/lib/kits-layout.mjs), by package name.
+   */
+  private readonly extraPackages: ReadonlyArray<{ name: string; dir: string }>;
 
   // Packages to skip (hidden dirs, non-MFE directories)
   private static readonly EXCLUDED = new Set(['.git', '.DS_Store']);
@@ -208,7 +213,9 @@ export class ManifestGenerator {
     mfeManifestPath: string,
     globalBaseUrl: string | null,
     globalBasePath: string | null,
+    extraPackages: ReadonlyArray<{ name: string; dir: string }> = [],
   ) {
+    this.extraPackages = extraPackages;
     this.mfePackagesDir = mfePackagesDir;
     this.outputFile = outputFile;
     this.mfeManifestPath = mfeManifestPath;
@@ -239,20 +246,32 @@ export class ManifestGenerator {
   }
 
   private discoverPackages(): string[] {
-    if (!existsSync(this.mfePackagesDir)) {
-      return [];
-    }
-    return readdirSync(this.mfePackagesDir).filter((dir) => {
-      if (ManifestGenerator.EXCLUDED.has(dir) || dir.startsWith('.')) {
-        return false;
-      }
-      const pkgPath = join(this.mfePackagesDir, dir);
-      return existsSync(join(pkgPath, 'mfe.json'));
-    });
+    const inDir = existsSync(this.mfePackagesDir)
+      ? readdirSync(this.mfePackagesDir).filter((dir) => {
+          if (ManifestGenerator.EXCLUDED.has(dir) || dir.startsWith('.')) {
+            return false;
+          }
+          const pkgPath = join(this.mfePackagesDir, dir);
+          return existsSync(join(pkgPath, 'mfe.json'));
+        })
+      : [];
+    const extra = this.extraPackages
+      .filter((p) => existsSync(join(p.dir, 'mfe.json')))
+      .map((p) => p.name);
+    if (extra.length === 0) return inDir;
+    return [...inDir, ...extra].sort();
+  }
+
+  /** A package's folder: its own for an extra package, else under mfePackagesDir. */
+  private packagePath(packageDir: string): string {
+    return (
+      this.extraPackages.find((p) => p.name === packageDir)?.dir ??
+      join(this.mfePackagesDir, packageDir)
+    );
   }
 
   private processPackage(packageDir: string): OutMfeManifestConfig {
-    const pkgPath = join(this.mfePackagesDir, packageDir);
+    const pkgPath = this.packagePath(packageDir);
     let rawMfeJson: RawMfeJson;
     try {
       rawMfeJson = JSON.parse(readFileSync(join(pkgPath, 'mfe.json'), 'utf-8')) as RawMfeJson;

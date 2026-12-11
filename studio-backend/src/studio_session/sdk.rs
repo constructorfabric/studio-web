@@ -102,6 +102,45 @@ impl StudioSessionDiscoveryClientV1 for StudioSessionDiscoveryLocalClient {
     }
 }
 
+/// The model names a session's agents ask for when their calls go out on a
+/// model gateway with an allow-list: `ANTHROPIC_MODEL=…`,
+/// `STUDIO_CODEX_MODEL=…`. Contributed by the kit that proxies model calls;
+/// absent, a session sets none. Only names, never a key.
+#[async_trait]
+pub trait SessionModelNames: Send + Sync {
+    async fn model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String>;
+}
+
+/// The sessions of a project that is being deleted, for studio-organizations:
+/// every IDE session of it ends before its tenant goes, so nothing keeps
+/// running — and keeps a clone of its repositories — in a project nobody can
+/// reach any more. Registered only where container sessions run; absent, there
+/// is nothing to end.
+#[async_trait]
+pub trait ProjectSessionsClientV1: Send + Sync {
+    /// End every session of `project_id`, whoever it is for. The caller has
+    /// already been authorized for the project's deletion. Answers how many.
+    async fn end_project_sessions(&self, project_id: Uuid) -> anyhow::Result<usize>;
+}
+
+/// In-process implementation over the live [`SessionService`].
+pub struct ProjectSessionsLocalClient {
+    service: Arc<SessionService>,
+}
+
+impl ProjectSessionsLocalClient {
+    pub fn new(service: Arc<SessionService>) -> Self {
+        Self { service }
+    }
+}
+
+#[async_trait]
+impl ProjectSessionsClientV1 for ProjectSessionsLocalClient {
+    async fn end_project_sessions(&self, project_id: Uuid) -> anyhow::Result<usize> {
+        self.service.end_all_of(project_id).await
+    }
+}
+
 /// The desktop sessions (ADR-0027 §4–5), for the bridge: a desktop posts its
 /// events, and the portal sends it commands, under the member's own token and
 /// the lease's id — no S2S token exists for a session the backend never

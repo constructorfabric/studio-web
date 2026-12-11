@@ -35,6 +35,11 @@
             },
             "required": ["level", "route", "label", "placement", "order", "kit", "modelTab", "entry"]
           }
+        },
+        "refused": {
+          "type": "object",
+          "additionalProperties": { "enum": ["construct_browser"] },
+          "$comment": "Routes that show but this browser may not open, by why: construct_browser where the deployment opens the IDE only in Construct Browser (studio_session/device.rs) and this is another browser. A screen shows the button disabled with the reason. Absent: nothing is refused."
         }
       },
       "required": ["routes", "kits"]

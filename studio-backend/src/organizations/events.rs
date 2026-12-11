@@ -15,7 +15,7 @@ use crate::studio_events::{StudioEvent, StudioEventPublisher};
 pub const RENAMED: &str = "tenant.renamed";
 /// A tenant's logo was set or removed.
 pub const LOGO_CHANGED: &str = "tenant.logo_changed";
-/// An organization was deleted.
+/// An organization, a workspace or a project was deleted.
 pub const DELETED: &str = "tenant.deleted";
 /// A grant of the organization's access config changed.
 pub const ACCESS_CHANGED: &str = "tenant.access_changed";

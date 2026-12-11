@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use super::driver::LaunchStage;
 use super::service::SessionService;
 use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 
@@ -51,6 +52,13 @@ const ATTEMPT_DEADLINE: Duration = Duration::from_secs(3 * 60);
 /// How often the session is probed. The same second the browser used: this is
 /// a TCP connect against a port that is about to open.
 const PROBE_EVERY: Duration = Duration::from_secs(1);
+
+/// The run's phase while its session starts: the driver's stage
+/// (`scheduling`, `attaching_volume`, `starting_editor`), or `starting` when
+/// the driver cannot say. A wire contract: the portal words each one.
+fn starting_phase(stage: Option<LaunchStage>) -> &'static str {
+    stage.map_or("starting", LaunchStage::as_str)
+}
 
 /// Which session this run is waiting for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,7 +90,7 @@ impl TaskHandler for SessionReadyTask {
         };
 
         let started = Instant::now();
-        let mut announced_starting = false;
+        let mut announced: Option<&'static str> = None;
 
         loop {
             if ctx.cancelled() {
@@ -118,9 +126,13 @@ impl TaskHandler for SessionReadyTask {
                     );
                 }
                 "starting" => {
-                    if !announced_starting {
-                        announced_starting = true;
-                        ctx.progress("starting").await;
+                    // The step the portal's loader shows: how far the Pod has
+                    // come, where the driver can tell, else plain `starting`.
+                    // Written only when it changes — one UPDATE and one event each.
+                    let phase = starting_phase(self.service.launch_stage(payload.session_id).await);
+                    if announced != Some(phase) {
+                        announced = Some(phase);
+                        ctx.progress(phase).await;
                     }
                 }
                 // Stopped, or a state a newer driver reports: either way the
@@ -148,5 +160,25 @@ impl TaskHandler for SessionReadyTask {
                 () = ctx.cancel.cancelled() => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LaunchStage, starting_phase};
+
+    /// The portal words these four; renaming one silently drops its step.
+    #[test]
+    fn the_phase_is_the_drivers_stage_or_plain_starting() {
+        assert_eq!(starting_phase(None), "starting");
+        assert_eq!(starting_phase(Some(LaunchStage::Scheduling)), "scheduling");
+        assert_eq!(
+            starting_phase(Some(LaunchStage::AttachingVolume)),
+            "attaching_volume"
+        );
+        assert_eq!(
+            starting_phase(Some(LaunchStage::StartingEditor)),
+            "starting_editor"
+        );
     }
 }

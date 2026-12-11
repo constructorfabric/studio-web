@@ -4,8 +4,8 @@
  * it is (the chips it had), header sort by component and whose, pages, the
  * list's empty state, the portal theme. A click on a row says why it is there;
  * Create a gear, Open in the catalogue, Make it a gear and Put it into the
- * product sit in its actions. What a row opens shows under the list: the kit's
- * grid has no detail row.
+ * product sit in its actions. What a row opens shows in place, under that row
+ * (the shared GridRowDetail).
  */
 
 import React, { useMemo } from 'react';
@@ -22,6 +22,7 @@ import {
   GridClearFilters,
   GridEmpty,
   ListGrid,
+  type GridRowDetailOptions,
   createGridCells,
   tagGroupChoice,
   useLocalGridLoad,
@@ -115,7 +116,13 @@ const RowActions: React.FC<{ item: InventoryGridRow }> = ({ item: r }) => {
         </Button>
       )}
       {r.role === 'could' && (
-        <Button type="button" size="sm" variant="ghost" onClick={() => onToggleCandidate(r.key)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-expanded={opened === r.key}
+          onClick={() => onToggleCandidate(r.key)}
+        >
           {opened === r.key ? t('hide') : t('make_gear')}
         </Button>
       )}
@@ -156,7 +163,9 @@ export const InventoryGrid: React.FC<{
   rows: InventoryRow[];
   cells: InventoryCells;
   onToggle: (row: InventoryGridRow) => void;
-}> = ({ rows, cells, onToggle }) => {
+  /** What a row opens under itself. */
+  detail?: GridRowDetailOptions<InventoryGridRow>;
+}> = ({ rows, cells, onToggle, detail }) => {
   const { t } = cells;
   const gridRows = useMemo<InventoryGridRow[]>(() => rows.map((r) => ({ ...r, id: r.key })), [rows]);
   const { load, reloadBridge } = useLocalGridLoad(gridRows, OPTIONS);
@@ -193,6 +202,7 @@ export const InventoryGrid: React.FC<{
         empty={InventoryEmpty}
         unsortable={['answers', 'product', 'runs', 'code', 'state']}
         minWidth="64rem"
+        detail={detail}
       >
         <DataGridRowClickPlugin<InventoryGridRow> click={onToggle} />
         <DataGridRowActionsPlugin<InventoryGridRow> component={RowActions} />

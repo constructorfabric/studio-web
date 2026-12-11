@@ -70,3 +70,21 @@ response	GET /studio-organizations/v1/overview	waiting_on.count	u32	optional
 response	GET /studio-organizations/v1/overview	waiting_on.oldest_days	u32	optional
 response	GET /studio-organizations/v1/overview	waiting_on.person_id	String	optional
 response	GET /studio-organizations/v1/overview	waiting_on.who	String	optional
+
+# 2026-12-03: two answers added earlier the same day (never released) keep one top-level collection, items (B1): project languages under project.languages, other repositories refs under sources.items. Only the portal reads them, in the same change. Agreed by Andrej Kuchma.
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages	Vec<{}>	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.bytes	u64	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.files	u32	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.kind	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.name	String	always
+response	GET /studio-artifact-ingest/v1/sources/languages	project_languages.share	f64	always
+response	GET /studio-environments/v1/project-build/refs	sources	Vec<{}>	always
+response	GET /studio-environments/v1/project-build/refs	sources.base_branch	String	always
+response	GET /studio-environments/v1/project-build/refs	sources.fetch_warning	String	optional
+response	GET /studio-environments/v1/project-build/refs	sources.items.commit	String	always
+response	GET /studio-environments/v1/project-build/refs	sources.items.committed_at	String	optional
+response	GET /studio-environments/v1/project-build/refs	sources.items.name	String	always
+response	GET /studio-environments/v1/project-build/refs	sources.items.subject	String	optional
+response	GET /studio-environments/v1/project-build/refs	sources.repository	String	always
+response	GET /studio-environments/v1/project-build/refs	sources.suggested	String	always
+response	GET /studio-environments/v1/project-build/refs	sources.synced	bool	always

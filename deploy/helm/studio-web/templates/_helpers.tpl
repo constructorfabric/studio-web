@@ -40,3 +40,25 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "studio-web.researchRedirectUri" -}}
 {{- .Values.backend.research.redirectUri | default (printf "https://%s/connections/oauth/callback" .Values.global.hostname) -}}
 {{- end -}}
+
+{{/* The spec-graph service of this release (specGraph.enabled): its Service's address. */}}
+{{- define "studio-web.specGraphUrl" -}}
+{{- printf "http://%s-spec-graph:%v" (include "studio-web.fullname" .) .Values.specGraph.port -}}
+{{- end -}}
+
+{{/* The backend's gateway with /cf, as the spec-graph Pod reaches it: graph-storage and the Git proxy. */}}
+{{- define "studio-web.specGraphGatewayUrl" -}}
+{{- .Values.specGraph.gatewayUrl | default (printf "http://%s-backend/cf" (include "studio-web.fullname" .)) | trimSuffix "/" -}}
+{{- end -}}
+
+{{/* Keycloak's token endpoint of the realm, for the spec-graph service's own token: this release's
+     Keycloak inside the cluster when it runs one, else the public host. */}}
+{{- define "studio-web.specGraphTokenUrl" -}}
+{{- if .Values.specGraph.tokenUrl -}}
+{{- .Values.specGraph.tokenUrl -}}
+{{- else if .Values.keycloak.enabled -}}
+{{- printf "http://%s-keycloak%s/realms/%s/protocol/openid-connect/token" (include "studio-web.fullname" .) (.Values.keycloak.relativePath | trimSuffix "/") .Values.specGraph.realm -}}
+{{- else -}}
+{{- printf "https://%s/auth/realms/%s/protocol/openid-connect/token" (required "global.hostname (or specGraph.tokenUrl) is required for the spec-graph service" .Values.global.hostname) .Values.specGraph.realm -}}
+{{- end -}}
+{{- end -}}

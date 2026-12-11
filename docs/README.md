@@ -59,10 +59,19 @@ repository.
 - [roadmap-alignment.md](roadmap-alignment.md) — the Q3 roadmap against what the prototype has de-risked.
 - [gear-intelligence-sync.md](gear-intelligence-sync.md) — importing delivery evidence for the gear catalogue.
 - [kit-registry-prototype.md](kit-registry-prototype.md) — the kit registry's prototype slice.
+- [kits-in-their-own-repository.md](kits-in-their-own-repository.md) — a kit kept in its own repository: the SDK, build, pack and publish to `kit-dist`, the organization and platform shelves, editions (#1153).
 - [rendered-markdown-diff.md](rendered-markdown-diff.md) — two versions of a document rendered side by side: where it opens from, how it compares, how other extensions call it.
 - [project-and-product.md](project-and-product.md) — a proposal: a project, the product it makes, the links between them, and the documents checked against the product.
 - [project-domain-model.md](project-domain-model.md) — a proposal: the project domain model (what a project's documents say; not the Studio domain model), and where the documents disagree about it.
 - [glasshouse-plan.md](glasshouse-plan.md) — a proposal: Glasshouse (a vendor opens its code to partner companies) as a Studio installation with partnership kits, and what the core is missing for it.
+- [glasshouse/run.md](glasshouse/run.md) — the runbook: the Glasshouse demo locally (compose stand + kind cluster, local registry, traefik, `scripts/glasshouse/local-cluster.sh` and `local-setup.sh`) and in the cluster (`install.sh`), one build-and-deploy path, the same demo steps, the checklist still to run.
+- [glasshouse/test-rollout.md](glasshouse/test-rollout.md) — TEST switched to edition `glasshouse`: what TEST runs, Gitea beside it, the upgrade, connections, the frontx-showcase demo, rollback and the cluster-admin request.
+- [glasshouse/demo-b.md](glasshouse/demo-b.md) — Glasshouse demo B in our cluster: session sizing and Cargo cache, the deploy through the delivery kit, what a cluster administrator does, rehearsal and reset.
+- [glasshouse/construct-browser.md](glasshouse/construct-browser.md) — the IDE only in Construct Browser: the setting, what the backend and the portal check, and whether Construct's Glasshouse panel sends `Construct/<version>` on iframes, fetch and WebSockets.
+- [glasshouse/token-factory.md](glasshouse/token-factory.md) — Token Factory as Glasshouse's LLM provider: a `backend.llmGateways` entry (the installation's OpenAI-compatible gateway) or a model-gateway connection, and what we need from the Token Factory team (base URL, API flavour, auth header, model names, rate limits, usage in the answer).
+- [glasshouse/admin-request.md](glasshouse/admin-request.md) — the request to the cluster administrator for a Glasshouse installation on `webstudio`: namespace, capacity, DNS, RBAC, Postgres, Secrets, and the build namespace where the gear is compiled; `scripts/glasshouse/install.sh` checks each item.
+- [glasshouse/learn-demo.md](glasshouse/learn-demo.md) — the Glasshouse Learn track: Learn's `learner-app` fragment and playground built from the fork's own Dockerfile (in the cluster or with `learn-demo-local` on one host), served against `dev-constructor.dev`, the demo change (My progress M5), and the verification checklist.
+- [glasshouse/showcase-demo.md](glasshouse/showcase-demo.md) — FrontX showcase built and deployed with Studio's default chart (an own build that names no chart): the chart, the build's `web` section, the project build and binding, and the build size on TEST.
 - [spec-findings.md](spec-findings.md) — a proposal: what Studio reports about a specification, where in the text, and what a person can do with it.
 - [probe-calibration.md](probe-calibration.md) — measuring a findings producer against the fixes maintainers made after a snapshot (PROBE).
 - [mcp.md](mcp.md) — Studio over MCP: its domain model, requirements and spec-quality detectors as tools in an MCP client, with sign-in from the agent.
@@ -88,8 +97,10 @@ not maintained.
 - [theia-bridge-local-docker.md](theia-bridge-local-docker.md) — running the Theia bridge locally in Docker.
 - [graph-storage-quickstart.md](graph-storage-quickstart.md) — local graph-storage experiments with docker compose.
 - [insight-quickstart.md](insight-quickstart.md) — integrating with Constructor Insight.
+- [glasshouse/demo-a.md](glasshouse/demo-a.md) — the Glasshouse demo on one host: the Rust IDE image, pre-warm, `gear-demo-deploy`, fallback and reset.
 - [research-emulator.md](research-emulator.md) — a stand-in for Constructor Research (ADR-0049) until a stand can reach a real one: what it answers, the gateway check, running it in compose and on Kubernetes.
 - [desktop-contributing.md](desktop-contributing.md) — the rules for changing the desktop Studio.
+- [deploy/editions.md](deploy/editions.md) — deploying edition `studio` or `glasshouse` to DEV or TEST from GitHub Actions: the edition overlays, the glasshouse session image build, the registry variables, the guardrails, and the same by hand.
 - [deploy-k8s-cicd.md](deploy-k8s-cicd.md) — an earlier Kubernetes and CI/CD proposal; the current procedure is [`deploy/README.md`](../deploy/README.md) and [`deploy/PIPELINES.md`](../deploy/PIPELINES.md).
 - [verifying-the-collaboration-work.md](verifying-the-collaboration-work.md) — how to check the collaborative editing work end to end.
 

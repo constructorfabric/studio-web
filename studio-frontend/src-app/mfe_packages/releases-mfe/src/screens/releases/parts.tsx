@@ -21,7 +21,7 @@ import {
 } from '@gears-frontx/ui-kit';
 import { errorMessage, refusalText } from '@constructor-studio/mfe-shared';
 import { ReleasesApiService } from '../../api/ReleasesApiService';
-import type { Deployment } from '../../api/types';
+import type { Deployment, EnvironmentBinding } from '../../api/types';
 import { STATE_LABELS, stateTone } from '../../model/environments';
 import type { useReleasesTranslations } from '../../i18n';
 import styles from './ReleasesScreen.module.css';
@@ -48,6 +48,23 @@ export function useReleases(): ReleasesContextValue {
   const value = useContext(ReleasesContext);
   if (!value) throw new Error('useReleases outside the Releases screen');
   return value;
+}
+
+/** A project with its own build (ADR-0054 §7): one implicit profile, bound
+ *  by itself. Null for a project on gears, whose profiles a person binds. */
+export interface OwnBuildValue {
+  /** The project's bindings as the screen last read them. */
+  bindings: EnvironmentBinding[];
+  /** Studio's default chart runs the image: an address (`host`) is required. */
+  defaultChart: boolean;
+}
+
+const OwnBuildContext = createContext<OwnBuildValue | null>(null);
+
+export const OwnBuildProvider = OwnBuildContext.Provider;
+
+export function useOwnBuild(): OwnBuildValue | null {
+  return useContext(OwnBuildContext);
 }
 
 export function useApi(): ReleasesApiService {
@@ -106,6 +123,23 @@ export function StateBadge({ d }: { d: Deployment }) {
     <Badge variant={STATE_BADGE[stateTone(d.state)]} data-deployment-state={d.state}>
       {STATE_LABELS[d.state] ?? d.state}
     </Badge>
+  );
+}
+
+/** Where a deploy that succeeded answers, as the primary thing to do: a
+ *  button-like link that opens the running product in a new tab, and the
+ *  address beside it. Only an http(s) address is drawn. */
+export function OpenProduct({ url, label, hint }: { url: string | null | undefined; label: string; hint?: string }) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  return (
+    <p className={styles.openProductRow} data-open-product-row>
+      <a className={styles.openProduct} href={url} target="_blank" rel="noopener noreferrer" data-open-product>
+        {label}
+      </a>
+      <span className={styles.muted} title={hint}>
+        {url}
+      </span>
+    </p>
   );
 }
 

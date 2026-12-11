@@ -51,6 +51,7 @@ use uuid::Uuid;
 
 use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 
+use super::mirror_sync::MirrorSync;
 use super::service::IngestService;
 
 /// Task type. A wire contract: stored on every queued run.
@@ -377,6 +378,70 @@ impl TaskHandler for IngestTask {
         } else {
             None
         };
+        if let (Some(mirror_base_url), Some(platform_token)) =
+            (platform_base_url.as_deref(), platform_token.as_deref())
+            && !super::mirror_sync::mirror_already_synced(ctx.recorded.as_ref())
+        {
+            let credential_key = if token.is_empty() {
+                String::new()
+            } else {
+                match self
+                    .service
+                    .mirror_credential(
+                        payload.organization_id.unwrap_or(ctx.tenant),
+                        &payload.secret_ref,
+                        &token,
+                    )
+                    .await
+                {
+                    Ok(key) => key,
+                    Err(e) => {
+                        let error = format!("{e:#}");
+                        drop(progress);
+                        let _ = drain.await;
+                        return if permanent_token_error(&error) {
+                            TaskOutcome::Failed(error)
+                        } else {
+                            TaskOutcome::Retry(error)
+                        };
+                    }
+                }
+            };
+            let outcome = super::mirror_sync::sync_mirror(
+                mirror_base_url,
+                platform_token,
+                &credential_key,
+                &payload.repo_full_path,
+                ctx.recorded.as_ref(),
+                deadline,
+                &ctx.cancel,
+                &progress,
+            )
+            .await;
+            if !credential_key.is_empty()
+                && (!matches!(outcome, MirrorSync::StillRunning(_))
+                    || ctx.attempt >= self.max_attempts())
+                && let Err(e) = self.service.forget_mirror_credential(&credential_key).await
+            {
+                tracing::warn!(
+                    repo = %payload.repo_full_path,
+                    "studio-artifact-ingest: the mirror's copy of the token could not be deleted: {e:#}"
+                );
+            }
+            match outcome {
+                MirrorSync::Complete => {}
+                MirrorSync::Refused(why) => {
+                    drop(progress);
+                    let _ = drain.await;
+                    return TaskOutcome::Failed(why);
+                }
+                MirrorSync::NotYet(why) | MirrorSync::StillRunning(why) => {
+                    drop(progress);
+                    let _ = drain.await;
+                    return TaskOutcome::Retry(why);
+                }
+            }
+        }
         // A stop -- a person's cancel or a shutdown -- is never raced here:
         // dropping the sync between a graph write and its index write would
         // leave the index behind the graph. The sync reads the stop from

@@ -209,6 +209,8 @@ their journal and idempotency.
 | `GET` | `/studio-theia/v1/workspaces/{workspace_id}/operations?after_sequence=` | Operation events after a sequence | unstable |
 | `POST` | `/studio-theia/v1/workspaces/{workspace_id}/operations/{operation_id}/retry` | Retry a failed operation | unstable |
 | `POST` | `/studio-theia/v1/workspaces/{workspace_id}/open` | Reveal or open a file in the running IDE | unstable |
+| `POST` | `/studio-theia/v1/agent-runs?project_id=` | Ask the coding agent in the project's IDE session, as the caller (ADR-0082); 202 with the run | experimental |
+| `GET` | `/studio-theia/v1/agent-runs/{run_id}?project_id=` | Where an agent run stands: its answer, steps, or why it failed | experimental |
 | `POST` | `/studio-theia/v1/events` | The Theia to Studio ingress; anonymous to the platform, S2S-token-gated | unstable |
 
 The ingress path is configurable (`event_ingress_path`). The workspace routes

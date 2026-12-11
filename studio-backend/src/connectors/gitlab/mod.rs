@@ -670,7 +670,20 @@ impl ConnectorDriver for GitLabDriver {
         name: &str,
         private: bool,
     ) -> anyhow::Result<CreatedRepository> {
-        self.write_project(auth, owner, is_org, name, private).await
+        self.write_project(auth, owner, is_org, name, private, true)
+            .await
+    }
+
+    async fn create_empty_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<CreatedRepository> {
+        self.write_project(auth, owner, is_org, name, private, false)
+            .await
     }
 
     /* ── Outputs (outputs.rs) ── */

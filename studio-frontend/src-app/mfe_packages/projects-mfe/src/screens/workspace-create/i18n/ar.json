@@ -1,1 +1,12 @@
-{"title": "New workspace", "field_name": "Workspace name", "field_name_placeholder": "e.g. Platform", "field_name_hint": "Projects are created inside the workspace you are working in.", "cancel": "Cancel", "create": "Create workspace", "error_create": "Could not create the workspace.", "error_announce": "The workspace was created, but the app was not told about it.", "error_no_org": "No organization is in scope for this session.", "retry": "Try again"}
+{
+  "title": "مساحة عمل جديدة",
+  "field_name": "اسم مساحة العمل",
+  "field_name_placeholder": "مثال: المنصة",
+  "field_name_hint": "تُنشأ المشاريع داخل مساحة العمل التي تعمل فيها.",
+  "cancel": "إلغاء",
+  "create": "إنشاء مساحة العمل",
+  "error_create": "تعذّر إنشاء مساحة العمل.",
+  "error_announce": "تم إنشاء مساحة العمل، لكن لم يتم إبلاغ التطبيق بذلك.",
+  "error_no_org": "لا توجد مؤسسة ضمن نطاق هذه الجلسة.",
+  "retry": "حاول مرة أخرى"
+}

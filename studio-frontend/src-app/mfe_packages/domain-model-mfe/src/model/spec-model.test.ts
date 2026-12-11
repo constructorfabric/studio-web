@@ -196,6 +196,12 @@ describe("coverage and progress", () => {
     expect(buildLine(base)).toBe("Reading documents 1/4 · docs/PRD.md");
     expect(buildLine({ ...base, done: 4, candidates: 10, judged: 3 })).toBe("Checking disagreements 3/10");
     expect(buildLine({ ...base, running: false, error: "add a key" })).toBe("Stopped: add a key");
+    const ended = { ...base, running: false, current: null, done: 57, finished_at: "2026-12-01T10:00:00Z" };
+    expect(buildLine({ ...ended, failed: 57, error: "anthropic 401 Invalid Anthropic API Key" })).toBe(
+      "Failed: all 57 documents could not be read: anthropic 401 Invalid Anthropic API Key",
+    );
+    expect(buildLine({ ...ended, failed: 2, error: "503" })).toBe("Built 55 of 57 documents, 2 failed: 503");
+    expect(buildLine({ ...ended, failed: 0 })).toBe("Built 57 documents, checked 0 candidates");
   });
 
   it("sets backticked names as code and leaves a lone backtick alone", () => {

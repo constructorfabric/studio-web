@@ -639,9 +639,7 @@ pub enum FieldKind {
     Secret,
     /// An address.
     Url,
-    /// One of [`FormField::choices`]. No driver offers a choice yet; the
-    /// kind is part of the form's vocabulary so a client draws one when it does.
-    #[allow(dead_code)]
+    /// One of [`FormField::choices`] (a model gateway's API flavour).
     Select,
 }
 
@@ -736,12 +734,17 @@ impl FormField {
         self
     }
 
-    #[allow(
-        dead_code,
-        reason = "part of the form-field builder; no driver sets one yet"
-    )]
     pub fn placeholder(mut self, placeholder: &str) -> Self {
         self.placeholder = placeholder.to_owned();
+        self
+    }
+
+    /// A [`FieldKind::Select`]'s choices: value, then label.
+    pub fn choices(mut self, choices: &[(&str, &str)]) -> Self {
+        self.choices = choices
+            .iter()
+            .map(|(value, label)| ((*value).to_owned(), (*label).to_owned()))
+            .collect();
         self
     }
 
@@ -1718,6 +1721,23 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         ))
     }
 
+    /// [`Self::create_repository`] with no first commit: an empty repository
+    /// whose first push names its branches, for content that must arrive as
+    /// the repository's own first commit (a vendor snapshot). Defaulted to
+    /// [`Self::create_repository`]: a provider that cannot make an empty one
+    /// answers a repository with a first commit, which the caller builds on.
+    async fn create_empty_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<CreatedRepository> {
+        self.create_repository(auth, owner, is_org, name, private)
+            .await
+    }
+
     /// One GraphQL request, answered as the provider sent it. The reply's
     /// `errors` are the caller's to read: GraphQL answers 200 with them, and
     /// only the caller knows which ones mean "ask another way". Defaulted to
@@ -1791,3 +1811,10 @@ pub struct DriverRegistration {
     pub vendor: String,
     pub priority: i16,
 }
+
+/// Every driver one plugin registered under one instance id, when it
+/// registered several ([`super::plugin::register_drivers`]): one per
+/// provider an installation configures as data (its OpenAI-compatible
+/// gateways), each with its own provider id. Published beside the first of
+/// them, which is what the instance id resolves to alone.
+pub struct DriverSet(pub Vec<std::sync::Arc<dyn ConnectorDriver>>);

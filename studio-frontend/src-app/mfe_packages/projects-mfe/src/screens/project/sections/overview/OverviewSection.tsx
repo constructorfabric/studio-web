@@ -8,27 +8,38 @@
  *   1. ONE verdict — On track, At risk or Blocked — its reason in a phrase,
  *      "+N more below", and ONE primary action: the next step of the path
  *      (Open IDE once the path is done).
- *   2. The project's ONE path, sources to running product, as the shared
- *      `ProjectPath` draws it on Product and Releases too: the server's
- *      `stages`; from a server (or a kept status) without them, the old
- *      `path` and studio-environments' `GET /project-path` said as stages.
- *   3. Needs attention: the signals behind the verdict, worst first, one
+ *   2. The project's ONE path, sources to running product: the Git kit's,
+ *      in the `project.overview.lead` slot (activity-mfe `overviewPath`):
+ *      a Studio with no kits has no path to walk (2026-12-01).
+ *   3. What to do now: the signals behind the verdict, worst first, one
  *      sentence and one action a row; what the server could not read is
- *      named ("Not read: …"), never counted as nothing wrong.
+ *      named ("Not read: …"), never counted as nothing wrong; then the
+ *      project type's next steps (`WhatToDoNow`, `NextSteps`).
+ *
+ * Laid out like a repository's home page: a header row (the project, its
+ * verdict, the primary actions, when the status was computed), a wide main
+ * column — the `project.overview.lead` slot (the path), What to do now, the
+ * `project.overview.content` slot (cards) — and a narrow sidebar: About and
+ * Repositories, then the `project.overview.side` slot (the kits' compact
+ * sections: deployments, team, languages). Which column a kit's block goes in
+ * is the slot its manifest names; this screen names no kit. Where the screen
+ * is narrower than ~900px the sidebar goes below the main column.
  *
  * Actions open other screens through the shell (`openScreen`). A tab this
  * portal does not have yet (the pull requests list) gets no
  * button rather than a dead one (`routeFor`), and neither does a kit's tab
  * where that kit is not installed for the project (`useScreenAvailability`:
  * Specs, Activity, the Project domain model, Issues, Product, Releases are
- * kits' screens). The status is read again when a background run ends
- * (studio-events). A 503 is the server saying
+ * kits' screens). Where the deployment opens an IDE only in Construct
+ * Browser and this is another browser (`refusal`), Open IDE is shown
+ * disabled with the reason as its tooltip. The status is read again when a
+ * background run ends (studio-events). A 503 is the server saying
  * studio-mcp is down: shown as an error, not as an empty project.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { apiRegistry, useApiQuery, useMfeBridge } from '@gears-frontx/react';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
+import { Badge, Button, Skeleton } from '@gears-frontx/ui-kit';
 import {
   DerivedViewStrip,
   errorMessage,
@@ -39,20 +50,14 @@ import {
   useScreenAvailability,
   useStudioEventRefresh,
 } from '@constructor-studio/mfe-shared';
-import {
-  ProjectPath,
-  joinStages,
-  stagesFromDelivery,
-  stagesFromStatus,
-  stagesOf,
-  type PathStage,
-} from '@constructor-studio/mfe-shared/path';
-import { ProjectDeliveryApiService, ProjectStatusApiService } from '../../../../api/ProjectStatusApiService';
-import { LEVEL_TONE, VERDICT_VARIANT, nextStep, routeFor, type ProjectStatus } from '../../../../model/projectStatus';
+import { ProjectStatusApiService } from '../../../../api/ProjectStatusApiService';
+import { VERDICT_VARIANT, nextStep, routeFor, type ProjectStatus } from '../../../../model/projectStatus';
 import { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';
-import { PhaseChip } from './PhaseChip';
 import { NextSteps } from './NextSteps';
+import { ProjectAbout, ProjectRepositories, SOURCES_ROUTE } from './OverviewSidebar';
+import { useProjectType } from './useProjectType';
+import { WhatToDoNow } from './WhatToDoNow';
 
 type Text = ReturnType<typeof useOverviewSectionTranslations>['t'];
 
@@ -70,8 +75,12 @@ export const OverviewSection: React.FC<{
   projectId: string;
   /** The organization on screen: whose domain model a next step's `field:` is read from. */
   orgId?: string | null;
-}> = ({ projectId, orgId = null }) => {
+  /** The project's name and when it was made, as its tenant says: the header and About show them. */
+  projectName?: string | null;
+  createdAt?: string | null;
+}> = ({ projectId, orgId = null, projectName = null, createdAt = null }) => {
   const { t, loading } = useOverviewSectionTranslations();
+  const { type, config } = useProjectType(projectId, orgId);
   const bridge = useMfeBridge();
   const availability = useScreenAvailability();
   // The server names the kit each signal and step belongs to and leaves out
@@ -92,32 +101,6 @@ export const OverviewSection: React.FC<{
   // or the path: read the status again (the shell's live channel, scoped to
   // the organization on screen), keeping the old answer on screen meanwhile.
   useStudioEventRefresh(isRunEnding, () => void read.refetch());
-  // The path's stages are the server's. A status without them (a server
-  // before them, or one kept before them and not yet computed again) says
-  // its own steps 1-6, and studio-environments says 5-9.
-  const serverStages = stagesOf(read.data?.stages);
-  const olderStatus = !!read.data && !serverStages;
-  const [delivery, setDelivery] = useState<PathStage[] | null>(null);
-  useEffect(() => {
-    if (!olderStatus) return;
-    let live = true;
-    apiRegistry
-      .getService(ProjectDeliveryApiService)
-      .path({ projectId })
-      .fetch({ staleTime: STATUS_FRESH_MS })
-      .then(
-        (p) => live && setDelivery(stagesOf(p.stages) ?? stagesFromDelivery(p.steps)),
-        () => live && setDelivery([])
-      );
-    return () => {
-      live = false;
-    };
-  }, [olderStatus, projectId]);
-  const fromStatus = stagesFromStatus(read.data?.path);
-  // As the server decides Product: a product that does not resolve is failed,
-  // whatever revision is saved.
-  const unresolved = fromStatus.filter((s) => s.id === 'product' && s.state === 'failed');
-  const stages = serverStages ?? joinStages(fromStatus, delivery ?? [], unresolved);
   const open = (route: string | null) => {
     if (route) openScreen(bridge, route);
   };
@@ -161,163 +144,157 @@ export const OverviewSection: React.FC<{
       </div>
     );
   }
+  const status = read.data;
   return (
-    <>
-      {/* Project lifecycle's phase, only where the kit applies. */}
-      <PhaseChip projectId={projectId} t={t} />
-      {read.data.computed_at && (
-        <p className={styles.muted} data-status-computed>
-          <DerivedViewStrip
-            view={{ status: recomputing ? 'computing' : 'ready', computed_at: read.data.computed_at, inputs: [] }}
-            onRefresh={recompute}
-            labels={{
-              byCommit: (commits) => commits,
-              computed: (ago) => t('status_computed', { ago }),
-              computing: t('status_computing'),
-              failed: (why) => why,
-              never: '',
-              refresh: t('status_refresh'),
-            }}
-          />
-        </p>
-      )}
-      {/* What the project's type says to do next, until done or dismissed. */}
-      <NextSteps
-        projectId={projectId}
-        orgId={orgId}
-        path={read.data.path}
-        t={t}
-        reachRoute={(route) => (availability.route(route) ? route : null)}
-        open={open}
-      />
-      <StatusView
-        status={read.data}
-        stages={stages}
+    <div className={styles.overview} data-project-overview>
+      <StatusHead
+        status={status}
+        projectName={projectName}
+        typeName={type?.name ?? null}
         t={t}
         open={open}
         reach={reach}
-        refreshing={read.isFetching}
-        onRefresh={() => void read.refetch()}
+        ideRefused={availability.refusal(routeFor('ide')) !== null}
+        computed={
+          status.computed_at ? (
+            <span className={styles.computed} data-status-computed>
+              <DerivedViewStrip
+                view={{ status: recomputing ? 'computing' : 'ready', computed_at: status.computed_at, inputs: [] }}
+                onRefresh={recompute}
+                labels={{
+                  byCommit: (commits) => commits,
+                  computed: (ago) => t('status_computed', { ago }),
+                  computing: t('status_computing'),
+                  failed: (why) => why,
+                  never: '',
+                  refresh: t('status_refresh'),
+                }}
+              />
+            </span>
+          ) : (
+            // A status from a server that says no time: read it again plainly.
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={read.isFetching}
+              title={t('refresh_title')}
+              aria-label={t('refresh')}
+              onClick={() => void read.refetch()}
+            >
+              {read.isFetching ? '…' : '↻'}
+            </Button>
+          )
+        }
       />
-    </>
+      <div className={styles.columns}>
+        <div className={styles.main} data-overview-main>
+          <KitContentSlot name="project.overview.lead" />
+          <WhatToDoNow status={status} t={t} reach={reach} open={open}>
+            {/* What the project's type says to do next, until done or dismissed. */}
+            <NextSteps
+              projectId={projectId}
+              orgId={orgId}
+              path={status.path}
+              t={t}
+              reachRoute={(route) => (availability.route(route) ? route : null)}
+              open={open}
+            />
+          </WhatToDoNow>
+          <KitContentSlot name="project.overview.content" />
+        </div>
+        <aside className={styles.side} aria-label={t('sidebar_label')} data-overview-sidebar>
+          <ProjectAbout t={t} type={type} brief={config?.brief} ownerId={config?.owner_id} createdAt={createdAt} />
+          <ProjectRepositories
+            t={t}
+            projectId={projectId}
+            orgId={orgId}
+            sources={config?.sources ?? []}
+            onOpenSources={availability.route(SOURCES_ROUTE) ? () => open(SOURCES_ROUTE) : null}
+          />
+          <KitContentSlot name="project.overview.side" />
+        </aside>
+      </div>
+    </div>
   );
 };
 
 OverviewSection.displayName = 'OverviewSection';
 
-function StatusView({
+/** The header row: the project and its verdict, the primary actions, when the status was computed. */
+function StatusHead({
   status,
-  stages,
+  projectName,
+  typeName,
   t,
   open,
   reach,
-  refreshing,
-  onRefresh,
+  ideRefused,
+  computed,
 }: {
   status: ProjectStatus;
-  /** The whole path, sources to running product. */
-  stages: PathStage[];
+  projectName: string | null;
+  typeName: string | null;
   t: Text;
   open: (route: string | null) => void;
   reach: Reach;
-  refreshing: boolean;
-  onRefresh: () => void;
+  /** The deployment opens an IDE only in Construct Browser and this is another browser. */
+  ideRefused: boolean;
+  /** "computed 9 min ago ↻", or the plain refresh button where the server gave no time. */
+  computed: React.ReactNode;
 }) {
   const next = nextStep(status);
   const ide = reach('ide');
   const nextRoute = next ? reach(next.tab, next.step, next.kit) : null;
+  // Refused here: shown disabled with the reason as its tooltip, rather than
+  // a button the backend fails after the click. A disabled button takes no
+  // pointer, so its wrapper carries the reason too.
+  const openIde = (variant?: 'outline') => (
+    <span
+      className={styles.ideWrap}
+      title={ideRefused ? t('open_ide_browser_required') : undefined}
+      data-ide-refused={ideRefused ? 'construct_browser' : undefined}
+    >
+      <Button
+        variant={variant}
+        data-open-ide
+        disabled={ideRefused}
+        title={ideRefused ? t('open_ide_browser_required') : undefined}
+        onClick={() => open(ide)}
+      >
+        {t('open_ide')}
+      </Button>
+    </span>
+  );
   return (
-    <div className={styles.section} data-project-overview>
-      <div className={styles.head}>
-        <div className={styles.verdict}>
-          <Badge variant={VERDICT_VARIANT[status.verdict] ?? 'secondary'} dot data-verdict={status.verdict}>
-            {status.label}
+    <div className={styles.head} data-overview-head>
+      <div className={styles.verdict}>
+        {projectName && <span className={styles.projectName}>{projectName}</span>}
+        {typeName && (
+          <Badge variant="outline" data-project-type>
+            {typeName}
           </Badge>
-          {status.reason && (
-            <span className={styles.reason} data-verdict-reason>
-              {status.reason}
-            </span>
-          )}
-          {status.more > 0 && <span className={styles.muted}>{t('more_below', { count: status.more })}</span>}
-        </div>
-        <div className={styles.actions}>
-          {next && nextRoute ? (
-            <Button title={next.status} data-next-step={next.step} onClick={() => open(nextRoute)}>
-              {next.action}
-            </Button>
-          ) : (
-            ide && (
-              <Button data-open-ide onClick={() => open(ide)}>
-                {t('open_ide')}
-              </Button>
-            )
-          )}
-          {next && nextRoute && ide && (
-            <Button variant="outline" data-open-ide onClick={() => open(ide)}>
-              {t('open_ide')}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={refreshing}
-            title={t('refresh_title')}
-            aria-label={t('refresh')}
-            onClick={onRefresh}
-          >
-            {refreshing ? '…' : '↻'}
-          </Button>
-        </div>
+        )}
+        <Badge variant={VERDICT_VARIANT[status.verdict] ?? 'secondary'} dot data-verdict={status.verdict}>
+          {status.label}
+        </Badge>
+        {status.reason && (
+          <span className={styles.reason} data-verdict-reason>
+            {status.reason}
+          </span>
+        )}
+        {status.more > 0 && <span className={styles.muted}>{t('more_below', { count: status.more })}</span>}
       </div>
-
-      <ProjectPath stages={stages} onOpen={(route) => open(route)} />
-
-      <KitContentSlot name="project.overview.content" />
-
-      <Card data-project-needs>
-        <CardHeader>
-          <CardTitle className={styles.cardTitle}>
-            {t('needs_title')}
-            {status.signals.length > 0 && <span className={styles.count}>{status.signals.length}</span>}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {status.signals.length === 0 ? (
-            <div className={styles.muted} data-needs-empty>
-              <b>{t('nothing_waits')}</b> {status.unread.length === 0 && t('nothing_waits_body')}
-            </div>
-          ) : (
-            <ul className={styles.list}>
-              {status.signals.map((s) => {
-                const route = reach(s.action.target, s.key, s.kit);
-                return (
-                  <li
-                    key={s.key}
-                    className={`${styles.row} ${styles[LEVEL_TONE[s.level] ?? 'info']}`}
-                    data-attention={s.key}
-                    data-level={s.level}
-                  >
-                    <span className={styles.rowText}>
-                      <b>{s.phrase}</b>
-                      {s.detail && <span className={styles.muted}>{s.detail}</span>}
-                    </span>
-                    {route && (
-                      <Button variant="outline" size="sm" onClick={() => open(route)}>
-                        {s.action.label}
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {status.unread.length > 0 && (
-            <p className={styles.missing} data-no-answer title={t('not_read_title')}>
-              {t('not_read', { sources: status.unread.join(', ') })}
-            </p>
-          )}
-        </CardContent>
-      </Card>
+      <div className={styles.actions}>
+        {next && nextRoute ? (
+          <Button title={next.status} data-next-step={next.step} onClick={() => open(nextRoute)}>
+            {next.action}
+          </Button>
+        ) : (
+          ide && openIde()
+        )}
+        {next && nextRoute && ide && openIde('outline')}
+        {computed}
+      </div>
     </div>
   );
 }

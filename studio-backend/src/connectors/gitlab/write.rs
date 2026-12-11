@@ -615,7 +615,9 @@ impl GitLabDriver {
     }
 
     /// `POST /projects` under the group `owner` names (when `is_org`) or the
-    /// token's own namespace, with a README so a base branch exists.
+    /// token's own namespace, with a README so a base branch exists when
+    /// `initialize`, else empty. `owner` may be a nested group path
+    /// (`glasshouse/acme`): GitLab finds a namespace by its full path.
     pub(super) async fn write_project(
         &self,
         auth: &ConnectionAuth,
@@ -623,13 +625,14 @@ impl GitLabDriver {
         is_org: bool,
         name: &str,
         private: bool,
+        initialize: bool,
     ) -> anyhow::Result<CreatedRepository> {
         let api = self.api(auth);
         let mut body = json!({
             "name": name,
             "path": name,
             "visibility": if private { "private" } else { "public" },
-            "initialize_with_readme": true,
+            "initialize_with_readme": initialize,
         });
         if let Some(group) = owner.map(str::trim).filter(|o| is_org && !o.is_empty()) {
             let ns: Namespace = api

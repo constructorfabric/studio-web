@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "project-lifecycle",
+  "version": "0.1.0",
   "icon": "lucide:route",
   "name": "Planning",
   "description": "A project's phases, its phase chip, and what waits on its owner.",

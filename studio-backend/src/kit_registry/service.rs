@@ -49,7 +49,7 @@ pub struct KitDescriptor {
     #[serde(default = "default_manifest_path")]
     pub manifest_path: String,
     /// The library shelf the kit is on (ADR-0068 §4): [`SHELF_BUILTIN`],
-    /// [`SHELF_OFFICIAL`] or [`SHELF_ORGANIZATION`]. A deployment's
+    /// [`SHELF_OFFICIAL`], [`SHELF_ORGANIZATION`] or [`SHELF_PLATFORM`]. A deployment's
     /// `STUDIO_KIT_CATALOGUE` names official kits only, so it defaults to that.
     #[serde(default = "default_shelf")]
     pub shelf: String,
@@ -80,12 +80,19 @@ pub const OPT_IN_BUILTIN: &[&str] = &[
     "gears-project",
     SPEC_GRAPH_KIT,
     MNA_KIT,
+    VENDOR_CODE_KIT,
 ];
 
 /// The M&A due diligence kit (studio-web#1024, `docs/design/mna-kit.md`): a
 /// project type whose project is a deal, installed for that one project by
 /// its creation.
 pub const MNA_KIT: &str = "mna";
+
+/// The Vendor code kit (`docs/glasshouse-plan.md`): Glasshouse's project
+/// type, a company's work on its vendor's code -- a fork of the vendor's
+/// repository whose specifications, domain model, IDE and builds are the
+/// kits it requires. Installed for that one project by its creation.
+pub const VENDOR_CODE_KIT: &str = "vendor-code";
 
 /// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): building
 /// a project's product in Constructor Research and running it there as one of
@@ -135,6 +142,17 @@ pub fn is_opt_in_builtin(slug: &str) -> bool {
 pub const SHELF_OFFICIAL: &str = "official";
 /// A kit an organization publishes for itself (ADR-0068 phase 7).
 pub const SHELF_ORGANIZATION: &str = "organization";
+/// A kit a platform administrator adds from a repository for every
+/// organization (#1156): kept on the platform root's document, offered in
+/// every organization's library, installed as a base kit or by an
+/// organization.
+pub const SHELF_PLATFORM: &str = "platform";
+
+/// Whether a kit of `shelf` was read from a repository and is kept, manifest
+/// and all, on a shelf document: an organization's own or the platform's.
+pub fn is_shelf_kit(shelf: &str) -> bool {
+    shelf == SHELF_ORGANIZATION || shelf == SHELF_PLATFORM
+}
 
 fn default_shelf() -> String {
     SHELF_OFFICIAL.to_owned()
@@ -873,6 +891,7 @@ pub const BUILTIN_ICONS: &[(&str, &str)] = &[
     (SPEC_MAPPING_KIT, "lucide:git-compare-arrows"),
     ("gears-project", "lucide:boxes"),
     (MNA_KIT, "lucide:handshake"),
+    (VENDOR_CODE_KIT, "lucide:git-fork"),
     ("assistant", "lucide:sparkles"),
     ("project-git", "lucide:git-pull-request"),
     ("ide", "lucide:file-code"),
@@ -1015,6 +1034,15 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
             "M&A due diligence",
             "Technical due diligence of an acquisition target: the deal as a project, the target's repositories as its sources, findings, risks and open questions, the evidence Studio already holds, and a recommendation the deal lead signs off.",
             &["project"],
+        ),
+        // Glasshouse's project type, installed for the one project it is; and
+        // at the organization, whose Vendor snapshots tab it draws (its
+        // kit.json `levels`).
+        kit(
+            VENDOR_CODE_KIT,
+            "Vendor code",
+            "A company's work on its vendor's code: the project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed.",
+            &["organization", "project"],
         ),
         kit(
             "assistant",
@@ -1368,6 +1396,7 @@ mod tests {
                 "spec-mapping",
                 "spec-graph",
                 "mna",
+                "vendor-code",
                 "assistant",
                 "project-git"
             ]

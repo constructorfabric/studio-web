@@ -120,14 +120,24 @@ export function answeredGroups(schema: Schema, values: Values): Group[] {
 // ── small helpers ────────────────────────────────────────────────────────────
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export function whenLabel(u: string | undefined): string {
+/** `05 Oct` for `2026-10-05`; in the reader's language when one is given (`5 окт.`). */
+export function whenLabel(u: string | undefined, language?: string | null): string {
   if (!u) return "";
-  const [, m, d] = u.split("-");
+  const [y, m, d] = u.split("-");
   if (!m || !d) return "";
+  if (language && Number(y) && Number(m) && Number(d)) {
+    try {
+      return new Intl.DateTimeFormat(language, { day: "numeric", month: "short", timeZone: "UTC" }).format(
+        Date.UTC(Number(y), Number(m) - 1, Number(d)),
+      );
+    } catch {
+      // an unknown language falls through to the English label
+    }
+  }
   return `${d} ${MON[+m - 1] ?? ""}`;
 }
-export function numText(n: unknown): string {
-  return typeof n === "number" ? n.toLocaleString("en-US") : "—";
+export function numText(n: unknown, language?: string | null): string {
+  return typeof n === "number" ? n.toLocaleString(language || "en-US") : "—";
 }
 export function dateText(s: unknown): string {
   if (typeof s !== "string" || !s) return "—";

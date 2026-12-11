@@ -10,6 +10,27 @@ import unusedImports from 'eslint-plugin-unused-imports';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 
+/**
+ * The kit/core boundary in the tree: a kit's code lives in its own folder,
+ * `kits/<slug>/` beside studio-frontend (its MFE in `kits/<slug>/mfe`). The
+ * core (the shell and the core MFEs under `src-app/`) never imports it: not by
+ * path, nor any MFE by its package name (an MFE is loaded by the shell from
+ * its manifest, never imported). `kits/eslint.config.js` holds a kit's MFE to
+ * the same from its side.
+ */
+export const KIT_BOUNDARY = [
+  {
+    regex: '(^|/)kits/[^/]+/(mfe|backend)(/|$)',
+    message:
+      "KIT BOUNDARY: the core (src-app/) does not import a kit's code (kits/<slug>/). Contribute through a core port or the kit's manifest.",
+  },
+  {
+    regex: '^@constructor-studio/.+-mfe(/.*)?$',
+    message:
+      'KIT BOUNDARY: an MFE package is never imported; the shell loads it from its manifest. Shared code goes to @constructor-studio/mfe-shared.',
+  },
+];
+
 /** @type {import('eslint').Linter.Config[]} */
 export default [
   // Global ignores
@@ -18,7 +39,7 @@ export default [
       'dist/**',
       '**/dist/**',
       'dist-lib/**', // tsup output of the template's own library build
-      'examples/kits/*/mfe/**', // a demo kit's built bundle (examples/kits/hello-kit)
+      'examples/kits/hello-kit/mfe/**', // the demo kit's built bundle
       '**/.__mf__temp/**',
       '**/*.gen.ts', // generated (scripts/gen-domain-client.mjs); its own --check keeps it right
       '**/coverage/**',
@@ -229,6 +250,7 @@ export default [
               message:
                 'STUDIO VIOLATION: Studio should not be imported directly in app code. FrontXProvider auto-detects and loads Studio in development mode.',
             },
+            ...KIT_BOUNDARY,
           ],
         },
       ],

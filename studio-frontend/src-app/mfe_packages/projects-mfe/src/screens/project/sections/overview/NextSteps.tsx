@@ -8,26 +8,26 @@
  * project field it waits on is set (`done_when = "field:<name>"`, read from
  * the project's object in the domain model only while such a row is pending;
  * a failed read leaves it pending) (`model/nextSteps.ts`). A project with no
- * type, or a type with nothing left, shows nothing here.
+ * type, or a type with nothing left, shows nothing here. Drawn as a group
+ * of the Overview's "What to do now" card, after what needs attention.
  */
 
 // @cpt-dod:cpt-studiofrontend-dod-project-create-type-next:p1
 // @cpt-flow:cpt-studiofrontend-flow-project-create-next-steps:p1
 import React, { useEffect, useState } from 'react';
-import { apiRegistry, useApiQuery, useQueryCache } from '@gears-frontx/react';
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@gears-frontx/ui-kit';
+import { apiRegistry, useQueryCache } from '@gears-frontx/react';
+import { Button } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
   DomainModelApiService,
   PROJECT_CONFIG_TYPE,
   errorMessage,
-  useOrganization,
   type ProjectConfig,
 } from '@constructor-studio/mfe-shared';
-import { ProjectStatusApiService } from '../../../../api/ProjectStatusApiService';
-import { PROJECT_OBJECT_TYPE, fieldsAwaited, pendingNextSteps, typeOf, withDismissed } from '../../../../model/nextSteps';
+import { PROJECT_OBJECT_TYPE, fieldsAwaited, pendingNextSteps, withDismissed } from '../../../../model/nextSteps';
 import type { ProjectPathStep } from '../../../../model/projectStatus';
-import { projectConfigQuery, useProjectConfig } from '../../../../shared/useProjectConfig';
+import { projectConfigQuery } from '../../../../shared/useProjectConfig';
+import { useProjectType } from './useProjectType';
 import type { useOverviewSectionTranslations } from '../../../../i18n';
 import styles from './OverviewSection.module.css';
 
@@ -88,17 +88,11 @@ export const NextSteps: React.FC<{
   reachRoute: (route: string) => string | null;
   open: (route: string | null) => void;
 }> = ({ projectId, orgId = null, path, t, reachRoute, open }) => {
-  const { org } = useOrganization();
-  const types = useApiQuery(
-    apiRegistry.getService(ProjectStatusApiService).projectTypeKits({ organizationId: orgId ?? org?.id ?? null }),
-    { staleTime: Infinity }
-  );
-  const { config } = useProjectConfig(projectId);
+  const { type, config } = useProjectType(projectId, orgId);
   const cache = useQueryCache();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
-  const type = typeOf(types.data?.items, config?.project_type_kit);
   // Read only while a step not dismissed waits on a project field.
   const fields = useProjectFields(orgId, projectId, fieldsAwaited(type, config?.next_steps_dismissed).join(','));
   const pending = pendingNextSteps(type, config?.next_steps_dismissed, path, fields);
@@ -125,48 +119,44 @@ export const NextSteps: React.FC<{
   };
 
   return (
-    <Card data-next-steps={type.slug}>
-      <CardHeader>
-        <CardTitle className={styles.cardTitle}>
-          {t('next_title', { type: type.name })}
-          <span className={styles.count}>{pending.length}</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ul className={styles.list}>
-          {pending.map((step) => {
-            const route = reachRoute(step.route);
-            return (
-              <li key={step.id} className={`${styles.row} ${styles.info}`} data-next-step-row={step.id}>
-                <span className={styles.rowText}>
-                  <b>{step.label}</b>
-                  {step.description && <span className={styles.muted}>{step.description}</span>}
-                </span>
-                {route && (
-                  <Button variant="outline" size="sm" onClick={() => open(route)}>
-                    {t('next_open')}
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy !== null}
-                  data-next-dismiss={step.id}
-                  onClick={() => void dismiss(step.id)}
-                >
-                  {t('next_dismiss')}
+    <div className={styles.group} data-next-steps={type.slug}>
+      <h3 className={styles.groupTitle}>
+        {t('next_title', { type: type.name })}
+        <span className={styles.count}>{pending.length}</span>
+      </h3>
+      <ul className={styles.list}>
+        {pending.map((step) => {
+          const route = reachRoute(step.route);
+          return (
+            <li key={step.id} className={`${styles.row} ${styles.info}`} data-next-step-row={step.id}>
+              <span className={styles.rowText}>
+                <b>{step.label}</b>
+                {step.description && <span className={styles.muted}>{step.description}</span>}
+              </span>
+              {route && (
+                <Button variant="outline" size="sm" onClick={() => open(route)}>
+                  {t('next_open')}
                 </Button>
-              </li>
-            );
-          })}
-        </ul>
-        {failed && (
-          <p role="alert" className={styles.error}>
-            {failed}
-          </p>
-        )}
-      </CardContent>
-    </Card>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy !== null}
+                data-next-dismiss={step.id}
+                onClick={() => void dismiss(step.id)}
+              >
+                {t('next_dismiss')}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {failed && (
+        <p role="alert" className={styles.error}>
+          {failed}
+        </p>
+      )}
+    </div>
   );
 };
 

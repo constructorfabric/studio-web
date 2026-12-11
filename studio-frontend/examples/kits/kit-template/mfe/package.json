@@ -1,0 +1,36 @@
+{
+  "name": "@acme/my-kit-mfe",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "My kit's screens. Pinned to one Studio SDK by kit-template-sync.mjs.",
+  "scripts": {
+    "build": "vite build",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@constructor-studio/mfe-shared": "file:../sdk/constructor-studio-mfe-shared-0.1.0.tgz",
+    "@gears-frontx/api": "0.3.0",
+    "@gears-frontx/framework": "0.2.0-alpha.16",
+    "@gears-frontx/gts-plugin": "0.4.0",
+    "@gears-frontx/i18n": "0.2.0-alpha.2",
+    "@gears-frontx/mfes": "0.4.0",
+    "@gears-frontx/react": "0.2.0-alpha.15",
+    "@gears-frontx/routing": "0.4.0",
+    "@gears-frontx/state": "0.2.0-alpha.4",
+    "@gears-frontx/ui-kit": "0.4.10",
+    "@reduxjs/toolkit": "2.12.0",
+    "@tanstack/react-query": "5.101.4",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "react-redux": "9.3.0"
+  },
+  "devDependencies": {
+    "@gears-frontx/frontx-template-shell": "file:../sdk/gears-frontx-frontx-template-shell-0.1.0-alpha.2.tgz",
+    "@module-federation/vite": "1.20.1",
+    "@types/react": "19.2.18",
+    "@vitejs/plugin-react": "4.3.4",
+    "typescript": "5.4.2",
+    "vite": "6.4.3"
+  }
+}

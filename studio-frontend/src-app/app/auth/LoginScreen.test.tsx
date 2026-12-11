@@ -107,6 +107,64 @@ describe('LoginScreen', () => {
     expect(screen.getAllByRole('button', { name: /GitLab$/ })).toHaveLength(2);
   });
 
+  it('offers GitHub alone by default', () => {
+    render(<LoginScreen />);
+    const federated = document.querySelector('.auth-federated')!;
+    expect([...federated.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['GitHub']);
+    fireEvent.click(screen.getByRole('tab', { name: 'Create account' }));
+    expect(screen.getByText(/the first time you sign in with GitHub\./)).toBeTruthy();
+  });
+
+  it('offers Microsoft under the realm alias the deployment names, and no GitHub', async () => {
+    window.__STUDIO_ENV__ = { GITHUB_SIGN_IN: 'false', SIGN_IN_PROVIDERS: 'microsoft=entra' };
+    render(<LoginScreen />);
+    expect(screen.queryByRole('button', { name: /GitHub/ })).toBeNull();
+    const federated = document.querySelector('.auth-federated')!;
+    expect([...federated.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Microsoft']);
+    const [button] = screen.getAllByRole('button', { name: 'Microsoft' });
+    expect(button.getAttribute('title')).toBe('Microsoft account (via Keycloak identity federation)');
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mockAuth.login).toHaveBeenCalledWith({ type: 'oauth', payload: { idpHint: 'entra' } })
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Create account' }));
+    expect(screen.getAllByRole('button', { name: 'Microsoft' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /GitHub/ })).toBeNull();
+    expect(screen.getByText(/the first time you sign in with Microsoft\./)).toBeTruthy();
+  });
+
+  it('shows a provider marked soon switched off', () => {
+    window.__STUDIO_ENV__ = { SIGN_IN_PROVIDERS: 'microsoft=entra:soon,google' };
+    render(<LoginScreen />);
+    const microsoft = screen.getByRole('button', { name: /Microsoft/ }) as HTMLButtonElement;
+    expect(microsoft.disabled).toBe(true);
+    expect(microsoft.textContent).toContain('Coming soon');
+    expect((screen.getByRole('button', { name: 'Google' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('ignores a provider the screen does not know', () => {
+    window.__STUDIO_ENV__ = { SIGN_IN_PROVIDERS: 'myspace,entra,google' };
+    render(<LoginScreen />);
+    const federated = document.querySelector('.auth-federated')!;
+    expect([...federated.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['GitHub', 'Google']);
+  });
+
+  it('names GitLab on the "Create account" tab where it is the first provider offered', () => {
+    window.__STUDIO_ENV__ = { GITHUB_SIGN_IN: '0', SIGN_IN_PROVIDERS: 'apple:soon', GITLAB_SIGN_IN: 'true' };
+    render(<LoginScreen />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Create account' }));
+    expect(screen.getByText(/the first time you sign in with GitLab\./)).toBeTruthy();
+  });
+
+  it('says nothing of a provider where none is offered', () => {
+    window.__STUDIO_ENV__ = { GITHUB_SIGN_IN: 'false' };
+    render(<LoginScreen />);
+    expect(document.querySelector('.auth-federated')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Create account' }));
+    expect(screen.getByText(/created the first time you sign in\. An organization/)).toBeTruthy();
+  });
+
   it('shows the session-expired notice', () => {
     render(<LoginScreen sessionExpired />);
     expect(screen.getByText(/Session expired/)).toBeTruthy();

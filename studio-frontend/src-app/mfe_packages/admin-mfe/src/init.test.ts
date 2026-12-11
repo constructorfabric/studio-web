@@ -21,6 +21,7 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   authShared,
   AccountsApiService: class AccountsApiService {},
   DomainModelApiService: class DomainModelApiService {},
+  TenantRemovalApiService: class TenantRemovalApiService {},
 }));
 
 vi.mock('./api/AdminApiService', () => ({
@@ -30,10 +31,11 @@ vi.mock('./api/AdminApiService', () => ({
 describe('admin-mfe init', () => {
   it('registers its API services before building the app', async () => {
     const module = await import('./init');
-    // Admin's own, the accounts reads, and the Studio domain model (the generic level screens).
-    expect(register).toHaveBeenCalledTimes(3);
+    // Admin's own, the accounts reads, the Studio domain model (the generic level
+    // screens) and studio-organizations' removal of a tenant.
+    expect(register).toHaveBeenCalledTimes(4);
     expect(initialize).toHaveBeenCalledTimes(1);
-    expect(register.mock.invocationCallOrder[2]).toBeLessThan(build.mock.invocationCallOrder[0]);
+    expect(register.mock.invocationCallOrder[3]).toBeLessThan(build.mock.invocationCallOrder[0]);
     // authShared last: without it every read goes out with no bearer (401).
     expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
     expect(module.mfeApp).toEqual({ id: 'admin-mfe-app' });

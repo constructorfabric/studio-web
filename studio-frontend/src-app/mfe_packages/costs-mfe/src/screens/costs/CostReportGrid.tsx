@@ -20,6 +20,7 @@ import type { CostGroup, CostReport, CostRow } from '../../api/types';
 import { hours, money, rowLabel, tokens } from '../../model/costs';
 import type { useCostsTranslations } from '../../i18n';
 import styles from './CostsScreen.module.css';
+import { useScreenLanguage } from '@constructor-studio/mfe-shared';
 
 type Text = ReturnType<typeof useCostsTranslations>['t'];
 
@@ -49,9 +50,10 @@ const SessionsCell = numberCell((r) => hours(r.session_seconds));
 
 const CostCell: React.FC<{ item: CostGridRow }> = ({ item }) => {
   const { t, currency } = useCostCells();
+  const language = useScreenLanguage();
   return (
     <span className={styles.numCell}>
-      {money(item.cost, currency)}
+      {money(item.cost, currency, language)}
       {item.unpriced && (
         <span className={styles.unpriced} title={t('row_unpriced')}>
           {' '}
@@ -92,6 +94,7 @@ export const CostReportGrid: React.FC<{ report: CostReport; group: CostGroup; yo
   you,
   t,
 }) => {
+  const language = useScreenLanguage();
   const by = report.group_by ?? group;
   const rows = useMemo<CostGridRow[]>(
     () => report.rows.map((r) => ({ ...r, id: r.key || '-', name: rowLabel(r, by, you) })),
@@ -128,7 +131,7 @@ export const CostReportGrid: React.FC<{ report: CostReport; group: CostGroup; yo
       </div>
       {rows.length > 0 && (
         <p className={styles.totalLine} data-cost-total-line>
-          {t('total')}: <span data-cost-total>{money(report.total, report.currency)}</span>
+          {t('total')}: <span data-cost-total>{money(report.total, report.currency, language)}</span>
         </p>
       )}
     </CostCellsProvider>

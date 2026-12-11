@@ -46,6 +46,44 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.auth.existingSecret }}, key: issuer_url } }
             - name: STUDIO_OIDC_CLIENT_ID
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.auth.existingSecret }}, key: client_id } }
+            # The edition names the product (Glasshouse or Constructor Studio), as
+            # the backend runs it (backend.kits.edition).
+            - name: STUDIO_EDITION
+              value: {{ .Values.backend.kits.edition | default "studio" | quote }}
+            # The portal disables Open IDE outside Construct Browser where the
+            # backend refuses it (backend.sessions.requireConstructBrowser, or
+            # backend.requireConstructBrowser, which implies it).
+            - name: STUDIO_IDE_REQUIRES_CONSTRUCT
+              value: {{ or .Values.backend.sessions.requireConstructBrowser .Values.backend.requireConstructBrowser | default false | quote }}
+            # The portal itself only in Construct Browser: any other browser gets
+            # "Open Studio in Construct Browser" (docker/16-construct-gate.envsh).
+            - name: STUDIO_REQUIRES_CONSTRUCT
+              value: {{ .Values.backend.requireConstructBrowser | default false | quote }}
+            # The browser the IDE tab names to any other one, and where to get
+            # it (frontend.requiredBrowser; the edition's values set them).
+            # frontend.constructDownloadUrl is the deprecated name of the address.
+            {{- $requiredBrowser := .Values.frontend.requiredBrowser | default dict }}
+            {{- if $requiredBrowser.name }}
+            - name: STUDIO_REQUIRED_BROWSER_NAME
+              value: {{ $requiredBrowser.name | quote }}
+            {{- end }}
+            {{- $requiredBrowserUrl := $requiredBrowser.downloadUrl | default .Values.frontend.constructDownloadUrl }}
+            {{- if $requiredBrowserUrl }}
+            - name: STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL
+              value: {{ $requiredBrowserUrl | quote }}
+            {{- end }}
+            {{- if eq (toString .Values.frontend.githubSignIn) "false" }}
+            - name: STUDIO_GITHUB_SIGN_IN
+              value: "false"
+            {{- end }}
+            {{- with .Values.frontend.signInProviders }}
+            - name: STUDIO_SIGN_IN_PROVIDERS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if .Values.frontend.devOverlay }}
+            - name: STUDIO_DEV_OVERLAY
+              value: "true"
+            {{- end }}
             {{- if .Values.frontend.discordUrl }}
             - name: STUDIO_DISCORD_URL
               value: {{ .Values.frontend.discordUrl | quote }}

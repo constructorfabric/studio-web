@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { env } from './env';
+import { env, parseSignInProviders } from './env';
 
 describe('env', () => {
   afterEach(() => {
@@ -33,5 +33,52 @@ describe('env', () => {
     window.__STUDIO_ENV__ = { OIDC_CLIENT_ID: '' };
 
     expect(env.oidcClientId).toBe('fallback-client');
+  });
+  it('offers GitHub unless said off with false or 0', () => {
+    expect(env.githubSignIn).toBe(true);
+    for (const on of ['true', '', 'yes']) {
+      window.__STUDIO_ENV__ = { GITHUB_SIGN_IN: on };
+      expect(env.githubSignIn).toBe(true);
+    }
+    for (const off of ['false', ' FALSE ', '0']) {
+      window.__STUDIO_ENV__ = { GITHUB_SIGN_IN: off };
+      expect(env.githubSignIn).toBe(false);
+    }
+  });
+
+  it('offers no social broker unless said', () => {
+    expect(env.signInProviders.size).toBe(0);
+    vi.stubEnv('VITE_SIGN_IN_PROVIDERS', 'google');
+    expect([...env.signInProviders.keys()]).toEqual(['google']);
+  });
+});
+
+describe('parseSignInProviders', () => {
+  it('reads a provider as its own alias', () => {
+    expect(parseSignInProviders(' Google , microsoft,')).toEqual(
+      new Map([
+        ['google', { alias: 'google', soon: false }],
+        ['microsoft', { alias: 'microsoft', soon: false }],
+      ])
+    );
+  });
+
+  it('reads provider=alias, with or without :soon', () => {
+    expect(parseSignInProviders('microsoft=entra,apple:soon,google = Corp-Google : SOON')).toEqual(
+      new Map([
+        ['microsoft', { alias: 'entra', soon: false }],
+        ['apple', { alias: 'apple', soon: true }],
+        ['google', { alias: 'Corp-Google', soon: true }],
+      ])
+    );
+    expect(parseSignInProviders('microsoft=entra:soon').get('microsoft')).toEqual({
+      alias: 'entra',
+      soon: true,
+    });
+  });
+
+  it('skips empty entries and reads nothing from nothing', () => {
+    expect(parseSignInProviders(undefined).size).toBe(0);
+    expect(parseSignInProviders(' , =entra, :soon').size).toBe(0);
   });
 });

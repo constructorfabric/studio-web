@@ -63,6 +63,35 @@ impl Repository {
         })
     }
 
+    /// A public `repo` read with no connection: the provider's driver at its
+    /// default host, with no token (the GitHub driver then sends no bearer,
+    /// ADR-0046). For a background read of a public source -- the platform's
+    /// catalogue of `gears-rust` -- in a tenant with no connection of its
+    /// own; a private repository then answers 404 at the first read.
+    /// Never for a write.
+    pub fn public(
+        connectors: &ConnectorService,
+        provider: &str,
+        repo: &str,
+        git_ref: Option<&str>,
+    ) -> Result<Self> {
+        let driver = Arc::clone(connectors.driver_for(provider)?);
+        let auth = ConnectionAuth {
+            base_url: driver.default_base_url().to_string(),
+            token: String::new(),
+        };
+        Ok(Self {
+            driver,
+            auth,
+            connection_id: Uuid::nil(),
+            repo: repo.trim().trim_matches('/').to_string(),
+            git_ref: git_ref
+                .map(str::trim)
+                .filter(|r| !r.is_empty())
+                .map(str::to_string),
+        })
+    }
+
     pub fn git_ref(&self) -> Option<&str> {
         self.git_ref.as_deref()
     }

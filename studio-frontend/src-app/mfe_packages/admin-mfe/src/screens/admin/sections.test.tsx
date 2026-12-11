@@ -115,7 +115,8 @@ function serve(over: Record<string, unknown> = {}) {
     inboundConversions: read('inboundConversions', { items: [] }),
     logo: read('logo', Object.assign(new Error('404'), { response: { status: 404 } })),
     renameTenant: write('renameTenant'),
-    deleteTenant: write('deleteTenant'),
+    deleteWorkspace: write('deleteWorkspace'),
+    deleteOrganization: write('deleteOrganization'),
     createTenant: { fetch: (body: unknown) => (calls.push({ what: 'createTenant', body }), Promise.resolve({})) },
     connections: read('connections', { items: [{ id: 'c1', secret_ref: 'gh-token' }] }),
     secret: read('secret', {}),
@@ -170,12 +171,17 @@ describe('People', () => {
     expect(put?.body).toEqual({ role: 'member', status: 'suspended' });
   });
 
-  it('opens what a person is known by below the list, not inside it', async () => {
+  it('opens what a person is known by in place, in the row under theirs', async () => {
     render(<PeopleSection />);
     const ann = (await screen.findByText('Ann Owner')).closest('tr') as HTMLElement;
-    fireEvent.click(within(ann).getByRole('button', { name: 'people_details' }));
+    const toggle = within(ann).getByRole('button', { name: 'people_details' });
+    fireEvent.click(toggle);
     const panel = await shown('[data-member-panel="u1"]');
-    expect(panel.closest('tr')).toBeNull();
+    expect(panel.closest('tr[data-grid-row-detail="u1"]')?.previousElementSibling).toBe(ann);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // Escape closes it.
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-member-panel]')).toBeNull());
   });
 
   it('offers adding an identity only when the directory answers', async () => {
@@ -296,6 +302,19 @@ describe('All identities and Project tenants', () => {
     );
   });
 
+  it('deletes a workspace through studio-organizations with its projects, after asking', async () => {
+    serve({
+      getOrganizations: read('getOrganizations', { items: [tenant('o1', 'Acme')] }),
+      getWorkspaces: read('getWorkspaces', { items: [tenant('w1', 'Web', { tenant_type: 'ws', child_count: 2 })] }),
+    });
+    render(<TenantsSection />);
+    expect(await screen.findByText('Web')).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-tenant-delete]') as HTMLElement);
+    fireEvent.click(await shown('[data-admin-confirm-go]'));
+    await waitFor(() => expect(calls.find((c) => c.what === 'deleteWorkspace')?.arg).toEqual(['w1', true]));
+    expect(calls.some((c) => c.what === 'deleteTenant')).toBe(false);
+  });
+
   it('shows the refusal to read the platform root', async () => {
     serve({ getOrganizations: read('getOrganizations', Object.assign(new Error('x'), { response: { status: 404, data: { detail: 'Not found' } } })) });
     render(<TenantsSection />);
@@ -337,6 +356,21 @@ describe('Secrets', () => {
     expect(configReads).toContain('p1');
     expect(configReads).not.toContain('w1');
   });
+
+  it('asks a new value in place, under the reference, its field focused; Escape closes it', async () => {
+    render(<SecretsSection />);
+    const row = (await screen.findByText('gh-token')).closest('tr') as HTMLElement;
+    const rotate = row.querySelector('[data-secret-rotate]') as HTMLElement;
+    rotate.focus();
+    fireEvent.click(rotate);
+    const form = await shown('[data-secret-rotating="gh-token"]');
+    expect(form.closest('tr[data-grid-row-detail="gh-token"]')?.previousElementSibling).toBe(row);
+    expect(rotate.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(form.querySelector('input[type="password"]'));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-secret-rotating]')).toBeNull());
+    expect(document.activeElement).toBe(rotate);
+  });
 });
 
 describe('Organizations', () => {
@@ -348,6 +382,23 @@ describe('Organizations', () => {
     fireEvent.change(screen.getByLabelText('org_rename'), { target: { value: 'Acme Corp' } });
     fireEvent.click(screen.getByText('save'));
     await waitFor(() => expect(calls.find((c) => c.what === 'renameTenant')?.body).toEqual({ name: 'Acme Corp' }));
+  });
+
+  it('deletes an organization through studio-organizations, cascading, after asking', async () => {
+    serve({
+      getMe: read('getMe', { subject_id: 'subject-me', subject_tenant_id: 'elsewhere' }),
+      // The caller's home is another organization: Acme's danger zone is offered.
+      getTenant: ({ tenantId }: { tenantId: string }) => ({
+        fetch: () => Promise.resolve(tenant(tenantId, tenantId === 'o1' ? 'Acme' : 'Home')),
+      }),
+      myMemberships: read('myMemberships', { items: [{ org_id: 'o1', role: 'owner', status: 'active' }] }),
+    });
+    render(<OrganizationsSection />);
+    const danger = await shown('[data-org-danger]');
+    fireEvent.click(danger.querySelector('[data-org-delete]') as HTMLElement);
+    fireEvent.click(await shown('[data-admin-confirm-go]'));
+    await waitFor(() => expect(calls.find((c) => c.what === 'deleteOrganization')?.arg).toEqual(['o1', true]));
+    expect(calls.some((c) => c.what === 'deleteTenant')).toBe(false);
   });
 
   // Dev 2026-11-26: the create sent the caller's home organization as the

@@ -89,3 +89,27 @@ pub fn stage(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
             .map(|s| (s.title, s.tab, p.kit))
     })
 }
+
+/// The kit whose screen draws a project's path (the Overview's path strip,
+/// project-git's `overviewPath` since 2026-12-01). Registered by that kit's
+/// gear, like [`ProjectKitParts`], so the core names no kit:
+///
+/// ```ignore
+/// inventory::submit! { crate::organizations::port::ProjectPathOwner { kit: "project-git" } }
+/// ```
+pub struct ProjectPathOwner {
+    /// The kit (`project-git`), as `kit_registry` lists it.
+    pub kit: &'static str,
+}
+
+inventory::collect!(ProjectPathOwner);
+
+/// Whether this deployment has a project path at all: the kit that draws it
+/// runs (ADR-0079 §5). Without it (a minimal Studio, `STUDIO_KITS_ENABLED=none`)
+/// a project's status has no steps and no stages, and its verdict never
+/// speaks of a path.
+pub fn path_on() -> bool {
+    inventory::iter::<ProjectPathOwner>
+        .into_iter()
+        .any(|o| crate::composition::kit_on(o.kit))
+}

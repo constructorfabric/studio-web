@@ -257,6 +257,11 @@ pub struct ScaffoldRequest {
     pub problem: Option<String>,
     /// Provenance note for the manifest and the crate header.
     pub origin: Option<String>,
+    /// One line saying what the gear is, for its manifest description.
+    /// Omitted falls back to `problem`.
+    pub summary: Option<String>,
+    /// When to reach for the gear; written into the description as "Use when ...".
+    pub use_when: Option<String>,
     /// Directory the gear's own directory goes under (default `gears`). A
     /// shared store usually groups them — `gears/system`, `gears/bss`.
     pub parent_dir: Option<String>,
@@ -971,6 +976,8 @@ fn new_gear_of(body: &ScaffoldRequest) -> super::port::NewGear {
         app_title: body.app_title.clone(),
         problem: body.problem.clone(),
         origin: body.origin.clone(),
+        summary: body.summary.clone(),
+        use_when: body.use_when.clone(),
         parent_dir: body.parent_dir.clone(),
         gear_kind: body.gear_kind.clone(),
         plugin_host: body.plugin_host.clone(),

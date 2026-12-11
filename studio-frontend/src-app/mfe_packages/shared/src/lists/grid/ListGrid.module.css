@@ -36,3 +36,27 @@
 .muted {
   color: var(--muted-foreground);
 }
+
+/* A row opened in place (GridRowDetail): one cell across the table, set off from the rows around it. */
+.detailRow {
+  --_table-row-fill: var(--muted);
+}
+
+.detailRow > .detailCell {
+  padding: var(--space-3) var(--space-4);
+  white-space: normal;
+  vertical-align: top;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  border-radius: var(--radius-md);
+}
+
+.detail:focus-visible {
+  outline: var(--border-width-focus) solid var(--primary);
+  outline-offset: var(--space-1);
+}

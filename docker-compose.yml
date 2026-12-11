@@ -253,6 +253,13 @@ services:
       STUDIO_EDITION: ${STUDIO_EDITION:-studio}
       STUDIO_KITS_ENABLED: ${STUDIO_KITS_ENABLED:-all}
       STUDIO_KITS_DISABLED: ${STUDIO_KITS_DISABLED:-}
+      # Open an IDE only from Construct Browser (`Construct/<version>` in the
+      # User-Agent); off by default, not implied by STUDIO_EDITION=glasshouse.
+      # Demo-grade: a User-Agent is spoofable (studio_session/device.rs).
+      STUDIO_IDE_REQUIRES_CONSTRUCT: ${STUDIO_IDE_REQUIRES_CONSTRUCT:-false}
+      # The whole API: a browser without the token gets 403 DEVICE_NOT_TRUSTED
+      # (implies the IDE check; docs/glasshouse/construct-browser.md).
+      STUDIO_REQUIRES_CONSTRUCT: ${STUDIO_REQUIRES_CONSTRUCT:-false}
       # Constructor Insight instance token (studio-insight gear). The gear has
       # base_url in config/docker.yaml and reads the TOKEN from this env var
       # (studio-insight.config.api_key_env); without it every Insight call
@@ -347,6 +354,10 @@ services:
       # The kit catalogue (kit_registry/README.md), a JSON array of kits; unset
       # is Constructor's own kits.
       # STUDIO_KIT_CATALOGUE: '[{"slug":"sdlc","name":"SDLC","repository_url":"https://github.com/constructorfabric/studio-kit-sdlc","default_version":"main"}]'
+      # The platform shelf's kits added at start (kit_registry/README.md), a
+      # JSON array of sources read through a platform connection; unset adds
+      # none.
+      # STUDIO_KIT_PLATFORM_SOURCES: '[{"connection_id":"<platform connection>","repository":"acme/studio-kit-ops","ref":"kit-dist","base":true}]'
       # Constructor Research (ADR-0049): the `research-emulator` service below
       # unless .env names a real stand. research.localhost is the emulator for
       # both the browser (published port) and this container (network alias),
@@ -529,6 +540,16 @@ services:
     environment:
       STUDIO_OIDC_ISSUER: ${STUDIO_OIDC_ISSUER_PUBLIC:-https://localhost:8443/realms/studio}
       STUDIO_OIDC_CLIENT_ID: ${STUDIO_OIDC_PORTAL_CLIENT_ID:-studio-portal}
+      # The product's name follows the backend's edition (Glasshouse or Constructor Studio).
+      STUDIO_EDITION: ${STUDIO_EDITION:-studio}
+      # Open IDE disabled outside Construct Browser where the backend refuses it.
+      STUDIO_IDE_REQUIRES_CONSTRUCT: ${STUDIO_IDE_REQUIRES_CONSTRUCT:-false}
+      # The portal only in Construct Browser (docker/16-construct-gate.envsh).
+      STUDIO_REQUIRES_CONSTRUCT: ${STUDIO_REQUIRES_CONSTRUCT:-false}
+      # The browser the IDE tab names to any other one, and where to get it
+      # (Glasshouse: Construct Browser); unset, a neutral wording and no download.
+      STUDIO_REQUIRED_BROWSER_NAME: ${STUDIO_REQUIRED_BROWSER_NAME:-}
+      STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL: ${STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL:-}
       # The sign-in screen offers Constructor where keycloak-constructor-idp
       # brokers it: the same issuer, so an empty one turns both off.
       STUDIO_CONSTRUCTOR_SIGN_IN: ${STUDIO_CONSTRUCTOR_IDP_ISSUER-http://research.localhost:8095/idp}

@@ -4,14 +4,14 @@
  * connector as quick filters, a search, header sort by connection and kind, one
  * row per connection with its health, what uses it and its scope; Test again,
  * Edit, Browse repositories and Remove in its actions; the editor and the
- * repository browser open below the list; "Not connected yet" names the kinds
+ * repository browser open in place, under their row; "Not connected yet" names the kinds
  * nothing is connected for. Health is asked once when the list shows and kept
  * five minutes, across visits; a forced test always asks. The search, filters
  * and order stay in the address under `conn.`.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Network } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Network, RefreshCw, Trash2 } from 'lucide-react';
 import { apiRegistry } from '@gears-frontx/react';
 import {
   Badge,
@@ -97,6 +97,72 @@ export function ago(at: number, now: number, t: ScreenText): string {
   return t.count('int_months_ago', Math.round(days / 30));
 }
 
+/**
+ * The table's health answers, read per row: a cell subscribes to its own connection's answer, so an answer
+ * re-renders that row's three health cells, not every cell of every row (a context value changed on every
+ * answer did: ten probes were ten full-table renders, measured 2026-12-03).
+ */
+interface HealthStore {
+  get: () => Record<string, Health>;
+  update: (change: (was: Record<string, Health>) => Record<string, Health>) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function createHealthStore(initial: Record<string, Health>): HealthStore {
+  let state = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    update: (change) => {
+      const next = change(state);
+      if (next === state) return;
+      state = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+/** One connection's answer; re-renders only when that answer changes. */
+function useHealthOf(store: HealthStore, id: string): Health | undefined {
+  return useSyncExternalStore(store.subscribe, () => store.get()[id]);
+}
+
+/**
+ * "Checked 3 min ago" moves on without a re-read: one clock for every table, ticked every 30 s while a cell
+ * reads it, and read only by the cells that print an age.
+ */
+const clock = (() => {
+  let now = Date.now();
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => now,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      if (!timer) {
+        now = Date.now();
+        timer = setInterval(() => {
+          now = Date.now();
+          for (const l of listeners) l();
+        }, 30_000);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0 && timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      };
+    },
+  };
+})();
+
+const useNow = (): number => useSyncExternalStore(clock.subscribe, clock.get);
+
 /** Where the connection list keeps its search, filters and sort in the address. */
 export const CONNECTIONS_LIST_PREFIX = 'conn.';
 
@@ -108,8 +174,7 @@ const ADDRESS_FILTERS = [CONNECTION_FILTERS.kind, CONNECTION_FILTERS.provider];
 interface ConnectionCells {
   t: ScreenText;
   orgName: string;
-  health: Record<string, Health>;
-  now: number;
+  health: HealthStore;
   editing: string | null;
   open: string | null;
   nameOf: (provider: string) => string;
@@ -128,7 +193,7 @@ const [ConnectionCellsProvider, useConnectionCells] = createGridCells<Connection
 
 const ConnectionCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
   const { health, nameOf, defaultUrl } = useConnectionCells();
-  const h = health[item.id];
+  const h = useHealthOf(health, item.id);
   const address = nonDefaultAddress(item.base_url, defaultUrl(item.provider));
   return (
     <span className={own.lead} data-connection={item.id}>
@@ -136,14 +201,14 @@ const ConnectionCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
         <ConnectorLogo provider={item.provider} label={nameOf(item.provider)} />
       </LogoSlot>
       <span className={own.stack}>
-        <span className={own.name}>
+        <span className={own.name} title={item.label}>
           <StatusDot
             tone={h?.state === 'ok' ? 'success' : h?.state === 'bad' ? 'danger' : 'neutral'}
             live={!h || h.state === 'testing'}
           />
           {item.label}
         </span>
-        <span className={styles.sub}>
+        <span className={cnOf(styles.sub, own.clip)} title={address || undefined}>
           {nameOf(item.provider)}
           {address ? ` · ${address}` : ''}
         </span>
@@ -157,26 +222,32 @@ const KindCell: React.FC<{ item: StoredConnection }> = ({ item }) => (
 );
 
 const AnswerCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
-  const { t, health, now } = useConnectionCells();
-  const h = health[item.id];
+  const { t, health } = useConnectionCells();
+  const h = useHealthOf(health, item.id);
+  const now = useNow();
   const answer = h
     ? h.text.replace(` (${item.base_url})`, '').replace(` (${item.base_url.replace(/\/$/, '')})`, '')
     : t('int_checking');
   return (
-    <span>
+    <span className={own.stack}>
       <span
-        className={h?.state === 'bad' ? own.bad : h?.state === 'ok' ? own.ok : styles.sub}
+        className={cnOf(h?.state === 'bad' ? own.bad : h?.state === 'ok' ? own.ok : styles.sub, own.clip)}
         title={h?.text}
         data-connection-answer={h?.state ?? 'testing'}
       >
         {answer}
       </span>
       {h && h.state !== 'testing' && (
-        <span className={styles.sub}> · {t('int_checked', { when: ago(h.at, Math.max(now, h.at), t) })}</span>
+        <span className={cnOf(styles.sub, own.clip)}>{t('int_checked', { when: ago(h.at, Math.max(now, h.at), t) })}</span>
       )}
     </span>
   );
 };
+
+/** Class names joined, the empty ones dropped. */
+function cnOf(...names: (string | undefined)[]): string {
+  return names.filter(Boolean).join(' ');
+}
 
 const UsedCell: React.FC<{ item: StoredConnection }> = ({ item }) => (
   <span className={styles.sub}>{useConnectionCells().usedBy(item)}</span>
@@ -196,11 +267,21 @@ const ScopeCell: React.FC<{ item: StoredConnection }> = ({ item }) => {
 const RowActions: React.FC<{ item: StoredConnection }> = ({ item }) => {
   const { t, health, editing, open, inheritedOf, browsable, retest, onEdit, onBrowse, onRemove } =
     useConnectionCells();
-  const testing = health[item.id]?.state === 'testing';
+  const testing = useHealthOf(health, item.id)?.state === 'testing';
+  // One line: the two text actions, Test again and Remove as icons with their names as tooltips.
+  const testLabel = testing ? t('int_checking') : t('int_test_again');
   return (
-    <div className={styles.inline}>
-      <Button size="sm" variant="ghost" disabled={testing} onClick={() => retest(item)} data-connection-test>
-        {testing ? t('int_checking') : t('int_test_again')}
+    <div className={own.actions}>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={testing}
+        onClick={() => retest(item)}
+        aria-label={testLabel}
+        title={testLabel}
+        data-connection-test
+      >
+        <RefreshCw aria-hidden="true" className={testing ? 'size-4 animate-spin' : 'size-4'} />
       </Button>
       <Button
         size="sm"
@@ -208,17 +289,31 @@ const RowActions: React.FC<{ item: StoredConnection }> = ({ item }) => {
         // Inherited connections are edited where they are defined.
         disabled={inheritedOf(item)}
         onClick={() => onEdit(item)}
+        aria-expanded={editing === item.id}
         data-connection-edit
       >
         {editing === item.id ? t('int_close_editor') : t('int_edit')}
       </Button>
       {browsable(item) && (
-        <Button size="sm" variant="outline" onClick={() => onBrowse(item)} data-connection-browse>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onBrowse(item)}
+          aria-expanded={open === item.id && editing !== item.id}
+          data-connection-browse
+        >
           {open === item.id ? t('int_hide_repos') : t('int_browse_repos')}
         </Button>
       )}
-      <Button size="sm" variant="ghost" onClick={() => onRemove(item)} data-connection-remove>
-        {t('remove')}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => onRemove(item)}
+        aria-label={t('remove')}
+        title={t('remove')}
+        data-connection-remove
+      >
+        <Trash2 aria-hidden="true" className="size-4" />
       </Button>
     </div>
   );
@@ -274,13 +369,9 @@ export function ConnectionTable({
   const [ask, confirmDialog] = useConfirm();
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [health, setHealth] = useState<Record<string, Health>>(() => Object.fromEntries(healthCache.entries()));
-  // "checked 3 min ago" moves on without a re-read: the instant is state, ticked every 30 s.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  // Kept outside React state: the cells read their own row's answer (useHealthOf), the table never re-renders for one.
+  const [health] = useState(() => createHealthStore(Object.fromEntries(healthCache.entries())));
+  const setHealth = health.update;
 
   const providerOf = useCallback((p: string) => providers.find((x) => x.provider === p), [providers]);
   const nameOf = useCallback((p: string) => providerOf(p)?.display_name ?? p, [providerOf]);
@@ -316,7 +407,7 @@ export function ConnectionTable({
           storeHealth();
           setHealth((h) => ({ ...h, [c.id]: v }));
         }),
-    [api, org.id]
+    [api, org.id, setHealth]
   );
 
   const retest = useCallback(
@@ -327,7 +418,7 @@ export function ConnectionTable({
       }));
       void probe(c);
     },
-    [probe, t]
+    [probe, t, setHealth]
   );
 
   // Ask what has no fresh answer, once per list of connections.
@@ -396,11 +487,13 @@ export function ConnectionTable({
 
   const columns = useMemo<DataGridTableColumn<StoredConnection>[]>(
     () => [
+      // Widths for every column but the connection's, which takes the rest: a column
+      // without one shrank to a letter a line beside the actions.
       { id: 'connection', label: t('int_col_connection'), component: ConnectionCell },
-      { id: 'kind', label: t('int_col_kind'), component: KindCell, width: 128 },
-      { id: 'answers', label: t('int_col_answers'), component: AnswerCell },
-      { id: 'used', label: t('int_col_used'), component: UsedCell, width: 160 },
-      { id: 'scope', label: t('int_col_scope'), component: ScopeCell, width: 160 },
+      { id: 'kind', label: t('int_col_kind'), component: KindCell, width: 120 },
+      { id: 'answers', label: t('int_col_answers'), component: AnswerCell, width: 200 },
+      { id: 'used', label: t('int_col_used'), component: UsedCell, width: 150 },
+      { id: 'scope', label: t('int_col_scope'), component: ScopeCell, width: 130 },
     ],
     [t]
   );
@@ -436,7 +529,6 @@ export function ConnectionTable({
       t,
       orgName: org.name,
       health,
-      now,
       editing,
       open,
       nameOf,
@@ -456,11 +548,58 @@ export function ConnectionTable({
       },
       onRemove: remove,
     }),
-    [t, org.name, health, now, editing, open, nameOf, categoryTitle, defaultUrl, inheritedOf, browsable, usedBy, retest, remove]
+    [t, org.name, health, editing, open, nameOf, categoryTitle, defaultUrl, inheritedOf, browsable, usedBy, retest, remove]
   );
 
   const edited = editing ? connections.find((c) => c.id === editing) : undefined;
   const browsed = !edited && open ? connections.find((c) => c.id === open && browsable(c)) : undefined;
+
+  // The editor and the repository browser open in place, under their row.
+  const closeDetail = useCallback(() => {
+    setEditing(null);
+    setOpen(null);
+  }, []);
+  const renderDetail = useCallback(
+    (c: StoredConnection) =>
+      editing === c.id ? (
+        <div data-connection-detail={c.id}>
+          <EditConnection
+            org={org}
+            connection={c}
+            onNote={onNote}
+            onDone={(changed) => {
+              setEditing(null);
+              if (changed) {
+                // A rotated credential invalidates the cached answer: it was for the old token.
+                healthCache.delete(c.id);
+                retest(c);
+                onChanged();
+              }
+            }}
+          />
+        </div>
+      ) : (
+        <div data-connection-detail={c.id}>
+          <RepoBrowser
+            org={org}
+            connection={c}
+            sourcesTick={sourcesTick}
+            onSourcesChanged={onSourcesChanged}
+            onNote={onNote}
+          />
+        </div>
+      ),
+    [editing, org, onNote, retest, onChanged, sourcesTick, onSourcesChanged]
+  );
+  const detail = useMemo(
+    () => ({
+      openId: (edited ?? browsed)?.id ?? null,
+      render: renderDetail,
+      onClose: closeDetail,
+      label: (c: StoredConnection) => c.label,
+    }),
+    [edited, browsed, renderDetail, closeDetail]
+  );
 
   return (
     <Card data-connections>
@@ -486,44 +625,14 @@ export function ConnectionTable({
               filters={filters}
               empty={ConnectionsEmpty}
               unsortable={['answers', 'used', 'scope']}
-              minWidth="56rem"
+              minWidth="64rem"
+              detail={detail}
             >
               <DataGridRowActionsPlugin<StoredConnection> component={RowActions} />
               <GridAddress prefix={CONNECTIONS_LIST_PREFIX} filterKeys={ADDRESS_FILTERS} />
               {reloadBridge}
             </ListGrid>
           </ConnectionCellsProvider>
-        )}
-
-        {/* The editor and the repository browser open below the list, not under their row. */}
-        {edited && (
-          <div data-connection-detail={edited.id}>
-            <EditConnection
-              org={org}
-              connection={edited}
-              onNote={onNote}
-              onDone={(changed) => {
-                setEditing(null);
-                if (changed) {
-                  // A rotated credential invalidates the cached answer: it was for the old token.
-                  healthCache.delete(edited.id);
-                  retest(edited);
-                  onChanged();
-                }
-              }}
-            />
-          </div>
-        )}
-        {browsed && (
-          <div data-connection-detail={browsed.id}>
-            <RepoBrowser
-              org={org}
-              connection={browsed}
-              sourcesTick={sourcesTick}
-              onSourcesChanged={onSourcesChanged}
-              onNote={onNote}
-            />
-          </div>
         )}
 
         {missing.length > 0 && (

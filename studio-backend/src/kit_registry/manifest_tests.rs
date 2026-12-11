@@ -621,7 +621,12 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
     assert!(bare.creation_takes("prd") && bare.creation_takes("repository"));
     assert_eq!(bare.creation_mode(), "greenfield");
     // The built-in types are such kits, and nothing else built in is.
-    for slug in ["gears-project", "constructor-research", "mna"] {
+    for slug in [
+        "gears-project",
+        "constructor-research",
+        "mna",
+        "vendor-code",
+    ] {
         let kit = project_type_kit(slug).expect(slug);
         assert!(kit.project_subtype().is_some());
         assert!(
@@ -630,7 +635,15 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
         );
     }
     let types: Vec<String> = project_type_kits().map(|k| k.slug).collect();
-    assert_eq!(types, ["gears-project", "constructor-research", "mna"]);
+    assert_eq!(
+        types,
+        [
+            "gears-project",
+            "constructor-research",
+            "mna",
+            "vendor-code"
+        ]
+    );
 }
 
 #[test]
@@ -693,4 +706,38 @@ fn a_project_types_creation_is_checked() {
         .unwrap_err()
         .contains("only a project type")
     );
+}
+
+/// Every built-in kit names its own version (kit isolation, P0, 2026-12-01):
+/// `MAJOR.MINOR.PATCH`, the step towards releasing a kit on its own. Until
+/// the catalogue reads it, it is Studio's, the version a built-in kit is
+/// installed at (`service::BUILTIN_VERSION`); a kit that moves on is changed
+/// here together with the catalogue.
+#[test]
+fn every_built_in_kit_names_its_version() {
+    let semver = |v: &str| {
+        let parts: Vec<&str> = v.split('.').collect();
+        parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    };
+    for kit in crate::kit_registry::service::builtin_catalogue() {
+        let manifest = builtin_manifest(&kit.slug)
+            .unwrap_or_else(|| panic!("builtin/{}.kit.json does not read", kit.slug));
+        let version = manifest
+            .version
+            .unwrap_or_else(|| panic!("builtin/{}.kit.json names no version", kit.slug));
+        assert!(
+            semver(&version),
+            "builtin/{}.kit.json: version `{version}` is not MAJOR.MINOR.PATCH",
+            kit.slug
+        );
+        assert_eq!(
+            version,
+            crate::kit_registry::service::BUILTIN_VERSION,
+            "builtin/{}.kit.json: a built-in kit is installed at Studio's version until the catalogue reads its own",
+            kit.slug
+        );
+    }
 }

@@ -35,6 +35,16 @@
 # is missing is named). A build or a deploy on a partial cluster is refused,
 # CLUSTER_NOT_BOOTSTRAPPED. Version 1 had no label: apply this file again.
 #
+# Version 3 lets the account label a namespace it made (patch): a project's
+# build namespace is made, or labelled, pod-security.kubernetes.io/enforce=
+# privileged with studio.constructor.tech/namespace-role=build, because
+# rootless BuildKit runs with seccomp and AppArmor Unconfined, which the
+# baseline level refuses. Only a build namespace: the policy refuses the
+# privileged level on any other, and runtime namespaces get no pod-security
+# label (the cluster's default holds). Studio still works with version 2,
+# whose account can label only the namespaces it makes from now on: apply
+# this file again so a build namespace made before is labelled too.
+#
 # Each project gets a namespace of its own per environment, recorded at the
 # first build or deploy and named from the project's immutable slug, and a
 # build namespace (`<slug>-build` by default) where its build Jobs and their
@@ -69,18 +79,18 @@ kind: ClusterRole
 metadata:
   name: constructor-studio-environments
   labels:
-    studio.constructor.tech/bootstrap-version: "2"
+    studio.constructor.tech/bootstrap-version: "3"
 rules:
   # Read this role, whose label says which version of this file is applied.
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["clusterroles"]
     resourceNames: ["constructor-studio-environments"]
     verbs: ["get"]
-  # Find a project's namespace, and make it when it is not there; delete a
-  # preview's (the policy below allows no other).
+  # Find a project's namespace, and make it when it is not there; label one
+  # it made; delete a preview's (the policy below allows no other).
   - apiGroups: [""]
     resources: ["namespaces"]
-    verbs: ["get", "list", "create", "delete"]
+    verbs: ["get", "list", "create", "patch", "delete"]
   # Give itself `admin` in the namespace it made, and only `admin`.
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
@@ -129,6 +139,29 @@ spec:
          'app.kubernetes.io/managed-by' in object.metadata.labels &&
          object.metadata.labels['app.kubernetes.io/managed-by'] == 'constructor-studio')
       message: "Studio makes only namespaces labelled app.kubernetes.io/managed-by=constructor-studio"
+    - expression: >-
+        request.resource.resource != 'namespaces' || request.operation != 'UPDATE' ||
+        (has(oldObject.metadata.labels) &&
+         'app.kubernetes.io/managed-by' in oldObject.metadata.labels &&
+         oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'constructor-studio')
+      message: "Studio changes only the namespaces it made"
+    - expression: >-
+        request.resource.resource != 'namespaces' || request.operation == 'DELETE' ||
+        !has(object.metadata.labels) ||
+        !('pod-security.kubernetes.io/enforce' in object.metadata.labels) ||
+        object.metadata.labels['pod-security.kubernetes.io/enforce'] != 'privileged' ||
+        ('studio.constructor.tech/namespace-role' in object.metadata.labels &&
+         object.metadata.labels['studio.constructor.tech/namespace-role'] == 'build')
+      message: "Studio makes only a build namespace (studio.constructor.tech/namespace-role=build) privileged"
+    - expression: >-
+        request.resource.resource != 'namespaces' || request.operation != 'UPDATE' ||
+        !has(oldObject.metadata.labels) ||
+        !('studio.constructor.tech/namespace-role' in oldObject.metadata.labels) ||
+        (has(object.metadata.labels) &&
+         'studio.constructor.tech/namespace-role' in object.metadata.labels &&
+         object.metadata.labels['studio.constructor.tech/namespace-role'] ==
+           oldObject.metadata.labels['studio.constructor.tech/namespace-role'])
+      message: "A namespace keeps the role Studio gave it"
     - expression: >-
         request.operation != 'DELETE' ||
         (has(oldObject.metadata.labels) &&

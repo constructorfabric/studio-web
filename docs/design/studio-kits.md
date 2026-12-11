@@ -718,7 +718,14 @@ through the same `registerMfePackage`: GTS validation, levels, placement,
 order and the `kit` gate apply alike. A runtime package may not own a domain,
 carry a frame entry, reuse an extension id, a route or a GTS package
 (`vendor.package`) a built-in screen has, or redefine a schema the type system
-already knows (its own unchanged schemas survive an upgrade); its extensions' `presentation.kit` is always its own slug. A
+already knows (its own unchanged schemas survive an upgrade); its extensions' `presentation.kit` is always its own slug.
+Nor may it be built against another major (for 0.x, another minor) of a
+module the shell shares with it (`kitSharedModules.json`: React, the
+`@gears-frontx/*` runtime, react-query, redux; #1155): `scripts/kit-pack.mjs`
+records `kit_shared: {module: version}` in the packed `kit.json` and at the
+top of each bundle's `mfe-manifest.json`, which reaches the shell as the
+package's `config`; the shell holds it against the versions it was built with
+(`mfe/kitShared.ts`). A package that records nothing is not checked. A
 package refused, not readable, or whose screen does not mount is a tile above
 the screen that the person can dismiss; the rest of the shell goes on.
 
@@ -769,9 +776,16 @@ is tried again only when its registration changes.
 | `project.header.status` | `…shell.slots.project_header_status.v1` | beside the open project in the path bar |
 | `screen.toolbar.actions` | `…shell.slots.screen_toolbar_actions.v1` | at the end of the level's tab row |
 | `screen.panels` | `…shell.slots.screen_panels.v1` | above the screen, e.g. `screen = "/projects/overview"` |
-| `project.overview.content` | `…shell.slots.project_overview_content.v1` | inside Project › Overview |
+| `project.overview.lead` | `…shell.slots.project_overview_lead.v1` | Project › Overview, top of the main column (the path) |
+| `project.overview.content` | `…shell.slots.project_overview_content.v1` | Project › Overview, main column after What to do now (cards) |
+| `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox |
+
+Project › Overview is laid out like a repository's home page — a wide main
+column and a narrow sidebar — and a kit places its block by the slot it names:
+the placement is a slot of its own, since one slot domain mounts into one
+container.
 
 `examples/kits/hello-kit` contributes a panel to Project › Overview and a
 status chip. A slot inside a micro-frontend's own page is not offered: the
@@ -1085,6 +1099,32 @@ compiled in (`src/mna`, a kit gear on the kit-runtime port; routes under
 Deal; the deal lead who signs off is the project's owner. The design, the
 evidence summary and the follow-ups: [`mna-kit.md`](mna-kit.md)
 (`cpt-studio-design-kits-mna`).
+
+### 3.17 Kits from their own repository
+
+Issue #1153. A kit kept outside this repository reaches Studio as a commit
+of its repository's `kit-dist` branch: `kit.json` plus the built bundles
+`mfe/<package>/`. The kit's CI writes it with `scripts/kit-pack.mjs` and
+`scripts/kit-publish.sh`, through the reusable workflow `kit-publish.yml`.
+The shelves read it as they read any source, and the pinned commit stands in
+for a digest until #1159. Three additions make that usable:
+
+- **The platform shelf** (#1156): §3.9's source on the platform root's
+  document, `shelf` = `platform`. Every organization is offered it. It
+  installs as a base kit or by an organization, and is read through the
+  platform's connection. Versions it replaces or removes are kept for
+  installations elsewhere. A deployment may name its sources in
+  `STUDIO_KIT_PLATFORM_SOURCES`; the gear adds the missing ones at start, as
+  itself, and installs those marked `base` as base kits.
+- **Editions** (#1157): a shelf kit's `editions` are held against the
+  deployment's (ADR-0079 §5). A kit that names none runs everywhere.
+  Otherwise it is refused (`KIT_NOT_IN_EDITION`), not listed and not loaded.
+- **The kit API** (#1155): `kit_api` in `kit.json`, against the backend's
+  `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
+  `mfe-shared`, the build plugin, and `kit-sdk.json` with the shared modules'
+  versions.
+
+The guide is `docs/kits-in-their-own-repository.md`.
 
 ## 4. Additional context
 

@@ -34,7 +34,9 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
 vi.mock('../../actions/workspaceActions', () => ({ requestWorkspace }));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
-  apiRegistry: { getService: () => ({ overview: () => ({}), run: () => ({ detail: true }) }) },
+  apiRegistry: {
+    getService: () => ({ overview: () => ({}), run: () => ({ detail: true }), getTenant: () => ({ tenant: true }) }),
+  },
   useApiQuery: query,
   useSharedProperty: (id: string) => (id.includes('screens.available') ? available.value : 'en'),
   useMfeBridge: () => null,
@@ -277,5 +279,19 @@ describe('OverviewScreen', () => {
     render(<OverviewScreen />);
     expect(screen.getByText('unreadable')).toBeTruthy();
     expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it("titles the organization by the tenant's name, which a rename refetches, not the overview's older copy", () => {
+    query.mockImplementation((request) =>
+      request.tenant ? { data: { id: 'o1', name: 'Acme Renamed' } } : { data: overview }
+    );
+    render(<OverviewScreen />);
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Acme Renamed');
+  });
+
+  it("falls back to the overview's name while the tenant is not read yet", () => {
+    query.mockImplementation((request) => (request.tenant ? { data: undefined } : { data: overview }));
+    render(<OverviewScreen />);
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Acme');
   });
 });

@@ -231,3 +231,71 @@ pub struct InstallKitResult {
     pub repository_label: String,
     pub output: String,
 }
+
+/// Start a turn of the session's own coding agent for a caller outside the
+/// IDE (ADR-0082). `token` is the caller's own Studio token, the model
+/// credential for the turn (ADR-0030); `owner` is who asked, the only one who
+/// reads the run back.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAsk {
+    pub prompt: String,
+    pub token: String,
+    pub owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// `read-only` (the default) or `workspace-write`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
+}
+
+/// Never prints the token.
+impl std::fmt::Debug for AgentAsk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentAsk")
+            .field("prompt", &self.prompt)
+            .field("token", &"<redacted>")
+            .field("owner", &self.owner)
+            .field("thread_id", &self.thread_id)
+            .field("sandbox", &self.sandbox)
+            .finish()
+    }
+}
+
+/// Read an agent run back, as the person who started it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunQuery {
+    pub run_id: String,
+    pub owner: String,
+}
+
+/// One thing the agent did on the way (`command`, `file_change`, `tool`,
+/// `search`, `note`), said briefly.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentStep {
+    pub kind: String,
+    pub summary: String,
+}
+
+/// Where an agent run stands (mirrors `AgentRunSnapshot` in
+/// `theia/studio/src/node/agent-runs.ts`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRun {
+    pub run_id: String,
+    /// `running`, `done` or `failed`.
+    pub status: String,
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    #[serde(default)]
+    pub answer: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub steps: Vec<AgentStep>,
+    pub started_at: String,
+    #[serde(default)]
+    pub finished_at: Option<String>,
+}

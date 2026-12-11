@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { complete } = vi.hoisted(() => ({ complete: vi.fn() }));
 
+vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: { getService: () => ({ completeSignIn: { fetch: complete } }) },

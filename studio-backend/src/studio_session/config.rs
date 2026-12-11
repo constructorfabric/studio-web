@@ -66,6 +66,18 @@ pub struct StudioSessionConfig {
     /// a workspace.
     #[serde(default)]
     pub k8s_workspace_storage_class: Option<String>,
+    /// More environment for every session container, as `NAME=value` entries
+    /// separated by `;` or newlines (Kubernetes only). For what an
+    /// installation tunes about its sessions without a new image: a Rust
+    /// toolchain's `CARGO_HOME` / `CARGO_TARGET_DIR` on a persistent
+    /// `/workspace`, `CARGO_BUILD_JOBS` matched to the CPU limit. Empty: none.
+    ///
+    /// It never overrides what the session sets itself, and never names a
+    /// `STUDIO_*` variable: those are the session's contract with its image,
+    /// and an installation that could rewrite them could hand a session
+    /// another session's token or gateway.
+    #[serde(default)]
+    pub k8s_session_extra_env: String,
     /// A claim the BACKEND also mounts, shared by every workspace through a
     /// `subPath` of the workspace id. Set, it wins over the per-workspace claim
     /// above.
@@ -147,6 +159,16 @@ pub struct StudioSessionConfig {
     /// to be listed.
     #[serde(default)]
     pub allowed_origins: String,
+    /// The IDE's boundary policy (#1146), handed to every session as
+    /// `STUDIO_IDE_BOUNDARY`: a JSON object (`enabled`, `locked`,
+    /// `shellAllow`, `protectedPaths`, `textFiles`, `terminal`; see
+    /// theia/README.md, "Glasshouse boundary"). Empty = this installation has
+    /// no boundary, and the session gets `off`. The IDE only applies what it
+    /// gets, so a product on Go or .NET lists its own commands here instead of
+    /// rebuilding the IDE image. Helm `backend.sessions.boundary`; the
+    /// Glasshouse edition's values carry its lists.
+    #[serde(default)]
+    pub ide_boundary: String,
     /// What a shared session acts as (`STUDIO_ACTOR_ID`): Studio's service
     /// identity, not the person who happened to launch it (ADR-0030). The same
     /// subject `studio-user` seeds as "Constructor Studio (service)".
@@ -229,6 +251,39 @@ pub struct StudioSessionConfig {
     /// where its own loopback is not the host that published the port.
     #[serde(default = "default_control_reach_host")]
     pub control_reach_host: String,
+
+    /// Open an IDE only from Construct Browser (`device.rs`): a launch, and
+    /// every request through the IDE proxy, without `Construct/<version>` in
+    /// its User-Agent answers 403 `DEVICE_NOT_TRUSTED`. Off by default, and
+    /// not implied by the Glasshouse edition. A demo-grade check: a
+    /// User-Agent is spoofable, so this keeps honest people in the right
+    /// browser and proves nothing about the device.
+    #[serde(default)]
+    pub require_construct_browser: bool,
+    /*
+     * Docker driver only, and opt-in: what a session container gets beyond
+     * its workspace. Empty everywhere except an installation that asks —
+     * docker-compose.glasshouse.yml, where the people in the IDE build gears
+     * and run them on the host (docs/glasshouse/demo-a.md).
+     *
+     * Comma-separated, each item verbatim as Docker takes it:
+     *   docker_extra_binds   `source:target[:mode]` (a host path or a volume name)
+     *   docker_extra_env     `KEY=value` (values cannot contain a comma)
+     *   docker_extra_groups  supplementary groups, names or GIDs (`group_add`)
+     *   docker_extra_networks  Docker networks the session also joins (the
+     *                        local Glasshouse stand: `kind`, where its Gitea is)
+     *
+     * A bind of /var/run/docker.sock hands every session root on the host.
+     * That is the point on a single-host demo and unacceptable anywhere else.
+     */
+    #[serde(default)]
+    pub docker_extra_binds: String,
+    #[serde(default)]
+    pub docker_extra_env: String,
+    #[serde(default)]
+    pub docker_extra_groups: String,
+    #[serde(default)]
+    pub docker_extra_networks: String,
 }
 
 impl Default for StudioSessionConfig {
@@ -245,6 +300,7 @@ impl Default for StudioSessionConfig {
             k8s_session_memory_request: default_session_memory_request(),
             k8s_session_memory_limit: default_session_memory_limit(),
             k8s_workspace_storage_class: None,
+            k8s_session_extra_env: String::new(),
             k8s_workspace_shared_claim: None,
             k8s_node_name: None,
             ide: None,
@@ -257,6 +313,7 @@ impl Default for StudioSessionConfig {
             public_host: default_public_host(),
             gateway_url: default_gateway_url(),
             allowed_origins: String::new(),
+            ide_boundary: String::new(),
             service_actor: default_service_actor(),
             port_range_start: default_port_start(),
             port_range_end: default_port_end(),
@@ -269,8 +326,22 @@ impl Default for StudioSessionConfig {
             orca_port: default_orca_port(),
             ide_control_enabled: false,
             control_reach_host: default_control_reach_host(),
+            require_construct_browser: false,
+            docker_extra_binds: String::new(),
+            docker_extra_env: String::new(),
+            docker_extra_groups: String::new(),
+            docker_extra_networks: String::new(),
         }
     }
+}
+
+/// One of the comma-separated `docker_extra_*` lists, blanks dropped.
+pub(super) fn comma_list(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn default_enabled() -> bool {
@@ -409,7 +480,33 @@ impl StudioSessionConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::StudioSessionConfig;
+    use super::{StudioSessionConfig, comma_list};
+
+    /// The Docker extras are off unless configured, and an unset compose
+    /// variable (`"${X:-}"` -> "") is the same as not configuring them.
+    #[test]
+    fn docker_extras_are_empty_unless_listed() {
+        let cfg: StudioSessionConfig = serde_json::from_value(serde_json::json!({
+            "docker_extra_binds": "",
+            "docker_extra_env": " STUDIO_EDITION=glasshouse , GEAR_DEMO_PORT=80,",
+        }))
+        .unwrap();
+        assert!(comma_list(&cfg.docker_extra_binds).is_empty());
+        assert!(comma_list(&cfg.docker_extra_groups).is_empty());
+        assert_eq!(
+            comma_list(&cfg.docker_extra_env),
+            ["STUDIO_EDITION=glasshouse", "GEAR_DEMO_PORT=80"]
+        );
+        assert_eq!(
+            comma_list(
+                "/var/run/docker.sock:/var/run/docker.sock,studio-glasshouse-target:/workspace/.target"
+            ),
+            [
+                "/var/run/docker.sock:/var/run/docker.sock",
+                "studio-glasshouse-target:/workspace/.target"
+            ]
+        );
+    }
 
     /// The bridge switch kept its old name for the configs that spell it so
     /// (ADR-0080: the old keys are read for one release).

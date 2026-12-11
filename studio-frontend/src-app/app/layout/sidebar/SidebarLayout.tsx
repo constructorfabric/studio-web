@@ -5,9 +5,9 @@
  * - Open, the sidebar lists the level's tabs; the bar names the screen and
  *   carries what follows the tab row in the top layout (Default order, Pin,
  *   Tabs, the kits' toolbar actions) and the project's status chip.
- * - Folded to its rail, the sidebar keeps the icons; the bar takes the path
- *   (`ContextChain`) and `Layout` puts the level's tab row back under it, so
- *   nothing the top layout reaches is out of reach.
+ * - Folded to its rail, the sidebar keeps the icons and the bar stays the
+ *   same one line: no path and no tab row over the screen, so folding gives
+ *   the screen the room (the tabs are a click away, in the unfolded sidebar).
  * - Under 900px the sidebar is a drawer over the screen, opened from the bar.
  */
 
@@ -16,8 +16,10 @@ import { useAppSelector, useDomainExtensions, FRONTX_SCREEN_DOMAIN } from '@gear
 import { Menu } from 'lucide-react';
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
 import { placementOf, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { EditorActions, useEditorShown } from '@/app/mfe/EditorActions';
+import { cn } from '@/app/lib/utils';
 import { useShellText } from '@/app/i18n/shellTranslations';
-import { ContextChain } from '../ContextChain';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { ProjectStatusSlot } from '../KitSlot';
 import { LevelTabActions } from '../LevelTabs';
 import { useScreenLevel } from '../useScreenLevel';
@@ -170,18 +172,19 @@ export interface ScreenBarProps {
 }
 
 /** The bar over the screen in the sidebar layout. */
-export const ScreenBar: React.FC<ScreenBarProps> = ({ rail, narrow, drawerOpen, onOpenDrawer, withScreen }) => {
+export const ScreenBar: React.FC<ScreenBarProps> = ({ narrow, drawerOpen, onOpenDrawer, withScreen }) => {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const level = useScreenLevel();
   const model = useLevelTabs(level);
   const search = useSearchEntry();
   const context = useAppSelector((state) => state[APP_CONTEXT_SLICE_KEY] as AppContextState | undefined);
+  // Over the editor: one slim line, the name folded into the path, actions as icons.
+  const editor = useEditorShown();
   useSearchShortcut(search.open, !!search.extension);
 
   const mounted = model.mounted;
   const product = !!mounted && placementOf(mounted) === 'product';
-  // Folded, the path is here and the tab row under it carries the actions.
-  const withPath = rail && !narrow;
   const where =
     level === 'platform'
       ? [t('level_platform')]
@@ -192,10 +195,10 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ rail, narrow, drawerOpen, 
             level === 'workspace' || level === 'project' ? context?.workspace?.name : undefined,
             level === 'project' ? context?.project?.name : undefined,
           ].filter((name): name is string => !!name);
-  const name = product ? mounted?.presentation?.label : (model.active?.presentation?.label ?? '');
+  const name = screenLabel(product ? mounted?.presentation?.label : model.active?.presentation?.label);
 
   return (
-    <div className={styles.screenBar} data-screen-bar>
+    <div className={cn(styles.screenBar, editor && styles.screenBarSlim)} data-screen-bar data-slim={editor || undefined}>
       {narrow && (
         <button
           type="button"
@@ -210,23 +213,19 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ rail, narrow, drawerOpen, 
           <Menu aria-hidden="true" className="size-5" />
         </button>
       )}
-      {withPath ? (
-        <div className="flex min-w-0 items-center">
-          <ContextChain />
-        </div>
-      ) : (
-        <div className={styles.screenTitle} aria-label={t('sidebar_where')} role="group">
-          {!product && where.length > 0 && <span className={styles.screenWhere}>{where.join(' / ')}</span>}
-          <span className={styles.screenName} data-screen-name>
-            {name || where[where.length - 1] || ''}
-          </span>
-        </div>
-      )}
+      <div className={styles.screenTitle} aria-label={t('sidebar_where')} role="group">
+        {!product && where.length > 0 && <span className={styles.screenWhere}>{where.join(' / ')}</span>}
+        <span className={styles.screenName} data-screen-name>
+          {name || where[where.length - 1] || ''}
+        </span>
+      </div>
       {/* A kit's status chip for the open project (slot project.header.status). */}
       <ProjectStatusSlot />
-      {withScreen && !withPath && !product && (
+      {withScreen && !product && (
         <div className={styles.screenActions}>
-          <LevelTabActions model={model} Item={ActionItem} />
+          <LevelTabActions model={model} Item={ActionItem} compact={editor} />
+          {/* Reload, Stop, the desktop hand-off: here rather than in a bar of their own. */}
+          {editor && <EditorActions />}
         </div>
       )}
     </div>

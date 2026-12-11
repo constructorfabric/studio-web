@@ -190,6 +190,36 @@
   white-space: nowrap;
 }
 
+/* A phone (the shell's narrow layout, under 900px): the text takes the whole
+   row and the answers go under it, tall enough for a finger, instead of
+   squeezing the text into a column beside them. */
+@media (max-width: 899.98px) {
+  .inboxRow {
+    flex-wrap: wrap;
+  }
+
+  .inboxText {
+    flex-basis: 100%;
+  }
+
+  .action {
+    min-height: 2rem;
+    padding-inline: 0.75rem;
+  }
+
+  .inboxActions .action,
+  .linklike,
+  .tileOpen {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .linklike,
+  .tileOpen {
+    min-height: 2rem;
+  }
+}
+
 .linklike {
   margin-left: 0.5rem;
   padding: 0;

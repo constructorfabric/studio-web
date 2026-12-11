@@ -41,6 +41,13 @@ pub struct BuildState {
     pub candidates: usize,
     pub judged: usize,
     pub current: Option<String>,
+    /// Documents this build read but could not read whole: kept `failed`
+    /// with their reason (`GET /coverage`). A build where they failed has
+    /// not built them, so it says so rather than finishing as "built".
+    pub failed: usize,
+    /// The first [`failed`](Self::failed) document's reason (a provider
+    /// refusing the key, say), without the lines it failed on.
+    pub failure: Option<String>,
     /// Why the build stopped, when it did not finish: no key, most often.
     pub error: Option<String>,
     pub started_at: Option<OffsetDateTime>,
@@ -53,6 +60,12 @@ pub struct BuildState {
     pub path: Option<String>,
     /// Every document this build reads again, when some were named.
     pub paths: Vec<String>,
+    /// The key the person chose for this build (`GET /studio-llm/v1/keys`,
+    /// issue #1130); `None` is the first they have.
+    pub key: Option<String>,
+    /// The provider and model that answered, once one did.
+    pub provider: Option<String>,
+    pub model: Option<String>,
 }
 
 /// Most documents read at once. Each is a model call on the caller's key, so
@@ -180,6 +193,25 @@ pub fn update(project_id: Uuid, change: impl FnOnce(&mut BuildState)) {
     }
 }
 
+impl BuildState {
+    /// What went wrong, as a reader is told it: why the build stopped, or
+    /// else the first document that failed.
+    pub fn reported_error(&self) -> Option<String> {
+        let failure = self.failure.clone().filter(|_| self.failed > 0);
+        self.error.clone().or(failure)
+    }
+
+    /// Why the build did not build the model: it stopped, or it finished
+    /// with every document it read failed -- a refused key fails each one
+    /// alike. Some failed among others read is a model built, with gaps.
+    pub fn stopped_because(&self) -> Option<String> {
+        let every = self.done > 0 && self.failed >= self.done;
+        let failure = self.failure.clone().filter(|_| every);
+        self.error.clone().or(failure)
+    }
+}
+
+/// End the build; `error` is why it stopped.
 pub fn finish(project_id: Uuid, error: Option<String>) {
     update(project_id, |s| {
         s.running = false;
@@ -220,8 +252,23 @@ where
         update(project_id, |s| s.current = Some(doc.path.clone()));
         let read =
             read_document(models, ctx, &doc.path, doc.doc_type.as_deref(), &doc.text).await?;
+        let failure = read.error.as_deref().map(failure_reason);
+        let answered =
+            (!read.provider.is_empty()).then(|| (read.provider.clone(), read.model.clone()));
         keep(doc, read).await;
-        update(project_id, |s| s.done += 1);
+        update(project_id, |s| {
+            s.done += 1;
+            if let Some((provider, model)) = answered {
+                s.provider = Some(provider);
+                s.model = Some(model);
+            }
+            if let Some(reason) = failure {
+                s.failed += 1;
+                if s.failure.is_none() {
+                    s.failure = Some(reason);
+                }
+            }
+        });
         Ok::<(), Stop>(())
     }))
     .buffer_unordered(PARALLEL_READS);
@@ -229,6 +276,17 @@ where
         read?;
     }
     Ok(())
+}
+
+/// A document's failure as the build reports it: the reason without the
+/// lines of the piece it failed on (`lines 1-40: anthropic 401 ...`).
+fn failure_reason(error: &str) -> String {
+    error
+        .strip_prefix("lines ")
+        .and_then(|rest| rest.split_once(": "))
+        .filter(|(range, _)| range.chars().all(|c| c.is_ascii_digit() || c == '-'))
+        .map_or(error, |(_, reason)| reason)
+        .to_string()
 }
 
 /// Read one document piece by piece. A piece whose answer is unreadable is
@@ -477,6 +535,94 @@ mod tests {
         let kept = kept.into_inner().unwrap();
         assert_eq!(kept.len(), 10);
         assert!(kept.iter().all(|(_, n)| *n == 1));
+    }
+
+    /// Answers on the key it is asked to, recording every key asked for.
+    struct Keyed(Mutex<Vec<Option<String>>>);
+
+    #[async_trait]
+    impl ModelProviders for Keyed {
+        async fn list_models(
+            &self,
+            _: &str,
+            _: Option<&str>,
+            _: &str,
+        ) -> anyhow::Result<Vec<ModelInfo>> {
+            Ok(Vec::new())
+        }
+
+        async fn complete_on(
+            &self,
+            _: &SecurityContext,
+            _: &CompletionRequest,
+            key: Option<&str>,
+        ) -> Result<Completion, CompletionError> {
+            self.0.lock().unwrap().push(key.map(str::to_owned));
+            Ok(Completion {
+                provider: "openai".into(),
+                model: "gpt-x".into(),
+                text: GOOD.into(),
+            })
+        }
+    }
+
+    /// A build the person chose a key for asks every call on that key, and
+    /// keeps the provider and model that answered (issue #1130).
+    #[tokio::test]
+    async fn a_build_reads_on_the_chosen_key_and_keeps_who_answered() {
+        let project = Uuid::new_v4();
+        let keyed = std::sync::Arc::new(Keyed(Mutex::new(Vec::new())));
+        let models = crate::llm_proxy::port::OnKey {
+            inner: keyed.clone(),
+            key: "conn-1".into(),
+        };
+        assert!(begin(project, 2));
+        let result = read_all(
+            project,
+            &models,
+            &ctx(),
+            vec![doc("a.md"), doc("b.md")],
+            |_, _| async {},
+        )
+        .await;
+        assert!(result.is_ok());
+        let asked = keyed.0.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2);
+        assert!(asked.iter().all(|k| k.as_deref() == Some("conn-1")));
+        let s = state(project);
+        assert_eq!(s.provider.as_deref(), Some("openai"));
+        assert_eq!(s.model.as_deref(), Some("gpt-x"));
+    }
+
+    #[tokio::test]
+    async fn a_build_whose_documents_failed_says_so_with_the_first_reason() {
+        let project = Uuid::new_v4();
+        let models = Scripted {
+            answers: vec![Err("anthropic 401 Invalid Anthropic API Key"); 4],
+            calls: AtomicUsize::new(0),
+        };
+        assert!(begin(project, 2));
+        let docs = vec![doc("a.md"), doc("b.md")];
+        let result = read_all(project, &models, &ctx(), docs, |_, _| async {}).await;
+        assert!(result.is_ok());
+        finish(project, None);
+        let s = state(project);
+        assert_eq!((s.done, s.failed), (2, 2));
+        let reason = Some("anthropic 401 Invalid Anthropic API Key".to_owned());
+        assert_eq!(s.reported_error(), reason);
+        // Every document failed: the model was not built.
+        assert_eq!(s.stopped_because(), reason);
+        // One failed among others read: reported, but built.
+        let some = BuildState { done: 3, ..s };
+        assert_eq!(some.reported_error(), reason);
+        assert_eq!(some.stopped_because(), None);
+    }
+
+    #[test]
+    fn a_failure_reason_drops_the_lines_it_failed_on() {
+        assert_eq!(failure_reason("lines 1-40: anthropic 401"), "anthropic 401");
+        assert_eq!(failure_reason("lines of text: x"), "lines of text: x");
+        assert_eq!(failure_reason("503"), "503");
     }
 
     #[tokio::test]

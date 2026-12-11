@@ -1,6 +1,7 @@
 {
   "more_below": "+{count} more below",
   "open_ide": "Open IDE",
+  "open_ide_browser_required": "The IDE opens only in the browser this installation requires. Open the project there.",
   "refresh": "Refresh",
   "refresh_title": "Read everything again",
   "status_failed": "The project's status could not be read: {error}",
@@ -26,5 +27,17 @@
   "next_dismiss_failed": "The step was not dismissed: {error}",
   "status_computed": "computed {ago} ago",
   "status_computing": "computing…",
-  "status_refresh": "Compute the status again now"
+  "status_refresh": "Compute the status again now",
+  "todo_title": "What to do now",
+  "sidebar_label": "About this project",
+  "about_title": "About",
+  "about_no_brief": "No description yet.",
+  "about_type": "Type",
+  "about_owner": "Owner",
+  "about_created": "Created",
+  "repos_title": "Repositories",
+  "repos_open": "Sources",
+  "repos_none": "No repositories connected yet.",
+  "repos_synced": "synced {ago} ago",
+  "repos_not_synced": "not synced yet"
 }

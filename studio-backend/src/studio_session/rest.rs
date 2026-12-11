@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use axum::extract::Path;
+use axum::http::HeaderMap;
 use axum::{Extension, Router};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
@@ -234,6 +235,24 @@ fn to_dto(svc: &SessionService, s: Session) -> SessionDto {
 
 /* ── Handlers ── */
 
+/// 403 `DEVICE_NOT_TRUSTED`: this deployment opens an IDE only from
+/// Construct Browser and the request is not from it (`device.rs`). A
+/// demo-grade check — the User-Agent it reads is spoofable.
+pub(crate) fn device_not_trusted() -> CanonicalError {
+    StudioSessionError::permission_denied()
+        .with_reason(super::device::DEVICE_NOT_TRUSTED)
+        .create()
+}
+
+/// The Construct Browser check (`device.rs`) for a request to `svc`.
+pub(crate) fn check_device(svc: &SessionService, headers: &HeaderMap) -> ApiResult<()> {
+    if super::device::device_allowed(svc.requires_construct_browser(), headers) {
+        Ok(())
+    } else {
+        Err(device_not_trusted())
+    }
+}
+
 /// Record what a launch knows about its project sources' clones (#1071), in
 /// the background and best effort: the launch does not wait on it, and a
 /// deployment where studio-artifact-ingest keeps no clone status records
@@ -284,9 +303,13 @@ fn note_launch_clones(
 async fn create_session(
     Extension(ctx): Extension<SecurityContext>,
     Extension(sessions): Extension<Sessions>,
+    headers: HeaderMap,
     Json(req): Json<CreateSessionRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let svc = sessions.get()?;
+    // Before anything is read or launched: a browser this deployment does not
+    // open IDEs in gets no session to open.
+    check_device(svc, &headers)?;
     // The project's own repositories, then what the caller adds that is not
     // one of them (`launch_sources`).
     let planned = super::launch_sources::plan(
@@ -308,6 +331,8 @@ async fn create_session(
     );
     // Map them to specs, resolving per-repo PATs from credstore under the
     // caller's tenant.
+    // The project's own sources' tokens are its organization's connections.
+    let in_org = svc.in_project_org(&ctx, req.workspace_id).await;
     let mut repos = Vec::with_capacity(planned.len());
     // What the launch says on the project's Sources tab, by clone URL.
     let mut clones = Vec::new();
@@ -327,7 +352,13 @@ async fn create_session(
         // repositories clone fine without it, and a private one fails later
         // with git's own message in the session log.
         let token = match r.token_ref.as_deref().filter(|t| !t.trim().is_empty()) {
-            Some(token_ref) => match svc.resolve_git_token(&ctx, token_ref.trim()).await {
+            Some(token_ref) => match svc
+                .resolve_git_token(
+                    if r.from_project { &in_org } else { &ctx },
+                    token_ref.trim(),
+                )
+                .await
+            {
                 Ok(t) => Some(t),
                 Err(e) => {
                     tracing::warn!(
@@ -533,6 +564,7 @@ pub fn register_routes(
         .json_response_with_schema::<SessionDto>(openapi, StatusCode::CREATED, "Session created")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -640,3 +672,7 @@ pub fn register_routes(
 
     router.layer(Extension(Sessions { service, hub }))
 }
+
+#[cfg(test)]
+#[path = "rest_tests.rs"]
+mod tests;

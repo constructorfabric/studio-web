@@ -1896,12 +1896,15 @@ class ProductChromeContribution {
                 workspaceService: this.container.get(WorkspaceService),
                 fileService: this.container.get(FileService),
                 openerService: this.container.get(OpenerService),
+                commandRegistry: this.container.get(CommandRegistry),
+                shell,
                 // The assistants section talks to a backend service of its own.
                 container: this.container
             });
             await shell.addWidget(widget, { area: 'main' });
         }
-        shell.activateWidget(widget.id);
+        await shell.revealWidget(widget.id);
+        void shell.activateWidget(widget.id);
     }
 
     /*
@@ -2191,6 +2194,9 @@ function makeOpenHandler(container, spec) {
                 // while the first was still adding would otherwise see a
                 // parentless live widget and dispose it.
                 await shell.addWidget(widget, { area: 'main' });
+            }
+            if (typeof widget.applySuggestMode === 'function') {
+                await widget.applySuggestMode();
             }
             shell.activateWidget(widget.id);
             return widget;

@@ -11,10 +11,23 @@
  * checkout and the image would silently build without the two corrections
  * below.
  */
-import { browserOptions, watch, minify, sourcemap } from './gen-esbuild.browser.mjs';
+import { browserOptions, watch, minify, sourcemap, compression } from './gen-esbuild.browser.mjs';
 import { nodeOptions } from './gen-esbuild.node.mjs';
 
+import { compressAssetsPlugin } from '@theia/bundle-plugin';
 import esbuild from 'esbuild';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const shims = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'esbuild-shims');
+
+/*
+ * Mermaid and KaTeX are emitted after the main build, whose compression pass
+ * (`compressAssetsPlugin`, gzip copies the backend serves to a browser that
+ * accepts them) had already run: mermaid.js went out as 3.4 MB uncompressed
+ * on the first diagram. Each gets its own pass now.
+ */
+const compressed = [compressAssetsPlugin({ compress: compression })];
 
 /*
  * Mermaid as its own script.
@@ -41,7 +54,8 @@ const mermaidOptions = {
     mainFields: ['browser', 'module', 'main'],
     loader: browserOptions.loader,
     minify,
-    sourcemap
+    sourcemap,
+    plugins: compressed
 };
 
 /*
@@ -70,7 +84,28 @@ const katexOptions = {
     mainFields: ['browser', 'module', 'main'],
     loader: { ...browserOptions.loader, '.woff2': 'file', '.woff': 'file', '.ttf': 'file' },
     minify,
-    sourcemap
+    sourcemap,
+    plugins: compressed
+};
+
+/*
+ * Two libraries a dependency inlines whole into bundle.js, answered smaller
+ * (measured on the Test image 2026-12-02, bundle.js 26.2 MB):
+ *
+ * - `mermaid`: @theia/ai-chat-ui's own copy, ~1.9 MB with its parser,
+ *   cytoscape, katex and dagre, for diagrams in chat answers. The shim hands it
+ *   the mermaid.js script above on first use (esbuild-shims/mermaid-script.cjs).
+ * - `date-fns/locale`: every locale date-fns ships, ~1 MB, for the chat's
+ *   "2 hours ago"; the shim keeps the ones its lookup can match.
+ *
+ * Only the main browser build: the mermaid entry above must bundle the real one.
+ */
+const sharedLibraryShims = {
+    name: 'studio-shared-library-shims',
+    setup(build) {
+        build.onResolve({ filter: /^mermaid$/ }, () => ({ path: path.join(shims, 'mermaid-script.cjs') }));
+        build.onResolve({ filter: /^date-fns\/locale$/ }, () => ({ path: path.join(shims, 'date-fns-locales.mjs') }));
+    }
 };
 
 /*
@@ -94,7 +129,9 @@ const { 'secondary-window': _droppedSecondaryWindow, ...keptEntryPoints } = brow
 const correctedBrowserOptions = {
     ...browserOptions,
     entryPoints: keptEntryPoints,
-    loader: { ...browserOptions.loader, '.wasm': 'file' }
+    loader: { ...browserOptions.loader, '.wasm': 'file' },
+    // First, so these answer before the generated resolvers; compression stays last.
+    plugins: [sharedLibraryShims, ...browserOptions.plugins]
 };
 
 const browserContext = await esbuild.context(correctedBrowserOptions);

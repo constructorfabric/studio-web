@@ -1,0 +1,112 @@
+# The preview of one Learn fragment (deploy/glasshouse/Dockerfile). The
+# entrypoint fills ${...} from the environment (18-learn-preview.envsh); the
+# $lowercase names are nginx's own.
+#
+#   /fragments-playground/${FRAGMENT}/<version>/  the playground, any version
+#   /static/fragments/${FRAGMENT}/${FRAGMENT_VERSION}/  this build's fragment
+#   /static/...                    other fragments and versions: upstream
+#   /api/...                       Learn's API: upstream, with the Bearer token
+#   /fragments-playground/_signin/ paste a token (no OIDC client of our own)
+#   /oidc/login                    the app's own sign-in link: the page above
+
+# The token the sign-in page left, as the dev server's injectBearer sends it.
+map $cookie_ap_access_token $learn_bearer {
+    ""      "";
+    default "Bearer $cookie_ap_access_token";
+}
+# A browser's Origin is this host; the backend sees its own.
+map $http_origin $learn_origin {
+    ""      "";
+    default "${UPSTREAM_ORIGIN}";
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    absolute_redirect off;
+    server_tokens off;
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location = / {
+        return 302 /fragments-playground/${FRAGMENT}/${FRAGMENT_VERSION}/;
+    }
+    location ~ ^/fragments-playground/${FRAGMENT}/?$ {
+        return 302 /fragments-playground/${FRAGMENT}/${FRAGMENT_VERSION}/;
+    }
+
+    # The playground reads the version from its URL and loads that version of
+    # the fragment, so one playground serves every version: ours at
+    # ${FRAGMENT_VERSION}, dev's (e.g. main) from upstream.
+    location ~ ^/fragments-playground/${FRAGMENT}/[^/]+$ {
+        return 302 $uri/;
+    }
+    location ~ ^/fragments-playground/${FRAGMENT}/[^/]+/(.*)$ {
+        rewrite ^/fragments-playground/${FRAGMENT}/[^/]+/(.*)$ /__playground/$1 last;
+    }
+    location /__playground/ {
+        internal;
+        alias /usr/share/nginx/html/fragments-playground/${FRAGMENT}/playground/;
+        index index.html;
+        location ~ \.html$ {
+            add_header Cache-Control "no-cache";
+        }
+    }
+
+    # Sign-in: no OIDC client of this host's own exists in Learn's Keycloak,
+    # so the presenter pastes an access token of dev-constructor.dev (its
+    # `ap_access_token` cookie); it is kept as this host's cookie and sent on
+    # as Bearer to /api only.
+    location = /fragments-playground/_signin/ {
+        add_header Cache-Control "no-store";
+        try_files /fragments-playground/_signin/index.html =404;
+    }
+    location = /fragments-playground/_signin/set {
+        access_log off;
+        if ($arg_token !~ "^[A-Za-z0-9._~+/=-]+$") {
+            return 400 "token: paste the access token\n";
+        }
+        add_header Set-Cookie "ap_access_token=$arg_token; Path=/; HttpOnly; SameSite=Lax";
+        add_header Cache-Control "no-store";
+        return 302 /fragments-playground/${FRAGMENT}/${FRAGMENT_VERSION}/;
+    }
+    location = /fragments-playground/_signin/out {
+        add_header Set-Cookie "ap_access_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+        return 302 /fragments-playground/_signin/;
+    }
+    location = /oidc/login {
+        return 302 /fragments-playground/_signin/;
+    }
+
+    # This build's fragment.
+    location ^~ /static/fragments/${FRAGMENT}/${FRAGMENT_VERSION}/ {
+        try_files $uri =404;
+        location ~ \.json$ {
+            add_header Cache-Control "no-cache";
+        }
+    }
+
+    # Everything else of the platform's: Learn's backend. No cookie of this
+    # host goes there (on the Studio host they are Studio's), none comes back.
+    location /static/ {
+        set $upstream ${UPSTREAM_ORIGIN};
+        proxy_pass $upstream;
+        include /etc/nginx/conf.d/learn-upstream.inc;
+    }
+    location /api/ {
+        set $upstream ${UPSTREAM_ORIGIN};
+        proxy_pass $upstream;
+        proxy_set_header Authorization $learn_bearer;
+        include /etc/nginx/conf.d/learn-upstream.inc;
+    }
+
+    location / {
+        return 404;
+    }
+}

@@ -83,7 +83,10 @@ export class DomainModelApiService extends BaseApiService {
   >(({ projectId, path }) => `${PROJECT_MODEL}/build-estimate?${project(projectId)}${path ? `&path=${enc(path)}` : ''}`);
 
   startBuild() {
-    return this.rest.mutation<SpecModelBuild, { project_id: string; path?: string }>('POST', `${PROJECT_MODEL}/builds`);
+    return this.rest.mutation<SpecModelBuild, { project_id: string; path?: string; key?: string }>(
+      'POST',
+      `${PROJECT_MODEL}/builds`
+    );
   }
 
   /* ── uploaded sources: CSV, JSON and plain text kept out of the repository ── */

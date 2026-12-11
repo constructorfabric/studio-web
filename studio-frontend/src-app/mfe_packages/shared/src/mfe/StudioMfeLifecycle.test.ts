@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { FRONTX_SHARED_PROPERTY_THEME } from '@gears-frontx/react';
+import { FRONTX_SHARED_PROPERTY_LANGUAGE, FRONTX_SHARED_PROPERTY_THEME } from '@gears-frontx/react';
 import { createMfeBridgeFixture } from '@frontx-test-utils/createMfeBridgeFixture';
 import { createTestApp } from '@frontx-test-utils/createTestApp';
 import { StudioMfeLifecycle } from './StudioMfeLifecycle';
@@ -177,7 +177,35 @@ describe('StudioMfeLifecycle', () => {
     expect(shadow.host.getAttribute('data-kit-theme')).toBe('light');
 
     await lifecycle.unmount(shadow);
-    expect(fixture.unsubscriptions.map((entry) => entry.unsubscribe.mock.calls.length)).toEqual([1]);
+    // Theme and language: each subscription ends exactly once.
+    expect(fixture.unsubscriptions.map((entry) => entry.unsubscribe.mock.calls.length)).toEqual([1, 1]);
+  });
+
+  it("the host follows the portal's language: direction, lang and the realm's dictionaries", async () => {
+    const fixture = createMfeBridgeFixture({
+      domainId: 'screen',
+      instanceId: 'spoken',
+      initialProperties: { [FRONTX_SHARED_PROPERTY_LANGUAGE]: 'ar' },
+    });
+    let current = 'en';
+    const setLanguage = vi.fn(async (language: string) => {
+      current = language;
+    });
+    const register = vi.fn();
+    const i18nRegistry = { setLanguage, register, getLanguage: () => current };
+    const shadow = shadowLinking('/mfe-language.css');
+    const lifecycle = new TestLifecycle({ ...app, i18nRegistry } as unknown as typeof app, ADDITIONAL);
+    lifecycle.mount(shadow, fixture.bridge);
+
+    expect((shadow.host as HTMLElement).dir).toBe('rtl');
+    expect((shadow.host as HTMLElement).lang).toBe('ar');
+    expect(setLanguage).toHaveBeenLastCalledWith('ar');
+    // The realm's screens hear of it: an empty dictionary registered for the language.
+    await vi.waitFor(() => expect(register).toHaveBeenLastCalledWith('studio.realm.language', 'ar', {}));
+    fixture.setProperty(FRONTX_SHARED_PROPERTY_LANGUAGE, 'ru');
+    expect((shadow.host as HTMLElement).dir).toBe('ltr');
+    expect(setLanguage).toHaveBeenLastCalledWith('ru');
+    await vi.waitFor(() => expect(register).toHaveBeenLastCalledWith('studio.realm.language', 'ru', {}));
   });
 
   it('a host with no theme published yet takes the light palette', () => {

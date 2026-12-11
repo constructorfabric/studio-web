@@ -1,0 +1,16 @@
+{
+  "title": "Studio AI",
+  "open": "فتح Studio AI",
+  "collapse": "طي Studio AI",
+  "new": "محادثة جديدة",
+  "context": "السياق · {place} · للقراءة فقط",
+  "portal": "بوابة Studio",
+  "loading": "جارٍ التحقق من النموذج المتاح لك…",
+  "unavailable": "Studio AI غير متاح حاليًا.",
+  "no_key": "يجيب Studio AI باستخدام مفتاح النموذج الخاص بك: أضف مفتاحًا إلى ملفك الشخصي، أو اربط مفتاحًا في قسم الاتصالات.",
+  "first_question": "ما الذي ينبغي أن أطّلع عليه أولًا؟",
+  "placeholder": "اسأل Studio…",
+  "send": "إرسال",
+  "stop": "إيقاف",
+  "try_again": "إعادة المحاولة"
+}

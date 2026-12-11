@@ -31,7 +31,7 @@
  */
 
 import React from 'react';
-import { apiRegistry, eventBus, useAppSelector } from '@gears-frontx/react';
+import { apiRegistry, eventBus, useAppSelector, useTranslation } from '@gears-frontx/react';
 import { parseProblemDetails, pollWhileVisible } from '@constructor-studio/mfe-shared';
 import {
   IdentityApiService,
@@ -42,6 +42,7 @@ import {
   type OrganizationRequest,
 } from '@/app/api';
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
+import { useShellText } from '@/app/i18n/shellTranslations';
 
 /** What the screen is waiting on, so it never shows two things at once. */
 type Busy = 'idle' | 'loading' | 'creating' | 'requesting' | 'withdrawing' | 'accepting';
@@ -68,6 +69,9 @@ export function creationOf(capabilities: OrganizationCapabilities | null): Organ
 }
 
 export const OrganizationAccessGate: React.FC = () => {
+  const t = useShellText();
+  const { language } = useTranslation();
+  const failed = t('org_gate_failed');
   const [creation, setCreation] = React.useState<OrganizationCreation>('off');
   const [invitations, setInvitations] = React.useState<Invitation[]>([]);
   /** The person's newest request, where creation is `request`. */
@@ -156,7 +160,7 @@ export const OrganizationAccessGate: React.FC = () => {
       await apiRegistry.getService(OrganizationsApiService).create.fetch({ name: name.trim() });
       reloadContext();
     } catch (failure) {
-      setError(messageOf(failure));
+      setError(messageOf(failure, failed));
       setBusy('idle');
     }
   };
@@ -175,7 +179,7 @@ export const OrganizationAccessGate: React.FC = () => {
       setLatest(asked);
       setNote('');
     } catch (failure) {
-      setError(messageOf(failure));
+      setError(messageOf(failure, failed));
     }
     setBusy('idle');
   };
@@ -192,7 +196,7 @@ export const OrganizationAccessGate: React.FC = () => {
       setLatest(withdrawn);
       setName(waiting.name);
     } catch (failure) {
-      setError(messageOf(failure));
+      setError(messageOf(failure, failed));
     }
     setBusy('idle');
   };
@@ -207,7 +211,7 @@ export const OrganizationAccessGate: React.FC = () => {
         .acceptInvitation.fetch({ invitation_id: invitation.id });
       reloadContext();
     } catch (failure) {
-      setError(messageOf(failure));
+      setError(messageOf(failure, failed));
       setBusy('idle');
     }
   };
@@ -216,7 +220,7 @@ export const OrganizationAccessGate: React.FC = () => {
     <input
       id={id}
       className="flex-1 rounded border px-3 py-2 text-sm"
-      placeholder="Organization name"
+      placeholder={t('org_gate_name_placeholder')}
       maxLength={NAME_MAX}
       value={name}
       onChange={(event) => setName(event.target.value)}
@@ -228,14 +232,15 @@ export const OrganizationAccessGate: React.FC = () => {
     if (latest?.status === 'pending') {
       return (
         <section className="flex flex-col gap-2 rounded border p-3">
-          <h2 className="text-sm font-medium">Your request is waiting for review</h2>
+          <h2 className="text-sm font-medium">{t('org_gate_pending_title')}</h2>
           <p className="text-sm">
             <strong>{latest.name}</strong>
-            <span className="block opacity-70">Asked {formatWhen(latest.created_at_ms)}</span>
+            <span className="block opacity-70">
+              {t('org_gate_asked', { when: formatWhen(latest.created_at_ms, language) })}
+            </span>
           </p>
           <p className="text-sm opacity-70">
-            A platform administrator reviews it. Once it is approved, the organization opens here
-            and you own it.
+            {t('org_gate_pending_hint')}
           </p>
           <div>
             <button
@@ -244,7 +249,7 @@ export const OrganizationAccessGate: React.FC = () => {
               disabled={busy !== 'idle'}
               onClick={() => void withdraw(latest)}
             >
-              Withdraw
+              {t('org_gate_withdraw')}
             </button>
           </div>
         </section>
@@ -256,22 +261,21 @@ export const OrganizationAccessGate: React.FC = () => {
       <form onSubmit={request} className="flex flex-col gap-2">
         {rejected && (
           <div className="mb-2 rounded border p-3 text-sm">
-            Your request for <strong>{rejected.name}</strong> was not approved.
+            {emphasize(t('org_gate_rejected', { name: MARK }), <strong>{rejected.name}</strong>)}
             {rejected.reason && <span className="mt-1 block">{rejected.reason}</span>}
           </div>
         )}
         <label htmlFor="requested-organization-name" className="text-sm font-medium">
-          {rejected ? 'Ask again' : 'Or ask for an organization'}
+          {rejected ? t('org_gate_ask_again') : t('org_gate_ask_label')}
         </label>
         <p className="text-sm opacity-70">
-          A platform administrator reviews the request. Once it is approved you own the
-          organization, and can invite others.
+          {t('org_gate_request_hint')}
         </p>
         {nameField('requested-organization-name')}
         <textarea
-          aria-label="Note for the administrator"
+          aria-label={t('org_gate_note_label')}
           className="rounded border px-3 py-2 text-sm"
-          placeholder="Who you are and what it is for (optional)"
+          placeholder={t('org_gate_note_placeholder')}
           maxLength={NOTE_MAX}
           rows={3}
           value={note}
@@ -284,7 +288,7 @@ export const OrganizationAccessGate: React.FC = () => {
             className="rounded border px-3 py-2 text-sm"
             disabled={busy !== 'idle' || name.trim() === ''}
           >
-            Ask for an organization
+            {t('org_gate_ask_submit')}
           </button>
         </div>
       </form>
@@ -294,11 +298,11 @@ export const OrganizationAccessGate: React.FC = () => {
   return (
     <div className="flex h-full w-full items-center justify-center p-8">
       <div className="w-full max-w-md">
-        <h1 className="mb-3 text-xl font-semibold">You are not in an organization yet</h1>
+        <h1 className="mb-3 text-xl font-semibold">{t('org_gate_title')}</h1>
 
         {invitations.length > 0 && (
           <section className="mb-6">
-            <h2 className="mb-2 text-sm font-medium">Invitations waiting for you</h2>
+            <h2 className="mb-2 text-sm font-medium">{t('org_gate_invitations')}</h2>
             <ul className="flex flex-col gap-2">
               {invitations.map((invitation) => (
                 <li
@@ -306,7 +310,7 @@ export const OrganizationAccessGate: React.FC = () => {
                   className="flex items-center justify-between gap-3 rounded border p-3"
                 >
                   <span className="text-sm">
-                    Join as <strong>{invitation.role}</strong>
+                    {emphasize(t('org_gate_join_as', { role: MARK }), <strong>{invitation.role}</strong>)}
                     <span className="block opacity-70">{invitation.email}</span>
                   </span>
                   <button
@@ -315,7 +319,7 @@ export const OrganizationAccessGate: React.FC = () => {
                     disabled={busy !== 'idle'}
                     onClick={() => void accept(invitation)}
                   >
-                    Accept
+                    {t('org_gate_accept')}
                   </button>
                 </li>
               ))}
@@ -326,10 +330,10 @@ export const OrganizationAccessGate: React.FC = () => {
         {creation === 'open' && (
           <form onSubmit={create} className="flex flex-col gap-2">
             <label htmlFor="new-organization-name" className="text-sm font-medium">
-              Or create your own
+              {t('org_gate_create_label')}
             </label>
             <p className="text-sm opacity-70">
-              You will own it, and can invite others once it exists.
+              {t('org_gate_create_hint')}
             </p>
             <div className="flex gap-2">
               {nameField('new-organization-name')}
@@ -338,7 +342,7 @@ export const OrganizationAccessGate: React.FC = () => {
                 className="rounded border px-3 py-2 text-sm"
                 disabled={busy !== 'idle' || name.trim() === ''}
               >
-                Create
+                {t('org_gate_create')}
               </button>
             </div>
           </form>
@@ -348,8 +352,7 @@ export const OrganizationAccessGate: React.FC = () => {
 
         {creation === 'off' && busy !== 'loading' && invitations.length === 0 && (
           <p className="text-sm opacity-70">
-            Ask a Studio administrator or an organization owner for an invitation. Once you have
-            one, your organizations appear in the top bar.
+            {t('org_gate_off_hint')}
           </p>
         )}
 
@@ -370,9 +373,25 @@ async function readMine(): Promise<OrganizationRequest | null> {
   return page?.items[0] ?? null;
 }
 
-/** When a request was made, in the reader's own calendar. */
-export function formatWhen(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+/** When a request was made, in the reader's own calendar and the chosen language. */
+export function formatWhen(ms: number, language?: string | null): string {
+  return new Date(ms).toLocaleString(language || undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** Stands for a value a translated sentence wraps in markup. */
+export const MARK = '\u0000';
+
+/** A translated sentence with `MARK` replaced by an element (a bold name, say). */
+export function emphasize(text: string, element: React.ReactNode): React.ReactNode {
+  const at = text.indexOf(MARK);
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      {element}
+      {text.slice(at + MARK.length)}
+    </>
+  );
 }
 
 /**
@@ -383,8 +402,13 @@ export function formatWhen(ms: number): string {
  * message is passed through rather than replaced with something generic that
  * says less. A failed precondition says only "Operation precondition not met"
  * in `detail`; its sentence is the violation's (docs/errors-catalog.md).
+ * `fallback` is what to say when the failure carries no words of its own —
+ * callers pass it in the person's language.
  */
-export function messageOf(failure: unknown): string {
+export function messageOf(
+  failure: unknown,
+  fallback = 'That did not work. Try again in a moment.'
+): string {
   const problem = parseProblemDetails(failure);
   for (const violation of problem.violations) {
     if (typeof violation.description === 'string' && violation.description.trim() !== '') {
@@ -393,7 +417,7 @@ export function messageOf(failure: unknown): string {
   }
   if (problem.detail) return problem.detail;
   if (failure instanceof Error && failure.message !== '') return failure.message;
-  return 'That did not work. Try again in a moment.';
+  return fallback;
 }
 
 /**

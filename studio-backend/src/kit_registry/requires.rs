@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::installed::{InstalledKit, KitInstaller, Refusal};
 use super::manifest::builtin_manifest;
-use super::service::{SHELF_BUILTIN, SHELF_ORGANIZATION};
+use super::service::{SHELF_BUILTIN, is_shelf_kit};
 
 impl KitInstaller {
     /// What kit `slug` at `version` requires, as its manifest declares it:
@@ -29,7 +29,7 @@ impl KitInstaller {
             Ok(kit) if kit.shelf == SHELF_BUILTIN => builtin_manifest(slug)
                 .map(|m| m.requires)
                 .unwrap_or_default(),
-            Ok(kit) if kit.shelf == SHELF_ORGANIZATION => self
+            Ok(kit) if is_shelf_kit(&kit.shelf) => self
                 .pinned_manifest(org, slug, version)
                 .await
                 .ok()

@@ -132,14 +132,16 @@ impl RestApiCapability for StudioInsightGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let client = self
             .client
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-insight not initialized"))?
             .clone();
-        Ok(rest::register_routes(router, openapi, client))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router, openapi, client,
+        )))
     }
 }
 

@@ -17,7 +17,8 @@
  * - MFE extension loading and mounting
  * - DOM container for MFE content
  *
- * StudioOverlay (dev mode only):
+ * StudioOverlay (FrontX's developer panel), only in a dev build or where the
+ * installation turns it on (`STUDIO_DEV_OVERLAY`): people using the portal never see it.
  * - Development tools for theme/screenset switching
  * - Language selection
  * - API mode toggle (services register their own mocks)
@@ -27,6 +28,7 @@ import { Layout } from '@/app/layout';
 import { StudioOverlay } from '@gears-frontx/studio';
 import { MfeScreenContainer } from '@/app/mfe/MfeScreenContainer';
 import { AuthGate } from '@/app/auth/AuthGate';
+import { env } from '@/app/config/env';
 import { ConnectionSignInCallback, isConnectionSignInCallback } from '@/app/auth/ConnectionSignInCallback';
 
 function App() {
@@ -45,7 +47,7 @@ function App() {
           </Layout>
         )}
       </AuthGate>
-      <StudioOverlay />
+      {(import.meta.env.DEV || env.devOverlay) && <StudioOverlay />}
     </>
   );
 }

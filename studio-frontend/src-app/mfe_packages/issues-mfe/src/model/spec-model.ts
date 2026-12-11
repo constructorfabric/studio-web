@@ -73,6 +73,10 @@ export interface SpecModelBuild {
   candidates: number;
   judged: number;
   current?: string | null;
+  /** Documents the build read but could not read whole; absent from an
+   *  older server. */
+  failed?: number;
+  /** Why it stopped, or the first failed document's reason. */
   error?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
@@ -80,6 +84,11 @@ export interface SpecModelBuild {
   estimated_seconds?: number | null;
   /** The one document this build reads again, when it was asked for one. */
   path?: string | null;
+  /** The key the person chose for the build (`GET /studio-llm/v1/keys`), when one was. */
+  key?: string | null;
+  /** The provider and model that answered, once one did; absent from an older server. */
+  provider?: string | null;
+  model?: string | null;
 }
 
 export interface SpecModel {
@@ -534,6 +543,14 @@ export function buildLine(build: SpecModelBuild): string {
       return `Checking disagreements ${build.judged}/${build.candidates}`;
     }
     return `Reading documents ${build.done}/${build.documents}${build.current ? ` · ${build.current}` : ""}`;
+  }
+  const failed = build.failed ?? 0;
+  if (failed > 0) {
+    const why = build.error ? `: ${build.error}` : "";
+    if (failed >= build.done) {
+      return `Failed: ${failed === 1 ? "the document" : `all ${failed} documents`} could not be read${why}`;
+    }
+    return `Built ${build.done - failed} of ${build.done} documents, ${failed} failed${why}`;
   }
   if (build.error) return `Stopped: ${build.error}`;
   if (build.finished_at) return `Built ${build.done} document${build.done === 1 ? "" : "s"}, checked ${build.judged} candidate${build.judged === 1 ? "" : "s"}`;

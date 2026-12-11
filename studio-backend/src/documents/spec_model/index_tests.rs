@@ -389,3 +389,73 @@ fn a_document_kept_in_studio_has_no_place_to_resolve_relative_links_from() {
         vec![("reference.dangling", "- [here](#nope)")]
     );
 }
+
+/// A CyPilot feature spec as written: flows whose numbered steps end in the
+/// step's own identifier, with no `**ID**` label on them.
+const FEATURE_FLOWS: &str = "# Feature: Cart\n\
+\n\
+- [x] `p2` - **ID**: `cpt-shop-featstatus-cart`\n\
+\n\
+## 2. Actor Flows (CDSL)\n\
+\n\
+1. [x] - `p1` - Open the cart - `inst-cart-open`\n\
+2. [ ] - `p1` - Show the items - `inst-cart-items`\n   \
+1. [ ] - `p2` - Pin the name column on narrow screens - `inst-cart-pin`\n\
+3. [x] - `p1` - Show the total \u{2014} `inst-cart-total`\n\
+4. [x] - `p1` - Pay - `inst-cart-pay`\n\
+5. [x] - `p1` - Thank - `inst-cart-thanks`\n\
+\n\
+## Known gaps\n\
+\n\
+- Pinning is not built yet. See `inst-cart-pin`.\n\
+- Refunds are not built. See `inst-cart-refund`.\n";
+
+#[test]
+fn a_numbered_step_defines_the_identifier_it_ends_with() {
+    assert_eq!(
+        step_id("1. [x] - `p1` - Open the cart - `inst-cart-open`").as_deref(),
+        Some("inst-cart-open")
+    );
+    assert_eq!(
+        step_id("   12. [ ] - `p2` - Pin it \u{2014} `inst-cart-pin`  ").as_deref(),
+        Some("inst-cart-pin")
+    );
+    // A bullet, a step ending in prose, a step whose last word is no id.
+    assert_eq!(step_id("- [x] `p1` - Open - `inst-cart-open`"), None);
+    assert_eq!(step_id("1. Open `inst-cart-open` first"), None);
+    assert_eq!(step_id("1. [x] - `p1` - Open - `p1`"), None);
+    assert_eq!(step_id("1. See`inst-cart-open`"), None);
+}
+
+/// The steps are known to the index, so a reference to one resolves and one
+/// to a step nobody wrote is dangling; neither is a requirement.
+#[test]
+fn a_reference_to_a_flow_step_resolves_and_a_missing_one_is_dangling() {
+    let docs = [doc("docs/features/cart.md", FEATURE_FLOWS)];
+    let index = build_index(&docs);
+    assert!(index.defined_ids.contains_key("inst-cart-pin"));
+    assert!(index.defined_ids.contains_key("inst-cart-total"));
+    assert!(!labelled_ids(&docs).contains_key("inst-cart-pin"));
+    // A guide's table spelling the scheme out gives examples, not references.
+    let guide = "| Kind | Pattern | Example |\n|---|---|---|\n\
+| Step | `inst-cart-*` | `inst-cart-042` |\n\
+| Component | `inst-cart-<area>-*` | `inst-cart-ui-007` |\n";
+    let docs = [
+        doc("docs/features/cart.md", FEATURE_FLOWS),
+        doc("docs/guide.md", guide),
+    ];
+    assert_eq!(
+        rules(&run(&docs, &[]))
+            .iter()
+            .filter(|(_, quote)| quote.contains("Example") || quote.contains("042"))
+            .count(),
+        0
+    );
+    assert_eq!(
+        rules(&run(&docs, &[])),
+        vec![(
+            "reference.dangling",
+            "- Refunds are not built. See `inst-cart-refund`."
+        )]
+    );
+}

@@ -107,11 +107,14 @@ describe('ProjectComponentsInventory', () => {
     expect(onOpenProduct).toHaveBeenCalledTimes(1);
   });
 
-  it('narrows the list by the search, says when nothing matches, and opens why a row is there under the list', async () => {
+  it('narrows the list by the search, says when nothing matches, and opens why a row is there under it', async () => {
     draw();
     await waitFor(() => expect(document.querySelector('[data-role="create"]')).not.toBeNull());
+    const row = document.querySelector('[data-role="create"]')!.closest('tr');
     fireEvent.click(document.querySelector('[data-role="create"]')!.closest('td')!);
-    expect((await waitFor(() => document.querySelector('[data-inventory-detail]')))?.textContent).toContain('billing');
+    const why = await waitFor(() => document.querySelector('[data-inventory-detail]'));
+    expect(why?.textContent).toContain('billing');
+    expect(why?.closest('tr[data-grid-row-detail]')?.previousElementSibling).toBe(row);
 
     fireEvent.change(screen.getByPlaceholderText('search'), { target: { value: 'other' } });
     await waitFor(() => expect(document.querySelector('[data-role="create"]')).toBeNull());

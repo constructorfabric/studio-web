@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
-import { errorMessage, refusalText, responseStatus } from '@constructor-studio/mfe-shared';
+import { errorMessage, refusalText, responseStatus, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import { KitsApiService, type CatalogKit, type KitDetail } from '../../api/KitsApiService';
 import {
   reconcileKey,
@@ -45,6 +45,7 @@ interface Loaded {
 }
 
 export const IdeKits: React.FC<{ projectId: string; shelf?: KitDetail[]; t: Text }> = ({ projectId, shelf, t }) => {
+  const language = useScreenLanguage();
   const api = apiRegistry.getService(KitsApiService);
   const [official, setCatalog] = useState<CatalogKit[] | null>(null);
   const catalog = useMemo(() => {
@@ -251,7 +252,7 @@ export const IdeKits: React.FC<{ projectId: string; shelf?: KitDetail[]; t: Text
                 <div className={styles.addFields}>
                   <label>
                     {t('ide_version')}
-                    {kit.shelf === 'organization' ? (
+                    {kit.shelf === 'organization' || kit.shelf === 'platform' ? (
                       <select
                         value={versionOf(kit)}
                         onChange={(e) => setVersions((current) => ({ ...current, [kit.slug]: e.target.value }))}
@@ -302,7 +303,7 @@ export const IdeKits: React.FC<{ projectId: string; shelf?: KitDetail[]; t: Text
                     {t('ide_requested', {
                       version: installation.version,
                       mode: installation.install_mode,
-                      at: new Date(installation.requested_at).toLocaleString(),
+                      at: new Date(installation.requested_at).toLocaleString(language),
                     })}
                     {installation.scope === 'all-repositories' && ` · ${t('ide_every_repository')}`}
                   </p>
@@ -312,7 +313,7 @@ export const IdeKits: React.FC<{ projectId: string; shelf?: KitDetail[]; t: Text
                     {installation.materializations.map((entry) => (
                       <li key={entry.repository_id} data-materialized={entry.status}>
                         {repositoryLabel(entry, repositories, t('ide_whole_project'))} · <code>{entry.version}</code> ·{' '}
-                        {new Date(entry.materialized_at).toLocaleString()}
+                        {new Date(entry.materialized_at).toLocaleString(language)}
                         {entry.status === 'failed' && (
                           <>
                             {' '}

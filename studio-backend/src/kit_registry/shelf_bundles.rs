@@ -38,6 +38,10 @@ const CACHE_KITS: usize = 512;
 /// A shelf kit at one commit: where it is and which packages it has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinnedBundles {
+    /// The tenant whose shelf holds the kit, and whose connection reads its
+    /// files: the organization, or the platform root for a platform shelf
+    /// kit (#1156).
+    pub holder: Uuid,
     pub origin: KitOrigin,
     pub packages: Vec<String>,
 }
@@ -48,32 +52,37 @@ pub trait ShelfLookup: Send + Sync {
     /// `org`'s shelf kit `slug` at `version`, when the shelf has it (current,
     /// or kept for an installation).
     async fn pinned(&self, org: Uuid, slug: &str, version: &str) -> Result<Option<PinnedBundles>>;
-    /// One file of the kit's repository at the commit, `None` when there is
-    /// no such file.
-    async fn read(&self, org: Uuid, origin: &KitOrigin, path: &str) -> Result<Option<Vec<u8>>>;
+    /// One file of the kit's repository at the commit, read through
+    /// `holder`'s connection; `None` when there is no such file.
+    async fn read(&self, holder: Uuid, origin: &KitOrigin, path: &str) -> Result<Option<Vec<u8>>>;
 }
 
 #[async_trait]
 impl ShelfLookup for KitInstaller {
     async fn pinned(&self, org: Uuid, slug: &str, version: &str) -> Result<Option<PinnedBundles>> {
         let kit = self
-            .shelf_kit_at(org, slug, version)
+            .shelf_kit_held_at(org, slug, version)
             .await
             .map_err(|r| anyhow::anyhow!("{r:?}"))?;
-        Ok(kit.map(|k| PinnedBundles {
-            packages: k
-                .manifest
-                .mfe
-                .iter()
-                .filter_map(|p| package_name(p).map(str::to_owned))
-                .collect(),
+        Ok(kit.map(|(holder, k)| PinnedBundles {
+            holder,
+            // A kit of another edition (#1157) shows no screens here.
+            packages: if crate::composition::edition_admits(&k.manifest.editions) {
+                k.manifest
+                    .mfe
+                    .iter()
+                    .filter_map(|p| package_name(p).map(str::to_owned))
+                    .collect()
+            } else {
+                Vec::new()
+            },
             origin: k.origin,
         }))
     }
 
-    async fn read(&self, org: Uuid, origin: &KitOrigin, path: &str) -> Result<Option<Vec<u8>>> {
+    async fn read(&self, holder: Uuid, origin: &KitOrigin, path: &str) -> Result<Option<Vec<u8>>> {
         self.reader()
-            .read_file(&service_context(org)?, org, origin, path)
+            .read_file(&service_context(holder)?, holder, origin, path)
             .await
             .map_err(|r| anyhow::anyhow!("{r:?}"))
     }
@@ -206,7 +215,7 @@ impl BundleSource for ShelfBundles {
         if let Some(found) = self.files.lock().ok().and_then(|c| c.get(&key)) {
             return Ok(found.map(|bytes| bytes.as_ref().clone()));
         }
-        let bytes = self.lookup.read(org, origin, &path).await?;
+        let bytes = self.lookup.read(pinned.holder, origin, &path).await?;
         if let Some(b) = &bytes
             && b.len() as u64 > MAX_FILE_BYTES
         {

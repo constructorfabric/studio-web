@@ -2,8 +2,8 @@
  * Admin › Secrets' references on the kit's DataGrid, the way Specs draws its
  * list (#1076): the reference, the workspaces that name it and whether it
  * reads; a search over references and workspaces; header sort by reference.
- * Check, Rotate and Delete sit in the row's actions; Rotate's form opens below
- * the list, not under the row.
+ * Check, Rotate and Delete sit in the row's actions; Rotate's form opens in
+ * place, under its row.
  */
 
 import React, { useMemo } from 'react';
@@ -32,6 +32,8 @@ interface SecretCells {
   onCheck: (ref: string) => void;
   onRotate: (ref: string) => void;
   onDelete: (ref: string) => void;
+  /** The reference whose new value is asked for under its row, if any. */
+  rotating?: string | null;
 }
 
 const [SecretCellsProvider, useSecretCells] = createGridCells<SecretCells>('Secrets');
@@ -61,7 +63,7 @@ const HealthCell: React.FC<{ item: SecretGridRow }> = ({ item }) => {
 };
 
 const RowActions: React.FC<{ item: SecretGridRow }> = ({ item }) => {
-  const { t, status, onCheck, onRotate, onDelete } = useSecretCells();
+  const { t, status, onCheck, onRotate, onDelete, rotating } = useSecretCells();
   return (
     <div className={styles.inline}>
       <Button
@@ -73,7 +75,13 @@ const RowActions: React.FC<{ item: SecretGridRow }> = ({ item }) => {
       >
         {t('secrets_check')}
       </Button>
-      <Button size="sm" variant="outline" onClick={() => onRotate(item.ref)} data-secret-rotate>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => onRotate(item.ref)}
+        aria-expanded={rotating === item.ref}
+        data-secret-rotate
+      >
         {t('secrets_rotate')}
       </Button>
       <Button size="sm" variant="ghost" onClick={() => onDelete(item.ref)}>
@@ -97,9 +105,23 @@ const SecretsEmpty: React.FC = () => {
 
 export interface SecretsGridProps extends SecretCells {
   secrets: readonly SecretRow[];
+  /** Rotate's form, under the row of the reference it is for. */
+  renderRotate?: (ref: string) => React.ReactNode;
+  /** Escape in Rotate's form closes it. */
+  onCloseRotate?: () => void;
 }
 
-export function SecretsGrid({ secrets, t, status, onCheck, onRotate, onDelete }: SecretsGridProps) {
+export function SecretsGrid({
+  secrets,
+  t,
+  status,
+  onCheck,
+  onRotate,
+  onDelete,
+  rotating = null,
+  renderRotate,
+  onCloseRotate,
+}: SecretsGridProps) {
   const rows = useMemo<SecretGridRow[]>(() => secrets.map((r) => ({ ...r, id: r.ref })), [secrets]);
   const { load, reloadBridge } = useLocalGridLoad(rows, {
     search: (r) => [r.ref, ...r.usedBy],
@@ -114,8 +136,20 @@ export function SecretsGrid({ secrets, t, status, onCheck, onRotate, onDelete }:
     [t]
   );
   const cells = useMemo<SecretCells>(
-    () => ({ t, status, onCheck, onRotate, onDelete }),
-    [t, status, onCheck, onRotate, onDelete]
+    () => ({ t, status, onCheck, onRotate, onDelete, rotating }),
+    [t, status, onCheck, onRotate, onDelete, rotating]
+  );
+  const detail = useMemo(
+    () =>
+      renderRotate && onCloseRotate
+        ? {
+            openId: rotating,
+            render: (r: SecretGridRow) => renderRotate(r.ref),
+            onClose: onCloseRotate,
+            label: (r: SecretGridRow) => t('secrets_new_value_for', { ref: r.ref }),
+          }
+        : undefined,
+    [rotating, renderRotate, onCloseRotate, t]
   );
 
   return (
@@ -129,6 +163,7 @@ export function SecretsGrid({ secrets, t, status, onCheck, onRotate, onDelete }:
         empty={SecretsEmpty}
         unsortable={['used_by', 'health']}
         minWidth="44rem"
+        detail={detail}
       >
         <DataGridRowActionsPlugin<SecretGridRow> component={RowActions} />
         {reloadBridge}

@@ -122,7 +122,8 @@ are stable; a screen may branch on them.
 | `studio-kits` | `ORGANIZATION_KIT` | A project uninstalls a kit its organization installed. |
 | `studio-kits` | `NOT_A_PROJECT_KIT` | A kit whose `levels` do not name `project` is installed in a project. |
 | `studio-kits` | `KIT_SLUG_TAKEN` | An organization adds to its shelf a kit whose slug a built-in or official kit already has. |
-| `studio-kits` | `KIT_INSTALLED` | An organization takes off its shelf a kit it has installed. |
+| `studio-kits` | `KIT_INSTALLED` | An organization takes off its shelf a kit it has installed, or a platform administrator takes off the platform's shelf a kit installed as a base kit. |
+| `studio-kits` | `KIT_NOT_IN_EDITION` | A shelf kit whose `editions` do not name this Studio's edition (`STUDIO_EDITION`) is added to a shelf or installed (#1157). |
 | `studio-kits` | `KIT_MODEL_CONFLICT` | A kit's model overlay would add a type, field, relation, tab or lifecycle the organization's model already has from somebody else. Nothing is installed. |
 | `studio-kits` | `KIT_REQUIRES_KIT` | A kit is installed where a kit it `requires` (ADR-0071 §5) would not apply: a base kit's requirement is not a base kit, an organization's does not apply to the organization, a project's not to the project. One violation per missing kit, its slug as the `subject`, so a client can offer to install both. Nothing is installed. |
 | `studio-kits` | `KIT_REQUIRED_BY` | A kit is uninstalled while a kit that still applies on that level `requires` it (ADR-0071 §5). One violation per requiring kit, its slug as the `subject`. Nothing is uninstalled. |

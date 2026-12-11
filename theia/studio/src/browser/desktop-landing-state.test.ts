@@ -4,7 +4,7 @@ import {
     LandingStatus, creationOf, landingView, landingWanted, modeCards, noOrganizationHint, onboardingDismissed, recentFolders,
     sameFolder, unreachable,
 } from './desktop-landing-state';
-import { MODES } from './studio-mode-bar';
+import { DESKTOP_MODES } from './studio-mode-bar';
 import type { Organization } from './desktop-projects';
 
 const START = 'C:\\Users\\me\\ConstructorStudio\\workspace';
@@ -106,17 +106,17 @@ describe('the recent folders', () => {
 
 describe('the onboarding cards', () => {
     it('are the modes of the mode picker, in its order, in its own words', () => {
-        const cards = modeCards(MODES, undefined, 'default');
+        const cards = modeCards(DESKTOP_MODES, undefined, 'default');
         expect(cards.map(c => c.label)).toEqual(['Doc editing', 'Building', 'Development', 'Agent development', 'Full functionality']);
-        for (const [i, mode] of MODES.entries()) {
+        for (const [i, mode] of DESKTOP_MODES.entries()) {
             expect(cards[i]).toMatchObject({ label: mode.label, icon: mode.icon, line: mode.title, perspective: mode.perspective });
         }
         expect(cards.filter(c => c.current).map(c => c.label)).toEqual(['Development']);
     });
 
     it('leave out a mode whose perspective this build lacks', () => {
-        const registered = MODES.map(m => m.perspective).filter(p => p !== 'gearbox.product');
-        expect(modeCards(MODES, registered, undefined).map(c => c.label)).not.toContain('Building');
+        const registered = DESKTOP_MODES.map(m => m.perspective).filter(p => p !== 'gearbox.product');
+        expect(modeCards(DESKTOP_MODES, registered, undefined).map(c => c.label)).not.toContain('Building');
     });
 
     it('stay away only after "Got it"', () => {

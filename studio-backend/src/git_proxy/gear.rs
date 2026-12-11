@@ -72,13 +72,15 @@ impl toolkit::contracts::RestApiCapability for GitProxyGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let proxy = self
             .proxy
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-git not initialized"))?
             .clone();
-        Ok(rest::register_routes(router, openapi, proxy))
+        Ok(crate::studio_session::gate_api(rest::register_routes(
+            router, openapi, proxy,
+        )))
     }
 }

@@ -31,6 +31,7 @@ import { InfraLane } from './InfraLane';
 import { useKeptCheck, type KeptCheck } from '../keptCheck';
 import { DRAG_GEAR, DRAG_MFE, hueOf, kindWord, stateWord } from './words';
 import styles from './ProductMap.module.css';
+import { useScreenLanguage } from '@constructor-studio/mfe-shared';
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
@@ -500,10 +501,10 @@ export function GdlView({
 }
 
 /** When a verdict was made, as a person reads it. */
-function whenText(at: string | undefined): string {
+function whenText(at: string | undefined, language: string): string {
   if (!at) return '';
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? at : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? at : d.toLocaleString(language);
 }
 
 /** Keyed by the revision: another revision is another text, from nothing. */
@@ -527,6 +528,7 @@ function GdlText({
   t: ReturnType<typeof useMapTranslations>['t'];
 }) {
   const productApi = useProductApi();
+  const language = useScreenLanguage();
   const box = useRef<HTMLDivElement | null>(null);
   const draft = useMemo(() => (text ? { text } : null), [text]);
 
@@ -571,7 +573,7 @@ function GdlText({
       {revision !== null ? t('gdl_saved', { revision: String(revision) }) : t('gdl_nothing_saved')}{' '}
       <span data-pmap-gdl-check={check ? (check.ok ? 'ok' : 'failed') : 'none'}>{said}</span>{' '}
       {check?.checked_at && (
-        <span className={styles.muted}>{t('gdl_checked_at', { when: whenText(check.checked_at) })} </span>
+        <span className={styles.muted}>{t('gdl_checked_at', { when: whenText(check.checked_at, language) })} </span>
       )}
       {check && !current && <span className={styles.muted}>{t('gdl_verdict_other')} </span>}
       {checking && <span className={styles.muted} data-pmap-gdl-checking>{t('gdl_checking')} </span>}

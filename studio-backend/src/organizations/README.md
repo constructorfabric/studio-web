@@ -42,6 +42,15 @@ This README is what you need to work in the directory.
   fails is an error there, not an empty organization. No other gear walks
   the tenant tree itself.
 
+- Deleting a project, a workspace, and what an organization holds
+  ([`tenant_delete.rs`](tenant_delete.rs)): `DELETE projects?project_id=`,
+  `DELETE workspaces?workspace_id=&cascade=` and `?cascade=` on `DELETE
+  organizations/{id}`. Refused with `NOT_EMPTY` and the counts unless the
+  caller asked for the cascade. A project's IDE sessions end first through
+  studio-session's `ProjectSessionsClientV1`; repositories and cluster
+  namespaces are never touched. A workspace or a project is deleted by whoever
+  holds `people.manage` in its organization (`OrgAuthority::may_administer`).
+
 - The organization's logo ([`logo.rs`](logo.rs)): `GET`, `PUT` and `DELETE
   /studio-organizations/v1/logo?organization_id=`. One account-management
   metadata row on the organization (`cf.studio.organization.logo.v1~`, declared

@@ -50,6 +50,7 @@ import {
   refusalText,
   useHostChrome,
   useOrganization,
+  useScreenLanguage,
 } from '@constructor-studio/mfe-shared';
 import { GridFailed } from '@constructor-studio/mfe-shared/grid';
 import { CostsApiService } from '../../api/CostsApiService';
@@ -120,6 +121,7 @@ function OrgCosts({
   /** Where the Budgets dialog portals: inside this screen's themed shadow root. */
   container: React.RefObject<HTMLDivElement | null>;
 }) {
+  const language = useScreenLanguage();
   const you = useYou();
   const [prices, setPrices] = useState<PriceList | null>(null);
   /** Bumped by every saved price list: the report and the standings are read again. */
@@ -218,7 +220,7 @@ function OrgCosts({
           {report && mayView && !unpricedList && (
             <span className={styles.total} data-costs-total>
               {t('total_for_period', {
-                total: money(report.total, report.currency),
+                total: money(report.total, report.currency, language),
                 period: t(`period_${period}`).toLowerCase(),
               })}
             </span>
@@ -531,6 +533,7 @@ function OrgBudgets({
   container: React.RefObject<HTMLDivElement | null>;
   t: Text;
 }) {
+  const language = useScreenLanguage();
   const [list, setList] = useState<BudgetList | null>(null);
   const [status, setStatus] = useState<BudgetStatus | null>(null);
   const [rows, setRows] = useState<BudgetRow[]>([]);
@@ -651,14 +654,14 @@ function OrgBudgets({
                   {standing.standings.map((st) => (
                     <TableRow key={st.tenant_id ?? 'org'} data-budget-row={st.tenant_id ?? 'org'}>
                       <TableCell>{st.label}</TableCell>
-                      <TableCell className={styles.num}>{money(st.spent, currency)}</TableCell>
-                      <TableCell className={styles.num}>{money(st.monthly, currency)}</TableCell>
+                      <TableCell className={styles.num}>{money(st.spent, currency, language)}</TableCell>
+                      <TableCell className={styles.num}>{money(st.monthly, currency, language)}</TableCell>
                       <TableCell className={styles.num}>{percent(st.spent, st.monthly)}%</TableCell>
                       <TableCell
                         className={styles.num}
                         title={st.forecast == null ? t('forecast_later') : undefined}
                       >
-                        {st.forecast == null ? '—' : money(st.forecast, currency)}
+                        {st.forecast == null ? '—' : money(st.forecast, currency, language)}
                       </TableCell>
                       <TableCell>
                         <Badge

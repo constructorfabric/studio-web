@@ -40,6 +40,7 @@ import {
   DomainModelApiService,
   StudioEventsApiService,
   StudioTasksApiService,
+  TenantRemovalApiService,
 } from '@constructor-studio/mfe-shared';
 
 // Register API services BEFORE build so plugin sync finds them.
@@ -64,6 +65,8 @@ apiRegistry.register(StudioEventsApiService);
 // studio-domain-model: a project type's next step can wait on a field of the
 // project's object (`done_when = "field:<name>"`, ADR-0073).
 apiRegistry.register(DomainModelApiService);
+// studio-organizations: deleting the project from its Settings.
+apiRegistry.register(TenantRemovalApiService);
 apiRegistry.initialize();
 
 // Create only the local MFE app shell.

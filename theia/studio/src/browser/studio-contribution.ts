@@ -5,6 +5,7 @@ import { WidgetManager } from '@theia/core/lib/browser/widget-manager';
 import { OperationsWidget } from './operations-widget';
 import { AnalyzeWidget } from './analyze-widget';
 import { OrcaWidget } from './orca-widget';
+import { isGlasshouseLaunch } from '../common/studio-modes';
 
 /** Where the Studio views go in the normal workbench.
  *
@@ -55,6 +56,9 @@ export class StudioContribution implements FrontendApplicationContribution {
     ) {}
 
     async initializeLayout(app: FrontendApplication): Promise<void> {
+        if (isGlasshouseLaunch(window.location.search)) {
+            return;
+        }
         for (const placement of DEFAULT_LAYOUT) {
             const widget = await this.widgetManager.getOrCreateWidget(placement.id);
             if (widget.isAttached) {

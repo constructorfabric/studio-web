@@ -53,8 +53,8 @@ import { DisposableCollection } from '@theia/core/lib/common/disposable';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
 import { PreferenceScope, PreferenceService } from '@theia/core/lib/common';
 import { PerspectiveService } from '@theia/core/lib/browser/perspective-service';
-import { DOCUMENTS_PERSPECTIVE_ID } from '../common/studio-modes';
-import { OFF_RAIL, RAIL, STUDIO_VIEW } from './studio-mode-layout';
+import { DOCUMENTS_PERSPECTIVE_ID, GLASSHOUSE_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID } from '../common/studio-modes';
+import { EXPLORER, OFF_RAIL, RAIL, SEARCH, SOURCE_CONTROL, STUDIO_VIEW } from './studio-mode-layout';
 
 const STYLE_ID = 'studio-chrome-mode';
 
@@ -64,8 +64,15 @@ const STYLE_ID = 'studio-chrome-mode';
  * does not decide who is right.
  */
 const CHROME_CSS = `
+body[data-studio-perspective="studio.specification"] .studio-doc-topbar,
+body[data-studio-perspective="studio.specification"] .studio-doc-banner.format,
+body[data-studio-perspective="studio.specification"] .studio-doc .studio-rail,
+body[data-studio-perspective="studio.specification"] .studio-doc-gutter { display: none !important; }
 body[data-studio-mode="documents"] #theia-top-panel,
 body[data-studio-mode="workbench"] #theia-top-panel { display: flex !important; }
+body[data-glasshouse-menu-bar="hidden"] #theia-top-panel { display: none !important; }
+body[data-glasshouse-menu-bar="visible"] #theia-top-panel { display: flex !important; }
+body[data-studio-mode="glasshouse"] #theia-statusBar .studio-status-terminal { display: none; }
 /* Documents keeps the row and the menu in it, and drops only Theia's own
    application icon — the portal's branding is the line above. A hidden flex
    child takes no width, so nothing shifts. */
@@ -95,6 +102,38 @@ export const RAIL_TABS: readonly string[] = RAIL.filter(view => view.area === 'l
 function railTab(id: string): string {
     return `#theia-left-content-panel .lm-TabBar-tab[id="shell-tab-${id}"]`;
 }
+
+const GLASSHOUSE_RAIL_CSS = `
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel .lm-TabBar-tab${
+    [EXPLORER, SEARCH, SOURCE_CONTROL].map(view => `:not([id="shell-tab-${view.id}"])`).join('')
+} { display: none !important; }
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] .studio-rail-nav { display: none; }
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel {
+    --theia-private-sidebar-tab-width: 40px;
+    --theia-private-sidebar-icon-size: 19px;
+}
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel .theia-app-sides .lm-TabBar-tab {
+    width: 40px; height: 38px; min-height: 38px;
+    color: var(--studio-muted);
+}
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel .theia-app-sides .lm-TabBar-tabIcon {
+    width: 100%; height: 100%; color: inherit;
+}
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel .theia-app-sides .lm-TabBar-tab:is(:hover, .lm-mod-current) {
+    color: var(--studio-text); background: var(--studio-surface-sunken);
+}
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel .theia-app-sides .lm-TabBar-tab.lm-mod-current {
+    box-shadow: inset 2px 0 var(--studio-accent);
+}
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel .theia-badge-decorator-sidebar {
+    top: 21px; right: 6px; width: auto; min-width: 13px; height: 13px;
+    box-sizing: border-box; padding: 0 2px; margin: 0;
+    font-size: 9px; line-height: 13px; font-variant-numeric: tabular-nums;
+}
+body[data-studio-perspective="${GLASSHOUSE_PERSPECTIVE_ID}"] #theia-left-content-panel #explorer-view-container--timeline-view {
+    display: none;
+}
+`;
 
 /**
  * The rail's stylesheet, from the one declaration:
@@ -144,7 +183,8 @@ export class StudioChromeMode implements FrontendApplicationContribution {
         }
         const style = document.createElement('style');
         style.id = STYLE_ID;
-        style.textContent = CHROME_CSS + railTabsCss();
+        style.textContent = CHROME_CSS + railTabsCss() + GLASSHOUSE_RAIL_CSS
+            + GLASSHOUSE_RAIL_CSS.split(GLASSHOUSE_PERSPECTIVE_ID).join(SPECIFICATION_PERSPECTIVE_ID);
         document.head.appendChild(style);
         this.toDispose.push({ dispose: () => style.remove() });
 
@@ -159,18 +199,18 @@ export class StudioChromeMode implements FrontendApplicationContribution {
     protected async apply(): Promise<void> {
         const active = this.perspectives?.getActivePerspectiveId();
         const documents = active === DOCUMENTS_PERSPECTIVE_ID;
-        // Which mode exactly, for the chrome that differs by mode (the bottom
-        // panel above, the status line in product-ext) — the rail does not.
+        // Keep the sidebars, bottom panel, and status line in sync with the perspective.
         if (active) {
             document.body.dataset.studioPerspective = active;
         } else {
             delete document.body.dataset.studioPerspective;
         }
-        // The attribute drives the paint; the preference drives the layout, and
-        // the layout is the same in both modes because both need the panel —
-        // one for the menu bar, one for the collaboration strip. Only the paint
-        // differs.
-        document.body.dataset.studioMode = documents ? 'documents' : 'workbench';
+        // Glasshouse applies its menu bar setting through the shell's top panel.
+        // The other perspectives keep the menu and collaboration row.
+        document.body.dataset.studioMode = documents ? 'documents' : (active === GLASSHOUSE_PERSPECTIVE_ID || active === SPECIFICATION_PERSPECTIVE_ID) ? 'glasshouse' : 'workbench';
+        if (active === GLASSHOUSE_PERSPECTIVE_ID || active === SPECIFICATION_PERSPECTIVE_ID) {
+            return;
+        }
         try {
             await this.preferences.set(
                 'window.menuBarVisibility',

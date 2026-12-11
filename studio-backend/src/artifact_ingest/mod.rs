@@ -28,8 +28,10 @@ pub(crate) mod gts;
 mod inbox; // pull requests in a person's Inbox (the Inbox port, ADR-0079)
 mod index;
 mod item_comments; // comments read item by item, resumable across runs
+mod languages; // which languages a tree is written in, linguist-style
 mod listing_cursor; // where the listings got to, resumable across runs
 mod mcp;
+mod source_languages; // each project source's languages, once per synced commit
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
     crate::mcp::sdk::ToolSet {
@@ -59,6 +61,7 @@ pub mod sdk;
 pub(crate) use ingest_task::{IngestPayload, TASK_TYPE as INGEST_TASK_TYPE};
 mod migrations;
 mod mirror_identity; // who the sync is to the GitHub mirror (#1094)
+mod mirror_sync;
 mod model_store;
 mod outputs; // what the builds produced: CI artifacts and releases
 /// The Delivery block of an organization's Overview (ADR-0079 §4).
@@ -143,6 +146,9 @@ pub struct StudioArtifactIngestGear {
     /// the same database. `None` = no database: nothing is recorded and the
     /// route answers 503.
     clone_status: std::sync::OnceLock<Option<Arc<clone_status::CloneStatusStore>>>,
+    /// The languages of each project source (see [`source_languages`]), in
+    /// the same database. `None` = no database: the route answers 503.
+    source_languages: std::sync::OnceLock<Option<Arc<source_languages::SourceLanguagesStore>>>,
 }
 
 #[async_trait]
@@ -173,7 +179,7 @@ impl Gear for StudioArtifactIngestGear {
         // The index is optional in the same way studio-events' log is: without
         // a `database:` section nothing is lost but speed, so the gear says so
         // and carries on reading the graph.
-        let (index, clones) = match ctx.db_required() {
+        let (index, clones, languages) = match ctx.db_required() {
             Ok(db) => {
                 info!(
                     "studio-artifact-ingest: artifact index enabled — scoped listings read Postgres"
@@ -181,6 +187,9 @@ impl Gear for StudioArtifactIngestGear {
                 (
                     Some(Arc::new(index::ArtifactIndex::new(db.db()))),
                     Some(Arc::new(clone_status::CloneStatusStore::new(db.db()))),
+                    Some(Arc::new(source_languages::SourceLanguagesStore::new(
+                        db.db(),
+                    ))),
                 )
             }
             Err(e) => {
@@ -189,7 +198,7 @@ impl Gear for StudioArtifactIngestGear {
                      listing walks the graph, and no clone status is kept. Add a `database:` \
                      section (server + dbname) to enable them: {e}"
                 );
-                (None, None)
+                (None, None, None)
             }
         };
         let _ = self.index.set(index);
@@ -198,6 +207,7 @@ impl Gear for StudioArtifactIngestGear {
             ctx.client_hub()
                 .register::<dyn port::CloneOutcomes>(clones.clone());
         }
+        let _ = self.source_languages.set(languages);
         let _ = self.clone_status.set(clones);
         Ok(())
     }
@@ -365,7 +375,7 @@ impl RestApiCapability for StudioArtifactIngestGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         // Resolve the source connector drivers by the same ClientHub ids the
         // connector gear uses. A provider whose plugin is not linked is skipped.
@@ -495,6 +505,7 @@ impl RestApiCapability for StudioArtifactIngestGear {
                         .flatten()
                         .map(|s| s as Arc<dyn port::CloneOutcomes>),
                 )
+                .with_source_languages(self.source_languages.get().cloned().flatten())
                 // A project's artifacts live in its organization's model,
                 // whoever syncs or reads them (a platform administrator's
                 // home is the root). Without account-management they stay in
@@ -588,12 +599,25 @@ impl RestApiCapability for StudioArtifactIngestGear {
             self.clone_status.get().cloned().flatten(),
             ctx.client_hub(),
         );
+        let router = source_languages::register_routes(
+            router,
+            openapi,
+            self.source_languages.get().cloned().flatten(),
+            self.service
+                .get()
+                .cloned()
+                .flatten()
+                .map(|s| s as Arc<dyn port::ProjectCheckout>),
+            ctx.client_hub(),
+        );
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        Ok(crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-artifact-ingest",
+        Ok(crate::studio_session::gate_api(
+            crate::kit_registry::port::with_claimed_routes(
+                router,
+                ctx.client_hub(),
+                "studio-artifact-ingest",
+            ),
         ))
     }
 }

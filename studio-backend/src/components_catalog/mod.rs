@@ -155,7 +155,7 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let keyword = std::env::var("STUDIO_COMPONENTS_CATALOG_KEYWORD")
             .ok()
@@ -281,10 +281,10 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         );
         // Without it, a request that names an organization is refused rather
         // than served from the caller's home tenant.
-        Ok(match org_access {
+        Ok(crate::studio_session::gate_api(match org_access {
             Some(access) => router.layer(axum::Extension(access)),
             None => router,
-        })
+        }))
     }
 }
 

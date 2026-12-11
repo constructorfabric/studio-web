@@ -193,7 +193,8 @@
         "route": "/model-organization/attributes",
         "order": 95,
         "level": "organization",
-        "section": "attributes"
+        "section": "attributes",
+        "placement": "hidden"
       }
     },
     {
@@ -222,7 +223,8 @@
         "order": 30,
         "level": "workspace",
         "section": "attributes",
-        "modelTab": "about"
+        "modelTab": "about",
+        "placement": "hidden"
       }
     },
     {
@@ -250,7 +252,8 @@
         "route": "/model-project/attributes",
         "order": 62,
         "level": "project",
-        "section": "attributes"
+        "section": "attributes",
+        "placement": "hidden"
       }
     },
     {

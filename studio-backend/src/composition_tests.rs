@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use super::{
     Composition, EDITION_GLASSHOUSE, EDITION_STUDIO, EDITIONS, KitGear, edition_from_vendor,
-    edition_kits, from_vendor, gear_on, kit_available, kit_editions, kit_of, kit_on, known_kits,
-    with,
+    edition_kits, from_vendor, gear_on, gears_off, kit_available, kit_editions, kit_of, kit_on,
+    known_kits, with,
 };
 
 /// Each kit gear and the kit it belongs to (ADR-0079 §7).
@@ -26,7 +26,10 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-documents", "project-specs"),
     ("studio-spec-quality", "project-specs"),
     ("studio-spec-mapping", "spec-mapping"),
+    // Its capabilities and requirements are Project model's (its tools).
+    ("studio-spec-mapping", "project-domain-model"),
     ("studio-spec-graph", "spec-graph"),
+    ("studio-vendor-code", "vendor-code"),
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
     ("studio-product", "project-product"),
@@ -37,6 +40,8 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-llm-proxy", "assistant"),
     ("anthropic-connector-plugin", "assistant"),
     ("openai-connector-plugin", "assistant"),
+    ("llm-gateway-connector-plugin", "assistant"),
+    ("openai-gateway-connector-plugin", "assistant"),
     ("studio-theia", "ide"),
 ];
 
@@ -93,11 +98,23 @@ fn operations_of(registry: &GearRegistry, gear: &'static str) -> usize {
 }
 
 #[test]
-fn no_setting_runs_every_kit() {
-    assert_eq!(from_vendor(None).unwrap(), Composition::All);
-    assert_eq!(from_vendor(Some(&json!({}))).unwrap(), Composition::All);
+fn no_setting_runs_every_studio_kit() {
+    let studio = Composition::Only(studio_kits());
+    assert_eq!(from_vendor(None).unwrap(), studio);
+    assert_eq!(from_vendor(Some(&json!({}))).unwrap(), studio);
     assert_eq!(
         from_vendor(Some(&vendor(json!({ "enabled": "all", "disabled": "" })))).unwrap(),
+        studio
+    );
+    assert!(!studio.kit_on("vendor-code"));
+    assert_eq!(studio.off(), ["vendor-code"]);
+    // A kit loaded at run time is not the switch's: it runs where installed.
+    assert!(studio.kit_on("someone-elses-kit"));
+    assert!(no_kits().kit_on("someone-elses-kit"));
+    // Every kit, named, is every kit.
+    let every: Vec<String> = known_kits().into_iter().collect();
+    assert_eq!(
+        from_vendor(Some(&vendor(json!({ "enabled": every })))).unwrap(),
         Composition::All
     );
     assert!(Composition::All.kit_on("org-reports"));
@@ -116,7 +133,12 @@ fn disabled_takes_kits_out_as_a_list_or_a_string() {
         assert!(c.kit_on("project-specs"));
         assert_eq!(
             c.off(),
-            vec!["org-costs".to_owned(), "org-reports".to_owned()]
+            // Glasshouse's own kit is not Studio's edition.
+            vec![
+                "org-costs".to_owned(),
+                "org-reports".to_owned(),
+                "vendor-code".to_owned()
+            ]
         );
     }
 }
@@ -131,21 +153,36 @@ fn enabled_lists_the_only_kits_that_run() {
     assert_eq!(none.off().len(), known_kits().len());
 }
 
-/// The built-in kits that run in Glasshouse too (`docs/glasshouse-plan.md`,
-/// "Editions").
-const GLASSHOUSE_KITS: [&str; 7] = [
+/// The built-in kits that run in Glasshouse (`docs/glasshouse-plan.md`,
+/// "Editions"): the demo's -- a company's project on its vendor's code,
+/// its specs, domain model and spec graph, the IDE, builds and deploys.
+const GLASSHOUSE_KITS: [&str; 10] = [
     "assistant",
     "delivery",
     "ide",
     "org-costs",
+    "project-domain-model",
     "project-git",
     "project-specs",
     "project-tests",
+    "spec-graph",
+    "vendor-code",
 ];
 
+/// The built-in kits only Glasshouse runs.
+const GLASSHOUSE_ONLY: [&str; 1] = ["vendor-code"];
+
+/// Every kit but Glasshouse's own: what Studio runs.
+fn studio_kits() -> BTreeSet<String> {
+    known_kits()
+        .into_iter()
+        .filter(|k| !GLASSHOUSE_ONLY.contains(&k.as_str()))
+        .collect()
+}
+
 #[test]
-fn every_kit_is_studios_so_no_edition_changes_nothing() {
-    assert_eq!(edition_kits(EDITION_STUDIO), known_kits());
+fn every_kit_but_glasshouses_own_is_studios_so_no_edition_changes_nothing() {
+    assert_eq!(edition_kits(EDITION_STUDIO), studio_kits());
     assert_eq!(edition_from_vendor(None).unwrap(), EDITION_STUDIO);
     for kits in [
         json!({ "edition": "studio" }),
@@ -154,7 +191,7 @@ fn every_kit_is_studios_so_no_edition_changes_nothing() {
     ] {
         assert_eq!(
             from_vendor(Some(&vendor(kits.clone()))).unwrap(),
-            Composition::All,
+            Composition::Only(studio_kits()),
             "{kits}"
         );
         assert_eq!(
@@ -228,7 +265,8 @@ fn a_slug_no_kit_has_fails_naming_it() {
 fn every_kit_gear_names_its_kit_and_the_kit_is_known() {
     let known = known_kits();
     for (gear, kit) in KIT_GEARS {
-        assert_eq!(kit_of(gear), Some(*kit), "{gear}");
+        assert!(super::kits_of(gear).contains(kit), "{gear}");
+        assert!(kit_of(gear).is_some(), "{gear}");
         assert!(known.contains(*kit), "{kit} is not a known kit");
     }
     let registered: BTreeSet<&str> = inventory::iter::<KitGear>
@@ -316,6 +354,11 @@ fn the_core_starts_with_no_kit() {
             crate::organizations::blocks::Level::Project,
         ] {
             for b in crate::organizations::blocks::registered(level) {
+                // A kit this binary does not link (the blocks tests' own)
+                // is not the switch's to govern.
+                if !known_kits().contains(b.kit) {
+                    continue;
+                }
                 assert!(
                     kit_of(b.gear).is_none() && !kit_on(b.kit),
                     "block {} stays",
@@ -349,7 +392,11 @@ fn one_kit_off_takes_its_routes_and_contributions_out() {
         on > 0,
         "studio-spec-mapping registers routes with its kit on"
     );
-    let off = with(all_but(&["spec-mapping"]), || {
+    // Spec mapping and Project model both bring it: off with both.
+    assert!(with(all_but(&["spec-mapping"]), || gear_on(
+        "studio-spec-mapping"
+    )));
+    let off = with(all_but(&["spec-mapping", "project-domain-model"]), || {
         assert!(!gear_on("studio-spec-mapping"));
         assert!(
             gear_on("studio-documents"),
@@ -450,5 +497,114 @@ fn only_a_linked_kit_switched_off_is_unavailable() {
     with(no_kits(), || {
         assert!(known_kits().iter().all(|k| !kit_available(k)));
         assert!(kit_available("someone-elses-kit"));
+    });
+}
+
+/// The gears a portal is told run nowhere here (`GET .../types` `gears_off`):
+/// every kit gear with no kit, only the stopped kit's with one off, none with
+/// every kit on.
+#[test]
+fn gears_off_names_the_stopped_kits_gears() {
+    let none = with(no_kits(), gears_off);
+    assert!(none.contains(&"studio-artifact-ingest"), "{none:?}");
+    assert!(none.contains(&"studio-spec-mapping"), "{none:?}");
+    let one = with(all_but(&["org-reports"]), gears_off);
+    assert_eq!(one, ["studio-reports"]);
+    assert!(with(all_but(&[]), gears_off).is_empty());
+    // A gear two kits bring is off only with both off.
+    assert!(with(all_but(&["spec-mapping"]), gears_off).is_empty());
+    assert_eq!(
+        with(
+            all_but(&["spec-mapping", "project-domain-model"]),
+            gears_off
+        ),
+        ["studio-spec-mapping"]
+    );
+}
+
+/// A project type is offered only where its kit runs: Glasshouse offers its
+/// Vendor code project and no Gears, Research or M&A one; Studio the other
+/// way round.
+#[test]
+fn each_edition_offers_its_own_project_types() {
+    let types = || -> Vec<String> {
+        crate::kit_registry::port::project_type_kits()
+            .map(|k| k.slug)
+            .collect()
+    };
+    let glasshouse = from_vendor(Some(&vendor(json!({ "edition": "glasshouse" })))).unwrap();
+    assert_eq!(with(glasshouse, types), ["vendor-code"]);
+    let studio = from_vendor(None).unwrap();
+    assert_eq!(
+        with(studio, types),
+        ["gears-project", "constructor-research", "mna"]
+    );
+    // What a Vendor code project's next steps open runs in Glasshouse.
+    let kit = crate::kit_registry::port::project_type_kit("vendor-code").unwrap();
+    let routes: Vec<&str> = kit
+        .project_creation
+        .as_ref()
+        .unwrap()
+        .next_steps
+        .iter()
+        .map(|n| n.route.as_str())
+        .collect();
+    assert_eq!(
+        routes,
+        [
+            "/projects/sources",
+            "/projects/specs",
+            "/domain-model",
+            "/space",
+            "/releases"
+        ]
+    );
+}
+
+/// The Glasshouse edition runs Project model without Spec mapping: the gear
+/// both bring (studio-spec-mapping) starts, mounts its routes and serves
+/// Project model's tools; what Spec mapping claims of it (the plan's tools)
+/// is gone, and nothing it holds is marked as written nowhere.
+#[test]
+fn glasshouse_runs_a_gear_project_model_shares_with_spec_mapping() {
+    let registry = GearRegistry::discover_and_build().unwrap();
+    let glasshouse = from_vendor(Some(&vendor(json!({ "edition": "glasshouse" })))).unwrap();
+    assert!(!glasshouse.kit_on("spec-mapping"));
+    assert!(glasshouse.kit_on("project-domain-model"));
+    assert_eq!(
+        super::kits_of("studio-spec-mapping"),
+        ["project-domain-model", "spec-mapping"]
+    );
+    with(glasshouse, || {
+        assert!(gear_on("studio-spec-mapping"));
+        assert!(!super::stands_down("studio-spec-mapping"));
+        assert!(
+            !gears_off().contains(&"studio-spec-mapping"),
+            "a gear an on kit shares is not off: {:?}",
+            gears_off()
+        );
+        assert!(
+            operations_of(&registry, "studio-spec-mapping") > 0,
+            "studio-spec-mapping mounted no route in Glasshouse"
+        );
+        let tools: Vec<&str> = crate::mcp::tools().iter().map(|t| t.name).collect();
+        for kept in ["project_capabilities", "project_requirements"] {
+            assert!(
+                tools.contains(&kept),
+                "{kept} is Project model's: {tools:?}"
+            );
+        }
+        for gone in ["project_plan", "project_findings"] {
+            assert!(!tools.contains(&gone), "{gone} is Spec mapping's");
+        }
+        // Spec mapping's own gears stay off with its kit where nothing
+        // else brings them; the spec graph's runs.
+        assert!(gear_on("studio-spec-graph"));
+        assert!(gear_on("studio-documents") && gear_on("studio-artifact-ingest"));
+        // studio-product is on all the same: the vendor-code kit brings it
+        // too (f3d51bfc9), since its `ProjectFiles` port is how an own build
+        // reads the project's repository. The components catalogue stays off.
+        assert!(gear_on("studio-product"));
+        assert!(!gear_on("studio-components-catalog"));
     });
 }

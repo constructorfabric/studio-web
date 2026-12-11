@@ -7,10 +7,10 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 
 use super::{
-    EnqueueOperation, EnqueueOperationResult, InstallKit, InstallKitResult, NotifyEditor,
-    NotifyEditorResult, OpenDocument, OpenDocumentResult, OpenInEditor, OpenInEditorResult,
-    OperationDeltas, OperationSnapshot, RepositoryDescriptor, RuntimeStatus, SessionInfo,
-    SessionTarget, TheiaControlError,
+    AgentAsk, AgentRun, AgentRunQuery, EnqueueOperation, EnqueueOperationResult, InstallKit,
+    InstallKitResult, NotifyEditor, NotifyEditorResult, OpenDocument, OpenDocumentResult,
+    OpenInEditor, OpenInEditorResult, OperationDeltas, OperationSnapshot, RepositoryDescriptor,
+    RuntimeStatus, SessionInfo, SessionTarget, TheiaControlError,
 };
 
 /// Object-safe control client for the per-session Theia node backend (v1).
@@ -99,4 +99,21 @@ pub trait TheiaControlClientV1: Send + Sync {
         target: &SessionTarget,
         request: &InstallKit,
     ) -> Result<InstallKitResult, TheiaControlError>;
+
+    /// Start a turn of the session's coding agent for the caller (ADR-0082);
+    /// answers at once with the run as it starts.
+    async fn ask_agent(
+        &self,
+        ctx: &SecurityContext,
+        target: &SessionTarget,
+        request: &AgentAsk,
+    ) -> Result<AgentRun, TheiaControlError>;
+
+    /// Where an agent run stands, for the person who started it.
+    async fn get_agent_run(
+        &self,
+        ctx: &SecurityContext,
+        target: &SessionTarget,
+        query: &AgentRunQuery,
+    ) -> Result<AgentRun, TheiaControlError>;
 }

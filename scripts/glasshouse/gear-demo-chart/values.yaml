@@ -1,0 +1,21 @@
+# In the project's copy of this chart, set `gearName` and `host` (the
+# build publishes the chart as it is in the repository); the deploy
+# (studio-environments) sets `gear.image.*` to the image the build pushed
+# under the environment's registry (app `gear`), and
+# `global.imagePullSecrets` when the environment has a registry login.
+gearName: ""          # REQUIRED: the gear, e.g. simple-user-settings
+host: ""              # REQUIRED: the Studio host, e.g. studio-glasshouse.cfabric.org
+ingressClassName: traefik
+# The example server's api-gateway: bind 0.0.0.0:8087, prefix_path /api, so
+# the gear answers at /api/v1/<gear>/... and the ingress strips nothing.
+port: 8087
+pathPrefix: /api
+global:
+  imagePullSecrets: []
+gear:
+  image:
+    repository: ""
+    tag: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 512Mi }

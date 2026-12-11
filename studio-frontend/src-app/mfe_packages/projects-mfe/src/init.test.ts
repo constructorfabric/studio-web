@@ -52,6 +52,7 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   StudioTasksApiService: class StudioTasksApiService {},
   StudioEventsApiService: class StudioEventsApiService {},
   DomainModelApiService: class DomainModelApiService {},
+  TenantRemovalApiService: class TenantRemovalApiService {},
   authShared,
 }));
 
@@ -151,8 +152,9 @@ describe('projects-mfe init', () => {
     // studio-spec-quality (whether those specs can be checked) and
     // studio-organizations (the project status Overview draws) and
     // studio-domain-model (a next step waiting on a project field), and
-    // studio-environments (the path's stages 5-9 from an older status).
-    expect(register).toHaveBeenCalledTimes(11);
+    // studio-environments (the path's stages 5-9 from an older status), and
+    // studio-organizations again for deleting the project.
+    expect(register).toHaveBeenCalledTimes(12);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(createFrontX).toHaveBeenCalledTimes(1);
     expect(effects).toHaveBeenCalledTimes(1);

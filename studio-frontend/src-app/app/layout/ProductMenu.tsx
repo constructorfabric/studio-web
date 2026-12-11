@@ -15,8 +15,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@gears-frontx/ui-kit/dropdown-menu';
-import { Check, ChevronDown, LayoutGrid, Shield } from 'lucide-react';
+import { Check, ChevronDown, LayoutGrid, Server, Shield } from 'lucide-react';
+import { env } from '@/app/config/env';
 import { useShellText } from '@/app/i18n/shellTranslations';
+import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { useMountedExtensions } from '@/app/mfe/domainOccupancy';
 import { placementOf, resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { ManifestIcon } from './ManifestIcon';
@@ -43,11 +45,13 @@ export interface ProductMenuProps {
 
 export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }) => {
   const t = useShellText();
+  const screenLabel = useScreenLabel();
   const screens = useDomainExtensions(FRONTX_SCREEN_DOMAIN) as StudioScreenExtension[];
   const installed = useInstalledKits();
   const mounted = useMountedExtensions(FRONTX_SCREEN_DOMAIN)[0] as StudioScreenExtension | undefined;
   const products = productScreens(screens, installed);
   const hasAdmin = resolveLevelMenu(screens, 'admin').length > 0;
+  const hasPlatform = resolveLevelMenu(screens, 'platform').length > 0;
   const inStudio = !mounted || placementOf(mounted) !== 'product';
 
   return (
@@ -72,7 +76,7 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
           <img src="/brand/constructor-weave.svg" alt="" width={28} height={28} className="size-7" />
         ) : (
           <>
-            Constructor Studio
+            {env.productName}
             <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
           </>
         )}
@@ -82,7 +86,7 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
           onClick={() => eventBus.emit('app/context/level/requested', { level: 'organization' })}
         >
           <LayoutGrid aria-hidden="true" />
-          {t('product_studio')}
+          {env.edition === 'studio' ? t('product_studio') : env.productName}
           {inStudio && <Check className="ml-auto" aria-hidden="true" />}
         </DropdownMenuItem>
         {products.map((screen) => {
@@ -92,19 +96,28 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
               onClick={() => eventBus.emit('app/context/screen/requested', { extensionId: screen.id })}
             >
               <ManifestIcon declared={screen.presentation.icon} />
-              {screen.presentation.label}
+              {screenLabel(screen.presentation.label)}
               {mounted?.id === screen.id && <Check className="ml-auto" aria-hidden="true" />}
             </DropdownMenuItem>
           );
         })}
+        {(hasAdmin || hasPlatform) && <DropdownMenuSeparator />}
+        {hasPlatform && (
+          // The platform's level, once in the top bar's path: it is
+          // administration, not a place everyone works in (2026-12-01).
+          <DropdownMenuItem
+            onClick={() => eventBus.emit('app/context/level/requested', { level: 'platform' })}
+            data-product-menu-platform
+          >
+            <Server aria-hidden="true" />
+            {t('level_platform')}
+          </DropdownMenuItem>
+        )}
         {hasAdmin && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => eventBus.emit('app/context/level/requested', { level: 'admin' })}>
-              <Shield aria-hidden="true" />
-              {t('user_menu_admin')}
-            </DropdownMenuItem>
-          </>
+          <DropdownMenuItem onClick={() => eventBus.emit('app/context/level/requested', { level: 'admin' })}>
+            <Shield aria-hidden="true" />
+            {t('user_menu_admin')}
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

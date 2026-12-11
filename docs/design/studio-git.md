@@ -202,6 +202,14 @@ only), and enqueue one `artifact.ingest` run per distinct partition key with the
 payload the portal's Re-sync sends, coalescing with a queued one and notifying
 the project's open IDE session.
 
+Before it queues, `GitProxy::refresh_checkout_heads` brings the branch list of
+each such source's server checkout up to the host's heads, with the token the
+push went up with (`git_checkout::refresh_branch_heads`: `ls-remote`, fetch of
+the heads that moved, drop of the gone ones; the working tree, `HEAD` and the
+synced commit stay). A branch pushed a moment ago is then offered to a build in
+Releases at once, not when the queued sync gets to it. Best effort, like the
+sync.
+
 ##### Responsibility boundaries
 
 Does not ingest; `cpt-studio-component-artifact-ingest` does, as a run.

@@ -34,7 +34,8 @@ pub fn tools() -> Vec<Tool> {
             name: "kits_catalog",
             description: "The kit library: every kit a person may install, each with its \
                 `shelf` (`builtin`: shipped in Studio; `official`: Constructor's, from its own \
-                repository; `organization`: an organization's own), the `levels` it may be \
+                repository; `organization`: an organization's own; `platform`: added from a \
+                repository for every organization), the `levels` it may be \
                 installed on, its `default_version`, its `icon` (`lucide:<name>`, or an SVG \
                 in its bundle, `mfe/<package>/<file>.svg`, served at `icon_url`), and its \
                 `kind`: `runtime` (its own code runs in Studio: bundles, functions, a service), \
@@ -43,7 +44,7 @@ pub fn tools() -> Vec<Tool> {
             input_schema: || {
                 object(
                     json!({
-                        "shelf": { "type": "string", "enum": ["builtin", "official", "organization"] },
+                        "shelf": { "type": "string", "enum": ["builtin", "official", "organization", "platform"] },
                         "organization_id": { "type": "string",
                             "description": "List this organization's own kits too (its shelf)." },
                         "limit": { "type": "integer" },
@@ -298,6 +299,69 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Delete("/studio-kits/v1/organization-shelf/{kit_slug}"),
         },
         Tool {
+            name: "kits_platform_shelf",
+            description: "The kits the platform added from repositories for every organization \
+                (its shelf, `shelf` = `platform`), each described as `kits_describe` does, with \
+                `origin`. Install one with `kit_base_install` (platform administrators) or \
+                `kit_organization_install`.",
+            input_schema: || {
+                object(
+                    json!({ "limit": { "type": "integer" }, "offset": { "type": "integer" } }),
+                    &[],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-kits/v1/platform-shelf"),
+        },
+        Tool {
+            name: "kit_platform_shelf_preview",
+            description: "Read a kit from a repository a platform connection reaches without \
+                adding it to the platform's shelf. Platform administrators only.",
+            input_schema: platform_source_schema,
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-kits/v1/platform-shelf/preview",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "kit_platform_shelf_add",
+            description: "Add a kit from a repository to the platform's shelf, offered to every \
+                organization, pinned to the newest commit that touched its directory on `ref`. \
+                Platform administrators only. Ask your person first.",
+            input_schema: platform_source_schema,
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-kits/v1/platform-shelf",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "kit_platform_shelf_refresh",
+            description: "Read a platform shelf kit's source again at its ref and re-pin it. \
+                Installations keep the commit they installed.",
+            input_schema: || object(json!({ "kit_slug": kit_slug() }), &["kit_slug"]),
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-kits/v1/platform-shelf/{kit_slug}/refresh",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "kit_platform_shelf_remove",
+            description: "Take a kit off the platform's shelf. Refused with `KIT_INSTALLED` \
+                while it is a base kit; organizations that installed it keep it. Ask your \
+                person first.",
+            input_schema: || object(json!({ "kit_slug": kit_slug() }), &["kit_slug"]),
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Delete("/studio-kits/v1/platform-shelf/{kit_slug}"),
+        },
+        Tool {
             name: "kits_inbox_sources",
             description: "The Inbox sources of the kits installed for an organization: each \
                 kit's query over its objects that says what waits on whom (`$me` is the person), \
@@ -323,6 +387,21 @@ fn shelf_source_schema() -> Value {
         }),
         &["connection_id", "repository"],
     )
+}
+
+/// A platform shelf source: as [`shelf_source_schema`], through a connection
+/// the platform root holds, with no organization.
+fn platform_source_schema() -> Value {
+    let mut schema = shelf_source_schema();
+    if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        props.remove("organization_id");
+        props.insert(
+            "connection_id".to_owned(),
+            json!({ "type": "string",
+                "description": "A connection the platform root holds that reaches the repository." }),
+        );
+    }
+    schema
 }
 
 #[cfg(test)]
@@ -411,6 +490,27 @@ mod tests {
         let r = request_of(&all, "kit_shelf_remove", json!({"kit_slug": "ops"}));
         assert_eq!(r.method, Method::Delete);
         assert_eq!(r.path, "/studio-kits/v1/organization-shelf/ops");
+
+        let r = request_of(
+            &all,
+            "kit_platform_shelf_add",
+            json!({"connection_id": "c-1", "repository": "acme/kits", "ref": "kit-dist"}),
+        );
+        assert_eq!(r.method, Method::Post);
+        assert_eq!(r.path, "/studio-kits/v1/platform-shelf");
+        assert!(r.query.is_empty());
+        assert_eq!(
+            r.body,
+            json!({"connection_id": "c-1", "repository": "acme/kits", "ref": "kit-dist"})
+        );
+
+        let r = request_of(
+            &all,
+            "kit_platform_shelf_remove",
+            json!({"kit_slug": "ops"}),
+        );
+        assert_eq!(r.method, Method::Delete);
+        assert_eq!(r.path, "/studio-kits/v1/platform-shelf/ops");
 
         let r = request_of(&all, "kits_installed", json!({"project_id": "p-1"}));
         assert_eq!(r.path, "/studio-kits/v1/installed-kits");

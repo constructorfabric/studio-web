@@ -108,7 +108,7 @@ impl RestApiCapability for StudioReportsGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         let hub = ctx.client_hub();
         let catalog: CatalogLink = {
@@ -158,10 +158,8 @@ impl RestApiCapability for StudioReportsGear {
         let router = rest::register_routes(router, openapi, service, Arc::clone(&hub), access);
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        Ok(crate::kit_registry::port::with_claimed_routes(
-            router,
-            hub,
-            "studio-reports",
+        Ok(crate::studio_session::gate_api(
+            crate::kit_registry::port::with_claimed_routes(router, hub, "studio-reports"),
         ))
     }
 }

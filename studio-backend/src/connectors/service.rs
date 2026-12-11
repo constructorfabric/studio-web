@@ -36,7 +36,7 @@ use super::driver::{
     platform_auth,
 };
 use super::gts::CONNECTIONS_METADATA_TYPE;
-use super::ownership::{NotOwned, Tree, within};
+use super::ownership::{NotOwned, PLATFORM_ROOT_TENANT, Tree, within};
 use super::url_guard::check_url;
 use crate::project_sources::{self, ProjectSource, ShareMode};
 use crate::user_profile::{OrganizationReader, PersonResolver};
@@ -641,6 +641,12 @@ impl ConnectorService {
             .get(provider)
             .map(|(_, d)| d)
             .ok_or_else(|| anyhow!("no driver for provider '{provider}' in this deployment"))
+    }
+
+    /// The driver of `provider`, for a read that needs no connection
+    /// ([`super::repository::Repository::public`]).
+    pub(crate) fn driver_for(&self, provider: &str) -> anyhow::Result<&Arc<dyn ConnectorDriver>> {
+        self.driver(provider)
     }
 
     fn type_id() -> GtsTypeId {
@@ -1514,7 +1520,9 @@ impl ConnectorService {
         let c = self.find(ctx, tenant, id).await?;
         let driver = self.driver(&c.provider)?;
         let auth = self.auth(ctx, &c).await?;
-        let identity = driver.test(&auth).await?;
+        // With what the connection keeps beside its address: a model
+        // gateway's API flavour says how it is asked.
+        let identity = driver.test_with_options(&auth, &c.options).await?;
         Ok((c, identity))
     }
 
@@ -1591,21 +1599,110 @@ impl ConnectorService {
     /// whose token the caller cannot read (somebody else's personal one, a
     /// removed secret) is skipped; it never fails the lookup.
     ///
+    /// 4. the **platform's** connection: an organization connection the
+    ///    platform's root holds, of one of `wanted.platform_providers` (the
+    ///    model gateway an installation's operator sets once, OP-2), read as
+    ///    this gear rather than the caller -- an organization's member does
+    ///    not reach the root's catalogue, and every organization of the
+    ///    installation is meant to use it. Anything nearer overrides it.
+    ///
+    /// Which connections answer is the caller's to say (`wanted.accepts`, on
+    /// a connection's provider and options): the proxy's `anthropic` is an
+    /// Anthropic connection or a gateway speaking Anthropic's API.
+    ///
     /// The key comes with the scope of the connection it was read from, so a
-    /// caller can say whose money a call spent (studio-usage, issue #781).
+    /// caller can say whose money a call spent (studio-usage, issue #781),
+    /// and with the connection's provider, address and options, so a caller
+    /// can send it where that connection points.
     pub async fn model_key_for(
         &self,
         ctx: &SecurityContext,
         workspace: Option<Uuid>,
-        provider: &str,
+        wanted: &ModelKeyQuery<'_>,
     ) -> Option<ModelKey> {
         let from = workspace.unwrap_or_else(|| ctx.subject_tenant_id());
         let reachable = reachable_connections(self.am.as_ref(), ctx, from).await;
-        let candidates = model_key_candidates(reachable, provider, workspace.is_some());
-        first_readable(candidates, |c| async move {
+        let candidates = model_key_candidates(reachable, wanted.accepts, workspace.is_some());
+        let near = first_readable(candidates, |c| async move {
             self.auth(ctx, &c).await.map(|auth| auth.token)
         })
+        .await;
+        if near.is_some() || wanted.platform_providers.is_empty() {
+            return near;
+        }
+        let platform = platform_context().ok()?;
+        let held = match self.load_own(&platform, PLATFORM_ROOT_TENANT).await {
+            Ok(catalogue) => catalogue.items,
+            Err(error) => {
+                tracing::debug!(
+                    "connectors: the platform's AI connections are not readable ({error:#})"
+                );
+                return None;
+            }
+        };
+        let candidates = platform_model_key_candidates(held, wanted);
+        let platform = &platform;
+        first_readable(candidates, |c| async move {
+            self.auth(platform, &c).await.map(|auth| auth.token)
+        })
         .await
+    }
+
+    /// Every key [`Self::model_key_for`] could answer with, in the order it
+    /// tries them: the caller's personal connections, the workspace's (when
+    /// named), the organization's, then the platform's model gateway --
+    /// whose keys carry the scope `platform`. The first is the one
+    /// `model_key_for` answers; the rest are what a person may pick instead
+    /// (issue #1130). A connection the caller cannot read is left out.
+    pub async fn model_keys_for(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        wanted: &ModelKeyQuery<'_>,
+    ) -> Vec<ModelKey> {
+        let from = workspace.unwrap_or_else(|| ctx.subject_tenant_id());
+        let reachable = reachable_connections(self.am.as_ref(), ctx, from).await;
+        let candidates = model_key_candidates(reachable, wanted.accepts, workspace.is_some());
+        let mut out = readable(
+            candidates,
+            |c| async move { self.auth(ctx, &c).await.map(|auth| auth.token) },
+            false,
+        )
+        .await;
+        if wanted.platform_providers.is_empty() {
+            return out;
+        }
+        let Ok(platform) = platform_context() else {
+            return out;
+        };
+        let held = match self.load_own(&platform, PLATFORM_ROOT_TENANT).await {
+            Ok(catalogue) => catalogue.items,
+            Err(error) => {
+                tracing::debug!(
+                    "connectors: the platform's AI connections are not readable ({error:#})"
+                );
+                return out;
+            }
+        };
+        let candidates = platform_model_key_candidates(held, wanted);
+        let platform = &platform;
+        let held = readable(
+            candidates,
+            |c| async move { self.auth(platform, &c).await.map(|auth| auth.token) },
+            false,
+        )
+        .await;
+        // A connection the caller also reaches is listed once, at its nearer
+        // place.
+        for key in held {
+            if !out.iter().any(|k| k.connection_id == key.connection_id) {
+                out.push(ModelKey {
+                    scope: PLATFORM_SCOPE.to_owned(),
+                    ..key
+                });
+            }
+        }
+        out
     }
 
     pub async fn repositories(
@@ -2028,13 +2125,13 @@ fn merge_reachable(
 /// then organization -- nearest tenant first within each.
 fn model_key_candidates(
     connections: Vec<Connection>,
-    provider: &str,
+    accepts: &ModelKeyAccepts<'_>,
     workspace_named: bool,
 ) -> Vec<Connection> {
     let of = |wanted: ConnectionScope| {
         connections
             .iter()
-            .filter(|c| c.provider == provider)
+            .filter(|c| accepts(&c.provider, &c.options))
             .filter(move |c| ConnectionScope::parse(&c.scope).ok() == Some(wanted))
             .cloned()
             .collect::<Vec<_>>()
@@ -2047,12 +2144,69 @@ fn model_key_candidates(
     out
 }
 
-/// A model-provider key read from an AI connection, and that connection's
-/// scope (`personal` | `workspace` | `organization`).
+/// The platform's AI connections a model key may come from when nothing
+/// nearer answers: organization connections of one of
+/// `wanted.platform_providers` that `wanted.accepts`, oldest first.
+fn platform_model_key_candidates(
+    held: Vec<Connection>,
+    wanted: &ModelKeyQuery<'_>,
+) -> Vec<Connection> {
+    let mut out: Vec<Connection> = held
+        .into_iter()
+        .filter(|c| wanted.platform_providers.contains(&c.provider.as_str()))
+        .filter(|c| (wanted.accepts)(&c.provider, &c.options))
+        .filter(|c| ConnectionScope::parse(&c.scope).ok() == Some(ConnectionScope::Organization))
+        .collect();
+    out.sort_by_key(|c| c.created_at_epoch_secs);
+    out
+}
+
+/// The scope [`ConnectorService::model_keys_for`] gives a key read from the
+/// platform's own model gateway.
+pub const PLATFORM_SCOPE: &str = "platform";
+
+/// studio-connector as the subject of its own reads of the platform's tier.
+const PLATFORM_READER_SUBJECT: Uuid = Uuid::from_u128(0x5714_d10c_0000_4000_8000_0000_0000_c0de);
+
+/// The subject the platform's AI connections are read as: this gear's own,
+/// in the platform's root, where they are held.
+fn platform_context() -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(PLATFORM_READER_SUBJECT)
+        .subject_type("service")
+        .subject_tenant_id(PLATFORM_ROOT_TENANT)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow!("connectors: cannot build the platform reader's context: {e}"))
+}
+
+/// Whether an AI connection answers for a model key: its provider, then its
+/// options.
+pub type ModelKeyAccepts<'a> = dyn Fn(&str, &BTreeMap<String, String>) -> bool + Send + Sync + 'a;
+
+/// Which AI connections a model key may come from
+/// ([`ConnectorService::model_key_for`]).
+pub struct ModelKeyQuery<'a> {
+    pub accepts: &'a ModelKeyAccepts<'a>,
+    /// Providers whose organization connection held by the platform's root
+    /// answers for every organization when nothing nearer does.
+    pub platform_providers: &'a [&'a str],
+}
+
+/// A model-provider key read from an AI connection, that connection's scope
+/// (`personal` | `workspace` | `organization`, or `platform` for the
+/// platform's own in [`ConnectorService::model_keys_for`]), which connection
+/// it is (`connection_id`, `label` -- never the secret), and where it points:
+/// its provider, address and options.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelKey {
     pub token: String,
     pub scope: String,
+    pub connection_id: Uuid,
+    pub label: String,
+    pub provider: String,
+    pub base_url: String,
+    pub options: BTreeMap<String, String>,
 }
 
 /// The first candidate whose token `read` returns, non-blank. A candidate
@@ -2062,14 +2216,36 @@ where
     F: Fn(Connection) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<String>>,
 {
+    readable(candidates, read, true).await.into_iter().next()
+}
+
+/// Every candidate whose token `read` returns, non-blank, in order -- only
+/// the first when `first_only`. A candidate that cannot be read is skipped,
+/// not fatal.
+async fn readable<F, Fut>(candidates: Vec<Connection>, read: F, first_only: bool) -> Vec<ModelKey>
+where
+    F: Fn(Connection) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<String>>,
+{
+    let mut out = Vec::new();
     for c in candidates {
-        let (label, scope) = (c.label.clone(), c.scope.clone());
+        let (label, scope, connection_id) = (c.label.clone(), c.scope.clone(), c.id);
+        let (provider, base_url, options) =
+            (c.provider.clone(), c.base_url.clone(), c.options.clone());
         match read(c).await {
             Ok(token) if !token.trim().is_empty() => {
-                return Some(ModelKey {
+                out.push(ModelKey {
                     token: token.trim().to_owned(),
                     scope,
+                    connection_id,
+                    label: label.clone(),
+                    provider,
+                    base_url,
+                    options,
                 });
+                if first_only {
+                    break;
+                }
             }
             Ok(_) => {}
             Err(error) => tracing::debug!(
@@ -2079,7 +2255,7 @@ where
             ),
         }
     }
-    None
+    out
 }
 
 /// Connection `id` as seen from `from`, looked up the way
@@ -2641,13 +2817,74 @@ mod default_connection_tests {
             assert_eq!(
                 labels(model_key_candidates(
                     reachable(),
-                    "anthropic",
+                    &|p: &str, _: &BTreeMap<String, String>| p == "anthropic",
                     workspace_named
                 )),
                 expected,
                 "workspace named: {workspace_named}"
             );
         }
+    }
+
+    /// What answers is the caller's to say, on a connection's provider and
+    /// options: a gateway speaking Anthropic's API stands beside Anthropic in
+    /// the same order, and one speaking OpenAI's does not.
+    #[test]
+    fn a_model_key_may_come_from_a_connection_the_caller_accepts() {
+        let gateway = |label: &str, scope: &str, flavour: &str| {
+            let mut c = conn(label, "llm-gateway", scope);
+            c.options.insert("flavour".into(), flavour.into());
+            c
+        };
+        let accepts = |p: &str, o: &BTreeMap<String, String>| {
+            p == "anthropic"
+                || (p == "llm-gateway" && o.get("flavour").map(String::as_str) == Some("anthropic"))
+        };
+        let found: Vec<String> = model_key_candidates(
+            vec![
+                gateway("tf-org", "organization", "anthropic"),
+                gateway("tf-openai", "personal", "openai"),
+                conn("mine", "anthropic", "personal"),
+            ],
+            &accepts,
+            false,
+        )
+        .into_iter()
+        .map(|c| c.label)
+        .collect();
+        assert_eq!(found, ["mine", "tf-org"]);
+    }
+
+    /// The platform's tier answers only with an organization connection of a
+    /// provider the caller names for it, oldest first: a root's personal or
+    /// workspace connection, or a direct provider's, is never everybody's.
+    #[test]
+    fn the_platforms_model_key_is_its_organization_gateway() {
+        let at = |label: &str, provider: &str, scope: &str, at: u64| {
+            let mut c = conn(label, provider, scope);
+            c.created_at_epoch_secs = at;
+            c
+        };
+        let accepts =
+            |p: &str, _: &BTreeMap<String, String>| p == "llm-gateway" || p == "anthropic";
+        let wanted = ModelKeyQuery {
+            accepts: &accepts,
+            platform_providers: &["llm-gateway"],
+        };
+        let found: Vec<String> = platform_model_key_candidates(
+            vec![
+                at("newer", "llm-gateway", "organization", 20),
+                at("admins-own", "llm-gateway", "personal", 1),
+                at("root-ws", "llm-gateway", "workspace", 2),
+                at("direct", "anthropic", "organization", 3),
+                at("older", "llm-gateway", "organization", 10),
+            ],
+            &wanted,
+        )
+        .into_iter()
+        .map(|c| c.label)
+        .collect();
+        assert_eq!(found, ["older", "newer"]);
     }
 
     /// A connection whose token this caller cannot read -- a colleague's
@@ -2714,6 +2951,7 @@ mod base_url_rule_tests {
     use super::{address_change_needs_token, resolve_base_url};
     use crate::connectors::bitbucket::BitbucketDriver;
     use crate::connectors::driver::ConnectorDriver;
+    use crate::connectors::gitea::GiteaDriver;
     use crate::connectors::github::GitHubDriver;
     use crate::connectors::gitlab::GitLabDriver;
 
@@ -2726,6 +2964,7 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())),
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
+            Box::new(GiteaDriver::new(http())),
         ]
     }
 
@@ -2841,12 +3080,33 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())) as Box<dyn ConnectorDriver>,
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
+            Box::new(GiteaDriver::new(http())),
         ] {
             assert!(
                 resolve_base_url(driver.as_ref(), Some("https://git.constr.dev")).is_ok(),
                 "{} refused a self-hosted installation",
                 driver.provider()
             );
+        }
+    }
+
+    /// A Gitea is the installation's own: any public host, its default
+    /// passes, and plain http only where a stand lists it (never here, where
+    /// `STUDIO_PLAIN_HTTP_GIT_HOSTS` is unset).
+    #[test]
+    fn a_gitea_connection_is_self_hosted_and_never_plain_http_unlisted() {
+        let driver = GiteaDriver::new(http());
+        assert_eq!(
+            resolve_base_url(&driver, None).unwrap(),
+            "https://gitea.com"
+        );
+        assert!(resolve_base_url(&driver, Some("https://git.corp.example")).is_ok());
+        for bad in [
+            "http://glasshouse-gitea:3000",
+            "https://localhost:3000",
+            "https://10.0.0.5",
+        ] {
+            assert!(resolve_base_url(&driver, Some(bad)).is_err(), "{bad}");
         }
     }
 }

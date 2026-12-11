@@ -1,0 +1,40 @@
+# The project's binding to the environment sets `fragment` and `host`
+# (PUT /studio-environments/v1/bindings, values); the deploy sets
+# `preview.image.*` to the built image and `global.imagePullSecrets` when the
+# environment has a registry login.
+fragment: learner-app # the fragment the image carries: the build arg APP (FRAGMENT if set)
+host: ""              # REQUIRED: the Studio host, e.g. studio-glasshouse.cfabric.org
+# Where people open what this release runs. The Ingress carries it as the
+# annotation studio.constructor.tech/url, which Studio reads after the deploy
+# ("Open the product" on Releases). Empty: the playground of `fragment`,
+# https://<host>/fragments-playground/<fragment>/.
+studio:
+  url: ""
+ingressClassName: traefik
+# Learn's backend: /api and the fragments the image does not carry.
+upstreamOrigin: https://dev-constructor.dev
+# The paths routed to the preview on the host, each a Prefix: longer than the
+# portal's `/`, so they win. The playground and fragments live at the
+# platform's own paths (the playground finds its fragment there), and the
+# app's API prefixes (apps/learner-app/src/api, playground/) are Learn's.
+# None of them is Studio's; add a prefix when the app calls a new one.
+paths:
+  - /fragments-playground
+  - /static/fragments
+  - /oidc/login
+  - /api/platform
+  - /api/lms
+  - /api/lms-km
+  - /api/lms-storage
+  - /api/announcement
+  - /api/widgets
+  - /api/fragment
+global:
+  imagePullSecrets: []
+preview:
+  image:
+    repository: ""
+    tag: ""
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 128Mi }

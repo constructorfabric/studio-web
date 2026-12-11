@@ -441,6 +441,44 @@
   margin-inline-start: auto;
 }
 
+/* Over the editor the bar is one slim line (36px): the path with the screen's
+   name folded into it, the level's actions and the editor's as icons. The IDE
+   takes the height back. */
+.screenBarSlim {
+  min-height: 2.25rem;
+  gap: var(--space-2);
+  padding-block: 0.125rem;
+  padding-inline: var(--space-3);
+}
+
+.screenBarSlim .screenTitle {
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+/* The path gives way before the name does. */
+.screenBarSlim .screenWhere {
+  flex: 0 100 auto;
+  min-width: 0;
+}
+
+.screenBarSlim .screenWhere::after {
+  content: ' /';
+}
+
+.screenBarSlim .screenName {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-label-size);
+}
+
+.screenBarSlim .screenActions {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
 /* Under 900px the sidebar is a drawer over the screen. */
 .drawerBackdrop {
   position: fixed;
@@ -461,4 +499,42 @@
   z-index: 41;
   max-width: calc(100vw - 3rem);
   box-shadow: 0 10px 40px color-mix(in oklab, var(--foreground) 25%, transparent);
+}
+
+/* A phone (under NARROW_VIEWPORT_PX, `useNarrowViewport.ts`): a 16px gutter,
+   the screen's name takes what the actions leave and truncates, and what a
+   finger hits is 2.5rem tall — the drawer's rows too, which a pointer on a
+   desktop needs no taller than 2rem. */
+@media (max-width: 899.98px) {
+  .screenBar {
+    gap: var(--space-2);
+    padding-inline: var(--space-4);
+  }
+
+  .screenTitle {
+    flex: 1;
+  }
+
+  .screenActions {
+    flex-wrap: nowrap;
+  }
+
+  .iconButton {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  /* Over the editor on a phone the name alone; the path is in the drawer. */
+  .screenBarSlim {
+    padding-inline: var(--space-2);
+  }
+
+  .screenBarSlim .screenWhere {
+    display: none;
+  }
+
+  .drawer .link,
+  .drawer .subLink {
+    height: 2.5rem;
+  }
 }

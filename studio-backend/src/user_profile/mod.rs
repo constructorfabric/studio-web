@@ -634,6 +634,17 @@ pub trait OrgAuthority: Send + Sync + 'static {
     /// §2). Asked here so a gear that disposes of organizations does not read
     /// the access config itself (ADR-0040 §2).
     async fn may_dispose(&self, ctx: &SecurityContext, org_id: uuid::Uuid) -> bool;
+
+    /// May the caller use what one member privilege names (`session.open`,
+    /// `document.edit`) in an organization? On the roles model the privilege
+    /// is needed, as for [`Self::may_administer`]; on the `tenant` model, which
+    /// has no roles to hold it by, every active member may (ADR-0082).
+    ///
+    /// The default is the stricter administrative answer, for a test double
+    /// that implements only that.
+    async fn may_use(&self, ctx: &SecurityContext, org_id: uuid::Uuid, privilege: &str) -> bool {
+        self.may_administer(ctx, org_id, privilege).await
+    }
 }
 
 #[async_trait]
@@ -648,6 +659,13 @@ impl OrgAuthority for IdentityService {
             .await
             .unwrap_or(false)
             || IdentityService::may_administer(self, ctx, org_id, privilege).await
+    }
+
+    async fn may_use(&self, ctx: &SecurityContext, org_id: uuid::Uuid, privilege: &str) -> bool {
+        IdentityService::is_platform_admin(self, &ctx.subject_id().to_string())
+            .await
+            .unwrap_or(false)
+            || IdentityService::may_use(self, ctx, org_id, privilege).await
     }
 
     async fn may_dispose(&self, ctx: &SecurityContext, org_id: uuid::Uuid) -> bool {
@@ -1100,8 +1118,8 @@ impl RestApiCapability for StudioUserGear {
 
         let platform = self.platform.get().cloned().flatten();
         let router = rest::register_routes(router, openapi, service.clone());
-        Ok(platform_rest::register_routes(
-            router, openapi, service, platform,
+        Ok(crate::studio_session::gate_api(
+            platform_rest::register_routes(router, openapi, service, platform),
         ))
     }
 }

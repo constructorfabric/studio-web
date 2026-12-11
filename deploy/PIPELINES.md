@@ -201,9 +201,16 @@ Inputs:
 
 ```text
 environment: dev | test | prod
+edition: studio | glasshouse
 component: backend | frontend | all
 image_tag: sha-<commit> | v<semver>
 ```
+
+`edition` adds the edition's values overlays and session image; the build
+publishes the glasshouse session image with `session_images:
+studio,glasshouse`. See [docs/deploy/editions.md](../docs/deploy/editions.md).
+An infrastructure deploy takes the same `edition` and refuses one that is not
+the release's.
 
 Policy:
 

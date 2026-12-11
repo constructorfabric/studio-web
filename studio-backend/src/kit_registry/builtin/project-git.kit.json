@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "project-git",
+  "version": "0.1.0",
   "icon": "lucide:git-pull-request",
   "name": "Git collaboration",
   "description": "Work on a project's Git host: the pull requests of its repositories, its tracker issues, the discussion on both, and the project's Activity.",
@@ -20,6 +21,13 @@
       "label": "Activity",
       "route": "/projects/activity",
       "mfe": "activity-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Artifacts",
+      "route": "/projects/artifacts",
+      "mfe": "projects-mfe"
     }
   ],
   "model": {

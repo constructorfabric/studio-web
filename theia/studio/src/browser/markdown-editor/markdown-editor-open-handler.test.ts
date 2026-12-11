@@ -5,7 +5,7 @@ import 'reflect-metadata';
 jest.mock('./markdown-editor-widget', () => ({ MarkdownEditorWidget: class {} }));
 
 import URI from '@theia/core/lib/common/uri';
-import { DOCUMENTS_PERSPECTIVE_ID, MARKDOWN_PRIORITY, WORKBENCH_PERSPECTIVE_ID } from '../../common/studio-modes';
+import { DOCUMENTS_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID, MARKDOWN_PRIORITY, WORKBENCH_PERSPECTIVE_ID } from '../../common/studio-modes';
 import { studioDocumentUri } from '../../common/studio-document-uri';
 import { MarkdownEditorOpenHandler } from './markdown-editor-open-handler';
 
@@ -45,12 +45,16 @@ describe('which editor takes a markdown file', () => {
         expect(priority).toBeGreaterThan(MONACO);
     });
 
+    it('uses the product editor for repository specifications', () => {
+        expect(handlerIn(SPECIFICATION_PERSPECTIVE_ID).canHandle(file)).toBeLessThan(PRODUCT_EDITOR);
+    });
+
     it('keeps a portal document in every mode', () => {
         // `studio-doc:` is not a file. Only this extension's resolver can read
         // one — the product handler matches the `.md` at the end of the URI and
         // would hand it to the file service, which has no provider for the
         // scheme.
-        for (const mode of [WORKBENCH_PERSPECTIVE_ID, DOCUMENTS_PERSPECTIVE_ID]) {
+        for (const mode of [WORKBENCH_PERSPECTIVE_ID, DOCUMENTS_PERSPECTIVE_ID, SPECIFICATION_PERSPECTIVE_ID]) {
             expect(handlerIn(mode).canHandle(doc)).toBe(MARKDOWN_PRIORITY.preferred);
         }
     });

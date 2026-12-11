@@ -1,0 +1,344 @@
+/*
+ * Organization › Vendor snapshots over ui-kit semantic tokens (see theme.css in
+ * @gears-frontx/ui-kit). No Tailwind: inside the shadow root the re-anchored
+ * kit tokens shadow the shell's HSL triplets.
+ */
+
+.screen {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 100%;
+  padding: var(--space-6);
+  color: var(--foreground);
+}
+
+/* The kit's theme.css paints `[data-theme]`; the shell's screen keeps its own. */
+.screen[data-theme] {
+  background: transparent;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-heading-1-size);
+  line-height: var(--text-heading-1-line-height);
+  font-weight: var(--text-heading-1-weight);
+}
+
+.headerAction {
+  margin-left: auto;
+}
+
+.about {
+  margin: 0;
+  max-width: 60rem;
+  color: var(--muted-foreground);
+}
+
+.code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.strong {
+  margin: 0;
+  font-weight: 600;
+}
+
+.error {
+  margin: 0;
+  color: var(--destructive);
+}
+
+.rowError {
+  margin: var(--space-1) 0 0;
+  max-width: 24rem;
+  color: var(--destructive);
+  font-size: 0.8125rem;
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.notice p {
+  margin: 0;
+}
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+}
+
+.dialog {
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.repoList {
+  display: flex;
+  flex-direction: column;
+  max-height: 12rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+}
+
+.repoList > li {
+  padding: var(--space-1) var(--space-2);
+}
+
+.repo {
+  width: 100%;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repo:hover {
+  background: var(--accent);
+}
+
+.repo[aria-pressed='true'] {
+  background: var(--accent);
+  font-weight: 600;
+}
+
+.skeleton {
+  height: 2rem;
+  width: 16rem;
+}
+
+.link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* A grid cell of two lines: a name over its repository, a badge over its reason. */
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: normal;
+}
+
+/* The Publish dialog is the picture's width, never wider than the window. */
+.dialog.dialog[data-size] {
+  max-width: min(68rem, calc(100% - var(--space-8)));
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 0.8125rem;
+}
+
+.checkOk {
+  margin: 0;
+  color: var(--success);
+  font-size: 0.8125rem;
+}
+
+/* Vendor's repository → Snapshot → Company's repository, side by side. */
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--card, transparent);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.box[data-tone='empty'] {
+  border-style: dashed;
+}
+
+.box[data-tone='checking'],
+.box[data-tone='active'] {
+  border-color: var(--info);
+  background: var(--info-soft);
+}
+
+.box[data-tone='ready'],
+.box[data-tone='done'] {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+
+.box[data-tone='failed'] {
+  border-color: var(--destructive);
+  background: color-mix(in srgb, var(--destructive) 8%, transparent);
+}
+
+.boxHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.boxTitle {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.boxState {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.box[data-tone='ready'] .boxState,
+.box[data-tone='done'] .boxState {
+  color: var(--success);
+}
+
+.box[data-tone='failed'] .boxState {
+  color: var(--destructive);
+}
+
+.box[data-tone='checking'] .boxState,
+.box[data-tone='active'] .boxState {
+  color: var(--info);
+}
+
+.boxLine {
+  margin: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.facts dt {
+  color: var(--muted-foreground);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What moves along the arrow, over a line ending in a head. */
+.arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 4.5rem;
+  color: var(--muted-foreground);
+}
+
+.arrowLabel {
+  max-width: 7rem;
+  font-size: 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.arrowGlyph {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  background: currentColor;
+}
+
+.arrowGlyph::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -1px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+/* A phone: the boxes stack and the arrows point down. */
+@media (max-width: 760px) {
+  .flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arrow {
+    flex-direction: row;
+    justify-content: flex-start;
+    min-width: 0;
+    padding-left: var(--space-6);
+  }
+
+  .arrowGlyph {
+    order: -1;
+    flex: none;
+    width: 2px;
+    height: 2rem;
+  }
+
+  .arrowGlyph::after {
+    top: auto;
+    right: auto;
+    bottom: -1px;
+    left: 50%;
+    transform: translateX(-50%) rotate(135deg);
+  }
+
+  .arrowLabel {
+    max-width: none;
+    text-align: left;
+  }
+}

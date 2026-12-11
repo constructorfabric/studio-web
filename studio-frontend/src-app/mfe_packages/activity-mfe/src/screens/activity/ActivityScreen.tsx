@@ -5,7 +5,7 @@
  * check is a machine's and a comment a person's — and the list of Event /
  * Document / By / Recorded. A run of the same check one after another (a
  * sync that checked every document) is one row, "220 documents", which opens
- * to its events under the list.
+ * to its events in place, under that row.
  *
  * The By column writes the detector that made a check — `leak`, `purpose`,
  * `bloat` — where the product writes "Studio". One read
@@ -109,7 +109,7 @@ export function kindOf(filters: DataGridLoadContext['filters']): KindChoice {
 interface ActivityCells {
   t: ScreenText;
   language: string;
-  /** The run opened to its events, under the list. */
+  /** The run opened to its events, under its row. */
   opened: string | null;
   toggle: (id: string) => void;
 }
@@ -246,8 +246,18 @@ const ActivityGrid: React.FC<{ events: ActivityEvent[]; t: ScreenText; language:
     () => ({ t, language, opened, toggle: (id) => setOpened((was) => (was === id ? null : id)) }),
     [t, language, opened]
   );
-  // A run opens under the list, while it is on the page the grid shows.
+  // A run opens in place under its row, while it is on the page the grid shows.
   const run = opened ? shown.find((row) => row.id === opened && row.items) : undefined;
+  const close = useCallback(() => setOpened(null), []);
+  const detail = useMemo(
+    () => ({
+      openId: run?.id ?? null,
+      onClose: close,
+      label: (row: ActivityRow) => row.event,
+      render: (row: ActivityRow) => <RunEvents row={row} t={t} language={language} />,
+    }),
+    [run, close, t, language]
+  );
 
   return (
     <ActivityCellsProvider value={cells}>
@@ -261,33 +271,39 @@ const ActivityGrid: React.FC<{ events: ActivityEvent[]; t: ScreenText; language:
         empty={ActivityEmpty}
         unsortable={['document']}
         minWidth="48rem"
+        detail={detail}
       >
         <GridAddress prefix={ADDRESS_PREFIX} filterKeys={ADDRESS_FILTERS} />
         <DefaultKind kind={shownKind(undefined, events)} />
         {reloadBridge}
       </ListGrid>
-      {run?.items && (
-        <section aria-label={run.event}>
-          <p className={styles.muted}>
-            <b>{run.event}</b> · {t.count('run_documents', run.items.length)}
-          </p>
-          <ul className={styles.runList} data-activity-run>
-            {run.items.slice(0, RUN_SHOWN).map((i) => (
-              <li key={i.id}>
-                <b>{i.subject}</b> <span className={styles.sub}>{i.by}</span> <When iso={i.recorded} language={language} />
-              </li>
-            ))}
-            {run.items.length > RUN_SHOWN && (
-              <li className={styles.sub}>{t('run_more', { count: run.items.length - RUN_SHOWN })}</li>
-            )}
-          </ul>
-        </section>
-      )}
     </ActivityCellsProvider>
   );
 };
 
 ActivityGrid.displayName = 'ActivityGrid';
+
+/** A run's events, open under its row. */
+const RunEvents: React.FC<{ row: ActivityRow; t: ScreenText; language: string }> = ({ row, t, language }) => {
+  const items = row.items ?? [];
+  return (
+    <>
+      <p className={styles.muted}>
+        <b>{row.event}</b> · {t.count('run_documents', items.length)}
+      </p>
+      <ul className={styles.runList} data-activity-run>
+        {items.slice(0, RUN_SHOWN).map((i) => (
+          <li key={i.id}>
+            <b>{i.subject}</b> <span className={styles.sub}>{i.by}</span> <When iso={i.recorded} language={language} />
+          </li>
+        ))}
+        {items.length > RUN_SHOWN && (
+          <li className={styles.sub}>{t('run_more', { count: items.length - RUN_SHOWN })}</li>
+        )}
+      </ul>
+    </>
+  );
+};
 
 export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; language: string }> = ({
   projectId,

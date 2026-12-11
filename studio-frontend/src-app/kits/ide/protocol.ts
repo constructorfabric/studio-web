@@ -64,6 +64,7 @@ export const CAPABILITIES = [
   'idle_report',
   'desktop',
   'frame_channel',
+  'agent',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];

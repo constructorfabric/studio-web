@@ -19,6 +19,7 @@ mod classify;
 #[cfg(test)]
 mod confirm_types_tests;
 mod creation_steps; // its part of a project's creation (ADR-0079)
+mod cypilot;
 mod data;
 #[cfg(test)]
 mod data_tests;
@@ -306,21 +307,23 @@ impl RestApiCapability for StudioDocumentsGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         }
         // Inert when no database was configured (see `init`): return the router
         // unchanged rather than failing the boot.
         let Some(service) = self.service.get().cloned() else {
             warn!("studio-documents: not initialized (no database) — no routes registered");
-            return Ok(router);
+            return Ok(crate::studio_session::gate_api(router));
         };
         let router = rest::register_routes(router, openapi, service, ctx.client_hub());
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        Ok(crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-documents",
+        Ok(crate::studio_session::gate_api(
+            crate::kit_registry::port::with_claimed_routes(
+                router,
+                ctx.client_hub(),
+                "studio-documents",
+            ),
         ))
     }
 }

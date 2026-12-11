@@ -439,7 +439,10 @@ impl ClusterAccess {
 pub const BOOTSTRAP_VERSION_LABEL: &str = "studio.constructor.tech/bootstrap-version";
 /// The version of `deploy/k8s/studio-environments/bootstrap.yaml` this Studio
 /// needs: 2 lets the account read its own ClusterRole, so the version can be
-/// told at all.
+/// told at all. The file is at 3, which lets the account label a build
+/// namespace it made before as pod security `privileged`
+/// (`deploy::prepare_build_namespace`); a cluster at 2 still builds, and a
+/// build namespace it cannot label says so in the build's progress.
 pub const BOOTSTRAP_VERSION: u32 = 2;
 /// The ClusterRole the manifest makes.
 pub const BOOTSTRAP_CLUSTER_ROLE: &str = "constructor-studio-environments";

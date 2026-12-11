@@ -1,6 +1,7 @@
 {
   "manifest_version": "1",
   "slug": "studio-api-docs",
+  "version": "0.1.0",
   "icon": "lucide:book-open",
   "name": "Docs & API",
   "description": "The backend's API reference, grouped by the gear that serves it, opened from the product menu.",

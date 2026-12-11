@@ -33,6 +33,7 @@ import {
     StudioRuntimeSession
 } from '../common/studio-protocol';
 import { IDE_CONTROL, IDE_PROTOCOL_VERSION, THEIA_CAPABILITIES } from '../common/ide-bridge-names';
+import { AgentRuns, AgentSandbox } from './agent-runs';
 
 export const STUDIO_CONTROL_BASE_PATH = IDE_CONTROL.v1.path;
 export const STUDIO_CONTROL_TOKEN_HEADER = IDE_CONTROL.v1.header;
@@ -82,16 +83,21 @@ export interface StudioControlContext {
  *   VS Code session serves too.
  *
  * The same handlers answer both. Returns `false` (and mounts nothing) when no
- * token is configured, leaving the IDE untouched.
+ * token is configured, leaving the IDE untouched. Both versions share one set
+ * of agent runs (ADR-0082), so a run started on one is read on the other.
  */
-export function mountStudioControlApi(app: express.Application, context: StudioControlContext): boolean {
+export function mountStudioControlApi(
+    app: express.Application,
+    context: StudioControlContext,
+    agentRuns: AgentRuns = new AgentRuns()
+): boolean {
     const legacy = (process.env[IDE_CONTROL.v1.tokenEnv] ?? '').trim();
     const neutral = (process.env[IDE_CONTROL.v2.tokenEnv] ?? '').trim() || legacy;
     if (legacy) {
-        app.use(IDE_CONTROL.v1.path, controlRouter(context, legacy, IDE_CONTROL.v1.header));
+        app.use(IDE_CONTROL.v1.path, controlRouter(context, legacy, IDE_CONTROL.v1.header, agentRuns));
     }
     if (neutral) {
-        app.use(IDE_CONTROL.v2.path, controlRouter(context, neutral, IDE_CONTROL.v2.header));
+        app.use(IDE_CONTROL.v2.path, controlRouter(context, neutral, IDE_CONTROL.v2.header, agentRuns));
     }
     return !!(legacy || neutral);
 }
@@ -103,7 +109,12 @@ export function theiaRuntimeStatus(status: StudioControlRuntimeStatus): StudioCo
     return { ...status, runtime: 'theia', protocol: IDE_PROTOCOL_VERSION, capabilities: THEIA_CAPABILITIES };
 }
 
-function controlRouter(context: StudioControlContext, token: string, header: string): express.Router {
+function controlRouter(
+    context: StudioControlContext,
+    token: string,
+    header: string,
+    agentRuns: AgentRuns
+): express.Router {
     const router = express.Router();
     router.use(express.json({ limit: '2mb' }));
 
@@ -205,7 +216,29 @@ function controlRouter(context: StudioControlContext, token: string, header: str
         shelfFiles: req.body?.shelfFiles
     }));
 
+    // agentAsk starts a turn of the IDE's own coding agent for a caller outside
+    // the IDE (ADR-0082) and answers at once; agentRun reads where it stands.
+    // The backend sends the caller's token and subject id; a run is read back
+    // only by the subject that started it.
+    handle(router, '/agentAsk', async req => agentRuns.ask({
+        prompt: asString(req.body?.prompt),
+        token: asString(req.body?.token),
+        owner: asString(req.body?.owner),
+        threadId: optionalString(req.body?.threadId),
+        sandbox: asSandbox(req.body?.sandbox)
+    }));
+
+    handle(router, '/agentRun', async req => agentRuns.get({
+        runId: asString(req.body?.runId),
+        owner: asString(req.body?.owner)
+    }));
+
     return router;
+}
+
+/** `workspace-write` only when asked for by name; anything else reads. */
+function asSandbox(value: unknown): AgentSandbox {
+    return value === 'workspace-write' ? 'workspace-write' : 'read-only';
 }
 
 function handle(

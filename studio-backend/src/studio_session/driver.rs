@@ -275,6 +275,39 @@ pub trait SessionDriver: Send + Sync {
 
     /// List labeled sessions surviving from a previous backend run.
     async fn list_adoptable(&self) -> anyhow::Result<Vec<AdoptedSession>>;
+
+    /// Where a starting session's runtime is on its way up, for the portal's
+    /// loader (the `session.await_ready` run reports it as its phase). `None`
+    /// when the runtime cannot say — Docker starts a container in one step —
+    /// and the run then reports a plain `starting`.
+    async fn launch_stage(&self, _handle: &str) -> Option<LaunchStage> {
+        None
+    }
+}
+
+/// How far a starting session's runtime has come. A wire contract: each one's
+/// [`LaunchStage::as_str`] is the readiness run's `progress`, which the portal
+/// words as the step it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchStage {
+    /// Not yet placed on a node.
+    Scheduling,
+    /// Placed; the kubelet attaches and mounts the workspace volume and
+    /// creates the container (`ContainerCreating`).
+    AttachingVolume,
+    /// The container runs: the workspace is prepared and the IDE boots
+    /// behind the gate until the readiness probe passes.
+    StartingEditor,
+}
+
+impl LaunchStage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Scheduling => "scheduling",
+            Self::AttachingVolume => "attaching_volume",
+            Self::StartingEditor => "starting_editor",
+        }
+    }
 }
 
 #[cfg(test)]
