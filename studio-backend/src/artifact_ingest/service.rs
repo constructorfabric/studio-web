@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use credstore_sdk::{CredStoreClientV1, SecretRef};
+use credstore_sdk::{CredStoreClientV1, SecretRef, SecretValue, SharingMode, WritePrecondition};
 use secrecy::ExposeSecret;
 use toolkit_security::SecurityContext;
 
@@ -746,6 +746,65 @@ impl IngestService {
                 "the connection reads with a platform token, but studio-artifact-ingest has no \
                  mirror_base_url configured; the platform token is sent nowhere else"
             )),
+        }
+    }
+
+    pub async fn mirror_credential(
+        &self,
+        organization: Uuid,
+        secret_ref: &str,
+        token: &str,
+    ) -> anyhow::Result<String> {
+        let platform = self.platform.as_ref().ok_or_else(|| {
+            anyhow!(
+                "the connection reads through the GitHub mirror, but studio-artifact-ingest has \
+                 no client_credentials configured"
+            )
+        })?;
+        let sync = platform.identity.exchange().await?;
+        let key = SecretRef::new(format!("mirror-{}-{secret_ref}", organization.simple()))
+            .map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        let value = || SecretValue::new(token.as_bytes().to_vec());
+        match self
+            .credstore
+            .create(&sync, &key, value(), SharingMode::Tenant)
+            .await
+        {
+            Ok(()) => {}
+            Err(e) if e.is_already_exists() => self
+                .credstore
+                .put(
+                    &sync,
+                    &key,
+                    value(),
+                    SharingMode::Tenant,
+                    WritePrecondition::Exists,
+                )
+                .await
+                .map_err(|e| anyhow!("credstore: {e}"))?,
+            Err(e) => return Err(anyhow!("credstore: {e}")),
+        }
+        Ok(key.as_ref().to_owned())
+    }
+
+    pub async fn forget_mirror_credential(&self, credential_key: &str) -> anyhow::Result<()> {
+        let platform = self.platform.as_ref().ok_or_else(|| {
+            anyhow!(
+                "the connection reads through the GitHub mirror, but studio-artifact-ingest has \
+                 no client_credentials configured"
+            )
+        })?;
+        let sync = platform.identity.exchange().await?;
+        let key =
+            SecretRef::new(credential_key).map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        match self
+            .credstore
+            .delete(&sync, &key, WritePrecondition::Exists)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(e) if e.is_not_found() || e.is_precondition_failed() => Ok(()),
+            Err(e) => Err(anyhow!("credstore: {e}")),
         }
     }
 

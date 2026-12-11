@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use authz_resolver_sdk::api::AuthZResolverApi;
+use authz_resolver_sdk::batch::{EvaluationBatchRequest, EvaluationBatchResponse};
 use authz_resolver_sdk::constraints::{Constraint, InPredicate, Predicate};
 use authz_resolver_sdk::models::{
     EvaluationRequest, EvaluationResponse, EvaluationResponseContext,
@@ -31,6 +32,28 @@ use uuid::Uuid;
 /// deployed under: the policy decides who may call, the scope what they see.
 struct AllowInOwnTenant;
 
+fn allow_in_own_tenant(request: &EvaluationRequest) -> EvaluationResponse {
+    let tenant = request
+        .subject
+        .properties
+        .get("tenant_id")
+        .and_then(Value::as_str)
+        .and_then(|raw| Uuid::parse_str(raw).ok())
+        .unwrap_or_else(Uuid::nil);
+    EvaluationResponse {
+        decision: true,
+        context: EvaluationResponseContext {
+            constraints: vec![Constraint {
+                predicates: vec![Predicate::In(InPredicate::new(
+                    pep_properties::OWNER_TENANT_ID,
+                    [tenant],
+                ))],
+            }],
+            deny_reason: None,
+        },
+    }
+}
+
 #[async_trait]
 impl AuthZResolverApi for AllowInOwnTenant {
     async fn evaluate(
@@ -38,24 +61,19 @@ impl AuthZResolverApi for AllowInOwnTenant {
         _ctx: PlatformSecurityContext,
         request: EvaluationRequest,
     ) -> Result<EvaluationResponse, CanonicalError> {
-        let tenant = request
-            .subject
-            .properties
-            .get("tenant_id")
-            .and_then(Value::as_str)
-            .and_then(|raw| Uuid::parse_str(raw).ok())
-            .unwrap_or_else(Uuid::nil);
-        Ok(EvaluationResponse {
-            decision: true,
-            context: EvaluationResponseContext {
-                constraints: vec![Constraint {
-                    predicates: vec![Predicate::In(InPredicate::new(
-                        pep_properties::OWNER_TENANT_ID,
-                        [tenant],
-                    ))],
-                }],
-                deny_reason: None,
-            },
+        Ok(allow_in_own_tenant(&request))
+    }
+
+    async fn evaluate_batch(
+        &self,
+        _ctx: PlatformSecurityContext,
+        batch: EvaluationBatchRequest,
+    ) -> Result<EvaluationBatchResponse, CanonicalError> {
+        Ok(EvaluationBatchResponse {
+            evaluations: batch
+                .requests()
+                .map(|request| allow_in_own_tenant(&request.expect("every batch item resolves")))
+                .collect(),
         })
     }
 }

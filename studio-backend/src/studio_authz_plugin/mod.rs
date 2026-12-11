@@ -42,10 +42,11 @@ use std::time::{Duration, Instant};
 
 use account_management_sdk::AccountManagementClient;
 use async_trait::async_trait;
+use authz_resolver_sdk::plugin_api::{BatchConcurrency, evaluate_batch_concurrently};
 use authz_resolver_sdk::{
     AuthZResolverError, AuthZResolverPluginClient, AuthZResolverPluginSpecV1, Capability,
-    Constraint, EvaluationRequest, EvaluationResponse, EvaluationResponseContext, InPredicate,
-    InTenantSubtreePredicate, Predicate,
+    Constraint, EvaluationBatchRequest, EvaluationRequest, EvaluationResponse,
+    EvaluationResponseContext, InPredicate, InTenantSubtreePredicate, Predicate,
 };
 use gts::GtsTypeId;
 use serde::Deserialize;
@@ -276,6 +277,7 @@ pub struct Service {
     /// Whether a service rule's kit applies where a target tenant is, by
     /// (tenant, kit). Short-lived: an uninstall stops the service within it.
     kits: crate::ttl_cache::TtlCache<(Uuid, &'static str), Option<bool>>,
+    batch: BatchConcurrency,
 }
 
 /// How long a kit's presence in a tenant is reused for a service rule.
@@ -337,6 +339,7 @@ impl Service {
             configs: Mutex::new(HashMap::new()),
             parents: Mutex::new(HashMap::new()),
             kits: crate::ttl_cache::TtlCache::new(KIT_PRESENCE_TTL, 1024),
+            batch: BatchConcurrency::default(),
         }
     }
 
@@ -1339,6 +1342,13 @@ impl AuthZResolverPluginClient for Service {
                 ..Default::default()
             },
         })
+    }
+
+    async fn evaluate_batch(
+        &self,
+        batch: &EvaluationBatchRequest,
+    ) -> Result<Vec<EvaluationResponse>, AuthZResolverError> {
+        evaluate_batch_concurrently(batch, &self.batch, |request| self.evaluate(request)).await
     }
 }
 

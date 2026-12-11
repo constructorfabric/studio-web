@@ -59,6 +59,7 @@ pub mod sdk;
 pub(crate) use ingest_task::{IngestPayload, TASK_TYPE as INGEST_TASK_TYPE};
 mod migrations;
 mod mirror_identity; // who the sync is to the GitHub mirror (#1094)
+mod mirror_sync;
 mod model_store;
 mod outputs; // what the builds produced: CI artifacts and releases
 /// The Delivery block of an organization's Overview (ADR-0079 §4).
