@@ -1,0 +1,39 @@
+# The ports a kit's backend may use, and nothing else (ADR-0079, issue #1158).
+#
+# A kit's gears are a crate of their own (`kits/<slug>/backend/`) that depends
+# on this crate and on external crates only, never on cf-studio-backend. What
+# the core and a kit both name lives here: the types `inventory` collects (a
+# kit gear's kit, its API domain), the task contract and its registry, the
+# task queue's client traits, the Git connections a kit reaches through the
+# ClientHub, and a few small shared shapes. The core re-exports each from
+# where it was before, so core code names them as it always did.
+[package]
+name = "studio-kit-ports"
+description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "studio_kit_ports"
+doctest = false
+
+[features]
+# Constructors a test needs and production must not have: a task context with
+# no queue behind it, a progress reporter nobody reads. The core turns it on in
+# its dev-dependencies only.
+test-support = []
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+inventory = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = ["sync", "rt"] }
+tokio-util = "0.7"
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.13.0" }
+tracing = "0.1"
+uuid = { version = "1", features = ["serde", "v4"] }

@@ -74,10 +74,9 @@ const DOMAINS: &[&str] = &[
 
 /// A kit gear's API domain, registered in the gear's own module:
 /// `inventory::submit! { crate::api_contract::ApiDomain("studio-reports") }`.
-/// The same review question as [`DOMAINS`], asked where the kit is.
-pub(crate) struct ApiDomain(pub &'static str);
-
-inventory::collect!(ApiDomain);
+/// The same review question as [`DOMAINS`], asked where the kit is. Defined in
+/// `studio_kit_ports::composition`, so a kit's own crate submits it too.
+pub(crate) use studio_kit_ports::composition::ApiDomain;
 
 /// Whether `domain` is registered: the core's, or a kit gear's.
 fn domain_registered(domain: &str) -> bool {
