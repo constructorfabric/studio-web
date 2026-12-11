@@ -1056,6 +1056,8 @@ request	POST /studio-product/v1/projects/{}/scaffold	plugin_host	String	optional
 request	POST /studio-product/v1/projects/{}/scaffold	plugin_spec	String	optional
 request	POST /studio-product/v1/projects/{}/scaffold	problem	String	optional
 request	POST /studio-product/v1/projects/{}/scaffold	slug	String	required
+request	POST /studio-product/v1/projects/{}/scaffold	summary	String	optional
+request	POST /studio-product/v1/projects/{}/scaffold	use_when	String	optional
 request	POST /studio-scheduler/v1/schedules	concurrency	String	optional
 request	POST /studio-scheduler/v1/schedules	enabled	bool	optional
 request	POST /studio-scheduler/v1/schedules	expression	String	required
@@ -5652,6 +5654,7 @@ response	GET /studio-product/v1/gear-matches/{}	requirements.candidates.role	Str
 response	GET /studio-product/v1/gear-matches/{}	requirements.candidates.verdict	String	always
 response	GET /studio-product/v1/gear-matches/{}	requirements.confidence	f64	optional
 response	GET /studio-product/v1/gear-matches/{}	requirements.coverage	String	always
+response	GET /studio-product/v1/gear-matches/{}	requirements.decision	String	optional
 response	GET /studio-product/v1/gear-matches/{}	requirements.extracted	bool	always
 response	GET /studio-product/v1/gear-matches/{}	requirements.gear_provides	String	always
 response	GET /studio-product/v1/gear-matches/{}	requirements.kind	String	always
@@ -5660,6 +5663,7 @@ response	GET /studio-product/v1/gear-matches/{}	requirements.passage	{}	optional
 response	GET /studio-product/v1/gear-matches/{}	requirements.passage.line	u32	optional
 response	GET /studio-product/v1/gear-matches/{}	requirements.passage.path	String	optional
 response	GET /studio-product/v1/gear-matches/{}	requirements.passage.text	String	optional
+response	GET /studio-product/v1/gear-matches/{}	requirements.planned	bool	always
 response	GET /studio-product/v1/gear-matches/{}	requirements.reason	String	always
 response	GET /studio-product/v1/gear-matches/{}	requirements.remaining_work	String	always
 response	GET /studio-product/v1/gear-matches/{}	requirements.requirement_id	String	always
