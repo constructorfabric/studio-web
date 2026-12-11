@@ -10,7 +10,9 @@ use serde_json::json;
 use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
 
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::git::GitConnections;
+use studio_kit_ports::org::acting_in_org;
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 use super::snapshot::{self, Remote, Request};
 
@@ -90,15 +92,14 @@ impl TaskHandler for SnapshotTask {
                 ));
             }
         };
-        let Some(connectors) = crate::connectors::sdk::Connectors::new(Arc::clone(&self.hub)).get()
-        else {
+        let Ok(connections) = self.hub.get::<dyn GitConnections>() else {
             return TaskOutcome::Retry("connections are not available yet".into());
         };
 
         ctx.progress("reading the connections").await;
-        let (src_driver, src_auth, _) = match connectors
-            .driver_and_auth(
-                &crate::org_scope::acting_in_org(&ctx.security, p.source.tenant)
+        let src = match connections
+            .open(
+                &acting_in_org(&ctx.security, p.source.tenant)
                     .unwrap_or_else(|_| ctx.security.clone()),
                 p.source.tenant,
                 p.source.connection_id,
@@ -112,9 +113,9 @@ impl TaskHandler for SnapshotTask {
                 ));
             }
         };
-        let (dst_driver, dst_auth, _) = match connectors
-            .driver_and_auth(
-                &crate::org_scope::acting_in_org(&ctx.security, p.target.tenant)
+        let dst = match connections
+            .open(
+                &acting_in_org(&ctx.security, p.target.tenant)
                     .unwrap_or_else(|_| ctx.security.clone()),
                 p.target.tenant,
                 p.target.connection_id,
@@ -128,18 +129,16 @@ impl TaskHandler for SnapshotTask {
                 ));
             }
         };
-        let src_url = match src_driver.clone_url(&src_auth.base_url, &p.source.repository) {
+        let src_url = match src.clone_url(&p.source.repository) {
             Ok(u) => u,
             Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
         };
-        let dst_url = match dst_driver.clone_url(&dst_auth.base_url, &p.target.repository) {
+        let dst_url = match dst.clone_url(&p.target.repository) {
             Ok(u) => u,
             Err(e) => return TaskOutcome::Failed(format!("{e:#}")),
         };
-        let (src_user, src_token) = src_driver.clone_credentials(&src_auth.token);
-        let (dst_user, dst_token) = dst_driver.clone_credentials(&dst_auth.token);
-        let (src_user, src_token) = (src_user.to_owned(), src_token.to_owned());
-        let (dst_user, dst_token) = (dst_user.to_owned(), dst_token.to_owned());
+        let (src_user, src_token) = src.clone_credentials();
+        let (dst_user, dst_token) = dst.clone_credentials();
 
         let scratch =
             Scratch(std::env::temp_dir().join(format!("studio-vendor-snapshot-{}", ctx.run_id)));
@@ -173,12 +172,12 @@ impl TaskHandler for SnapshotTask {
                 ctx.progress(format!("making {}", p.target.repository))
                     .await;
                 let (owner, name) = owner_and_name(&p.target.repository);
-                match dst_driver
-                    .create_empty_repository(&dst_auth, owner, owner.is_some(), name, p.private)
+                match dst
+                    .create_empty_repository(owner, owner.is_some(), name, p.private)
                     .await
                 {
-                    Ok(made) => {
-                        tracing::info!(repo = %made.full_name, "studio-vendor-code: the company's repository was made");
+                    Ok(full_name) => {
+                        tracing::info!(repo = %full_name, "studio-vendor-code: the company's repository was made");
                         true
                     }
                     Err(e) => {

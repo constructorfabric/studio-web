@@ -96,7 +96,10 @@ fn main() {
 // A top-level module of the crate is a folder under `src/` (the core), or a
 // kit's gear folder, `kits/<slug>/backend/<module>/` at the repository root,
 // which `lib.rs` declares with `#[path]`: one crate, a visible boundary.
-// Every table below reads both alike.
+// Every table below reads both alike. A kit whose `backend/` is a crate of
+// its own (a `Cargo.toml` there, issue #1158) has no module in this crate:
+// its `crate::` paths are its own, and it reaches the core only through
+// `studio-kit-ports`, so none of these tables reads it.
 
 /// `(module, folder)` of every top-level module folder: `src/<module>/` and
 /// `../kits/<slug>/backend/<module>/`, sorted by module.
@@ -119,7 +122,10 @@ fn module_dirs(src: &Path, kits: &Path) -> Vec<(String, std::path::PathBuf)> {
     push_dirs(src);
     if let Ok(entries) = fs::read_dir(kits) {
         for kit in entries.flatten() {
-            push_dirs(&kit.path().join("backend"));
+            let backend = kit.path().join("backend");
+            if !backend.join("Cargo.toml").is_file() {
+                push_dirs(&backend);
+            }
         }
     }
     out.sort();

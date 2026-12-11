@@ -23,6 +23,11 @@ use types_registry as _;
 use postgres_usage_collector_plugin as _;
 use usage_collector as _;
 
+// Kits whose backend is a crate of its own (ADR-0079, #1158), linked by path
+// until it is published from the kit's repository. The crate names the core
+// only through `studio_kit_ports`.
+use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository
+
 // Dev auth plugins (static tokens; swap for OIDC plugins in production)
 use oidc_authn_plugin as _; // real login (config/oidc.yaml profile)
 use static_authn_plugin as _;
