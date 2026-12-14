@@ -20,6 +20,7 @@ import { IdentityApiService, PLATFORM_ROOT_TENANT_ID, type Membership } from '@/
 import {
   readAppContext,
   setContextAccess,
+  setContextPlatformAdmin,
   setContextLoading,
   setContextOrganizations,
   setContextProjects,
@@ -87,9 +88,20 @@ export function createContextCatalogs(app: FrontXApp, onChange: () => void): Con
   // A failure here is the caller's to judge: swallowed into an empty list it
   // would read as "member of nothing" and show the administrator the
   // onboarding screen (reviewer finding).
+  // Every page: an organization past the first one would be missing from the
+  // switcher, and an address naming it "not one of yours".
   const platformOrganizations = async (rootId: string): Promise<Tenant[]> => {
     const accounts = apiRegistry.getService(AccountsApiService);
-    const children = (await accounts.getChildren({ tenantId: rootId }).fetch())?.items ?? [];
+    const children: Tenant[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await accounts.getChildren(cursor ? { tenantId: rootId, cursor } : { tenantId: rootId }).fetch();
+      children.push(...(page?.items ?? []));
+      const next = page?.page_info?.next_cursor ?? undefined;
+      cursor = next && !seen.has(next) ? next : undefined;
+      if (cursor) seen.add(cursor);
+    } while (cursor);
     return children.filter(isOrganization);
   };
 
@@ -192,6 +204,8 @@ export function createContextCatalogs(app: FrontXApp, onChange: () => void): Con
         : await memberOrganizations(memberships);
       const items = organizations.map(toEntity);
       dispatch(setContextOrganizations(items));
+      // Before the access, so whatever reads both on `access` sees the fact too.
+      dispatch(setContextPlatformAdmin(platformAdmin));
       // An authenticated person with no organization is a supported state, and
       // the shell has to say so rather than render an empty switcher. The
       // platform administrator with none is not onboarded: the levels above

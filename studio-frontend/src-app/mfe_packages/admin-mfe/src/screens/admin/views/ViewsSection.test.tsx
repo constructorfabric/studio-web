@@ -130,7 +130,7 @@ describe('Admin › Views', () => {
     const notice = await shown('[data-view-no-type]');
     expect(within(notice).getByText('vw_no_view_type')).toBeTruthy();
     fireEvent.click(within(notice).getByRole('button', { name: 'vw_open_model' }));
-    expect(opened).toEqual(['/admin/domain-model']);
+    expect(opened).toEqual(['/manage/domain-model']);
     expect(calls).toEqual([]);
     expect(screen.queryByRole('button', { name: 'vw_new' })).toBeNull();
   });

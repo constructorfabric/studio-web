@@ -42,7 +42,8 @@ import {
   type AppContextState,
   type ContextEntity,
 } from '@/app/slices/appContextSlice';
-import { resolveLevelMenu, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { useAdminLevels } from './usePlatformAdmin';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import type { ScreenText } from '@constructor-studio/mfe-shared';
 import { useScreenLevel } from './useScreenLevel';
@@ -529,7 +530,7 @@ export const ContextChain: React.FC = () => {
   );
   const level = useScreenLevel();
   const screens = useDomainExtensions(FRONTX_SCREEN_DOMAIN) as StudioScreenExtension[];
-  const hasPlatform = resolveLevelMenu(screens, 'platform').length > 0;
+  const hasPlatform = useAdminLevels(screens).platform;
   const tab = useTabOnScreen();
   const narrow = useNarrowViewport();
 

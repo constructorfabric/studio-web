@@ -48,7 +48,8 @@ import { LANGUAGE_CHOICES, languageEntry, useLanguageChoice, type LanguageChoice
 import { toast } from '@gears-frontx/ui-kit/toast';
 import { useShellLayout, type ShellLayout } from '@/app/preferences/shellLayout';
 import { cn } from '@/app/lib/utils';
-import { resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { useAdminLevels } from './usePlatformAdmin';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { OrganizationRequestsDialog, useDecidesRequests } from './OrganizationRequests';
 
@@ -89,10 +90,10 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
   const user = headerState?.user;
   const loading = headerState?.loading ?? false;
   const decidesRequests = useDecidesRequests();
-  // The platform and Admin are offered once some screen lives there (ADR-0069).
+  // The platform and Admin are offered once some screen lives there (ADR-0069),
+  // and only to the platform administrator.
   const screens = useDomainExtensions(FRONTX_SCREEN_DOMAIN) as StudioScreenExtension[];
-  const hasPlatform = resolveLevelMenu(screens, 'platform').length > 0;
-  const hasAdmin = resolveLevelMenu(screens, 'admin').length > 0;
+  const { platform: hasPlatform, admin: hasAdmin } = useAdminLevels(screens);
   const profile = screens.find((screen) => screen.presentation?.route === PROFILE_ROUTE);
   // The person's theme: applied once their preferences answer, switched here.
   const [theme, chooseTheme] = useThemeChoice();

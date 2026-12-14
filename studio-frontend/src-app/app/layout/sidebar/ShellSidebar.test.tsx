@@ -31,7 +31,7 @@ vi.mock('../useInboxEntry', () => ({ useInboxEntry: () => inbox }));
 vi.mock('../useSearchEntry', () => ({ useSearchEntry: () => ({ extension: { id: 'ext.search' }, open: vi.fn() }) }));
 vi.mock('./recentProjects', () => ({ useRecentProjects: () => recent }));
 vi.mock('@/app/pins/usePins', () => ({ usePins: () => ({ pins, toggle: vi.fn() }) }));
-vi.mock('../OrganizationRequests', () => ({ useDecidesRequests: () => platformAdmin.value }));
+vi.mock('../usePlatformAdmin', () => ({ usePlatformAdmin: () => platformAdmin.value }));
 vi.mock('./ContextSwitcher', () => ({ ContextSwitcher: () => <div data-testid="switcher" /> }));
 vi.mock('../ProductMenu', () => ({ ProductMenu: () => <div data-testid="product-menu" /> }));
 vi.mock('../UserMenu', () => ({ UserMenu: ({ variant }: { variant: string }) => <div data-testid="user-menu" data-variant={variant} /> }));
@@ -194,10 +194,23 @@ describe('ShellSidebar', () => {
     expect(item('platform')).toBeNull();
   });
 
-  it('names the platform while it is the level on screen', () => {
+  it('names the platform while it is the level on screen, to the platform administrator alone', () => {
+    const { unmount } = render(<ShellSidebar models={models('pl.kits')} level="platform" screens={screens} />);
+    expect(item('platform')).toBeNull();
+    unmount();
+    platformAdmin.value = true;
     render(<ShellSidebar models={models('pl.kits')} level="platform" screens={screens} />);
     fireEvent.click(item('platform')!);
     expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', { level: 'platform' });
+  });
+
+  it('names Administration while it is the level on screen, to the platform administrator alone', () => {
+    const { unmount } = render(<ShellSidebar models={models('org.overview')} level="admin" screens={screens} />);
+    expect(item('admin')).toBeNull();
+    unmount();
+    platformAdmin.value = true;
+    render(<ShellSidebar models={models('org.overview')} level="admin" screens={screens} />);
+    expect(item('admin')).toBeTruthy();
   });
 
   it('shows the pins as a Pinned group', () => {

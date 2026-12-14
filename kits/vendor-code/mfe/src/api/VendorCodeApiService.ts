@@ -1,10 +1,12 @@
 /**
- * What Organization › Vendor snapshots reads and writes, through the gateway
- * (`/cf`) with every gear named in its path: the snapshots (studio-vendor-code),
- * the run that publishes one (studio-tasks), the organizations the caller sees
- * (account-management, studio-user) and their Git connections and repositories
- * (studio-connector). The connector and account paths are mfe-shared's, so they
- * cannot drift from the other screens'.
+ * What Organization › Vendor snapshots and Project › Shared with read and
+ * write, through the gateway (`/cf`) with every gear named in its path: the
+ * snapshots (studio-vendor-code), the run that publishes one (studio-tasks),
+ * the organizations the caller sees (account-management, studio-user), their
+ * Git connections and repositories (studio-connector), and a Vendor product
+ * project's repositories (its `project.config` in account-management). The
+ * connector and account paths are mfe-shared's, so they cannot drift from the
+ * other screens'.
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
@@ -12,17 +14,23 @@ import {
   ACCOUNTS_API_BASE_URL,
   CONNECTORS_API_BASE_URL,
   GATEWAY_BASE_URL,
+  PROJECT_CONFIG_TYPE,
   STUDIO_TASKS_API_BASE_URL,
   connectionTestPath,
   connectionsPath,
   mePath,
   organizationsPath,
   repositoriesPath,
+  tenantMetadataPath,
   tenantPath,
   type ConnectionListDto,
   type ConnectionTestDto,
+  type DomainQueryRequest,
+  type DomainQueryResult,
   type Me,
+  type MetadataEntry,
   type Page,
+  type ProjectConfig,
   type RemoteRepoListDto,
   type StudioRun,
   type Tenant,
@@ -116,6 +124,28 @@ export class VendorCodeApiService extends BaseApiService {
   readonly tenant = this.protocol(RestEndpointProtocol).queryWith<Tenant, { tenantId: string }>(
     (p) => `${under(ACCOUNTS_API_BASE_URL)}${tenantPath(p)}`
   );
+
+  /**
+   * A project's `project.config`: its repositories (`sources`), each with the
+   * organization's connection it is read through and the branch Studio reads.
+   */
+  readonly projectConfig = this.protocol(RestEndpointProtocol).queryWith<
+    MetadataEntry<ProjectConfig>,
+    { projectId: string }
+  >(({ projectId }) =>
+    `${under(ACCOUNTS_API_BASE_URL)}${tenantMetadataPath({ tenantId: projectId, metadataType: PROJECT_CONFIG_TYPE })}`
+  );
+
+  /**
+   * The project's object in the organization's model (`POST
+   * /studio-domain-model/v1/query`, a read): a Vendor product's `default_ref`.
+   */
+  projectObject(orgId: string) {
+    return this.protocol(RestEndpointProtocol).mutation<DomainQueryResult, DomainQueryRequest>(
+      'POST',
+      `/studio-domain-model/v1/query?${new URLSearchParams({ organization_id: orgId }).toString()}`
+    );
+  }
 
   /** The organizations the caller is a member of. */
   readonly memberships = this.protocol(RestEndpointProtocol).query<MembershipList>('/studio-user/v1/me/memberships');

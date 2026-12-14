@@ -872,6 +872,14 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
         "vendor-code",
         include_str!("../../../kits/vendor-code/kit.json"),
     ),
+    // Glasshouse's other project type: the vendor's side, its product on its
+    // existing repositories, shared with companies from its "Shared with"
+    // tab (drawn by vendor-code-mfe). Offered only to an organization a
+    // platform administrator installed it for (`PLATFORM_GRANTED`).
+    (
+        "vendor-product",
+        include_str!("../../../kits/vendor-product/kit.json"),
+    ),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
     // out of project-product; opt-in.

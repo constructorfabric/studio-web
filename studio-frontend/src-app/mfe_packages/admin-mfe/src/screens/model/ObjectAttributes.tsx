@@ -216,7 +216,7 @@ export function ObjectAttributes({
             </Button>
           )}
           {model.canEdit && (
-            <Button size="sm" variant="ghost" onClick={() => openScreen(bridge, '/admin/domain-model', `${type}-fields`)}>
+            <Button size="sm" variant="ghost" onClick={() => openScreen(bridge, '/manage/domain-model', `${type}-fields`)}>
               {t('model_manage_fields')}
             </Button>
           )}

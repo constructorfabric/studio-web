@@ -18,6 +18,7 @@ import { IdentityApiService, PLATFORM_ROOT_TENANT_ID } from '@/app/api';
 import {
   setContextAccess,
   setContextOrganizations,
+  setContextPlatformAdmin,
   setContextProjects,
   setContextProjectsStatus,
   setContextWorkspaces,
@@ -110,6 +111,37 @@ describe('createContextCatalogs', () => {
   // A platform administrator the installation configured: the backend seeds an
   // active membership of the root, and the token is homed elsewhere (an
   // identity broker's realm).
+  // Admin › Organizations' Open and the switcher name every organization: one
+  // the administrator is not a member of, one with no owner, one past the
+  // first page.
+  it('reads every page of the root\'s children for a platform administrator', async () => {
+    accounts.getMe.fetch.mockResolvedValue({ subject_tenant_id: 'home' });
+    identity.myMemberships.fetch.mockResolvedValue({ items: [{ org_id: PLATFORM_ROOT_TENANT_ID, status: 'active' }] });
+    accounts.getChildren.mockImplementation(({ cursor }: { cursor?: string }) => ({
+      fetch: () =>
+        Promise.resolve(
+          cursor === 'c2'
+            ? { items: [tenant('o3', 'Ownerless', TENANT_TYPES.organization)], page_info: { next_cursor: null, prev_cursor: 'c1', limit: 2 } }
+            : {
+                items: [tenant('o1', 'Org', TENANT_TYPES.organization), tenant('o2', 'Other', TENANT_TYPES.organization)],
+                page_info: { next_cursor: 'c2', prev_cursor: null, limit: 2 },
+              }
+        ),
+    }));
+
+    await createContextCatalogs(app, onChange).loadOrganizations();
+
+    expect(accounts.getChildren).toHaveBeenCalledWith({ tenantId: PLATFORM_ROOT_TENANT_ID, cursor: 'c2' });
+    expect(dispatch).toHaveBeenCalledWith(
+      setContextOrganizations([
+        { id: 'o1', name: 'Org', count: 0 },
+        { id: 'o2', name: 'Other', count: 0 },
+        { id: 'o3', name: 'Ownerless', count: 0 },
+      ])
+    );
+    expect(dispatch).toHaveBeenCalledWith(setContextPlatformAdmin(true));
+  });
+
   it('walks the root\'s children for a platform administrator by membership', async () => {
     accounts.getMe.fetch.mockResolvedValue({ subject_tenant_id: 'home' });
     identity.myMemberships.fetch.mockResolvedValue({

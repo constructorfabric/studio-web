@@ -6,7 +6,8 @@ import type { CatalogType, OrgMember, PlatformIdentity } from '../../api/types';
 // The kit's DataGrid measures its table.
 stubResizeObserver();
 
-const { service, org, calls } = vi.hoisted(() => ({
+const { service, org, calls, openPlace } = vi.hoisted(() => ({
+  openPlace: vi.fn(),
   service: {} as Record<string, unknown>,
   org: { value: { id: 'o1', name: 'Acme' } as { id: string; name: string } | null },
   calls: [] as { what: string; arg?: unknown; body?: unknown }[],
@@ -15,6 +16,7 @@ const { service, org, calls } = vi.hoisted(() => ({
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useOrganization: () => ({ org: org.value, loading: false, failed: false }),
+  openPlace,
 }));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
@@ -142,6 +144,7 @@ async function shown(selector: string): Promise<HTMLElement> {
 
 beforeEach(() => {
   calls.length = 0;
+  openPlace.mockClear();
   org.value = { id: 'o1', name: 'Acme' };
   serve();
 });
@@ -436,6 +439,35 @@ describe('Organizations', () => {
       })
     );
     expect(screen.queryByText('org_new_platform_only')).toBeNull();
+  });
+
+  // A platform administrator reaches an organization they are not a member
+  // of from the list: its name shows it below, Open switches the shell to it.
+  describe('a row of the list, for a platform administrator', () => {
+    const asAdmin = () =>
+      serve({
+        getMe: read('getMe', { subject_id: 's', subject_tenant_id: '00000000-0000-0000-0000-000000000001' }),
+        getTenant: read('getTenant', tenant('00000000-0000-0000-0000-000000000001', 'Platform', { tenant_type: 'root' })),
+        getOrganizations: read('getOrganizations', { items: [tenant('o1', 'Acme'), tenant('o2', 'Globex')] }),
+        orgMembers: (id: string) => (id === 'o2' ? Promise.reject(refused) : Promise.resolve([member({})])),
+      });
+
+    it("shows the organization whose name is clicked below, without switching the shell's", async () => {
+      asAdmin();
+      render(<OrganizationsSection />);
+      await shown('[data-org-card="o1"]');
+      fireEvent.click(await shown('[data-org-select="o2"]'));
+      await shown('[data-org-card="o2"]');
+      expect(document.querySelector('[data-org-card="o1"]')).toBeNull();
+      expect(openPlace).not.toHaveBeenCalled();
+    });
+
+    it("switches the shell to the organization of the row's Open, one the administrator is not a member of", async () => {
+      asAdmin();
+      render(<OrganizationsSection />);
+      fireEvent.click(await shown('[data-org-open="o2"]'));
+      expect(openPlace).toHaveBeenCalledWith(null, { organizationId: 'o2' });
+    });
   });
 
   it('flags same-named organizations for a platform administrator', async () => {

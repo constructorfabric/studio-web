@@ -7,8 +7,9 @@
  * conversion), delete; the access map of the caller's scope; the conversions
  * waiting on the caller's consent; and a new organization.
  *
- * The organization is picked in the path bar, as the prototype's admin header
- * picked it, so the list's rows do not switch it. The list is `OrganizationsGrid`.
+ * The organization below is the path bar's, as the prototype's admin header
+ * picked it, until a row's name is clicked, which shows that one instead; a
+ * row's Open switches the shell to it. The list is `OrganizationsGrid`.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -103,6 +104,8 @@ export function OrganizationsSection() {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [creating, setCreating] = useState(false);
+  /** The organization a row's name was clicked for, over the path bar's. */
+  const [chosen, setChosen] = useState<string | null>(null);
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
   useEffect(() => {
@@ -122,6 +125,7 @@ export function OrganizationsSection() {
 
   const platform = scope?.platform ?? false;
   const selected =
+    scope?.orgs.find((o) => o.id === chosen) ??
     scope?.orgs.find((o) => o.id === picked?.id) ??
     (scope?.home && isOrganization(scope.home) ? scope.home : scope?.orgs[0]) ??
     null;
@@ -161,7 +165,12 @@ export function OrganizationsSection() {
       ) : (
         <>
           {(platform || scope.orgs.length > 1) && (
-            <OrganizationsGrid orgs={scope.orgs} workspaces={scope.workspaces} selectedId={selected?.id ?? null} />
+            <OrganizationsGrid
+              orgs={scope.orgs}
+              workspaces={scope.workspaces}
+              selectedId={selected?.id ?? null}
+              onSelect={setChosen}
+            />
           )}
           {selected && (
             <OrganizationCard

@@ -2,15 +2,18 @@
  * Admin › Organizations' list on the kit's DataGrid, the way Specs draws its
  * list (#1076): every organization the caller sees, with what tells two of the
  * same name apart (id, workspaces, owners, members); a search by name, id and
- * workspace; sorted by name. The organization the path bar picked is marked;
- * the rows do not switch it.
+ * workspace; sorted by name. The organization shown below is marked: the
+ * path bar's, until a row's name is clicked, which shows that one below
+ * instead. A row's Open switches the shell to the organization (the shell's
+ * place-open action), so a platform administrator reaches one they are not a
+ * member of.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { apiRegistry } from '@gears-frontx/react';
-import { Badge, Card, CardContent, type DataGridTableColumn } from '@gears-frontx/ui-kit';
-import type { ScreenText, Tenant } from '@constructor-studio/mfe-shared';
+import { Badge, Button, Card, CardContent, type DataGridTableColumn } from '@gears-frontx/ui-kit';
+import { openPlace, type ScreenText, type Tenant } from '@constructor-studio/mfe-shared';
 import {
   GridClearFilters,
   GridEmpty,
@@ -33,16 +36,29 @@ interface OrganizationCells {
   workspaces: Record<string, Tenant[]>;
   duplicates: Set<string>;
   selectedId: string | null;
+  /** Show this organization below the list. */
+  onSelect: (id: string) => void;
+  /** Switch the shell to this organization. */
+  onOpen: (id: string) => void;
 }
 
 const [OrganizationCellsProvider, useOrganizationCells] = createGridCells<OrganizationCells>('Organizations');
 
 const NameCell: React.FC<{ item: Tenant }> = ({ item }) => {
-  const { t, duplicates, selectedId } = useOrganizationCells();
+  const { t, duplicates, selectedId, onSelect } = useOrganizationCells();
   return (
     <div className={selectedId === item.id ? styles.selected : undefined} data-org-row={item.id}>
       <div className={styles.name}>
-        {item.name}{' '}
+        <button
+          type="button"
+          className={styles.rowName}
+          title={t('org_show')}
+          aria-pressed={selectedId === item.id}
+          onClick={() => onSelect(item.id)}
+          data-org-select={item.id}
+        >
+          {item.name}
+        </button>{' '}
         {duplicates.has(item.name.trim().toLowerCase()) && (
           <Badge variant="warning" title={t('org_same_name_hint')}>
             {t('org_same_name')}
@@ -83,6 +99,15 @@ const MembersCell: React.FC<{ item: Tenant }> = ({ item }) => {
   );
 };
 
+const OpenCell: React.FC<{ item: Tenant }> = ({ item }) => {
+  const { t, onOpen } = useOrganizationCells();
+  return (
+    <Button size="sm" variant="outline" onClick={() => onOpen(item.id)} title={t('org_open_hint')} data-org-open={item.id}>
+      {t('org_open')}
+    </Button>
+  );
+};
+
 const OrganizationsEmpty: React.FC = () => {
   const { t } = useOrganizationCells();
   return (
@@ -99,12 +124,16 @@ export function OrganizationsGrid({
   orgs,
   workspaces,
   selectedId,
+  onSelect,
 }: {
   orgs: Tenant[];
   workspaces: Record<string, Tenant[]>;
   selectedId: string | null;
+  onSelect: (id: string) => void;
 }) {
-  const { t } = useAdmin();
+  const { t, bridge } = useAdmin();
+  // The shell opens the organization's entry screen with it in scope.
+  const onOpen = useCallback((id: string) => openPlace(bridge, { organizationId: id }), [bridge]);
   const [members, setMembers] = useState<Record<string, Room>>({});
 
   useEffect(() => {
@@ -138,12 +167,13 @@ export function OrganizationsGrid({
       { id: 'workspaces', label: t('org_col_workspaces'), component: WorkspacesCell },
       { id: 'owners', label: t('org_col_owners'), component: OwnersCell },
       { id: 'members', label: t('org_col_members'), component: MembersCell, width: 104 },
+      { id: 'open', label: '', component: OpenCell, width: 96 },
     ],
     [t]
   );
   const cells = useMemo<OrganizationCells>(
-    () => ({ t, members, workspaces, duplicates, selectedId }),
-    [t, members, workspaces, duplicates, selectedId]
+    () => ({ t, members, workspaces, duplicates, selectedId, onSelect, onOpen }),
+    [t, members, workspaces, duplicates, selectedId, onSelect, onOpen]
   );
 
   return (
@@ -158,7 +188,7 @@ export function OrganizationsGrid({
             load={load}
             search={t('org_search')}
             empty={OrganizationsEmpty}
-            unsortable={['workspaces', 'owners', 'members']}
+            unsortable={['workspaces', 'owners', 'members', 'open']}
             defaultOrder={{ id: 'organization', direction: 'asc' }}
             minWidth="40rem"
           >

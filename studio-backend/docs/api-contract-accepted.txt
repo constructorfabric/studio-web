@@ -1186,6 +1186,7 @@ request	POST /studio-vendor-code/v1/snapshots	company	String	optional
 request	POST /studio-vendor-code/v1/snapshots	git_ref	String	required
 request	POST /studio-vendor-code/v1/snapshots	label	String	optional
 request	POST /studio-vendor-code/v1/snapshots	private	bool	optional
+request	POST /studio-vendor-code/v1/snapshots	project_id	Uuid	optional
 request	POST /studio-vendor-code/v1/snapshots	source	{}	required
 request	POST /studio-vendor-code/v1/snapshots	source.connection_id	Uuid	required
 request	POST /studio-vendor-code/v1/snapshots	source.repository	String	required
@@ -7142,6 +7143,7 @@ response	GET /studio-vendor-code/v1/snapshots	items.git_ref	String	always
 response	GET /studio-vendor-code/v1/snapshots	items.label	String	always
 response	GET /studio-vendor-code/v1/snapshots	items.private	bool	always
 response	GET /studio-vendor-code/v1/snapshots	items.progress	String	optional
+response	GET /studio-vendor-code/v1/snapshots	items.project_id	String	optional
 response	GET /studio-vendor-code/v1/snapshots	items.requested_by	String	always
 response	GET /studio-vendor-code/v1/snapshots	items.run_id	String	always
 response	GET /studio-vendor-code/v1/snapshots	items.source_commit	String	optional

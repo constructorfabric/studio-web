@@ -14,6 +14,11 @@
  * connection, the only other organization, the company's name, the product
  * name, the company's repository) is derived from what was read, so nothing
  * is copied into state behind their back.
+ *
+ * Opened from a Vendor product project (Project › Shared with, `product`),
+ * the source is one of the project's repositories, each through the
+ * organization's connection Sources attached it with, at the type's default
+ * ref or the repository's branch; the run records the project.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -60,6 +65,7 @@ import {
   type RunView,
   type TargetExists,
 } from '../../model/flow';
+import { shareRef, type ProductScope } from '../../model/sharedWith';
 import { errText, type Text } from './text';
 import styles from './VendorSnapshotsScreen.module.css';
 
@@ -77,9 +83,14 @@ interface Touched {
   label: boolean;
   company: boolean;
   target: boolean;
+  /** The ref, in a product's dialog (elsewhere picking a repository sets it). */
+  ref: boolean;
 }
 
-const UNTOUCHED: Touched = { label: false, company: false, target: false };
+const UNTOUCHED: Touched = { label: false, company: false, target: false, ref: false };
+
+/** A product's repository as a choice: its connection and path. */
+const repoKey = (connectionId: string, repository: string) => `${connectionId}|${repository}`;
 
 interface Props {
   /** The vendor's organization: the source's tenant and where the run is filed. */
@@ -90,6 +101,8 @@ interface Props {
   onClose: () => void;
   /** A snapshot was queued or its run ended: the list is read again. */
   onChanged: () => void;
+  /** Published from a Vendor product project: its repositories are the sources. */
+  product?: ProductScope;
 }
 
 export function PublishSnapshotDialog({
@@ -142,10 +155,11 @@ function useConnectionCheck(api: VendorCodeApiService, tenantId: string, connect
   return answered ?? { kind: 'checking' };
 }
 
-function PublishForm({ org, orgs, t, onClose, onChanged }: Props) {
+function PublishForm({ org, orgs, t, onClose, onChanged, product }: Props) {
   const api = apiRegistry.getService(VendorCodeApiService);
-  const [draft, setDraft] = useState<SnapshotDraft>(EMPTY_DRAFT);
-  const [touched, setTouched] = useState<Touched>(UNTOUCHED);
+  // Shared again with a company: its repository and the source it had, as if chosen.
+  const [draft, setDraft] = useState<SnapshotDraft>(() => ({ ...EMPTY_DRAFT, ...(product?.again ?? {}) }));
+  const [touched, setTouched] = useState<Touched>(() => (product?.again ? { ...UNTOUCHED, target: true } : UNTOUCHED));
   const [run, setRun] = useState<RunView>({ kind: 'idle' });
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -163,7 +177,17 @@ function PublishForm({ org, orgs, t, onClose, onChanged }: Props) {
 
   // The draft as it will be sent: the person's choices over the defaults.
   const others = (orgs ?? []).filter((o) => o.id !== org.id);
-  const sourceConnectionId = draft.sourceConnectionId || (sourceConns?.length === 1 ? sourceConns[0].id : '');
+  // A product's source: the repository chosen, else its only one.
+  const productRepos = product?.repositories ?? null;
+  const productRepo = productRepos
+    ? (productRepos.find((r) => r.connection_id === draft.sourceConnectionId && r.full_path === draft.sourceRepository) ??
+      (productRepos.length === 1 ? productRepos[0] : null))
+    : null;
+  const sourceRepository = productRepos ? (productRepo?.full_path ?? '') : draft.sourceRepository;
+  const gitRef = productRepos && !touched.ref ? (productRepo ? shareRef(productRepo, product?.defaultRef) : '') : draft.gitRef;
+  const sourceConnectionId = productRepos
+    ? (productRepo?.connection_id ?? '')
+    : draft.sourceConnectionId || (sourceConns?.length === 1 ? sourceConns[0].id : '');
   const sourceConn = sourceConns?.find((c) => c.id === sourceConnectionId) ?? null;
   const targetOrgId = draft.targetOrgId || (others.length === 1 ? others[0].id : '');
   const targetOrg = orgs?.find((o) => o.id === targetOrgId) ?? null;
@@ -174,10 +198,12 @@ function PublishForm({ org, orgs, t, onClose, onChanged }: Props) {
   const d: SnapshotDraft = {
     ...draft,
     sourceConnectionId,
+    sourceRepository,
+    gitRef,
     targetOrgId,
     targetConnectionId,
-    targetRepository: touched.target ? draft.targetRepository : defaultTargetRepository(owner, draft.sourceRepository),
-    label: touched.label ? draft.label : defaultLabel(draft.sourceRepository),
+    targetRepository: touched.target ? draft.targetRepository : defaultTargetRepository(owner, sourceRepository),
+    label: touched.label ? draft.label : defaultLabel(sourceRepository),
     company: touched.company ? draft.company : (targetOrg?.name ?? ''),
   };
 
@@ -353,7 +379,7 @@ function PublishForm({ org, orgs, t, onClose, onChanged }: Props) {
     setError(null);
     setRun({ kind: 'sending' });
     try {
-      const accepted = await api.publish.fetch(publishBody(d, org.id));
+      const accepted = await api.publish.fetch(publishBody(d, org.id, product?.projectId));
       setRun({ kind: 'running', progress: null });
       setRunId(accepted.run_id);
       onChanged();
@@ -371,8 +397,10 @@ function PublishForm({ org, orgs, t, onClose, onChanged }: Props) {
   return (
     <section className={styles.dialogBody} data-publish-dialog>
       <DialogHeader>
-        <DialogTitle>{t('dialog_title')}</DialogTitle>
-        <DialogDescription>{t('dialog_hint', { org: org.name })}</DialogDescription>
+        <DialogTitle>{product ? t('share_dialog_title') : t('dialog_title')}</DialogTitle>
+        <DialogDescription>
+          {product ? t('share_dialog_hint', { org: org.name }) : t('dialog_hint', { org: org.name })}
+        </DialogDescription>
       </DialogHeader>
       {error && (
         <p role="alert" className={styles.error}>
@@ -382,7 +410,58 @@ function PublishForm({ org, orgs, t, onClose, onChanged }: Props) {
 
       <div className={styles.flow} data-publish-flow>
         <FlowBox id="source" title={t('box_source')} view={flow.source} t={t} showReason={!editing}>
-          {editing ? (
+          {editing && productRepos ? (
+            <>
+              <Field>
+                <FieldLabel htmlFor="vs-product-repository">{t('repository')}</FieldLabel>
+                <NativeSelect
+                  id="vs-product-repository"
+                  value={productRepo ? repoKey(productRepo.connection_id, productRepo.full_path) : ''}
+                  onChange={(e) => {
+                    const picked = productRepos.find((r) => repoKey(r.connection_id, r.full_path) === e.target.value);
+                    setTouched((x) => ({ ...x, ref: false }));
+                    set({ sourceConnectionId: picked?.connection_id ?? '', sourceRepository: picked?.full_path ?? '' });
+                  }}
+                  data-product-repository
+                >
+                  <NativeSelectOption value="">{t('choose')}</NativeSelectOption>
+                  {productRepos.map((r) => (
+                    <NativeSelectOption key={repoKey(r.connection_id, r.full_path)} value={repoKey(r.connection_id, r.full_path)}>
+                      {r.full_path}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                {productRepos.length === 0 ? (
+                  <FieldDescription>{t('no_product_repositories')}</FieldDescription>
+                ) : (
+                  sourceConn && <FieldDescription>{t('product_connection', { connection: connLabel(sourceConn) })}</FieldDescription>
+                )}
+                <CheckLine check={sourceCheck} t={t} side="source" />
+              </Field>
+              {productRepo && (
+                <Field>
+                  <FieldLabel htmlFor="vs-ref">{t('ref')}</FieldLabel>
+                  <Input
+                    id="vs-ref"
+                    value={d.gitRef}
+                    aria-invalid={flow.source.problem === 'git_ref' || undefined}
+                    onChange={(e) => {
+                      setTouched((x) => ({ ...x, ref: true }));
+                      set({ gitRef: e.target.value });
+                    }}
+                    data-source-ref
+                  />
+                  {flow.source.problem === 'git_ref' ? (
+                    <p className={styles.fieldError} data-field-error="git_ref">
+                      {t('problem_git_ref')}
+                    </p>
+                  ) : (
+                    <FieldDescription>{t('product_ref_hint')}</FieldDescription>
+                  )}
+                </Field>
+              )}
+            </>
+          ) : editing ? (
             <>
               <Field>
                 <FieldLabel htmlFor="vs-source-connection">{t('connection')}</FieldLabel>

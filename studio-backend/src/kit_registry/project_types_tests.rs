@@ -28,6 +28,8 @@ const ORG: Uuid = Uuid::from_u128(0xc31d);
 const WORKSPACE: Uuid = Uuid::from_u128(0x3a5e);
 const PROJECT: Uuid = Uuid::from_u128(0x9a0e);
 const ADMIN: Uuid = Uuid::from_u128(0x0a);
+/// A platform administrator.
+const PLATFORM_ADMIN: Uuid = Uuid::from_u128(0x0b);
 const CONNECTION: Uuid = Uuid::from_u128(0xc0);
 const C1: &str = "1111111111111111111111111111111111111111";
 const C2: &str = "2222222222222222222222222222222222222222";
@@ -80,11 +82,11 @@ struct Admins;
 
 #[async_trait]
 impl KitAuthority for Admins {
-    async fn is_platform_admin(&self, _: &SecurityContext) -> bool {
-        false
+    async fn is_platform_admin(&self, ctx: &SecurityContext) -> bool {
+        ctx.subject_id() == PLATFORM_ADMIN
     }
     async fn may_manage(&self, ctx: &SecurityContext, org: Uuid) -> bool {
-        ctx.subject_id() == ADMIN && org == ORG
+        ctx.subject_id() == PLATFORM_ADMIN || (ctx.subject_id() == ADMIN && org == ORG)
     }
 }
 
@@ -282,6 +284,106 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
             .await
             .unwrap()
     );
+}
+
+/// The vendor's side (Glasshouse): Vendor product is a built-in project type
+/// the platform grants. An organization is offered it only once a platform
+/// administrator installed the kit for it, which makes it a vendor; its own
+/// administrator may neither install nor uninstall it, and a company keeps
+/// only Vendor code.
+#[tokio::test]
+async fn vendor_product_is_offered_only_to_an_organization_the_platform_made_a_vendor() {
+    let (installer, ..) = setup(deals("/projects/sources", &["prd"]));
+    let admin = caller(ADMIN, ORG);
+    let platform = caller(
+        PLATFORM_ADMIN,
+        crate::kit_registry::installed::PLATFORM_TENANT,
+    );
+    let company = Uuid::from_u128(0xc0de);
+    let offered = |types: Vec<OrgProjectType>| -> bool {
+        types.iter().any(|t| t.manifest.slug == "vendor-product")
+    };
+
+    assert!(!offered(installer.project_types(ORG).await.unwrap()));
+    assert!(
+        installer
+            .project_type(ORG, "vendor-product")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        installer
+            .project_types(ORG)
+            .await
+            .unwrap()
+            .iter()
+            .any(|t| t.manifest.slug == "vendor-code"),
+        "the company's side stays offered"
+    );
+
+    // The organization's administrator may not make it a vendor.
+    match installer
+        .install_for_organization(&admin, ORG, "vendor-product", None)
+        .await
+    {
+        Err(Refusal::Forbidden(reason)) => {
+            assert_eq!(
+                reason,
+                crate::kit_registry::installed::PLATFORM_ADMIN_REQUIRED
+            );
+        }
+        other => panic!("installed by the organization's administrator: {other:?}"),
+    }
+    // Nor take it into one project of its own.
+    match installer
+        .install_for_project(&admin, PROJECT, "vendor-product", None)
+        .await
+    {
+        Err(Refusal::Forbidden(reason)) => {
+            assert_eq!(
+                reason,
+                crate::kit_registry::installed::PLATFORM_ADMIN_REQUIRED
+            );
+        }
+        other => panic!("installed into a project by its administrator: {other:?}"),
+    }
+    assert!(!offered(installer.project_types(ORG).await.unwrap()));
+
+    // The platform administrator does.
+    installer
+        .install_for_organization(&platform, ORG, "vendor-product", None)
+        .await
+        .unwrap();
+    assert!(offered(installer.project_types(ORG).await.unwrap()));
+    let granted = installer
+        .project_type(ORG, "vendor-product")
+        .await
+        .unwrap()
+        .expect("offered to the vendor");
+    assert_eq!(granted.shelf, "builtin");
+    // Not to another organization: a company.
+    assert!(!offered(installer.project_types(company).await.unwrap()));
+    assert!(
+        installer
+            .project_type(company, "vendor-product")
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Only the platform takes it back.
+    assert!(matches!(
+        installer
+            .uninstall_for_organization(&admin, ORG, "vendor-product")
+            .await,
+        Err(Refusal::Forbidden(_))
+    ));
+    installer
+        .uninstall_for_organization(&platform, ORG, "vendor-product")
+        .await
+        .unwrap();
+    assert!(!offered(installer.project_types(ORG).await.unwrap()));
 }
 
 #[tokio::test]

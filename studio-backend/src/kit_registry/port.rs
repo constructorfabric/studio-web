@@ -36,7 +36,7 @@ pub use super::owners::{KitOwners, MarkOn, Rehome};
 pub(crate) use super::project_types::OrgProjectType;
 use super::service::KitRegistryService;
 pub use super::service::{
-    CONSTRUCTOR_RESEARCH_KIT, GEARS_MATCHER_KIT, QUOTAS_KIT, SPEC_MAPPING_KIT,
+    CONSTRUCTOR_RESEARCH_KIT, GEARS_MATCHER_KIT, QUOTAS_KIT, SPEC_MAPPING_KIT, is_platform_granted,
 };
 
 /// A way of assembling a product that a kit provides (ADR-0074): its
@@ -120,6 +120,7 @@ pub trait ProjectKitRequests: Send + Sync + 'static {
     /// to reach the organization.
     async fn project_types(&self, _organization: Uuid) -> anyhow::Result<Vec<OrgProjectType>> {
         Ok(project_type_kits()
+            .filter(|kit| !super::service::is_platform_granted(&kit.slug))
             .map(|manifest| OrgProjectType {
                 manifest,
                 version: None,

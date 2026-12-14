@@ -394,6 +394,21 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
       group = route ? groupOfToken(groups, route.token) : undefined;
       if (!route || !group) return;
     }
+    // The platform and Admin are the platform administrator's alone: anybody
+    // else who types such an address lands on their organization. Until the
+    // context says who the person is, such an address waits (a pass follows
+    // the answer), so an administrator is not sent away on the way in.
+    if (group && needsNoOrganization(levelOf(group.owner))) {
+      const context = readAppContext(app);
+      if (context.access === 'loading') return;
+      // `platform` access is the administrator with no organization yet.
+      if (!context.platformAdmin && context.access !== 'platform') {
+        warn(`"${route.token}" is the platform administrator's; opening the organization level instead`);
+        route = entryRoute(registry, 'organization', null);
+        group = route ? groupOfToken(groups, route.token) : undefined;
+        if (!route || !group) return;
+      }
+    }
     // From here `group` is undefined only for an address a kit's screen may
     // still answer (issue #1006): its context is applied like any other, and
     // the screen waits for the kits of that scope (`holdUnresolved`).

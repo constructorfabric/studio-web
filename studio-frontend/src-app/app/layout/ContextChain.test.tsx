@@ -156,15 +156,25 @@ describe('ContextChain (the path in the top bar)', () => {
     it('opens the platform from its own slot while it is the level on screen', () => {
       screens.push({ id: 'kits', presentation: { label: 'Kits', route: '/kits', level: 'platform' } });
       level.value = 'platform' as never;
+      context.value = { ...context.value, platformAdmin: true } as TestContext;
       render(<ContextChain />);
       fireEvent.click(screen.getByRole('button', { name: 'Platform' }));
       expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', { level: 'platform' });
       screens.length = 0;
     });
 
+    it('names no platform to anybody but the platform administrator', () => {
+      screens.push({ id: 'kits', presentation: { label: 'Kits', route: '/kits', level: 'platform' } });
+      level.value = 'platform' as never;
+      render(<ContextChain />);
+      expect(screen.queryByRole('button', { name: 'Platform' })).toBeNull();
+      screens.length = 0;
+    });
+
     it('keeps only the platform and the organization on the platform level', () => {
       screens.push({ id: 'kits', presentation: { label: 'Kits', route: '/kits', level: 'platform' } });
       level.value = 'platform' as never;
+      context.value = { ...context.value, platformAdmin: true } as TestContext;
       render(<ContextChain />);
       expect(screen.getByRole('button', { name: 'Platform' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Organization: Acme Corporation' })).toBeTruthy();

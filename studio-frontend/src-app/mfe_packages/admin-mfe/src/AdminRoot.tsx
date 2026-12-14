@@ -33,21 +33,31 @@ import { SystemSection } from './screens/admin/SystemSection';
 import { ProfileSection } from './screens/admin/ProfileSection';
 import styles from './screens/admin/Admin.module.css';
 
+/** Admin's sections: the platform administrator's alone (the shell offers Admin to nobody else). */
 export const ADMIN_SECTIONS = [
   'organizations',
+  'integrations',
+  'identities',
+  'tenants',
+  // The prototype's System: who is here, a test notification, the platform's raw state.
+  'system',
+] as const;
+
+/**
+ * The organization's own administration, once Admin's: an owner needs it, and
+ * Admin is the platform administrator's alone. On the organization level
+ * under `/manage/…`, out of the tabs; Settings leads to each, and so do Team
+ * (Access) and the model screens (Studio domain model).
+ */
+export const MANAGE_SECTIONS = [
   'people',
   'access',
-  'integrations',
   'secrets',
   // The Studio domain model before Objects, where the prototype's Admin had it.
   'domain-model',
   'objects',
   // Saved views of the model's objects, after Objects, as the prototype's Admin had them.
   'views',
-  'identities',
-  'tenants',
-  // The prototype's System: who is here, a test notification, the platform's raw state.
-  'system',
 ] as const;
 
 /**
@@ -58,9 +68,12 @@ export const ADMIN_SECTIONS = [
  */
 export const ORGANIZATION_SECTIONS = ['connections', 'profile'] as const;
 
-export type AdminSection = (typeof ADMIN_SECTIONS)[number] | (typeof ORGANIZATION_SECTIONS)[number];
+export type AdminSection =
+  | (typeof ADMIN_SECTIONS)[number]
+  | (typeof MANAGE_SECTIONS)[number]
+  | (typeof ORGANIZATION_SECTIONS)[number];
 
-const KNOWN_SECTIONS: readonly unknown[] = [...ADMIN_SECTIONS, ...ORGANIZATION_SECTIONS];
+const KNOWN_SECTIONS: readonly unknown[] = [...ADMIN_SECTIONS, ...MANAGE_SECTIONS, ...ORGANIZATION_SECTIONS];
 
 function sectionOf(value: unknown): AdminSection {
   return KNOWN_SECTIONS.includes(value) ? (value as AdminSection) : 'people';

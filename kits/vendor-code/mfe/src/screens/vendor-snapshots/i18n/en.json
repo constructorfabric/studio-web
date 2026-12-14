@@ -81,5 +81,22 @@
   "back_to_form": "Change and try again",
   "close_keep_running": "Close (it keeps running)",
   "problem_git_ref": "Name a branch, tag or commit: letters, digits and / . _ + -.",
-  "problem_target_repository": "Name the company's repository as owner/name: letters, digits and . _ -."
+  "problem_target_repository": "Name the company's repository as owner/name: letters, digits and . _ -.",
+  "shared_title": "Shared with",
+  "shared_no_project": "Open a project to see whom its product is shared with.",
+  "shared_about": "The companies this product is shared with: each company's repository holds a snapshot of one of the product's repositories, the tree at a ref as one commit, published through {org}'s connections.",
+  "share_with_company": "Share with a company",
+  "share_again": "Publish a snapshot",
+  "shared_repositories": "The product's repositories:",
+  "shared_no_repositories": "The product has no repositories yet. Attach them in Sources, through the organization's Git connections, to share them.",
+  "shared_empty": "Not shared with any company yet. Share with a company to publish a snapshot into its repository.",
+  "col_company": "Company",
+  "col_company_repository": "Company's repository",
+  "col_latest": "Latest snapshot",
+  "col_delivered": "The company has",
+  "share_dialog_title": "Share with a company",
+  "share_dialog_hint": "Publish a snapshot of one of the product's repositories, read through {org}'s connection, into a company's repository: the tree at a ref, as one commit. The repository is made when it is missing.",
+  "no_product_repositories": "The product has no repositories yet: attach them in Sources.",
+  "product_connection": "Read through {connection}, the connection Sources attached it with.",
+  "product_ref_hint": "The product's default ref, else the branch Sources reads. Change it to share another branch, tag or commit."
 }

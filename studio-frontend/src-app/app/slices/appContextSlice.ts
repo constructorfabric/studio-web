@@ -45,6 +45,13 @@ export interface AppContextState {
   artifact: StudioArtifact | null;
   loading: boolean;
   access: AccessState;
+  /**
+   * Whether the signed-in person is the platform administrator, as
+   * `contextCatalogs` decides it with the backend's rule (homed in the
+   * platform root, or an active membership of it). The one source the shell
+   * shows the platform and Admin levels by; false until the context resolved.
+   */
+  platformAdmin: boolean;
 }
 
 const SLICE_KEY = 'app/context' as const;
@@ -62,6 +69,7 @@ const initialState: AppContextState = {
   artifact: null,
   loading: false,
   access: 'loading',
+  platformAdmin: false,
 };
 
 /**
@@ -86,6 +94,7 @@ function leaveWorkspaceScope(state: AppContextState): void {
 const {
   slice,
   setContextAccess,
+  setContextPlatformAdmin,
   setContextLoading,
   setContextOrganizations,
   setContextOrg,
@@ -110,6 +119,10 @@ const {
 
     setContextAccess: (state: AppContextState, action: ReducerPayload<AccessState>) => {
       state.access = action.payload;
+    },
+
+    setContextPlatformAdmin: (state: AppContextState, action: ReducerPayload<boolean>) => {
+      state.platformAdmin = action.payload;
     },
 
     /**
@@ -241,6 +254,7 @@ export function readAppContext(app: Pick<FrontXApp, 'store'>): AppContextState {
 export const appContextSlice = slice;
 export {
   setContextAccess,
+  setContextPlatformAdmin,
   setContextLoading,
   setContextOrganizations,
   setContextOrg,

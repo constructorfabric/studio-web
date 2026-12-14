@@ -35,12 +35,12 @@ vi.mock('./screens/model/ModelScreen', async (importOriginal) => ({
 vi.mock('./screens/admin/SystemSection', () => ({ SystemSection: () => 'system' }));
 vi.mock('./screens/admin/ProfileSection', () => ({ ProfileSection: () => 'profile' }));
 
-import { ADMIN_SECTIONS, AdminRoot, ORGANIZATION_SECTIONS } from './AdminRoot';
+import { ADMIN_SECTIONS, AdminRoot, MANAGE_SECTIONS, ORGANIZATION_SECTIONS } from './AdminRoot';
 
 const bridge = {} as ChildMfeBridge;
 
 describe('AdminRoot', () => {
-  it.each(ADMIN_SECTIONS)('shows the %s section the shell names', (name) => {
+  it.each([...ADMIN_SECTIONS, ...MANAGE_SECTIONS])('shows the %s section the shell names', (name) => {
     section.value = name;
     render(<AdminRoot bridge={bridge} />);
     expect(screen.getByText(name)).toBeTruthy();
@@ -65,13 +65,24 @@ describe('AdminRoot', () => {
     expect([...orders].sort((a, b) => a - b)).toEqual(orders);
   });
 
+  // Admin is the platform administrator's alone: what an organization owner
+  // needs of it is the organization's, out of the tabs, under /manage/.
+  it("keeps an organization's own administration on the organization level, out of the tabs", () => {
+    const managed = manifest.extensions.map((e) => e.presentation).filter((p) => p.route.startsWith('/manage/'));
+    expect(managed.map((p) => [p.level, p.route, p.section, 'placement' in p ? p.placement : 'main'])).toEqual(
+      MANAGE_SECTIONS.map((s) => ['organization', `/manage/${s}`, s, 'hidden'])
+    );
+    const orders = managed.map((p) => p.order);
+    expect([...orders].sort((a, b) => a - b)).toEqual(orders);
+  });
+
   // Organization › Connections is the Integrations screen (the prototype
   // rendered `ConnectorsView` for both).
   it('answers Organization › Connections with the Integrations section', () => {
     const others = manifest.extensions
       .filter((e) => !/\.model_/.test(e.id))
       .map((e) => e.presentation)
-      .filter((p) => p.level !== 'admin');
+      .filter((p) => p.level !== 'admin' && !p.route.startsWith('/manage/'));
     expect(others.map((p) => [p.level, p.route, p.section])).toEqual(
       ORGANIZATION_SECTIONS.map((s) => ['organization', `/${s}`, s])
     );
