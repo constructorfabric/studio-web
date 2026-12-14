@@ -89,7 +89,8 @@ describe('ProductFlow', () => {
     expect(document.querySelector('[data-stage-action]')?.getAttribute('data-stage-action')).toBe('save_product');
     // The older server's own steps after it, as stages 6-9.
     expect(document.querySelector('[data-stage="environment"]')?.getAttribute('data-stage-state')).toBe('blocked');
-    expect(onSteps).toHaveBeenCalled();
+    // onSteps fires from its own effect once the steps resolve, which can be after the chips draw.
+    await waitFor(() => expect(onSteps).toHaveBeenCalled());
     expect(onSteps.mock.calls[0][0].map((s: { id: string }) => s.id)).toEqual(['configure', 'save', 'build', 'deploy']);
   });
 
