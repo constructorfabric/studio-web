@@ -128,4 +128,15 @@ describe('renderRuntimeEnv', () => {
     // One broker's flag never turns on another's button.
     expect(script).not.toContain('CONSTRUCTOR_SIGN_IN');
   });
+
+  it('hides GitHub and lists the social brokers as the container does', () => {
+    const plain = renderRuntimeEnv(resolveStand({ STUDIO_STAND: 'local' }));
+    expect(plain).not.toContain('GITHUB_SIGN_IN');
+    expect(plain).not.toContain('SIGN_IN_PROVIDERS');
+    const script = renderRuntimeEnv(
+      resolveStand({ STUDIO_GITHUB_SIGN_IN: 'False', STUDIO_SIGN_IN_PROVIDERS: 'microsoft=entra' }),
+    );
+    expect(script).toContain('"GITHUB_SIGN_IN":"false"');
+    expect(script).toContain('"SIGN_IN_PROVIDERS":"microsoft=entra"');
+  });
 });

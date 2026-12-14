@@ -521,6 +521,12 @@ ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
 # Kubernetes they persist with the workspace claim; compose mounts volumes at
 # the same paths. Both are plain ENV, overridable per installation.
 # CARGO_BUILD_JOBS is deliberately unset: it belongs to the host's memory.
+# The Docker CLI for the rust variant, from the official image rather than
+# download.docker.com: base images already come through the registry proxy,
+# while the CI runner's egress allow-list has no download.docker.com. The
+# index digest pins the version; BuildKit picks the platform's binary.
+FROM docker:29.10.1-cli@sha256:960ff7847fdf81be967b26b92fb38d89a2c887452d9c4e235e82b39737183967 AS docker-cli
+
 FROM session AS rust
 USER root
 ARG TARGETARCH
@@ -529,9 +535,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       clang mold curl make \
     && rm -rf /var/lib/apt/lists/*
 
-ARG GLASSHOUSE_DOCKER_CLI_VERSION=29.10.1
-ARG GLASSHOUSE_DOCKER_CLI_SHA256_AMD64=061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962
-ARG GLASSHOUSE_DOCKER_CLI_SHA256_ARM64=a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 ARG GLASSHOUSE_NEXTEST_VERSION=0.9.152
 ARG GLASSHOUSE_NEXTEST_SHA256_AMD64=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
 ARG GLASSHOUSE_NEXTEST_SHA256_ARM64=ca1f81a5b86533eb45ab97e0064aa88e925e53aab9a698ca6331a7cad1f85f07
@@ -549,19 +553,17 @@ RUN set -eux; \
     arch="${TARGETARCH:-amd64}"; \
     case "$arch" in \
       amd64) uarch=x86_64; crarch=x86_64; \
-             docker_sha="$GLASSHOUSE_DOCKER_CLI_SHA256_AMD64"; nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_AMD64"; \
+             nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_AMD64"; \
              deny_sha="$GLASSHOUSE_DENY_SHA256_AMD64"; crane_sha="$GLASSHOUSE_CRANE_SHA256_AMD64"; \
              helm_sha="$GLASSHOUSE_HELM_SHA256_AMD64" ;; \
       arm64) uarch=aarch64; crarch=arm64; \
-             docker_sha="$GLASSHOUSE_DOCKER_CLI_SHA256_ARM64"; nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_ARM64"; \
+             nextest_sha="$GLASSHOUSE_NEXTEST_SHA256_ARM64"; \
              deny_sha="$GLASSHOUSE_DENY_SHA256_ARM64"; crane_sha="$GLASSHOUSE_CRANE_SHA256_ARM64"; \
              helm_sha="$GLASSHOUSE_HELM_SHA256_ARM64" ;; \
       *) echo "rust variant: no pinned tools for $arch"; exit 1 ;; \
     esac; \
     fetch() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; }; \
     cd /tmp; \
-    fetch "https://download.docker.com/linux/static/stable/${uarch}/docker-${GLASSHOUSE_DOCKER_CLI_VERSION}.tgz" docker.tgz "$docker_sha"; \
-    tar -xzf docker.tgz docker/docker; install -m 0755 docker/docker /usr/local/bin/docker; \
     fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${GLASSHOUSE_NEXTEST_VERSION}/cargo-nextest-${GLASSHOUSE_NEXTEST_VERSION}-${uarch}-unknown-linux-gnu.tar.gz" nextest.tgz "$nextest_sha"; \
     tar -xzf nextest.tgz cargo-nextest; install -m 0755 cargo-nextest /usr/local/bin/cargo-nextest; \
     deny="cargo-deny-${GLASSHOUSE_DENY_VERSION}-${uarch}-unknown-linux-musl"; \

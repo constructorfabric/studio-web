@@ -5,8 +5,8 @@
  * with e-mail and password on the left and the federated providers on the
  * right. The password goes from here to the IdP's token endpoint
  * (`login({ type: 'password' })`); whatever that grant cannot finish continues
- * on the IdP's own page with the e-mail filled in. GitHub goes through Keycloak with `kc_idp_hint`, so no
- * Keycloak page is drawn on the way. Constructor (the IdP behind Constructor
+ * on the IdP's own page with the e-mail filled in. GitHub goes through
+ * Keycloak with `kc_idp_hint`, so no Keycloak page is drawn on the way. Constructor (the IdP behind Constructor
  * Research, keycloak/CONSTRUCTOR_SSO.md) goes the same way beside it, but only
  * where the deployment says its realm brokers it (`env.constructorSignIn`):
  * a hint naming a broker the realm does not have ends on a Keycloak error page.

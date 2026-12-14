@@ -60,9 +60,13 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
   // stays open and leaves the person's own choice (`collapsed`) as it was.
   const editor = useEditorShown();
   const [unfoldedOverEditor, setUnfoldedOverEditor] = useState(false);
-  useEffect(() => {
+  // Reset while rendering, not in an effect: the IDE closing drops the unfold
+  // in the same render, without a second pass.
+  const [editorBefore, setEditorBefore] = useState(editor);
+  if (editor !== editorBefore) {
+    setEditorBefore(editor);
     if (!editor) setUnfoldedOverEditor(false);
-  }, [editor]);
+  }
   const folded = editor ? !unfoldedOverEditor : collapsed;
   const toggleRail = useCallback(
     () => (editor ? setUnfoldedOverEditor((was) => !was) : setCollapsed(!collapsed)),

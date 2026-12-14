@@ -270,12 +270,18 @@ describe('generated MFE manifest', () => {
       expect(declared.filter(({ need }) => typeof need !== 'string' || !GTS_TYPE.test(need))).toEqual([]);
     });
 
-    it("names no kit for Connections, People or Artifacts: the shell's since ADR-0071 step 6", () => {
-      for (const route of ['/connections', '/projects/team', '/projects/artifacts']) {
+    it("names no kit for Connections or People: the shell's since ADR-0071 step 6", () => {
+      for (const route of ['/connections', '/projects/team']) {
         const ext = extensions.find((e) => e.presentation?.route === route);
         expect(ext, route).toBeDefined();
         expect(ext?.presentation?.kit, route).toBeUndefined();
       }
+    });
+
+    it("names Git collaboration for Artifacts: it shows what artifact-ingest synced (ADR-0071 amended)", () => {
+      const ext = extensions.find((e) => e.presentation?.route === '/projects/artifacts');
+      expect(ext).toBeDefined();
+      expect(ext?.presentation?.kit).toBe('project-git');
     });
 
     it("names no retired kit slug (ADR-0071 §8): every screen's kit is a current built-in one", () => {
@@ -462,12 +468,11 @@ describe('generated MFE manifest', () => {
     it("draws the workspace's tabs: the projects list, then the catalogue kits' screens", () => {
       // Project templates (kit project-lifecycle) and Document types (kit
       // project-specs) are the prototype's workspace catalogue tabs (ADR-0069).
-      // Attributes (admin-mfe's generic screen, ADR-0066) right after Projects, as
-      // the prototype's workspace band had it.
+      // Attributes (admin-mfe's generic screen, ADR-0066) is hidden at every
+      // level: it stays registered for the model's generic tabs only.
       const tabs = resolveLevelMenu(screens as StudioScreenExtension[], 'workspace');
       expect(tabs.map((ext) => ext.presentation.label)).toEqual([
         'Projects',
-        'Attributes',
         'Project templates',
         'Document types',
       ]);
@@ -518,9 +523,8 @@ describe('generated MFE manifest', () => {
         // The project's team (team-mfe): the shell's since ADR-0071 step 6,
         // labelled Team again by the 2026-11-18 stand walk (#1111).
         'Team',
-        // What the Studio domain model records about the project (admin-mfe's
-        // generic screen, ADR-0066; the prototype drew it on Overview).
-        'Attributes',
+        // No Attributes: admin-mfe's generic screen (ADR-0066) is hidden at
+        // every level since the minimal Studio (d1ba273b4).
         // The project's own kits (ADR-0069 §4), before its settings.
         'Kits',
         'Settings',
