@@ -86,6 +86,9 @@ pub struct PathActionDto {
     pub key: Option<String>,
     pub gear: Option<String>,
     pub url: Option<String>,
+    /// The commit a `build` takes: the tip of the project's branch, when the
+    /// build starts a new release.
+    pub commit: Option<String>,
 }
 
 /// One thing a step needs, and whether it is there.
@@ -105,7 +108,8 @@ pub struct PathCheckDto {
 pub struct PathStepDto {
     /// `product`, `build`, `image`, `environment`, `running`.
     pub id: String,
-    /// `done`, `active`, `failed`, `blocked`, `next`, `later`.
+    /// `done`, `active`, `failed`, `blocked`, `next`, `later`, or `stale`:
+    /// done, but holding code older than the tip of the project's branch.
     pub state: String,
     /// Why it is where it is, in plain words.
     pub reason: String,
@@ -147,6 +151,27 @@ pub struct ResearchSignInDto {
     pub connection_id: Option<Uuid>,
 }
 
+/// How far a commit is behind the tip of the project's branch.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct CommitBehindDto {
+    pub commit: String,
+    /// The commits the tip has that it lacks; absent when the server's
+    /// checkout could not count them.
+    pub commits: Option<u32>,
+}
+
+/// The tip of the project's branch, as the server's checkout last fetched it.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct CodeTipDto {
+    pub branch: String,
+    /// The full SHA of the tip.
+    pub commit: String,
+    /// The builds' and the deploys' commits, each with how far it is behind.
+    pub behind: Vec<CommitBehindDto>,
+}
+
 /// A project's path from its product to running (#1050).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
@@ -176,6 +201,10 @@ pub struct ProjectPathDto {
     /// it (`project_path.rs`): Product, Build, Images, Environment, Deploy,
     /// numbered 5-9 as on the whole path `GET /project-status` answers.
     pub stages: Vec<crate::project_path::ProjectStageDto>,
+    /// The tip of the project's branch the path was compared with; absent
+    /// before the repository is synced. A build, images or a deploy older
+    /// than it are `stale`.
+    pub tip: Option<CodeTipDto>,
 }
 
 /// `?project_id=&include=`.
@@ -197,6 +226,7 @@ fn path_action_dto(a: PathAction) -> PathActionDto {
         key: a.key,
         gear: a.gear,
         url: a.url,
+        commit: a.commit,
     }
 }
 
@@ -309,6 +339,15 @@ async fn get_project_path(
     let stages = crate::project_path::stages_dto(&v.stages);
     Ok(Json(ProjectPathDto {
         stages,
+        tip: v.tip.map(|t| CodeTipDto {
+            branch: t.branch,
+            commit: t.commit,
+            behind: t
+                .behind
+                .into_iter()
+                .map(|(commit, commits)| CommitBehindDto { commit, commits })
+                .collect(),
+        }),
         organization_id: v.organization_id,
         current: p.current.to_owned(),
         environment_id: p.environment_id,

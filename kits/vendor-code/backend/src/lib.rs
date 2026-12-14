@@ -17,6 +17,10 @@
 //! The company's `vendor-code` project is then made on that repository, with
 //! `vendor_repository` the source and `base_ref` the snapshot's ref
 //! (`docs/glasshouse/learn-demo.md`, "Vendor snapshot").
+//!
+//! A crate of its own (issue #1158): it names the core only through
+//! `studio_kit_ports` -- its kit and API domain, whether it starts, the task
+//! contract and queue, the Git connections, the caller in an organization.
 
 mod rest;
 pub mod snapshot;
@@ -26,6 +30,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
+use studio_kit_ports::{composition, tasks};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
@@ -38,10 +43,10 @@ pub struct VendorCodeGear {}
 impl Gear for VendorCodeGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
-        crate::tasks::sdk::register(Arc::new(task::SnapshotTask::new(ctx.client_hub())))?;
+        tasks::register(Arc::new(task::SnapshotTask::new(ctx.client_hub())))?;
         Ok(())
     }
 }
@@ -54,7 +59,7 @@ impl RestApiCapability for VendorCodeGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !composition::gear_on(Self::MODULE_NAME) {
             return Ok(router);
         }
         let state = Arc::new(rest::State {
@@ -66,9 +71,9 @@ impl RestApiCapability for VendorCodeGear {
 
 // The kit this gear belongs to, and the API domain it serves (ADR-0079 §5).
 inventory::submit! {
-    crate::composition::KitGear {
+    composition::KitGear {
         gear: "studio-vendor-code",
         kit: "vendor-code",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-vendor-code") }
+inventory::submit! { composition::ApiDomain("studio-vendor-code") }

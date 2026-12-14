@@ -76,6 +76,7 @@ pub const SHELF_BUILTIN: &str = "builtin";
 /// organization; until then it is in the library and applies nowhere.
 pub const OPT_IN_BUILTIN: &[&str] = &[
     CONSTRUCTOR_RESEARCH_KIT,
+    QUOTAS_KIT,
     GEARS_MATCHER_KIT,
     "gears-project",
     SPEC_GRAPH_KIT,
@@ -100,6 +101,13 @@ pub const VENDOR_CODE_KIT: &str = "vendor-code";
 /// Research environment is added or changed, or a build, deploy or rollback
 /// to one starts.
 pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
+
+/// The Limits kit (ADR-0085): an organization runs within limits the
+/// platform sets, counted by the platform's quota-enforcement. It fills the
+/// core's admission port (`crate::admission`), so a creating gear (an IDE
+/// session today) is refused at the limit. Requires Costs (`org-costs`),
+/// opt-in: the platform installs it for the organizations it limits.
+pub const QUOTAS_KIT: &str = "quotas";
 
 /// The Gears matcher kit (ADR-0072): which gears cover a project's
 /// specifications, as the gears-matcher service reads them, and a product
@@ -886,6 +894,7 @@ pub const BUILTIN_ICONS: &[(&str, &str)] = &[
     ("project-product", "lucide:package"),
     ("project-domain-model", "lucide:shapes"),
     (CONSTRUCTOR_RESEARCH_KIT, "lucide:atom"),
+    (QUOTAS_KIT, "lucide:gauge"),
     (GEARS_MATCHER_KIT, "lucide:scan-search"),
     (SPEC_GRAPH_KIT, "lucide:waypoints"),
     (SPEC_MAPPING_KIT, "lucide:git-compare-arrows"),
@@ -1003,6 +1012,14 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
             "Constructor Research",
             "Build a project's product in Constructor Research and run it there as one of its applications: the Research projects, their hardware, and the deploys, rollbacks and addresses of what runs there. For the whole organization, or for one project.",
             &["organization", "project"],
+        ),
+        // Not a base kit by default (`OPT_IN_BUILTIN`): the platform installs
+        // it for the organizations whose limits it enforces (ADR-0085).
+        kit(
+            QUOTAS_KIT,
+            "Limits",
+            "Run an organization within limits the platform sets: how many IDE sessions run at once, counted by the platform's quota-enforcement; at the limit a new one is refused with \"ask your administrator\".",
+            &["organization"],
         ),
         // Not a base kit by default either (ADR-0072): an organization that
         // has the gears-matcher service and wants its paid reading installs it.
@@ -1392,6 +1409,7 @@ mod tests {
                 "project-domain-model",
                 "gears-project",
                 "constructor-research",
+                "quotas",
                 "gears-matcher",
                 "spec-mapping",
                 "spec-graph",

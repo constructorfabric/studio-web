@@ -135,6 +135,8 @@ fn the_built_in_kits_declare_what_they_require() {
         // Test runs and pull requests are ingested from the project's
         // repositories; a pull request's checks are the specifications'.
         ("project-tests", s(&["project-git", "project-specs"])),
+        // ADR-0085: Limits counts what Costs meters.
+        ("quotas", s(&["org-costs"])),
         // The spec graph extends Project model: its decisions are Project
         // model's, and it reads the same documents and pull requests.
         ("spec-graph", s(&["project-domain-model", "project-git"])),

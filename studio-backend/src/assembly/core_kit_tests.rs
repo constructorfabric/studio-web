@@ -45,6 +45,7 @@ const KIT_GEARS: &[&str] = &[
     "mna",
     "product",
     "project_lifecycle",
+    "quotas",
     "reports",
     "research_emulator",
     "spec_graph",
@@ -52,7 +53,6 @@ const KIT_GEARS: &[&str] = &[
     "spec_quality",
     "studio_theia",
     "usage",
-    "vendor_code",
 ];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");
@@ -89,13 +89,15 @@ fn core_to_kit() -> BTreeSet<(String, String)> {
 }
 
 /// The kits' gear folders moved to the kit's own folder,
-/// `kits/<slug>/backend/<module>/` (`crate::kits_layout`), by module.
+/// `kits/<slug>/backend/<module>/` (`crate::kits_layout`), by module. A kit
+/// whose backend is a crate of its own has none: it is not this crate's.
 fn moved_kit_gears() -> Vec<(String, std::path::PathBuf)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut out = Vec::new();
     for backend in crate::kits_layout::rust_source_roots(root)
         .into_iter()
         .skip(1)
+        .filter(|b| !crate::kits_layout::is_kit_crate(b))
     {
         for entry in std::fs::read_dir(&backend).into_iter().flatten().flatten() {
             if entry.path().is_dir() {
@@ -119,6 +121,57 @@ fn every_kit_gear_folder_exists() {
             src.join(kit).is_dir() || moved.iter().any(|(m, _)| m == kit),
             "neither src/{kit} nor kits/<slug>/backend/{kit} exists: take it out of KIT_GEARS"
         );
+    }
+}
+
+/// A kit whose backend is a crate of its own reaches the core only through
+/// `studio-kit-ports` (issue #1158): its manifest does not name this crate,
+/// and its code does not name this library.
+#[test]
+fn a_kit_crate_names_only_the_ports() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let crates: Vec<std::path::PathBuf> = crate::kits_layout::rust_source_roots(root)
+        .into_iter()
+        .skip(1)
+        .filter(|b| crate::kits_layout::is_kit_crate(b))
+        .collect();
+    assert!(
+        crates.iter().any(|b| b.ends_with("vendor-code/backend")),
+        "kits/vendor-code/backend is a crate of its own"
+    );
+    for backend in crates {
+        let manifest = std::fs::read_to_string(backend.join("Cargo.toml")).unwrap();
+        // Its manifest without comments: what it depends on.
+        let manifest: String = manifest
+            .lines()
+            .map(|l| l.split('#').next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !manifest.contains("cf-studio-backend") && manifest.contains("studio-kit-ports"),
+            "{}: a kit's crate depends on studio-kit-ports, never on cf-studio-backend",
+            backend.display()
+        );
+        let mut files = Vec::new();
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        walk(&backend.join("src"), &mut files);
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(
+                !text.contains("cf_studio_backend"),
+                "{} names the core's library; use studio_kit_ports",
+                file.display()
+            );
+        }
     }
 }
 

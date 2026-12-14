@@ -580,5 +580,22 @@
   "overview_deploy_state_succeeded": "تم النشر",
   "overview_deploy_state_failed": "فشل",
   "overview_deploy_state_cancelled": "أُلغي",
-  "overview_deploy_state_uninstalled": "أُزيل"
+  "overview_deploy_state_uninstalled": "أُزيل",
+  "path_state_stale": "قديم",
+  "action_build_release": "بناء إصدار جديد ({commit})",
+  "new_release_count_one": "تقدّم الكود: إيداع جديد واحد ({count}) على {branch} منذ آخر بناء.",
+  "new_release_count_many": "تقدّم الكود: {count} إيداعًا جديدًا على {branch} منذ آخر بناء.",
+  "new_release_uncounted": "تقدّم الكود: إيداعات جديدة على {branch} منذ آخر بناء.",
+  "new_release_started": "بدأ البناء {build} لـ {branch} في {environment}: الإصدار الجديد.",
+  "deploy_moved_on_one": "تقدّم الكود بإيداع واحد ({count}) — ابنِ أولاً.",
+  "deploy_moved_on_many": "تقدّم الكود بـ {count} إيداعًا — ابنِ أولاً.",
+  "deploy_moved_on_uncounted": "تقدّم الكود منذ هذه الصور — ابنِ أولاً.",
+  "new_release_count_zero": "تقدّم الكود: لا إيداعات جديدة ({count}) على {branch} منذ آخر بناء.",
+  "new_release_count_two": "تقدّم الكود: إيداعان جديدان ({count}) على {branch} منذ آخر بناء.",
+  "new_release_count_few": "تقدّم الكود: {count} إيداعات جديدة على {branch} منذ آخر بناء.",
+  "new_release_count_other": "تقدّم الكود: {count} إيداع جديد على {branch} منذ آخر بناء.",
+  "deploy_moved_on_zero": "لم يتقدّم الكود ({count}) — ابنِ أولاً.",
+  "deploy_moved_on_two": "تقدّم الكود بإيداعين ({count}) — ابنِ أولاً.",
+  "deploy_moved_on_few": "تقدّم الكود بـ {count} إيداعات — ابنِ أولاً.",
+  "deploy_moved_on_other": "تقدّم الكود بـ {count} إيداع — ابنِ أولاً."
 }

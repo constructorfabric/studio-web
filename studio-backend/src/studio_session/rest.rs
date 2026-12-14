@@ -94,6 +94,28 @@ impl Sessions {
     }
 }
 
+/// A launch the organization's limits stopped (ADR-0085 §3, §6): `429
+/// resource_exhausted` naming the resource, its limit and its use
+/// (`ORGANIZATION_LIMIT_EXHAUSTED`), or `503` when the limits could not be
+/// read (`ORGANIZATION_LIMITS_UNAVAILABLE`, fail closed). `None` for any
+/// other error.
+pub(crate) fn limit_problem(e: &anyhow::Error) -> Option<CanonicalError> {
+    use crate::admission::{LimitsUnavailable, Refusal};
+    if let Some(refusal) = e.downcast_ref::<Refusal>() {
+        let (subject, description) = refusal.violation();
+        return Some(
+            StudioSessionError::resource_exhausted(refusal.detail())
+                .with_quota_violation(subject, description)
+                .create(),
+        );
+    }
+    e.downcast_ref::<LimitsUnavailable>().map(|unavailable| {
+        CanonicalError::service_unavailable()
+            .with_detail(unavailable.detail())
+            .create()
+    })
+}
+
 struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
@@ -452,6 +474,10 @@ async fn create_session(
                         "TERMS_NOT_ACCEPTED",
                     )
                     .create();
+            }
+            // The organization's limits (ADR-0085): reached, or unreadable.
+            if let Some(problem) = limit_problem(&e) {
+                return problem;
             }
             match e.downcast_ref::<NoCapacity>() {
                 // A full namespace is not an internal error: nothing is broken,

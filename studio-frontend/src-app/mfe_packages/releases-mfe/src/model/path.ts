@@ -6,7 +6,7 @@
  * "A Research deploy you asked for failed" opens one, #1054), and the
  * Research target of the one deploy dialog (#1053) are decided here too. */
 
-import type { DeployEnvironment, DeployEnvironmentInput, PathAction } from "../api/types";
+import type { CodeTip, DeployEnvironment, DeployEnvironmentInput, PathAction } from "../api/types";
 
 /** What pressing a step's (or a cause's) button does on Releases. */
 export type Intent =
@@ -16,6 +16,8 @@ export type Intent =
   | { kind: "deployment"; id: string }
   | { kind: "url"; url: string }
   | { kind: "rebuild" }
+  /** A new release: a build of the tip of the project's branch. */
+  | { kind: "release" }
   | { kind: "none" };
 
 /** The screens a step leads to, by their routes. */
@@ -34,6 +36,8 @@ export function intentOf(a: Pick<PathAction, "kind"> & Partial<PathAction>, depl
     case "open_gear":
       return { kind: "screen", route: ROUTES.product };
     case "build":
+      if (a.commit) return { kind: "release" };
+      return { kind: "tab", tab: "build" };
     case "open_build":
     case "set_own_build":
       return { kind: "tab", tab: "build" };
@@ -64,6 +68,29 @@ export function intentOf(a: Pick<PathAction, "kind"> & Partial<PathAction>, depl
       return { kind: "none" };
   }
 }
+
+/** Two commit ids name the same commit: one may be a prefix of the other. */
+export function sameCommit(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = (a ?? "").trim();
+  const y = (b ?? "").trim();
+  return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
+}
+
+/**
+ * How far `commit` is behind the tip of the project's branch: null when it is
+ * the tip, when nothing newer is known, or when the tip is not known (no sync
+ * yet); else the commits since, `commits` null when the server could not count.
+ */
+export function codeMovedOn(tip: CodeTip | null | undefined, commit: string | null | undefined): { commits: number | null } | null {
+  if (!tip?.commit || !commit?.trim() || sameCommit(tip.commit, commit)) return null;
+  const known = (tip.behind ?? []).find((b) => sameCommit(b.commit, commit));
+  if (!known) return { commits: null };
+  if (known.commits === 0) return null;
+  return { commits: known.commits ?? null };
+}
+
+/** A commit as a button names it. */
+export const shortSha = (commit: string) => commit.slice(0, 7);
 
 /** The deploy the address names (`…&deployment=<id>`), as the Inbox links it. */
 export function deploymentFromSearch(search: string): string | null {

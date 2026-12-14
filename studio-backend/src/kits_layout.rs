@@ -3,7 +3,10 @@
 //! * `kits/<slug>/kit.json` -- the kit's manifest (compiled in by
 //!   `kit_registry::manifest`);
 //! * `kits/<slug>/backend/<module>/` -- its gear folders, modules of this one
-//!   crate that `lib.rs` declares by `#[path]`;
+//!   crate that `lib.rs` declares by `#[path]`; or, once the kit's backend is
+//!   a crate of its own, `kits/<slug>/backend/{Cargo.toml,src/}`, which this
+//!   crate links as a dependency and which names the core only through
+//!   `studio-kit-ports` ([`is_kit_crate`], issue #1158);
 //! * `kits/<slug>/mfe/` -- its micro-frontend, a workspace of the portal
 //!   (`studio-frontend`), built into the one portal image.
 //!
@@ -44,6 +47,15 @@ pub(crate) fn rust_source_roots(crate_root: &Path) -> Vec<PathBuf> {
             .filter(|b| b.is_dir()),
     );
     out
+}
+
+/// Whether a kit's `backend/` is a crate of its own (it has a `Cargo.toml`)
+/// rather than gear folders this crate declares by `#[path]`. Its sources
+/// are still read with this crate's ([`rust_source_roots`]): its routes are
+/// in the API contract like any gear's.
+#[cfg(test)]
+pub(crate) fn is_kit_crate(backend: &Path) -> bool {
+    backend.join("Cargo.toml").is_file()
 }
 
 /// A source file's path as the API contract records it: relative to the

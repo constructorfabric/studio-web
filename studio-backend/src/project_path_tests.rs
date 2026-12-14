@@ -440,6 +440,7 @@ mod own_build {
             research_kit: false,
             // Read as a gear: the project's status.
             sign_in: SignInState::NotAsked,
+            tip: None,
         }
     }
 
@@ -514,4 +515,36 @@ mod own_build {
             Some("provide_secret")
         );
     }
+}
+
+/// A build older than the branch's tip is `stale` on the one path, and the
+/// focus: a new release starts there, with the tip's commit on its button.
+#[test]
+fn a_stale_build_is_the_focus_with_the_tips_commit() {
+    let mut build = step("build", D::Stale, "3 new commits on main since build b1.");
+    build.build_id = Some("b1".into());
+    build.action = Some(StageAction {
+        commit: Some("abc1234".into()),
+        ..StageAction::new("build", "Build a new release (abc1234)")
+    });
+    let steps = vec![
+        build,
+        step("image", D::Stale, "Held."),
+        step("environment", D::Done, "Ready."),
+        step("running", D::Stale, "Runs."),
+    ];
+    let stages = delivery_stages(&DeliveryFacts {
+        product: Some(&gears(0)),
+        revision: Some(0),
+        path: Some(&steps),
+        ..DeliveryFacts::default()
+    });
+    let b = stages.iter().find(|s| s.id == "build").unwrap();
+    assert_eq!(b.state, StageState::Stale);
+    assert!(b.focus);
+    assert_eq!(StageState::Stale.as_str(), "stale");
+    let dto = ProjectStageDto::from(b);
+    assert_eq!(dto.action.unwrap().commit.as_deref(), Some("abc1234"));
+    let deploy = stages.iter().find(|s| s.id == "deploy").unwrap();
+    assert_eq!(deploy.state, StageState::Stale);
 }

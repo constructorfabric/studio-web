@@ -41,7 +41,9 @@ run() {
 # separate dir lets the two run at the same time instead of queueing on
 # cargo's build-directory lock.
 clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets --features "$GATE_FEATURES" -- -D warnings)
-test=(cargo test --locked --features "$GATE_FEATURES" "$@")
+# Then the kits' ports and a kit's own crate (#1158): path dependencies whose
+# tests `cargo test` alone does not run.
+test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit' gate-test "$@")
 build=(cargo test --locked --features "$GATE_FEATURES" --no-run "$@")
 
 if [ -n "${GATE_RAW:-}" ]; then
@@ -52,7 +54,7 @@ else
         case "$s" in fmt|clippy|test) ;; *) echo "##gate unknown step $s"; fail=1 ;; esac
     done
 
-    want fmt && run fmt cargo fmt --check
+    want fmt && run fmt cargo fmt --all --check
 
     # Our crate's front end is one rustc thread for minutes, so clippy and the
     # test build side by side cost little more than either alone (measured:

@@ -57,3 +57,7 @@ pub fn platform_schedules() -> Vec<crate::tasks::sdk::PlatformSchedule> {
         payload: serde_json::json!({}),
     }]
 }
+
+// A session counted against its organization's limits (ADR-0085).
+#[cfg(test)]
+mod limits_tests;

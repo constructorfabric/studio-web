@@ -37,5 +37,8 @@
   "action_sign_in": "Sign in to Constructor Research",
   "action_open_deployment": "Open the deploy",
   "action_open_app": "Open the application",
-  "action_ask_admin": "Ask an administrator"
+  "action_ask_admin": "Ask an administrator",
+  "fresh": "{done} of {count} up to date",
+  "state_stale": "outdated",
+  "action_build_release": "Build a new release ({commit})"
 }

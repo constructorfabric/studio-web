@@ -48,6 +48,11 @@ COPY --from=planner /src/studio-backend/recipe.json recipe.json
 # cook needs its source; without it the build stops at "failed to read
 # plugins/…/Cargo.toml".
 COPY studio-backend/plugins/ plugins/
+# The same for the kits' ports and a kit whose backend is a crate of its own
+# (issue #1158): path dependencies the cook must read. A change in such a kit
+# re-cooks the dependency layer; that is the price until it is published.
+COPY studio-backend/crates/ crates/
+COPY kits/vendor-code/backend/ /src/kits/vendor-code/backend/
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
 # The kits' own folders (kits/<slug>/): their gear folders are modules of this

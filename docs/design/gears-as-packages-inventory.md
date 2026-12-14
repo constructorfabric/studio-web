@@ -24,7 +24,7 @@ The same rows, with more columns, are in
   `src/`), and the `id` of a design passport.
 - **Studio's product**: the root `product.gdl` of `fork-main` (`772140ec`): 16
   gears and 9 plugins from `gears-rust`, closed over the passports' and the
-  attributes' `deps` (the closure adds none), and 48 gears from
+  attributes' `deps` (the closure adds none), and 49 gears from
   `studio-backend`. "Studio lock" is the version `studio-backend/Cargo.lock`
   links.
 - **crates.io**: the sparse index (`https://index.crates.io/`) for every gear
@@ -101,7 +101,7 @@ The same rows, with more columns, are in
 | Examples, not shipped | 2 | `api-contracts`, `api-contracts-consumer` |
 | Design-only, no package | 9 | a passport-only package later, if wanted |
 | Studio product, from gears-rust | 25 | all on crates.io with a passport at the locked version |
-| Studio product, its own | 48 | the product's code, a path source |
+| Studio product, its own | 49 | the product's code, a path source |
 
 ## The gears
 
@@ -181,7 +181,7 @@ Sorted by their place in Studio's product (product, plugin), then by directory.
 
 **`graph-storage` under its other name.** `weftgraph` on crates.io (7 (0.1.0..0.4.0-rc.3); published from `vasylcf/gears-rust`), lib `graph_storage`. Studio links `0.4.0-rc.3` (passport: 0.4.0-rc.3:gdl); the latest stable `0.1.1` has no passport; the first with one is 0.3.0-rc.1 (2026-10-30).
 
-**Studio's own gears (48).** 47 gears are modules of the one crate `cf-studio-backend`, and `postgres-usage-collector-plugin` is its path crate `plugins/postgres-usage-collector-plugin`. None is on any registry and none needs to be: they are the product's own code. `postgres-usage-collector-plugin`, `studio-artifact-ingest`, `studio-assembly`, `studio-components-catalog`, `studio-connector`, `anthropic-connector-plugin`, `assembly-service-connector-plugin`, `bitbucket-connector-plugin`, `discord-connector-plugin`, `discord-webhook-connector-plugin`, `gear-repository-connector-plugin`, `github-connector-plugin`, `gitlab-connector-plugin`, `kubernetes-connector-plugin`, `openai-connector-plugin`, `registry-connector-plugin`, `research-connector-plugin`, `slack-connector-plugin`, `slack-webhook-connector-plugin`, `zulip-connector-plugin`, `zulip-webhook-connector-plugin`, `studio-credstore-pg`, `studio-documents`, `studio-domain-model`, `studio-environments`, `studio-git`, `studio-identity-directory`, `studio-insight`, `studio-kits`, `studio-llm-proxy`, `studio-mcp`, `studio-notify`, `studio-organizations`, `studio-presence`, `studio-product`, `studio-reports`, `studio-scheduler`, `studio-secrets-bootstrap`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-authz-plugin`, `studio-events`, `studio-session`, `studio-theia`, `studio-tasks`, `studio-usage`, `studio-user`.
+**Studio's own gears (49).** 48 gears are modules of the one crate `cf-studio-backend`, and `postgres-usage-collector-plugin` is its path crate `plugins/postgres-usage-collector-plugin`. None is on any registry and none needs to be: they are the product's own code. `postgres-usage-collector-plugin`, `studio-artifact-ingest`, `studio-assembly`, `studio-components-catalog`, `studio-connector`, `anthropic-connector-plugin`, `assembly-service-connector-plugin`, `bitbucket-connector-plugin`, `discord-connector-plugin`, `discord-webhook-connector-plugin`, `gear-repository-connector-plugin`, `github-connector-plugin`, `gitlab-connector-plugin`, `kubernetes-connector-plugin`, `openai-connector-plugin`, `registry-connector-plugin`, `research-connector-plugin`, `slack-connector-plugin`, `slack-webhook-connector-plugin`, `zulip-connector-plugin`, `zulip-webhook-connector-plugin`, `studio-credstore-pg`, `studio-documents`, `studio-domain-model`, `studio-environments`, `studio-git`, `studio-identity-directory`, `studio-insight`, `studio-kits`, `studio-llm-proxy`, `studio-mcp`, `studio-notify`, `studio-organizations`, `studio-presence`, `studio-product`, `studio-quotas`, `studio-reports`, `studio-scheduler`, `studio-secrets-bootstrap`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-authz-plugin`, `studio-events`, `studio-session`, `studio-theia`, `studio-tasks`, `studio-usage`, `studio-user`.
 
 ## Refreshing it
 

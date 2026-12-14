@@ -38,5 +38,8 @@
   "action_sign_in": "Войти в Constructor Research",
   "action_open_deployment": "Открыть развёртывание",
   "action_open_app": "Открыть приложение",
-  "action_ask_admin": "Спросить администратора"
+  "action_ask_admin": "Спросить администратора",
+  "fresh": "Актуально {done} из {count}",
+  "state_stale": "устарело",
+  "action_build_release": "Собрать новый релиз ({commit})"
 }

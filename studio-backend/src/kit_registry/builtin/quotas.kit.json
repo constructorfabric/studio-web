@@ -1,0 +1,18 @@
+{
+  "manifest_version": "1",
+  "slug": "quotas",
+  "version": "0.1.0",
+  "icon": "lucide:gauge",
+  "name": "Limits",
+  "description": "Run an organization within limits the platform sets: how many IDE sessions run at once, counted by the platform's quota-enforcement; at the limit a new one is refused with \"ask your administrator\" (ADR-0085).",
+  "publisher": "Constructor Fabric",
+  "editions": [
+    "studio"
+  ],
+  "levels": [
+    "organization"
+  ],
+  "requires": [
+    "org-costs"
+  ]
+}

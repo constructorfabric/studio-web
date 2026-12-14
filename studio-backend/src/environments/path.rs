@@ -35,6 +35,9 @@ pub enum StepState {
     Next,
     /// Waits for an earlier step.
     Later,
+    /// Was done, but holds code older than the tip of the project's branch:
+    /// a new release starts here.
+    Stale,
 }
 
 impl StepState {
@@ -46,6 +49,7 @@ impl StepState {
             Self::Blocked => "blocked",
             Self::Next => "next",
             Self::Later => "later",
+            Self::Stale => "stale",
         }
     }
 }
@@ -66,6 +70,9 @@ pub struct PathAction {
     pub key: Option<String>,
     pub gear: Option<String>,
     pub url: Option<String>,
+    /// The commit a `build` takes: the tip of the project's branch, for a
+    /// new release.
+    pub commit: Option<String>,
 }
 
 impl PathAction {
@@ -146,6 +153,74 @@ pub struct PathEnvironment {
     pub missing_secrets: Vec<String>,
 }
 
+/// The tip of the project's branch as the server's checkout last fetched it
+/// (the sync, a push through Studio's git proxy, `?fetch=true` on the build
+/// refs), and how far each commit the path names is behind it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CodeTip {
+    /// The branch a build takes when none is asked for.
+    pub branch: String,
+    /// The full SHA of its tip.
+    pub commit: String,
+    /// `(commit, commits the tip has that it lacks)` for the builds' and the
+    /// deploys' commits; `None` when the checkout could not count (a commit
+    /// it does not hold).
+    pub behind: Vec<(String, Option<u32>)>,
+}
+
+/// Two commit ids name the same commit: one may be a prefix of the other.
+pub fn same_commit(a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim(), b.trim());
+    a.len() >= 7 && b.len() >= 7 && (a.starts_with(b) || b.starts_with(a))
+}
+
+/// A commit's first 8 characters, as a screen shows it.
+pub fn short_commit(c: &str) -> &str {
+    c.get(..8).unwrap_or(c)
+}
+
+impl CodeTip {
+    /// How far `commit` is behind the tip: `None` when it is the tip (or
+    /// nothing newer is known), `Some(None)` when newer commits are there
+    /// but could not be counted.
+    pub fn moved_on(&self, commit: Option<&str>) -> Option<Option<u32>> {
+        let commit = commit.filter(|c| !c.trim().is_empty())?;
+        if same_commit(commit, &self.commit) {
+            return None;
+        }
+        match self.behind.iter().find(|(c, _)| same_commit(c, commit)) {
+            Some((_, Some(0))) => None,
+            Some((_, n)) => Some(*n),
+            None => Some(None),
+        }
+    }
+
+    /// "3 new commits on main since …", or "New commits on main since …".
+    fn since(&self, n: Option<u32>, what: &str) -> String {
+        match n {
+            Some(n) => format!(
+                "{} on {} since {what}.",
+                plural(n, "new commit", "new commits"),
+                self.branch
+            ),
+            None => format!("New commits on {} since {what}.", self.branch),
+        }
+    }
+
+    /// The button that starts a new release from the tip.
+    fn new_release(&self) -> PathAction {
+        let mut a = PathAction::new(
+            "build",
+            &format!(
+                "Build a new release ({})",
+                self.commit.get(..7).unwrap_or(&self.commit)
+            ),
+        );
+        a.commit = Some(self.commit.clone());
+        a
+    }
+}
+
 /// What the path is decided from.
 #[derive(Debug, Clone)]
 pub struct PathFacts {
@@ -162,6 +237,9 @@ pub struct PathFacts {
     /// Whether the Constructor Research kit applies to the project.
     pub research_kit: bool,
     pub sign_in: SignInState,
+    /// The tip of the project's branch; `None` before a sync, and the path
+    /// then says nothing of new code.
+    pub tip: Option<CodeTip>,
 }
 
 /// The path, and the step to look at now.
@@ -266,11 +344,28 @@ fn build_step(f: &PathFacts) -> PathStep {
             s.action = Some(PathAction::new("open_build", "Follow the build"));
             s
         }
-        "passed" => PathStep::new(
-            "build",
-            StepState::Done,
-            format!("Build {} passed.", b.build_id),
-        ),
+        "passed" => match f
+            .tip
+            .as_ref()
+            .and_then(|t| Some((t, t.moved_on(b.commit.as_deref())?)))
+        {
+            // The code moved on since: a new release starts here.
+            Some((tip, n)) => {
+                let at = short_commit(b.commit.as_deref().unwrap_or_default());
+                let mut s = PathStep::new(
+                    "build",
+                    StepState::Stale,
+                    tip.since(n, &format!("build {} ({at})", b.build_id)),
+                );
+                s.action = Some(tip.new_release());
+                s
+            }
+            None => PathStep::new(
+                "build",
+                StepState::Done,
+                format!("Build {} passed.", b.build_id),
+            ),
+        },
         _ => {
             let research = b.r#where.as_deref() == Some("research");
             let cause = failure::explain(
@@ -339,6 +434,19 @@ fn image_step(f: &PathFacts) -> PathStep {
         s.action = Some(PathAction::new("build", "Build and publish"));
         s
     };
+    if s.state == StepState::Done
+        && let Some(tip) = &f.tip
+        && let Some(n) = tip.moved_on(b.commit.as_deref())
+    {
+        s.state = StepState::Stale;
+        s.reason = format!(
+            "{} They hold the code of {}: {}",
+            s.reason,
+            short_commit(b.commit.as_deref().unwrap_or_default()),
+            tip.since(n, "then")
+        );
+        s.action = Some(tip.new_release());
+    }
     s.build_id = Some(b.build_id.clone());
     s
 }
@@ -518,6 +626,25 @@ fn running_step(f: &PathFacts, target: Option<Uuid>, ready: bool) -> PathStep {
                 s.action = Some(a);
             }
             s.url = url;
+            // What runs was built from older code than the branch's tip.
+            let commit = d.commit.clone().or_else(|| {
+                let id = d.build.as_deref()?;
+                f.builds
+                    .iter()
+                    .find(|b| b.build_id == id)
+                    .and_then(|b| b.commit.clone())
+            });
+            if let Some(tip) = &f.tip
+                && let Some(n) = tip.moved_on(commit.as_deref())
+            {
+                s.state = StepState::Stale;
+                s.reason = format!(
+                    "{} It runs {}: {}",
+                    s.reason,
+                    short_commit(commit.as_deref().unwrap_or_default()),
+                    tip.since(n, "then")
+                );
+            }
             s
         }
         DeploymentState::Failed => {
@@ -638,7 +765,9 @@ pub fn project_path(f: &PathFacts) -> ProjectPath {
     let build = build_step(f);
     let image = image_step(f);
     let environment = environment_step(f, target);
-    let ready = image.state == StepState::Done && environment.state == StepState::Done;
+    // Images that hold older code can still go out.
+    let ready = matches!(image.state, StepState::Done | StepState::Stale)
+        && environment.state == StepState::Done;
     let running = running_step(f, target, ready);
     let (build, image) = built_elsewhere(f, build, image, &running);
     let mut steps = vec![product, build, image, environment, running];
@@ -687,11 +816,13 @@ impl From<&PathStep> for crate::project_path::DeliveryStep {
                 StepState::Blocked => DeliveryState::Blocked,
                 StepState::Next => DeliveryState::Next,
                 StepState::Later => DeliveryState::Later,
+                StepState::Stale => DeliveryState::Stale,
             },
             reason: s.reason.clone(),
             action: s.action.as_ref().map(|a| StageAction {
                 kind: a.kind.to_owned(),
                 label: a.label.clone(),
+                commit: a.commit.clone(),
             }),
             build_id: s.build_id.clone(),
             environment_id: s.environment_id,

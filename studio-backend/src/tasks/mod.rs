@@ -117,55 +117,15 @@ const PAYLOAD_TYPE: &str = "cf.studio.tasks.run.v1";
 /// deliberately asks for more can say so against the default.
 pub use dispatch::MAX_ATTEMPTS as DEFAULT_MAX_ATTEMPTS;
 
-/// ClientHub key under which the queue is published for other gears.
-///
-/// Not a plugin — nothing selects between implementations — so, like
-/// `crate::connectors::NOTIFY_SENDER_INSTANCE_ID`, this id is the hub's scope
-/// key and is not registered with the types-registry.
-pub const TASK_QUEUE_INSTANCE_ID: &str = "cf.studio._.task_queue.v1~";
-
-/// Enqueuing, for gears that produce work — including `studio-scheduler`.
-///
-/// Deliberately one method. A consumer may add work; reading, cancelling and
-/// retrying runs belong to the operator's REST surface, not to a gear-to-gear
-/// interface.
-#[async_trait]
-pub trait TaskQueue: Send + Sync + 'static {
-    /// Record and queue one run, returning its id.
-    async fn enqueue(&self, ctx: &SecurityContext, run: NewRun<'_>) -> anyhow::Result<Uuid>;
-
-    /// One run, as another gear sees it — or `None` if it is gone.
-    ///
-    /// Here because a consumer that owns a task type has to answer for it: a
-    /// scheduler's `forbid` policy is a statement about the run it produced
-    /// last time, and a gear that kept its own poll endpoint has to serve it
-    /// from the run rather than from a second copy of the truth.
-    async fn run(&self, tenant: Uuid, run: Uuid) -> anyhow::Result<Option<RunView>>;
-
-    /// Ask a run to stop, for a `replace` policy. Cooperative, like the REST
-    /// verb it mirrors: it records the request and returns.
-    async fn request_cancel(&self, tenant: Uuid, run: Uuid) -> anyhow::Result<()>;
-
-    /// Put a failed or cancelled run back on the queue, as
-    /// `POST /runs/{id}/retry` does: for a gear whose caller asked for the
-    /// same work again (the same idempotency key) after it gave up. The run
-    /// keeps its recorded result, so a handler that records its steps
-    /// continues where it stopped.
-    async fn retry(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<()> {
-        Err(anyhow::anyhow!("this queue cannot retry a run"))
-    }
-
-    /// The run of `tenant` enqueued under `idempotency_key`, with its id:
-    /// how a gear that keyed its run by its own record's id finds the run
-    /// again (a build record says `running`; is its run still going?).
-    async fn run_by_key(
-        &self,
-        _tenant: Uuid,
-        _idempotency_key: &str,
-    ) -> anyhow::Result<Option<KeyedRun>> {
-        Ok(None)
-    }
-}
+// The queue's client traits and what they answer, as other gears (and a
+// kit's crate) resolve them on the ClientHub: `studio_kit_ports::tasks`
+// (ADR-0079, #1158). The queue is published under `TASK_QUEUE_INSTANCE_ID`;
+// like `crate::connectors::NOTIFY_SENDER_INSTANCE_ID`, that id is the hub's
+// scope key and is not registered with the types-registry.
+pub use studio_kit_ports::tasks::{
+    KeyedRun, RecentRuns, RunRecord, RunState, RunSummary, RunView, TASK_QUEUE_INSTANCE_ID,
+    TaskQueue,
+};
 
 #[async_trait]
 impl TaskQueue for TaskService {
@@ -222,64 +182,6 @@ impl TaskQueue for TaskService {
             None => Ok(None),
         }
     }
-}
-
-/// The newest runs of a tenant, for a gear that summarizes what broke.
-///
-/// Separate from [`TaskQueue`] because it reads rather than adds work, and is
-/// asked by a gear composing an overview for somebody who has already been
-/// shown to reach the tenant (the organization's overview walks its tree).
-/// The runs themselves stay this gear's; the consumer gets what each did.
-#[async_trait]
-pub trait RecentRuns: Send + Sync + 'static {
-    /// Up to `limit` runs of `tenant`, newest first.
-    async fn recent_runs(&self, tenant: Uuid, limit: u64) -> anyhow::Result<Vec<RunSummary>>;
-
-    /// One page (`offset`, up to `limit`) of the runs of one task type in
-    /// `tenant`, newest first, with what each ended with, and how many runs of
-    /// that type the tenant has in all: for the gear that owns the task type
-    /// and lists its own work (the vendor's snapshots). The caller has already
-    /// been shown to reach `tenant`.
-    async fn runs_of_type(
-        &self,
-        tenant: Uuid,
-        task_type: &str,
-        offset: u64,
-        limit: u64,
-    ) -> anyhow::Result<(Vec<RunRecord>, u64)>;
-}
-
-/// One run of a task type, as [`RecentRuns::runs_of_type`] answers it.
-#[derive(Debug, Clone)]
-pub struct RunRecord {
-    pub id: Uuid,
-    /// `queued`, `running`, `succeeded`, `failed` or `cancelled`.
-    pub state: String,
-    /// What the handler was given; its shape belongs to the task type.
-    pub payload: serde_json::Value,
-    /// The phase the handler last reported.
-    pub progress: Option<String>,
-    pub summary: Option<String>,
-    /// The handler's structured result; its shape belongs to the task type.
-    pub result: Option<serde_json::Value>,
-    pub last_error: Option<String>,
-    pub requested_by: Uuid,
-    pub created_at: time::OffsetDateTime,
-    pub finished_at: Option<time::OffsetDateTime>,
-}
-
-/// One run, as [`RecentRuns`] answers it.
-#[derive(Debug, Clone)]
-pub struct RunSummary {
-    pub id: Uuid,
-    pub tenant_id: Uuid,
-    pub task_type: String,
-    /// `queued`, `running`, `succeeded`, `failed` or `cancelled`.
-    pub state: String,
-    /// What the handler was given; its shape belongs to the task type.
-    pub payload: serde_json::Value,
-    pub last_error: Option<String>,
-    pub created_at: time::OffsetDateTime,
 }
 
 #[async_trait]
@@ -414,72 +316,6 @@ pub fn platform_schedules() -> Vec<PlatformSchedule> {
         cron: "17 3 * * *",
         payload: serde_json::json!({ "keep_days": 30 }),
     }]
-}
-
-/// A run found by its idempotency key ([`TaskQueue::run_by_key`]).
-#[derive(Debug, Clone)]
-pub struct KeyedRun {
-    pub id: Uuid,
-    /// What it was enqueued with.
-    pub payload: serde_json::Value,
-    pub view: RunView,
-}
-
-/// One run as another gear sees it. Deliberately not the entity: a consumer
-/// reads what a run *did*, not the bookkeeping around it.
-#[derive(Debug, Clone)]
-pub struct RunView {
-    pub state: RunState,
-    /// The handler's structured result, where it has one.
-    pub result: Option<serde_json::Value>,
-    pub last_error: Option<String>,
-}
-
-/// Where a run has got to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunState {
-    /// On the queue: never started, or failed an attempt and waiting for the
-    /// next one.
-    Queued,
-    /// A handler has it now.
-    Running,
-    Succeeded,
-    /// Given up on: a permanent refusal from the handler, or out of attempts.
-    Failed,
-    /// Somebody asked it to stop, and it stopped.
-    Cancelled,
-}
-
-impl RunState {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Queued => "queued",
-            Self::Running => "running",
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-        }
-    }
-
-    pub fn parse(raw: &str) -> anyhow::Result<Self> {
-        match raw.trim().to_lowercase().as_str() {
-            "queued" => Ok(Self::Queued),
-            "running" => Ok(Self::Running),
-            "succeeded" => Ok(Self::Succeeded),
-            "failed" => Ok(Self::Failed),
-            "cancelled" => Ok(Self::Cancelled),
-            other => Err(anyhow::anyhow!(
-                "unknown run state '{other}' \
-                 (expected queued | running | succeeded | failed | cancelled)"
-            )),
-        }
-    }
-
-    /// Whether the run is over. Decides whether `finished_at` is stamped, and
-    /// whether cancel and retry are allowed.
-    pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Succeeded | Self::Failed | Self::Cancelled)
-    }
 }
 
 /// The queue carries a tenant and a run id — never the payload, which would go

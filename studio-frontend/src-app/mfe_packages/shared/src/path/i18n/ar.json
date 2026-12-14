@@ -41,5 +41,8 @@
   "action_sign_in": "تسجيل الدخول إلى Constructor Research",
   "action_open_deployment": "فتح عملية النشر",
   "action_open_app": "فتح التطبيق",
-  "action_ask_admin": "اطلب من مسؤول"
+  "action_ask_admin": "اطلب من مسؤول",
+  "fresh": "{done} من {count} محدّثة",
+  "state_stale": "قديم",
+  "action_build_release": "بناء إصدار جديد ({commit})"
 }

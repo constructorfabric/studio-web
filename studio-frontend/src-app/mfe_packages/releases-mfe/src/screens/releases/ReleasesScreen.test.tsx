@@ -125,6 +125,7 @@ function setUp({
   extraEnvironments = [],
   extraBuilds = [],
   noBuilds = false,
+  builtCommit,
 }: {
   deployments?: Deployment[];
   path?: ProjectPath;
@@ -134,6 +135,8 @@ function setUp({
   extraBuilds?: ReturnType<typeof buildNode>[];
   /** No build on record at all. */
   noBuilds?: boolean;
+  /** The commit studio-2 built. */
+  builtCommit?: string;
 } = {}) {
   calls.length = 0;
   for (const k of Object.keys(service)) delete service[k];
@@ -157,6 +160,7 @@ function setUp({
       started_at: '2026-11-08T09:00:00Z',
       finished_at: '2026-11-08T09:10:00Z',
       chart: { reference: 'oci://ghcr.io/acme/charts/shop', version: '0.2.0' },
+      ...(builtCommit ? { commit: builtCommit } : {}),
     }),
     buildNode('n3', {
       build_id: 'desktop-3',
@@ -1473,5 +1477,60 @@ describe('ReleasesScreen › Environment of a project with its own build', () =>
     expect(await el('[data-project-own-environments]')).toBeTruthy();
     expect(await el('[data-environment-chosen="dev"] [data-environment-config="dev"]')).toBeTruthy();
     expect(document.querySelector('[data-own-environment-settings]')).toBeNull();
+  });
+});
+
+describe('ReleasesScreen › a release older than the code', () => {
+  const tip = { branch: 'main', commit: 'abc1234def567890', behind: [{ commit: 'c3f4137e162a', commits: 3 }] };
+  const stalePath = () =>
+    readyPath({
+      current: 'build',
+      tip,
+      steps: readyPath().steps.map((s) =>
+        s.id === 'build'
+          ? {
+              ...s,
+              state: 'stale' as const,
+              reason: '3 new commits on main since build studio-2 (c3f4137e).',
+              action: { kind: 'build', label: 'Build a new release (abc1234)', commit: tip.commit, build_id: 'studio-2' },
+            }
+          : s.id === 'image'
+            ? { ...s, state: 'stale' as const }
+            : s
+      ),
+    });
+  beforeEach(() => {
+    scope.project = 'p1';
+    window.history.replaceState(null, '', '/');
+    setUp({ path: stalePath(), builtCommit: 'c3f4137e162a' });
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('offers a new release of the tip by the path, and builds the branch', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    const offer = await el('[data-new-release]');
+    expect(offer.textContent).toContain('new_release_count');
+    fireEvent.click(await el('[data-new-release-build]'));
+    await waitFor(() => expect(calls.some((c) => c.name === 'startBuild')).toBe(true));
+    expect(calls.find((c) => c.name === 'startBuild')?.body).toEqual({ environment_id: 'e-dev', ref: 'main' });
+    expect((await el('[data-deploy-notice]')).textContent).toContain('new_release_started');
+  });
+
+  it('says on the Deploy card that the chosen images are older than the code', async () => {
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('deploy');
+    expect((await el('[data-deploy-moved-on]')).getAttribute('data-deploy-moved-on')).toBe('3');
+  });
+
+  it('says nothing of new code when the tip is not known', async () => {
+    setUp({ path: readyPath(), builtCommit: 'c3f4137e162a' });
+    render(<ReleasesScreen bridge={null} />);
+    await openStage('deploy');
+    await el('[data-deploy-plan]');
+    expect(document.querySelector('[data-new-release]')).toBeNull();
+    expect(document.querySelector('[data-deploy-moved-on]')).toBeNull();
   });
 });

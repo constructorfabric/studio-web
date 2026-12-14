@@ -215,6 +215,14 @@ resource_group = { package = "cf-gears-resource-group", version = "=0.7.0" }
 usage_collector = { package = "cf-gears-usage-collector", version = "=0.7.1" }
 usage_collector_sdk = { package = "cf-gears-usage-collector-sdk", version = "=0.3.23" }
 postgres_usage_collector_plugin = { package = "studio-postgres-usage-collector-plugin", path = "plugins/postgres-usage-collector-plugin" }
+
+# ── Kits' backends as crates of their own (ADR-0079, issue #1158) ──
+# What a kit's crate may name of the core: its ports. The core re-exports each
+# port item from where it used to live, so core code is unchanged.
+studio-kit-ports = { path = "crates/studio-kit-ports" }
+# The Vendor code kit's gear, linked by path until the kit's repository
+# publishes it (src/registered_gears.rs names it so the linker keeps it).
+vendor-code-kit = { path = "../kits/vendor-code/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.
@@ -279,6 +287,9 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # `0.17` studio-session depends on, and moving that to satisfy a test harness
 # would be the tail wagging the dog.
 [dev-dependencies]
+# The ports' test constructors: a task context with no queue behind it, a
+# progress reporter nobody reads.
+studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support"] }
 testcontainers = "0.23"
 testcontainers-modules = { version = "0.11", features = ["postgres"] }
 # For `atexit`, and for nothing else. The test PostgreSQL lives in a `static`,

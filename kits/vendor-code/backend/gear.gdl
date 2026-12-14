@@ -1,0 +1,20 @@
+# Studio Vendor Code: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/lib.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the kit's own
+# crate, vendor-code-kit, beside this file (issue #1158); `attr` names the
+# file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Vendor Code",
+    description = "The vendor's code in a company's repository: a snapshot of the vendor's repository at a ref, published as one commit into the installation's Git.",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "vendor-code-kit",
+        lib = "vendor_code_kit",
+        path = ".",
+        attr = "src/lib.rs",
+    ),
+)

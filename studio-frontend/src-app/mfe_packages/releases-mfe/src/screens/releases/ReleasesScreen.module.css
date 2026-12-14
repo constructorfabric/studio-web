@@ -771,9 +771,29 @@
   background: color-mix(in srgb, var(--destructive) 8%, var(--card));
 }
 
-.pathNote[data-path-state='blocked'] {
+.pathNote[data-path-state='blocked'],
+.pathNote[data-path-state='stale'] {
   border-left-color: var(--warning);
   background: color-mix(in srgb, var(--warning) 8%, var(--card));
+}
+
+/* The code moved on since the build: a new release starts by the path. */
+.newRelease {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--warning) 8%, var(--card));
+  font-size: 0.875rem;
+}
+
+.movedOn {
+  margin: 0;
+  color: var(--warning);
+  font-size: 0.8125rem;
 }
 
 /* The Deploy stage's plan: these images → that environment, then Deploy. */

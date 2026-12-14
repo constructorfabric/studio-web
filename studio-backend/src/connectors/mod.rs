@@ -46,6 +46,7 @@ mod graph_sync;
 #[cfg(feature = "graph")]
 mod graph_sync_task;
 pub(crate) mod gts;
+mod kit_git; // the Git-connections port a kit's crate uses (studio_kit_ports::git)
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
@@ -328,8 +329,10 @@ impl Gear for StudioConnectorGear {
                 ctx.client_hub().get::<dyn CredStoreClientV1>(),
             ) {
                 service::keep_catalogue_reader(Arc::clone(&am));
+                let service = ConnectorService::new(am, credstore, drivers);
                 ctx.client_hub()
-                    .register::<ConnectorService>(ConnectorService::new(am, credstore, drivers));
+                    .register::<ConnectorService>(Arc::clone(&service));
+                kit_git::publish(&ctx.client_hub(), service);
             }
             return Ok(());
         }
@@ -347,6 +350,8 @@ impl Gear for StudioConnectorGear {
         // rather than each building its own from the same parts.
         ctx.client_hub()
             .register::<ConnectorService>(Arc::clone(&service));
+        // And as a kit's crate sees it: the Git connections, through its port.
+        kit_git::publish(&ctx.client_hub(), Arc::clone(&service));
 
         // Published in `init` so a consumer resolving it in its own `init` or
         // later cannot lose a race with us. `studio-notify` resolves it lazily

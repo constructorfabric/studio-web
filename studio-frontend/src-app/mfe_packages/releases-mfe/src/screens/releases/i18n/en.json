@@ -544,5 +544,14 @@
   "overview_deploy_state_succeeded": "Deployed",
   "overview_deploy_state_failed": "Failed",
   "overview_deploy_state_cancelled": "Cancelled",
-  "overview_deploy_state_uninstalled": "Taken out"
+  "overview_deploy_state_uninstalled": "Taken out",
+  "path_state_stale": "outdated",
+  "action_build_release": "Build a new release ({commit})",
+  "new_release_count_one": "The code moved on: {count} new commit on {branch} since the last build.",
+  "new_release_count_many": "The code moved on: {count} new commits on {branch} since the last build.",
+  "new_release_uncounted": "The code moved on: new commits on {branch} since the last build.",
+  "new_release_started": "Build {build} of {branch} started in {environment}: the new release.",
+  "deploy_moved_on_one": "The code moved on by {count} commit — build first.",
+  "deploy_moved_on_many": "The code moved on by {count} commits — build first.",
+  "deploy_moved_on_uncounted": "The code moved on since these images — build first."
 }

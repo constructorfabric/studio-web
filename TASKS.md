@@ -1,3 +1,65 @@
+# 2026-12-14 — back in constructorfabric/studio-web: what is left
+
+Work moved from the fork `AndrejK666/studio-web` back to this repository on
+2026-12-11: the fork's trunk landed as #1165, and every change now goes
+through a pull request here that closes an issue. The fork keeps only the
+branches named below. The section "2026-11-24" further down was written while
+the fork was the trunk; its open items still stand, its process does not.
+**P0** is under review or blocks other work, **P1** is needed to call the
+work done, **P2** can wait.
+
+## P0
+
+- [ ] Review and merge the PRs moved from the fork @andrejk666
+
+  Each was cherry-picked onto main and gated there:
+  - #1175 (closes #1170): Vendor code's backend is the first kit crate,
+    behind `studio-kit-ports`.
+  - Connections: an unreadable shared token says who may read it (#1171).
+  - Releases: the path shows when the code has moved on since the last build
+    (#1172).
+  - Organization limits, phase 1a: the admission port, the `quotas` kit and
+    IDE sessions (#1176).
+
+- [ ] Move the Dev stand to main @andrejk666
+
+  Dev still runs the branch `AndrejK666/dev-1208`. Deploy main once the PRs
+  above are in, then check sign-in, Platform › Kits and a Vendor code run.
+
+## P1
+
+- [ ] Labels on domain objects and spec documents (#1177) @andrejk666
+
+  Branch `AndrejK666/domain-labels` (fork). The spec-document part is WIP
+  commits whose Rust tests never ran. Rebase, gate, squash, decide where
+  objects are labelled, fix the RTL dialog leftovers.
+
+- [ ] Organization limits, phase 1b: the quota-resolver client (#1179) @andrejk666
+
+  Unblocked by toolkit 0.16 (#1149). Replaces `resolver::NotConnected`.
+
+- [ ] Kits from their own repository, 5b: Spec graph as a kit crate (#1180) @andrejk666
+
+  Then publish `studio-kit-ports` and take kit crates as versioned
+  dependencies. Kit trust and signing stays in #1159.
+
+- [ ] Check the kit work on a stand @andrejk666
+
+  #1154–#1157 (kit artifacts, SDK, platform shelf, editions), the kit template
+  and `STUDIO_KIT_PLATFORM_SOURCES` were gated but never run on a stand.
+
+## P2
+
+- [ ] Virtuozzo Application Management as a place products run (#1178) @andrejk666
+
+  Skeleton on `AndrejK666/virtuozzo-am` (fork). Needs a V/AM endpoint and
+  token before anything else.
+
+- [ ] Go through the old issues assigned to @andrejk666
+
+  #805, #807 (Spec Quality runs), #748, #750, #752, #754, #655, #658 (Desktop
+  on macOS), #205, #13: close what is done, re-scope the rest.
+
 # 2026-11-24 — fork main: Research deploy, organization scope, GitLab
 
 Development runs in the fork `AndrejK666/studio-web`, whose `main` is the

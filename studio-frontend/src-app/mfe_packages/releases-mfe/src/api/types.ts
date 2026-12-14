@@ -487,6 +487,8 @@ export interface PathAction {
   key?: string | null;
   gear?: string | null;
   url?: string | null;
+  /** The commit a `build` takes: the tip of the project's branch, when it starts a new release. */
+  commit?: string | null;
 }
 
 export interface PathCheck {
@@ -498,7 +500,8 @@ export interface PathCheck {
 }
 
 export type PathStepId = "product" | "build" | "image" | "environment" | "running";
-export type PathStepState = "done" | "active" | "failed" | "blocked" | "next" | "later";
+/** `stale`: was done, but holds code older than the tip of the project's branch. */
+export type PathStepState = "done" | "active" | "failed" | "blocked" | "next" | "later" | "stale";
 
 export interface PathStep {
   id: PathStepId;
@@ -543,6 +546,17 @@ export interface ProjectPath {
    * (`PathStage` in mfe-shared/path, stages 5-9); absent from a server before it.
    */
   stages?: unknown;
+  /** The tip of the project's branch the path was compared with; absent before a sync and from an older server. */
+  tip?: CodeTip | null;
+}
+
+/** The tip of the project's branch, as the server's checkout last fetched it. */
+export interface CodeTip {
+  branch: string;
+  /** The full SHA of the tip. */
+  commit: string;
+  /** The builds' and the deploys' commits, each with how many commits it is behind; `commits` absent when not counted. */
+  behind: { commit: string; commits?: number | null }[];
 }
 
 /** The caller's own Research projects, and the connection they were read with (#1053). */
