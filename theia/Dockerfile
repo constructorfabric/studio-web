@@ -545,7 +545,9 @@ ARG GLASSHOUSE_DENY_SHA256_ARM64=e35a08517fd126a360361b316af76fbbbb55e608ce76501
 ARG GLASSHOUSE_CRANE_VERSION=0.22.1
 ARG GLASSHOUSE_CRANE_SHA256_AMD64=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 ARG GLASSHOUSE_CRANE_SHA256_ARM64=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
-# The same Helm as studio-backend/Dockerfile.
+# The same Helm as studio-backend/Dockerfile (and Dockerfile.src): bump them
+# together. v3.18.4 was built with Go 1.24.4 and grpc 1.68.1, both CRITICAL
+# in the image scan; v3.22.1 is built with Go 1.26 and links no grpc.
 ARG GLASSHOUSE_HELM_VERSION=v3.22.1
 ARG GLASSHOUSE_HELM_SHA256_AMD64=896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea
 ARG GLASSHOUSE_HELM_SHA256_ARM64=4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d
@@ -688,11 +690,12 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
 # pnpm hard-links instead of copying, and they persist with the workspace
 # claim. corepack's own cache (/opt/corepack) is seeded with pnpm 10.34.10 and
 # writable by the session user, so a project pinning another pnpm fetches it
-# without root: Learn's pin (10.30.2) is fetched there on first use. The seed
-# is not Learn's pin because pnpm ships its own node_modules in dist/, and
-# 10.30.2's carry cross-spawn 7.0.6 and tar 7.5.9, both CRITICAL in the image
-# scan; 10.34.10 carries 7.1.2 and 7.5.24. A Nexus token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN
-# in the session's environment, referenced from ~/.npmrc at session start
+# without root. The seed is not Learn's 10.30.2 on purpose: that release
+# bundles tar 7.5.9 and cross-spawn 7.0.6 in dist/node_modules, both CRITICAL
+# in the image scan; 10.34.10 bundles tar 7.5.24 and cross-spawn 7.1.2. Learn
+# still gets its own pin, fetched into the cache on its first `pnpm`.
+# A Nexus token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN in the
+# session's environment, referenced from ~/.npmrc at session start
 # (session-entrypoint); nothing of it is in the image.
 FROM rust AS glasshouse
 USER root
@@ -703,7 +706,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends jq xz-utils \
 ARG GLASSHOUSE_NODE_VERSION=24.22.2
 ARG GLASSHOUSE_NODE_SHA256_AMD64=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
 ARG GLASSHOUSE_NODE_SHA256_ARM64=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b17d9ba8
-# The newest pnpm 10, not Learn's pin: see "Caches" above.
+# The newest pnpm 10, not Learn's packageManager pin (see above).
 ARG GLASSHOUSE_PNPM_VERSION=10.34.10
 ENV COREPACK_HOME=/opt/corepack \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
