@@ -280,7 +280,7 @@ the repository:
 | Learn needs | The session has |
 |---|---|
 | Node `>=24.22.2`, `engine-strict` (`.nvmrc`) | Node 24.22.2 in `/opt/node24` (nodejs.org tarball, sha256-pinned), first on `PATH` |
-| `packageManager: pnpm@10.30.2` | corepack enabled in `/opt/node24/bin`, pnpm 10.30.2 already in its cache (`COREPACK_HOME=/opt/corepack`, writable by the session user, so another pin downloads without root) |
+| `packageManager: pnpm@10.30.2` | corepack enabled in `/opt/node24/bin`, its cache (`COREPACK_HOME=/opt/corepack`) seeded with pnpm 10.34.10 and writable by the session user: Learn's 10.30.2 is downloaded there on the first `pnpm` in the checkout, without root. 10.30.2 is not seeded because it bundles tar 7.5.9 and cross-spawn 7.0.6, CRITICAL in the image scan |
 | `@constructor/*` from Nexus (the repo's `.npmrc`) | nothing to do from the Constructor network: Nexus answers anonymously. If it ever needs a token, set `GLASSHOUSE_NPM_TOKEN` in the session's environment (compose: on the host; Helm: `backend.sessions.extraEnv`); at start `session-entrypoint` writes `//nexus.constr.dev/repository/npm-gitlab-frontend/:_authToken=${GLASSHOUSE_NPM_TOKEN}` into `~/.npmrc` (a reference, the value stays in the environment; `GLASSHOUSE_NPM_REGISTRY` names another registry). Never in the image |
 | `prepare`: `husky && constructor-cli postinstall`; husky's `pre-commit` / `prepare-commit-msg` call `pnpm` | git hooks run from the IDE's Source Control and from terminals with Node 24 on `PATH` |
 | vitest (`test:unit`) | runs on Node 24; Playwright's Chromium (`test:storybook`) is not in the image |
@@ -294,7 +294,7 @@ the repository:
 plugin host follow it (`process.execPath`). Everything the IDE spawns gets
 the image's `PATH` unchanged, so terminals, git hooks, Claude Code, Codex and
 Orca's CLIs see Node 24 first. In a terminal: `node -v` → `v24.22.2`,
-`pnpm -v` → `10.30.2`; `ps -o args= -p $(pgrep -f 'theia.js start' | head -1)`
+`pnpm -v` → `10.34.10` outside a project and `10.30.2` in Learn's checkout; `ps -o args= -p $(pgrep -f 'theia.js start' | head -1)`
 names `/usr/local/bin/node`.
 
 The Rust toolchain stays in the same image (`glasshouse` is `FROM rust`): one
