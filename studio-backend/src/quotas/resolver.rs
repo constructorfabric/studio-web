@@ -4,11 +4,9 @@
 //! what Studio sends: one tenant subject, one metric item.
 //!
 //! **Not connected yet (ADR-0085 §12, phase 1).** `cf-gears-quota-resolver-sdk`
-//! 0.1.0 is on crates.io, but it and the resolver gear need
-//! `cf-gears-toolkit ^0.16`; studio-backend links `=0.13.1`
-//! (`platform-release.toml`), so neither the gear in process nor the SDK's
-//! trait from the ClientHub fits until the toolkit moves. The way in that
-//! does not wait is the resolver's platform-plane REST
+//! 0.1.0 is on crates.io and needs `cf-gears-toolkit ^0.16`, which
+//! studio-backend now links (#1149); the client is phase 1b (#1179). One way
+//! in is the resolver's platform-plane REST
 //! (`POST {base}/quota-resolver/v1/platform/{acquire-lease,commit-lease,
 //! release-lease,return-amount,debit,quota-state}`, credential in
 //! `X-ToolKit-Internal-Token`) to a quota-resolver + quota-enforcement
@@ -104,7 +102,7 @@ pub trait QuotaResolver: Send + Sync {
 pub struct NotConnected;
 
 const NOT_CONNECTED: &str = "this Studio build has no quota-resolver client yet \
-     (ADR-0085 phase 1: the platform's quota-resolver needs toolkit 0.16)";
+     (ADR-0085 phase 1b)";
 
 #[async_trait]
 impl QuotaResolver for NotConnected {

@@ -230,10 +230,11 @@ resolver's platform plane (acquire/commit/release lease, return amount,
 debit, quota state); the only implementation is `NotConnected`. With
 `enforce: false` (the default) the kit admits and logs; with `enforce: true`
 it answers 503. Why: `cf-gears-quota-resolver-sdk` 0.1.0, `cf-gears-quota-resolver`
-0.1.0 and `cf-gears-quota-enforcement` 0.6.2 are on crates.io, but all need
-`cf-gears-toolkit ^0.16` and Studio links `=0.13.1`, so neither the gear in
-process nor the SDK trait from the ClientHub fits. The way in that does not
-wait for the toolkit is an HTTP client to a platform deployment of
+0.1.0 and `cf-gears-quota-enforcement` 0.6.2 are on crates.io and need
+`cf-gears-toolkit ^0.16`; when phase 1 was written Studio linked `=0.13.1`,
+so neither the gear in process nor the SDK trait from the ClientHub fitted.
+Studio is on 0.16 since #1149, and the client is phase 1b (#1179). One way
+in is an HTTP client to a platform deployment of
 quota-resolver + quota-enforcement: `POST {base}/quota-resolver/v1/platform/
 {acquire-lease,commit-lease,release-lease,return-amount,debit,quota-state}`,
 the credential in `X-ToolKit-Internal-Token`; a denial is a 200 verdict, not
