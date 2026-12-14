@@ -103,6 +103,16 @@
 .auth-panel-solo::before {
   display: none;
 }
+/* Password login off: the providers alone, one column in the form's place
+   (and over the narrow layout's row for them). */
+.auth-panel-federated {
+  max-width: 320px;
+}
+.auth-panel-federated .auth-federated {
+  grid-column: 1;
+  grid-row: 1;
+  padding-top: 0;
+}
 
 .auth-tabs {
   display: flex;

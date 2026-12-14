@@ -72,6 +72,13 @@ js_entry() {
     false|0) echo "  GITHUB_SIGN_IN: \"false\"," ;;
     true|1) echo "  GITHUB_SIGN_IN: \"true\"," ;;
   esac
+  # E-mail and password are offered unless said off: only false or 0 hides
+  # them, for a realm with local (password) login off. An explicit true is
+  # kept too, so a VITE_PASSWORD_SIGN_IN baked into the image never wins.
+  case "$(printf '%s' "${STUDIO_PASSWORD_SIGN_IN:-}" | tr 'A-Z' 'a-z')" in
+    false|0) echo "  PASSWORD_SIGN_IN: \"false\"," ;;
+    true|1) echo "  PASSWORD_SIGN_IN: \"true\"," ;;
+  esac
   # The social brokers the realm has (src-app/app/auth/socialProviders.tsx):
   # comma-separated `provider` or `provider=alias`, `:soon` for one shown
   # switched off, e.g. "google,microsoft=entra,apple:soon".

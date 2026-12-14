@@ -13,8 +13,10 @@
  * `STUDIO_DISCORD_URL` adds the invite a stand's header links, and
  * `STUDIO_CONSTRUCTOR_SIGN_IN=true` offers Constructor on the sign-in screen
  * where the stand's realm brokers it, and `STUDIO_GITLAB_SIGN_IN=true` offers
- * GitLab likewise; `STUDIO_GITHUB_SIGN_IN=false` hides GitHub and
- * `STUDIO_SIGN_IN_PROVIDERS` lists the social brokers, as in the container.
+ * GitLab likewise; `STUDIO_GITHUB_SIGN_IN=false` hides GitHub,
+ * `STUDIO_SIGN_IN_PROVIDERS` lists the social brokers and
+ * `STUDIO_PASSWORD_SIGN_IN=false` hides e-mail and password, as in the
+ * container.
  * Vite reads
  * them from the shell and from `.env` / `.env.local` (gitignored) next to
  * `vite.config.ts`; none of them reaches the bundle.
@@ -40,6 +42,8 @@ export interface Stand {
   githubSignIn?: boolean;
   /** The social brokers, as `SIGN_IN_PROVIDERS` (`microsoft=entra,google:soon`). */
   signInProviders?: string;
+  /** `false` hides e-mail and password, as `PASSWORD_SIGN_IN`; on unless said off. */
+  passwordSignIn?: boolean;
 }
 
 type StandEnv = Readonly<Record<string, string | undefined>>;
@@ -111,6 +115,7 @@ export function resolveStand(env: StandEnv): Stand {
     gitlabSignIn: value(env.STUDIO_GITLAB_SIGN_IN)?.toLowerCase() === 'true',
     githubSignIn: !['false', '0'].includes(value(env.STUDIO_GITHUB_SIGN_IN)?.toLowerCase() ?? ''),
     signInProviders: value(env.STUDIO_SIGN_IN_PROVIDERS),
+    passwordSignIn: !['false', '0'].includes(value(env.STUDIO_PASSWORD_SIGN_IN)?.toLowerCase() ?? ''),
   };
 }
 
@@ -169,6 +174,7 @@ export function renderRuntimeEnv(stand: Stand): string {
     GITLAB_SIGN_IN: stand.gitlabSignIn ? 'true' : undefined,
     GITHUB_SIGN_IN: stand.githubSignIn === false ? 'false' : undefined,
     SIGN_IN_PROVIDERS: stand.signInProviders,
+    PASSWORD_SIGN_IN: stand.passwordSignIn === false ? 'false' : undefined,
   };
   return `window.__STUDIO_ENV__ = ${JSON.stringify(runtimeEnv)};\n`;
 }

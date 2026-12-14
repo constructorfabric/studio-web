@@ -326,6 +326,7 @@
   "login_dev_summary": "Вход для разработчиков (статический токен)",
   "login_dev_placeholder": "статический токен",
   "login_or_continue": "Или продолжите через",
+  "login_continue_with": "Продолжите через",
   "login_callback_title": "Подключаем ваш аккаунт",
   "login_callback_working": "Завершаем вход…",
   "login_callback_done": "{connection} подключено как {account}. Возвращаем вас…",

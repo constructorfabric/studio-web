@@ -139,4 +139,17 @@ describe('renderRuntimeEnv', () => {
     expect(script).toContain('"GITHUB_SIGN_IN":"false"');
     expect(script).toContain('"SIGN_IN_PROVIDERS":"microsoft=entra"');
   });
+
+  it('hides e-mail and password only when the stand says so, as the container does', () => {
+    expect(renderRuntimeEnv(resolveStand({ STUDIO_STAND: 'local' }))).not.toContain('PASSWORD_SIGN_IN');
+    expect(renderRuntimeEnv(resolveStand({ STUDIO_PASSWORD_SIGN_IN: 'true' }))).not.toContain(
+      'PASSWORD_SIGN_IN',
+    );
+    const script = renderRuntimeEnv(
+      resolveStand({ STUDIO_PASSWORD_SIGN_IN: 'FALSE', STUDIO_SIGN_IN_PROVIDERS: 'microsoft=entra' }),
+    );
+    expect(script).toContain('"PASSWORD_SIGN_IN":"false"');
+    // One switch never touches another.
+    expect(script).not.toContain('GITHUB_SIGN_IN');
+  });
 });

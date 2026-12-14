@@ -324,6 +324,7 @@
   "login_dev_summary": "Developer sign-in (static token)",
   "login_dev_placeholder": "static token",
   "login_or_continue": "Or continue with",
+  "login_continue_with": "Continue with",
   "login_callback_title": "Connecting your account",
   "login_callback_working": "Finishing the sign-in…",
   "login_callback_done": "Connected {connection} as {account}. Taking you back…",

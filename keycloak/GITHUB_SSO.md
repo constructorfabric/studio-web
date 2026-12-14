@@ -163,6 +163,12 @@ frontend:
   signInProviders: ["microsoft=entra"]
 ```
 
+A realm with local (password) login off also sets
+`frontend.passwordSignIn: false` (`STUDIO_PASSWORD_SIGN_IN`): the screen then
+drops the "Sign in / Create account" tabs, the e-mail and password form and
+"Forgot password?", and the providers above are all it offers. Where no
+provider is offered either, the form stays rather than an empty screen.
+
 A brokered user gets the sandbox tenant through the broker's `*-tenant-id`
 mapper, exactly as a GitHub user does, and no organization membership.
 

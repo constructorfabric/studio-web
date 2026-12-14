@@ -332,6 +332,7 @@
   "login_dev_summary": "تسجيل دخول المطوّرين (رمز ثابت)",
   "login_dev_placeholder": "رمز ثابت",
   "login_or_continue": "أو تابع باستخدام",
+  "login_continue_with": "تابع باستخدام",
   "login_callback_title": "جارٍ ربط حسابك",
   "login_callback_working": "جارٍ إكمال تسجيل الدخول…",
   "login_callback_done": "تم ربط {connection} باسم {account}. جارٍ إعادتك…",

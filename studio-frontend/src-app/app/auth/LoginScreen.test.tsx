@@ -165,6 +165,59 @@ describe('LoginScreen', () => {
     expect(screen.getByText(/created the first time you sign in\. An organization/)).toBeTruthy();
   });
 
+  it('offers the providers alone where the realm has password login off', async () => {
+    window.__STUDIO_ENV__ = {
+      PASSWORD_SIGN_IN: 'false',
+      GITHUB_SIGN_IN: 'false',
+      SIGN_IN_PROVIDERS: 'microsoft=entra',
+    };
+    render(<LoginScreen />);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Create account' })).toBeNull();
+    expect(screen.queryByPlaceholderText('name@company.com')).toBeNull();
+    expect(screen.queryByPlaceholderText('Enter your password')).toBeNull();
+    expect(screen.queryByText('Forgot password?')).toBeNull();
+    expect(document.querySelector('.auth-submit')).toBeNull();
+    expect(screen.queryByText('Or continue with')).toBeNull();
+    expect(document.querySelector('.auth-local')).toBeNull();
+    // One column of providers, with the account rule the "Create account" tab told.
+    expect(document.querySelector('.auth-panel-federated')).toBeTruthy();
+    const federated = document.querySelector('.auth-federated')!;
+    // Its own buttons; the dev build's static-token panel sits below them.
+    expect([...federated.querySelectorAll(':scope > button')].map((b) => b.textContent)).toEqual(['Microsoft']);
+    expect(screen.getByText(/the first time you sign in with Microsoft\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Microsoft' }));
+    await waitFor(() =>
+      expect(mockAuth.login).toHaveBeenCalledWith({ type: 'oauth', payload: { idpHint: 'entra' } })
+    );
+  });
+
+  it('says a failed provider sign-in on the providers-only screen', async () => {
+    mockAuth.login.mockRejectedValue(new Error('The IdP is unreachable.'));
+    window.__STUDIO_ENV__ = { PASSWORD_SIGN_IN: '0' };
+    render(<LoginScreen sessionExpired />);
+    // GitHub is still offered, so it carries the screen.
+    expect(screen.queryByPlaceholderText('name@company.com')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toMatch(/Session expired/);
+    fireEvent.click(screen.getByRole('button', { name: /GitHub/ }));
+    expect(await screen.findByText('The IdP is unreachable.')).toBeTruthy();
+  });
+
+  it('keeps the form where password login is off but no provider works', () => {
+    window.__STUDIO_ENV__ = { PASSWORD_SIGN_IN: 'false', GITHUB_SIGN_IN: 'false', SIGN_IN_PROVIDERS: 'apple:soon' };
+    render(<LoginScreen />);
+    expect(screen.getByPlaceholderText('name@company.com')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Create account' })).toBeTruthy();
+    expect(document.querySelector('.auth-panel-federated')).toBeNull();
+  });
+
+  it('keeps the form where the deployment says password login is on', () => {
+    window.__STUDIO_ENV__ = { PASSWORD_SIGN_IN: 'true' };
+    render(<LoginScreen />);
+    expect(screen.getByPlaceholderText('name@company.com')).toBeTruthy();
+    expect(screen.getByText('Forgot password?')).toBeTruthy();
+  });
+
   it('shows the session-expired notice', () => {
     render(<LoginScreen sessionExpired />);
     expect(screen.getByText(/Session expired/)).toBeTruthy();

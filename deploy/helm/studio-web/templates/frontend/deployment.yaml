@@ -72,9 +72,12 @@ spec:
             - name: STUDIO_REQUIRED_BROWSER_DOWNLOAD_URL
               value: {{ $requiredBrowserUrl | quote }}
             {{- end }}
-            {{- /* Both always rendered, so a value the image was built with
-                   (VITE_GITHUB_SIGN_IN, VITE_SIGN_IN_PROVIDERS) never
-                   outlives what the chart says, an empty list included. */}}
+            {{- /* All three always rendered, so a value the image was built
+                   with (VITE_GITHUB_SIGN_IN, VITE_SIGN_IN_PROVIDERS,
+                   VITE_PASSWORD_SIGN_IN) never outlives what the chart says,
+                   an empty list included. */}}
+            - name: STUDIO_PASSWORD_SIGN_IN
+              value: {{ ternary "false" "true" (eq (toString .Values.frontend.passwordSignIn) "false") | quote }}
             - name: STUDIO_GITHUB_SIGN_IN
               value: {{ ternary "false" "true" (eq (toString .Values.frontend.githubSignIn) "false") | quote }}
             - name: STUDIO_SIGN_IN_PROVIDERS

@@ -605,6 +605,12 @@ frontend:
   # FrontX's developer panel (theme, language, API mocks) in this production
   # build (STUDIO_DEV_OVERLAY). Off: people using the portal never see it.
   devOverlay: false
+  # The sign-in screen offers e-mail and password (STUDIO_PASSWORD_SIGN_IN).
+  # Only `false` hides it, for a realm with local (password) login off: the
+  # screen then drops the "Sign in / Create account" tabs, the form and
+  # "Forgot password?", and offers the federated providers below alone. With
+  # no provider offered either, the form stays.
+  passwordSignIn: true
   # The sign-in screen offers GitHub (STUDIO_GITHUB_SIGN_IN). Only `false`
   # hides it, for a realm with no `github` broker (keycloak/GITHUB_SSO.md).
   githubSignIn: true

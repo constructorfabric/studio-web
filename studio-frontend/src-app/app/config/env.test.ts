@@ -46,6 +46,18 @@ describe('env', () => {
     }
   });
 
+  it('offers e-mail and password unless said off with false or 0', () => {
+    expect(env.passwordSignIn).toBe(true);
+    for (const on of ['true', '', 'yes']) {
+      window.__STUDIO_ENV__ = { PASSWORD_SIGN_IN: on };
+      expect(env.passwordSignIn).toBe(true);
+    }
+    for (const off of ['false', ' FALSE ', '0']) {
+      window.__STUDIO_ENV__ = { PASSWORD_SIGN_IN: off };
+      expect(env.passwordSignIn).toBe(false);
+    }
+  });
+
   it('offers no social broker unless said', () => {
     expect(env.signInProviders.size).toBe(0);
     vi.stubEnv('VITE_SIGN_IN_PROVIDERS', 'google');

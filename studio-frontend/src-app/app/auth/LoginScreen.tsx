@@ -15,6 +15,10 @@
  * (`env.signInProviders`, auth/socialProviders.tsx: Google, Microsoft, …, each
  * under the realm alias the deployment names). GitHub is offered unless the
  * deployment says the realm has no `github` broker (`env.githubSignIn`).
+ * Where the realm has local (password) login off (`env.passwordSignIn`), the
+ * federated providers are the whole panel: no tabs, no form, no "Forgot
+ * password?". With no working provider either, the form stays rather than an
+ * empty screen.
  *
  * Lives in the light DOM with its own stylesheet: the art is literal colours
  * for the dark field in both themes (see LoginScreen.css).
@@ -73,6 +77,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
   const gitlabOffered = env.gitlabSignIn;
   const githubOffered = env.githubSignIn;
   const offered = env.signInProviders;
+  const passwordOffered = env.passwordSignIn;
   const [error, setError] = useState<string | undefined>(
     initialError ?? (sessionExpired ? t('login_session_expired') : undefined)
   );
@@ -208,6 +213,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
     : (socialOffered.find(({ soon }) => !soon)?.label ??
       (gitlabOffered ? t('login_gitlab') : constructorOffered ? t('login_constructor') : undefined));
   const anyFederated = firstProvider !== undefined || socialOffered.length > 0;
+  // Password login off: the providers alone, so long as one of them works.
+  const federatedOnly = !passwordOffered && firstProvider !== undefined;
+
+  const errorAlert = error && (
+    <div className="auth-error" role="alert">
+      {error}
+    </div>
+  );
+
+  const devPanel = import.meta.env.DEV && (
+    <details className="auth-dev">
+      <summary>{t('login_dev_summary')}</summary>
+      <form onSubmit={(e) => void devSignIn(e)}>
+        <input
+          value={devToken}
+          onChange={(e) => setDevToken(e.target.value)}
+          placeholder={t('login_dev_placeholder')}
+        />
+        <button type="submit" className="auth-provider" disabled={busy} style={{ width: 'auto' }}>
+          {t('login_sign_in')}
+        </button>
+      </form>
+    </details>
+  );
 
   // The accent sits wherever the language puts it in the first line.
   const [headlineBefore, headlineAfter = ''] = t('login_headline_line1', {
@@ -228,136 +257,134 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ sessionExpired, initia
           {t('login_headline_line2')}
         </h1>
 
-        <div className={anyFederated ? 'auth-panel' : 'auth-panel auth-panel-solo'}>
-          <div className="auth-local">
-            <div className="auth-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'sign-in'}
-                className={tab === 'sign-in' ? 'active' : ''}
-                onClick={() => setTab('sign-in')}
-              >
-                {t('login_tab_sign_in')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'create'}
-                className={tab === 'create' ? 'active' : ''}
-                onClick={() => setTab('create')}
-              >
-                {t('login_tab_create')}
-              </button>
+        {federatedOnly ? (
+          // The realm signs in through its brokers only: they are the panel,
+          // and the first sign-in through one of them opens the account.
+          <div className="auth-panel auth-panel-solo auth-panel-federated">
+            <div className="auth-federated">
+              <p className="auth-kicker">{t('login_continue_with')}</p>
+              {githubButton}
+              {socialButtons}
+              {gitlabButton}
+              {constructorButton}
+              <p className="auth-copy">{t('login_create_copy', { provider: firstProvider })}</p>
+              {errorAlert}
+              {devPanel}
+            </div>
+          </div>
+        ) : (
+          <div className={anyFederated ? 'auth-panel' : 'auth-panel auth-panel-solo'}>
+            <div className="auth-local">
+              <div className="auth-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'sign-in'}
+                  className={tab === 'sign-in' ? 'active' : ''}
+                  onClick={() => setTab('sign-in')}
+                >
+                  {t('login_tab_sign_in')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'create'}
+                  className={tab === 'create' ? 'active' : ''}
+                  onClick={() => setTab('create')}
+                >
+                  {t('login_tab_create')}
+                </button>
+              </div>
+
+              {tab === 'sign-in' ? (
+                <form className="auth-form" onSubmit={signIn}>
+                  <label className="auth-field">
+                    <span>{t('login_work_email')}</span>
+                    <input
+                      type="text"
+                      autoComplete="username"
+                      placeholder="name@company.com"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
+                  <label className="auth-field">
+                    <span className="auth-field-head">
+                      {t('login_password')}
+                      <button type="button" className="auth-link" onClick={forgotPassword}>
+                        {t('login_forgot_password')}
+                      </button>
+                    </span>
+                    <span className="auth-password">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        placeholder={t('login_password_placeholder')}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="auth-eye"
+                        aria-label={showPassword ? t('login_hide_password') : t('login_show_password')}
+                        onClick={() => setShowPassword((v) => !v)}
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          width="16"
+                          height="16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                          <circle cx="12" cy="12" r="3" />
+                          {!showPassword && <path d="m3 3 18 18" />}
+                        </svg>
+                      </button>
+                    </span>
+                  </label>
+                  <button type="submit" className="auth-submit" disabled={busy}>
+                    {busy ? t('login_signing_in') : t('login_sign_in')}
+                  </button>
+                </form>
+              ) : (
+                // Studio accounts are not opened from a form: the first federated
+                // sign-in creates the identity, and an organization owner then
+                // lets it in. Saying so beats a form that ends in a refusal.
+                <div className="auth-form">
+                  <p className="auth-copy">
+                    {firstProvider
+                      ? t('login_create_copy', { provider: firstProvider })
+                      : t('login_create_copy_any')}
+                  </p>
+                  {githubButton}
+                  {socialButtons}
+                  {gitlabButton}
+                  {constructorButton}
+                </div>
+              )}
+
+              {errorAlert}
+              {devPanel}
             </div>
 
-            {tab === 'sign-in' ? (
-              <form className="auth-form" onSubmit={signIn}>
-                <label className="auth-field">
-                  <span>{t('login_work_email')}</span>
-                  <input
-                    type="text"
-                    autoComplete="username"
-                    placeholder="name@company.com"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </label>
-                <label className="auth-field">
-                  <span className="auth-field-head">
-                    {t('login_password')}
-                    <button type="button" className="auth-link" onClick={forgotPassword}>
-                      {t('login_forgot_password')}
-                    </button>
-                  </span>
-                  <span className="auth-password">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      placeholder={t('login_password_placeholder')}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="auth-eye"
-                      aria-label={showPassword ? t('login_hide_password') : t('login_show_password')}
-                      onClick={() => setShowPassword((v) => !v)}
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        width="16"
-                        height="16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
-                        <circle cx="12" cy="12" r="3" />
-                        {!showPassword && <path d="m3 3 18 18" />}
-                      </svg>
-                    </button>
-                  </span>
-                </label>
-                <button type="submit" className="auth-submit" disabled={busy}>
-                  {busy ? t('login_signing_in') : t('login_sign_in')}
-                </button>
-              </form>
-            ) : (
-              // Studio accounts are not opened from a form: the first federated
-              // sign-in creates the identity, and an organization owner then
-              // lets it in. Saying so beats a form that ends in a refusal.
-              <div className="auth-form">
-                <p className="auth-copy">
-                  {firstProvider
-                    ? t('login_create_copy', { provider: firstProvider })
-                    : t('login_create_copy_any')}
-                </p>
+            {anyFederated && (
+              <div className="auth-federated">
+                <p className="auth-kicker">{t('login_or_continue')}</p>
                 {githubButton}
                 {socialButtons}
                 {gitlabButton}
                 {constructorButton}
               </div>
             )}
-
-            {error && (
-              <div className="auth-error" role="alert">
-                {error}
-              </div>
-            )}
-
-            {import.meta.env.DEV && (
-              <details className="auth-dev">
-                <summary>{t('login_dev_summary')}</summary>
-                <form onSubmit={(e) => void devSignIn(e)}>
-                  <input
-                    value={devToken}
-                    onChange={(e) => setDevToken(e.target.value)}
-                    placeholder={t('login_dev_placeholder')}
-                  />
-                  <button type="submit" className="auth-provider" disabled={busy} style={{ width: 'auto' }}>
-                    {t('login_sign_in')}
-                  </button>
-                </form>
-              </details>
-            )}
           </div>
-
-          {anyFederated && (
-            <div className="auth-federated">
-              <p className="auth-kicker">{t('login_or_continue')}</p>
-              {githubButton}
-              {socialButtons}
-              {gitlabButton}
-              {constructorButton}
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

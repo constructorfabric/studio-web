@@ -28,6 +28,12 @@ export interface StudioRuntimeEnv {
    */
   GITHUB_SIGN_IN?: string;
   /**
+   * `"false"` (or `"0"`) where the realm has local (password) login off: the
+   * sign-in screen then offers the federated providers alone, with no e-mail
+   * and password form. Anything else, absence included, keeps the form.
+   */
+  PASSWORD_SIGN_IN?: string;
+  /**
    * The social brokers the sign-in screen offers, comma-separated:
    * `provider`, `provider=alias` where the realm brokers the brand under
    * another alias (`microsoft=entra`), and `:soon` after either to show the
@@ -170,6 +176,15 @@ export const env = {
   get githubSignIn(): boolean {
     const raw = (
       runtime().GITHUB_SIGN_IN ?? (import.meta.env.VITE_GITHUB_SIGN_IN as string | undefined)
+    )
+      ?.trim()
+      .toLowerCase();
+    return raw !== 'false' && raw !== '0';
+  },
+  /** Whether the sign-in screen offers e-mail and password. On unless said off. */
+  get passwordSignIn(): boolean {
+    const raw = (
+      runtime().PASSWORD_SIGN_IN ?? (import.meta.env.VITE_PASSWORD_SIGN_IN as string | undefined)
     )
       ?.trim()
       .toLowerCase();
