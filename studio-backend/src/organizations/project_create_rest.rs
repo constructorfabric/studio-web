@@ -120,6 +120,11 @@ pub struct CreateProjectRequest {
     /// request for one it does not take (`sources`, `repository`,
     /// `starter_gear`, `prd: true`) is refused.
     pub project_type_kit: Option<String>,
+    /// Which of the kit's project types, by its GTS id (`type_id` of
+    /// `project-creation-types`): a kit may declare several (ADR-0073
+    /// Amendment 3). The kit's first the organization is offered when
+    /// absent; enough alone, without `project_type_kit`.
+    pub project_type_id: Option<String>,
     /// The owner's subject id; the caller when absent.
     pub owner_id: Option<String>,
     /// Repositories to take as the project's sources.
@@ -155,15 +160,17 @@ pub struct ProjectNextStepDto {
     pub done_when: Option<String>,
 }
 
-/// A project type: a kit's subtype of the core Project type (ADR-0073).
+/// A project type: a kit's subtype of the core Project type (ADR-0073); a
+/// kit may declare several, each listed on its own (Amendment 3).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct ProjectTypeKitDto {
     /// The kit, sent back as `project_type_kit`.
     pub slug: String,
     /// The type's GTS id, derived from Project's
-    /// (`gts.cf.studio.domain.project.v1~cf.studio.kit_<kit>.project.v1~`);
-    /// what `project.config` `project_type_id` records.
+    /// (`gts.cf.studio.domain.project.v1~cf.studio.kit_<kit>.<type>.v1~`);
+    /// what `project.config` `project_type_id` records, sent back as
+    /// `project_type_id`.
     pub type_id: String,
     /// The type's name and description.
     pub name: String,
@@ -200,35 +207,31 @@ pub struct ProjectTypeKitsDto {
 }
 
 /// What a project type is, as the wizard and the Overview read it.
-fn type_dto(
-    kit: crate::kit_registry::port::KitManifest,
-    version: Option<String>,
-    shelf: &str,
-) -> Option<ProjectTypeKitDto> {
-    let subtype = kit.project_subtype()?;
+fn type_dto(t: OrgProjectType) -> ProjectTypeKitDto {
+    let OrgProjectType {
+        manifest: kit,
+        subtype,
+        version,
+        shelf,
+    } = t;
     let steps = PROJECT_CREATION_STEPS
         .iter()
-        .filter(|s| kit.creation_takes(s))
+        .filter(|s| subtype.creation_takes(s))
         .map(|s| (*s).to_owned())
         .collect();
-    let next_steps = kit
-        .project_creation
-        .as_ref()
-        .map(|c| {
-            c.next_steps
-                .iter()
-                .map(|n| ProjectNextStepDto {
-                    id: n.id.clone(),
-                    label: n.label.clone(),
-                    description: n.description.clone(),
-                    route: n.route.clone(),
-                    done_when: n.done_when.clone(),
-                })
-                .collect()
+    let next_steps = subtype
+        .next_steps()
+        .iter()
+        .map(|n| ProjectNextStepDto {
+            id: n.id.clone(),
+            label: n.label.clone(),
+            description: n.description.clone(),
+            route: n.route.clone(),
+            done_when: n.done_when.clone(),
         })
-        .unwrap_or_default();
-    Some(ProjectTypeKitDto {
-        mode: kit.creation_mode().to_owned(),
+        .collect();
+    ProjectTypeKitDto {
+        mode: subtype.creation_mode().to_owned(),
         slug: kit.slug,
         type_id: subtype.gts,
         name: subtype.name,
@@ -238,7 +241,15 @@ fn type_dto(
         next_steps,
         shelf: shelf.to_owned(),
         version,
-    })
+    }
+}
+
+/// The built-in project types offered with no organization in view: none a
+/// platform administrator grants one.
+fn builtin_types() -> impl Iterator<Item = OrgProjectType> {
+    project_type_kits()
+        .flat_map(|kit| crate::kit_registry::port::types_of(&kit, None, SHELF_BUILTIN))
+        .filter(|t| !t.subtype.granted)
 }
 
 /// The project types `organization` offers (ADR-0073 Amendment 2): the
@@ -265,11 +276,7 @@ async fn list_project_type_kits(
     // The library's order, not the names': Gears, the usual type, first;
     // then the organization's own, by slug.
     let items: Vec<_> = match q.organization_id {
-        // No organization: none the platform grants one (Vendor product).
-        None => project_type_kits()
-            .filter(|kit| !crate::kit_registry::port::is_platform_granted(&kit.slug))
-            .filter_map(|kit| type_dto(kit, None, SHELF_BUILTIN))
-            .collect(),
+        None => builtin_types().map(type_dto).collect(),
         Some(org) => {
             let c = c.ok_or_else(|| unavailable("account-management is not available here"))?;
             let not_found = || {
@@ -286,7 +293,7 @@ async fn list_project_type_kits(
             organization_types(&c, org)
                 .await?
                 .into_iter()
-                .filter_map(|t| type_dto(t.manifest, t.version, t.shelf))
+                .map(type_dto)
                 .collect()
         }
     };
@@ -436,22 +443,38 @@ async fn approve(
     let organization_id = workspace_and_org(c.am.as_ref(), ctx, body.workspace_id).await?;
     // A built-in project type, or one the organization installed (ADR-0073
     // Amendment 2).
-    let type_kit = match body.project_type_kit.as_deref() {
-        None => None,
-        Some(slug) => Some(
+    // Of a kit with several types (Amendment 3), the one named by its id.
+    let asked_kit = body.project_type_kit.as_deref();
+    let asked_type = body
+        .project_type_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty());
+    let chosen = if asked_kit.is_none() && asked_type.is_none() {
+        None
+    } else {
+        Some(
             organization_types(c, organization_id)
                 .await?
                 .into_iter()
-                .find(|t| t.manifest.slug == slug)
-                .map(|t| t.manifest)
+                .find(|t| {
+                    asked_kit.is_none_or(|slug| t.manifest.slug == slug)
+                        && asked_type.is_none_or(|id| t.subtype.gts == id)
+                })
                 .ok_or_else(|| {
                     invalid(
-                        "project_type_kit",
-                        "Choose a kit that defines a project type this organization offers",
+                        if asked_type.is_some() {
+                            "project_type_id"
+                        } else {
+                            "project_type_kit"
+                        },
+                        "Choose a project type this organization offers",
                     )
                 })?,
-        ),
+        )
     };
+    let subtype = chosen.as_ref().map(|t| t.subtype.clone());
+    let type_kit = chosen.map(|t| t.manifest);
     if let Some(kit) = &type_kit {
         let presence = c
             .hub
@@ -478,11 +501,11 @@ async fn approve(
         .as_deref()
         .map(str::trim)
         .filter(|m| !m.is_empty())
-        .or(type_kit.as_ref().map(|kit| kit.creation_mode()))
+        .or(subtype.as_ref().map(|t| t.creation_mode()))
         .unwrap_or("greenfield")
         .to_owned();
     let mode = mode.as_str();
-    if let Some(kit) = &type_kit {
+    if let Some(subtype) = &subtype {
         let asked = [
             (
                 "sources",
@@ -495,11 +518,11 @@ async fn approve(
         ];
         if let Some((_, field, _)) = asked
             .iter()
-            .find(|(step, _, wanted)| *wanted && !kit.creation_takes(step))
+            .find(|(step, _, wanted)| *wanted && !subtype.creation_takes(step))
         {
             return Err(invalid(
                 field,
-                format!("a {} project is not created with `{field}`", kit.name),
+                format!("a {} project is not created with `{field}`", subtype.name),
             ));
         }
     }
@@ -624,10 +647,8 @@ async fn approve(
 
     // A PRD from the brief, unless a starter gear writes its own or the
     // project type takes none.
-    let prd_by_default = scaffold.is_none()
-        && type_kit
-            .as_ref()
-            .is_none_or(|kit| kit.creation_takes("prd"));
+    let prd_by_default =
+        scaffold.is_none() && subtype.as_ref().is_none_or(|t| t.creation_takes("prd"));
     let prd = match (brief, body.prd.unwrap_or(prd_by_default)) {
         (Some(answer), true) => Some(PrdPlan {
             title: name.clone(),
@@ -664,12 +685,11 @@ async fn approve(
     let mut config = Map::new();
     config.insert("mode".into(), json!(mode));
     config.insert("status".into(), json!("draft"));
-    if let Some(kit) = type_kit {
-        // The type is the kit's subtype of Project (ADR-0073); the kit stays
-        // named for the readers that know only it.
-        if let Some(subtype) = kit.project_subtype() {
-            config.insert("project_type_id".into(), json!(subtype.gts));
-        }
+    if let (Some(kit), Some(subtype)) = (type_kit, subtype) {
+        // The type is the kit's subtype of Project (ADR-0073), the one chosen
+        // of a kit with several; the kit stays named for the readers that
+        // know only it.
+        config.insert("project_type_id".into(), json!(subtype.gts));
         config.insert("project_type_kit".into(), json!(kit.slug));
     }
     // The fields kits start a project's configuration with (the stages the
@@ -917,7 +937,8 @@ pub fn register(
              tenant (its id chosen now and answered), writes its `project.config` (mode, brief, \
              owner, status, the workspace's required stages, the sources), makes or attaches \
              the repository its gears go to, writes a starter gear, a PRD from the brief and \
-             asks for the kits. With `project_type_kit` the type decides the `mode` and which \
+             asks for the kits. With `project_type_kit` (and, of a kit with several types, \
+             `project_type_id`) the type decides the `mode` and which \
              of those optional steps it takes, `project.config` records its `project_type_id`, \
              and a last step gives the project's object in the domain model that type. The run \
              acts as Studio, scoped to the organization and the new project; `asked_by` is \
@@ -984,9 +1005,7 @@ mod tests {
 
     #[test]
     fn a_project_type_answers_its_subtype_its_steps_and_what_comes_next() {
-        let items: Vec<ProjectTypeKitDto> = project_type_kits()
-            .filter_map(|kit| type_dto(kit, None, SHELF_BUILTIN))
-            .collect();
+        let items: Vec<ProjectTypeKitDto> = builtin_types().map(type_dto).collect();
         let slugs: Vec<&str> = items.iter().map(|t| t.slug.as_str()).collect();
         assert_eq!(
             slugs,
@@ -994,10 +1013,16 @@ mod tests {
                 "gears-project",
                 "constructor-research",
                 "mna",
-                "vendor-code",
-                "vendor-product"
-            ]
+                "vendor-code"
+            ],
+            "Vendor code's Vendor product is granted, offered to no organization unasked"
         );
+        let vendor = &items[3];
+        assert_eq!(
+            vendor.type_id,
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~"
+        );
+        assert_eq!(vendor.name, "Work on vendor code");
         let gears = &items[0];
         assert_eq!(
             gears.type_id,

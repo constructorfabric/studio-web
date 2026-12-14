@@ -16,7 +16,7 @@ import { NewProjectWizard } from './NewProjectWizard';
 
 const { translations, projectTypes } = vi.hoisted(() => ({
   translations: { current: { isLoaded: true, error: null as Error | null } },
-  projectTypes: { items: [] as { slug: string; name: string; description: string }[] },
+  projectTypes: { items: [] as { slug: string; type_id?: string; name: string; description: string }[] },
 }));
 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
@@ -75,6 +75,22 @@ it('requires a project type when kits supply a choice', async () => {
   expect(create.disabled).toBe(true);
   act(() => { app.store.dispatch(editDraft({ typeKit: 'constructor-research' })); });
   expect(create.disabled).toBe(false);
+});
+
+// A kit may declare several types (ADR-0073 Amendment 3): each is its own choice, by its id.
+it('takes either type of a kit with two, and not one it does not offer', async () => {
+  projectTypes.items = [
+    { slug: 'vendor-code', type_id: 'vc.project', name: 'Work on vendor code', description: '' },
+    { slug: 'vendor-code', type_id: 'vc.product', name: 'Vendor product', description: '' },
+  ];
+  const { app } = await mountWizard();
+  const { editDraft } = await import('../../slices/createSlice');
+  act(() => { app.store.dispatch(editDraft({ name: 'Shop' })); });
+  const create = screen.getByRole<HTMLButtonElement>('button', { name: 'create' });
+  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: 'vc.product' })); });
+  expect(create.disabled).toBe(false);
+  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: 'vc.other' })); });
+  expect(create.disabled).toBe(true);
 });
 
 describe('the wizard behind its first-load skeleton', () => {

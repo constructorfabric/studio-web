@@ -7,7 +7,7 @@
 # docs/deploy/editions.md.
 backend:
   # The Glasshouse kits (ADR-0079 §5): STUDIO_EDITION=glasshouse,
-  # STUDIO_KITS_ENABLED=all; vendor-code and vendor-product exist only in this edition.
+  # STUDIO_KITS_ENABLED=all; vendor-code exists only in this edition.
   kits:
     edition: glasshouse
     enabled: all

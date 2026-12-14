@@ -267,6 +267,13 @@ impl OverlayType {
             .unwrap_or_else(|| kit_entity_id(slug, &self.name))
     }
 
+    /// Whether it extends the type it is named after (a kit's `project`
+    /// extending Studio's `project`): its name then stays the base's for the
+    /// kit's other types too.
+    pub fn shadows(&self) -> bool {
+        self.extends.as_deref() == Some(self.name.as_str())
+    }
+
     /// The GTS id it is catalogued under: a declared type keeps Studio's,
     /// a kit's own is under the kit's namespace, and a kit's own type that
     /// `extends` another is derived from it, its id chained onto the base's
@@ -277,9 +284,12 @@ impl OverlayType {
         match (&self.id, &self.extends) {
             (Some(id), _) => super::gts::node_type_id(id),
             (None, Some(base)) => {
+                // A sibling that shadows the type it extends (a kit's
+                // `project` extending `project`) is never another's base:
+                // `project` still names Studio's (ADR-0073 Amendment 3).
                 let base = siblings
                     .iter()
-                    .find(|t| t.name == *base && t.name != self.name)
+                    .find(|t| t.name == *base && t.name != self.name && !t.shadows())
                     .map_or_else(|| super::gts::node_type_id(base), |t| t.gts_in(slug, &[]));
                 derived_type_gts(&base, slug, &self.name)
             }
@@ -306,12 +316,14 @@ pub fn derived_type_gts(base: &str, slug: &str, name: &str) -> String {
 pub const PROJECT_ENTITY: &str = "project";
 
 impl KitOverlay {
-    /// The kit's own type derived from the core Project type, if it brings
-    /// one: what makes a kit a project type (ADR-0073).
-    pub fn project_subtype(&self) -> Option<&OverlayType> {
+    /// Every own type the kit derives from the core Project type, in the
+    /// overlay's order: each is a project type (ADR-0073 Amendment 3, a kit
+    /// may declare several).
+    pub fn project_subtypes(&self) -> Vec<&OverlayType> {
         self.types
             .iter()
-            .find(|t| t.id.is_none() && t.extends.as_deref() == Some(PROJECT_ENTITY))
+            .filter(|t| t.id.is_none() && t.extends.as_deref() == Some(PROJECT_ENTITY))
+            .collect()
     }
 }
 
@@ -608,12 +620,14 @@ pub fn sync(
         .map(|t| t.entity_id(slug))
         .collect();
     // `except`: the type whose base is resolved, which is never its own
-    // base -- a kit's `project` that extends `project` extends Studio's.
+    // base -- a kit's `project` that extends `project` extends Studio's, and
+    // so does any other of its types that extends `project` (ADR-0073
+    // Amendment 3: a kit may declare several project types).
     let resolve_except = |name: &str, except: Option<&str>| -> Result<String, KitModelError> {
         if let Some(t) = overlay
             .types
             .iter()
-            .find(|t| t.name == name && Some(t.name.as_str()) != except)
+            .find(|t| t.name == name && Some(t.name.as_str()) != except && !t.shadows())
         {
             return Ok(t.entity_id(slug));
         }

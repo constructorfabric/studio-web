@@ -55,6 +55,7 @@ export function creationBody(workspaceId: string, draft: ProjectDraft, key: stri
   if (draft.goal.trim()) body.brief = draft.goal.trim();
   if (draft.ownerId) body.owner_id = draft.ownerId;
   if (draft.typeKit) body.project_type_kit = draft.typeKit;
+  if (draft.typeKit && draft.typeId) body.project_type_id = draft.typeId;
   return body;
 }
 

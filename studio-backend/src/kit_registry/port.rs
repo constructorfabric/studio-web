@@ -29,14 +29,12 @@ use super::installed::{KitInstaller, Refusal};
 /// A kit's passport (`kit.gdl`), which the component catalogue reads too.
 pub(crate) use super::kit_gdl;
 pub use super::manifest::STRATEGY_CONTRACTS;
-pub(crate) use super::manifest::{
-    KitManifest, PROJECT_CREATION_STEPS, project_type_kit, project_type_kits,
-};
+pub(crate) use super::manifest::{PROJECT_CREATION_STEPS, project_type_kit, project_type_kits};
 pub use super::owners::{KitOwners, MarkOn, Rehome};
-pub(crate) use super::project_types::OrgProjectType;
+pub(crate) use super::project_types::{OrgProjectType, types_of};
 use super::service::KitRegistryService;
 pub use super::service::{
-    CONSTRUCTOR_RESEARCH_KIT, GEARS_MATCHER_KIT, QUOTAS_KIT, SPEC_MAPPING_KIT, is_platform_granted,
+    CONSTRUCTOR_RESEARCH_KIT, GEARS_MATCHER_KIT, QUOTAS_KIT, SPEC_MAPPING_KIT,
 };
 
 /// A way of assembling a product that a kit provides (ADR-0074): its
@@ -106,12 +104,15 @@ pub trait ProjectKitRequests: Send + Sync + 'static {
     /// Activate the chosen type on the project a creation run just made: a
     /// built-in project type, or one `organization` installed, at the
     /// version the organization has (ADR-0073 Amendment 2).
+    /// `type_id`: which of the kit's project types, by GTS id (a kit may
+    /// declare several, ADR-0073 Amendment 3); its first when absent.
     async fn install_project_type(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
         organization: Uuid,
         slug: &str,
+        type_id: Option<&str>,
     ) -> anyhow::Result<()>;
 
     /// The project types `organization` offers: the built-in ones, then the
@@ -119,13 +120,12 @@ pub trait ProjectKitRequests: Send + Sync + 'static {
     /// the version it comes at. Read as this gear: the caller has been shown
     /// to reach the organization.
     async fn project_types(&self, _organization: Uuid) -> anyhow::Result<Vec<OrgProjectType>> {
+        // No organization's grants: no type the platform grants one.
         Ok(project_type_kits()
-            .filter(|kit| !super::service::is_platform_granted(&kit.slug))
-            .map(|manifest| OrgProjectType {
-                manifest,
-                version: None,
-                shelf: super::service::SHELF_BUILTIN,
+            .flat_map(|manifest| {
+                super::project_types::types_of(&manifest, None, super::service::SHELF_BUILTIN)
             })
+            .filter(|t| !t.subtype.granted)
             .collect())
     }
 }
@@ -150,9 +150,10 @@ impl ProjectKitRequests for KitRequests {
         project: Uuid,
         organization: Uuid,
         slug: &str,
+        type_id: Option<&str>,
     ) -> anyhow::Result<()> {
         self.installer
-            .install_for_created_project(ctx, project, organization, slug)
+            .install_for_created_project(ctx, project, organization, slug, type_id)
             .await
             .map(|_| ())
             .map_err(|failure| match failure {

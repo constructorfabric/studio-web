@@ -147,7 +147,12 @@ vi.mock('@/app/i18n/shellTranslations', () => ({ useShellText: () => (key: strin
 vi.mock('./useScreenLevel', () => ({ useScreenLevel: () => level.value }));
 // The kits' slot at the end of the row has its own suite (KitSlot.test.tsx).
 vi.mock('./KitSlot', () => ({ KitSlot: () => null }));
-vi.mock('./OrganizationRequests', () => ({ useDecidesRequests: () => false }));
+// The open project's type (useProjectType.ts): none unless a test says otherwise.
+const { projectTypeId } = vi.hoisted(() => ({ projectTypeId: { value: undefined as string | null | undefined } }));
+vi.mock('./useProjectType', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./useProjectType')>()),
+  useProjectTypeId: () => projectTypeId.value,
+}));
 // The editor's own actions have their suite (EditorActions.test.tsx); here only where they go.
 const { editorShown } = vi.hoisted(() => ({ editorShown: { value: false } }));
 vi.mock('@/app/mfe/EditorActions', () => ({
@@ -642,6 +647,35 @@ describe('LevelTabs and kits (ADR-0069 §4)', () => {
     render(<LevelTabs />);
     expect(screen.queryByText('Timeline')).not.toBeNull();
     installedTypes.value = null;
+  });
+
+  // A kit may declare several project types (ADR-0073 Amendment 3): a tab of
+  // one of them is not another's.
+  it("keeps a tab of one project type to a project of that type", () => {
+    level.value = 'project';
+    const PRODUCT = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.vendor_product.v1~';
+    const sharedWith = {
+      id: 'ext.shared',
+      domain: SCREEN_DOMAIN,
+      entry: 'entry.shared',
+      presentation: { label: 'Shared with', icon: 'lucide:users', route: '/shared-with', order: 12, level: 'project', kit: 'vendor-code', projectTypes: [PRODUCT] },
+    };
+    const activity = {
+      id: 'ext.activity',
+      domain: SCREEN_DOMAIN,
+      entry: 'entry.activity',
+      presentation: { label: 'Activity', icon: 'lucide:activity', route: '/projects/activity', order: 60, level: 'project', section: 'activity' },
+    };
+    registered.value = [activity, sharedWith];
+    projectTypeId.value = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~';
+    render(<LevelTabs />);
+    expect(screen.queryByText('Activity')).not.toBeNull();
+    expect(screen.queryByText('Shared with')).toBeNull();
+    cleanup();
+    projectTypeId.value = PRODUCT;
+    render(<LevelTabs />);
+    expect(screen.queryByText('Shared with')).not.toBeNull();
+    projectTypeId.value = undefined;
   });
 
   it("puts the kit's icon on a tab whose screen names none, and the screen's own where it does (#1081)", () => {

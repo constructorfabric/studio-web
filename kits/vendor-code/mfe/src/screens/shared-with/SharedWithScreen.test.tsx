@@ -87,7 +87,7 @@ beforeEach(() => {
     projectObject: () => ({
       fetch: (body: unknown) => {
         askedObject.push(body);
-        return Promise.resolve({ items: [{ id: 'o', entity: 'vendor-product-project', value: {} }], total: 1, complete: true });
+        return Promise.resolve({ items: [{ id: 'o', entity: 'vendor-code-vendor-product', value: {} }], total: 1, complete: true });
       },
     }),
     snapshots: () =>
@@ -155,7 +155,7 @@ describe('Project › Shared with', () => {
   });
 
   it('shares again into a company it is shared with, the default ref over the branch', async () => {
-    service.projectObject = () => answer({ items: [{ id: 'o', entity: 'vendor-product-project', value: { default_ref: 'v1.4' } }], total: 1, complete: true });
+    service.projectObject = () => answer({ items: [{ id: 'o', entity: 'vendor-code-vendor-product', value: { default_ref: 'v1.4' } }], total: 1, complete: true });
     render(<SharedWithScreen />);
     fireEvent.click(await screen.findByText('share_again'));
     await waitFor(() => expect((screen.getByLabelText('ref') as HTMLInputElement).value).toBe('v1.4'));

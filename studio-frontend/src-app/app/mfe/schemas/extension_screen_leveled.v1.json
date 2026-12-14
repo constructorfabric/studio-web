@@ -69,6 +69,11 @@
           "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.(domain|kit\\.[a-z0-9_]+)\\.[a-z0-9_]+\\.v1~$" },
           "$comment": "Domain types the screen shows that another kit brings (ADR-0070 §2), by GTS id (ADR-0071 §5): gts.cf.studio.domain.<type>.v1~, the type's id with '-' as '_'. The shell shows it only where every one is installed for the organization in scope, hides it where any is absent or dormant, and shows it while that is not yet known."
         },
+        "projectTypes": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.domain\\.project\\.v1~[a-z0-9_.]+\\.v1~$" },
+          "$comment": "The project types a project-level tab is for, by GTS id (project.config project_type_id): a kit may declare several project types (ADR-0073 Amendment 3), and a tab of one is shown only in a project of it, and not while the project's type is unknown. Absent: every project the kit applies to."
+        },
         "sectionNeeds": {
           "type": "array",
           "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.(domain|kit\\.[a-z0-9_]+)\\.[a-z0-9_]+\\.v1~$" },

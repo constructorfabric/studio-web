@@ -30,6 +30,7 @@ import { screenShows, typesNeeded, useInstalledKits, useInstalledTypes, useKitIc
 import { screenIdOf, visibleTabs, withModelTabs } from './modelTabs';
 import { useHiddenTabs, useLevelModelTabs, useLevelTenant } from './useModelTabs';
 import { isPlatformAdminLevel, usePlatformAdmin } from './usePlatformAdmin';
+import { projectTypeFits, useProjectTypeId } from './useProjectType';
 
 /** Whether `item` is the tab of what is mounted. */
 export function isActiveItem(
@@ -121,7 +122,11 @@ export function useLevelTabs(level: ScreenLevel, { scoped = false }: { scoped?: 
   // A platform administrator's screens (Admin › System), and the platform and
   // Admin levels themselves, for them alone.
   const platformAdmin = usePlatformAdmin();
-  const leveled = isPlatformAdminLevel(level) && !platformAdmin ? [] : resolveLevelMenu(registered, level);
+  // A tab of one of a kit's project types, only in a project of that type.
+  const projectType = useProjectTypeId();
+  const leveled = (isPlatformAdminLevel(level) && !platformAdmin ? [] : resolveLevelMenu(registered, level)).filter(
+    (ext) => level !== 'project' || projectTypeFits(ext, projectType)
+  );
   const types = useInstalledTypes(leveled.some((ext) => typesNeeded(ext).length > 0));
   const modelTabs = useLevelModelTabs(level);
   const all = withModelTabs(

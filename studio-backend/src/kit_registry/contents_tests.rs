@@ -64,20 +64,18 @@ fn the_builtin_screens_are_today_s_tabs() {
         screens("spec-graph"),
         [("Spec graph".to_owned(), Some("/spec-graph".to_owned()))]
     );
-    // Vendor code is a project type over other kits' tabs; its one screen is
-    // the vendor organization's snapshots, drawn by vendor-code-mfe.
+    // Vendor code's two project types work over other kits' tabs; its own
+    // screens are the vendor organization's snapshots and, in a Vendor
+    // product project, Shared with, both drawn by vendor-code-mfe.
     assert_eq!(
         screens("vendor-code"),
-        [(
-            "Vendor snapshots".to_owned(),
-            Some("/vendor-snapshots".to_owned())
-        )]
-    );
-    // Vendor product, the vendor's side: the project's "Shared with" tab,
-    // drawn by vendor-code-mfe too.
-    assert_eq!(
-        screens("vendor-product"),
-        [("Shared with".to_owned(), Some("/shared-with".to_owned()))]
+        [
+            (
+                "Vendor snapshots".to_owned(),
+                Some("/vendor-snapshots".to_owned())
+            ),
+            ("Shared with".to_owned(), Some("/shared-with".to_owned()))
+        ]
     );
     // Issues went to the Project model, as Open questions; Timeline to
     // Planning, with no `needs` (ADR-0071 step 4); Activity to Git

@@ -19,6 +19,7 @@ import { useProjectCreateText } from '../../../i18n';
 import { CREATE_SLICE_KEY, editDraft } from '../../../slices/createSlice';
 import { useCurrentUser } from '../../../shared/useCurrentUser';
 import { displayName } from '../../../model/project';
+import { typeKey } from '../../../model/nextSteps';
 import type { ProjectTypeKit } from '../../../api/ProjectStatusApiService';
 import styles from '../NewProjectWizard.module.css';
 
@@ -78,7 +79,10 @@ export const DetailsStep: React.FC<{ projectTypes?: readonly ProjectTypeKit[] }>
   const dispatch = useAppDispatch();
   const draft = useAppSelector((state) => state[CREATE_SLICE_KEY].draft);
   const ids = { name: useId(), goal: useId(), typeLabel: useId() };
-  const picked = projectTypes.find((kit) => kit.slug === draft.typeKit);
+  // A kit may declare several types (ADR-0073 Amendment 3): one is picked by its id.
+  const picked = draft.typeId
+    ? projectTypes.find((type) => typeKey(type) === draft.typeId)
+    : projectTypes.find((type) => type.slug === draft.typeKit);
   const nextLabels = (picked?.next_steps ?? []).map((step) => step.label);
 
   return (
@@ -97,13 +101,16 @@ export const DetailsStep: React.FC<{ projectTypes?: readonly ProjectTypeKit[] }>
 
       {projectTypes.length > 0 && <Field>
         <FieldLabel className={styles.fieldLabel} id={ids.typeLabel}>{t('field_project_type')}</FieldLabel>
-        <RadioGroup aria-labelledby={ids.typeLabel} className={styles.modes} value={draft.typeKit ?? ''}
-          onValueChange={(typeKit) => dispatch(editDraft({ typeKit }))}>
-          {projectTypes.map((kit) => <label key={kit.slug} className={styles.modeCard}
-            data-selected={draft.typeKit === kit.slug ? '' : undefined}>
-            <RadioGroupItem className={styles.modeInput} value={kit.slug} />
-            <span className={styles.modeTitle}>{kit.name}</span>
-            <span className={styles.modeHint}>{kit.description}</span>
+        <RadioGroup aria-labelledby={ids.typeLabel} className={styles.modes} value={picked ? typeKey(picked) : ''}
+          onValueChange={(key) => {
+            const type = projectTypes.find((candidate) => typeKey(candidate) === key);
+            if (type) dispatch(editDraft({ typeKit: type.slug, typeId: type.type_id }));
+          }}>
+          {projectTypes.map((type) => <label key={typeKey(type)} className={styles.modeCard}
+            data-selected={picked === type ? '' : undefined}>
+            <RadioGroupItem className={styles.modeInput} value={typeKey(type)} />
+            <span className={styles.modeTitle}>{type.name}</span>
+            <span className={styles.modeHint}>{type.description}</span>
           </label>)}
         </RadioGroup>
         {nextLabels.length > 0 && (

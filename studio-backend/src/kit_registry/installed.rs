@@ -11,9 +11,7 @@
 //!   are base kits only once a platform administrator installs one.
 //! * **Organization kits**, installed by an organization administrator (or a
 //!   platform administrator) for that organization only. One document on the
-//!   organization's tenant. A kit of [`super::service::PLATFORM_GRANTED`]
-//!   (Vendor product: the organization is a vendor) only a platform
-//!   administrator installs or uninstalls.
+//!   organization's tenant.
 //!
 //! * **Project kits**, installed for one project only by whoever may install
 //!   kits for the project's organization (its owner, a role with
@@ -51,8 +49,8 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::service::{
-    KitDescriptor, SHELF_BUILTIN, SHELF_ORGANIZATION, is_opt_in_builtin, is_platform_granted,
-    is_shelf_kit, normalize_slug, normalize_version, now_rfc3339,
+    KitDescriptor, SHELF_BUILTIN, SHELF_ORGANIZATION, is_opt_in_builtin, is_shelf_kit,
+    normalize_slug, normalize_version, now_rfc3339,
 };
 
 /// The installed kits of one tenant: the base kits on the platform root, an
@@ -112,6 +110,12 @@ pub struct InstalledDocument {
     /// for its administrators: set by the migration that wrote it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renamed: Option<super::aliases::KitRenameReport>,
+    /// The project types a kit marks `granted` that a platform administrator
+    /// granted this organization, by GTS id (ADR-0073 Amendment 3: Vendor
+    /// code's Vendor product, which makes the organization a vendor). Only
+    /// an organization's document has any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub granted_types: Vec<String>,
 }
 
 /// One installation as stored.
@@ -431,6 +435,16 @@ impl KitInstaller {
         &self.catalogue
     }
 
+    pub(super) async fn audit_pub(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        action: &str,
+        subject: &str,
+    ) {
+        self.audit(ctx, tenant, action, subject, None).await;
+    }
+
     pub(super) async fn require_org_admin_pub(
         &self,
         ctx: &SecurityContext,
@@ -535,11 +549,6 @@ impl KitInstaller {
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         let org = self.require_project_admin(ctx, project).await?;
-        // A kit the platform grants is not a project's to take on its own
-        // either; a vendor's project gets it from the project creation run.
-        if is_platform_granted(&slug) {
-            self.require_platform_admin(ctx).await?;
-        }
         self.install_project_kit(ctx, ctx, project, org, slug, version)
             .await
     }
@@ -550,6 +559,7 @@ impl KitInstaller {
         project: Uuid,
         organization: Uuid,
         slug: &str,
+        type_id: Option<&str>,
     ) -> Result<InstalledKit, Refusal> {
         if ctx.subject_id() != crate::organizations::SERVICE_SUBJECT_ID
             || ctx.subject_tenant_id() != project
@@ -566,10 +576,13 @@ impl KitInstaller {
             return Err(Refusal::Forbidden(KIT_ADMIN_REQUIRED));
         }
         // A built-in project type, or one the organization installed
-        // (ADR-0073 Amendment 2), at the version the organization has.
-        let Some(project_type) = self.project_type(org, slug).await? else {
+        // (ADR-0073 Amendment 2), at the version the organization has; of a
+        // kit with several, the one the plan names (Amendment 3), which a
+        // type the platform grants must have been granted the organization.
+        let Some(project_type) = self.project_type(org, slug, type_id).await? else {
             return Err(Refusal::Invalid(format!(
-                "`{slug}` defines no project type this organization offers"
+                "`{slug}` defines no project type{} this organization offers",
+                type_id.map(|id| format!(" `{id}`")).unwrap_or_default()
             )));
         };
         if let Some(kit) = installed
@@ -823,11 +836,6 @@ impl KitInstaller {
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         let org = self.require_org_admin(ctx, tenant).await?;
-        // A kit the platform grants (the Vendor product kit: the
-        // organization is a vendor) is the platform administrator's to install.
-        if is_platform_granted(&slug) {
-            self.require_platform_admin(ctx).await?;
-        }
         let kit = self.kit_for(org, &slug).await?;
         let record = record_for(&kit, version, ctx, now_rfc3339()?)?;
         self.check_edition(org, &kit, &record.version).await?;
@@ -904,10 +912,6 @@ impl KitInstaller {
     ) -> Result<(), Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         let org = self.require_org_admin(ctx, tenant).await?;
-        // And the platform administrator's to take back.
-        if is_platform_granted(&slug) {
-            self.require_platform_admin(ctx).await?;
-        }
         let root = self
             .store
             .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
