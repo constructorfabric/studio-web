@@ -36,6 +36,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-components-catalog", "components"),
     ("studio-reports", "org-reports"),
     ("studio-usage", "org-costs"),
+    ("studio-quotas", "quotas"),
     ("studio-insight", "insight"),
     ("studio-llm-proxy", "assistant"),
     ("anthropic-connector-plugin", "assistant"),

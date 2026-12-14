@@ -9,6 +9,7 @@
 //! `studio-backend` binary is `main.rs`, which calls it.
 
 mod access_config; // the Studio access-config document: one shape, one reader, one writer
+mod admission; // organization limits: the admission port a creating gear asks, filled by the quotas kit (ADR-0085)
 mod api_contract; // the mechanical half of docs/api-conventions.md, as a ratchet
 mod artifact_ingest; // pull issues/PRs from a connector source into the graph as GTS nodes
 mod assembly; // studio-assembly: the gears this process linked, its build, its session image
@@ -63,6 +64,7 @@ mod project_checkout; // a project's one checkout of each source, as the last sy
 mod project_lifecycle; // Project lifecycle's function, a project's phase: a kit gear on the kit-runtime port (ADR-0079)
 mod project_path; // a project's one path, sources to running product: the stages every tab draws
 mod project_sources; // a project's repositories: one record, project.config sources[]
+mod quotas; // studio-quotas: the quotas kit's gear, counting an organization's resources (ADR-0085)
 mod registered_gears;
 mod reports; // studio-reports: report definitions, sources and drawing (ADR-0033)
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls

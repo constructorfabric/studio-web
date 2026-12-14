@@ -135,6 +135,20 @@ The `permission_denied` reasons of the same gear are `PLATFORM_ADMIN_REQUIRED`,
 `KIT_ADMIN_REQUIRED` and `DOMAIN_EDIT_REQUIRED` (the PDP refused the
 project's write) (`context.reason`).
 
+### Organization limits (ADR-0085)
+
+A creation the organization's limits stop, through the core's admission port
+(`studio-backend/src/admission.rs`; IDE sessions so far,
+`POST /studio-session/v1/sessions`):
+
+| Category | Code | Where | When |
+| --- | --- | --- | --- |
+| `resource_exhausted` (429) | `ORGANIZATION_LIMIT_EXHAUSTED` | `context.violations[0]`: `subject` is the resource (`studio.sessions.running`); `description` starts with the code, then `(limit N, used M)` (`unknown` when the kit could not read them) and "ask your administrator to raise it" | The organization has reached a limit the platform set in quota-enforcement. Nothing was created. |
+| `service_unavailable` (503) | `ORGANIZATION_LIMITS_UNAVAILABLE` | `detail` starts with the code | The limits could not be read (quota-enforcement down, or enforcement on with no client). Nothing was created: creation fails closed. |
+
+A screen branches on `type` and the violation's `subject`; the code and the
+numbers in `description` are for the person and for support.
+
 ### Context fields A new field in a
 `context` shape that a screen is expected to read lands in this file in the same
 PR. A field nobody may read does not need to be here — but then no screen may

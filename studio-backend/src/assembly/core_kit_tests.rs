@@ -45,6 +45,7 @@ const KIT_GEARS: &[&str] = &[
     "mna",
     "product",
     "project_lifecycle",
+    "quotas",
     "reports",
     "research_emulator",
     "spec_graph",

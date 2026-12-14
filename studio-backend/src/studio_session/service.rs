@@ -22,6 +22,10 @@ const LAUNCH_LABEL: &str = "cf.studio.launch_id";
 /// Who a session is, for an IDE that runs one person per session
 /// (ADR-0080 §7): the subject id. Absent on a shared session.
 pub(crate) const OWNER_LABEL: &str = "cf.studio.owner";
+/// The organization whose limits count a session (ADR-0085): set only when a
+/// unit of `studio.sessions.running` was held for it, so whoever ends the
+/// session -- a stop, a reaper, another replica -- knows what to give back.
+pub(crate) const LIMIT_ORG_LABEL: &str = "cf.studio.limit_org";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionState {
@@ -252,6 +256,9 @@ pub struct Session {
     /// [`OWNER_LABEL`] label); `None` for a shared session. Only its owner
     /// reads it, so only its owner is handed its gate token.
     pub owner: Option<String>,
+    /// The organization whose limits count it ([`LIMIT_ORG_LABEL`]); `None`
+    /// when nothing was held for it.
+    pub limit_org: Option<Uuid>,
 }
 
 impl Session {
@@ -330,6 +337,9 @@ pub struct SessionService {
     /// session and reuses it. Per process — the chart runs one replica while
     /// sessions are on.
     launching: std::sync::Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    /// The admission port a test counts with, in place of the hub's.
+    #[cfg(test)]
+    admission: std::sync::Mutex<Option<(crate::admission::Admission, Uuid)>>,
 }
 
 fn now_secs() -> u64 {
@@ -361,6 +371,8 @@ impl SessionService {
             pull_notify: tokio::sync::Notify::new(),
             activity,
             launching: std::sync::Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            admission: std::sync::Mutex::new(None),
         })
     }
 
@@ -445,6 +457,7 @@ impl SessionService {
                     control_token: a.control_token,
                     ide: crate::ide_runtime::of_label(a.ide.as_deref()),
                     owner: a.owner,
+                    limit_org: a.limit_org,
                 };
                 (id, session)
             })
@@ -978,6 +991,8 @@ impl SessionService {
                         "studio-session: the dead session's runtime could not be removed"
                     );
                 }
+                self.give_back(existing.id, existing.launch_id, existing.limit_org)
+                    .await;
                 self.cache_forget(existing.id).await;
             }
         }
@@ -1207,6 +1222,15 @@ impl SessionService {
 
         // Per launch, and on the runtime so every replica and every listing agree.
         let launch_id = Uuid::new_v4();
+        // One running session of the organization's limit (ADR-0085), held
+        // from here to the launch's outcome. Refused: 429; unanswerable: 503.
+        let lease = self
+            .reserve_session(ctx, workspace_id, session_id, launch_id)
+            .await?;
+        let limit_org = lease
+            .as_ref()
+            .filter(|l| l.holds())
+            .map(|l| l.allocation.org);
         let mut labels: HashMap<String, String> = HashMap::from([
             (SESSION_LABEL.into(), "1".into()),
             (WS_LABEL.into(), workspace_id.to_string()),
@@ -1217,6 +1241,9 @@ impl SessionService {
         ]);
         if let Some(owner) = &owner {
             labels.insert(OWNER_LABEL.into(), owner.clone());
+        }
+        if let Some(org) = limit_org {
+            labels.insert(LIMIT_ORG_LABEL.into(), org.to_string());
         }
 
         let local_binds: Vec<LocalBind> = repos
@@ -1268,9 +1295,12 @@ impl SessionService {
                         "studio-session: launch lost a race for this workspace — \
                          reusing the session that won ({e:#})"
                     );
+                    // The winner holds its own unit; this one launched nothing.
+                    self.release_session(lease.as_ref()).await;
                     let id = existing.id;
                     return Ok((self.probe(id).await.unwrap_or(existing), true));
                 }
+                self.release_session(lease.as_ref()).await;
                 return Err(e);
             }
         };
@@ -1288,6 +1318,7 @@ impl SessionService {
             control_token,
             ide: Some(runtime),
             owner,
+            limit_org,
             sources: root_repo
                 .iter()
                 .map(|_| "workspace root (git)".to_string())
@@ -1303,8 +1334,125 @@ impl SessionService {
                 }))
                 .collect(),
         };
+        // It runs: the held unit stays counted until it ends. A commit that
+        // fails leaves it uncounted, so it does not stay (fail closed).
+        if let Some(lease) = &lease
+            && let Err(e) = self.admission().await.commit(lease).await
+        {
+            tracing::warn!(
+                session_id = %session.id,
+                "studio-session: the organization's limit could not count the session ({e:#}); stopping it"
+            );
+            if let Err(error) = self.driver.destroy(&session.handle).await {
+                tracing::warn!(%error, handle = %session.handle, "studio-session: the uncounted session could not be stopped");
+            }
+            self.give_back(session.id, session.launch_id, session.limit_org)
+                .await;
+            self.release_session(Some(lease)).await;
+            return Err(crate::admission::LimitsUnavailable(format!("{e:#}")).into());
+        }
         self.cache_put(session.clone()).await;
         Ok((session, false))
+    }
+
+    /// The admission port: the hub's (the quotas kit's, when it runs), else
+    /// one that admits everything.
+    async fn admission(&self) -> crate::admission::Admission {
+        #[cfg(test)]
+        if let Some((admission, _)) = self
+            .admission
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            return admission.clone();
+        }
+        match self.hub.read().await.as_ref().map(Arc::clone) {
+            Some(hub) => crate::admission::Admission::new(hub),
+            None => crate::admission::Admission::none(),
+        }
+    }
+
+    /// Count with `admission`, every launch in organization `org`: what a
+    /// test reads back.
+    #[cfg(test)]
+    pub(crate) fn set_admission(&self, admission: crate::admission::Admission, org: Uuid) {
+        *self
+            .admission
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((admission, org));
+    }
+
+    /// The organization whose limits count a session in `workspace_id`;
+    /// `None` when there is none above it (nothing to count against), or no
+    /// account-management client to ask.
+    async fn limits_org(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Option<Uuid> {
+        #[cfg(test)]
+        if let Some((_, org)) = self
+            .admission
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            return Some(*org);
+        }
+        let am = self
+            .account_management
+            .read()
+            .await
+            .as_ref()
+            .map(Arc::clone)?;
+        crate::organizations::sdk::organization_of(am.as_ref(), ctx, workspace_id).await
+    }
+
+    /// Hold one running session of the organization's limit for this launch.
+    /// `Ok(None)`: no organization to count against. An error is a
+    /// [`crate::admission::Refusal`] or [`crate::admission::LimitsUnavailable`].
+    async fn reserve_session(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        session_id: Uuid,
+        launch_id: Uuid,
+    ) -> anyhow::Result<Option<crate::admission::Lease>> {
+        let Some(org) = self.limits_org(ctx, workspace_id).await else {
+            return Ok(None);
+        };
+        let lease = self
+            .admission()
+            .await
+            .reserve(ctx, session_allocation(org, session_id, launch_id))
+            .await
+            .into_lease()?;
+        Ok(Some(lease))
+    }
+
+    /// Let go of a launch's unit: the launch did not happen. Best effort:
+    /// an unreleased lease expires by itself.
+    async fn release_session(&self, lease: Option<&crate::admission::Lease>) {
+        let Some(lease) = lease else { return };
+        if let Err(e) = self.admission().await.release(lease).await {
+            tracing::warn!(
+                key = %lease.allocation.key,
+                "studio-session: a launch's held session could not be released ({e:#}); it expires by itself"
+            );
+        }
+    }
+
+    /// The session has ended: give its unit back to the organization's limit.
+    /// Nothing when none was held. Best effort, and logged: a lost give-back
+    /// is what the reconciliation of ADR-0085 §8 (phase 2) finds.
+    async fn give_back(&self, session_id: Uuid, launch_id: Option<Uuid>, limit_org: Option<Uuid>) {
+        let (Some(org), Some(launch_id)) = (limit_org, launch_id) else {
+            return;
+        };
+        let allocation = session_allocation(org, session_id, launch_id);
+        if let Err(e) = self.admission().await.give_back(&allocation).await {
+            tracing::warn!(
+                key = %allocation.key,
+                "studio-session: an ended session could not be given back to its organization's limit ({e:#})"
+            );
+        }
     }
 
     /// Materialize the canonical `.cf-workspace.toml` (`[sources.<id>]`
@@ -1619,6 +1767,8 @@ impl SessionService {
             return Ok(false); // not yours == not there, as in `get`
         }
         self.driver.destroy(&session.handle).await?;
+        self.give_back(session.id, session.launch_id, session.limit_org)
+            .await;
         self.cache_forget(id).await;
         Ok(true)
     }
@@ -1639,6 +1789,8 @@ impl SessionService {
                 continue;
             }
             self.driver.destroy(&session.handle).await?;
+            self.give_back(session.id, session.launch_id, session.limit_org)
+                .await;
             self.cache_forget(session.id).await;
             ended += 1;
         }
@@ -1803,13 +1955,12 @@ impl SessionService {
             match self.driver.destroy(&session.handle).await {
                 Ok(()) => {
                     outcome.stopped += 1;
+                    let id = session_id_for_owner(session.workspace_id, session.owner.as_deref());
+                    self.give_back(id, session.launch_id, session.limit_org)
+                        .await;
                     // Drop it from the cache too, so a listing still inside
                     // its TTL does not keep offering a session that is gone.
-                    self.cache_forget(session_id_for_owner(
-                        session.workspace_id,
-                        session.owner.as_deref(),
-                    ))
-                    .await;
+                    self.cache_forget(id).await;
                 }
                 Err(e) => {
                     outcome.failed += 1;
@@ -1822,6 +1973,22 @@ impl SessionService {
             }
         }
         Ok(outcome)
+    }
+}
+
+/// What one launch of a session holds of its organization's limit: one
+/// `studio.sessions.running`, keyed by the session and the launch, so the
+/// same launch is the same allocation in every process that ends it.
+fn session_allocation(
+    org: Uuid,
+    session_id: Uuid,
+    launch_id: Uuid,
+) -> crate::admission::Allocation {
+    crate::admission::Allocation {
+        org,
+        resource: crate::admission::resources::SESSIONS_RUNNING.to_owned(),
+        amount: 1,
+        key: format!("studio-session:{session_id}:{launch_id}"),
     }
 }
 
@@ -2082,6 +2249,7 @@ mod tests {
             control_token: "s2s".into(),
             ide: None,
             owner: None,
+            limit_org: None,
             sources: vec!["docs (git)".into()],
         }
     }

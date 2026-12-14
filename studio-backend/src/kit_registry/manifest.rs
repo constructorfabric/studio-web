@@ -859,6 +859,9 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
         "constructor-research",
         include_str!("builtin/constructor-research.kit.json"),
     ),
+    // An organization within the platform's limits (ADR-0085): fills the
+    // core's admission port; opt-in, extends Costs.
+    ("quotas", include_str!("builtin/quotas.kit.json")),
     // Technical due diligence of an acquisition target (studio-web#1024):
     // a deal is a project of this type; its function is `src/mna`.
     ("mna", include_str!("builtin/mna.kit.json")),

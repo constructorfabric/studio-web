@@ -65,6 +65,7 @@ product(
         use_gear("studio-organizations", source = "studio-backend"),
         use_gear("studio-presence", source = "studio-backend"),
         use_gear("studio-product", source = "studio-backend"),
+        use_gear("studio-quotas", source = "studio-backend"),
         use_gear("studio-reports", source = "studio-backend"),
         use_gear("studio-scheduler", source = "studio-backend"),
         use_gear("studio-secrets-bootstrap", source = "studio-backend"),
