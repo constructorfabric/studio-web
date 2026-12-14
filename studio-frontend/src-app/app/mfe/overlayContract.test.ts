@@ -486,6 +486,10 @@ describe('generated MFE manifest', () => {
         // Overview — a deal project is about its recommendation first. Shown
         // only where the mna kit is installed.
         'Deal',
+        // Vendor code's Shared with (vendor-code-mfe's second entry): after
+        // Deal. The shell shows it only in a Vendor product project
+        // (`presentation.projectTypes`); the level menu here lists it.
+        'Shared with',
         // The Project model's open questions (issues-mfe, order 15; the
         // prototype's Issues, renamed with its move to project-domain-model,
         // ADR-0071 step 4): right after Overview, where the prototype put it —
@@ -535,20 +539,10 @@ describe('generated MFE manifest', () => {
       const tabs = resolveLevelMenu(screens as StudioScreenExtension[], 'admin');
       expect(tabs.map((ext) => ext.presentation.label)).toEqual([
         'Organizations',
-        // Members and Connections: the People and Integrations sections,
-        // relabelled by the 2026-11-18 stand walk (#1111); their sections
-        // and routes keep the old names.
-        'Members',
-        'Access',
+        // Connections across organizations. Members, Access, Secrets, the
+        // Studio domain model, Objects and Views are the organization's own
+        // (`/manage/...`, reached from Organization › Settings), not Admin's.
         'Connections',
-        'Secrets',
-        // The Studio domain model (admin-mfe, order 60, ADR-0066): before
-        // Objects, where the prototype's Admin had "Domain model". Not the
-        // project's "Project domain model" kit tab.
-        'Studio domain model',
-        'Objects',
-        // Saved views of the model's objects (admin-mfe, order 80), after Objects.
-        'Views',
         'All identities',
         // Workspaces, not projects: the list is of workspace tenants (walk 2026-11-16).
         'Workspace tenants',
