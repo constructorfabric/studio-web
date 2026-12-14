@@ -959,6 +959,7 @@ request	POST /studio-organizations/v1/project-creations	mode	String	optional
 request	POST /studio-organizations/v1/project-creations	name	String	required
 request	POST /studio-organizations/v1/project-creations	owner_id	String	optional
 request	POST /studio-organizations/v1/project-creations	prd	bool	optional
+request	POST /studio-organizations/v1/project-creations	project_type_id	String	optional
 request	POST /studio-organizations/v1/project-creations	project_type_kit	String	optional
 request	POST /studio-organizations/v1/project-creations	repository	{}	optional
 request	POST /studio-organizations/v1/project-creations	repository.clone_url	String	optional
@@ -1621,6 +1622,7 @@ response	DELETE /studio-environments/v1/images/{}/pin	state	String	always
 response	DELETE /studio-environments/v1/images/{}/pin	tags	Vec<String>	always
 response	DELETE /studio-environments/v1/previews/{}	run_id	Uuid	always
 response	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}	run_id	Uuid	always
+response	DELETE /studio-kits/v1/organization-project-types/{}/{}	granted_types	Vec<String>	always
 response	DELETE /studio-user/v1/me/avatar	avatar_url	String	optional
 response	DELETE /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always
 response	DELETE /studio-user/v1/me/avatar	display_name	String	optional
@@ -10358,6 +10360,7 @@ response	PUT /studio-kits/v1/organization-kits/{}	removable_by_organization	bool
 response	PUT /studio-kits/v1/organization-kits/{}	retired	bool	always
 response	PUT /studio-kits/v1/organization-kits/{}	shelf	String	always
 response	PUT /studio-kits/v1/organization-kits/{}	version	String	always
+response	PUT /studio-kits/v1/organization-project-types/{}/{}	granted_types	Vec<String>	always
 response	PUT /studio-kits/v1/project-kits/{}	available_in_deployment	bool	always
 response	PUT /studio-kits/v1/project-kits/{}	by_default	bool	always
 response	PUT /studio-kits/v1/project-kits/{}	icon	String	optional
@@ -10834,6 +10837,7 @@ route	DELETE /studio-kits/v1/mna/findings/{}
 route	DELETE /studio-kits/v1/mna/open-questions/{}
 route	DELETE /studio-kits/v1/mna/risks/{}
 route	DELETE /studio-kits/v1/organization-kits/{}
+route	DELETE /studio-kits/v1/organization-project-types/{}/{}
 route	DELETE /studio-kits/v1/organization-shelf/{}
 route	DELETE /studio-kits/v1/platform-shelf/{}
 route	DELETE /studio-kits/v1/project-kits/{}
@@ -11387,6 +11391,7 @@ route	PUT /studio-kits/v1/mna/findings/{}
 route	PUT /studio-kits/v1/mna/open-questions/{}
 route	PUT /studio-kits/v1/mna/risks/{}
 route	PUT /studio-kits/v1/organization-kits/{}
+route	PUT /studio-kits/v1/organization-project-types/{}/{}
 route	PUT /studio-kits/v1/project-kits/{}
 route	PUT /studio-kits/v1/project-phase
 route	PUT /studio-organizations/v1/access-config
