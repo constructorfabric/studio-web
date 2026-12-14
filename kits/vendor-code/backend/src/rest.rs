@@ -23,6 +23,11 @@ use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use studio_kit_ports::git::GitConnections;
+use studio_kit_ports::org::acting_in_org;
+use studio_kit_ports::pagination::PageQuery;
+use studio_kit_ports::tasks::{NewRun, RecentRuns, RunRecord, TASK_QUEUE_INSTANCE_ID, TaskQueue};
+
 use super::snapshot::ref_ok;
 use super::task::{Side, SnapshotPayload, TASK_TYPE};
 
@@ -167,23 +172,24 @@ async fn publish_snapshot(
     Json(req): Json<VendorSnapshotRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<VendorSnapshotAcceptedDto>)> {
     let payload = payload_of(req, &ctx)?;
-    let connectors = crate::connectors::sdk::Connectors::new(Arc::clone(&st.hub))
-        .get()
-        .ok_or_else(|| unavailable("connections are not available in this deployment"))?;
+    let connections = st
+        .hub
+        .get::<dyn GitConnections>()
+        .map_err(|_| unavailable("connections are not available in this deployment"))?;
     for (field, s) in [("source", &payload.source), ("target", &payload.target)] {
         // Each side's connection is read in its own organization: credstore
         // answers an organization's connection token only there, and the
         // vendor's and the company's are two organizations.
         // Only an organization the caller is shown to reach.
         reached(&st, &ctx, Some(s.tenant)).await?;
-        let in_side = crate::org_scope::acting_in_org(&ctx, s.tenant).map_err(|e| {
+        let in_side = acting_in_org(&ctx, s.tenant).map_err(|e| {
             invalid(
                 &format!("{field}.tenant"),
                 format!("the organization cannot be acted in: {e}"),
             )
         })?;
-        connectors
-            .driver_and_auth(&in_side, s.tenant, s.connection_id)
+        connections
+            .open(&in_side, s.tenant, s.connection_id)
             .await
             .map_err(|e| {
                 invalid(
@@ -194,9 +200,7 @@ async fn publish_snapshot(
     }
     let queue = st
         .hub
-        .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-            crate::tasks::TASK_QUEUE_INSTANCE_ID,
-        ))
+        .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
         .map_err(|_| unavailable("background work is not available in this deployment"))?;
     // One company repository takes one snapshot at a time.
     let partition = format!(
@@ -208,7 +212,7 @@ async fn publish_snapshot(
     let run_id = queue
         .enqueue(
             &ctx,
-            crate::tasks::sdk::NewRun {
+            NewRun {
                 // The vendor's organization: where its snapshots are listed.
                 tenant: payload.source.tenant,
                 task_type: TASK_TYPE,
@@ -289,7 +293,7 @@ pub struct SnapshotsQuery {
     tenant: Option<Uuid>,
     /// `?offset=&limit=` (docs/api-conventions.md B2): default 50, at most 200.
     #[serde(flatten)]
-    page: crate::pagination::PageQuery,
+    page: PageQuery,
 }
 
 fn rfc3339(at: time::OffsetDateTime) -> String {
@@ -298,7 +302,7 @@ fn rfc3339(at: time::OffsetDateTime) -> String {
 }
 
 /// A run of [`TASK_TYPE`] as a snapshot; `None` for a payload that is not one.
-pub fn record_of(run: crate::tasks::RunRecord) -> Option<VendorSnapshotDto> {
+pub fn record_of(run: RunRecord) -> Option<VendorSnapshotDto> {
     let p: SnapshotPayload = serde_json::from_value(run.payload).ok()?;
     let result = run.result.unwrap_or(serde_json::Value::Null);
     let text = |key: &str| {
@@ -365,7 +369,7 @@ async fn list_snapshots(
     let tenant = reached(&st, &ctx, q.tenant).await?;
     let runs = st
         .hub
-        .get::<dyn crate::tasks::RecentRuns>()
+        .get::<dyn RecentRuns>()
         .map_err(|_| unavailable("background work is not available in this deployment"))?;
     let (runs, total) = runs
         .runs_of_type(
@@ -467,7 +471,7 @@ mod tests {
         }
     }
 
-    fn run(state: &str, result: Option<serde_json::Value>) -> crate::tasks::RunRecord {
+    fn run(state: &str, result: Option<serde_json::Value>) -> RunRecord {
         let side = |t: u128, repo: &str| {
             serde_json::json!({
                 "tenant": Uuid::from_u128(t),
@@ -475,7 +479,7 @@ mod tests {
                 "repository": repo,
             })
         };
-        crate::tasks::RunRecord {
+        RunRecord {
             id: Uuid::from_u128(9),
             state: state.to_owned(),
             payload: serde_json::json!({

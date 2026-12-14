@@ -128,7 +128,7 @@ pub const SERVICE_SUBJECT_ID: Uuid = Uuid::from_u128(0x2c81_5ea7_39d4_4b1f_9a06_
 /// Five, because a task is usually expensive — a repository import is tens of
 /// seconds — and something that has failed five times for a transient-looking
 /// reason is not usually transient.
-pub const MAX_ATTEMPTS: i16 = 5;
+pub const MAX_ATTEMPTS: i16 = studio_kit_ports::tasks::DEFAULT_MAX_ATTEMPTS;
 
 /// How often a running task's cancel flag is re-read.
 const CANCEL_POLL: Duration = Duration::from_secs(5);

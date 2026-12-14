@@ -49,22 +49,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// A kit's gear, as the kit's module registers it: the gear starts only
-/// while its kit is switched on.
-///
-/// A gear more than one kit brings is registered once per kit, and starts
-/// while any of them is on: studio-spec-mapping serves the Spec mapping kit's
-/// plan and the Project model kit's capabilities and requirements, so it runs
-/// in an edition with Project model and without Spec mapping. What a kit
-/// claims of it (its tools, its write routes) still answers only while that
-/// kit is on.
-pub struct KitGear {
-    /// The gear's name (`#[toolkit::gear(name = …)]`).
-    pub gear: &'static str,
-    /// The kit it belongs to, by slug.
-    pub kit: &'static str,
-}
-
-inventory::collect!(KitGear);
+/// while its kit is switched on. Defined in `studio_kit_ports::composition`,
+/// so a kit's own crate submits the same type this module collects.
+pub use studio_kit_ports::composition::KitGear;
 
 /// The `vendor` section this module reads.
 const VENDOR: &str = "studio";
@@ -402,6 +389,12 @@ pub fn stands_down(gear: &str) -> bool {
         "kits: no kit that brings the gear runs in this deployment; the gear does not start"
     );
     true
+}
+
+// A kit's own crate asks through its port (`studio_kit_ports::composition`),
+// and this module answers it: the same answer, a test's override included.
+inventory::submit! {
+    studio_kit_ports::composition::Composition { gear_on, stands_down }
 }
 
 /// Whether a contribution to a core port registered by `gear` counts.

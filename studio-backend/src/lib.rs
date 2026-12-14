@@ -92,9 +92,6 @@ mod test_pg; // one PostgreSQL for the whole test process, shared by the suites 
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod usage; // studio-usage: what model calls and IDE sessions use (usage-collector), and what it costs
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
-// studio-vendor-code: the vendor's snapshot published into a company's repository.
-#[path = "../../kits/vendor-code/backend/vendor_code/mod.rs"]
-mod vendor_code;
 
 use std::path::{Path, PathBuf};
 
@@ -520,6 +517,8 @@ mod operation_docs_tests {
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
     const REST_MODULES: [(&str, &str); 23] = [
+        // A kit whose backend is a crate of its own (#1158), by its crate's
+        // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
         ("assembly", include_str!("assembly/rest.rs")),
         (
@@ -552,8 +551,8 @@ mod operation_docs_tests {
         ("usage", include_str!("usage/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
         (
-            "vendor_code",
-            include_str!("../../kits/vendor-code/backend/vendor_code/rest.rs"),
+            "vendor-code-kit",
+            include_str!("../../kits/vendor-code/backend/src/rest.rs"),
         ),
     ];
 
@@ -670,6 +669,11 @@ mod operation_docs_tests {
         let source = include_str!("lib.rs");
         let mut seen = std::collections::BTreeSet::new();
         for (module, _) in REST_MODULES {
+            // A kit's own crate is listed by its crate's name.
+            if module.contains('-') {
+                assert!(seen.insert(module), "REST_MODULES lists `{module}` twice");
+                continue;
+            }
             assert!(
                 source
                     .lines()

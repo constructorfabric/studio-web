@@ -192,5 +192,11 @@ Built-in kits keep their own rule: none named means `studio` only.
 
 - Where the SDK tarballs are published: a release of this repository, or a
   package registry. The scripts make the same files either way.
-- A kit whose backend runs beside Studio (#1158).
+- A kit whose backend runs beside Studio (#1158). Step 1 is done for
+  Vendor code: its backend is a crate of its own (`kits/vendor-code/backend/`,
+  `vendor-code-kit`) that names the core only through `studio-kit-ports`
+  (ADR-0079, migration step 6). Still open: Spec graph's backend (a
+  `#[path]` module that uses more of the core: documents, domain model, the
+  graph), publishing both crates as versions from a kit's repository, and
+  step 2, a kit gear running beside Studio (ADR-0077).
 - Signatures and install by digest (#1159).

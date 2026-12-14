@@ -26,46 +26,9 @@ use uuid::Uuid;
 
 use super::{PARTITIONS, PAYLOAD_TYPE, QUEUE, RunState, encode_payload, entity, registry};
 
-/// One request to run something.
-#[derive(Debug, Clone)]
-pub struct NewRun<'a> {
-    pub tenant: Uuid,
-    /// Must be a registered task type; an enqueue of something nothing can run
-    /// is refused rather than parked.
-    pub task_type: &'a str,
-    pub payload: Value,
-    /// Anything that must not run concurrently with itself — a connection id,
-    /// a repository path. Runs sharing a key share a partition and therefore
-    /// run in order. `None` spreads by run id, i.e. maximum parallelism.
-    pub partition_key: Option<&'a str>,
-    /// Makes a repeated enqueue one run. The scheduler always sets it.
-    pub idempotency_key: Option<&'a str>,
-    /// Hand back a run that is still waiting to start, instead of queueing a
-    /// second one, when it has the same task type, partition key and payload.
-    ///
-    /// For work whose result depends only on when it runs, not on how often it
-    /// was asked for: a repository sync asked for twice while the first is
-    /// still queued produces the same graph once. Unlike `idempotency_key` it
-    /// only ever joins a run that has not started, so asking again after one
-    /// began still reads whatever changed meanwhile.
-    ///
-    /// With an `idempotency_key` too: a waiting run with no key is joined and
-    /// takes this key, so a replay after it started still answers it; a
-    /// waiting run under a different key is a different intent and is not
-    /// joined.
-    pub coalesce_queued: bool,
-    /// Where to say so when this run ends, if anywhere: the workspace whose IDE
-    /// session should be told.
-    ///
-    /// Carried, not derived. This gear does not read payloads — it runs work,
-    /// it does not understand it — and a workspace is not something it could
-    /// work out anyway: a run has a tenant, and a tenant is not a session. The
-    /// caller knows which workspace its work was for, so the caller says.
-    ///
-    /// `None` means nobody is told, which is every run with no one waiting in
-    /// an editor.
-    pub notify_workspace_id: Option<Uuid>,
-}
+/// One request to run something: `studio_kit_ports::tasks::NewRun`, so a
+/// kit's crate enqueues the same shape.
+pub use studio_kit_ports::tasks::NewRun;
 
 /// Filter for the run listing.
 #[derive(Debug, Clone, Default)]

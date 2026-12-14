@@ -219,6 +219,17 @@ the ports of §4.
    `backend.kits`). Built: every kit gear and port asks
    `crate::composition`; `src/composition_tests.rs` starts the core with no
    kit and takes one kit out.
+6. **A kit's backend as a crate of its own** (#1158, step 1). The ports a
+   kit gear names are a crate, `studio-backend/crates/studio-kit-ports`:
+   `KitGear` and `ApiDomain` (the types `inventory` collects), `gear_on` /
+   `stands_down` (answered by the core, which submits its `Composition`
+   through `inventory`), the task contract, registry and queue traits,
+   a narrow `GitConnections` port (studio-connector publishes it on the
+   ClientHub), `acting_in_org` and `PageQuery`. The core re-exports each from
+   where it was. Done for Vendor code: `kits/vendor-code/backend/` is the
+   crate `vendor-code-kit`, which depends on the ports and external crates
+   only and is linked by path; `core_kit_tests.rs` holds it to that.
+   Spec graph is still a `#[path]` module.
 
 ## Consequences
 
