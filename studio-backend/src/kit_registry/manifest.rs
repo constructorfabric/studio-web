@@ -147,6 +147,12 @@ pub struct KitManifest {
     /// asks for, `greenfield`, and no next steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_creation: Option<ManifestProjectCreation>,
+    /// What differs per project type in a kit that declares several
+    /// (ADR-0073 Amendment 3): one entry per type of the kit's `model`
+    /// that extends `project`, by its name, with that type's own
+    /// `project_creation` (else the kit's) and whether it is `granted`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project_types: Vec<ManifestProjectType>,
     /// The way of assembling a product this kit provides (ADR-0074): a
     /// project's product is assembled by one of the strategies the kits that
     /// apply to it provide, and by hand where none does.
@@ -176,13 +182,19 @@ pub const NEXT_STEP_DONE_WHEN: [&str; 7] = [
 /// fields).
 pub const DONE_WHEN_FIELD: &str = "field:";
 
-/// The fields the kit's project type declares of its own.
-fn subtype_fields(m: &KitManifest) -> Vec<String> {
+/// The fields the kit's project type `name` declares of its own; with no
+/// name, those of every project type the kit declares.
+fn subtype_fields(m: &KitManifest, name: Option<&str>) -> Vec<String> {
     overlay_of(m)
         .ok()
         .flatten()
-        .and_then(|o| o.project_subtype().map(|t| t.fields.clone()))
-        .map(|fs| fs.into_iter().map(|f| f.name).collect())
+        .map(|o| {
+            o.project_subtypes()
+                .into_iter()
+                .filter(|t| name.is_none_or(|n| t.name == n))
+                .flat_map(|t| t.fields.iter().map(|f| f.name.clone()))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -210,6 +222,23 @@ pub struct ManifestProjectCreation {
     pub next_steps: Vec<ManifestNextStep>,
 }
 
+/// What one of a kit's project types decides for itself (`project_types`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestProjectType {
+    /// The name of the type in the kit's `model` that extends `project`.
+    #[serde(rename = "type")]
+    pub type_name: String,
+    /// The type's creation; the kit's `project_creation` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_creation: Option<ManifestProjectCreation>,
+    /// Offered only to an organization a platform administrator granted the
+    /// type (`PUT /studio-kits/v1/organization-project-types/{kit}/{type}`):
+    /// the Vendor product type, which makes the organization a vendor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub granted: bool,
+}
+
 /// One next step after a project's creation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -229,10 +258,12 @@ pub struct ManifestNextStep {
     pub done_when: Option<String>,
 }
 
-/// The type a project-type kit derives from the core Project type
+/// A type a project-type kit derives from the core Project type
 /// (ADR-0073): what a project of that type is in the model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectSubtype {
+    /// Its name in the kit's model (`project`, `product`).
+    pub key: String,
     /// The model entity, `<slug>-<name>` (`gears-project-project`).
     pub entity: String,
     /// Its GTS id, derived from Project's
@@ -242,6 +273,35 @@ pub struct ProjectSubtype {
     pub name: String,
     /// Its description, else the kit's.
     pub description: String,
+    /// Its creation: its own (`project_types`), else the kit's.
+    pub creation: Option<ManifestProjectCreation>,
+    /// Offered only where a platform administrator granted it.
+    pub granted: bool,
+}
+
+impl ProjectSubtype {
+    /// Whether a creation of this type takes the optional `step`: every
+    /// step when the type says nothing about its creation.
+    pub fn creation_takes(&self, step: &str) -> bool {
+        self.creation
+            .as_ref()
+            .is_none_or(|c| c.steps.iter().any(|s| s == step))
+    }
+
+    /// The `mode` a project of this type starts with.
+    pub fn creation_mode(&self) -> &str {
+        self.creation
+            .as_ref()
+            .and_then(|c| c.mode.as_deref())
+            .unwrap_or("greenfield")
+    }
+
+    /// What the person does next once a project of this type exists.
+    pub fn next_steps(&self) -> &[ManifestNextStep] {
+        self.creation
+            .as_ref()
+            .map_or(&[], |c| c.next_steps.as_slice())
+    }
 }
 
 impl KitManifest {
@@ -255,50 +315,71 @@ impl KitManifest {
         }
     }
 
-    /// The type this kit derives from the core Project type, when it is a
-    /// project type: its overlay declares a type of its own that `extends`
-    /// `project`. A kit is a project type by its model, not by a flag.
+    /// The kit's first project type, when it is a project-type kit: its
+    /// overlay declares a type of its own that `extends` `project`. A kit is
+    /// a project type by its model, not by a flag.
     pub fn project_subtype(&self) -> Option<ProjectSubtype> {
-        let overlay = overlay_of(self).ok().flatten()?;
-        let t = overlay.project_subtype()?;
-        Some(ProjectSubtype {
-            entity: t.entity_id(&self.slug),
-            gts: t.gts_in(&self.slug, &overlay.types),
-            name: t
-                .label
-                .clone()
-                .filter(|l| !l.trim().is_empty())
-                .unwrap_or_else(|| self.name.clone()),
-            description: t
-                .description
-                .clone()
-                .filter(|d| !d.trim().is_empty())
-                .unwrap_or_else(|| self.description.clone()),
-        })
+        self.project_subtypes().into_iter().next()
     }
 
-    /// Whether a creation of this project type takes the optional `step`:
-    /// every step when the kit says nothing about its creation.
-    pub fn creation_takes(&self, step: &str) -> bool {
-        self.project_creation
-            .as_ref()
-            .is_none_or(|c| c.steps.iter().any(|s| s == step))
-    }
-
-    /// The `mode` a project of this type starts with.
-    pub fn creation_mode(&self) -> &str {
-        self.project_creation
-            .as_ref()
-            .and_then(|c| c.mode.as_deref())
-            .unwrap_or("greenfield")
+    /// Every project type the kit declares, in its model's order (ADR-0073
+    /// Amendment 3: a kit may declare several, as Vendor code declares the
+    /// company's side and the vendor's).
+    pub fn project_subtypes(&self) -> Vec<ProjectSubtype> {
+        let Some(overlay) = overlay_of(self).ok().flatten() else {
+            return Vec::new();
+        };
+        overlay
+            .project_subtypes()
+            .into_iter()
+            .map(|t| {
+                let own = self.project_types.iter().find(|p| p.type_name == t.name);
+                ProjectSubtype {
+                    key: t.name.clone(),
+                    entity: t.entity_id(&self.slug),
+                    gts: t.gts_in(&self.slug, &overlay.types),
+                    name: t
+                        .label
+                        .clone()
+                        .filter(|l| !l.trim().is_empty())
+                        .unwrap_or_else(|| self.name.clone()),
+                    description: t
+                        .description
+                        .clone()
+                        .filter(|d| !d.trim().is_empty())
+                        .unwrap_or_else(|| self.description.clone()),
+                    creation: own
+                        .and_then(|p| p.project_creation.clone())
+                        .or_else(|| self.project_creation.clone()),
+                    granted: own.is_some_and(|p| p.granted),
+                }
+            })
+            .collect()
     }
 }
 
 fn check_project_creation(m: &KitManifest, project_type: bool) -> Result<(), String> {
-    let Some(c) = &m.project_creation else {
+    check_creation(
+        m,
+        m.project_creation.as_ref(),
+        None,
+        project_type,
+        "project_creation",
+    )
+}
+
+/// `creation`, of the kit's project type `name` (any of them, with none).
+fn check_creation(
+    m: &KitManifest,
+    creation: Option<&ManifestProjectCreation>,
+    name: Option<&str>,
+    project_type: bool,
+    place: &str,
+) -> Result<(), String> {
+    let Some(c) = creation else {
         return Ok(());
     };
-    let at = |why: String| format!("{KIT_JSON}: project_creation: {why}");
+    let at = |why: String| format!("{KIT_JSON}: {place}: {why}");
     if !project_type {
         return Err(at(format!(
             "only a project type -- a kit whose `model` derives a type from `{PROJECT_ENTITY}` -- says how a project is created"
@@ -375,7 +456,7 @@ fn check_project_creation(m: &KitManifest, project_type: bool) -> Result<(), Str
         }
         if let Some(done) = n.done_when.as_deref() {
             if let Some(field) = done.strip_prefix(DONE_WHEN_FIELD) {
-                if !subtype_fields(m).iter().any(|f| f == field) {
+                if !subtype_fields(m, name).iter().any(|f| f == field) {
                     return Err(at(format!(
                         "next step `{}`: `done_when` `{done}` names no field of the kit's project type",
                         n.id
@@ -865,20 +946,13 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
     // Technical due diligence of an acquisition target (studio-web#1024):
     // a deal is a project of this type; its function is `src/mna`.
     ("mna", include_str!("builtin/mna.kit.json")),
-    // Glasshouse's project type (`docs/glasshouse-plan.md`): a company's work
-    // on its vendor's code. A manifest only, no gear and no MFE: the type,
-    // what it requires and the next steps over those kits' screens.
+    // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
+    // work on its vendor's code, and the vendor's product shared with
+    // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is
+    // `granted`, offered where a platform administrator granted it).
     (
         "vendor-code",
         include_str!("../../../kits/vendor-code/kit.json"),
-    ),
-    // Glasshouse's other project type: the vendor's side, its product on its
-    // existing repositories, shared with companies from its "Shared with"
-    // tab (drawn by vendor-code-mfe). Offered only to an organization a
-    // platform administrator installed it for (`PLATFORM_GRANTED`).
-    (
-        "vendor-product",
-        include_str!("../../../kits/vendor-product/kit.json"),
     ),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
@@ -1212,12 +1286,9 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
             .filter(|t| t.id.is_none() && t.extends.as_deref() == Some(PROJECT_ENTITY))
             .count()
     });
-    if subtypes > 1 {
-        return Err(format!(
-            "{KIT_JSON}: a kit derives at most one type from `{PROJECT_ENTITY}`: it is one project type"
-        ));
-    }
-    let project_type = subtypes == 1;
+    // A kit may derive several types from Project (ADR-0073 Amendment 3):
+    // each is a project type.
+    let project_type = subtypes > 0;
     if m.project_type && !project_type {
         return Err(format!(
             "{KIT_JSON}: `project_type` says the kit is a project type, but its `model` derives no type of its own from `{PROJECT_ENTITY}`"
@@ -1229,6 +1300,43 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
         ));
     }
     check_project_creation(m, project_type)?;
+    check_project_types(m, overlay.as_ref())?;
+    Ok(())
+}
+
+/// `project_types`: one entry per project type of the kit's own, at most,
+/// each with a creation that passes on its own.
+fn check_project_types(m: &KitManifest, overlay: Option<&KitOverlay>) -> Result<(), String> {
+    let names: Vec<&str> = overlay
+        .map(|o| {
+            o.project_subtypes()
+                .into_iter()
+                .map(|t| t.name.as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut seen: Vec<&str> = Vec::new();
+    for (i, p) in m.project_types.iter().enumerate() {
+        let name = p.type_name.as_str();
+        if !names.contains(&name) {
+            return Err(format!(
+                "{KIT_JSON}: project_types[{i}]: `{name}` is no type of the kit's `model` that extends `{PROJECT_ENTITY}`"
+            ));
+        }
+        if seen.contains(&name) {
+            return Err(format!(
+                "{KIT_JSON}: project_types[{i}]: `{name}` is named twice"
+            ));
+        }
+        seen.push(name);
+        check_creation(
+            m,
+            p.project_creation.as_ref(),
+            Some(name),
+            true,
+            &format!("project_types[{i}].project_creation"),
+        )?;
+    }
     Ok(())
 }
 

@@ -72,6 +72,8 @@ export interface ProjectDraft {
   readonly ownerId: string | null;
   /** The kit that is the project's type (`slug` of `project-creation-types`). */
   readonly typeKit?: string;
+  /** Which of its types (`type_id`): a kit may declare several (ADR-0073 Amendment 3). */
+  readonly typeId?: string;
 }
 
 export const EMPTY_DRAFT: ProjectDraft = {

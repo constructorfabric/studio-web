@@ -30,8 +30,6 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-spec-mapping", "project-domain-model"),
     ("studio-spec-graph", "spec-graph"),
     ("studio-vendor-code", "vendor-code"),
-    // Vendor product's "Shared with" lists and publishes its snapshots.
-    ("studio-vendor-code", "vendor-product"),
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
     ("studio-product", "project-product"),
@@ -110,8 +108,7 @@ fn no_setting_runs_every_studio_kit() {
         studio
     );
     assert!(!studio.kit_on("vendor-code"));
-    assert!(!studio.kit_on("vendor-product"));
-    assert_eq!(studio.off(), ["vendor-code", "vendor-product"]);
+    assert_eq!(studio.off(), ["vendor-code"]);
     // A kit loaded at run time is not the switch's: it runs where installed.
     assert!(studio.kit_on("someone-elses-kit"));
     assert!(no_kits().kit_on("someone-elses-kit"));
@@ -137,12 +134,11 @@ fn disabled_takes_kits_out_as_a_list_or_a_string() {
         assert!(c.kit_on("project-specs"));
         assert_eq!(
             c.off(),
-            // Glasshouse's own kits are not Studio's edition.
+            // Glasshouse's own kit is not Studio's edition.
             vec![
                 "org-costs".to_owned(),
                 "org-reports".to_owned(),
-                "vendor-code".to_owned(),
-                "vendor-product".to_owned()
+                "vendor-code".to_owned()
             ]
         );
     }
@@ -161,7 +157,7 @@ fn enabled_lists_the_only_kits_that_run() {
 /// The built-in kits that run in Glasshouse (`docs/glasshouse-plan.md`,
 /// "Editions"): the demo's -- a company's project on its vendor's code,
 /// its specs, domain model and spec graph, the IDE, builds and deploys.
-const GLASSHOUSE_KITS: [&str; 11] = [
+const GLASSHOUSE_KITS: [&str; 10] = [
     "assistant",
     "delivery",
     "ide",
@@ -172,11 +168,10 @@ const GLASSHOUSE_KITS: [&str; 11] = [
     "project-tests",
     "spec-graph",
     "vendor-code",
-    "vendor-product",
 ];
 
 /// The built-in kits only Glasshouse runs.
-const GLASSHOUSE_ONLY: [&str; 2] = ["vendor-code", "vendor-product"];
+const GLASSHOUSE_ONLY: [&str; 1] = ["vendor-code"];
 
 /// Every kit but Glasshouse's own: what Studio runs.
 fn studio_kits() -> BTreeSet<String> {
@@ -539,9 +534,7 @@ fn each_edition_offers_its_own_project_types() {
             .collect()
     };
     let glasshouse = from_vendor(Some(&vendor(json!({ "edition": "glasshouse" })))).unwrap();
-    // Vendor product is the vendor's side; an organization is offered it
-    // only once the platform installed it there (`PLATFORM_GRANTED`).
-    assert_eq!(with(glasshouse, types), ["vendor-code", "vendor-product"]);
+    assert_eq!(with(glasshouse, types), ["vendor-code"]);
     let studio = from_vendor(None).unwrap();
     assert_eq!(
         with(studio, types),
@@ -567,6 +560,19 @@ fn each_edition_offers_its_own_project_types() {
             "/releases"
         ]
     );
+    // And the vendor's side, its second type (ADR-0073 Amendment 3): its
+    // next steps open Sources and its own "Shared with" tab.
+    let product = kit
+        .project_subtypes()
+        .into_iter()
+        .find(|t| t.key == "vendor-product")
+        .expect("Vendor product");
+    let routes: Vec<&str> = product
+        .next_steps()
+        .iter()
+        .map(|n| n.route.as_str())
+        .collect();
+    assert_eq!(routes, ["/projects/sources", "/shared-with"]);
 }
 
 /// The Glasshouse edition runs Project model without Spec mapping: the gear

@@ -17,14 +17,27 @@
 import type { ProjectNextStep, ProjectTypeKit } from '../api/ProjectStatusApiService';
 import type { ProjectPathStep } from './projectStatus';
 
-/** The type a project is, by the kit its configuration names; none for a project created before types. */
+/**
+ * The type a project is, by the type id its configuration records, else (an
+ * older project, or an older server) the kit it names; none for a project
+ * created before types. A kit may declare several types (ADR-0073 Amendment 3).
+ */
 export function typeOf(
   types: readonly ProjectTypeKit[] | undefined,
-  kit: string | undefined
+  kit: string | undefined,
+  typeId?: string
 ): ProjectTypeKit | null {
-  if (!kit || !Array.isArray(types)) return null;
+  if (!Array.isArray(types)) return null;
+  if (typeId) {
+    const exact = types.find((type) => type.type_id === typeId);
+    if (exact) return exact;
+  }
+  if (!kit) return null;
   return types.find((type) => type.slug === kit) ?? null;
 }
+
+/** A type's key in a choice: its id, else (an older server) its kit. */
+export const typeKey = (type: ProjectTypeKit): string => type.type_id ?? type.slug;
 
 /**
  * The domain-model type a `field:` step reads the project's object as: the

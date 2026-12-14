@@ -54,7 +54,10 @@
         "route": "/shared-with",
         "order": 12,
         "level": "project",
-        "kit": "vendor-product"
+        "kit": "vendor-code",
+        "projectTypes": [
+          "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.vendor_product.v1~"
+        ]
       }
     }
   ]

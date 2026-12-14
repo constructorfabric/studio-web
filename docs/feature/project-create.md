@@ -283,8 +283,11 @@ Research), then the kits the organization installed from its own shelf whose
 model derives a subtype of Project (ADR-0073 Amendment 2), with the type's id,
 name and description, the `mode` and optional creation steps it takes, its next
 steps, its `shelf` and the kit `version` a project of it gets. Without
-`organization_id` it lists the built-in ones only. The wizard offers them as one choice and the request names the pick as
-`project_type_kit`, with no `mode` and no sources: the type decides. The run
+`organization_id` it lists the built-in ones only. A kit may declare several
+types (ADR-0073 Amendment 3), each listed on its own by its `type_id`; one the
+kit marks `granted` is listed only for an organization a platform
+administrator granted it. The wizard offers them as one choice and the request names the pick as
+`project_type_kit` and `project_type_id`, with no `mode` and no sources: the type decides. The run
 records `project_type_kit` and the type's id (`project_type_id`) in the
 configuration, takes the type's `mode`, writes a PRD from the brief only when
 the type takes `prd`, refuses a step the type does not take, and its `kits`

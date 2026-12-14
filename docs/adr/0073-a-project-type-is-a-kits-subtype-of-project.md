@@ -25,6 +25,7 @@ Status: **proposed** · Date: 2026-11-19 · Builds on ADR-0070 (a kit brings the
   - [6. What a project records](#6-what-a-project-records)
 - [Amendment 1: the project's object is its subtype](#amendment-1-the-projects-object-is-its-subtype)
 - [Amendment 2: an organization's own project types](#amendment-2-an-organizations-own-project-types)
+- [Amendment 3: a kit may declare several project types](#amendment-3-a-kit-may-declare-several-project-types)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -74,10 +75,10 @@ types).
 
 ### 2. A project type is found, not flagged
 
-A kit is a project type when its overlay derives exactly one type from `project`
+A kit is a project type when its overlay derives ~~exactly one~~ a type from `project`
 (`KitManifest::project_subtype`). `project_type: true` may still be written, as a cache: a
-manifest that says it without the subtype is refused, and two subtypes in one kit are
-refused. A project type names the `project` level. `GET
+manifest that says it without the subtype is refused~~, and two subtypes in one kit are
+refused~~ (since Amendment 3 a kit may declare several, each a project type). A project type names the `project` level. `GET
 /studio-organizations/v1/project-creation-types` lists the built-in project types: each
 type's id, its kit's slug, the type's name and description, and §4 and §5.
 
@@ -182,6 +183,45 @@ Date: 2026-11-19 · studio-web#1119 · Answers Open question 2.
   project at the version the organization installed, not the shelf's latest commit (the
   manifest kept for that installation after a refresh is used).
 
+## Amendment 3: a kit may declare several project types
+
+Date: 2026-12-14 · studio-web#1193 · Replaces the "two subtypes in one kit are refused"
+rule of §2.
+
+**Why.** Glasshouse's Vendor code kit has two sides of one piece of work: the company's
+project on its vendor's code ("Work on vendor code") and the vendor's product shared with
+companies ("Vendor product"). They share the kit's gear (studio-vendor-code), its MFE and
+its snapshots; splitting them into two kits only to satisfy the rule duplicated the kit's
+plumbing (a second gear binding, a `requires` allow-list exception) and made "a vendor" a
+kit install.
+
+- **Several subtypes.** Each type of a kit's overlay that `extends` `project` is a project
+  type (`KitManifest::project_subtypes`, in the overlay's order), catalogued as §1 says
+  under `gts.cf.studio.domain.project.v1~cf.studio.kit_<slug>.<name>.v1~`. A kit with one
+  is unchanged.
+- **Each its own creation.** `project_types` in the manifest holds, per type by its
+  name, its own `project_creation` (§4, §5, checked the same way, its `field:` steps
+  against that type's fields); a type without an entry takes the kit's
+  `project_creation`.
+- **Granted types.** An entry may say `granted: true`: the type is offered only to an
+  organization a platform administrator granted it
+  (`PUT /studio-kits/v1/organization-project-types/{kit}/{type}`, MCP
+  `kit_organization_project_type_grant`; `DELETE` / `..._revoke` takes it back). The
+  grant is kept on the organization's installed-kits document (`granted_types`, the
+  types' GTS ids). Vendor code's `vendor-product` is one: the grant is what makes the
+  organization a vendor. Nothing else about the kit changes: it is installed, and
+  `requires`, as before (`requires` stays the kit's, not a type's).
+- **Choosing one.** `GET project-creation-types` lists each type on its own (`type_id`);
+  `POST project-creations` takes `project_type_id` beside `project_type_kit` (the kit's
+  first offered type when absent, as for a kit with one), and the creation run installs
+  the kit for that type (`install_for_created_project` checks that type is offered).
+  `project.config` records `project_type_id`, which the wizard and the Overview read
+  first.
+- **A tab of one type.** A project-level screen may name the project types it is for
+  (`presentation.projectTypes`, GTS ids): the shell shows it only in a project whose
+  `project_type_id` is one of them (Vendor code's Shared with, in a Vendor product
+  project).
+
 ## Consequences
 
 - A kit with only a manifest and an overlay becomes a project type; `mna` needs no code in
@@ -207,6 +247,13 @@ Date: 2026-11-19 · studio-web#1119 · Answers Open question 2.
   keeps relations), `domain_model/store_graph_tests.rs` (graph-storage refuses an
   invalid subtype field value), `domain_model/mirror_tests.rs` (both readers and the
   counts).
+
+- Amendment 3: `kit_registry/manifest_tests.rs` (two types validate, each its own
+  creation; `project_types` is checked), `kit_registry/project_types_tests.rs` (both types
+  of an organization's kit are offered and a project is created as the second; Vendor
+  product is offered only where a platform administrator granted it), the shell's
+  `useProjectType.test.ts` and `LevelTabs.test.tsx` (a tab of one type), projects-mfe's
+  wizard and `nextSteps` tests (a type picked by its id).
 
 ## Open questions
 

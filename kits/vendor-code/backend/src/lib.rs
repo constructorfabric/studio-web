@@ -76,13 +76,4 @@ inventory::submit! {
         kit: "vendor-code",
     }
 }
-// It starts with Vendor product too: that kit's "Shared with" tab lists and
-// publishes the snapshots, and a vendor's installation may run it without
-// the company side's kit (which requires delivery).
-inventory::submit! {
-    composition::KitGear {
-        gear: "studio-vendor-code",
-        kit: "vendor-product",
-    }
-}
 inventory::submit! { composition::ApiDomain("studio-vendor-code") }

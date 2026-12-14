@@ -248,7 +248,7 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
         .await
         .unwrap();
     let installed = installer
-        .install_for_created_project(&run_in_project(), PROJECT, ORG, "deals")
+        .install_for_created_project(&run_in_project(), PROJECT, ORG, "deals", None)
         .await
         .unwrap();
     assert_eq!(
@@ -286,13 +286,26 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
     );
 }
 
-/// The vendor's side (Glasshouse): Vendor product is a built-in project type
-/// the platform grants. An organization is offered it only once a platform
-/// administrator installed the kit for it, which makes it a vendor; its own
-/// administrator may neither install nor uninstall it, and a company keeps
-/// only Vendor code.
+const VENDOR_CODE_GTS: &str =
+    "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~";
+const VENDOR_PRODUCT_GTS: &str =
+    "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.vendor_product.v1~";
+
+/// The names of `kit`'s types among `types`, in order.
+fn names_of(types: &[OrgProjectType], kit: &str) -> Vec<String> {
+    types
+        .iter()
+        .filter(|t| t.manifest.slug == kit)
+        .map(|t| t.subtype.name.clone())
+        .collect()
+}
+
+/// Glasshouse's Vendor code kit declares two project types (ADR-0073
+/// Amendment 3): the company's, offered to every organization, and the
+/// vendor's, which it marks `granted`: offered only to an organization a
+/// platform administrator granted it, which makes it a vendor.
 #[tokio::test]
-async fn vendor_product_is_offered_only_to_an_organization_the_platform_made_a_vendor() {
+async fn vendor_codes_vendor_product_is_offered_only_where_the_platform_granted_it() {
     let (installer, ..) = setup(deals("/projects/sources", &["prd"]));
     let admin = caller(ADMIN, ORG);
     let platform = caller(
@@ -300,90 +313,179 @@ async fn vendor_product_is_offered_only_to_an_organization_the_platform_made_a_v
         crate::kit_registry::installed::PLATFORM_TENANT,
     );
     let company = Uuid::from_u128(0xc0de);
-    let offered = |types: Vec<OrgProjectType>| -> bool {
-        types.iter().any(|t| t.manifest.slug == "vendor-product")
-    };
 
-    assert!(!offered(installer.project_types(ORG).await.unwrap()));
+    // Not granted: the company's side alone.
+    assert_eq!(
+        names_of(&installer.project_types(ORG).await.unwrap(), "vendor-code"),
+        ["Work on vendor code"]
+    );
+    let first = installer
+        .project_type(ORG, "vendor-code", None)
+        .await
+        .unwrap()
+        .expect("the company's side");
+    assert_eq!(first.subtype.gts, VENDOR_CODE_GTS);
     assert!(
         installer
-            .project_type(ORG, "vendor-product")
+            .project_type(ORG, "vendor-code", Some(VENDOR_PRODUCT_GTS))
             .await
             .unwrap()
             .is_none()
     );
-    assert!(
+    // Nor can a creation run make one.
+    assert!(matches!(
         installer
-            .project_types(ORG)
+            .install_for_created_project(
+                &run_in_project(),
+                PROJECT,
+                ORG,
+                "vendor-code",
+                Some(VENDOR_PRODUCT_GTS)
+            )
+            .await,
+        Err(Refusal::Invalid(_))
+    ));
+
+    // The organization's administrator may not grant it.
+    match installer
+        .grant_project_type(&admin, ORG, "vendor-code", "vendor-product", true)
+        .await
+    {
+        Err(Refusal::Forbidden(reason)) => {
+            assert_eq!(
+                reason,
+                crate::kit_registry::installed::PLATFORM_ADMIN_REQUIRED
+            );
+        }
+        other => panic!("granted by the organization's administrator: {other:?}"),
+    }
+    // Only a type the kit marks `granted` is the platform's to grant.
+    assert!(matches!(
+        installer
+            .grant_project_type(&platform, ORG, "vendor-code", "project", true)
+            .await,
+        Err(Refusal::Invalid(_))
+    ));
+
+    // The platform administrator grants it: both types, in the model's order.
+    assert_eq!(
+        installer
+            .grant_project_type(&platform, ORG, "vendor-code", "vendor-product", true)
             .await
-            .unwrap()
-            .iter()
-            .any(|t| t.manifest.slug == "vendor-code"),
-        "the company's side stays offered"
+            .unwrap(),
+        [VENDOR_PRODUCT_GTS]
     );
-
-    // The organization's administrator may not make it a vendor.
-    match installer
-        .install_for_organization(&admin, ORG, "vendor-product", None)
-        .await
-    {
-        Err(Refusal::Forbidden(reason)) => {
-            assert_eq!(
-                reason,
-                crate::kit_registry::installed::PLATFORM_ADMIN_REQUIRED
-            );
-        }
-        other => panic!("installed by the organization's administrator: {other:?}"),
-    }
-    // Nor take it into one project of its own.
-    match installer
-        .install_for_project(&admin, PROJECT, "vendor-product", None)
-        .await
-    {
-        Err(Refusal::Forbidden(reason)) => {
-            assert_eq!(
-                reason,
-                crate::kit_registry::installed::PLATFORM_ADMIN_REQUIRED
-            );
-        }
-        other => panic!("installed into a project by its administrator: {other:?}"),
-    }
-    assert!(!offered(installer.project_types(ORG).await.unwrap()));
-
-    // The platform administrator does.
-    installer
-        .install_for_organization(&platform, ORG, "vendor-product", None)
-        .await
-        .unwrap();
-    assert!(offered(installer.project_types(ORG).await.unwrap()));
-    let granted = installer
-        .project_type(ORG, "vendor-product")
+    let types = installer.project_types(ORG).await.unwrap();
+    assert_eq!(
+        names_of(&types, "vendor-code"),
+        ["Work on vendor code", "Vendor product"]
+    );
+    let product = installer
+        .project_type(ORG, "vendor-code", Some(VENDOR_PRODUCT_GTS))
         .await
         .unwrap()
         .expect("offered to the vendor");
-    assert_eq!(granted.shelf, "builtin");
+    assert_eq!(product.shelf, "builtin");
+    // Each type creates its own way: the vendor's on its existing
+    // repositories, with its own next steps.
+    assert!(product.subtype.creation_takes("sources"));
+    assert!(!product.subtype.creation_takes("repository"));
+    let steps: Vec<&str> = product
+        .subtype
+        .next_steps()
+        .iter()
+        .map(|n| n.route.as_str())
+        .collect();
+    assert_eq!(steps, ["/projects/sources", "/shared-with"]);
+    assert_ne!(
+        first.subtype.next_steps().len(),
+        product.subtype.next_steps().len()
+    );
     // Not to another organization: a company.
-    assert!(!offered(installer.project_types(company).await.unwrap()));
+    assert_eq!(
+        names_of(
+            &installer.project_types(company).await.unwrap(),
+            "vendor-code"
+        ),
+        ["Work on vendor code"]
+    );
+
+    // Taken back: no longer offered.
     assert!(
         installer
-            .project_type(company, "vendor-product")
+            .grant_project_type(&platform, ORG, "vendor-code", "vendor-product", false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        names_of(&installer.project_types(ORG).await.unwrap(), "vendor-code"),
+        ["Work on vendor code"]
+    );
+}
+
+/// An organization's own kit with two project types (ADR-0073 Amendment 3):
+/// both are offered, each with its own creation, and a project is created
+/// as the one asked for.
+#[tokio::test]
+async fn an_organizations_kit_may_declare_two_project_types() {
+    let two = json!({
+        "slug": "deals", "name": "Deals", "levels": ["organization", "project"],
+        "model": {"types": [
+            {"name": "project", "extends": "project", "label": "Deal"},
+            {"name": "fund", "extends": "project", "label": "Fund",
+                "fields": [{"name": "vintage", "type": "number?"}]}]},
+        "project_creation": {"steps": ["prd"], "next_steps": [
+            {"id": "sources", "label": "Connect the data room", "route": "/projects/sources"}]},
+        "project_types": [{"type": "fund", "project_creation": {"mode": "modernize",
+            "steps": ["sources"], "next_steps": [
+                {"id": "vintage", "label": "Set the vintage", "route": "/projects/settings",
+                 "done_when": "field:vintage"}]}}],
+    })
+    .to_string();
+    let (installer, ..) = setup(two);
+    let admin = caller(ADMIN, ORG);
+    installer
+        .add_shelf_kit(&admin, ORG, source())
+        .await
+        .unwrap();
+    installer
+        .install_for_organization(&admin, ORG, "deals", None)
+        .await
+        .unwrap();
+    let types = installer.project_types(ORG).await.unwrap();
+    assert_eq!(names_of(&types, "deals"), ["Deal", "Fund"]);
+    let deal = types
+        .iter()
+        .find(|t| t.manifest.slug == "deals" && t.subtype.key == "project")
+        .unwrap();
+    let fund = types
+        .iter()
+        .find(|t| t.manifest.slug == "deals" && t.subtype.key == "fund")
+        .unwrap();
+    assert_eq!(deal.subtype.gts, DEALS_GTS);
+    assert_eq!(
+        fund.subtype.gts,
+        "gts.cf.studio.domain.project.v1~cf.studio.kit_deals.fund.v1~"
+    );
+    assert!(deal.subtype.creation_takes("prd") && !deal.subtype.creation_takes("sources"));
+    assert_eq!(deal.subtype.creation_mode(), "greenfield");
+    assert!(fund.subtype.creation_takes("sources") && !fund.subtype.creation_takes("prd"));
+    assert_eq!(fund.subtype.creation_mode(), "modernize");
+    // A project of the second type.
+    let fund_gts = fund.subtype.gts.clone();
+    installer
+        .install_for_created_project(&run_in_project(), PROJECT, ORG, "deals", Some(&fund_gts))
+        .await
+        .unwrap();
+    // A type the kit does not declare is none of the organization's.
+    assert!(
+        installer
+            .project_type(ORG, "deals", Some(VENDOR_PRODUCT_GTS))
             .await
             .unwrap()
             .is_none()
     );
-
-    // Only the platform takes it back.
-    assert!(matches!(
-        installer
-            .uninstall_for_organization(&admin, ORG, "vendor-product")
-            .await,
-        Err(Refusal::Forbidden(_))
-    ));
-    installer
-        .uninstall_for_organization(&platform, ORG, "vendor-product")
-        .await
-        .unwrap();
-    assert!(!offered(installer.project_types(ORG).await.unwrap()));
 }
 
 #[tokio::test]

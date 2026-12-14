@@ -83,6 +83,8 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "kit_base_uninstall",
     "kit_organization_install",
     "kit_organization_uninstall",
+    "kit_organization_project_type_grant",
+    "kit_organization_project_type_revoke",
     "kit_project_install",
     "kit_project_uninstall",
     "kit_shelf_preview",

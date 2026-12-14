@@ -57,7 +57,11 @@ const WizardBody: React.FC = () => {
   );
   const projectTypes = types.data?.items ?? [];
   const typeReadFailed = types.isError && !isNotFound(types.error);
-  const typeMissing = projectTypes.length > 0 && !projectTypes.some((kit) => kit.slug === draft.typeKit);
+  const typeMissing =
+    projectTypes.length > 0 &&
+    !projectTypes.some(
+      (type) => type.slug === draft.typeKit && (!draft.typeId || !type.type_id || type.type_id === draft.typeId)
+    );
 
   useEffect(() => {
     dispatch(resetWizard());

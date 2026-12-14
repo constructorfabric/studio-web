@@ -1,8 +1,9 @@
 /**
  * The second entry of this MFE: Project › Shared with, the Vendor product
- * kit's tab (`kits/vendor-product/kit.json`). Its own entry, not a section of
- * Vendor snapshots: the shell shows it only where that kit is installed, at
- * the project level, and one lifecycle singleton holds one root.
+ * type's tab (`kits/vendor-code/kit.json`, the `vendor-product` project type). Its
+ * own entry, not a section of Vendor snapshots: the shell shows it only in a
+ * project of that type (`presentation.projectTypes`), and one lifecycle
+ * singleton holds one root.
  */
 
 import React from 'react';
