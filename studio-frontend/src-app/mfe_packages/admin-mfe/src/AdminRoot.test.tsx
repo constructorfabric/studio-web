@@ -81,12 +81,14 @@ describe('AdminRoot', () => {
   });
 
   // The shell's generic screens (ADR-0066): on each of the three levels an
-  // Attributes tab, and a hidden screen answering every `type:` section.
-  it('declares Attributes and the model tabs’ screen on the three levels, one group per level', () => {
+  // Attributes screen and a screen answering every `type:` section, both
+  // hidden: Attributes left the tabs with the minimal Studio and stays
+  // registered for the model's generic tabs.
+  it('declares Attributes and the model tabs’ screen on the three levels, one group per level, both hidden', () => {
     const generic = manifest.extensions.filter((e) => /\.model_/.test(e.id)).map((e) => e.presentation);
     expect(generic.map((p) => [p.level, p.route, p.section, 'placement' in p ? p.placement : 'main'])).toEqual(
       ['organization', 'workspace', 'project'].flatMap((level) => [
-        [level, `/model-${level}/attributes`, 'attributes', 'main'],
+        [level, `/model-${level}/attributes`, 'attributes', 'hidden'],
         [level, `/model-${level}/types`, 'type:', 'hidden'],
       ])
     );
