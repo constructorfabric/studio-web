@@ -310,7 +310,7 @@ fn a_kits_subtype_of_project_is_derived_from_projects_gts_id() {
     let typed = overlay(json!({"types": [{"name": "project", "extends": "project",
         "label": "Deal", "fields": [{"name": "deal_size", "type": "string?"}]}]}));
     assert_eq!(
-        typed.project_subtype().map(|t| t.entity_id("mna")),
+        typed.project_subtypes().first().map(|t| t.entity_id("mna")),
         Some("mna-project".to_owned())
     );
     sync(&mut model, "mna", "1", Some(&typed), &|_| false).unwrap();
@@ -330,5 +330,5 @@ fn a_kits_subtype_of_project_is_derived_from_projects_gts_id() {
     assert!(fields.iter().any(|p| p.declared_by == "project"));
     // A type that extends none is not a project type.
     let plain = overlay(json!({"types": [{"name": "deal"}]}));
-    assert!(plain.project_subtype().is_none());
+    assert!(plain.project_subtypes().is_empty());
 }

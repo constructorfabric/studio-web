@@ -51,6 +51,13 @@ export interface LeveledPresentation {
    * installed (screens available, `types`) and the screen hides the section.
    */
   sectionNeeds?: readonly string[];
+  /**
+   * The project types (GTS ids, `project.config` `project_type_id`) a
+   * project-level tab is for: a kit may declare several (ADR-0073 Amendment
+   * 3), and a tab of one is shown only in a project of it. Absent: every
+   * project the kit applies to.
+   */
+  projectTypes?: readonly string[];
   placement?: string;
   section?: string;
   parentSection?: string;

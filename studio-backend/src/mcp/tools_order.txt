@@ -122,6 +122,8 @@ studio-kits kit_base_install
 studio-kits kit_base_uninstall
 studio-kits kit_organization_install
 studio-kits kit_organization_uninstall
+studio-kits kit_organization_project_type_grant
+studio-kits kit_organization_project_type_revoke
 studio-kits kit_project_install
 studio-kits kit_project_uninstall
 studio-kits kits_shelf

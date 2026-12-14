@@ -201,7 +201,7 @@ fn constructor_research_brings_two_endpoint_sources_and_only_its_project_type() 
     // organization carries it, so it is still installed for one project.
     let overlay = overlay_of(&m).unwrap().expect("a project type");
     assert_eq!(overlay.types.len(), 1);
-    assert!(overlay.project_subtype().is_some());
+    assert!(!overlay.project_subtypes().is_empty());
     assert!(overlay.fields.is_empty() && overlay.relations.is_empty() && overlay.tabs.is_empty());
     let sources: Vec<(&str, &str, Option<&str>)> = m
         .inbox
@@ -604,9 +604,9 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
         (t.name.as_str(), t.description.as_str()),
         ("Deal", "A deal worked as a project")
     );
-    assert_eq!(m.creation_mode(), "modernize");
-    assert!(m.creation_takes("sources"));
-    assert!(!m.creation_takes("prd"));
+    assert_eq!(t.creation_mode(), "modernize");
+    assert!(t.creation_takes("sources"));
+    assert!(!t.creation_takes("prd"));
     // Without the section every optional step is the request's to ask for.
     let bare = read_kit_json(&TYPED.replace(
         r#""project_creation": {
@@ -618,6 +618,7 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
         r#""project_type": true"#,
     ))
     .unwrap();
+    let bare = bare.project_subtype().expect("a project type");
     assert!(bare.creation_takes("prd") && bare.creation_takes("repository"));
     assert_eq!(bare.creation_mode(), "greenfield");
     // The built-in types are such kits, and nothing else built in is.
@@ -626,7 +627,6 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
         "constructor-research",
         "mna",
         "vendor-code",
-        "vendor-product",
     ] {
         let kit = project_type_kit(slug).expect(slug);
         assert!(kit.project_subtype().is_some());
@@ -635,6 +635,38 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
                 .is_some_and(|c| !c.next_steps.is_empty())
         );
     }
+    // A kit may declare several (ADR-0073 Amendment 3).
+    let two = read_kit_json(&TYPED.replace(
+        r#""description": "A deal worked as a project"}]"#,
+        r#""description": "A deal worked as a project"},
+                       {"name": "fund", "extends": "project", "label": "Fund",
+                        "fields": [{"name": "vintage", "type": "number?"}]}]"#,
+    ))
+    .expect("two project types");
+    let subtypes = two.project_subtypes();
+    let keys: Vec<&str> = subtypes.iter().map(|t| t.key.as_str()).collect();
+    assert_eq!(keys, ["project", "fund"]);
+    assert_eq!(
+        subtypes[1].gts,
+        "gts.cf.studio.domain.project.v1~cf.studio.kit_deals.fund.v1~"
+    );
+    // Without its own creation a type takes the kit's.
+    assert_eq!(subtypes[1].creation_mode(), "modernize");
+    assert!(!subtypes[1].granted);
+    // Vendor code's two: the company's, and the vendor's, granted.
+    let vendor = project_type_kit("vendor-code").expect("vendor-code");
+    let sides: Vec<(String, bool)> = vendor
+        .project_subtypes()
+        .into_iter()
+        .map(|t| (t.name, t.granted))
+        .collect();
+    assert_eq!(
+        sides,
+        [
+            ("Work on vendor code".to_owned(), false),
+            ("Vendor product".to_owned(), true)
+        ]
+    );
     let types: Vec<String> = project_type_kits().map(|k| k.slug).collect();
     assert_eq!(
         types,
@@ -642,8 +674,7 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
             "gears-project",
             "constructor-research",
             "mna",
-            "vendor-code",
-            "vendor-product"
+            "vendor-code"
         ]
     );
 }
@@ -691,13 +722,39 @@ fn a_project_types_creation_is_checked() {
     assert!(read_kit_json(&with_field).is_ok());
     assert!(refused(r#""route": "/projects/sources""#, r#""route": "projects""#).contains("route"));
     assert!(refused(r#""id": "connect-data-room""#, r#""id": "Connect""#).contains("id"));
-    assert!(
-        refused(
-            r#""description": "A deal worked as a project"}]"#,
-            r#""description": "A deal worked as a project"},
-                       {"name": "other", "extends": "project"}]"#
+    // `project_types` names the kit's own project types, each once, and
+    // each creation passes on its own.
+    let two = TYPED.replace(
+        r#""description": "A deal worked as a project"}]"#,
+        r#""description": "A deal worked as a project"},
+                       {"name": "fund", "extends": "project", "label": "Fund"}]"#,
+    );
+    let with_types = |entries: &str| {
+        two.replace(
+            r#""project_creation": {"#,
+            &format!(
+                r#""project_types": {entries},
+  "project_creation": {{"#
+            ),
         )
-        .contains("at most one")
+    };
+    assert!(read_kit_json(&with_types(r#"[{"type": "fund", "granted": true}]"#)).is_ok());
+    assert!(
+        read_kit_json(&with_types(r#"[{"type": "nope"}]"#))
+            .unwrap_err()
+            .contains("is no type")
+    );
+    assert!(
+        read_kit_json(&with_types(r#"[{"type": "fund"}, {"type": "fund"}]"#))
+            .unwrap_err()
+            .contains("twice")
+    );
+    assert!(
+        read_kit_json(&with_types(
+            r#"[{"type": "fund", "project_creation": {"steps": ["deploy"]}}]"#
+        ))
+        .unwrap_err()
+        .contains("project_types[0].project_creation")
     );
     // A kit that is no project type says nothing of a project's creation.
     assert!(

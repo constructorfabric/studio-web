@@ -19,8 +19,6 @@ const catalogCategories = new Map<string, KitCategory>([
   ['sdlc', 'planning'],
   // Glasshouse's project type: a fork of a vendor's code, built and deployed.
   ['vendor-code', 'product'],
-  // And its vendor's side: the product on its own repositories, shared with companies.
-  ['vendor-product', 'product'],
   ['project-product', 'product'],
   ['components', 'product'],
   ['gears-project', 'product'],

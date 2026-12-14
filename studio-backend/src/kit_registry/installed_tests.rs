@@ -530,6 +530,7 @@ fn a_stored_builtin_kit_takes_the_version_this_image_ships() {
         shelf: vec![],
         shelf_versions: vec![],
         renamed: None,
+        granted_types: vec![],
     };
     let base = base_kits(&doc, &catalogue());
     let issues = base.iter().find(|k| k.kit_slug == "project-tests").unwrap();
@@ -882,7 +883,7 @@ async fn a_creation_run_installs_the_project_type_kit_in_its_new_project() {
         .build()
         .unwrap();
     let own = installer
-        .install_for_created_project(&run, PROJECT, ORG, "gears-project")
+        .install_for_created_project(&run, PROJECT, ORG, "gears-project", None)
         .await
         .unwrap();
     assert_eq!(own.kind, KIND_PROJECT);
@@ -893,7 +894,7 @@ async fn a_creation_run_installs_the_project_type_kit_in_its_new_project() {
     assert_eq!(slugs(&installed.project), ["gears-project"]);
     // A retried run finds it there and installs nothing more.
     installer
-        .install_for_created_project(&run, PROJECT, ORG, "gears-project")
+        .install_for_created_project(&run, PROJECT, ORG, "gears-project", None)
         .await
         .unwrap();
     let again = installer
@@ -905,19 +906,31 @@ async fn a_creation_run_installs_the_project_type_kit_in_its_new_project() {
     // anybody but the run are refused.
     assert!(matches!(
         installer
-            .install_for_created_project(&run, PROJECT, Uuid::from_u128(0xbad), "gears-project")
+            .install_for_created_project(
+                &run,
+                PROJECT,
+                Uuid::from_u128(0xbad),
+                "gears-project",
+                None
+            )
             .await,
         Err(Refusal::Forbidden(_))
     ));
     assert!(matches!(
         installer
-            .install_for_created_project(&run, PROJECT, ORG, "delivery")
+            .install_for_created_project(&run, PROJECT, ORG, "delivery", None)
             .await,
         Err(Refusal::Invalid(_))
     ));
     assert!(matches!(
         installer
-            .install_for_created_project(&caller(ORG_ADMIN, PROJECT), PROJECT, ORG, "gears-project")
+            .install_for_created_project(
+                &caller(ORG_ADMIN, PROJECT),
+                PROJECT,
+                ORG,
+                "gears-project",
+                None
+            )
             .await,
         Err(Refusal::Forbidden(_))
     ));

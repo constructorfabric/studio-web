@@ -5,7 +5,6 @@ describe('kitCategory', () => {
   it('files the Glasshouse kits under their own categories, not other', () => {
     expect(kitCategory('spec-graph')).toBe('planning');
     expect(kitCategory('vendor-code')).toBe('product');
-    expect(kitCategory('vendor-product')).toBe('product');
   });
 
   it('keeps an unknown kit in other', () => {

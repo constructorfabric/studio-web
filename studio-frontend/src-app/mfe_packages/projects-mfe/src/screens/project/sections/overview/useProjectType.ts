@@ -20,5 +20,5 @@ export function useProjectType(
     { staleTime: Infinity }
   );
   const { config } = useProjectConfig(projectId);
-  return { type: typeOf(types.data?.items, config?.project_type_kit), config };
+  return { type: typeOf(types.data?.items, config?.project_type_kit, config?.project_type_id), config };
 }

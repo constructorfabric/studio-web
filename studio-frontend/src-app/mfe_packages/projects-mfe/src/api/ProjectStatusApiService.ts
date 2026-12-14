@@ -89,6 +89,8 @@ export interface CreateProjectBody {
   brief?: string;
   owner_id?: string;
   project_type_kit?: string;
+  /** Which of the kit's project types: a kit may declare several (ADR-0073 Amendment 3). */
+  project_type_id?: string;
   sources?: { connection_id: string; full_path: string; clone_url: string; default_branch?: string }[];
   idempotency_key?: string;
 }
@@ -117,7 +119,10 @@ export interface ProjectNextStep {
 export interface ProjectTypeKit {
   /** The kit, sent back as `project_type_kit`. */
   slug: string;
-  /** The type's GTS id, derived from Project's. */
+  /**
+   * The type's GTS id, derived from Project's, sent back as `project_type_id`:
+   * a kit may declare several types (ADR-0073 Amendment 3), each its own entry.
+   */
   type_id?: string;
   name: string;
   description: string;

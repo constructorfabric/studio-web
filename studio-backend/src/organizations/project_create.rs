@@ -610,9 +610,15 @@ impl Steps for InProcess {
             .map_err(|_| StepError::Fail("studio-kits is not in this deployment".to_string()))?;
         let ctx = service_ctx(plan.project_id)?;
         if let Some(slug) = plan.project_type_kit() {
-            kits.install_project_type(&ctx, plan.project_id, plan.organization_id, slug)
-                .await
-                .map_err(|error| retry("the project type kit could not be installed", error))?;
+            kits.install_project_type(
+                &ctx,
+                plan.project_id,
+                plan.organization_id,
+                slug,
+                plan.project_type_id(),
+            )
+            .await
+            .map_err(|error| retry("the project type kit could not be installed", error))?;
         }
         if plan.kits.is_empty() {
             return Ok("Project type kit installed".to_owned());
