@@ -269,7 +269,10 @@ from then on keeps the place. Access is still loading when the first report
 arrives, so the first mount happens before the person's organizations are
 known; when they turn out to be none, the access gate replaces the screen slot
 with the onboarding state as before, and from then on `materialize` applies
-nothing while access is `unassigned`.
+nothing while access is `unassigned`. A platform administrator — homed in the
+platform root or holding an active membership of it — with no organization yet
+is not gated: access is `platform`, an empty address becomes Admin's entry
+point instead, and an address below the organization is sent there too.
 
 ### A link survives the sign-in redirect
 

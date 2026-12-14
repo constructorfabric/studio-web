@@ -107,6 +107,69 @@ describe('createContextCatalogs', () => {
     expect(accounts.getTenant).not.toHaveBeenCalled();
   });
 
+  // A platform administrator the installation configured: the backend seeds an
+  // active membership of the root, and the token is homed elsewhere (an
+  // identity broker's realm).
+  it('walks the root\'s children for a platform administrator by membership', async () => {
+    accounts.getMe.fetch.mockResolvedValue({ subject_tenant_id: 'home' });
+    identity.myMemberships.fetch.mockResolvedValue({
+      items: [{ org_id: PLATFORM_ROOT_TENANT_ID, status: 'active' }, { org_id: 'o1', status: 'active' }],
+    });
+    accounts.getChildren.mockReturnValue({
+      fetch: () =>
+        Promise.resolve({
+          items: [tenant('o1', 'Org', TENANT_TYPES.organization), tenant('o2', 'Other', TENANT_TYPES.organization)],
+        }),
+    });
+
+    await createContextCatalogs(app, onChange).loadOrganizations();
+
+    expect(accounts.getChildren).toHaveBeenCalledWith({ tenantId: PLATFORM_ROOT_TENANT_ID });
+    expect(dispatch).toHaveBeenCalledWith(
+      setContextOrganizations([
+        { id: 'o1', name: 'Org', count: 0 },
+        { id: 'o2', name: 'Other', count: 0 },
+      ])
+    );
+    expect(dispatch).toHaveBeenCalledWith(setContextAccess('ready'));
+    expect(accounts.getTenant).not.toHaveBeenCalled();
+  });
+
+  it('does not onboard a platform administrator by membership who has no organization yet', async () => {
+    accounts.getMe.fetch.mockResolvedValue({ subject_tenant_id: 'home' });
+    identity.myMemberships.fetch.mockResolvedValue({ items: [{ org_id: PLATFORM_ROOT_TENANT_ID, status: 'active' }] });
+    accounts.getChildren.mockReturnValue({ fetch: () => Promise.resolve({ items: [] }) });
+
+    await createContextCatalogs(app, onChange).loadOrganizations();
+
+    expect(dispatch).toHaveBeenCalledWith(setContextOrganizations([]));
+    expect(dispatch).toHaveBeenCalledWith(setContextAccess('platform'));
+    expect(dispatch).not.toHaveBeenCalledWith(setContextAccess('unassigned'));
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it('does not onboard a platform administrator by token who has no organization yet', async () => {
+    accounts.getMe.fetch.mockResolvedValue({ subject_tenant_id: PLATFORM_ROOT_TENANT_ID });
+    accounts.getChildren.mockReturnValue({ fetch: () => Promise.resolve({ items: [] }) });
+
+    await createContextCatalogs(app, onChange).loadOrganizations();
+
+    expect(dispatch).toHaveBeenCalledWith(setContextAccess('platform'));
+  });
+
+  it('does not take a root membership that is not active for a platform administrator', async () => {
+    accounts.getMe.fetch.mockResolvedValue({ subject_tenant_id: 'home' });
+    identity.myMemberships.fetch.mockResolvedValue({ items: [{ org_id: PLATFORM_ROOT_TENANT_ID, status: 'suspended' }] });
+    accounts.getTenant.mockReturnValue({
+      fetch: () => Promise.resolve(tenant(PLATFORM_ROOT_TENANT_ID, 'Platform', 'platform')),
+    });
+
+    await createContextCatalogs(app, onChange).loadOrganizations();
+
+    expect(accounts.getChildren).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(setContextAccess('unassigned'));
+  });
+
   it('asks for the memberships beside /me, not after it', async () => {
     let answerMe: (me: unknown) => void = () => undefined;
     accounts.getMe.fetch.mockReturnValue(new Promise((resolve) => (answerMe = resolve)));

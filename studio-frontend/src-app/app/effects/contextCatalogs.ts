@@ -44,6 +44,17 @@ export interface ContextCatalogs {
   resolveProject(projectId: string): Promise<ProjectLookup>;
 }
 
+/**
+ * A membership that makes its holder a platform administrator: an active one
+ * of the platform root (docs/glossary.md, "Platform administrator"). The
+ * backend seeds it for the installation's configured administrators, whose
+ * token is often homed elsewhere — signed in through an identity broker — so
+ * the home tenant alone does not say it (`is_platform_admin` on the backend).
+ */
+function isPlatformMembership(membership: Membership): boolean {
+  return membership.org_id === PLATFORM_ROOT_TENANT_ID && membership.status === 'active';
+}
+
 function isOrganization(tenant: Tenant): boolean {
   return tenant.tenant_type === TENANT_TYPES.organization;
 }
@@ -84,9 +95,11 @@ export function createContextCatalogs(app: FrontXApp, onChange: () => void): Con
 
   /**
    * The caller's memberships, asked for at once — beside `/me`, not after it:
-   * every caller who is not the platform administrator needs them, so waiting
-   * for `/me` to say so put one more round trip in front of the first screen.
-   * A failure is the caller's to see, and only if it reads the answer.
+   * every caller whose token is not homed in the platform root needs them (to
+   * list their organizations, or to find the root membership that makes them
+   * the platform administrator), so waiting for `/me` to say so put one more
+   * round trip in front of the first screen. A failure is the caller's to see,
+   * and only if it reads the answer.
    */
   const startMemberships = (): Promise<Membership[]> | null => {
     if (!apiRegistry.has(IdentityApiService)) return null;
@@ -94,15 +107,13 @@ export function createContextCatalogs(app: FrontXApp, onChange: () => void): Con
     const read = Promise.resolve()
       .then(() => identity.myMemberships.fetch())
       .then((page) => page?.items ?? []);
-    // The platform administrator never reads it: no unhandled rejection then.
+    // A caller homed in the root never reads it: no unhandled rejection then.
     read.catch(() => undefined);
     return read;
   };
 
-  const memberOrganizations = async (membershipsRead: Promise<Membership[]> | null): Promise<Tenant[]> => {
-    if (!membershipsRead) return [];
+  const memberOrganizations = async (memberships: Membership[]): Promise<Tenant[]> => {
     const accounts = apiRegistry.getService(AccountsApiService);
-    const memberships = await membershipsRead;
     const resolved = await Promise.all(
       memberships.map(async (membership) => {
         try {
@@ -168,19 +179,25 @@ export function createContextCatalogs(app: FrontXApp, onChange: () => void): Con
     try {
       const membershipsRead = startMemberships();
       const me = await accounts.getMe.fetch();
-      const homeTenantId = me?.subject_tenant_id;
       // The home tenant no longer decides WHICH organizations are on offer —
-      // only whether this caller is the platform administrator, which is a
-      // fact about the token and not a membership (ADR-0011).
-      const organizations =
-        homeTenantId === PLATFORM_ROOT_TENANT_ID
-          ? await platformOrganizations(homeTenantId)
-          : await memberOrganizations(membershipsRead);
+      // only, with the memberships, whether this caller is the platform
+      // administrator (ADR-0011): homed in the platform root, or holding an
+      // active membership of it, which is how the backend seeds the
+      // installation's configured administrators and how it decides itself.
+      const homedInRoot = me?.subject_tenant_id === PLATFORM_ROOT_TENANT_ID;
+      const memberships = homedInRoot || !membershipsRead ? [] : await membershipsRead;
+      const platformAdmin = homedInRoot || memberships.some(isPlatformMembership);
+      const organizations = platformAdmin
+        ? await platformOrganizations(PLATFORM_ROOT_TENANT_ID)
+        : await memberOrganizations(memberships);
       const items = organizations.map(toEntity);
       dispatch(setContextOrganizations(items));
       // An authenticated person with no organization is a supported state, and
-      // the shell has to say so rather than render an empty switcher.
-      dispatch(setContextAccess(items.length > 0 ? 'ready' : 'unassigned'));
+      // the shell has to say so rather than render an empty switcher. The
+      // platform administrator with none is not onboarded: the levels above
+      // the organization (the platform, Admin, where the first organization
+      // is created) are theirs without one.
+      dispatch(setContextAccess(items.length > 0 ? 'ready' : platformAdmin ? 'platform' : 'unassigned'));
       // The workspaces of whichever organization the address names are loaded
       // by `materialize` on this callback; loading the first organization's
       // here would race it and be thrown away when the address names another.

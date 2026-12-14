@@ -22,8 +22,8 @@ export interface MembershipList {
 /**
  * The platform root tenant. Its type is `cf.core.am.platform.v1~`, not
  * organization, so it never appears in the context switcher itself — but a
- * person whose home tenant IS the root is a platform administrator, and that is
- * what the shell uses it for.
+ * person whose home tenant IS the root, or who holds an active membership of
+ * it, is a platform administrator, and that is what the shell uses it for.
  *
  * Here rather than with the shared tenant vocabulary because the question it
  * answers is an identity one: not what this tenant is, but what this person is

@@ -470,6 +470,43 @@ describe('materialize', () => {
     expect(adapter.url()).toBe('/?screen=projects;org=o1;workspace=w1');
   });
 
+  describe('for a platform administrator with no organization yet', () => {
+    const withAdmin = [
+      ...screens,
+      screen('catalogue', '/catalogue', 'platform', { order: 10 }),
+      screen('admin.organizations', '/admin/organizations', 'admin', { section: 'organizations', order: 10 }),
+      screen('admin.tenants', '/admin/tenants', 'admin', { section: 'tenants', order: 95 }),
+    ];
+    const platform = { orgs: [], org: null, access: 'platform' as const };
+
+    it("lands on Admin's entry point, where the first organization is created", () => {
+      const { materialize, adapter } = setup('/', platform, withAdmin);
+      materialize();
+      expect(adapter.url()).toBe('/?screen=admin;section=organizations');
+      expect(mocks.mountScreen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+    });
+
+    it('opens an Admin screen and a platform screen the address names', () => {
+      const tenants = setup('/?screen=admin;section=tenants', platform, withAdmin);
+      tenants.materialize();
+      expect(tenants.adapter.url()).toBe('/?screen=admin;section=tenants');
+      expect(mocks.mountScreen).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+
+      const catalogue = setup('/?screen=catalogue', platform, withAdmin);
+      catalogue.materialize();
+      expect(catalogue.adapter.url()).toBe('/?screen=catalogue');
+      expect(mocks.mountScreen).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ id: 'catalogue' }));
+    });
+
+    it('sends a screen that needs an organization to Admin instead', () => {
+      const { materialize, adapter, warn } = setup('/?screen=projects;org=o1;workspace=w1', platform, withAdmin);
+      materialize();
+      expect(adapter.url()).toBe('/?screen=admin;section=organizations');
+      expect(mocks.mountScreen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+      expect(warn).toHaveBeenCalled();
+    });
+  });
+
   it('closes the project when the address no longer names one', () => {
     mocks.mounted = ['projects.main'];
     const { materialize, state } = setup('/?screen=projects;org=o1;workspace=w1', { ...ready, project: ATLAS, projects: [ATLAS], section: 'artifacts' });

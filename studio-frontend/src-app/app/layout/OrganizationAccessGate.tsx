@@ -423,6 +423,10 @@ export function messageOf(
 /**
  * Whether the shell should show the gate instead of the mounted screen.
  *
+ * Only `unassigned` gates. The platform administrator with no organization
+ * (`platform`) is not onboarded: the platform and Admin levels need none, and
+ * Admin › Organizations is where they create the first one.
+ *
  * `loading` deliberately does NOT gate: the context resolves after the shell
  * mounts, and flashing an onboarding message at everybody on every load would
  * be worse than a moment of empty chrome.

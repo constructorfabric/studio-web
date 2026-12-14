@@ -25,8 +25,12 @@ export type WorkspacesStatus = CatalogStatus;
  * `unassigned` is a supported, expected state, not an error: an authenticated
  * person with no organization membership has to see an onboarding message rather
  * than an empty switcher or a missing-tenant failure (ADR-0011 §3).
+ *
+ * `platform` is the platform administrator with no organization yet (a fresh
+ * installation): not onboarded like `unassigned`, but with nothing below the
+ * platform to show, so only the platform and Admin levels open.
  */
-export type AccessState = 'loading' | 'ready' | 'unassigned';
+export type AccessState = 'loading' | 'ready' | 'unassigned' | 'platform';
 
 export interface AppContextState {
   org: ContextEntity | null;
