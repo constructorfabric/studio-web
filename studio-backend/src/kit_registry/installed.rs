@@ -11,7 +11,9 @@
 //!   are base kits only once a platform administrator installs one.
 //! * **Organization kits**, installed by an organization administrator (or a
 //!   platform administrator) for that organization only. One document on the
-//!   organization's tenant.
+//!   organization's tenant. A kit of [`super::service::PLATFORM_GRANTED`]
+//!   (Vendor product: the organization is a vendor) only a platform
+//!   administrator installs or uninstalls.
 //!
 //! * **Project kits**, installed for one project only by whoever may install
 //!   kits for the project's organization (its owner, a role with
@@ -49,8 +51,8 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::service::{
-    KitDescriptor, SHELF_BUILTIN, SHELF_ORGANIZATION, is_opt_in_builtin, is_shelf_kit,
-    normalize_slug, normalize_version, now_rfc3339,
+    KitDescriptor, SHELF_BUILTIN, SHELF_ORGANIZATION, is_opt_in_builtin, is_platform_granted,
+    is_shelf_kit, normalize_slug, normalize_version, now_rfc3339,
 };
 
 /// The installed kits of one tenant: the base kits on the platform root, an
@@ -533,6 +535,11 @@ impl KitInstaller {
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         let org = self.require_project_admin(ctx, project).await?;
+        // A kit the platform grants is not a project's to take on its own
+        // either; a vendor's project gets it from the project creation run.
+        if is_platform_granted(&slug) {
+            self.require_platform_admin(ctx).await?;
+        }
         self.install_project_kit(ctx, ctx, project, org, slug, version)
             .await
     }
@@ -816,6 +823,11 @@ impl KitInstaller {
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         let org = self.require_org_admin(ctx, tenant).await?;
+        // A kit the platform grants (the Vendor product kit: the
+        // organization is a vendor) is the platform administrator's to install.
+        if is_platform_granted(&slug) {
+            self.require_platform_admin(ctx).await?;
+        }
         let kit = self.kit_for(org, &slug).await?;
         let record = record_for(&kit, version, ctx, now_rfc3339()?)?;
         self.check_edition(org, &kit, &record.version).await?;
@@ -892,6 +904,10 @@ impl KitInstaller {
     ) -> Result<(), Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
         let org = self.require_org_admin(ctx, tenant).await?;
+        // And the platform administrator's to take back.
+        if is_platform_granted(&slug) {
+            self.require_platform_admin(ctx).await?;
+        }
         let root = self
             .store
             .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)

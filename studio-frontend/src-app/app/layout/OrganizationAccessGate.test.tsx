@@ -19,20 +19,22 @@ import {
   findByText,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from '@testing-library/react';
 
-const { mockEventBus, mockHas, mockGetService } = vi.hoisted(() => ({
+const { mockEventBus, mockHas, mockGetService, selected } = vi.hoisted(() => ({
   mockEventBus: { emit: vi.fn() },
   mockHas: vi.fn(),
   mockGetService: vi.fn(),
+  selected: { access: 'unassigned' as string },
 }));
 
 vi.mock('@/app/i18n/shellTranslations', () => import('@frontx-test-utils/shellText'));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
-  useAppSelector: () => ({ access: 'unassigned' }),
+  useAppSelector: () => ({ access: selected.access }),
   eventBus: mockEventBus,
   useTranslation: () => ({ language: 'en' }),
   apiRegistry: { has: mockHas, getService: mockGetService },
@@ -40,7 +42,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 
 import { IdentityApiService, OrganizationsApiService } from '@/app/api';
 import type { OrganizationCreation, OrganizationRequest } from '@/app/api';
-import { OrganizationAccessGate, PENDING_POLL_MS } from './OrganizationAccessGate';
+import { OrganizationAccessGate, PENDING_POLL_MS, useHasNoOrganization } from './OrganizationAccessGate';
 
 const INVITATION = {
   id: 'inv-1',
@@ -314,5 +316,25 @@ describe('OrganizationAccessGate', () => {
       const ask = await screen.findByText('Ask for an organization');
       expect(accept.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
+  });
+});
+
+// ADR-0011 §3 gates the person with no organization; the platform
+// administrator with none yet is not that person (a fresh installation whose
+// administrator is configured, not invited): the shell renders for them.
+describe('useHasNoOrganization', () => {
+  afterEach(() => {
+    selected.access = 'unassigned';
+  });
+
+  it.each([
+    ['unassigned', true],
+    ['platform', false],
+    ['ready', false],
+    ['loading', false],
+  ])('gates on %s: %s', (access, gated) => {
+    selected.access = access;
+    const { result } = renderHook(() => useHasNoOrganization());
+    expect(result.current).toBe(gated);
   });
 });

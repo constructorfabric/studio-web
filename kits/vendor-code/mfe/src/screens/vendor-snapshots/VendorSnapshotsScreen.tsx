@@ -46,9 +46,10 @@ VendorSnapshotsScreen.displayName = 'VendorSnapshotsScreen';
 /**
  * Who the caller is, and the organizations they may publish into: every
  * organization for the platform administrator, else the ones they are a
- * member of — the shell's own rule for its switcher.
+ * member of — the shell's own rule for its switcher. Project › Shared with
+ * reads them the same way.
  */
-function useOrganizations(api: VendorCodeApiService): { me: string | null; orgs: Tenant[] | null } {
+export function useOrganizations(api: VendorCodeApiService): { me: string | null; orgs: Tenant[] | null } {
   const [state, setState] = useState<{ me: string | null; orgs: Tenant[] | null }>({ me: null, orgs: null });
   useEffect(() => {
     let live = true;

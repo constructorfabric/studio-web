@@ -193,6 +193,21 @@
   font-weight: 500;
 }
 
+.rowName {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.rowName:hover,
+.rowName:focus-visible {
+  text-decoration: underline;
+}
+
 .selected {
   box-shadow: inset 3px 0 0 var(--primary);
   padding-left: var(--space-2);

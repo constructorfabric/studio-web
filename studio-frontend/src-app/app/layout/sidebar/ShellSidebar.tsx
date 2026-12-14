@@ -45,6 +45,7 @@ import { PinsMenu } from '../PinsMenu';
 import { useInboxEntry } from '../useInboxEntry';
 import { useSearchEntry } from '../useSearchEntry';
 import { chooseTab, type LevelTabsModel } from '../useLevelTabs';
+import { usePlatformAdmin } from '../usePlatformAdmin';
 import { ContextSwitcher } from './ContextSwitcher';
 import { useRecentProjects, type RecentProject } from './recentProjects';
 import styles from './ShellSidebar.module.css';
@@ -216,6 +217,7 @@ export interface ShellSidebarProps {
 
 export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail = false, onToggleRail, onClose, screens }) => {
   const t = useShellText();
+  const platformAdmin = usePlatformAdmin();
   const screenLabel = useScreenLabel();
   const ids = useId();
   const context = useAppSelector((state) => state[APP_CONTEXT_SLICE_KEY] as AppContextState | undefined);
@@ -259,7 +261,9 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
 
   // The platform is administration: reached from the product menu ("Constructor
   // Studio ▾"), named here only while it is the level on screen (2026-12-01).
-  const showPlatform = level === 'platform';
+  // Both, like Admin, are the platform administrator's alone.
+  const showPlatform = level === 'platform' && platformAdmin;
+  const showAdmin = level === 'admin' && platformAdmin;
 
   return (
     <nav ref={root} className={cn(styles.sidebar, rail && styles.rail)} aria-label={t('sidebar')} data-sidebar={rail ? 'rail' : 'open'}>
@@ -465,7 +469,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
               )}
             </Row>
           )}
-          {level === 'admin' && (
+          {showAdmin && (
             <Row
               icon={<Shield aria-hidden="true" />}
               label={t('user_menu_admin')}

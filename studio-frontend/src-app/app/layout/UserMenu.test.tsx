@@ -14,7 +14,9 @@ interface TestUser {
   avatarUrl?: string;
 }
 
-const { mockAuth, mockDispatch, mockEventBus, headerState, mockApiRegistry, screens, theme, mockSetLanguage } = vi.hoisted(() => ({
+const { mockAuth, mockDispatch, mockEventBus, headerState, appContext, mockApiRegistry, screens, theme, mockSetLanguage } = vi.hoisted(() => ({
+  /** The shell's context: whether the person is the platform administrator. */
+  appContext: { platformAdmin: true },
   mockSetLanguage: vi.fn(),
   /** The shell's theme, as `useTheme` answers. */
   theme: { currentTheme: 'default' as string | undefined, themes: [], setTheme: vi.fn() },
@@ -35,7 +37,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   useFrontX: () => ({ auth: mockAuth }),
   useAppDispatch: () => mockDispatch,
   useAppSelector: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ 'layout/header': headerState }),
+    selector({ 'layout/header': headerState, 'app/context': appContext }),
   eventBus: mockEventBus,
   apiRegistry: mockApiRegistry,
   useDomainExtensions: () => screens,
@@ -56,6 +58,7 @@ describe('UserMenu', () => {
   beforeEach(() => {
     headerState.user = { displayName: 'Alexander Johanson', email: 'alex@studio' };
     headerState.loading = false;
+    appContext.platformAdmin = true;
     mockAuth.logout.mockResolvedValue({ type: 'none' });
     mockApiRegistry.has.mockReturnValue(false);
   });
@@ -124,6 +127,27 @@ describe('UserMenu', () => {
     openMenu();
     fireEvent.click(await screen.findByText('Platform'));
     expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/level/requested', { level: 'platform' });
+    screens.length = 0;
+  });
+
+  // The platform and Administration are the platform administrator's alone.
+  it('offers the platform and Administration to the platform administrator, and neither to anybody else', async () => {
+    screens.push(
+      { id: 'kits', presentation: { label: 'Kits', route: '/kits', level: 'platform' } },
+      { id: 'orgs', presentation: { label: 'Organizations', route: '/admin/organizations', level: 'admin' } }
+    );
+    const { unmount } = render(<UserMenu />);
+    openMenu();
+    expect(await screen.findByText('Platform')).toBeTruthy();
+    expect(screen.getByText('Administration')).toBeTruthy();
+    unmount();
+
+    appContext.platformAdmin = false;
+    render(<UserMenu />);
+    openMenu();
+    await screen.findByText('Organization');
+    expect(screen.queryByText('Platform')).toBeNull();
+    expect(screen.queryByText('Administration')).toBeNull();
     screens.length = 0;
   });
 

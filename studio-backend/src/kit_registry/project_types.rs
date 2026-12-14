@@ -16,6 +16,11 @@
 //!
 //! A project created with it gets the kit at the version its organization
 //! installed, not whatever the shelf moved on to since.
+//!
+//! A built-in type whose kit the platform grants
+//! ([`super::service::PLATFORM_GRANTED`], Vendor product) is offered only to
+//! an organization it is installed for: a platform administrator installing
+//! it is what makes the organization a vendor.
 
 use std::collections::BTreeSet;
 
@@ -23,7 +28,9 @@ use uuid::Uuid;
 
 use super::installed::{KitInstaller, PLATFORM_TENANT, Refusal, service_context};
 use super::manifest::{KitManifest, PROJECT_CREATION_STEPS, project_type_kit, project_type_kits};
-use super::service::{SHELF_BUILTIN, SHELF_ORGANIZATION, SHELF_PLATFORM, is_shelf_kit};
+use super::service::{
+    SHELF_BUILTIN, SHELF_ORGANIZATION, SHELF_PLATFORM, is_platform_granted, is_shelf_kit,
+};
 
 /// The shell's own screens a next step may open: the sections no kit brings
 /// (`studio-frontend/src-app/mfe_packages/*/mfe.json`; a test holds the two
@@ -110,21 +117,25 @@ impl KitInstaller {
     /// (#1156), then those the organization installed (its own, or one from
     /// the platform's shelf). A kit of another edition (#1157) is not offered.
     pub(super) async fn project_types(&self, org: Uuid) -> Result<Vec<OrgProjectType>, Refusal> {
-        let mut out: Vec<OrgProjectType> = project_type_kits()
-            .map(|manifest| OrgProjectType {
-                manifest,
-                version: None,
-                shelf: SHELF_BUILTIN,
-            })
-            .collect();
+        let builtin = project_type_kits().map(|manifest| OrgProjectType {
+            manifest,
+            version: None,
+            shelf: SHELF_BUILTIN,
+        });
         if org == PLATFORM_TENANT || org.is_nil() {
-            return Ok(out);
+            // No organization: nothing the platform granted one.
+            return Ok(builtin
+                .filter(|t| !is_platform_granted(&t.manifest.slug))
+                .collect());
         }
         let root = self
             .store()
             .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
             .await?;
         let doc = self.store().read(&service_context(org)?, org).await?;
+        let mut out: Vec<OrgProjectType> = builtin
+            .filter(|t| granted_to(&t.manifest.slug, &root, &doc))
+            .collect();
         let mut base: Vec<_> = root
             .kits
             .iter()
@@ -174,6 +185,10 @@ impl KitInstaller {
         // nowhere here.
         if let Some(manifest) = project_type_kit(slug).filter(|_| crate::composition::kit_on(slug))
         {
+            // One the platform grants is offered only where it did.
+            if is_platform_granted(slug) && !self.granted(org, slug).await? {
+                return Ok(None);
+            }
             // A built-in type the organization installed itself comes at
             // that version; otherwise at Studio's.
             let version = self.organization_version(org, slug).await?;
@@ -190,6 +205,19 @@ impl KitInstaller {
             .find(|t| t.manifest.slug == slug))
     }
 
+    /// Has the platform granted `org` the kit `slug` ([`granted_to`])?
+    async fn granted(&self, org: Uuid, slug: &str) -> Result<bool, Refusal> {
+        if org == PLATFORM_TENANT || org.is_nil() {
+            return Ok(false);
+        }
+        let root = self
+            .store()
+            .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
+            .await?;
+        let doc = self.store().read(&service_context(org)?, org).await?;
+        Ok(granted_to(slug, &root, &doc))
+    }
+
     /// The version `org` itself installed `slug` at, if it did.
     async fn organization_version(&self, org: Uuid, slug: &str) -> Result<Option<String>, Refusal> {
         if org == PLATFORM_TENANT || org.is_nil() {
@@ -202,6 +230,21 @@ impl KitInstaller {
             .find(|r| r.kit_slug == slug)
             .map(|r| r.version))
     }
+}
+
+/// Is the built-in project type `slug` offered to the organization whose
+/// installed-kits document is `doc`: always, unless the platform grants it
+/// ([`super::service::PLATFORM_GRANTED`]); then only once it is installed for
+/// the organization, or for every organization as a base kit.
+fn granted_to(
+    slug: &str,
+    root: &super::installed::InstalledDocument,
+    doc: &super::installed::InstalledDocument,
+) -> bool {
+    !is_platform_granted(slug)
+        || doc.kits.iter().any(|r| r.kit_slug == slug)
+        || (root.kits.iter().any(|r| r.kit_slug == slug)
+            && !doc.removed_base.iter().any(|s| s == slug))
 }
 
 #[cfg(test)]

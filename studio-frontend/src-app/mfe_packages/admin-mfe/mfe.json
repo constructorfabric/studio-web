@@ -18,7 +18,8 @@
       "actions": [],
       "domainActions": [
         "gts.frontx.mfes.comm.action.v1~constructor_studio.context.workspaces.publish.v1~",
-        "gts.frontx.mfes.comm.action.v1~constructor_studio.shell.screen.open.v1~"
+        "gts.frontx.mfes.comm.action.v1~constructor_studio.shell.screen.open.v1~",
+        "gts.frontx.mfes.comm.action.v1~constructor_studio.shell.place.open.v1~"
       ],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.admin.mfe.manifest.v1",
       "exposedModule": "./lifecycle"
@@ -45,9 +46,10 @@
       "presentation": {
         "label": "Members",
         "icon": "lucide:users",
-        "route": "/admin/people",
+        "route": "/manage/people",
         "order": 20,
-        "level": "admin",
+        "level": "organization",
+        "placement": "hidden",
         "section": "people"
       }
     },
@@ -58,9 +60,10 @@
       "presentation": {
         "label": "Access",
         "icon": "lucide:shield",
-        "route": "/admin/access",
+        "route": "/manage/access",
         "order": 30,
-        "level": "admin",
+        "level": "organization",
+        "placement": "hidden",
         "section": "access"
       }
     },
@@ -84,9 +87,10 @@
       "presentation": {
         "label": "Secrets",
         "icon": "lucide:key-round",
-        "route": "/admin/secrets",
+        "route": "/manage/secrets",
         "order": 50,
-        "level": "admin",
+        "level": "organization",
+        "placement": "hidden",
         "section": "secrets"
       }
     },
@@ -97,9 +101,10 @@
       "presentation": {
         "label": "Studio domain model",
         "icon": "lucide:layers",
-        "route": "/admin/domain-model",
+        "route": "/manage/domain-model",
         "order": 60,
-        "level": "admin",
+        "level": "organization",
+        "placement": "hidden",
         "section": "domain-model"
       }
     },
@@ -110,9 +115,10 @@
       "presentation": {
         "label": "Objects",
         "icon": "lucide:shapes",
-        "route": "/admin/objects",
+        "route": "/manage/objects",
         "order": 70,
-        "level": "admin",
+        "level": "organization",
+        "placement": "hidden",
         "section": "objects"
       }
     },
@@ -123,9 +129,10 @@
       "presentation": {
         "label": "Views",
         "icon": "lucide:table-properties",
-        "route": "/admin/views",
+        "route": "/manage/views",
         "order": 80,
-        "level": "admin",
+        "level": "organization",
+        "placement": "hidden",
         "section": "views"
       }
     },

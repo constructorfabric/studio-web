@@ -29,7 +29,7 @@ import { isPinned, type Pin } from '@/app/pins/pins';
 import { screenShows, typesNeeded, useInstalledKits, useInstalledTypes, useKitIcons, type KitIconRef } from './useInstalledKits';
 import { screenIdOf, visibleTabs, withModelTabs } from './modelTabs';
 import { useHiddenTabs, useLevelModelTabs, useLevelTenant } from './useModelTabs';
-import { useDecidesRequests } from './OrganizationRequests';
+import { isPlatformAdminLevel, usePlatformAdmin } from './usePlatformAdmin';
 
 /** Whether `item` is the tab of what is mounted. */
 export function isActiveItem(
@@ -118,9 +118,10 @@ export function useLevelTabs(level: ScreenLevel, { scoped = false }: { scoped?: 
   const installed = useInstalledKits(scoped ? level : undefined);
   // A tab whose screen names no icon shows its kit's (#1081).
   const kitIcons = useKitIcons();
-  // A platform administrator's screens (Admin › System) for them alone.
-  const platformAdmin = useDecidesRequests();
-  const leveled = resolveLevelMenu(registered, level);
+  // A platform administrator's screens (Admin › System), and the platform and
+  // Admin levels themselves, for them alone.
+  const platformAdmin = usePlatformAdmin();
+  const leveled = isPlatformAdminLevel(level) && !platformAdmin ? [] : resolveLevelMenu(registered, level);
   const types = useInstalledTypes(leveled.some((ext) => typesNeeded(ext).length > 0));
   const modelTabs = useLevelModelTabs(level);
   const all = withModelTabs(

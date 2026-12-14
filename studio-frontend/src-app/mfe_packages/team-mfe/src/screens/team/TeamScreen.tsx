@@ -59,7 +59,7 @@ import styles from './TeamScreen.module.css';
 const errText = (e: unknown): string => refusalText(e) ?? errorMessage(e);
 
 /** Where the organization's access model is switched, and where people are invited. */
-export const ACCESS_ROUTE = '/admin/access';
+export const ACCESS_ROUTE = '/manage/access';
 export const PEOPLE_ROUTE = '/people';
 
 export const TeamScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }) => {

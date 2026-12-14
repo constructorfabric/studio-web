@@ -32,6 +32,9 @@ export default defineConfig({
       dts: false,
       exposes: {
         './lifecycle': './src/lifecycle.tsx',
+        // Second entry: Project › Shared with, the vendor-product kit's tab
+        // (its own lifecycle: one singleton holds one root).
+        './sharedWithLifecycle': './src/sharedWithLifecycle.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided
@@ -40,6 +43,9 @@ export default defineConfig({
       // mf-manifest.json must be generated alongside remoteEntry.js so that
       // MfeHandlerMF can discover expose chunk paths without regex-parsing the bundle.
       manifest: true,
+      // The one stylesheet goes to every entry: Shared with is built from
+      // Vendor snapshots' parts (its dialog, its styles).
+      bundleAllCSS: true,
     }),
     frontxMfGts(),
   ],
@@ -48,7 +54,13 @@ export default defineConfig({
     modulePreload: false,
     /** Default Vite prod behavior; MfeHandlerMF integration test asserts compatibility. */
     minify: true,
-    cssCodeSplit: true,
+    /*
+     * OFF with two exposes, as in projects-mfe and infrastructure-mfe: Rollup
+     * would lift the parts both screens share into a common chunk whose CSS
+     * `mf-manifest.json` credits to neither expose, and the handler would
+     * never inject it.
+     */
+    cssCodeSplit: false,
     rollupOptions: {
       // Preserve bare specifiers for shared deps in the output chunks.
       // The handler rewrites these to blob URLs at runtime.

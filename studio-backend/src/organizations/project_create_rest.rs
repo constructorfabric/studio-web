@@ -265,7 +265,9 @@ async fn list_project_type_kits(
     // The library's order, not the names': Gears, the usual type, first;
     // then the organization's own, by slug.
     let items: Vec<_> = match q.organization_id {
+        // No organization: none the platform grants one (Vendor product).
         None => project_type_kits()
+            .filter(|kit| !crate::kit_registry::port::is_platform_granted(&kit.slug))
             .filter_map(|kit| type_dto(kit, None, SHELF_BUILTIN))
             .collect(),
         Some(org) => {
@@ -992,7 +994,8 @@ mod tests {
                 "gears-project",
                 "constructor-research",
                 "mna",
-                "vendor-code"
+                "vendor-code",
+                "vendor-product"
             ]
         );
         let gears = &items[0];

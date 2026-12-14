@@ -25,9 +25,19 @@ release).
 | All identities | `IdentityDirectory` (`identity-directory.tsx`) | studio-identity, account-management |
 | Workspace tenants | `WorkspacesView` (`App.tsx`) | account-management |
 
-All identities and Workspace tenants are a platform administrator's: the menu
-offers them to everyone and the section shows the backend's refusal to anybody
-else.
+Admin is the platform administrator's alone: the shell offers the level to
+nobody else and sends anybody else who types its address to their
+organization. What of it is an organization owner's own is on the organization
+level instead, out of the tabs under `/manage/…` (`MANAGE_SECTIONS`): Members,
+Access, Secrets, Studio domain model, Objects and Views. Organization ›
+Settings leads to each, Team leads to Access and the model screens to the
+Studio domain model. Admin keeps Organizations, Connections (all of them), All
+identities, Workspace tenants and System.
+
+Admin › Organizations' list: a row's name shows that organization below the
+list, a row's Open switches the shell to it (the shell's place-open action),
+which is how a platform administrator reaches an organization they are not a
+member of.
 
 - `src/model/access.ts` — the prototype's `access.ts`, unchanged, with its tests.
 - `src/model/kubeconfig.ts` — the prototype's, unchanged, with its tests.

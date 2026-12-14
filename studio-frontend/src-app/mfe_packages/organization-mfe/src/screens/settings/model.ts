@@ -63,11 +63,18 @@ export function heldBy(
   return { workspaces: workspaces.length, projects: inWorkspaces + direct };
 }
 
-/** The Admin sections that hold the rest of an organization's settings, as the prototype's "Admin settings" led there. */
+/**
+ * The screens that hold the rest of an organization's settings, as the
+ * prototype's "Admin settings" led there. They are the organization's own
+ * (`/manage/…`, not in the tabs): Admin is the platform administrator's alone,
+ * so an owner reaches members, access, secrets and the model from here.
+ */
 export const ADMIN_LINKS = [
-  { key: 'people', route: '/admin/people' },
-  { key: 'access', route: '/admin/access' },
-  { key: 'secrets', route: '/admin/secrets' },
+  { key: 'people', route: '/manage/people' },
+  { key: 'access', route: '/manage/access' },
+  { key: 'secrets', route: '/manage/secrets' },
   { key: 'connections', route: '/connections' },
-  { key: 'organizations', route: '/admin/organizations' },
+  { key: 'domain_model', route: '/manage/domain-model' },
+  { key: 'objects', route: '/manage/objects' },
+  { key: 'views', route: '/manage/views' },
 ] as const;

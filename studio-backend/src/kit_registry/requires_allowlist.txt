@@ -20,3 +20,4 @@ project-product -> delivery  # infra plans only enrich the product's infra view;
 project-product -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the product reads its plan only for the spec_mapping strategy
 project-tests -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); conformance only enriches the tests view
 spec-mapping -> project-git  # claims `mapping-decision`, a type stored in artifact-ingest's graph; a store, not a screen dependency; moves to the model
+vendor-product -> vendor-code  # the snapshot gear starts with vendor-product too (its KitGear); requiring vendor-code would require delivery, which a vendor product does not use and an installation may disable

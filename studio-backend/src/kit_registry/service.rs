@@ -82,7 +82,21 @@ pub const OPT_IN_BUILTIN: &[&str] = &[
     SPEC_GRAPH_KIT,
     MNA_KIT,
     VENDOR_CODE_KIT,
+    VENDOR_PRODUCT_KIT,
 ];
+
+/// Built-in kits only a platform administrator installs for an organization
+/// (an organization administrator may not, for itself), and whose project
+/// type an organization is offered only once it is installed for it. The
+/// Vendor product kit is how an organization is a vendor: the platform says
+/// so by installing it, and no other organization sees the type.
+pub const PLATFORM_GRANTED: &[&str] = &[VENDOR_PRODUCT_KIT];
+
+/// Is `slug` a built-in kit only a platform administrator installs for an
+/// organization ([`PLATFORM_GRANTED`])?
+pub fn is_platform_granted(slug: &str) -> bool {
+    PLATFORM_GRANTED.contains(&slug)
+}
 
 /// The M&A due diligence kit (studio-web#1024, `docs/design/mna-kit.md`): a
 /// project type whose project is a deal, installed for that one project by
@@ -94,6 +108,14 @@ pub const MNA_KIT: &str = "mna";
 /// repository whose specifications, domain model, IDE and builds are the
 /// kits it requires. Installed for that one project by its creation.
 pub const VENDOR_CODE_KIT: &str = "vendor-code";
+
+/// The Vendor product kit (`docs/glasshouse-plan.md`): Glasshouse's project
+/// type for the vendor's side -- its product on its existing repositories,
+/// shared with companies as snapshots from the project's "Shared with" tab
+/// (studio-vendor-code's publishing). Installed for an organization by a
+/// platform administrator, which makes it a vendor ([`PLATFORM_GRANTED`]);
+/// a project of the type gets it at its creation.
+pub const VENDOR_PRODUCT_KIT: &str = "vendor-product";
 
 /// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): building
 /// a project's product in Constructor Research and running it there as one of
@@ -901,6 +923,7 @@ pub const BUILTIN_ICONS: &[(&str, &str)] = &[
     ("gears-project", "lucide:boxes"),
     (MNA_KIT, "lucide:handshake"),
     (VENDOR_CODE_KIT, "lucide:git-fork"),
+    (VENDOR_PRODUCT_KIT, "lucide:package"),
     ("assistant", "lucide:sparkles"),
     ("project-git", "lucide:git-pull-request"),
     ("ide", "lucide:file-code"),
@@ -1059,6 +1082,15 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
             VENDOR_CODE_KIT,
             "Vendor code",
             "A company's work on its vendor's code: the project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed.",
+            &["organization", "project"],
+        ),
+        // Glasshouse's vendor side: installed for an organization by a
+        // platform administrator, which makes it a vendor
+        // (`PLATFORM_GRANTED`), and for the one project it is.
+        kit(
+            VENDOR_PRODUCT_KIT,
+            "Vendor product",
+            "A vendor's product as a project: its existing repositories, shared with companies as snapshots of its code. Offered only to an organization a platform administrator made a vendor.",
             &["organization", "project"],
         ),
         kit(
@@ -1415,6 +1447,7 @@ mod tests {
                 "spec-graph",
                 "mna",
                 "vendor-code",
+                "vendor-product",
                 "assistant",
                 "project-git"
             ]

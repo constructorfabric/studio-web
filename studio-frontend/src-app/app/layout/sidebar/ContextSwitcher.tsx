@@ -22,7 +22,8 @@ import {
 import { Skeleton } from '@gears-frontx/ui-kit/skeleton';
 import { Building2, ChevronsUpDown, Layers, Server } from 'lucide-react';
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
-import { resolveLevelMenu, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { useAdminLevels } from '../usePlatformAdmin';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { cn } from '@/app/lib/utils';
 import { useOrgLogo } from '../orgLogo';
@@ -45,7 +46,7 @@ export const ContextSwitcher: React.FC<{ rail?: boolean }> = ({ rail = false }) 
   const context = useAppSelector((state) => state[APP_CONTEXT_SLICE_KEY] as AppContextState | undefined);
   const level = useScreenLevel();
   const screens = useDomainExtensions(FRONTX_SCREEN_DOMAIN) as StudioScreenExtension[];
-  const hasPlatform = resolveLevelMenu(screens, 'platform').length > 0;
+  const hasPlatform = useAdminLevels(screens).platform;
 
   const org = context?.org ?? null;
   if (!org) {

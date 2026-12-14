@@ -799,11 +799,17 @@ async fn an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_onc
                 .collect::<Vec<_>>()
         };
         let before = ids(sources().await);
+        // A kit the platform grants is installed by the platform administrator.
+        let installer = if crate::kit_registry::port::is_platform_granted(slug) {
+            person(PLATFORM_ADMIN)
+        } else {
+            person(ADMIN)
+        };
 
         // A project installs it for itself: still not the organization's.
         if descriptor(slug).levels.iter().any(|l| l == LEVEL_PROJECT) {
             org.installer
-                .install_for_project(&person(ADMIN), PROJECT, slug, None)
+                .install_for_project(&installer, PROJECT, slug, None)
                 .await
                 .unwrap();
             let at_org = org.installer.installed(&member, ORG).await.unwrap();
@@ -819,7 +825,7 @@ async fn an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_onc
 
         // The organization installs it.
         org.installer
-            .install_for_organization(&person(ADMIN), ORG, slug, None)
+            .install_for_organization(&installer, ORG, slug, None)
             .await
             .unwrap();
         let installed = org.installer.installed(&member, ORG).await.unwrap();

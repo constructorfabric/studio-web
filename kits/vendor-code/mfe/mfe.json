@@ -15,6 +15,19 @@
       "domainActions": [],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.vendor_code.mfe.manifest.v1",
       "exposedModule": "./lifecycle"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.shared_with.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~"
+      ],
+      "actions": [],
+      "domainActions": [],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.vendor_code.mfe.manifest.v1",
+      "exposedModule": "./sharedWithLifecycle"
     }
   ],
   "extensions": [
@@ -29,6 +42,19 @@
         "order": 58,
         "level": "organization",
         "kit": "vendor-code"
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~constructor_studio.screensets.layout.leveled_screen.v1~constructor_studio.vendor_code.screens.shared_with.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~frontx.screensets.layout.screen.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.vendor_code.mfe.shared_with.v1",
+      "presentation": {
+        "label": "Shared with",
+        "icon": "lucide:users",
+        "route": "/shared-with",
+        "order": 12,
+        "level": "project",
+        "kit": "vendor-product"
       }
     }
   ]

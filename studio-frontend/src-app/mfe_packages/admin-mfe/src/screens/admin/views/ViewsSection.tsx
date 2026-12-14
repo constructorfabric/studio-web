@@ -47,7 +47,7 @@ import own from './Views.module.css';
 const FIRST_TYPE = 'project';
 
 /** The route of the Studio domain model section, where a missing `view` type is put right. */
-export const DOMAIN_MODEL_ROUTE = '/admin/domain-model';
+export const DOMAIN_MODEL_ROUTE = '/manage/domain-model';
 
 function newId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto

@@ -200,12 +200,21 @@ describe('Organization › Settings', () => {
     expect(h.openPlace).toHaveBeenCalledWith(null, { organizationId: 'root' });
   });
 
-  it("opens Admin's sections and the workspaces", () => {
+  // Admin is the platform administrator's alone: an owner's administration
+  // is the organization's own, and Admin's Organizations is not offered here.
+  it("opens the organization's own administration and the workspaces, not Admin", () => {
     render(<SettingsScreen />);
     fireEvent.click(document.querySelector('[data-org-admin-link="people"]')!);
     fireEvent.click(document.querySelector('[data-org-admin-link="access"]')!);
+    fireEvent.click(document.querySelector('[data-org-admin-link="domain_model"]')!);
     fireEvent.click(screen.getByText('open_workspaces'));
-    expect(h.openScreen.mock.calls.map((c) => c[1])).toEqual(['/admin/people', '/admin/access', '/organization/workspaces']);
+    expect(h.openScreen.mock.calls.map((c) => c[1])).toEqual([
+      '/manage/people',
+      '/manage/access',
+      '/manage/domain-model',
+      '/organization/workspaces',
+    ]);
+    expect(document.querySelector('[data-org-admin-link="organizations"]')).toBeNull();
   });
 
   it('refuses a logo of the wrong type before sending it', async () => {

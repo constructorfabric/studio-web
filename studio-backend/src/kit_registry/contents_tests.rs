@@ -73,6 +73,12 @@ fn the_builtin_screens_are_today_s_tabs() {
             Some("/vendor-snapshots".to_owned())
         )]
     );
+    // Vendor product, the vendor's side: the project's "Shared with" tab,
+    // drawn by vendor-code-mfe too.
+    assert_eq!(
+        screens("vendor-product"),
+        [("Shared with".to_owned(), Some("/shared-with".to_owned()))]
+    );
     // Issues went to the Project model, as Open questions; Timeline to
     // Planning, with no `needs` (ADR-0071 step 4); Activity to Git
     // collaboration (step 5).

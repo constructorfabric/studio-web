@@ -101,6 +101,9 @@ pub struct VendorSnapshotRequest {
     pub company: Option<String>,
     /// Whether a repository made by the run is private (default true).
     pub private: Option<bool>,
+    /// The vendor's Vendor product project it is published from, if any:
+    /// recorded on the run, so the project's "Shared with" tab finds it.
+    pub project_id: Option<Uuid>,
 }
 
 /// The queued snapshot.
@@ -163,6 +166,7 @@ pub fn payload_of(
             .company
             .map(|c| c.trim().to_owned())
             .filter(|c| !c.is_empty()),
+        project_id: req.project_id,
     })
 }
 
@@ -255,6 +259,8 @@ pub struct VendorSnapshotDto {
     pub label: String,
     pub company: Option<String>,
     pub private: bool,
+    /// The vendor's Vendor product project it was published from, if any.
+    pub project_id: Option<String>,
     /// The company's branch the snapshot went on, once it succeeded.
     pub branch: Option<String>,
     /// The snapshot commit, once it succeeded.
@@ -324,6 +330,7 @@ pub fn record_of(run: RunRecord) -> Option<VendorSnapshotDto> {
         label: p.label,
         company: p.company,
         private: p.private,
+        project_id: p.project_id.map(|id| id.to_string()),
         branch: text("branch"),
         commit: text("commit"),
         source_commit: text("source_commit"),
@@ -534,5 +541,46 @@ mod tests {
         let mut other = run("succeeded", None);
         other.payload = serde_json::json!({ "project_id": "x" });
         assert!(record_of(other).is_none());
+    }
+
+    #[test]
+    fn a_snapshot_names_the_vendor_product_project_it_was_published_from() {
+        // A run queued before the field, or from Vendor snapshots, names none.
+        assert_eq!(record_of(run("queued", None)).unwrap().project_id, None);
+        let project = Uuid::from_u128(0x9a0e);
+        let mut from_project = run("succeeded", None);
+        from_project.payload["project_id"] = serde_json::json!(project);
+        assert_eq!(
+            record_of(from_project).unwrap().project_id,
+            Some(project.to_string())
+        );
+
+        let ctx = SecurityContext::builder()
+            .subject_id(Uuid::from_u128(7))
+            .subject_type("user")
+            .subject_tenant_id(Uuid::from_u128(1))
+            .build()
+            .unwrap();
+        let side = |repository: &str| SnapshotSideRequest {
+            connection_id: Uuid::from_u128(2),
+            tenant: None,
+            repository: repository.to_owned(),
+        };
+        let request = |project_id| VendorSnapshotRequest {
+            source: side("frontend/learn"),
+            git_ref: "v1.4".to_owned(),
+            target: side("glasshouse/learn"),
+            label: None,
+            company: None,
+            private: None,
+            project_id,
+        };
+        let payload = payload_of(request(Some(project)), &ctx).unwrap();
+        assert_eq!(payload.project_id, Some(project));
+        // The queue's payload keeps it, and one without it reads as before.
+        let value = serde_json::to_value(&payload).unwrap();
+        assert_eq!(value["project_id"], serde_json::json!(project));
+        let bare = serde_json::to_value(payload_of(request(None), &ctx).unwrap()).unwrap();
+        assert!(bare.get("project_id").is_none());
     }
 }

@@ -470,6 +470,93 @@ describe('materialize', () => {
     expect(adapter.url()).toBe('/?screen=projects;org=o1;workspace=w1');
   });
 
+  describe('for a platform administrator with no organization yet', () => {
+    const withAdmin = [
+      ...screens,
+      screen('catalogue', '/catalogue', 'platform', { order: 10 }),
+      screen('admin.organizations', '/admin/organizations', 'admin', { section: 'organizations', order: 10 }),
+      screen('admin.tenants', '/admin/tenants', 'admin', { section: 'tenants', order: 95 }),
+    ];
+    const platform = { orgs: [], org: null, access: 'platform' as const };
+
+    it("lands on Admin's entry point, where the first organization is created", () => {
+      const { materialize, adapter } = setup('/', platform, withAdmin);
+      materialize();
+      expect(adapter.url()).toBe('/?screen=admin;section=organizations');
+      expect(mocks.mountScreen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+    });
+
+    it('opens an Admin screen and a platform screen the address names', () => {
+      const tenants = setup('/?screen=admin;section=tenants', platform, withAdmin);
+      tenants.materialize();
+      expect(tenants.adapter.url()).toBe('/?screen=admin;section=tenants');
+      expect(mocks.mountScreen).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+
+      const catalogue = setup('/?screen=catalogue', platform, withAdmin);
+      catalogue.materialize();
+      expect(catalogue.adapter.url()).toBe('/?screen=catalogue');
+      expect(mocks.mountScreen).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ id: 'catalogue' }));
+    });
+
+    it('sends a screen that needs an organization to Admin instead', () => {
+      const { materialize, adapter, warn } = setup('/?screen=projects;org=o1;workspace=w1', platform, withAdmin);
+      materialize();
+      expect(adapter.url()).toBe('/?screen=admin;section=organizations');
+      expect(mocks.mountScreen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+      expect(warn).toHaveBeenCalled();
+    });
+  });
+
+  describe('the platform and Admin levels are the platform administrator\'s alone', () => {
+    const withAdmin = [
+      ...screens,
+      screen('catalogue', '/catalogue', 'platform', { order: 10 }),
+      screen('admin.organizations', '/admin/organizations', 'admin', { section: 'organizations', order: 10 }),
+    ];
+
+    it('sends anybody else who types an Admin or a platform address to their organization', () => {
+      for (const url of ['/?screen=admin;section=organizations', '/?screen=catalogue']) {
+        mocks.mountScreen.mockClear();
+        mocks.mounted = [];
+        const { materialize, adapter, warn } = setup(url, { ...ready, platformAdmin: false }, withAdmin);
+        materialize();
+        expect(adapter.url()).toBe('/?screen=organization;org=o1;section=workspaces');
+        expect(mocks.mountScreen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'org.workspaces' }));
+        expect(mocks.mountScreen).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+        expect(warn).toHaveBeenCalled();
+      }
+    });
+
+    it('opens them for the platform administrator', () => {
+      const { materialize, adapter } = setup('/?screen=admin;section=organizations', { ...ready, platformAdmin: true }, withAdmin);
+      materialize();
+      expect(adapter.url()).toBe('/?screen=admin;org=o1;section=organizations');
+      expect(mocks.mountScreen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'admin.organizations' }));
+    });
+
+    // Admin › Organizations' Open: the administrator's list is every
+    // organization, so one they are not a member of is not "not one of yours".
+    it("opens an organization the administrator's list names, member or not", () => {
+      const globex = { id: 'o2', name: 'Globex' };
+      const { materialize, adapter, warn, state } = setup(
+        '/?screen=organization;org=o2;section=workspaces',
+        { ...ready, orgs: [ORG, globex], platformAdmin: true },
+        withAdmin
+      );
+      materialize();
+      expect(adapter.url()).toBe('/?screen=organization;org=o2;section=workspaces');
+      expect(state().org).toEqual(globex);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('waits for the context before deciding, so an administrator is not sent away on the way in', () => {
+      const { materialize, adapter } = setup('/?screen=admin;section=organizations', { orgs: [], org: null, access: 'loading' }, withAdmin);
+      materialize();
+      expect(adapter.url()).toBe('/?screen=admin;section=organizations');
+      expect(mocks.mountScreen).not.toHaveBeenCalled();
+    });
+  });
+
   it('closes the project when the address no longer names one', () => {
     mocks.mounted = ['projects.main'];
     const { materialize, state } = setup('/?screen=projects;org=o1;workspace=w1', { ...ready, project: ATLAS, projects: [ATLAS], section: 'artifacts' });

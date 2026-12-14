@@ -626,6 +626,7 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
         "constructor-research",
         "mna",
         "vendor-code",
+        "vendor-product",
     ] {
         let kit = project_type_kit(slug).expect(slug);
         assert!(kit.project_subtype().is_some());
@@ -641,7 +642,8 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
             "gears-project",
             "constructor-research",
             "mna",
-            "vendor-code"
+            "vendor-code",
+            "vendor-product"
         ]
     );
 }

@@ -3,9 +3,11 @@
 # one file. It restates what package.json and mfe.json say, and those tools
 # check that they agree, so keep them in step when either changes.
 #
-# The Vendor code kit (Glasshouse): its one screen is Organization › Vendor
-# snapshots -- the snapshots of the vendor's code this organization published
-# into companies' repositories, and the dialog that publishes one.
+# The Vendor code kit (Glasshouse): Organization › Vendor snapshots -- the
+# snapshots of the vendor's code this organization published into companies'
+# repositories, and the dialog that publishes one. And the Vendor product
+# kit's Project › Shared with -- the companies a vendor's product project is
+# shared with, published from the project's own repositories.
 gdl_version = "1.5"
 
 mfe(
@@ -14,11 +16,12 @@ mfe(
 
     # The backend gears its screen calls, by gear id: the run it follows is
     # studio-tasks', the connections and repositories studio-connector's, the
-    # organizations account-management's and studio-user's.
-    requires = ["studio-vendor-code", "studio-tasks", "studio-connector", "studio-user", "account-management"],
+    # organizations account-management's and studio-user's, a product's
+    # default ref studio-domain-model's.
+    requires = ["studio-vendor-code", "studio-tasks", "studio-connector", "studio-user", "account-management", "studio-domain-model"],
 
-    screens = ["Vendor snapshots"],
-    mounts = ["/vendor-snapshots"],
+    screens = ["Vendor snapshots", "Shared with"],
+    mounts = ["/vendor-snapshots", "/shared-with"],
 
     frontx = "0.2.0-alpha.15",
 

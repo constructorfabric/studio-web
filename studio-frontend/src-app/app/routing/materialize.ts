@@ -52,6 +52,11 @@ function impliedLevel(route: ShellRoute): ScreenLevel {
   return 'organization';
 }
 
+/** A level whose screens need no organization: the platform and Admin beside it. */
+function needsNoOrganization(level: ScreenLevel): boolean {
+  return level === 'platform' || level === 'admin';
+}
+
 /**
  * The screen an address of `group` opens. A group's members usually share one
  * micro-frontend, which switches by the published section, and the group's
@@ -363,18 +368,46 @@ export function createMaterializer(deps: MaterializerDeps): Materializer {
     if (!registry) return;
     const groups = deps.groups();
     if (groups.length === 0) return;
-    if (readAppContext(app).access === 'unassigned') return;
+    const access = readAppContext(app).access;
+    // Somebody with no organization sees the onboarding gate, not a screen (ADR-0011 §3).
+    if (access === 'unassigned') return;
+    // The platform administrator with no organization yet: the platform and
+    // Admin open, and Admin (where the first organization is created) is where
+    // they land; a screen below needs an organization there is none of.
+    const withoutOrganization = access === 'platform';
+    const landing: ScreenLevel = withoutOrganization ? 'admin' : 'organization';
 
     const address = navigation.currentRoute();
     let route = address;
     let group = route ? groupOfToken(groups, route.token) : undefined;
     if (!route || (!group && !deps.runtime)) {
-      if (route) warn(`No screen answers to "${route.token}"; opening the organization level instead`);
+      if (route) warn(`No screen answers to "${route.token}"; opening the ${landing} level instead`);
       // Substituted, not written yet: the pass below fills the defaults and
       // writes the whole normalized route once, and mounts in the same pass.
-      route = entryRoute(registry, 'organization', null);
+      route = entryRoute(registry, landing, null);
       group = route ? groupOfToken(groups, route.token) : undefined;
       if (!route || !group) return;
+    }
+    if (withoutOrganization && !needsNoOrganization(group ? levelOf(group.owner) : impliedLevel(route))) {
+      warn(`"${route.token}" needs an organization and there is none yet; opening the ${landing} level instead`);
+      route = entryRoute(registry, landing, null);
+      group = route ? groupOfToken(groups, route.token) : undefined;
+      if (!route || !group) return;
+    }
+    // The platform and Admin are the platform administrator's alone: anybody
+    // else who types such an address lands on their organization. Until the
+    // context says who the person is, such an address waits (a pass follows
+    // the answer), so an administrator is not sent away on the way in.
+    if (group && needsNoOrganization(levelOf(group.owner))) {
+      const context = readAppContext(app);
+      if (context.access === 'loading') return;
+      // `platform` access is the administrator with no organization yet.
+      if (!context.platformAdmin && context.access !== 'platform') {
+        warn(`"${route.token}" is the platform administrator's; opening the organization level instead`);
+        route = entryRoute(registry, 'organization', null);
+        group = route ? groupOfToken(groups, route.token) : undefined;
+        if (!route || !group) return;
+      }
     }
     // From here `group` is undefined only for an address a kit's screen may
     // still answer (issue #1006): its context is applied like any other, and

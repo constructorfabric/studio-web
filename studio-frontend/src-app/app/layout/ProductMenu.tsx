@@ -20,7 +20,8 @@ import { env } from '@/app/config/env';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { useMountedExtensions } from '@/app/mfe/domainOccupancy';
-import { placementOf, resolveLevelMenu, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { placementOf, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import { useAdminLevels } from './usePlatformAdmin';
 import { ManifestIcon } from './ManifestIcon';
 import { screenShows, useInstalledKits } from './useInstalledKits';
 
@@ -50,8 +51,8 @@ export const ProductMenu: React.FC<ProductMenuProps> = ({ trigger = 'wordmark' }
   const installed = useInstalledKits();
   const mounted = useMountedExtensions(FRONTX_SCREEN_DOMAIN)[0] as StudioScreenExtension | undefined;
   const products = productScreens(screens, installed);
-  const hasAdmin = resolveLevelMenu(screens, 'admin').length > 0;
-  const hasPlatform = resolveLevelMenu(screens, 'platform').length > 0;
+  // The platform and Admin: the platform administrator's only, once some screen lives there.
+  const { admin: hasAdmin, platform: hasPlatform } = useAdminLevels(screens);
   const inStudio = !mounted || placementOf(mounted) !== 'product';
 
   return (
