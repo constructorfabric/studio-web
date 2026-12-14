@@ -553,5 +553,16 @@
   "overview_deploy_state_succeeded": "Развёрнут",
   "overview_deploy_state_failed": "Ошибка",
   "overview_deploy_state_cancelled": "Отменён",
-  "overview_deploy_state_uninstalled": "Снят"
+  "overview_deploy_state_uninstalled": "Снят",
+  "path_state_stale": "устарело",
+  "action_build_release": "Собрать новый релиз ({commit})",
+  "new_release_count_one": "Код ушёл вперёд: {count} новый коммит в {branch} после последней сборки.",
+  "new_release_count_few": "Код ушёл вперёд: {count} новых коммита в {branch} после последней сборки.",
+  "new_release_count_many": "Код ушёл вперёд: {count} новых коммитов в {branch} после последней сборки.",
+  "new_release_uncounted": "Код ушёл вперёд: в {branch} есть новые коммиты после последней сборки.",
+  "new_release_started": "Сборка {build} ветки {branch} запущена в {environment}: это новый релиз.",
+  "deploy_moved_on_one": "Код ушёл вперёд на {count} коммит — сначала соберите.",
+  "deploy_moved_on_few": "Код ушёл вперёд на {count} коммита — сначала соберите.",
+  "deploy_moved_on_many": "Код ушёл вперёд на {count} коммитов — сначала соберите.",
+  "deploy_moved_on_uncounted": "Код ушёл вперёд после этих образов — сначала соберите."
 }

@@ -8,7 +8,7 @@
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import { useScreenAvailability } from '@constructor-studio/mfe-shared';
 import type { FailureCause, PathAction, PathCheck, PathStep, PathStepState } from '../../api/types';
-import { intentOf, type Intent } from '../../model/path';
+import { intentOf, shortSha, type Intent } from '../../model/path';
 import { useReleases } from './parts';
 import styles from './ReleasesScreen.module.css';
 
@@ -19,6 +19,7 @@ const STATE_BADGE: Record<PathStepState, 'success' | 'info' | 'danger' | 'warnin
   blocked: 'warning',
   next: 'info',
   later: 'secondary',
+  stale: 'warning',
 };
 
 /** Whether the dictionary had `key`: a missing one comes back as the key. */
@@ -43,8 +44,8 @@ export function ActionButton({
   if (intent.kind === 'none') return null;
   // A button to a screen that is not here (Organization › Infrastructure without its kit) leads nowhere.
   if (intent.kind === 'screen' && !screens.route(intent.route)) return null;
-  const key = `action_${action.kind}`;
-  const label = t(key);
+  const key = action.kind === 'build' && action.commit ? 'action_build_release' : `action_${action.kind}`;
+  const label = t(key, { commit: action.commit ? shortSha(action.commit) : '' });
   return (
     <Button size="sm" variant={variant} onClick={() => onIntent(intent, action)} data-path-action={action.kind}>
       {translated(label, key) ? label : action.label}
@@ -120,7 +121,7 @@ export function PathStepNote({
   return (
     <div className={styles.pathNote} data-path-open={step.id} data-path-state={step.state}>
       <span className={styles.chips}>
-        <Badge variant={STATE_BADGE[step.state]}>{t(`path_state_${step.state}`)}</Badge>
+        <Badge variant={STATE_BADGE[step.state] ?? 'secondary'}>{t(`path_state_${step.state}`)}</Badge>
         <span data-path-reason>{step.reason}</span>
       </span>
       {step.checklist.length > 0 && <Checklist items={step.checklist} onIntent={onIntent} />}

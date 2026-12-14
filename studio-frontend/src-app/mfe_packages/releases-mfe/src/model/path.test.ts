@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { DeployEnvironment } from "../api/types";
 import {
+  codeMovedOn,
   deploymentFromSearch,
+  sameCommit,
   intentOf,
   researchEnvironmentFor,
   researchEnvironmentInput,
@@ -95,5 +97,24 @@ describe("the Research target", () => {
       { id: "unknown" },
     ];
     expect(pickableResearchProjects(projects).map((p) => p.id)).toEqual(["on", "unknown", "off"]);
+  });
+});
+
+describe("the code moved on since a build", () => {
+  const tip = { branch: "main", commit: "abc1234def56", behind: [{ commit: "c3f4137e162a", commits: 3 }, { commit: "0000000aaaa", commits: 0 }] };
+
+  it("counts the commits a build lacks, and is quiet for the tip or an unknown tip", () => {
+    expect(codeMovedOn(tip, "c3f4137e162a00ff")).toEqual({ commits: 3 });
+    expect(codeMovedOn(tip, "abc1234")).toBeNull();
+    expect(codeMovedOn(tip, "0000000aaaa")).toBeNull();
+    expect(codeMovedOn(tip, "1111111bbbb")).toEqual({ commits: null });
+    expect(codeMovedOn(null, "c3f4137e162a")).toBeNull();
+    expect(codeMovedOn(tip, null)).toBeNull();
+    expect(sameCommit("abc", "abcdef0")).toBe(false);
+  });
+
+  it("starts a new release from a build action that names the tip", () => {
+    expect(intentOf({ kind: "build", commit: "abc1234def56" })).toEqual({ kind: "release" });
+    expect(intentOf({ kind: "build", commit: null })).toEqual({ kind: "tab", tab: "build" });
   });
 });

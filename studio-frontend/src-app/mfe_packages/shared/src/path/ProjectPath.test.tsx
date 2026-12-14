@@ -201,3 +201,31 @@ describe('the dictionaries', () => {
     expect(['progress_one', 'progress_few', 'progress_many'].every((k) => k in ru)).toBe(true);
   });
 });
+
+describe('a release older than the code', () => {
+  it('says what is up to date, in amber, and words the new release by its commit', () => {
+    const stages = withFocus([
+      stageOf('build', 'stale', '3 new commits on main since build b1 (c3f4137e).', {
+        action: { kind: 'build', label: 'Build a new release (abc1234)', commit: 'abc1234def56' },
+      }),
+      stageOf('images', 'stale', 'Held.'),
+      stageOf('environment', 'done', 'Ready.'),
+      stageOf('deploy', 'stale', 'Runs.'),
+    ]);
+    render(<ProjectPath stages={stages} onAction={() => true} />);
+    expect(document.querySelector('[data-path-progress]')?.textContent).toBe('1 of 4 up to date');
+    expect(document.querySelector('[data-stage="build"]')?.getAttribute('data-stage-state')).toBe('stale');
+    expect(document.querySelector('[data-focus]')?.getAttribute('data-stage')).toBe('build');
+    expect(document.querySelector('[data-stage-detail]')?.textContent).toContain('outdated');
+    expect(document.querySelector('[data-stage-action]')?.textContent).toBe('Build a new release (abc1234)');
+  });
+
+  it('says a state it does not know as sent', () => {
+    render(<ProjectPath stages={[{ ...stageOf('build', 'done', 'x'), state: 'brand_new' as never, focus: true }]} />);
+    expect(document.querySelector('[data-stage-detail]')?.textContent).toContain('brand_new');
+  });
+
+  it('reads an older server\'s stale step as a stale stage', () => {
+    expect(stagesFromDelivery([{ id: 'build', state: 'stale', reason: 'r' }])[0].state).toBe('stale');
+  });
+});
