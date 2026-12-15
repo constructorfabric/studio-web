@@ -550,6 +550,8 @@ describe('generated MFE manifest', () => {
         'All identities',
         // Workspaces, not projects: the list is of workspace tenants (walk 2026-11-16).
         'Workspace tenants',
+        // Every organization's Git space (ADR-0087 Amendment 1), platform administrators only.
+        'Git spaces',
         // The prototype's System (who is here, a test notification, raw types and JSON).
         'System',
       ]);

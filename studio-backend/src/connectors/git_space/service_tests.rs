@@ -23,6 +23,8 @@ use super::service::{
 };
 
 const ORG: Uuid = Uuid::from_u128(0xa0a0_0000_0000_4000_8000_0000_0000_0001);
+/// An organization nobody here owns or belongs to (no owner yet).
+const OWNERLESS: Uuid = Uuid::from_u128(0xa0a0_0000_0000_4000_8000_0000_0000_0002);
 const INSTALLATION: Uuid = Uuid::from_u128(0x1111_0000_0000_4000_8000_0000_0000_0001);
 const OWNER: Uuid = Uuid::from_u128(0x0e0e_0000_0000_4000_8000_0000_0000_0001);
 const MEMBER: Uuid = Uuid::from_u128(0x0e0e_0000_0000_4000_8000_0000_0000_0002);
@@ -259,7 +261,13 @@ impl Backing for FakeBacking {
         })
     }
     async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>> {
-        Ok((org == ORG).then(|| "Acme Corp".to_owned()))
+        Ok(if org == ORG {
+            Some("Acme Corp".to_owned())
+        } else if org == OWNERLESS {
+            Some("Nobody's Own".to_owned())
+        } else {
+            None
+        })
     }
     async fn organization_connections(&self, _org: Uuid) -> anyhow::Result<Vec<ConnectionRef>> {
         Ok(self.store.lock().unwrap().org_connections.clone())
@@ -296,7 +304,9 @@ impl Authority for FakeAuthority {
         ctx.subject_id() == ADMIN
     }
     async fn owns(&self, ctx: &SecurityContext, _org: Uuid) -> bool {
-        ctx.subject_id() == OWNER || ctx.subject_id() == ADMIN
+        // The platform administrator owns nothing here: `request` lets one
+        // in on any organization without asking.
+        ctx.subject_id() == OWNER
     }
     async fn reaches(&self, ctx: &SecurityContext, org: Uuid) -> bool {
         org == ORG && ctx.subject_id() != STRANGER
@@ -402,6 +412,52 @@ async fn only_the_owner_asks_and_only_a_platform_administrator_decides() {
         1
     );
     assert!(w.runner.started.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_platform_administrator_creates_a_space_for_any_organization_approved_at_once() {
+    let w = world(true, false).await;
+    // An organization with no owner, which the administrator does not reach
+    // as a member: created, recorded as theirs, and provisioning at once.
+    let r = w.svc.request(&ctx(ADMIN), OWNERLESS, None).await.unwrap();
+    assert_eq!(r.status, STATUS_PROVISIONING);
+    assert_eq!(r.organization_name, "Nobody's Own");
+    assert_eq!(r.requested_by, ADMIN.to_string());
+    assert_eq!(r.decided_by.as_deref(), Some(ADMIN.to_string().as_str()));
+    assert!(r.decided_at.is_some());
+    assert_eq!(r.run_id, Some(Uuid::from_u128(42)));
+    assert_eq!(*w.runner.started.lock().unwrap(), vec![OWNERLESS]);
+
+    // Nobody else asks for it: not the owner of another, not a stranger.
+    assert!(matches!(
+        w.svc.request(&ctx(OWNER), OWNERLESS, None).await,
+        Err(Denied::NotFound)
+    ));
+    assert!(matches!(
+        w.svc.request(&ctx(MEMBER), ORG, None).await,
+        Err(Denied::OwnerRequired)
+    ));
+
+    // One the owner asked for and is still waiting: the administrator's ask
+    // approves it, keeping who asked.
+    let pending = w.svc.request(&ctx(OWNER), ORG, None).await.unwrap();
+    assert_eq!(pending.status, STATUS_PENDING);
+    let decided = w.svc.request(&ctx(ADMIN), ORG, None).await.unwrap();
+    assert_eq!(decided.status, STATUS_PROVISIONING);
+    assert_eq!(decided.requested_by, OWNER.to_string());
+    assert_eq!(
+        decided.decided_by.as_deref(),
+        Some(ADMIN.to_string().as_str())
+    );
+    assert_eq!(w.runner.started.lock().unwrap().len(), 2);
+
+    // An organization that does not exist is not found.
+    assert!(matches!(
+        w.svc
+            .request(&ctx(ADMIN), Uuid::from_u128(0xdead), None)
+            .await,
+        Err(Denied::NotFound)
+    ));
 }
 
 #[tokio::test]

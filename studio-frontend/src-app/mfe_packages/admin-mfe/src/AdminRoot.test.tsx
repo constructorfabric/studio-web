@@ -28,6 +28,7 @@ vi.mock('./screens/admin/ObjectsSection', () => ({ ObjectsSection: () => 'object
 vi.mock('./screens/admin/views/ViewsSection', () => ({ ViewsSection: () => 'views' }));
 vi.mock('./screens/admin/IdentitiesSection', () => ({ IdentitiesSection: () => 'identities' }));
 vi.mock('./screens/admin/TenantsSection', () => ({ TenantsSection: () => 'tenants' }));
+vi.mock('./screens/admin/GitSpacesSection', () => ({ GitSpacesSection: () => 'git-spaces' }));
 vi.mock('./screens/model/ModelScreen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./screens/model/ModelScreen')>()),
   ModelScreen: ({ level, section: at }: { level: string; section: string | null }) => `model:${level}:${at}`,

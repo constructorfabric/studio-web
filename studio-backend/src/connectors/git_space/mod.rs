@@ -6,8 +6,9 @@
 //! Secret at every start ([`seed`]), or by picking a root Gitea connection in
 //! Admin. An organization's owner asks for a space (Organization › Settings ›
 //! Connections, or the `git_space_request` tool); the request waits in Admin ›
-//! Organizations and in the platform administrator's Inbox; approving it
-//! queues a `connector.git_space_provision` run ([`task`]) that makes, through
+//! Git spaces and in the platform administrator's Inbox. A platform
+//! administrator may also create one for any organization, owned or not,
+//! approved at once (Amendment 1). Approving it queues a `connector.git_space_provision` run ([`task`]) that makes, through
 //! Gitea's API:
 //!
 //! 1. a private organization named after the Studio organization;

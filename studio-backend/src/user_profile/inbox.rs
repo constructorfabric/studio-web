@@ -138,7 +138,7 @@ pub fn failed_run_items(runs: Vec<Value>, me: &str, now: OffsetDateTime) -> Vec<
 
 /// Pending Git space requests (`GET /studio-connector/v1/git-space-requests`
 /// items) as items of the platform administrator's: the shell's own source,
-/// answered in Admin › Organizations. One comes back when it is asked again.
+/// answered in Admin › Git spaces. One comes back when it is asked again.
 pub fn git_space_items(requests: &[Value]) -> Vec<Item> {
     use crate::connectors::git_space::{INBOX_SOURCE, inbox_title};
     requests

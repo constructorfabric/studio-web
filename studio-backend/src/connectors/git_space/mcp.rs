@@ -30,7 +30,8 @@ pub fn tools() -> Vec<Tool> {
                 organization in the installation Git, a service user with write on it, and the \
                 organization's connection to it, made once a platform administrator approves \
                 (or at once, when the platform approves automatically). The organization's \
-                owner only. Asking again answers the request that stands.",
+                owner, or a platform administrator for any organization (owned or not), whose \
+                ask is approved at once. Asking again answers the request that stands.",
             input_schema: || {
                 object(
                     json!({

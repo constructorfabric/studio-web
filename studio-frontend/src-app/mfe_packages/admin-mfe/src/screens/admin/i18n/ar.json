@@ -1033,12 +1033,11 @@
   "int_add_for_org": "إضافة اتصال لـ {organization}",
   "help_label": "حول علامة التبويب هذه",
   "git_space_title": "مساحات Git",
-  "git_space_about": "يطلب مالك المؤسسة مكانًا خاصًا بها في Git الخاص بالتثبيت؛ وبعد الموافقة ينشئ Studio مؤسسة Gitea خاصة ومستخدم خدمة مع رمزه واتصال المؤسسة.",
+  "git_space_about": "المكان الخاص بكل مؤسسة في Git الخاص بالتثبيت. يطلبه مالك المؤسسة ويوافق عليه مسؤول المنصة؛ ويمكن لمسؤول المنصة أيضًا إنشاؤه لأي مؤسسة، لها مالك أو لا. ثم ينشئ Studio مؤسسة Gitea خاصة ومستخدم خدمة مع رمزه واتصال المؤسسة.",
   "git_space_installation": "Git الخاص بالتثبيت: {label} {url}",
   "git_space_from_secret": "من Secret النشر",
   "git_space_no_installation": "لا يوجد Git متصل للتثبيت، لذا لا يمكن لأي مؤسسة طلب مساحة Git.",
   "git_space_auto_approve": "الموافقة على الطلبات تلقائيًا",
-  "git_space_none": "لم تطلب أي مؤسسة مساحة Git.",
   "git_space_approve": "موافقة",
   "git_space_retry": "إعادة المحاولة",
   "git_space_reject": "رفض",
@@ -1048,5 +1047,8 @@
   "git_space_status_provisioning": "قيد الإعداد",
   "git_space_status_ready": "جاهزة",
   "git_space_status_failed": "متوقفة",
-  "git_space_status_rejected": "مرفوضة"
+  "git_space_status_rejected": "مرفوضة",
+  "git_space_status_none": "لا يوجد",
+  "git_space_create": "إنشاء مساحة Git",
+  "git_space_col_state": "مساحة Git"
 }
