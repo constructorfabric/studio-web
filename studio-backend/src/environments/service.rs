@@ -1328,7 +1328,7 @@ impl EnvironmentService {
         }
         let files = self
             .hub
-            .get::<dyn crate::product::port::ProjectFiles>()
+            .get::<dyn crate::project_sources::ProjectRepository>()
             .map_err(|_| {
                 Refusal::Unavailable(
                     "the project's repository is not available in this deployment".into(),
@@ -1359,7 +1359,7 @@ impl EnvironmentService {
         self.organization_of_project(ctx, project).await?;
         let files = self
             .hub
-            .get::<dyn crate::product::port::ProjectFiles>()
+            .get::<dyn crate::project_sources::ProjectRepository>()
             .map_err(|_| {
                 Refusal::Unavailable(
                     "the project's repository is not available in this deployment".into(),
@@ -1455,7 +1455,7 @@ impl EnvironmentService {
         let org = self.organization_of_project(ctx, project).await?;
         let files = self
             .hub
-            .get::<dyn crate::product::port::ProjectFiles>()
+            .get::<dyn crate::project_sources::ProjectRepository>()
             .map_err(|_| {
                 Refusal::Unavailable(
                     "the project's repository is not available in this deployment".into(),
@@ -3365,7 +3365,7 @@ impl EnvironmentService {
         };
         let files = self
             .hub
-            .get::<dyn crate::product::port::ProjectFiles>()
+            .get::<dyn crate::project_sources::ProjectRepository>()
             .map_err(|_| {
                 Refusal::Unavailable(
                     "the project's repository is not available in this deployment".into(),
@@ -4140,7 +4140,7 @@ impl EnvironmentService {
     ) -> Result<research::DeployBasis> {
         let files = self
             .hub
-            .get::<dyn crate::product::port::ProjectFiles>()
+            .get::<dyn crate::project_sources::ProjectRepository>()
             .map_err(|_| {
                 Refusal::Unavailable(
                     "the project's repository is not available in this deployment".into(),
