@@ -16,12 +16,13 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRegistry } from '@gears-frontx/react';
+import { apiRegistry, useQueryCache } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, Checkbox, Input, Switch } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
   TENANT_TYPES,
   TenantRemovalApiService,
+  invalidateOrganizationVendor,
   isNotFound,
   useOrganization,
   type Tenant,
@@ -226,6 +227,7 @@ function CreateOrganization({
   onDone: () => void;
 }) {
   const { t } = useAdmin();
+  const cache = useQueryCache();
   const [name, setName] = useState('');
   const [vendor, setVendor] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -243,7 +245,11 @@ function CreateOrganization({
         parent_id: parentId,
         tenant_type: TENANT_TYPES.organization,
       });
-      if (vendor) await api.setVendor(created.id).fetch({ vendor: true });
+      if (vendor) {
+        await api.setVendor(created.id).fetch({ vendor: true });
+        // The shell's tabs read the flag too (Shared with): read it again.
+        invalidateOrganizationVendor(cache, created.id);
+      }
       setName('');
       setVendor(false);
       onDone();
@@ -317,12 +323,15 @@ function OrganizationCard({
   const [error, setError] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
   const [markingVendor, setMarkingVendor] = useState(false);
+  const cache = useQueryCache();
 
   const markVendor = async (next: boolean) => {
     setMarkingVendor(true);
     setError(null);
     try {
       await api.setVendor(org.id).fetch({ vendor: next });
+      // The shell's tabs read the flag too (Shared with): read it again.
+      invalidateOrganizationVendor(cache, org.id);
       onChanged();
     } catch (e) {
       setError(errText(e));

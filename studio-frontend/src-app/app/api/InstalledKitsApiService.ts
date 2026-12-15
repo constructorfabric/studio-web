@@ -78,6 +78,12 @@ export interface KitMfeManifestList {
   total: number;
 }
 
+/** `GET /studio-kits/v1/catalog`: what the shell reads of it. */
+export interface KitCatalogList {
+  items: { slug: string; available_in_deployment: boolean }[];
+  total: number;
+}
+
 /** An organization, or a project in it: the project's read includes its organization's and the base kits. */
 export interface InstalledScope {
   organizationId?: string;
@@ -101,6 +107,14 @@ export class InstalledKitsApiService extends BaseApiService {
   readonly installed = this.protocol(RestEndpointProtocol).queryWith<InstalledKitsSummary, InstalledScope>(
     (scope) => `/installed-kits?${scopeQuery(scope)}`
   );
+
+  /**
+   * The kits this deployment knows about, each with whether it runs here
+   * (`available_in_deployment`, ADR-0079 §5): a vendor's tab
+   * (`presentation.vendorOnly`) shows wherever its kit runs, installed in the
+   * project or not (ADR-0073 Amendment 4).
+   */
+  readonly catalog = this.protocol(RestEndpointProtocol).query<KitCatalogList>('/catalog?limit=200');
 
   /** The micro-frontends of the kits effective in the scope (ADR-0068 phase 5): `mfe/runtimeKits.ts`. */
   readonly mfeManifests = this.protocol(RestEndpointProtocol).queryWith<KitMfeManifestList, InstalledScope>(

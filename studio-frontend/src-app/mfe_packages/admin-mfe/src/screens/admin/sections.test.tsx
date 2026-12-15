@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { gatewayKey, organizationVendorPath } from '@constructor-studio/mfe-shared';
 import type { CatalogType, OrgMember, PlatformIdentity } from '../../api/types';
 
 // The kit's DataGrid measures its table.
 stubResizeObserver();
 
-const { service, org, calls, openPlace } = vi.hoisted(() => ({
+const { service, org, calls, openPlace, queryCache } = vi.hoisted(() => ({
+  queryCache: { invalidate: vi.fn() },
   openPlace: vi.fn(),
   service: {} as Record<string, unknown>,
   org: { value: { id: 'o1', name: 'Acme' } as { id: string; name: string } | null },
@@ -21,6 +23,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: { getService: () => service },
+  useQueryCache: () => queryCache,
 }));
 
 import { PeopleSection } from './PeopleSection';
@@ -145,6 +148,7 @@ async function shown(selector: string): Promise<HTMLElement> {
 }
 
 beforeEach(() => {
+  queryCache.invalidate.mockClear();
   calls.length = 0;
   openPlace.mockClear();
   org.value = { id: 'o1', name: 'Acme' };
@@ -509,6 +513,8 @@ describe('Organizations', () => {
         expect(calls.find((c) => c.what === 'setVendor')).toEqual({ what: 'setVendor', arg: ['o1'], body: { vendor: true } })
       );
       await waitFor(() => expect(calls.filter((c) => c.what === 'vendor').length).toBeGreaterThan(before));
+      // The shell's tabs follow: its read of the flag (shared cache key) is stale.
+      expect(queryCache.invalidate).toHaveBeenCalledWith(gatewayKey(organizationVendorPath('o1')));
     });
 
     it("takes the flag back from a vendor's card", async () => {
@@ -543,6 +549,7 @@ describe('Organizations', () => {
       await waitFor(() =>
         expect(calls.find((c) => c.what === 'setVendor')).toEqual({ what: 'setVendor', arg: ['o9'], body: { vendor: true } })
       );
+      expect(queryCache.invalidate).toHaveBeenCalledWith(gatewayKey(organizationVendorPath('o9')));
       await waitFor(() => expect(document.querySelector('[data-org-create]')).toBeNull());
     });
 

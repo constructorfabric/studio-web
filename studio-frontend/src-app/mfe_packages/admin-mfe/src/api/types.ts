@@ -229,20 +229,21 @@ export interface Conversion {
 }
 
 /** An organization's logo, as `GET /studio-organizations/v1/logo` answers. */
-/**
- * Whether an organization is a vendor (ADR-0073 Amendment 4): it shares its
- * own product's code with companies, and is offered the project types for a
- * vendor instead of those for a company (`studio-organizations`).
- */
-export interface OrganizationVendor {
-  vendor: boolean;
-}
-
 export interface OrganizationLogo {
   content_type: string;
   /** The image, base64. */
   data: string;
   digest: string;
+}
+
+/**
+ * Whether an organization is a vendor (ADR-0073 Amendment 4), as
+ * `GET /studio-organizations/v1/vendor` answers: a vendor may share any of
+ * its projects' code with companies, and its projects show the vendor-only
+ * tabs (Vendor code's Shared with). Only a platform administrator sets it.
+ */
+export interface OrganizationVendor {
+  vendor: boolean;
 }
 
 /** Workspace settings (AM tenant metadata): only what Secrets reads. */

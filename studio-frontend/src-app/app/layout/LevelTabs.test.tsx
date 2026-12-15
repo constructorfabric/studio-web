@@ -154,10 +154,16 @@ vi.mock('./useProjectType', async (importOriginal) => ({
   useProjectTypeId: () => projectTypeId.value,
 }));
 // Whether the organization in scope is a vendor (useOrganizationVendor.ts): unknown unless a test says otherwise.
-const { orgVendor } = vi.hoisted(() => ({ orgVendor: { value: undefined as boolean | undefined } }));
+// The kits the deployment runs: Vendor code unless a test says otherwise.
+const { orgVendor, vendorAsked, runningKits } = vi.hoisted(() => ({
+  orgVendor: { value: undefined as boolean | undefined },
+  vendorAsked: [] as boolean[],
+  runningKits: { value: new Set(['vendor-code']) as ReadonlySet<string> | null },
+}));
 vi.mock('./useOrganizationVendor', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useOrganizationVendor')>()),
-  useOrganizationVendor: () => orgVendor.value,
+  useOrganizationVendor: (enabled = true) => (vendorAsked.push(enabled), enabled ? orgVendor.value : undefined),
+  useKitsRunningHere: (enabled: boolean) => (enabled ? runningKits.value : null),
 }));
 // The editor's own actions have their suite (EditorActions.test.tsx); here only where they go.
 const { editorShown } = vi.hoisted(() => ({ editorShown: { value: false } }));
@@ -718,8 +724,36 @@ describe('LevelTabs and kits (ADR-0069 §4)', () => {
     projectTypeId.value = 'gts.cf.studio.domain.project.v1~cf.studio.kit_gears_project.project.v1~';
     render(<LevelTabs />);
     expect(screen.queryByText('Shared with')).not.toBeNull();
+    cleanup();
+    // And whichever kits the project has: Vendor code need not be installed
+    // in it, only run in the deployment.
+    installedKits.value = new Set(['gears-project', 'project-git']);
+    render(<LevelTabs />);
+    expect(screen.queryByText('Shared with')).not.toBeNull();
+    cleanup();
+    runningKits.value = new Set(['gears-project']);
+    render(<LevelTabs />);
+    expect(screen.queryByText('Shared with')).toBeNull();
+    runningKits.value = new Set(['vendor-code']);
+    installedKits.value = null;
     projectTypeId.value = undefined;
     orgVendor.value = undefined;
+  });
+
+  it('asks whether the organization is a vendor only where a tab is for vendors only', () => {
+    level.value = 'project';
+    registered.value = [
+      {
+        id: 'ext.activity',
+        domain: SCREEN_DOMAIN,
+        entry: 'entry.activity',
+        presentation: { label: 'Activity', icon: 'lucide:activity', route: '/projects/activity', order: 60, level: 'project', section: 'activity' },
+      },
+    ];
+    vendorAsked.length = 0;
+    render(<LevelTabs />);
+    expect(vendorAsked.length).toBeGreaterThan(0);
+    expect(vendorAsked.every((asked) => !asked)).toBe(true);
   });
 
   it("puts the kit's icon on a tab whose screen names none, and the screen's own where it does (#1081)", () => {

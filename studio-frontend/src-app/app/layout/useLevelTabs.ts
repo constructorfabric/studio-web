@@ -31,7 +31,7 @@ import { screenIdOf, visibleTabs, withModelTabs } from './modelTabs';
 import { useHiddenTabs, useLevelModelTabs, useLevelTenant } from './useModelTabs';
 import { isPlatformAdminLevel, usePlatformAdmin } from './usePlatformAdmin';
 import { projectTypeFits, useProjectTypeId } from './useProjectType';
-import { useOrganizationVendor, vendorFits } from './useOrganizationVendor';
+import { isVendorOnly, useKitsRunningHere, useOrganizationVendor, vendorFits } from './useOrganizationVendor';
 
 /** Whether `item` is the tab of what is mounted. */
 export function isActiveItem(
@@ -125,15 +125,24 @@ export function useLevelTabs(level: ScreenLevel, { scoped = false }: { scoped?: 
   const platformAdmin = usePlatformAdmin();
   // A tab of one of a kit's project types, only in a project of that type.
   const projectType = useProjectTypeId();
-  // A vendor's tab (Shared with), only where the organization is a vendor.
-  const vendor = useOrganizationVendor();
-  const leveled = (isPlatformAdminLevel(level) && !platformAdmin ? [] : resolveLevelMenu(registered, level)).filter(
-    (ext) => (level !== 'project' || projectTypeFits(ext, projectType)) && vendorFits(ext, vendor)
+  const menu = isPlatformAdminLevel(level) && !platformAdmin ? [] : resolveLevelMenu(registered, level);
+  // A vendor's tab (Shared with), only where the organization is a vendor and
+  // the deployment runs the tab's kit (ADR-0073 Amendment 4); asked only when
+  // the level has one.
+  const vendorTabs = menu.some(isVendorOnly);
+  const vendor = useOrganizationVendor(vendorTabs);
+  const running = useKitsRunningHere(vendorTabs && vendor === true);
+  const leveled = menu.filter(
+    (ext) => (level !== 'project' || projectTypeFits(ext, projectType)) && vendorFits(ext, vendor, running)
   );
   const types = useInstalledTypes(leveled.some((ext) => typesNeeded(ext).length > 0));
   const modelTabs = useLevelModelTabs(level);
   const all = withModelTabs(
-    leveled.filter((ext) => screenShows(ext, installed, types) && offeredTo(ext, platformAdmin)),
+    // A vendor's tab is the organization's, whichever kits the project has:
+    // its kit need not be installed there.
+    leveled.filter(
+      (ext) => screenShows(ext, isVendorOnly(ext) ? null : installed, types) && offeredTo(ext, platformAdmin)
+    ),
     registered,
     level,
     modelTabs
