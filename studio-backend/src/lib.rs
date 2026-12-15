@@ -42,7 +42,6 @@ mod insight; // integration seam to Constructor Insight (external decision-intel
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
-mod mna;
 mod model_metadata; // tenant documents a gear keeps (account-management metadata), held as domain objects
 mod model_sweep; // moves every tenant's records into (or back out of) the domain model at start // M&A due diligence's function: a kit gear on the kit-runtime port (ADR-0079)
 // keycloak-idp-plugin is the official cf-gears-keycloak-idp-plugin (linked in
@@ -513,7 +512,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 23] = [
+    const REST_MODULES: [(&str, &str); 24] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
@@ -533,6 +532,10 @@ mod operation_docs_tests {
         ("insight", include_str!("insight/rest.rs")),
         ("kit_registry", include_str!("kit_registry/rest.rs")),
         ("llm_proxy", include_str!("llm_proxy/rest.rs")),
+        (
+            "mna-kit",
+            include_str!("../../kits/mna/backend/src/rest.rs"),
+        ),
         ("notify", include_str!("notify/rest.rs")),
         ("product", include_str!("product/rest.rs")),
         ("reports", include_str!("reports/rest.rs")),

@@ -194,10 +194,19 @@ impl Gear for StudioOrganizationsGear {
         // A project's sources and their synced files, for a kit whose backend
         // is a crate of its own (studio_kit_ports::project): published at
         // init, read per call.
+        let sources = Arc::new(crate::project_sources::HubProjectSources(ctx.client_hub()));
         ctx.client_hub()
-            .register::<dyn studio_kit_ports::project::ProjectSources>(Arc::new(
-                crate::project_sources::HubProjectSources(ctx.client_hub()),
-            ));
+            .register::<dyn studio_kit_ports::project::ProjectSources>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::ProjectSources>
+            );
+        // Its configuration (owner, sources and branches) and its sources'
+        // history, for the same (#1201: M&A due diligence's evidence).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::project::ProjectConfigs>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::ProjectConfigs>
+            );
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::project::SourceHistory>(sources);
         // A project's home repository and its files, for a gear that builds
         // or reads the project's code (the delivery kit's own build): the
         // core's, so no kit's gear has to run for it (#1199).

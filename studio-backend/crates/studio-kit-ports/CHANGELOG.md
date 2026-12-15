@@ -13,6 +13,25 @@ kit pins too.
 
 ## [Unreleased]
 
+New ports for the M&A due diligence kit's crate (`mna-kit`, #1201). The next
+release is 0.2.0: the crate now pins `cf-gears-toolkit =0.16.0` (without
+default features) and `cf-gears-toolkit-canonical-errors =0.11.0`, the pins
+a kit gear has already.
+
+- `runtime`: the kit-runtime port (ADR-0079 §4) for a kit's own crate.
+  `KitFunction` (collected by studio-kits, which mounts its routes held to
+  the kit's `kit.json` claims), `KitRoutes`, `KitHost`, `KitObjects` (a kit's
+  state in a project: `applies` answers a `KitScope`, through which the
+  project's own object and the kit's types, by their overlay names, are read
+  and written), `ProjectAccess` (whether a caller reaches a project),
+  `Refusal` with `DOMAIN_EDIT_REQUIRED`, `ProjectKitQuery`, `GEAR` and
+  `functions`. Every call takes the caller and ids; no store or model type
+  is named, so the layers of ADR-0070 fit behind it later.
+- `project`: `ProjectConfigs` (a project's owner and its sources with their
+  branches, `ProjectConfig` and `ConfiguredSource`) and `SourceHistory` (a
+  source's commit authors from this server's checkout), both filled by the
+  core on the ClientHub.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

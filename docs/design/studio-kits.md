@@ -1114,10 +1114,12 @@ thesis, `deal_phase`, IC date, recommendation, conditions, sign-off), with
 findings, risks and open questions as the kit's own types
 (`gts.cf.studio.kit.mna.*`). It creates a project in `modernize` mode taking
 `sources` only; its next steps connect the target's repositories, fill in the
-thesis (`done_when: field:thesis`) and review the evidence. Its function is
-compiled in (`src/mna`, a kit gear on the kit-runtime port; routes under
-`/studio-kits/v1/mna/`, MCP `mna_*`), its screen is `mna-mfe`'s Project ›
-Deal; the deal lead who signs off is the project's owner. The design, the
+thesis (`done_when: field:thesis`) and review the evidence. The kit lives in
+`kits/mna/` (#1201): its `kit.json`, its function as the crate `mna-kit`
+(`kits/mna/backend/`, a kit function on the kit-runtime port,
+`studio_kit_ports::runtime`; routes under `/studio-kits/v1/mna/`, MCP
+`mna_*`) and its screen, `mna-mfe` (`kits/mna/mfe/`), Project › Deal; the
+deal lead who signs off is the project's owner. The design, the
 evidence summary and the follow-ups: [`mna-kit.md`](mna-kit.md)
 (`cpt-studio-design-kits-mna`).
 
@@ -1174,7 +1176,10 @@ for a digest until #1159. Three additions make that usable:
   no screens (`KIT_STUDIO_INCOMPATIBLE`); none named runs in every Studio.
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
-  `kits/vendor-code/backend`, `kits/spec-graph/backend`). The ports crate is
+  `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`;
+  a built-in kit's function, mounted on studio-kits, registers the port's
+  `runtime::KitFunction` and reads its kit's state in a project through
+  `runtime::KitObjects`). The ports crate is
   released as a tag of this repository, `studio-kit-ports-v<version>`
   (`.github/workflows/studio-kit-ports-release.yml`, the crate's
   `CHANGELOG.md`), and a kit's repository names it by that tag. A kit's

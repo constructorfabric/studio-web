@@ -77,3 +77,56 @@ pub trait ProjectSources: Send + Sync + 'static {
             .map(|(_, text)| text))
     }
 }
+
+/// One of a project's Git sources as its configuration names it, with the
+/// branch it is checked out at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfiguredSource {
+    /// `owner/repo` (or a GitLab group path) on the provider.
+    pub full_path: String,
+    /// The branch it is checked out at; the repository's default when `None`.
+    pub branch: Option<String>,
+}
+
+/// What a project's configuration says, as a kit reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectConfig {
+    /// Who owns the project, a subject id, set when it was created; `None`
+    /// when the configuration names nobody.
+    pub owner_id: Option<String>,
+    /// Its Git sources, in the project's order.
+    pub sources: Vec<ConfiguredSource>,
+}
+
+/// A project's configuration (#1201). Filled by the core
+/// (studio-organizations), which reads it from account-management as the
+/// caller.
+#[async_trait]
+pub trait ProjectConfigs: Send + Sync + 'static {
+    /// The project's configuration, read with `ctx`: `Ok(None)` when it has
+    /// none, `Err` with the reason, in words, when it could not be read.
+    async fn config(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Option<ProjectConfig>, String>;
+}
+
+/// The history of a project's sources, from this server's checkout of each
+/// (never the provider) (#1201). Filled by the core over the checkout port
+/// the syncing kit fills.
+#[async_trait]
+pub trait SourceHistory: Send + Sync + 'static {
+    /// Commit authors of source `full_path` (`owner/repo`, any case) by their
+    /// number of commits, most first, over its newest `max_commits` commits:
+    /// `(author, commits)`, an author being the commit's name, not a host
+    /// login. `Err` with the reason, in words, when the source was never
+    /// synced to this server or its history could not be read.
+    async fn authors(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        full_path: &str,
+        max_commits: usize,
+    ) -> Result<Vec<(String, u64)>, String>;
+}

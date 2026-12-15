@@ -104,7 +104,7 @@ kit's gear registers in its own module, so adding a kit changes no core file.
 | **API domains** | the first path segment of its REST API, for the API-contract lint | ported: kits register `ApiDomain` (inventory); `api_contract::DOMAINS` lists only the core's |
 | **Command line** | a `studio-backend` subcommand that runs before the configuration is read | ported: kits register `CliCommand` (inventory): the build Job's steps, `research-emulator` |
 | **Catalogue model types** | the model types its catalogue node types become | ported: `HeldNodeTypes.entities` (inventory, studio-product's two) |
-| **Kit runtime** | a built-in kit's function: its routes on studio-kits, what it registers on the hub | ported: `mna` and `project_lifecycle` register `KitFunction` (inventory, `kit_registry/runtime.rs`) and read the kits and the project's object through `KitRuntime`; studio-kits mounts a function's routes only where its `kit.json` claims them (a write in its `gears`, a read in `permissions.reads`) and refuses to start otherwise |
+| **Kit runtime** | a built-in kit's function: its routes on studio-kits, what it registers on the hub | ported: `project_lifecycle` registers `KitFunction` (inventory, `kit_registry/runtime.rs`) and reads the kits and the project's object through `KitRuntime`; `mna`, a crate of its own, registers the port's `studio_kit_ports::runtime::KitFunction` and reads its kit's state in a project through `KitObjects` (#1201); studio-kits mounts a function's routes only where its `kit.json` claims them (a write in its `gears`, a read in `permissions.reads`) and refuses to start otherwise |
 
 In process a port is a static registration (`inventory`); for a kit's gear
 beside Studio it is the directory (ADR-0077 §6).
@@ -199,12 +199,17 @@ By folder under `studio-backend/src/`:
   the gears-matcher service, ADR-0076; its routes and tools are claimed in
   studio-product), `research_emulator` (constructor-research: the stand-in
   for Constructor Research, ADR-0049, contributed as a `CliCommand`), and
-  `mna` (mna) and `project_lifecycle` (project-lifecycle), the built-in
-  kits' functions on the kit-runtime port.
+  `project_lifecycle` (project-lifecycle), a built-in kit's function on the
+  kit-runtime port.
+- **Kits in their own folder** (`kits/<slug>/`: `kit.json`, `backend/` a
+  crate of its own on `studio-kit-ports`, `mfe/`): `vendor-code`
+  (studio-vendor-code), `spec-graph` (studio-spec-graph) and `mna` (the
+  built-in kit's function on the kit-runtime port, the crate `mna-kit`,
+  #1201).
 
-Each kit is described by its built-in `kit.json` (`kit_registry/builtin/`:
-screens, model, inbox, MCP tools, claims), and reaches the core only through
-the ports of §4.
+Each kit is described by its built-in `kit.json` (`kit_registry/builtin/`, or
+`kits/<slug>/kit.json` for a kit in its own folder: screens, model, inbox,
+MCP tools, claims), and reaches the core only through the ports of §4.
 
 ## Migration order
 
@@ -237,6 +242,15 @@ the ports of §4.
    project as a kit reads it (`project::ProjectReach`, filled by Project
    model's documents gear; `project::ProjectSources`, filled by the core over
    the project's config and the checkout port).
+   Done for M&A due diligence too (#1201): `kits/mna/backend/` is the crate
+   `mna-kit`, the first built-in kit's *function* out of the core. The ports
+   grew the kit-runtime port (`studio_kit_ports::runtime`: `KitFunction`,
+   `KitRoutes`, `KitHost`; `KitObjects`, a kit's state in a project behind
+   a `KitScope`, its types by their overlay names; `ProjectAccess`;
+   `Refusal`, answered as studio-kits answers it) and two project ports
+   (`project::ProjectConfigs`, a project's owner and sources;
+   `project::SourceHistory`, a source's authors from this server's checkout),
+   each taking a caller and ids, so ADR-0070's layers fit behind them.
 
 ## Consequences
 

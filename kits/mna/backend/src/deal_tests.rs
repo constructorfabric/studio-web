@@ -1,11 +1,13 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use studio_kit_ports::runtime::KitObject;
 
 use super::*;
-use crate::kit_registry::testing::{ADMIN, ORG, PROJECT, installer_over, runtime_of};
 
+const ORG: Uuid = Uuid::from_u128(0x0e9);
+const PROJECT: Uuid = Uuid::from_u128(0x9e0);
 /// The project's owner: the deal lead.
 const LEAD: Uuid = Uuid::from_u128(0x1ead);
 const ANALYST: Uuid = Uuid::from_u128(0xa7a1);
@@ -13,14 +15,14 @@ const ANALYST: Uuid = Uuid::from_u128(0xa7a1);
 /// The project's config and each source's contributors.
 #[derive(Default)]
 struct Projects {
-    config: Option<Value>,
-    /// By `full_path`; absent is a provider that refuses.
+    config: Option<ProjectConfig>,
+    /// By `full_path`; absent is a checkout that cannot be read.
     contributors: HashMap<String, Vec<(String, u64)>>,
 }
 
 #[async_trait]
 impl DealProjects for Projects {
-    async fn config(&self, _: &SecurityContext, _: Uuid) -> Result<Option<Value>, String> {
+    async fn config(&self, _: &SecurityContext, _: Uuid) -> Result<Option<ProjectConfig>, String> {
         Ok(self.config.clone())
     }
 
@@ -28,7 +30,7 @@ impl DealProjects for Projects {
         &self,
         _: &SecurityContext,
         _: Uuid,
-        source: &ProjectSource,
+        source: &ConfiguredSource,
     ) -> Result<Vec<(String, u64)>, String> {
         self.contributors
             .get(&source.full_path)
@@ -51,6 +53,79 @@ impl GearReads for Reads {
     }
 }
 
+/// The kit's state in memory: where it applies, the project's object, and
+/// its objects by `(type, key)`. The real one is studio-kits' over the
+/// organization's model, tested in the core (`kit_registry/mna_kit_tests.rs`).
+#[derive(Default)]
+struct Memory {
+    installed: bool,
+    project: Mutex<Option<Value>>,
+    objects: Mutex<Vec<(String, String, Value)>>,
+}
+
+fn instance(type_name: &str, key: &str) -> String {
+    format!("{type_name}/{key}")
+}
+
+#[async_trait]
+impl KitObjects for Memory {
+    async fn applies(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        kit: &str,
+    ) -> Result<Option<KitScope>, Refusal> {
+        assert_eq!(kit, SLUG);
+        Ok(self
+            .installed
+            .then(|| KitScope::new(kit, ORG, project, ctx.clone())))
+    }
+
+    async fn project_object(&self, _: &KitScope) -> Result<Option<Value>, Refusal> {
+        Ok(self.project.lock().unwrap().clone())
+    }
+
+    async fn put_project_object(&self, _: &KitScope, payload: Value) -> Result<(), Refusal> {
+        *self.project.lock().unwrap() = Some(payload);
+        Ok(())
+    }
+
+    async fn list(&self, _: &KitScope, type_name: &str) -> Result<Vec<KitObject>, Refusal> {
+        Ok(self
+            .objects
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(t, _, _)| t == type_name)
+            .map(|(t, k, v)| KitObject {
+                instance_id: instance(t, k),
+                payload: v.clone(),
+            })
+            .collect())
+    }
+
+    async fn upsert(
+        &self,
+        _: &KitScope,
+        type_name: &str,
+        key: &str,
+        payload: Value,
+    ) -> Result<(), Refusal> {
+        let mut all = self.objects.lock().unwrap();
+        all.retain(|(t, k, _)| !(t == type_name && k == key));
+        all.push((type_name.to_owned(), key.to_owned(), payload));
+        Ok(())
+    }
+
+    async fn delete(&self, _: &KitScope, instance_id: &str) -> Result<(), Refusal> {
+        self.objects
+            .lock()
+            .unwrap()
+            .retain(|(t, k, _)| instance(t, k) != instance_id);
+        Ok(())
+    }
+}
+
 fn caller(subject: Uuid) -> SecurityContext {
     SecurityContext::builder()
         .subject_id(subject)
@@ -61,28 +136,30 @@ fn caller(subject: Uuid) -> SecurityContext {
         .unwrap()
 }
 
-fn config() -> Value {
-    json!({
-        "owner_id": LEAD.to_string(),
-        "project_type_kit": "mna",
-        "sources": [
-            { "connection_id": Uuid::from_u128(7).to_string(), "full_path": "target/api",
-              "clone_url": "https://github.com/target/api.git", "branch": "main" },
-            { "connection_id": Uuid::from_u128(7).to_string(), "full_path": "target/web",
-              "clone_url": "https://github.com/target/web.git" }
-        ]
-    })
+fn config() -> ProjectConfig {
+    ProjectConfig {
+        owner_id: Some(LEAD.to_string()),
+        sources: vec![
+            ConfiguredSource {
+                full_path: "target/api".into(),
+                branch: Some("main".into()),
+            },
+            ConfiguredSource {
+                full_path: "target/web".into(),
+                branch: None,
+            },
+        ],
+    }
 }
 
-async fn setup(projects: Projects, install: bool) -> Mna {
-    let installer = installer_over(crate::domain_model::port::in_memory());
-    if install {
-        installer
-            .install_for_project(&caller(ADMIN), PROJECT, SLUG, None)
-            .await
-            .expect("a project type installs for one project");
-    }
-    Mna::new(runtime_of(&installer), Arc::new(projects))
+fn setup(projects: Projects, install: bool) -> Mna {
+    Mna::new(
+        Arc::new(Memory {
+            installed: install,
+            ..Memory::default()
+        }),
+        Arc::new(projects),
+    )
 }
 
 fn with_config() -> Projects {
@@ -180,7 +257,7 @@ fn an_item_is_checked_before_it_is_stored() {
 
 #[tokio::test]
 async fn where_the_kit_does_not_apply_there_is_no_deal_and_nothing_is_written() {
-    let mna = setup(with_config(), false).await;
+    let mna = setup(with_config(), false);
     let deal = mna.deal(&caller(LEAD), PROJECT).await.unwrap();
     assert!(!deal.installed);
     assert_eq!(deal.phases.len(), 4, "the vocabulary is still said");
@@ -216,7 +293,7 @@ async fn where_the_kit_does_not_apply_there_is_no_deal_and_nothing_is_written() 
 
 #[tokio::test]
 async fn a_deal_is_the_project_s_fields_and_only_its_lead_signs_it_off() {
-    let mna = setup(with_config(), true).await;
+    let mna = setup(with_config(), true);
     let lead = caller(LEAD);
     let analyst = caller(ANALYST);
 
@@ -355,12 +432,11 @@ async fn a_deal_is_the_project_s_fields_and_only_its_lead_signs_it_off() {
 async fn a_project_without_an_owner_has_no_deal_lead() {
     let mna = setup(
         Projects {
-            config: Some(json!({"sources": []})),
+            config: Some(ProjectConfig::default()),
             ..Projects::default()
         },
         true,
-    )
-    .await;
+    );
     let deal = mna.deal(&caller(LEAD), PROJECT).await.unwrap();
     assert_eq!(deal.deal_lead, None);
     assert!(!deal.may_sign_off);
@@ -368,7 +444,7 @@ async fn a_project_without_an_owner_has_no_deal_lead() {
 
 #[tokio::test]
 async fn findings_risks_and_questions_are_the_deal_s_objects() {
-    let mna = setup(with_config(), true).await;
+    let mna = setup(with_config(), true);
     let who = caller(ANALYST);
 
     let finding = mna
@@ -498,7 +574,7 @@ async fn the_evidence_says_where_each_number_came_from_and_never_invents_one() {
             ("cy".into(), 10),
         ],
     );
-    let mna = setup(projects, true).await;
+    let mna = setup(projects, true);
     let who = caller(ANALYST);
     mna.save_item(
         &who,
@@ -599,12 +675,14 @@ async fn the_evidence_says_where_each_number_came_from_and_never_invents_one() {
 async fn evidence_without_repositories_says_so() {
     let mna = setup(
         Projects {
-            config: Some(json!({"owner_id": LEAD.to_string()})),
+            config: Some(ProjectConfig {
+                owner_id: Some(LEAD.to_string()),
+                sources: Vec::new(),
+            }),
             ..Projects::default()
         },
         true,
-    )
-    .await;
+    );
     let mut reads = Reads::default();
     reads.0.insert(
         "/studio-organizations/v1/rollups",
@@ -617,18 +695,4 @@ async fn evidence_without_repositories_says_so() {
     assert_eq!(fact(&e, "specs_checked").value, Some(4.0));
     assert_eq!(fact(&e, "specs_failing").value, Some(1.0));
     assert!(!fact(&e, "spec_findings_open").available, "null is unknown");
-}
-
-/// Every route the kit's function serves is one its kit.json claims: the
-/// claimed-route gate studio-kits mounts it through lets it in.
-#[tokio::test]
-async fn the_kit_s_routes_pass_the_claimed_route_gate() {
-    let routes = super::super::Routes {
-        mna: Arc::new(setup(Projects::default(), false).await),
-        access: crate::kit_registry::testing::anyone(),
-    };
-    let openapi = toolkit::api::OpenApiRegistryImpl::new();
-    let _mounted: axum::Router =
-        crate::kit_registry::runtime::mount(SLUG, &routes, axum::Router::new(), &openapi)
-            .expect("every route of M&A due diligence is claimed");
 }
