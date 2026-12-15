@@ -107,6 +107,8 @@ inventory = "0.3"
 tracing = "0.1"
 tokio-util = "0.7"
 toml_edit = "0.25"
+# A kit's `studio` range against this Studio's version (kit_registry::manifest).
+semver = "1"
 utoipa = "5"
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 # Invitation tokens are stored as digests, never as themselves: a read of the

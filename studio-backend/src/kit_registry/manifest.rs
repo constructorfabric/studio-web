@@ -54,6 +54,32 @@ pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// older kit would break on needs a new major of the shell's packages.
 pub const KIT_API: u32 = 1;
 
+/// This Studio's version, which a kit's `studio` range is held against
+/// (#1155, #1200): the backend's own (`cf-studio-backend`), the one
+/// `studio-backend --version` prints and the built-in kits carry.
+pub const STUDIO_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Whether a kit's `studio` range admits Studio `version`: a kit that names
+/// none runs in every Studio. A range that does not read admits nothing
+/// ([`check`] refuses such a manifest before it is asked).
+pub fn studio_range_admits(range: Option<&str>, version: &str) -> bool {
+    let Some(range) = range else {
+        return true;
+    };
+    match (
+        semver::VersionReq::parse(range.trim()),
+        semver::Version::parse(version),
+    ) {
+        (Ok(req), Ok(version)) => req.matches(&version),
+        _ => false,
+    }
+}
+
+/// Whether a kit's `studio` range admits this Studio ([`STUDIO_VERSION`]).
+pub fn studio_admits(range: Option<&str>) -> bool {
+    studio_range_admits(range, STUDIO_VERSION)
+}
+
 /// What a `kit.json` says, as written. Also what an organization's shelf
 /// keeps of a kit: the manifest at the pinned commit, so describing the kit
 /// later reads nothing.
@@ -83,6 +109,13 @@ pub struct KitManifest {
     /// The kit API it was built for ([`KIT_API`]); absent reads as 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kit_api: Option<u32>,
+    /// The Studio versions the kit was built for, a semver range in Cargo's
+    /// syntax (`">=0.1.0, <0.3.0"`, `"^0.1"`), held against
+    /// [`STUDIO_VERSION`]: a kit outside it is not added to a shelf, not
+    /// installed and shows no screens (`KIT_STUDIO_INCOMPATIBLE`). Absent
+    /// runs in every Studio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<String>,
     /// Says the kit is a project type. Only a cache: a kit is a project type
     /// when its `model` derives a type of its own from the core Project type
     /// (ADR-0073, [`KitManifest::project_subtype`]), and a manifest that says
@@ -1089,6 +1122,13 @@ fn check(m: &KitManifest, shelf: Shelf) -> Result<(), String> {
         return Err(format!(
             "{KIT_JSON}: kit_api {api} is not one this Studio offers (1..={KIT_API}): the kit \
              was built for a newer Studio"
+        ));
+    }
+    if let Some(range) = m.studio.as_deref()
+        && let Err(e) = semver::VersionReq::parse(range.trim())
+    {
+        return Err(format!(
+            "{KIT_JSON}: `studio` `{range}` is not a semver range (`>=0.1.0, <0.3.0`, `^0.1`): {e}"
         ));
     }
     let slug = normalize_slug(&m.slug).map_err(|e| format!("{KIT_JSON}: {e}"))?;

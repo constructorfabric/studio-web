@@ -59,6 +59,34 @@ pub fn edition_refusal(manifest: &KitManifest) -> Option<Refusal> {
     })
 }
 
+/// The `failed_precondition` kind for a shelf kit whose `studio` range does
+/// not admit this Studio's version (#1155, #1200): not added, not installed.
+pub const KIT_STUDIO_INCOMPATIBLE: &str = "KIT_STUDIO_INCOMPATIBLE";
+
+/// The refusal for a shelf kit `manifest` built for other Studio versions
+/// than this one, if it was.
+pub fn studio_refusal(manifest: &KitManifest) -> Option<Refusal> {
+    let range = manifest.studio.as_deref()?;
+    (!super::manifest::studio_admits(Some(range))).then(|| {
+        Refusal::Precondition(
+            "kit",
+            format!(
+                "`{}` is built for Studio {range}, and this Studio is {}: install a version of \
+                 the kit built for it",
+                manifest.slug,
+                super::manifest::STUDIO_VERSION
+            ),
+            KIT_STUDIO_INCOMPATIBLE,
+        )
+    })
+}
+
+/// Why a shelf kit `manifest` does not run in this deployment: another
+/// edition, or another Studio version. `None` when it runs.
+pub fn deployment_refusal(manifest: &KitManifest) -> Option<Refusal> {
+    edition_refusal(manifest).or_else(|| studio_refusal(manifest))
+}
+
 /// One kit on an organization's shelf, as stored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShelfKit {
@@ -322,7 +350,7 @@ pub fn shelf_kit_on(
     if taken(&manifest.slug) {
         return Err(Refusal::SlugTaken(manifest.slug));
     }
-    if let Some(refusal) = edition_refusal(&manifest) {
+    if let Some(refusal) = deployment_refusal(&manifest) {
         return Err(refusal);
     }
     // One type, tool or write route, one kit (ADR-0071 §1): what a built-in
@@ -736,7 +764,7 @@ impl KitInstaller {
             return Ok(());
         }
         match self.pinned_manifest(org, &kit.slug, version).await? {
-            Some(manifest) => edition_refusal(&manifest).map_or(Ok(()), Err),
+            Some(manifest) => deployment_refusal(&manifest).map_or(Ok(()), Err),
             None => Ok(()),
         }
     }

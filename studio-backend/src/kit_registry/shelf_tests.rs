@@ -571,3 +571,47 @@ async fn a_kit_built_for_a_newer_kit_api_is_refused() {
         .await
         .unwrap();
 }
+
+/// #1200: a kit built for other Studio versions (`studio`) is not added to a
+/// shelf and not installed, with a reason naming both versions; one whose
+/// range admits this Studio is.
+#[tokio::test]
+async fn a_kit_built_for_another_studio_is_refused() {
+    use super::super::manifest::STUDIO_VERSION;
+    let (installer, repo) = setup("ops");
+    let admin = caller(ADMIN, ORG);
+    *repo.body.lock().unwrap() = manifest_with("ops", r#", "studio": ">=999.0.0""#);
+    let refused = installer.add_shelf_kit(&admin, ORG, source()).await;
+    match refused {
+        Err(Refusal::Precondition(_, why, KIT_STUDIO_INCOMPATIBLE)) => {
+            assert!(
+                why.contains(">=999.0.0") && why.contains(STUDIO_VERSION),
+                "{why}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    *repo.body.lock().unwrap() =
+        manifest_with("ops", &format!(r#", "studio": "^{STUDIO_VERSION}""#));
+    let added = installer
+        .add_shelf_kit(&admin, ORG, source())
+        .await
+        .unwrap();
+    assert_eq!(added.manifest.studio, Some(format!("^{STUDIO_VERSION}")));
+    installer
+        .install_for_organization(&admin, ORG, "ops", None)
+        .await
+        .unwrap();
+}
+
+/// #1200: a `studio` that is not a semver range does not read.
+#[tokio::test]
+async fn a_studio_range_that_does_not_read_is_refused() {
+    let (installer, repo) = setup("ops");
+    let admin = caller(ADMIN, ORG);
+    *repo.body.lock().unwrap() = manifest_with("ops", r#", "studio": "the latest""#);
+    assert!(matches!(
+        installer.preview_shelf_kit(&admin, ORG, source()).await,
+        Err(Refusal::Invalid(why)) if why.contains("`studio`")
+    ));
+}

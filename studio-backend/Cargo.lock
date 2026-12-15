@@ -2688,6 +2688,7 @@ dependencies = [
  "schemars 1.2.2",
  "sea-orm",
  "secrecy",
+ "semver",
  "serde",
  "serde_json",
  "serde_yaml",
