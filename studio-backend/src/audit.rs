@@ -16,7 +16,6 @@
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 
