@@ -116,6 +116,8 @@ describe('KitContentsSection', () => {
     const gear = document.querySelector('[data-kit-gear-use="studio-kits"]') as HTMLElement;
     expect(within(gear).getByText('contents_gear_claims')).toBeTruthy();
     expect(within(gear).getByText('contents_gear_calls')).toBeTruthy();
+    // It syncs whatever the kit's installations: no sync-only mark.
+    expect(within(gear).queryByText('contents_gear_sync_only')).toBeNull();
     // The kit.gdl is marked rendered, and from what.
     expect(screen.getByText("contents_gdl_rendered(the built-in kit.json and Studio's screens)")).toBeTruthy();
   });

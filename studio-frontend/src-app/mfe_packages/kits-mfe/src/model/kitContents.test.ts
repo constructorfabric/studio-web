@@ -60,11 +60,25 @@ describe('kit contents', () => {
         gear: 'studio-environments',
         claims: true,
         calls: true,
+        syncOnlyWithKit: false,
         types: ['research-project'],
         tools: ['research_projects'],
       },
-      { gear: 'studio-usage', claims: false, calls: true, types: [], tools: [] },
+      { gear: 'studio-usage', claims: false, calls: true, syncOnlyWithKit: false, types: [], tools: [] },
     ]);
+  });
+
+  it('marks a gear whose claim syncs only where the kit applies', () => {
+    const builds: KitContents = {
+      ...EMPTY,
+      gears: [
+        { gear: 'studio-artifact-ingest', types: ['ci-run'], mcp_tools: [], routes: [], sync_only_with_kit: false },
+        { gear: 'studio-artifact-ingest', types: ['product-build'], mcp_tools: [], routes: [], sync_only_with_kit: true },
+      ],
+    };
+    const [use] = gearsOf(builds);
+    expect(use.syncOnlyWithKit).toBe(true);
+    expect(use.types).toEqual(['ci-run', 'product-build']);
   });
 
   it('names the archive as the server does: a commit shortened', () => {

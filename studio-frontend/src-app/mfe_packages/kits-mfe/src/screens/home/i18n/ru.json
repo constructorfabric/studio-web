@@ -254,6 +254,8 @@
   "contents_gears": "На какие gears опирается",
   "contents_gear_claims": "забирает",
   "contents_gear_calls": "вызывает",
+  "contents_gear_sync_only": "синхронизирует только там, где установлен",
+  "contents_gear_sync_only_hint": "Gear не синхронизирует то, что забирает этот kit, там, где kit не применяется: после установки эти данные появятся со следующей синхронизации.",
   "contents_inbox": "Источники Inbox",
   "contents_rules": "Правила",
   "contents_functions": "Функции",

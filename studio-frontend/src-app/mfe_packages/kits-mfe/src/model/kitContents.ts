@@ -55,6 +55,12 @@ export interface GearUse {
   claims: boolean;
   /** Its permissions name routes of the gear. */
   calls: boolean;
+  /**
+   * A claim of the gear opts in to `sync_only_with_kit` (ADR-0071 §4): the gear skips its sync of
+   * the claimed types where the kit does not apply, so their data starts from the next sync after
+   * an install.
+   */
+  syncOnlyWithKit: boolean;
   types: string[];
   tools: string[];
 }
@@ -65,7 +71,7 @@ export function gearsOf(c: KitContents): GearUse[] {
   const at = (gear: string) => {
     let use = out.get(gear);
     if (!use) {
-      use = { gear, claims: false, calls: false, types: [], tools: [] };
+      use = { gear, claims: false, calls: false, syncOnlyWithKit: false, types: [], tools: [] };
       out.set(gear, use);
     }
     return use;
@@ -73,6 +79,7 @@ export function gearsOf(c: KitContents): GearUse[] {
   for (const claim of c.gears ?? []) {
     const use = at(claim.gear);
     use.claims = true;
+    use.syncOnlyWithKit ||= claim.sync_only_with_kit;
     use.types.push(...claim.types);
     use.tools.push(...claim.mcp_tools);
   }
