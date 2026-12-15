@@ -22,6 +22,20 @@ export interface RepositorySection {
   deployers: MapNode[];
 }
 
+/** What the project's pipelines take from elsewhere, and what its parts run on. */
+export interface SharedSection {
+  ci: MapNode[];
+  infrastructure: MapNode[];
+}
+
+/** The project-wide nodes: shared CI definitions and infrastructure. */
+export function shared(map: DependencyMap): SharedSection {
+  return {
+    ci: map.nodes.filter((n) => n.kind === 'ci-definition'),
+    infrastructure: map.nodes.filter((n) => n.kind === 'infrastructure'),
+  };
+}
+
 /** Each repository in the project's order, with what was found in it. */
 export function sections(map: DependencyMap): RepositorySection[] {
   return map.repositories.map((repository) => {
@@ -47,12 +61,33 @@ export interface Relations {
   usedBy: Related[];
   deployedBy: Related[];
   deploys: Related[];
+  /** The infrastructure it needs (`uses`, from it). */
+  uses: Related[];
+  /** The parts that need it (`uses`, to it). */
+  neededBy: Related[];
+  /** The shared CI definitions a pipeline includes. */
+  includes: Related[];
+  /** The pipelines that include a shared CI definition. */
+  includedBy: Related[];
 }
 
-/** What node `id` depends on, what depends on it, what deploys it and what it deploys. */
+/**
+ * What node `id` depends on, what depends on it, what deploys it, what it
+ * deploys, the infrastructure it needs (or the parts that need it) and the
+ * shared CI definitions it includes (or the pipelines that include it).
+ */
 export function relations(map: DependencyMap, id: string): Relations {
   const byId = new Map(map.nodes.map((n) => [n.id, n]));
-  const out: Relations = { dependsOn: [], usedBy: [], deployedBy: [], deploys: [] };
+  const out: Relations = {
+    dependsOn: [],
+    usedBy: [],
+    deployedBy: [],
+    deploys: [],
+    uses: [],
+    neededBy: [],
+    includes: [],
+    includedBy: [],
+  };
   const push = (list: Related[], otherId: string, edge: MapEdge) => {
     const node = byId.get(otherId);
     if (node) list.push({ node, via: edge.via });
@@ -64,12 +99,18 @@ export function relations(map: DependencyMap, id: string): Relations {
     } else if (e.kind === 'deployed-by') {
       if (e.from === id) push(out.deployedBy, e.to, e);
       if (e.to === id) push(out.deploys, e.from, e);
+    } else if (e.kind === 'uses') {
+      if (e.from === id) push(out.uses, e.to, e);
+      if (e.to === id) push(out.neededBy, e.from, e);
+    } else if (e.kind === 'includes') {
+      if (e.from === id) push(out.includes, e.to, e);
+      if (e.to === id) push(out.includedBy, e.from, e);
     }
   }
   return out;
 }
 
-/** The nodes one depends-on or deployed-by edge away from `id`: what to highlight with it. */
+/** The nodes one edge (other than `contains`) away from `id`: what to highlight with it. */
 export function neighbours(map: DependencyMap, id: string | null): Set<string> {
   const out = new Set<string>();
   if (!id) return out;
@@ -93,8 +134,9 @@ export function fileText(file: MapFile): string {
   return `${file.repo} › ${file.path}`;
 }
 
-/** Where a node is in its repository, as a line: its directory, or the root. */
+/** Where a node is in its repository, as a line: its directory, or the root; a project-wide node, its path. */
 export function placeText(node: MapNode): string {
+  if (!node.repo) return node.path;
   return node.path ? `${node.repo}/${node.path}` : node.repo;
 }
 

@@ -4,12 +4,15 @@
  * from the project's own repositories and documents
  * (`GET /studio-dependency-map/v1/map?project_id=`).
  *
- * The summary comes from the first README. Then each repository: what runs
- * (services and apps), its libraries, and what builds and deploys them
- * (charts, pipelines, compose files). Selecting a node opens its detail --
- * how it is built and deployed, with its files, the environments, what it
- * depends on, what depends on it, what deploys it -- and highlights its
- * neighbours. Nothing is written.
+ * The summary comes from the first README (and a design document when the
+ * README is short), with the overview under it: the project in a few lines.
+ * Then each repository: what runs (services and apps), its libraries, and
+ * what builds and deploys them (charts, pipelines, compose files); then what
+ * is shared across them: the CI definitions the pipelines include and the
+ * infrastructure the parts need. Selecting a node opens its detail -- what
+ * building it makes, how it is built and deployed, with its files, the
+ * environments, the infrastructure, what it depends on, what depends on it,
+ * what deploys it -- and highlights its neighbours. Nothing is written.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -18,7 +21,7 @@ import { Badge, Button, Skeleton } from '@gears-frontx/ui-kit';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useHostChrome } from '@constructor-studio/mfe-shared';
 import { DependencyMapApiService } from '../../api/DependencyMapApiService';
 import type { DependencyMap, MapFile, MapNode } from '../../api/types';
-import { fileText, neighbours, placeText, relations, sections, unsynced, type Related } from '../../model/map';
+import { fileText, neighbours, placeText, relations, sections, shared, unsynced, type Related } from '../../model/map';
 import { useDependencyMapTranslations } from '../../i18n';
 import styles from './DependencyMapScreen.module.css';
 
@@ -108,6 +111,7 @@ const MapView: React.FC<{
 }> = ({ map, selected, onSelect, t }) => {
   const related = useMemo(() => neighbours(map, selected), [map, selected]);
   const parts = useMemo(() => sections(map), [map]);
+  const common = useMemo(() => shared(map), [map]);
   const node = selected ? map.nodes.find((n) => n.id === selected) : undefined;
   const notRead = unsynced(map);
 
@@ -134,6 +138,16 @@ const MapView: React.FC<{
           </section>
         ) : (
           <p className={styles.muted}>{t('summary_none')}</p>
+        )}
+        {map.overview.length > 0 && (
+          <section className={styles.overview} data-overview aria-label={t('overview')}>
+            <h2 className={styles.laneTitle}>{t('overview')}</h2>
+            <ul className={styles.list}>
+              {map.overview.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </section>
         )}
         {notRead.length > 0 && (
           <p className={styles.warning} data-unsynced>
@@ -162,6 +176,25 @@ const MapView: React.FC<{
             )}
           </section>
         ))}
+        {(common.ci.length > 0 || common.infrastructure.length > 0) && (
+          <section className={styles.repository} data-shared>
+            <div className={styles.repositoryHeader}>
+              <h2 className={styles.repositoryTitle}>{t('shared')}</h2>
+            </div>
+            <p className={styles.muted}>{t('shared_about')}</p>
+            <div className={styles.lanes}>
+              <Lane title={t('shared_ci')} nodes={common.ci} selected={selected} related={related} onSelect={onSelect} t={t} />
+              <Lane
+                title={t('infrastructure')}
+                nodes={common.infrastructure}
+                selected={selected}
+                related={related}
+                onSelect={onSelect}
+                t={t}
+              />
+            </div>
+          </section>
+        )}
       </div>
       <aside className={styles.detail} aria-label={t('detail_label')}>
         {node ? (
@@ -204,6 +237,7 @@ const Lane: React.FC<{
               <span className={styles.nodeName}>{n.name}</span>
               <span className={styles.nodeKind}>{t(`kind_${n.kind}`)}</span>
               {n.stack.length > 0 && <span className={styles.nodeStack}>{n.stack.join(' · ')}</span>}
+              {n.built_as && <span className={styles.nodeStack}>{n.built_as}</span>}
               {n.environments.length > 0 && (
                 <span className={styles.nodeEnvs}>
                   {n.environments.map((e) => (
@@ -284,6 +318,16 @@ const Detail: React.FC<{ map: DependencyMap; node: MapNode; onSelect: (id: strin
         </p>
       )}
       {node.description && <p className={styles.about}>{node.description}</p>}
+      {node.how.length > 0 && (
+        <div className={styles.block} data-how>
+          <h4 className={styles.blockTitle}>{t('how')}</h4>
+          <ul className={styles.list}>
+            {node.how.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Files title={t('built_with')} files={node.build} />
       <Files title={t('deployed_with')} files={node.deploy} />
       {node.environments.length > 0 && (
@@ -298,10 +342,26 @@ const Detail: React.FC<{ map: DependencyMap; node: MapNode; onSelect: (id: strin
           </p>
         </div>
       )}
+      {node.infrastructure.length > 0 && (
+        <div className={styles.block}>
+          <h4 className={styles.blockTitle}>{t('infrastructure')}</h4>
+          <p className={styles.badges}>
+            {node.infrastructure.map((x) => (
+              <Badge key={x} variant="outline">
+                {x}
+              </Badge>
+            ))}
+          </p>
+        </div>
+      )}
       <RelatedList title={t('depends_on')} items={r.dependsOn} onSelect={onSelect} />
       <RelatedList title={t('used_by')} items={r.usedBy} onSelect={onSelect} />
       <RelatedList title={t('deployed_by')} items={r.deployedBy} onSelect={onSelect} />
       <RelatedList title={t('deploys')} items={r.deploys} onSelect={onSelect} />
+      <RelatedList title={t('uses')} items={r.uses} onSelect={onSelect} />
+      <RelatedList title={t('needed_by')} items={r.neededBy} onSelect={onSelect} />
+      <RelatedList title={t('includes')} items={r.includes} onSelect={onSelect} />
+      <RelatedList title={t('included_by')} items={r.includedBy} onSelect={onSelect} />
       {node.facts.length > 0 && (
         <div className={styles.block}>
           <h4 className={styles.blockTitle}>{t('facts')}</h4>

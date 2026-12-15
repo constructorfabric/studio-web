@@ -3,8 +3,19 @@
  * `DependencyMapDto`, kits/dependency-map/backend/src/map.rs).
  */
 
-export type NodeKind = 'repository' | 'service' | 'app' | 'library' | 'chart' | 'pipeline' | 'compose';
-export type EdgeKind = 'contains' | 'depends-on' | 'deployed-by';
+export type NodeKind =
+  | 'repository'
+  | 'service'
+  | 'app'
+  | 'library'
+  | 'chart'
+  | 'pipeline'
+  | 'compose'
+  /** A CI definition the pipelines take from elsewhere (project-wide, `repo` empty). */
+  | 'ci-definition'
+  /** A database, broker, cache or store the parts need (project-wide, `repo` empty). */
+  | 'infrastructure';
+export type EdgeKind = 'contains' | 'depends-on' | 'deployed-by' | 'includes' | 'uses';
 
 export interface MapFile {
   /** The project source's name. */
@@ -21,6 +32,12 @@ export interface MapNode {
   path: string;
   stack: string[];
   description?: string | null;
+  /** What building it makes: `container image \`orders-api\``, `static web bundle (Vite: ...)`. */
+  built_as?: string | null;
+  /** How it is built and deployed, in a few sentences. */
+  how: string[];
+  /** The infrastructure it needs, by name. */
+  infrastructure: string[];
   build: MapFile[];
   deploy: MapFile[];
   environments: string[];
@@ -55,6 +72,8 @@ export interface MapRepository {
 export interface DependencyMap {
   project_id: string;
   summary?: MapSummary | null;
+  /** The project in a few lines: its parts, how they are built and deployed, what they run on. */
+  overview: string[];
   repositories: MapRepository[];
   nodes: MapNode[];
   edges: MapEdge[];

@@ -1201,26 +1201,35 @@ Product page's Gears composition overview stays `project-product`'s.
 
 - **What it reads**: each project source at the commit the last sync marked,
   through `ProjectSources::synced_tree` and `synced_texts`
-  (`studio-kit-ports` 0.2.0): the file list, then at most 240 files per
-  repository -- the README, charts and compose files, manifests, Dockerfiles,
-  chart values, pipelines, documents. The map is kept per project while the
-  synced commits are unchanged.
+  (`studio-kit-ports` 0.2.0): the file list, then at most 400 files per
+  repository -- the README, workspace files, charts and compose files (with
+  the `.env` beside), manifests, solutions, Dockerfiles, chart values,
+  `appsettings.json`, pipelines, documents, units' READMEs -- and the local
+  files the pipelines include. The map is kept per project while the synced
+  commits are unchanged.
 - **What it answers**: `GET /studio-dependency-map/v1/map?project_id=` --
-  a summary from the first README, the repositories (synced or not, truncated
-  or not), nodes (`repository`, `service`, `app`, `library`, `chart`,
-  `pipeline`, `compose`, each with its stack, build and deploy files,
-  environments, facts and external dependencies) and edges (`contains`,
-  `depends-on`, `deployed-by`, each with its `via`);
+  a summary from the first README (and a design document's overview), an
+  `overview` of the project in a few lines, the repositories (synced or not,
+  truncated or not), nodes (`repository`, `service`, `app`, `library`,
+  `chart`, `pipeline`, `compose`, and project-wide `ci-definition` and
+  `infrastructure`, each with its stack, what building it makes, how it is
+  built and deployed, build and deploy files, environments, infrastructure,
+  facts and external dependencies) and edges (`contains`, `depends-on`,
+  `deployed-by`, `includes`, `uses`, each with its `via`);
   `GET /studio-dependency-map/v1/node?project_id=&id=` -- one node, its edges
   and neighbours. Both are reads in `permissions.reads`: ADR-0086's share
   copies the map through the first (#1214). MCP: `dependency_map`,
   `dependency_map_node`.
 - **How**: pure and deterministic (`scan.rs` parses each kind of file,
-  `map.rs` links them); no model is asked. The rules are ADR-0088 §2.
-- **The screen**: Project › Dependency map (order 22): the summary, then per
-  repository what runs, its libraries and what builds and deploys them; a
-  node's detail lists its files, environments and relations, and its
-  neighbours are highlighted.
+  `map.rs` links them); no model is asked. The rules are ADR-0088 §2 and its
+  Amendment 1. A developer's harness (`local_harness.rs`, an ignored test)
+  prints the map of local checkouts from JSON snapshots.
+- **The screen**: Project › Dependency map (order 22): the summary and the
+  overview, then per repository what runs, its libraries and what builds and
+  deploys them, then what is shared across the project (CI definitions,
+  infrastructure); a node's detail says what building it makes and how it is
+  built and deployed, and lists its files, environments, infrastructure and
+  relations, and its neighbours are highlighted.
 
 ## 4. Additional context
 

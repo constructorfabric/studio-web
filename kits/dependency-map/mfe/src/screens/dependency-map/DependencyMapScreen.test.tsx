@@ -30,6 +30,8 @@ const node = (id: string, kind: MapNode['kind'], name: string, extra: Partial<Ma
   repo: 'shop',
   path: id.split(':')[2] ?? '',
   stack: [],
+  how: [],
+  infrastructure: [],
   build: [],
   deploy: [],
   environments: [],
@@ -48,6 +50,7 @@ const MAP: DependencyMap = {
     source: { repo: 'shop', path: 'README.md', role: 'readme' },
     docs: [],
   },
+  overview: ['2 repositories: acme/shop, acme/infra', 'Runs on PostgreSQL (1 user)'],
   repositories: [
     { dir: 'shop', full_path: 'acme/shop', commit: 'c1', synced: true, truncated: false },
     { dir: 'infra', full_path: 'acme/infra', commit: null, synced: false, truncated: false },
@@ -56,6 +59,9 @@ const MAP: DependencyMap = {
     node('repo:shop', 'repository', 'acme/shop', { stack: ['Rust', 'TypeScript'], facts: ['1 service, 1 library'] }),
     node('unit:shop:apps/web', 'service', '@acme/web', {
       stack: ['TypeScript', 'React', 'Docker'],
+      built_as: 'container image (apps/web/Dockerfile)',
+      how: ['Built as a container image (apps/web/Dockerfile)', 'Deployed by the Helm chart web'],
+      infrastructure: ['PostgreSQL'],
       environments: ['prod'],
       build: [{ repo: 'shop', path: 'apps/web/Dockerfile', role: 'dockerfile' }],
       deploy: [{ repo: 'shop', path: 'deploy/web/Chart.yaml', role: 'chart' }],
@@ -65,10 +71,13 @@ const MAP: DependencyMap = {
     node('unit:shop:packages/ui', 'library', '@acme/ui'),
     node('chart:shop:deploy/web', 'chart', 'web'),
     node('repo:infra', 'repository', 'acme/infra', { repo: 'infra' }),
+    node('ci:acme/ci/deploy-web@2', 'ci-definition', 'acme/ci/deploy-web', { repo: '', path: 'acme/ci/deploy-web@2' }),
+    node('infra:postgresql', 'infrastructure', 'PostgreSQL', { repo: '', path: 'postgresql' }),
   ],
   edges: [
     { from: 'unit:shop:apps/web', to: 'unit:shop:packages/ui', kind: 'depends-on', via: 'package.json: @acme/ui' },
     { from: 'unit:shop:apps/web', to: 'chart:shop:deploy/web', kind: 'deployed-by', via: 'values image web' },
+    { from: 'unit:shop:apps/web', to: 'infra:postgresql', kind: 'uses', via: 'package.json: pg' },
   ],
 };
 
@@ -96,6 +105,13 @@ describe('Project › Dependency map', () => {
     expect(screen.getByText(/unsynced/).textContent).toContain('acme/infra');
     const infra = document.querySelector('[data-repository="infra"]') as HTMLElement;
     expect(within(infra).queryByText('runs')).toBeNull();
+    // The project in short, and what is shared across its repositories.
+    const overview = document.querySelector('[data-overview]') as HTMLElement;
+    expect(within(overview).getByText('Runs on PostgreSQL (1 user)')).toBeTruthy();
+    const common = document.querySelector('[data-shared]') as HTMLElement;
+    expect(within(common).getByText('acme/ci/deploy-web')).toBeTruthy();
+    expect(within(common).getByText('PostgreSQL')).toBeTruthy();
+    expect(within(shop).getByText('container image (apps/web/Dockerfile)')).toBeTruthy();
   });
 
   it('opens a part: how it is built and deployed, and what it is related to', async () => {
@@ -107,6 +123,11 @@ describe('Project › Dependency map', () => {
     expect(within(detail).getByText('package.json: @acme/ui')).toBeTruthy();
     expect(within(detail).getByText('values image web')).toBeTruthy();
     expect(within(detail).getByText('react')).toBeTruthy();
+    // What building it makes, how it ships, what it needs.
+    const how = detail.querySelector('[data-how]') as HTMLElement;
+    expect(within(how).getByText('Deployed by the Helm chart web')).toBeTruthy();
+    expect(within(detail).getByText('package.json: pg')).toBeTruthy();
+    expect(within(detail).getAllByText('PostgreSQL').length).toBe(2);
     // Its neighbours are highlighted; the selection is pressed.
     const ui = document.querySelector('[data-node="unit:shop:packages/ui"]') as HTMLElement;
     expect(ui.className).toContain('related');
@@ -131,7 +152,9 @@ describe('Project › Dependency map', () => {
     expect(screen.getByText('no_project')).toBeTruthy();
     unmount();
     project.value = 'p1';
-    service.map = vi.fn(() => answer({ ...MAP, summary: null, repositories: [], nodes: [], edges: [] }));
+    service.map = vi.fn(() =>
+      answer({ ...MAP, summary: null, overview: [], repositories: [], nodes: [], edges: [] }),
+    );
     render(<DependencyMapScreen />);
     expect(await screen.findByText('empty_title')).toBeTruthy();
   });

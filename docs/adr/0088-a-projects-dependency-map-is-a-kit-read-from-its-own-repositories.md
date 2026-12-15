@@ -143,6 +143,79 @@ something each organization installs: the Existing product and the company's
 work on vendor code get it by default, and `vendor-code` does not have to
 require it.
 
+## Amendment 1: how a real product is built, deployed and run (2026-12-15)
+
+Run on a real product of three repositories (a front-end workspace, a .NET
+backend, a Go service; GitLab CI with shared components, umbrella charts,
+compose stacks), v1 told what the files are but not what the product is:
+the workspace root showed as a library, the backend's one multi-target
+Dockerfile as one service, test projects as apps, ambiguous names (`Api`
+four times), a pipeline without the files it includes and none of the
+shared CI components that actually build and deploy the apps, no
+infrastructure, and no link between the repositories. The map now answers
+the product owner's question ("what is this project, what is it made of,
+how is it built and deployed") for such a product. Still deterministic.
+
+**What changes in §2:**
+
+- **Overview** (`overview`, beside `summary`): the project in a few lines:
+  its repositories; what it is made of (counts and languages); what building
+  it makes (`N × container image`, `static web bundle`, `.NET library`, ...);
+  what builds and deploys it (pipelines, the shared CI definitions that
+  deliver parts, charts, compose files); the environments, with the ones
+  only deployed by hand; the infrastructure it runs on; the links between
+  repositories. When the first README is short, the summary goes on with the
+  first paragraph of prose of a design document
+  (`docs|doc|documentation/**/{architecture,design,overview,index}.md`).
+- **Per node**: `built_as` (what building it makes: a container image, its
+  name when a Dockerfile target names it; a static web bundle and its tool;
+  a private workspace package; a .NET executable or library; ...), `how`
+  (sentences: built as, deployed by, environments and manual gates, needs)
+  and `infrastructure` (what it needs, with what its project dependencies
+  need). A unit's `description` comes from its own README or its manifest.
+- **New nodes**, project-wide (`repo` empty): `ci-definition` -- a CI
+  definition a pipeline takes from elsewhere (a GitLab CI component, another
+  project's file, a template, a GitHub reusable workflow), its version and
+  the inputs each pipeline gives it; `infrastructure` -- PostgreSQL, MySQL,
+  MongoDB, Redis, Kafka, RabbitMQ, NATS, Elasticsearch, S3 / MinIO, SMTP,
+  ... read from client packages, images (compose services, chart values and
+  dependencies), `appsettings.json` connection strings and `.env` keys.
+- **New edges**: `includes` (pipeline → `ci-definition`); `uses` (unit,
+  chart or compose file → `infrastructure`); `deployed-by` also goes from a
+  unit or chart to a `ci-definition` that delivers (by its name: build,
+  deploy, publish, release, ...; not lint, test, scan, validate) and whose
+  inputs name its directory, and from a unit to a compose file in another
+  repository that runs its image.
+- **Pipelines**: a root pipeline is read with the local files it includes
+  (GitLab `include:` in every form, `spec:` headers, `!reference`, `<<:`
+  merges); the included files are its parts, not pipelines of their own.
+  Its facts give the stages, the job count, the includes, the pipelines it
+  hands over to (`trigger:`); environments also come from stage names
+  (`deploy-<env>`, `promote-<env>`) and include inputs (`environment:`),
+  and jobs that run only `when: manual` mark their environments as by hand.
+- **Units**: a pnpm / Turbo / Nx / Lerna workspace root is the repository
+  (with facts on the workspace and its tasks); a .NET solution is a fact. A
+  multi-target Dockerfile builds one image per final named stage; each
+  target goes to the unit its build stage's `WORKDIR` is in, and the
+  Dockerfile is no unit of its own. Test projects (`tests/`, `*.Tests`,
+  `-e2e`, `Microsoft.NET.Test.Sdk`) are counted on the repository, not
+  drawn. Two units of one name are named with their parent directory.
+- **Compose**: `${VAR}` and `${VAR:-default}` are filled from the `.env`
+  beside the file; a service is matched to a unit by its build target or
+  context, or by the image it runs (also across repositories).
+- **Charts**: a dependency used many times is one fact (`..., 24 times`); a
+  unit is matched to the chart that names its image when the image ends with
+  its name or its Dockerfile target.
+
+**What changes in §3**: up to 400 files per repository; then up to three
+more reads of the local files the pipelines include
+(`map::included`). Truncation keeps the units that are built into an image
+or run first; test directories are not read.
+
+Not read yet: what a front end calls at run time (an API base URL, a
+gateway route) -- the links between a front end and the services it calls
+stay out of the map until something in the repositories says them.
+
 ## Consequences
 
 - A Glasshouse project shows its dependency map; a Studio project shows it

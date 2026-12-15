@@ -1,6 +1,6 @@
 {
   "title": "Dependency map",
-  "about": "What this project is, what it is made of and how it is built and deployed, read from its own repositories and documents: services, apps and libraries found from their manifests and Dockerfiles, and the charts, pipelines and compose files that deploy them.",
+  "about": "What this project is, what it is made of and how it is built and deployed, read from its own repositories and documents: services, apps and libraries found from their manifests and Dockerfiles, the charts, pipelines, compose files and shared CI definitions that build and deploy them, and the infrastructure they run on.",
   "no_project": "Open a project to see its dependency map.",
   "reload": "Read again",
   "retry": "Try again",
@@ -34,5 +34,17 @@
   "deployed_by": "Deployed by",
   "deploys": "Deploys",
   "facts": "What the files say",
-  "external": "Outside the project ({count})"
+  "external": "Outside the project ({count})",
+  "kind_ci-definition": "Shared CI definition",
+  "kind_infrastructure": "Infrastructure",
+  "overview": "In short",
+  "shared": "Shared across the project",
+  "shared_about": "The CI definitions the pipelines include from elsewhere, and the databases, brokers and stores the parts need.",
+  "shared_ci": "Shared CI definitions",
+  "infrastructure": "Infrastructure",
+  "how": "How it is built and deployed",
+  "uses": "Needs",
+  "needed_by": "Needed by",
+  "includes": "Includes",
+  "included_by": "Included by"
 }
