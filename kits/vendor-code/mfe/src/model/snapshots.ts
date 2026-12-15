@@ -134,8 +134,8 @@ export function draftProblem(d: SnapshotDraft): DraftProblem | null {
 
 /**
  * The request a draft is sent as: the source in `sourceOrgId`, the target in
- * the company's organization, and the Vendor product project it is published
- * from, when it is.
+ * the company's organization, and the vendor's project it is published from,
+ * when it is.
  */
 export function publishBody(d: SnapshotDraft, sourceOrgId: string, projectId?: string): PublishSnapshotBody {
   const label = d.label.trim();

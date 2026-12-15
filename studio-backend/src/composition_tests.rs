@@ -560,19 +560,9 @@ fn each_edition_offers_its_own_project_types() {
             "/releases"
         ]
     );
-    // And the vendor's side, its second type (ADR-0073 Amendment 3): its
-    // next steps open Sources and its own "Shared with" tab.
-    let product = kit
-        .project_subtypes()
-        .into_iter()
-        .find(|t| t.key == "vendor-product")
-        .expect("Vendor product");
-    let routes: Vec<&str> = product
-        .next_steps()
-        .iter()
-        .map(|n| n.route.as_str())
-        .collect();
-    assert_eq!(routes, ["/projects/sources", "/shared-with"]);
+    // Its only type: sharing is a vendor organization's, not a project
+    // type's (ADR-0073 Amendment 4).
+    assert_eq!(kit.project_subtypes().len(), 1);
 }
 
 /// The Glasshouse edition runs Project model without Spec mapping: the gear

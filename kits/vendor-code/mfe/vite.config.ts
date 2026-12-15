@@ -32,7 +32,7 @@ export default defineConfig({
       dts: false,
       exposes: {
         './lifecycle': './src/lifecycle.tsx',
-        // Second entry: Project › Shared with, the Vendor product project type's tab
+        // Second entry: Project › Shared with, a vendor organization's projects' tab
         // (its own lifecycle: one singleton holds one root).
         './sharedWithLifecycle': './src/sharedWithLifecycle.tsx',
       },

@@ -277,6 +277,18 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.vendor.v1~"
+          # Whether an organization is a vendor (ADR-0073 Amendment 4).
+          # Written only by studio-organizations for a platform administrator
+          # (the PDP refuses anybody else's write), on the organization; not
+          # inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio organization vendor flag (free-form until gears issue #4)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.product.gear_explanations.v1~"
           # Gears in plain words, per organization. Written only by studio-product.
           "$schema": "http://json-schema.org/draft-07/schema#"

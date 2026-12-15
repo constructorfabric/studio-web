@@ -126,6 +126,8 @@ function serve(over: Record<string, unknown> = {}) {
     typeCounts: read('typeCounts', { counts: [] }),
     gtsTypeTitles: read('gtsTypeTitles', { entities: [] }),
     setTypeComponent: write('setTypeComponent'),
+    vendor: read('vendor', { vendor: false }),
+    setVendor: write('setVendor', { vendor: true }),
     ...over,
   });
 }
@@ -467,6 +469,119 @@ describe('Organizations', () => {
       render(<OrganizationsSection />);
       fireEvent.click(await shown('[data-org-open="o2"]'));
       expect(openPlace).toHaveBeenCalledWith(null, { organizationId: 'o2' });
+    });
+  });
+
+  // ADR-0073 Amendment 4: being a vendor is the organization's flag, which a
+  // platform administrator alone sets: on its card, and when creating it.
+  describe('the vendor flag', () => {
+    const PLATFORM = '00000000-0000-0000-0000-000000000001';
+    /** A platform administrator; `vendors` are the organizations that are vendors. */
+    const asPlatformAdmin = (vendors: string[], over: Record<string, unknown> = {}) =>
+      serve({
+        getMe: read('getMe', { subject_id: 's', subject_tenant_id: PLATFORM }),
+        getTenant: read('getTenant', tenant(PLATFORM, 'Platform', { tenant_type: 'root' })),
+        getOrganizations: read('getOrganizations', { items: [tenant('o1', 'Acme'), tenant('o2', 'Globex')] }),
+        vendor: ({ orgId }: { orgId: string }) => ({
+          fetch: () => {
+            calls.push({ what: 'vendor', arg: orgId });
+            return Promise.resolve({ vendor: vendors.includes(orgId) });
+          },
+        }),
+        ...over,
+      });
+
+    it("marks a vendor's row in the list, and no other", async () => {
+      asPlatformAdmin(['o2']);
+      render(<OrganizationsSection />);
+      await shown('[data-org-vendor-badge="o2"]');
+      expect(document.querySelector('[data-org-vendor-badge="o1"]')).toBeNull();
+    });
+
+    it("marks the shown organization a vendor from its card, and reads the flags again", async () => {
+      asPlatformAdmin([]);
+      render(<OrganizationsSection />);
+      const card = await shown('[data-org-card="o1"]');
+      expect(within(card).getByText('org_vendor_is_not')).toBeTruthy();
+      const before = calls.filter((c) => c.what === 'vendor').length;
+      fireEvent.click(await shown('[data-org-vendor="o1"]'));
+      await waitFor(() =>
+        expect(calls.find((c) => c.what === 'setVendor')).toEqual({ what: 'setVendor', arg: ['o1'], body: { vendor: true } })
+      );
+      await waitFor(() => expect(calls.filter((c) => c.what === 'vendor').length).toBeGreaterThan(before));
+    });
+
+    it("takes the flag back from a vendor's card", async () => {
+      asPlatformAdmin(['o1']);
+      render(<OrganizationsSection />);
+      const card = await shown('[data-org-card="o1"]');
+      await waitFor(() => expect(within(card).getByText('org_vendor_is')).toBeTruthy());
+      fireEvent.click(await shown('[data-org-vendor="o1"]'));
+      await waitFor(() => expect(calls.find((c) => c.what === 'setVendor')?.body).toEqual({ vendor: false }));
+    });
+
+    it("shows the backend's refusal on the card", async () => {
+      asPlatformAdmin([], {
+        setVendor: () => ({
+          fetch: () => Promise.reject(Object.assign(new Error('403'), { response: { status: 403, data: { detail: 'Only a platform administrator may' } } })),
+        }),
+      });
+      render(<OrganizationsSection />);
+      fireEvent.click(await shown('[data-org-vendor="o1"]'));
+      expect(await screen.findByText('Only a platform administrator may')).toBeTruthy();
+    });
+
+    it('creates a vendor organization when the box is ticked', async () => {
+      asPlatformAdmin([], {
+        createTenant: { fetch: (body: unknown) => (calls.push({ what: 'createTenant', body }), Promise.resolve({ id: 'o9', name: 'Globex' })) },
+      });
+      render(<OrganizationsSection />);
+      fireEvent.click(await shown('[data-org-new]'));
+      fireEvent.change(screen.getByLabelText('org_create_name'), { target: { value: 'Vendorco' } });
+      fireEvent.click(await shown('[data-org-create-vendor]'));
+      fireEvent.click(screen.getByText('org_create'));
+      await waitFor(() =>
+        expect(calls.find((c) => c.what === 'setVendor')).toEqual({ what: 'setVendor', arg: ['o9'], body: { vendor: true } })
+      );
+      await waitFor(() => expect(document.querySelector('[data-org-create]')).toBeNull());
+    });
+
+    it('creates an organization that is no vendor without marking it', async () => {
+      asPlatformAdmin([], {
+        createTenant: { fetch: (body: unknown) => (calls.push({ what: 'createTenant', body }), Promise.resolve({ id: 'o9', name: 'Globex' })) },
+      });
+      render(<OrganizationsSection />);
+      fireEvent.click(await shown('[data-org-new]'));
+      fireEvent.change(screen.getByLabelText('org_create_name'), { target: { value: 'Globex' } });
+      fireEvent.click(screen.getByText('org_create'));
+      await waitFor(() => expect(calls.some((c) => c.what === 'createTenant')).toBe(true));
+      await waitFor(() => expect(document.querySelector('[data-org-create]')).toBeNull());
+      expect(calls.some((c) => c.what === 'setVendor')).toBe(false);
+    });
+
+    it('says the organization was created when marking it a vendor fails', async () => {
+      asPlatformAdmin([], {
+        createTenant: { fetch: () => Promise.resolve({ id: 'o9', name: 'Vendorco' }) },
+        setVendor: () => ({ fetch: () => Promise.reject(new Error('boom')) }),
+      });
+      render(<OrganizationsSection />);
+      fireEvent.click(await shown('[data-org-new]'));
+      fireEvent.change(screen.getByLabelText('org_create_name'), { target: { value: 'Vendorco' } });
+      fireEvent.click(await shown('[data-org-create-vendor]'));
+      fireEvent.click(screen.getByText('org_create'));
+      expect(await screen.findByText('org_create_vendor_failed')).toBeTruthy();
+      expect(document.querySelector('[data-org-create]')).toBeTruthy();
+    });
+
+    it('shows an organization administrator whether it is a vendor, with nothing to change it', async () => {
+      serve({
+        myMemberships: read('myMemberships', { items: [{ org_id: 'o1', role: 'owner', status: 'active' }] }),
+        vendor: read('vendor', { vendor: true }),
+      });
+      render(<OrganizationsSection />);
+      const card = await shown('[data-org-card="o1"]');
+      await waitFor(() => expect(within(card).getByText('org_vendor_is')).toBeTruthy());
+      expect(document.querySelector('[data-org-vendor]')).toBeNull();
     });
   });
 

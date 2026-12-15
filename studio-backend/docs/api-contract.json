@@ -377,24 +377,6 @@
     },
     {
       "method": "DELETE",
-      "path": "/studio-kits/v1/organization-project-types/{kit_slug}/{type_name}",
-      "operation_id": "studio_kits.delete_organization_project_type",
-      "tag": "StudioKits",
-      "summary": "Take back a project type granted an organization",
-      "authenticated": true,
-      "responses": [
-        "GrantedProjectTypesDto"
-      ],
-      "errors": [
-        "400",
-        "401",
-        "403",
-        "404",
-        "500"
-      ]
-    },
-    {
-      "method": "DELETE",
       "path": "/studio-kits/v1/organization-shelf/{kit_slug}",
       "operation_id": "studio_kits.delete_organization_shelf_kit",
       "tag": "StudioKits",
@@ -3983,6 +3965,23 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-organizations/v1/vendor",
+      "operation_id": "studio_organizations.get_organization_vendor",
+      "tag": "StudioOrganizations",
+      "summary": "Whether an organization is a vendor",
+      "authenticated": true,
+      "responses": [
+        "OrganizationVendorDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
         "500"
       ]
     },
@@ -8992,6 +8991,8 @@
       "errors": [
         "400",
         "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -9544,24 +9545,6 @@
     },
     {
       "method": "PUT",
-      "path": "/studio-kits/v1/organization-project-types/{kit_slug}/{type_name}",
-      "operation_id": "studio_kits.upsert_organization_project_type",
-      "tag": "StudioKits",
-      "summary": "Grant an organization a project type the platform grants",
-      "authenticated": true,
-      "responses": [
-        "GrantedProjectTypesDto"
-      ],
-      "errors": [
-        "400",
-        "401",
-        "403",
-        "404",
-        "500"
-      ]
-    },
-    {
-      "method": "PUT",
       "path": "/studio-kits/v1/project-kits/{kit_slug}",
       "operation_id": "studio_kits.upsert_project_kit",
       "tag": "StudioKits",
@@ -9686,6 +9669,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-organizations/v1/vendor",
+      "operation_id": "studio_organizations.update_organization_vendor",
+      "tag": "StudioOrganizations",
+      "summary": "Mark an organization a vendor, or not",
+      "authenticated": true,
+      "request": "OrganizationVendorDto",
+      "responses": [
+        "OrganizationVendorDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

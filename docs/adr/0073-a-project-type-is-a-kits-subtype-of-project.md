@@ -26,6 +26,7 @@ Status: **proposed** · Date: 2026-11-19 · Builds on ADR-0070 (a kit brings the
 - [Amendment 1: the project's object is its subtype](#amendment-1-the-projects-object-is-its-subtype)
 - [Amendment 2: an organization's own project types](#amendment-2-an-organizations-own-project-types)
 - [Amendment 3: a kit may declare several project types](#amendment-3-a-kit-may-declare-several-project-types)
+- [Amendment 4: a vendor is an organization, not a project type](#amendment-4-a-vendor-is-an-organization-not-a-project-type)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -193,7 +194,8 @@ project on its vendor's code ("Work on vendor code") and the vendor's product sh
 companies ("Vendor product"). They share the kit's gear (studio-vendor-code), its MFE and
 its snapshots; splitting them into two kits only to satisfy the rule duplicated the kit's
 plumbing (a second gear binding, a `requires` allow-list exception) and made "a vendor" a
-kit install.
+kit install. *(Amendment 4 takes the vendor's side out of the kit's types again; the
+capability to declare several stays.)*
 
 - **Several subtypes.** Each type of a kit's overlay that `extends` `project` is a project
   type (`KitManifest::project_subtypes`, in the overlay's order), catalogued as §1 says
@@ -203,7 +205,7 @@ kit install.
   name, its own `project_creation` (§4, §5, checked the same way, its `field:` steps
   against that type's fields); a type without an entry takes the kit's
   `project_creation`.
-- **Granted types.** An entry may say `granted: true`: the type is offered only to an
+- ~~**Granted types.**~~ *Removed by Amendment 4.* An entry may say `granted: true`: the type is offered only to an
   organization a platform administrator granted it
   (`PUT /studio-kits/v1/organization-project-types/{kit}/{type}`, MCP
   `kit_organization_project_type_grant`; `DELETE` / `..._revoke` takes it back). The
@@ -219,8 +221,47 @@ kit install.
   first.
 - **A tab of one type.** A project-level screen may name the project types it is for
   (`presentation.projectTypes`, GTS ids): the shell shows it only in a project whose
-  `project_type_id` is one of them (Vendor code's Shared with, in a Vendor product
-  project).
+  `project_type_id` is one of them. *(Vendor code's Shared with no longer is one:
+  Amendment 4.)*
+
+## Amendment 4: a vendor is an organization, not a project type
+
+Date: 2026-12-15 · Replaces Amendment 3's granted types and Vendor code's "Vendor
+product" type.
+
+**Why.** Sharing code with companies is something a vendor organization does, not a kind
+of project. Tying it to a project type meant a vendor could share only projects created as
+that type, and that a project of any other type (one made before, or of a kit added later)
+could never be shared. The grant per organization and type also put a fact about the
+organization on its installed kits.
+
+- **The flag.** An organization has a `vendor` flag, false until set. It is one
+  account-management metadata row on the organization
+  (`gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.vendor.v1~`, not
+  inherited), written only by studio-organizations (gear-held: the PDP refuses anybody
+  else's write) once it checked the caller is a platform administrator:
+  `PUT /studio-organizations/v1/vendor?organization_id=` (`{ "vendor": bool }`; 403
+  `PLATFORM_ADMIN_REQUIRED` otherwise), MCP `organization_vendor_set`. Whoever reaches
+  the organization reads it: `GET /studio-organizations/v1/vendor?organization_id=`, MCP
+  `organization_vendor`. A kit's gear asks through `studio_kit_ports::org::
+  OrganizationVendors` (the organization a project hangs under, and whether it is a
+  vendor). Admin › Organizations marks a vendor on its row, and a platform administrator
+  sets it on the organization's card and when creating one.
+- **Any project of a vendor shares.** Vendor code's Shared with is a tab of every project
+  in a vendor organization (`presentation.vendorOnly`: the shell shows the tab only where
+  the organization in scope is a vendor, and not while that is unknown), whatever the
+  project's type. `POST /studio-vendor-code/v1/snapshots` with `project_id` publishes the
+  project's code only when the project is the source organization's and that
+  organization is a vendor: 403 `NOT_A_VENDOR` for one that is not, 404 for a project the
+  caller does not reach, 400 for another organization's project.
+- **Project types are everyone's.** Every project type is offered to every organization
+  again; the flag filters none. Vendor code is one project type, "Work on vendor code".
+- **Removed.** The "Vendor product" type (`vendor-product` in Vendor code's model, its
+  `project_types` entry and its `default_ref` field), `granted` in `project_types`, the
+  organization's `granted_types`, `PUT`/`DELETE
+  /studio-kits/v1/organization-project-types/{kit}/{type}` and the MCP tools
+  `kit_organization_project_type_grant` / `_revoke`. Nothing had been granted. Amendment
+  3's several types per kit stays a capability no built-in kit uses now.
 
 ## Consequences
 
@@ -254,6 +295,14 @@ kit install.
   product is offered only where a platform administrator granted it), the shell's
   `useProjectType.test.ts` and `LevelTabs.test.tsx` (a tab of one type), projects-mfe's
   wizard and `nextSteps` tests (a type picked by its id).
+
+- Amendment 4: `kits/vendor-code/backend` `rest.rs` (a vendor's project is shared, a
+  company's is refused with `NOT_A_VENDOR`, another organization's or an unreached one is
+  not), `kit_registry/project_types_tests.rs` and `manifest_tests.rs` (Vendor code is one
+  type offered to every organization; `granted` is no field), the `studio_authz_plugin`
+  gear-held test (the flag is the gear's to write), the shell's `useOrganizationVendor`
+  and `LevelTabs` tests (a vendor-only tab), admin-mfe's `sections.test.tsx` (the Vendor
+  mark, the switch and the create's box, for a platform administrator alone).
 
 ## Open questions
 

@@ -64,12 +64,10 @@ const shared: VendorSnapshot = {
 };
 
 let publish: ReturnType<typeof vi.fn>;
-let askedObject: unknown[];
 
 beforeEach(() => {
   project.value = 'p1';
   publish = vi.fn(() => Promise.resolve({ run_id: 'r1', status: 'queued' }));
-  askedObject = [];
   Object.assign(service, {
     me: answer({ subject_id: 'me', subject_tenant_id: ROOT }),
     organizations: () => answer({ items: [tenant('vendor', 'Learn vendor'), tenant('company', 'Constructor Labs')] }),
@@ -84,12 +82,6 @@ beforeEach(() => {
           ],
         },
       }),
-    projectObject: () => ({
-      fetch: (body: unknown) => {
-        askedObject.push(body);
-        return Promise.resolve({ items: [{ id: 'o', entity: 'vendor-code-vendor-product', value: {} }], total: 1, complete: true });
-      },
-    }),
     snapshots: () =>
       answer({
         items: [
@@ -128,8 +120,6 @@ describe('Project › Shared with', () => {
     expect(within(rows[0]).getByText('frontend/learn@v1.3')).toBeTruthy();
     expect(within(rows[0]).getByText(/0123456789ab/).textContent).toContain('(main)');
     expect(document.querySelector('[data-product-repositories]')?.textContent).toContain('backend/learn-api');
-    // The project's object is asked for its default ref, in the project's scope.
-    expect(askedObject[0]).toMatchObject({ type: 'project', project_id: 'p1' });
   });
 
   it("shares with a company from one of the project's repositories, at its branch, recording the project", async () => {
@@ -154,18 +144,17 @@ describe('Project › Shared with', () => {
     });
   });
 
-  it('shares again into a company it is shared with, the default ref over the branch', async () => {
-    service.projectObject = () => answer({ items: [{ id: 'o', entity: 'vendor-code-vendor-product', value: { default_ref: 'v1.4' } }], total: 1, complete: true });
+  it('shares again into a company it is shared with, at the repository\'s branch', async () => {
     render(<SharedWithScreen />);
     fireEvent.click(await screen.findByText('share_again'));
-    await waitFor(() => expect((screen.getByLabelText('ref') as HTMLInputElement).value).toBe('v1.4'));
+    await waitFor(() => expect((screen.getByLabelText('ref') as HTMLInputElement).value).toBe('develop'));
     expect((screen.getByLabelText('target_repository') as HTMLInputElement).value).toBe('glasshouse/learn');
     await waitFor(() => expect(submit().disabled).toBe(false));
     fireEvent.click(submit());
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expect(publish.mock.calls[0][0]).toMatchObject({
       source: { repository: 'frontend/learn' },
-      git_ref: 'v1.4',
+      git_ref: 'develop',
       target: { tenant: 'company', connection_id: 'gitea', repository: 'glasshouse/learn' },
       project_id: 'p1',
     });

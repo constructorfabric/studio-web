@@ -58,12 +58,12 @@ describe("a project type's next steps", () => {
 
   // A kit may declare several types (ADR-0073 Amendment 3): the recorded id decides.
   it('belong to the type the configuration records by id, of a kit with several', () => {
-    const company = { ...gears, slug: 'vendor-code', type_id: 'vc.project', name: 'Work on vendor code' };
-    const vendor = { ...gears, slug: 'vendor-code', type_id: 'vc.product', name: 'Vendor product' };
-    expect(typeOf([company, vendor], 'vendor-code', 'vc.product')).toBe(vendor);
-    expect(typeOf([company, vendor], 'vendor-code', 'vc.project')).toBe(company);
+    const company = { ...gears, slug: 'deals', type_id: 'deals.project', name: 'Deal' };
+    const vendor = { ...gears, slug: 'deals', type_id: 'deals.fund', name: 'Fund' };
+    expect(typeOf([company, vendor], 'deals', 'deals.fund')).toBe(vendor);
+    expect(typeOf([company, vendor], 'deals', 'deals.project')).toBe(company);
     // An older project recorded only the kit: its first type.
-    expect(typeOf([company, vendor], 'vendor-code')).toBe(company);
+    expect(typeOf([company, vendor], 'deals')).toBe(company);
   });
 
   it('go once the path step they name is done', () => {

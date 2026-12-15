@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { projectTypeFits } from './useProjectType';
 
-const PRODUCT = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.vendor_product.v1~';
-const COMPANY = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~';
+const PRODUCT = 'gts.cf.studio.domain.project.v1~cf.studio.kit_deals.fund.v1~';
+const COMPANY = 'gts.cf.studio.domain.project.v1~cf.studio.kit_deals.project.v1~';
 const tab = (projectTypes?: string[]) =>
-  ({ id: 'x', presentation: { label: 'x', route: '/x', level: 'project', kit: 'vendor-code', projectTypes } }) as unknown as StudioScreenExtension;
+  ({ id: 'x', presentation: { label: 'x', route: '/x', level: 'project', kit: 'deals', projectTypes } }) as unknown as StudioScreenExtension;
 
 // A kit may declare several project types (ADR-0073 Amendment 3): a tab of one is not another's.
 describe('a tab of one project type', () => {

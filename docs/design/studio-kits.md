@@ -374,12 +374,19 @@ A kit may derive **several** types from Project (ADR-0073 Amendment 3): each
 is a project type, catalogued as
 `gts.cf.studio.domain.project.v1~cf.studio.kit_<slug>.<name>.v1~`.
 **`project_types`** holds, per type by its `type` (its name in the model), its
-own `project_creation` (else the kit's) and `granted: true` for a type offered
-only to an organization a platform administrator granted it
-(`PUT /studio-kits/v1/organization-project-types/{kit}/{type}`, MCP
-`kit_organization_project_type_grant`). Vendor code declares two: "Work on
-vendor code" and the granted "Vendor product". A project-level screen of one
-type names it in `presentation.projectTypes`.
+own `project_creation` (else the kit's); every type is offered to every
+organization. A project-level screen of one type names it in
+`presentation.projectTypes`.
+
+Whether an organization is a **vendor** is the organization's, not a type's
+(ADR-0073 Amendment 4): a platform administrator sets it
+(`PUT /studio-organizations/v1/vendor?organization_id=`, MCP
+`organization_vendor_set`, Admin › Organizations), and anyone who reaches the
+organization reads it (`GET`, MCP `organization_vendor`). A screen that only a
+vendor's projects have says `presentation.vendorOnly`: Vendor code's Shared
+with, from which any project of a vendor shares its code with companies; the
+snapshot route refuses a project of an organization that is no vendor
+(`NOT_A_VENDOR`). Vendor code is one project type, "Work on vendor code".
 
 An organization's own kit can be a project type too (ADR-0073 Amendment 2).
 An organization's project types are the built-in ones plus the kits it

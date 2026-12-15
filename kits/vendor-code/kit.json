@@ -61,19 +61,6 @@
             "description": "The gear of the vendor's code the work is about"
           }
         ]
-      },
-      {
-        "name": "vendor-product",
-        "extends": "project",
-        "label": "Vendor product",
-        "description": "The vendor's project on its existing repositories, shared with companies as snapshots.",
-        "fields": [
-          {
-            "name": "default_ref",
-            "type": "string?",
-            "description": "The branch, tag or commit shared by default; each repository's branch in Sources when empty"
-          }
-        ]
       }
     ]
   },
@@ -119,41 +106,13 @@
       }
     ]
   },
-  "project_types": [
-    {
-      "type": "vendor-product",
-      "granted": true,
-      "project_creation": {
-        "mode": "modernize",
-        "steps": [
-          "sources"
-        ],
-        "next_steps": [
-          {
-            "id": "connect-product-repositories",
-            "label": "Connect the product's repositories",
-            "description": "Attach the product's existing repositories through the organization's Git connections. Change branch on a row picks the branch shared by default.",
-            "route": "/projects/sources",
-            "done_when": "repos"
-          },
-          {
-            "id": "share-with-company",
-            "label": "Share with a company",
-            "description": "Publish a snapshot of one of the product's repositories into a company's repository: the company then works on it as a Work on vendor code project.",
-            "route": "/shared-with"
-          }
-        ]
-      }
-    }
-  ],
   "permissions": {
     "reads": [
       "GET /studio-vendor-code/v1/snapshots",
       "GET /studio-tasks/v1/runs/{id}",
       "GET /studio-connector/v1/connections",
       "GET /studio-connector/v1/connections/{id}/repositories",
-      "GET /studio-user/v1/me/memberships",
-      "POST /studio-domain-model/v1/query"
+      "GET /studio-user/v1/me/memberships"
     ],
     "writes": [
       "POST /studio-vendor-code/v1/snapshots"

@@ -487,8 +487,8 @@ describe('generated MFE manifest', () => {
         // only where the mna kit is installed.
         'Deal',
         // Vendor code's Shared with (vendor-code-mfe's second entry): after
-        // Deal. The shell shows it only in a Vendor product project
-        // (`presentation.projectTypes`); the level menu here lists it.
+        // Deal. The shell shows it only in a vendor organization's project
+        // (`presentation.vendorOnly`); the level menu here lists it.
         'Shared with',
         // The Project model's open questions (issues-mfe, order 15; the
         // prototype's Issues, renamed with its move to project-domain-model,

@@ -110,12 +110,6 @@ pub struct InstalledDocument {
     /// for its administrators: set by the migration that wrote it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renamed: Option<super::aliases::KitRenameReport>,
-    /// The project types a kit marks `granted` that a platform administrator
-    /// granted this organization, by GTS id (ADR-0073 Amendment 3: Vendor
-    /// code's Vendor product, which makes the organization a vendor). Only
-    /// an organization's document has any.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub granted_types: Vec<String>,
 }
 
 /// One installation as stored.
@@ -435,16 +429,6 @@ impl KitInstaller {
         &self.catalogue
     }
 
-    pub(super) async fn audit_pub(
-        &self,
-        ctx: &SecurityContext,
-        tenant: Uuid,
-        action: &str,
-        subject: &str,
-    ) {
-        self.audit(ctx, tenant, action, subject, None).await;
-    }
-
     pub(super) async fn require_org_admin_pub(
         &self,
         ctx: &SecurityContext,
@@ -577,8 +561,7 @@ impl KitInstaller {
         }
         // A built-in project type, or one the organization installed
         // (ADR-0073 Amendment 2), at the version the organization has; of a
-        // kit with several, the one the plan names (Amendment 3), which a
-        // type the platform grants must have been granted the organization.
+        // kit with several, the one the plan names (Amendment 3).
         let Some(project_type) = self.project_type(org, slug, type_id).await? else {
             return Err(Refusal::Invalid(format!(
                 "`{slug}` defines no project type{} this organization offers",

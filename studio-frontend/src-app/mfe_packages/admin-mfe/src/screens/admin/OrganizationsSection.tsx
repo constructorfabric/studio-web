@@ -10,11 +10,14 @@
  * The organization below is the path bar's, as the prototype's admin header
  * picked it, until a row's name is clicked, which shows that one instead; a
  * row's Open switches the shell to it. The list is `OrganizationsGrid`.
+ * Whether each organization is a vendor (ADR-0073 Amendment 4) is shown on
+ * its row and its card; a platform administrator sets it there, and when
+ * creating one.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
-import { Badge, Button, Card, CardContent, Input } from '@gears-frontx/ui-kit';
+import { Badge, Button, Card, CardContent, Checkbox, Input, Switch } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
   TENANT_TYPES,
@@ -44,6 +47,8 @@ interface Scope {
   orgs: Tenant[];
   /** Each organization's workspaces; a self-managed one's are not asked for. */
   workspaces: Record<string, Tenant[]>;
+  /** Whether each organization is a vendor; one not read is left out. */
+  vendors: Record<string, boolean>;
 }
 
 const isOrganization = (t: Tenant) => t.tenant_type === TENANT_TYPES.organization;
@@ -94,7 +99,24 @@ async function readScope(): Promise<Scope> {
       }
     })
   );
-  return { home, homeId, platform, orgs, workspaces: Object.fromEntries(pairs) };
+  const vendors = await Promise.all(
+    orgs.map(async (org): Promise<[string, boolean] | null> => {
+      try {
+        return [org.id, (await admin.vendor({ orgId: org.id }).fetch({ staleTime: 0 })).vendor === true];
+      } catch {
+        // Not readable here: shown as unknown rather than as no vendor.
+        return null;
+      }
+    })
+  );
+  return {
+    home,
+    homeId,
+    platform,
+    orgs,
+    workspaces: Object.fromEntries(pairs),
+    vendors: Object.fromEntries(vendors.filter((v): v is [string, boolean] => v !== null)),
+  };
 }
 
 export function OrganizationsSection() {
@@ -115,7 +137,7 @@ export function OrganizationsSection() {
       (e: unknown) => {
         if (!live) return;
         setError(errText(e));
-        setScope({ home: null, homeId: '', platform: false, orgs: [], workspaces: {} });
+        setScope({ home: null, homeId: '', platform: false, orgs: [], workspaces: {}, vendors: {} });
       }
     );
     return () => {
@@ -154,6 +176,7 @@ export function OrganizationsSection() {
       {creating && platform && (
         <CreateOrganization
           parentId={PLATFORM_ROOT_TENANT_ID}
+          onCreated={refresh}
           onDone={() => {
             setCreating(false);
             refresh();
@@ -168,6 +191,7 @@ export function OrganizationsSection() {
             <OrganizationsGrid
               orgs={scope.orgs}
               workspaces={scope.workspaces}
+              vendors={scope.vendors}
               selectedId={selected?.id ?? null}
               onSelect={setChosen}
             />
@@ -178,6 +202,8 @@ export function OrganizationsSection() {
               org={selected}
               workspaces={scope.workspaces[selected.id] ?? []}
               isHome={selected.id === scope.home?.id}
+              vendor={scope.vendors[selected.id]}
+              platform={platform}
               onChanged={refresh}
             />
           )}
@@ -189,9 +215,19 @@ export function OrganizationsSection() {
   );
 }
 
-function CreateOrganization({ parentId, onDone }: { parentId: string; onDone: () => void }) {
+function CreateOrganization({
+  parentId,
+  onCreated,
+  onDone,
+}: {
+  parentId: string;
+  /** The organization exists, but something after it failed: the list shows it. */
+  onCreated: () => void;
+  onDone: () => void;
+}) {
   const { t } = useAdmin();
   const [name, setName] = useState('');
+  const [vendor, setVendor] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -199,14 +235,27 @@ function CreateOrganization({ parentId, onDone }: { parentId: string; onDone: ()
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const api = apiRegistry.getService(AdminApiService);
+    let created: { id: string } | null = null;
     try {
-      await apiRegistry
-        .getService(AdminApiService)
-        .createTenant.fetch({ name: name.trim(), parent_id: parentId, tenant_type: TENANT_TYPES.organization });
+      created = await api.createTenant.fetch({
+        name: name.trim(),
+        parent_id: parentId,
+        tenant_type: TENANT_TYPES.organization,
+      });
+      if (vendor) await api.setVendor(created.id).fetch({ vendor: true });
       setName('');
+      setVendor(false);
       onDone();
     } catch (err) {
-      setError(errText(err));
+      if (created) {
+        // Created, not marked: say so, and let the list show it.
+        setName('');
+        setError(t('org_create_vendor_failed', { error: errText(err) }));
+        onCreated();
+      } else {
+        setError(errText(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -226,6 +275,10 @@ function CreateOrganization({ parentId, onDone }: { parentId: string; onDone: ()
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
+          <label className={styles.check}>
+            <Checkbox checked={vendor} onCheckedChange={(v) => setVendor(v === true)} data-org-create-vendor />
+            {t('org_create_vendor')}
+          </label>
           <Button type="submit" disabled={busy || !name.trim()}>
             {t('org_create')}
           </Button>
@@ -241,11 +294,17 @@ function OrganizationCard({
   org,
   workspaces,
   isHome,
+  vendor,
+  platform,
   onChanged,
 }: {
   org: Tenant;
   workspaces: Tenant[];
   isHome: boolean;
+  /** Whether it is a vendor; undefined when it could not be read. */
+  vendor: boolean | undefined;
+  /** The caller is a platform administrator, who alone marks a vendor. */
+  platform: boolean;
   onChanged: () => void;
 }) {
   const { t } = useAdmin();
@@ -257,6 +316,20 @@ function OrganizationCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
+  const [markingVendor, setMarkingVendor] = useState(false);
+
+  const markVendor = async (next: boolean) => {
+    setMarkingVendor(true);
+    setError(null);
+    try {
+      await api.setVendor(org.id).fetch({ vendor: next });
+      onChanged();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setMarkingVendor(false);
+    }
+  };
 
   const saveRename = async () => {
     const next = renameTo.trim();
@@ -377,6 +450,25 @@ function OrganizationCard({
                 <Button size="sm" variant="outline" title={t('org_mode_hint')} onClick={requestMode} data-org-mode>
                   {org.self_managed ? t('org_to_managed') : t('org_to_self_managed')}
                 </Button>
+              )}
+            </li>
+            <li data-org-vendor-row>
+              <div className={styles.grow}>
+                <div className={styles.sub}>{t('org_vendor')}</div>
+                <div>
+                  {vendor === undefined ? '—' : vendor ? t('org_vendor_is') : t('org_vendor_is_not')}
+                </div>
+                <div className={styles.sub}>{t('org_vendor_about')}</div>
+              </div>
+              {platform && vendor !== undefined && (
+                <Switch
+                  size="sm"
+                  checked={vendor}
+                  disabled={markingVendor}
+                  onCheckedChange={(on) => void markVendor(on)}
+                  aria-label={t('org_vendor')}
+                  data-org-vendor={org.id}
+                />
               )}
             </li>
             <li>

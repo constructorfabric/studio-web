@@ -311,6 +311,39 @@ impl OrganizationService {
         Ok(())
     }
 
+    /// Is `org` an organization the caller reaches? Account-management
+    /// answers the tenant only to whoever may see it.
+    async fn reaches_organization(&self, ctx: &SecurityContext, org_id: Uuid) -> bool {
+        self.am
+            .get_tenant(ctx, org_id)
+            .await
+            .is_ok_and(|t| t.tenant_type.as_deref() == Some(super::sdk::ORGANIZATION_TENANT_TYPE))
+    }
+
+    /// Whether `org` is a vendor (ADR-0073 Amendment 4); `None` when the
+    /// caller does not reach an organization of that id.
+    pub async fn vendor(&self, ctx: &SecurityContext, org_id: Uuid) -> Result<Option<bool>> {
+        if !self.reaches_organization(ctx, org_id).await {
+            return Ok(None);
+        }
+        super::vendor::read(&self.am, org_id).await.map(Some)
+    }
+
+    /// Mark `org` a vendor, or not; the caller is a platform administrator.
+    /// `None` when there is no organization of that id.
+    pub async fn set_vendor(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+        vendor: bool,
+    ) -> Result<Option<bool>> {
+        if !self.reaches_organization(ctx, org_id).await {
+            return Ok(None);
+        }
+        super::vendor::write(&self.am, org_id, vendor).await?;
+        Ok(Some(vendor))
+    }
+
     /// May the caller change who holds which role in `org`?
     pub async fn may_manage_access(&self, ctx: &SecurityContext, org_id: Uuid) -> bool {
         self.authority

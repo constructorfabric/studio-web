@@ -14,7 +14,8 @@
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector;
-//! - [`org`]: a caller acting in an organization;
+//! - [`org`]: a caller acting in an organization, and whether an
+//!   organization is a vendor ([`org::OrganizationVendors`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes.
 //!
 //! The core re-exports each item from the module it used to live in, so its

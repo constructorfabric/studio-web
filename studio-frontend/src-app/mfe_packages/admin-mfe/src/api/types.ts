@@ -229,6 +229,15 @@ export interface Conversion {
 }
 
 /** An organization's logo, as `GET /studio-organizations/v1/logo` answers. */
+/**
+ * Whether an organization is a vendor (ADR-0073 Amendment 4): it shares its
+ * own product's code with companies, and is offered the project types for a
+ * vendor instead of those for a company (`studio-organizations`).
+ */
+export interface OrganizationVendor {
+  vendor: boolean;
+}
+
 export interface OrganizationLogo {
   content_type: string;
   /** The image, base64. */

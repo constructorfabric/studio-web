@@ -153,6 +153,12 @@ vi.mock('./useProjectType', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useProjectType')>()),
   useProjectTypeId: () => projectTypeId.value,
 }));
+// Whether the organization in scope is a vendor (useOrganizationVendor.ts): unknown unless a test says otherwise.
+const { orgVendor } = vi.hoisted(() => ({ orgVendor: { value: undefined as boolean | undefined } }));
+vi.mock('./useOrganizationVendor', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./useOrganizationVendor')>()),
+  useOrganizationVendor: () => orgVendor.value,
+}));
 // The editor's own actions have their suite (EditorActions.test.tsx); here only where they go.
 const { editorShown } = vi.hoisted(() => ({ editorShown: { value: false } }));
 vi.mock('@/app/mfe/EditorActions', () => ({
@@ -653,12 +659,12 @@ describe('LevelTabs and kits (ADR-0069 §4)', () => {
   // one of them is not another's.
   it("keeps a tab of one project type to a project of that type", () => {
     level.value = 'project';
-    const PRODUCT = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.vendor_product.v1~';
+    const FUND = 'gts.cf.studio.domain.project.v1~cf.studio.kit_deals.fund.v1~';
     const sharedWith = {
       id: 'ext.shared',
       domain: SCREEN_DOMAIN,
       entry: 'entry.shared',
-      presentation: { label: 'Shared with', icon: 'lucide:users', route: '/shared-with', order: 12, level: 'project', kit: 'vendor-code', projectTypes: [PRODUCT] },
+      presentation: { label: 'Investors', icon: 'lucide:users', route: '/investors', order: 12, level: 'project', kit: 'deals', projectTypes: [FUND] },
     };
     const activity = {
       id: 'ext.activity',
@@ -667,15 +673,53 @@ describe('LevelTabs and kits (ADR-0069 §4)', () => {
       presentation: { label: 'Activity', icon: 'lucide:activity', route: '/projects/activity', order: 60, level: 'project', section: 'activity' },
     };
     registered.value = [activity, sharedWith];
-    projectTypeId.value = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~';
+    projectTypeId.value = 'gts.cf.studio.domain.project.v1~cf.studio.kit_deals.project.v1~';
     render(<LevelTabs />);
     expect(screen.queryByText('Activity')).not.toBeNull();
-    expect(screen.queryByText('Shared with')).toBeNull();
+    expect(screen.queryByText('Investors')).toBeNull();
     cleanup();
-    projectTypeId.value = PRODUCT;
+    projectTypeId.value = FUND;
+    render(<LevelTabs />);
+    expect(screen.queryByText('Investors')).not.toBeNull();
+    projectTypeId.value = undefined;
+  });
+
+  // ADR-0073 Amendment 4: a vendor shares any of its projects' code; Shared
+  // with is a tab of every project of a vendor organization, whatever its
+  // type, and of no other organization's.
+  it("keeps a vendor's tab to the projects of a vendor organization", () => {
+    level.value = 'project';
+    const sharedWith = {
+      id: 'ext.shared',
+      domain: SCREEN_DOMAIN,
+      entry: 'entry.shared',
+      presentation: { label: 'Shared with', icon: 'lucide:users', route: '/shared-with', order: 12, level: 'project', kit: 'vendor-code', vendorOnly: true },
+    };
+    const activity = {
+      id: 'ext.activity',
+      domain: SCREEN_DOMAIN,
+      entry: 'entry.activity',
+      presentation: { label: 'Activity', icon: 'lucide:activity', route: '/projects/activity', order: 60, level: 'project', section: 'activity' },
+    };
+    registered.value = [activity, sharedWith];
+    for (const [vendor, shown] of [
+      [undefined, false],
+      [false, false],
+      [true, true],
+    ] as const) {
+      orgVendor.value = vendor;
+      render(<LevelTabs />);
+      expect(screen.queryByText('Activity')).not.toBeNull();
+      expect(screen.queryByText('Shared with') !== null).toBe(shown);
+      cleanup();
+    }
+    // Whatever the project's type.
+    orgVendor.value = true;
+    projectTypeId.value = 'gts.cf.studio.domain.project.v1~cf.studio.kit_gears_project.project.v1~';
     render(<LevelTabs />);
     expect(screen.queryByText('Shared with')).not.toBeNull();
     projectTypeId.value = undefined;
+    orgVendor.value = undefined;
   });
 
   it("puts the kit's icon on a tab whose screen names none, and the screen's own where it does (#1081)", () => {

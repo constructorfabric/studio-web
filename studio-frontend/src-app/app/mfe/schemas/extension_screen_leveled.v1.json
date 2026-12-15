@@ -74,6 +74,10 @@
           "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.domain\\.project\\.v1~[a-z0-9_.]+\\.v1~$" },
           "$comment": "The project types a project-level tab is for, by GTS id (project.config project_type_id): a kit may declare several project types (ADR-0073 Amendment 3), and a tab of one is shown only in a project of it, and not while the project's type is unknown. Absent: every project the kit applies to."
         },
+        "vendorOnly": {
+          "type": "boolean",
+          "$comment": "Shown only where the organization in scope is a vendor (ADR-0073 Amendment 4: a platform administrator marks it; a vendor shares any of its projects' code with companies), and not while that is unknown. Absent or false: every organization."
+        },
         "sectionNeeds": {
           "type": "array",
           "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.(domain|kit\\.[a-z0-9_]+)\\.[a-z0-9_]+\\.v1~$" },

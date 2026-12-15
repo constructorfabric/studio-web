@@ -21,11 +21,6 @@ fn kit_slug() -> Value {
         "description": "The kit's slug, from `kits_catalog`." })
 }
 
-fn project_type_name() -> Value {
-    json!({ "type": "string",
-        "description": "The project type's name in the kit's model (`vendor-product` for Vendor code's Vendor product)." })
-}
-
 fn version() -> Value {
     json!({ "type": "string",
         "description": "A Git ref for an official kit; the kit's default when absent. A built-in kit takes Studio's version only." })
@@ -185,48 +180,6 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Destructive,
             experimental: true,
             run: Run::Delete("/studio-kits/v1/organization-kits/{kit_slug}"),
-        },
-        Tool {
-            name: "kit_organization_project_type_grant",
-            description: "Grant one organization a project type its kit marks `granted` \
-                (ADR-0073 Amendment 3): Vendor code's `vendor-product`, which makes the organization a \
-                vendor and offers it the Vendor product type. A platform administrator only. \
-                Answers the types granted the organization.",
-            input_schema: || {
-                object(
-                    json!({
-                        "organization_id": organization_id(),
-                        "kit_slug": kit_slug(),
-                        "type_name": project_type_name()
-                    }),
-                    &["organization_id", "kit_slug", "type_name"],
-                )
-            },
-            effect: Effect::Write,
-            experimental: true,
-            run: Run::Put {
-                path: "/studio-kits/v1/organization-project-types/{kit_slug}/{type_name}",
-                query: &["organization_id"],
-            },
-        },
-        Tool {
-            name: "kit_organization_project_type_revoke",
-            description: "Take back a project type granted an organization: it is no longer \
-                offered the type; its projects of the type stay. A platform administrator only. \
-                Ask your person first.",
-            input_schema: || {
-                object(
-                    json!({
-                        "organization_id": organization_id(),
-                        "kit_slug": kit_slug(),
-                        "type_name": project_type_name()
-                    }),
-                    &["organization_id", "kit_slug", "type_name"],
-                )
-            },
-            effect: Effect::Destructive,
-            experimental: true,
-            run: Run::Delete("/studio-kits/v1/organization-project-types/{kit_slug}/{type_name}"),
         },
         Tool {
             name: "kit_project_install",
@@ -570,28 +523,6 @@ mod tests {
         );
         assert_eq!(r.method, Method::Delete);
         assert_eq!(r.path, "/studio-kits/v1/organization-kits/sdlc");
-        assert_eq!(
-            r.query,
-            vec![("organization_id".to_owned(), "o-1".to_owned())]
-        );
-
-        let grant = json!({"organization_id": "o-1", "kit_slug": "vendor-code", "type_name": "vendor-product"});
-        let r = request_of(&all, "kit_organization_project_type_grant", grant.clone());
-        assert_eq!(r.method, Method::Put);
-        assert_eq!(
-            r.path,
-            "/studio-kits/v1/organization-project-types/vendor-code/vendor-product"
-        );
-        assert_eq!(
-            r.query,
-            vec![("organization_id".to_owned(), "o-1".to_owned())]
-        );
-        let r = request_of(&all, "kit_organization_project_type_revoke", grant);
-        assert_eq!(r.method, Method::Delete);
-        assert_eq!(
-            r.path,
-            "/studio-kits/v1/organization-project-types/vendor-code/vendor-product"
-        );
         assert_eq!(
             r.query,
             vec![("organization_id".to_owned(), "o-1".to_owned())]

@@ -80,16 +80,16 @@ it('requires a project type when kits supply a choice', async () => {
 // A kit may declare several types (ADR-0073 Amendment 3): each is its own choice, by its id.
 it('takes either type of a kit with two, and not one it does not offer', async () => {
   projectTypes.items = [
-    { slug: 'vendor-code', type_id: 'vc.project', name: 'Work on vendor code', description: '' },
-    { slug: 'vendor-code', type_id: 'vc.product', name: 'Vendor product', description: '' },
+    { slug: 'deals', type_id: 'deals.project', name: 'Deal', description: '' },
+    { slug: 'deals', type_id: 'deals.fund', name: 'Fund', description: '' },
   ];
   const { app } = await mountWizard();
   const { editDraft } = await import('../../slices/createSlice');
   act(() => { app.store.dispatch(editDraft({ name: 'Shop' })); });
   const create = screen.getByRole<HTMLButtonElement>('button', { name: 'create' });
-  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: 'vc.product' })); });
+  act(() => { app.store.dispatch(editDraft({ typeKit: 'deals', typeId: 'deals.fund' })); });
   expect(create.disabled).toBe(false);
-  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: 'vc.other' })); });
+  act(() => { app.store.dispatch(editDraft({ typeKit: 'deals', typeId: 'deals.other' })); });
   expect(create.disabled).toBe(true);
 });
 

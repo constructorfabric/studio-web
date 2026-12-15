@@ -35,3 +35,18 @@ pub fn acting_in_org(
     }
     acting_in(ctx, org)
 }
+
+/// Whether an organization is a vendor (ADR-0073 Amendment 4): it shares its
+/// projects' code with companies. A platform administrator sets it; the
+/// core's studio-organizations publishes this on the ClientHub.
+#[async_trait::async_trait]
+pub trait OrganizationVendors: Send + Sync {
+    /// The organization `tenant` is, or hangs under (a workspace's, a
+    /// project's), read as the caller, and whether it is a vendor. `None`
+    /// when the caller does not reach one.
+    async fn vendor_of(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> anyhow::Result<Option<(Uuid, bool)>>;
+}

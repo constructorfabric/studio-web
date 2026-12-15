@@ -83,8 +83,6 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "kit_base_uninstall",
     "kit_organization_install",
     "kit_organization_uninstall",
-    "kit_organization_project_type_grant",
-    "kit_organization_project_type_revoke",
     "kit_project_install",
     "kit_project_uninstall",
     "kit_shelf_preview",
@@ -107,10 +105,13 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "domain_type_edit_field",
     "domain_type_remove_field",
     "domain_model_revert",
-    // studio-organizations: a project's creation and status.
+    // studio-organizations: a project's creation and status, and whether an
+    // organization is a vendor.
     "project_status",
     "project_create",
     "project_create_status",
+    "organization_vendor",
+    "organization_vendor_set",
     // A project's sources and the connections they are read through.
     "project_sources",
     "project_sources_set",

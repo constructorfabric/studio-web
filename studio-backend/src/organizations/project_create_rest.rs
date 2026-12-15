@@ -244,12 +244,10 @@ fn type_dto(t: OrgProjectType) -> ProjectTypeKitDto {
     }
 }
 
-/// The built-in project types offered with no organization in view: none a
-/// platform administrator grants one.
+/// The built-in project types offered with no organization in view.
 fn builtin_types() -> impl Iterator<Item = OrgProjectType> {
     project_type_kits()
         .flat_map(|kit| crate::kit_registry::port::types_of(&kit, None, SHELF_BUILTIN))
-        .filter(|t| !t.subtype.granted)
 }
 
 /// The project types `organization` offers (ADR-0073 Amendment 2): the
@@ -1014,8 +1012,7 @@ mod tests {
                 "constructor-research",
                 "mna",
                 "vendor-code"
-            ],
-            "Vendor code's Vendor product is granted, offered to no organization unasked"
+            ]
         );
         let vendor = &items[3];
         assert_eq!(
