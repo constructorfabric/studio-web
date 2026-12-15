@@ -822,11 +822,11 @@ fn a_studio_range_admits_the_versions_it_names() {
 /// they are built with it.
 #[test]
 fn every_builtin_kit_runs_in_this_studio() {
-    for (slug, _) in BUILTIN_MANIFESTS {
-        let m = builtin_manifest(slug).unwrap();
+    for m in builtin_manifests_ref() {
         assert!(
             studio_admits(m.studio.as_deref()),
-            "{slug}: `studio` {:?} does not admit {STUDIO_VERSION}",
+            "{}: `studio` {:?} does not admit {STUDIO_VERSION}",
+            m.slug,
             m.studio
         );
     }
