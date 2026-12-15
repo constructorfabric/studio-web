@@ -1,12 +1,18 @@
 //! A project's dependency map, put together from its repositories' files
-//! (issue #1220): what the project is, what it is made of, and how each part
-//! is built and deployed.
+//! (issue #1220, ADR-0088 and its Amendment 1): what the project is, what it
+//! is made of, how each part is built and deployed, and what it runs on.
 //!
 //! **Nodes.** Each repository; each *unit* in it -- a directory with a
-//! package manifest or a Dockerfile -- as a `service` (it is built into an
+//! package manifest or a Dockerfile, or a directory a multi-target
+//! Dockerfile builds an image from -- as a `service` (it is built into an
 //! image or deployed by a chart or compose file), an `app` (it runs on its
 //! own: a web front end, a binary, a start script) or a `library` (the
-//! rest); each Helm `chart`, CI `pipeline` and `compose` file.
+//! rest); each Helm `chart`, CI `pipeline` (a root pipeline with the files it
+//! includes) and `compose` file. Project-wide: each shared `ci-definition` a
+//! pipeline takes from elsewhere (a CI component, another project's file, a
+//! template, a reusable workflow), and each piece of `infrastructure` a part
+//! needs (PostgreSQL, Kafka, Redis, ...). Test projects are counted, not
+//! drawn.
 //!
 //! **Edges**, `from` → `to`:
 //! - `contains`: a repository → each node found in it;
@@ -15,23 +21,31 @@
 //!   Dockerfile builds `FROM`, or a compose service it `depends_on`; a chart
 //!   → a chart it depends on (`file://`);
 //! - `deployed-by`: a unit → the chart whose values name its image (or whose
-//!   name is its name), the compose file that builds it, the pipeline that
-//!   names its directory or Dockerfile; a chart → the pipeline that names
-//!   its directory.
+//!   name is its name), the compose file that builds or runs it (its image
+//!   named, `${VARS}` filled from the `.env` beside), the pipeline that
+//!   names its directory or Dockerfile, the shared CI definition whose
+//!   inputs name its directory; a chart → the pipeline that names its
+//!   directory;
+//! - `includes`: a pipeline → a shared CI definition it includes;
+//! - `uses`: a unit, chart or compose file → the infrastructure it needs (a
+//!   client library, a setting, a compose service, a chart dependency).
 //!
 //! Every edge says what it was read from (`via`). Nothing here guesses with
-//! a model: the same files give the same map.
+//! a model: the same files give the same map. Each node also says, in a few
+//! lines, how it is built and deployed (`built_as`, `how`), and the map says
+//! it for the project (`overview`).
 //!
-//! [`to_read`] says which files of a repository the map reads; [`build`]
-//! puts them together.
+//! [`to_read`] and [`included`] say which files of a repository the map
+//! reads; [`build`] puts them together.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::scan::{self, Eco, Package, Role};
 
 /// Files read per repository, at most: manifests first, the shallowest first.
-pub const MAX_READ_PER_REPO: usize = 240;
-/// Units per repository, at most, the shallowest first.
+pub const MAX_READ_PER_REPO: usize = 400;
+/// Units per repository, at most: what is built into an image or runs first,
+/// then the shallowest.
 pub const MAX_UNITS_PER_REPO: usize = 80;
 /// Charts, pipelines and compose files per repository, at most, of each.
 pub const MAX_DEPLOYERS_PER_REPO: usize = 40;
@@ -49,7 +63,8 @@ pub struct DependencyMapFileDto {
     /// The file, from the repository's root.
     pub path: String,
     /// `manifest` | `dockerfile` | `chart` | `values` | `pipeline` |
-    /// `compose` | `readme` | `doc` | `gear`.
+    /// `compose` | `readme` | `doc` | `gear` | `workspace` | `solution` |
+    /// `settings` | `env`.
     pub role: String,
 }
 
@@ -58,22 +73,29 @@ pub struct DependencyMapFileDto {
 #[toolkit_macros::api_dto(response)]
 pub struct DependencyMapNodeDto {
     /// Stable while the files are: `repo:<repo>`, `unit:<repo>:<dir>`,
-    /// `chart:<repo>:<dir>`, `pipeline:<repo>:<file>`, `compose:<repo>:<file>`.
+    /// `chart:<repo>:<dir>`, `pipeline:<repo>:<file>`, `compose:<repo>:<file>`,
+    /// `ci:<definition>[@<version>]`, `infra:<kind>`.
     pub id: String,
     /// `repository` | `service` | `app` | `library` | `chart` | `pipeline` |
-    /// `compose`.
+    /// `compose` | `ci-definition` | `infrastructure`.
     pub kind: String,
     pub name: String,
-    /// The repository it is in (the project source's name).
+    /// The repository it is in (the project source's name); `""` for a
+    /// project-wide node (a shared CI definition, infrastructure).
     pub repo: String,
     /// Its directory in the repository (`""` at the root); a pipeline's or
     /// compose file's file.
     pub path: String,
     /// Languages and frameworks, as a person names them.
     pub stack: Vec<String>,
-    /// What it says it is: a README's first paragraph, a chart's
-    /// description.
+    /// What it says it is: its README's first paragraph, its manifest's
+    /// description, a chart's description.
     pub description: Option<String>,
+    /// What building it makes, in a phrase: `container image (Dockerfile)`,
+    /// `static web bundle (vite build)`, `private workspace package`.
+    pub built_as: Option<String>,
+    /// How it is built and deployed, and what it needs, in a line each.
+    pub how: Vec<String>,
     /// How it is built: its manifests and Dockerfiles.
     pub build: Vec<DependencyMapFileDto>,
     /// How it is deployed: the charts, values, compose and pipeline files
@@ -81,6 +103,9 @@ pub struct DependencyMapNodeDto {
     pub deploy: Vec<DependencyMapFileDto>,
     /// The environments it is deployed to, as its deployers name them.
     pub environments: Vec<String>,
+    /// The infrastructure it needs, as a person names it, what its
+    /// libraries need included.
+    pub infrastructure: Vec<String>,
     /// Every file it was read from.
     pub files: Vec<DependencyMapFileDto>,
     /// What else the files say, in a line each.
@@ -97,7 +122,7 @@ pub struct DependencyMapNodeDto {
 pub struct DependencyMapEdgeDto {
     pub from: String,
     pub to: String,
-    /// `contains` | `depends-on` | `deployed-by`.
+    /// `contains` | `depends-on` | `deployed-by` | `includes` | `uses`.
     pub kind: String,
     /// What it was read from, in a few words.
     pub via: String,
@@ -138,6 +163,10 @@ pub struct DependencyMapRepositoryDto {
 pub struct DependencyMapDto {
     pub project_id: String,
     pub summary: Option<DependencyMapSummaryDto>,
+    /// The project in a few lines: its parts, how they are built and
+    /// deployed, to which environments, on what infrastructure, and how
+    /// its repositories depend on each other.
+    pub overview: Vec<String>,
     pub repositories: Vec<DependencyMapRepositoryDto>,
     pub nodes: Vec<DependencyMapNodeDto>,
     pub edges: Vec<DependencyMapEdgeDto>,
@@ -218,25 +247,41 @@ pub fn to_read(files: &[String]) -> Vec<String> {
         .filter(|f| scan::classify(f) == Some(Role::Chart))
         .map(|f| scan::dir_of(f))
         .collect();
+    let compose_dirs: BTreeSet<&str> = files
+        .iter()
+        .filter(|f| scan::classify(f) == Some(Role::Compose))
+        .map(|f| scan::dir_of(f))
+        .collect();
     let mut wanted: Vec<(u8, usize, &str)> = Vec::new();
     let mut readme = false;
     for f in files {
+        let dir = scan::dir_of(f);
+        let repo_doc = dir.is_empty() || dir == "docs";
         let rank = match scan::classify(f) {
-            Some(Role::Readme) if !readme => {
-                readme = scan::dir_of(f).is_empty();
+            Some(Role::Readme) if !readme && repo_doc => {
+                readme = dir.is_empty();
                 0
             }
+            // A test project's files say nothing the map shows.
+            Some(Role::Manifest(_) | Role::Dockerfile | Role::Settings | Role::Readme)
+                if scan::is_test_dir(dir) =>
+            {
+                continue;
+            }
+            Some(Role::Readme) if depth(f) > 3 => continue,
             Some(Role::Readme | Role::Doc) => 6,
-            Some(Role::Chart | Role::Compose) => 1,
+            Some(Role::Chart | Role::Compose | Role::Workspace) => 1,
             Some(Role::Manifest(_)) => 2,
             Some(Role::Dockerfile) => 3,
             Some(Role::Values)
-                if chart_dirs.contains(scan::dir_of(f))
+                if chart_dirs.contains(dir)
                     && scan::values_environment(scan::base_of(f)).is_none() =>
             {
                 4
             }
+            Some(Role::Env) if compose_dirs.contains(dir) => 4,
             Some(Role::Pipeline(_)) => 5,
+            Some(Role::Settings | Role::Solution) => 5,
             _ => continue,
         };
         wanted.push((rank, depth(f), f));
@@ -247,6 +292,38 @@ pub fn to_read(files: &[String]) -> Vec<String> {
         .take(MAX_READ_PER_REPO)
         .map(|(_, _, f)| f.to_owned())
         .collect()
+}
+
+/// The files the pipelines already read include from the same repository
+/// (GitLab `include: local`, a local reusable workflow) and that are not
+/// read yet: what to read next. The gear reads them and asks again, a few
+/// times, so a chain of includes is followed.
+pub fn included(files: &[String], texts: &BTreeMap<String, String>) -> Vec<String> {
+    let all: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    let mut out: Vec<String> = Vec::new();
+    for (path, text) in texts {
+        let lower = path.to_ascii_lowercase();
+        let pipeline = match scan::classify(path) {
+            Some(Role::Pipeline(system)) => system != "Jenkins",
+            // A file read because a pipeline included it.
+            None => lower.ends_with(".yml") || lower.ends_with(".yaml"),
+            _ => false,
+        };
+        if !pipeline {
+            continue;
+        }
+        for inc in scan::pipeline(text).includes {
+            if inc.kind == "local"
+                && all.contains(inc.target.as_str())
+                && !texts.contains_key(&inc.target)
+                && !out.contains(&inc.target)
+            {
+                out.push(inc.target);
+            }
+        }
+    }
+    out.truncate(MAX_DEPLOYERS_PER_REPO);
+    out
 }
 
 // ── Putting it together ─────────────────────────────────────────────────────
@@ -265,13 +342,26 @@ struct Unit {
     package_names: BTreeSet<String>,
     /// Names its image may go by: its name, its directory, compose services.
     image_names: BTreeSet<String>,
+    /// Names its image is given outright -- a Dockerfile target, a compose
+    /// service: an image `<prefix>-<name>` is its too.
+    explicit_images: BTreeSet<String>,
     deps: Vec<(scan::Dep, String)>,
     stack: Vec<String>,
     runnable: bool,
-    /// Its manifest names a build command (`scripts.build`).
-    built: bool,
+    /// Its manifest's build command (`scripts.build`).
+    build_script: Option<String>,
     facts: Vec<String>,
     bases: Vec<String>,
+    description: Option<String>,
+    private: bool,
+    test: bool,
+    sdk: Option<&'static str>,
+    /// The targets of a multi-target Dockerfile built from its directory:
+    /// `(target, Dockerfile)`.
+    targets: Vec<(String, String)>,
+    settings: Vec<String>,
+    env: Option<String>,
+    readme: Option<String>,
 }
 
 impl Unit {
@@ -279,12 +369,32 @@ impl Unit {
     /// web front end with a build of its own. A component library that
     /// depends on React is not one.
     fn is_app(&self) -> bool {
-        self.runnable
-            || (self.built
-                && self
-                    .stack
-                    .iter()
-                    .any(|s| scan::FRONTEND.contains(&s.as_str())))
+        self.runnable || self.is_web_front_end()
+    }
+
+    fn is_web_front_end(&self) -> bool {
+        self.build_script.is_some()
+            && self
+                .stack
+                .iter()
+                .any(|s| scan::FRONTEND.contains(&s.as_str()))
+    }
+
+    fn imaged(&self) -> bool {
+        !self.dockerfiles.is_empty() || !self.targets.is_empty()
+    }
+
+    fn eco(&self) -> Option<Eco> {
+        self.manifests.first().map(|(_, e)| *e)
+    }
+
+    /// Whether image `short` (an image's short name) is this unit's.
+    fn has_image(&self, short: &str) -> bool {
+        self.image_names.contains(short)
+            || self
+                .explicit_images
+                .iter()
+                .any(|n| n.len() >= 3 && short.ends_with(&format!("-{n}")))
     }
 }
 
@@ -307,7 +417,11 @@ struct PipelineDraft {
     file: String,
     system: &'static str,
     name: String,
-    environments: Vec<String>,
+    /// What it and the files it includes say, merged.
+    parsed: scan::Pipeline,
+    /// The files of the repository it includes, in the order read.
+    parts: Vec<String>,
+    /// Its text and its parts', for what they name.
     text: String,
 }
 
@@ -316,6 +430,8 @@ struct ComposeDraft {
     repo: String,
     file: String,
     services: Vec<scan::ComposeService>,
+    /// The `.env` beside it, when there is one.
+    env: Option<String>,
 }
 
 type Edges = BTreeMap<(String, String, String), String>;
@@ -342,6 +458,10 @@ fn unit_id(repo: &str, dir: &str) -> String {
     format!("unit:{repo}:{dir}")
 }
 
+fn infra_id(kind: &str) -> String {
+    format!("infra:{kind}")
+}
+
 fn norm(name: &str) -> String {
     name.trim().to_ascii_lowercase().replace('_', "-")
 }
@@ -357,6 +477,28 @@ fn file(repo: &str, path: &str, role: &str) -> DependencyMapFileDto {
 fn push_unique<T: PartialEq>(v: &mut Vec<T>, x: T) {
     if !v.contains(&x) {
         v.push(x);
+    }
+}
+
+/// `a, b, c` and `… (n more)` past `max`.
+fn list(items: &[String], max: usize) -> String {
+    if items.len() <= max {
+        items.join(", ")
+    } else {
+        format!(
+            "{}, … ({} more)",
+            items[..max].join(", "),
+            items.len() - max
+        )
+    }
+}
+
+/// `1 service`, `3 services`.
+fn count(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
     }
 }
 
@@ -382,7 +524,7 @@ fn read_manifest(
     let beside = |name: &str| files.contains(scan::join(dir, name).unwrap_or_default().as_str());
     let base = scan::base_of(path);
     let Some(text) = text else { return };
-    let text = &text[..text.len().min(scan::MAX_TEXT)];
+    let text = &text[..text.floor_char_boundary(scan::MAX_TEXT)];
     let pkg: Option<Package> = match (eco, base.to_ascii_lowercase().as_str()) {
         (Eco::Node, _) => scan::package_json(text),
         (Eco::Rust, _) => scan::cargo_toml(text, beside("src/main.rs")),
@@ -422,13 +564,24 @@ fn read_manifest(
         });
     }
     if let Some(script) = &pkg.build_script {
-        unit.built = true;
+        unit.build_script.get_or_insert_with(|| script.clone());
         unit.facts
             .push(format!("Built with `{}`", scan::cut(script, 120)));
     }
     if eco == Eco::Dotnet && base.to_ascii_lowercase().ends_with(".fsproj") {
         push_unique(&mut unit.stack, "F#".to_owned());
     }
+    if let Some(sdk) = pkg.sdk {
+        unit.sdk.get_or_insert(sdk);
+        if sdk == "ASP.NET Core" {
+            push_unique(&mut unit.stack, sdk.to_owned());
+        }
+    }
+    if unit.description.is_none() {
+        unit.description = pkg.description.clone();
+    }
+    unit.private |= pkg.private;
+    unit.test |= pkg.test;
     unit.runnable |= pkg.runnable;
     for label in scan::stack_of(&pkg.deps) {
         push_unique(&mut unit.stack, label.to_owned());
@@ -441,8 +594,9 @@ fn read_manifest(
 }
 
 /// Whether a root unit is only a workspace's root: its manifests name
-/// members and nothing of their own, and nothing builds it.
-fn only_a_workspace(unit: &Unit, texts: &BTreeMap<String, String>) -> bool {
+/// members and nothing of their own (or a workspace file beside them says
+/// so), and nothing builds it.
+fn only_a_workspace(unit: &Unit, texts: &BTreeMap<String, String>, workspace_file: bool) -> bool {
     unit.dockerfiles.is_empty()
         && !unit.manifests.is_empty()
         && unit.manifests.iter().all(|(path, eco)| {
@@ -450,12 +604,295 @@ fn only_a_workspace(unit: &Unit, texts: &BTreeMap<String, String>) -> bool {
                 return false;
             };
             match eco {
-                Eco::Node => scan::package_json(text).is_some_and(|p| p.workspace.is_some()),
+                Eco::Node => {
+                    workspace_file
+                        || scan::package_json(text).is_some_and(|p| p.workspace.is_some())
+                }
                 Eco::Rust => scan::cargo_toml(text, false).is_some_and(|p| p.workspace.is_some()),
                 Eco::Java if path.ends_with("pom.xml") => scan::pom_xml(text).workspace.is_some(),
                 _ => false,
             }
         })
+}
+
+/// What a workspace file says, in a line: `A pnpm workspace: apps/**,
+/// packages/*`, `Tasks run with Turbo (build → dist/**)`.
+fn workspace_fact(path: &str, text: &str) -> Option<String> {
+    let base = scan::base_of(path).to_ascii_lowercase();
+    if base.starts_with("pnpm-workspace") {
+        let v: serde_yaml::Value = serde_yaml::from_str(text).ok()?;
+        let pkgs: Vec<String> = v
+            .get("packages")
+            .and_then(serde_yaml::Value::as_sequence)
+            .map(|s| {
+                s.iter()
+                    .filter_map(serde_yaml::Value::as_str)
+                    .filter(|p| !p.starts_with('!'))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        return Some(if pkgs.is_empty() {
+            "A pnpm workspace (pnpm-workspace.yaml)".to_owned()
+        } else {
+            format!(
+                "A pnpm workspace (pnpm-workspace.yaml): {}",
+                pkgs.join(", ")
+            )
+        });
+    }
+    if base == "turbo.json" {
+        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        let tasks = v.get("tasks").or_else(|| v.get("pipeline"));
+        let outputs: Vec<String> = tasks
+            .and_then(|t| t.pointer("/build/outputs"))
+            .and_then(serde_json::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        return Some(if outputs.is_empty() {
+            "Tasks run with Turbo (turbo.json)".to_owned()
+        } else {
+            format!(
+                "Tasks run with Turbo (turbo.json); build → {}",
+                outputs.join(", ")
+            )
+        });
+    }
+    match base.as_str() {
+        "nx.json" => Some("Tasks run with Nx (nx.json)".to_owned()),
+        "lerna.json" => Some("Packages managed with Lerna (lerna.json)".to_owned()),
+        _ => None,
+    }
+}
+
+/// How many projects a .NET solution names.
+fn solution_projects(text: &str) -> usize {
+    text.matches(".csproj").count() + text.matches(".fsproj").count()
+}
+
+/// The tool a front end's build command runs.
+fn web_tool(script: &str) -> Option<&'static str> {
+    let s = script.to_ascii_lowercase();
+    [
+        ("vite", "Vite"),
+        ("next build", "Next.js"),
+        ("nuxt", "Nuxt"),
+        ("astro", "Astro"),
+        ("ng build", "Angular CLI"),
+        ("react-scripts", "Create React App"),
+        ("rspack", "Rspack"),
+        ("webpack", "webpack"),
+        ("parcel", "Parcel"),
+        ("rollup", "Rollup"),
+        ("esbuild", "esbuild"),
+        ("vue-cli-service", "Vue CLI"),
+    ]
+    .iter()
+    .find(|(w, _)| s.contains(w))
+    .map(|(_, l)| *l)
+}
+
+/// What building `u` makes, in a phrase.
+fn built_as(u: &Unit) -> Option<String> {
+    if !u.targets.is_empty() {
+        let names: Vec<String> = u.targets.iter().map(|(t, _)| format!("`{t}`")).collect();
+        return Some(format!(
+            "container image {} (a target of {})",
+            names.join(", "),
+            u.targets[0].1
+        ));
+    }
+    if let Some(df) = u.dockerfiles.first() {
+        return Some(format!("container image ({df})"));
+    }
+    if u.is_web_front_end() && !u.runnable_server() {
+        let script = u.build_script.as_deref().unwrap_or_default();
+        if let Some(tool) = web_tool(script) {
+            return Some(format!(
+                "static web bundle ({tool}: `{}`)",
+                scan::cut(script, 60)
+            ));
+        }
+    }
+    let phrase = match (u.eco()?, u.runnable) {
+        (Eco::Dotnet, true) => match u.sdk {
+            Some("ASP.NET Core") => ".NET web service (ASP.NET Core)",
+            Some("Worker") => ".NET worker service",
+            _ => ".NET executable",
+        },
+        (Eco::Dotnet, false) => ".NET library",
+        (Eco::Rust, true) => "Rust binary",
+        (Eco::Rust, false) => "Rust crate",
+        (Eco::Go, true) => "Go binary",
+        (Eco::Go, false) => "Go module",
+        (Eco::Node, true) => "Node.js program",
+        (Eco::Node, false) if u.private => "private workspace package (not published)",
+        (Eco::Node, false) => "npm package",
+        (Eco::Python, true) => "Python program",
+        (Eco::Python, false) => "Python package",
+        (Eco::Java | Eco::Kotlin, true) => "JVM application",
+        (Eco::Java | Eco::Kotlin, false) => "JVM library",
+    };
+    Some(phrase.to_owned())
+}
+
+impl Unit {
+    /// A front end that is also a server of its own (Next.js, Nuxt with a
+    /// start script) is not a static bundle.
+    fn runnable_server(&self) -> bool {
+        self.stack.iter().any(|s| s == "Next.js") && self.runnable
+    }
+}
+
+/// The category of what building a unit makes, for counting: the phrase
+/// without its particulars.
+fn built_category(phrase: &str) -> String {
+    phrase
+        .split(" (")
+        .next()
+        .unwrap_or(phrase)
+        .split(" `")
+        .next()
+        .unwrap_or(phrase)
+        .to_owned()
+}
+
+/// A repository's pipelines, each root with the files it includes merged in.
+fn assemble_pipelines(
+    repo: &str,
+    classified: &[(String, &'static str)],
+    text: &dyn Fn(&str) -> Option<String>,
+    all: &BTreeSet<&str>,
+) -> Vec<PipelineDraft> {
+    let mut parsed: BTreeMap<String, scan::Pipeline> = BTreeMap::new();
+    let system_of: BTreeMap<&str, &'static str> =
+        classified.iter().map(|(f, s)| (f.as_str(), *s)).collect();
+    let mut queue: Vec<String> = classified.iter().map(|(f, _)| f.clone()).collect();
+    while let Some(f) = queue.pop() {
+        if parsed.contains_key(&f) {
+            continue;
+        }
+        let body = text(&f).unwrap_or_default();
+        let p = if body.is_empty() || system_of.get(f.as_str()) == Some(&"Jenkins") {
+            scan::Pipeline::default()
+        } else {
+            scan::pipeline(&body)
+        };
+        for inc in p.includes.iter().filter(|i| i.kind == "local") {
+            if all.contains(inc.target.as_str()) {
+                queue.push(inc.target.clone());
+            }
+        }
+        parsed.insert(f, p);
+    }
+    let included: BTreeSet<&str> = parsed
+        .values()
+        .flat_map(|p| p.includes.iter().filter(|i| i.kind == "local"))
+        .map(|i| i.target.as_str())
+        .filter(|t| parsed.contains_key(*t))
+        .collect();
+    let mut out = Vec::new();
+    for (root, system) in classified {
+        if included.contains(root.as_str()) {
+            continue;
+        }
+        let mut merged = parsed.get(root).cloned().unwrap_or_default();
+        let mut body = text(root).unwrap_or_default();
+        let mut parts: Vec<String> = Vec::new();
+        let mut visit: Vec<String> = merged
+            .includes
+            .iter()
+            .filter(|i| i.kind == "local")
+            .map(|i| i.target.clone())
+            .rev()
+            .collect();
+        while let Some(part) = visit.pop() {
+            if part == *root || parts.contains(&part) {
+                continue;
+            }
+            let Some(p) = parsed.get(&part) else { continue };
+            parts.push(part.clone());
+            body.push('\n');
+            body.push_str(&text(&part).unwrap_or_default());
+            for e in &p.environments {
+                push_unique(&mut merged.environments, e.clone());
+            }
+            for e in &p.manual {
+                push_unique(&mut merged.manual, e.clone());
+            }
+            for s in &p.stages {
+                push_unique(&mut merged.stages, s.clone());
+            }
+            for t in &p.triggers {
+                push_unique(&mut merged.triggers, t.clone());
+            }
+            merged.jobs += p.jobs;
+            for inc in p.includes.iter().rev() {
+                if inc.kind == "local" {
+                    visit.push(inc.target.clone());
+                }
+            }
+            merged.includes.extend(p.includes.iter().cloned());
+        }
+        merged.includes.retain(|i| i.kind != "local");
+        out.push(PipelineDraft {
+            repo: repo.to_owned(),
+            name: merged.name.clone().unwrap_or_else(|| root.clone()),
+            file: root.clone(),
+            system,
+            parsed: merged,
+            parts,
+            text: body,
+        });
+    }
+    out
+}
+
+/// The unit a compose service builds: the one its build `target` names (a
+/// stage of a multi-target Dockerfile), else the one at its context.
+fn built_unit(units: &[Unit], c: &ComposeDraft, s: &scan::ComposeService) -> Option<usize> {
+    let ctx = s
+        .context
+        .as_deref()
+        .and_then(|x| scan::join(scan::dir_of(&c.file), x))?;
+    if let Some(t) = &s.target
+        && let Some(i) = units
+            .iter()
+            .position(|u| u.repo == c.repo && u.targets.iter().any(|(n, _)| norm(n) == norm(t)))
+    {
+        return Some(i);
+    }
+    units.iter().position(|u| u.repo == c.repo && u.dir == ctx)
+}
+
+/// A pipeline system's shared definitions, as a person names their kind.
+fn ci_kind(kind: &str) -> &'static str {
+    match kind {
+        "component" => "GitLab CI component",
+        "project" => "GitLab CI file of another project",
+        "template" => "GitLab CI template",
+        "remote" => "remote CI file",
+        "workflow" => "GitHub reusable workflow",
+        _ => "CI definition",
+    }
+}
+
+fn ci_id(inc: &scan::CiInclude) -> String {
+    format!("ci:{}", inc.label())
+}
+
+/// One project-wide node: a shared CI definition or infrastructure.
+#[derive(Debug, Default)]
+struct SharedDraft {
+    kind: &'static str,
+    name: String,
+    stack: Vec<String>,
+    facts: Vec<String>,
 }
 
 /// The map of `repos`, in the project's order.
@@ -469,6 +906,9 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
     let mut composes: Vec<ComposeDraft> = Vec::new();
     let mut summary: Option<DependencyMapSummaryDto> = None;
     let mut repo_nodes: Vec<DependencyMapNodeDto> = Vec::new();
+    // Each repository's texts, for what is read after the units.
+    let mut texts_of: BTreeMap<String, &BTreeMap<String, String>> = BTreeMap::new();
+    let mut extra_summary: Option<String> = None;
 
     for repo in repos {
         let mut repo_node = DependencyMapNodeDto {
@@ -479,9 +919,12 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             path: String::new(),
             stack: Vec::new(),
             description: None,
+            built_as: None,
+            how: Vec::new(),
             build: Vec::new(),
             deploy: Vec::new(),
             environments: Vec::new(),
+            infrastructure: Vec::new(),
             files: Vec::new(),
             facts: Vec::new(),
             external: Vec::new(),
@@ -501,6 +944,7 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             repo_nodes.push(repo_node);
             continue;
         };
+        texts_of.insert(repo.dir.clone(), &synced.texts);
         let mut truncated = to_read(&synced.files).len() >= MAX_READ_PER_REPO;
         let all: BTreeSet<&str> = synced.files.iter().map(String::as_str).collect();
         let text = |p: &str| synced.texts.get(p).map(String::as_str);
@@ -511,11 +955,20 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         let mut values: Vec<&str> = Vec::new();
         let mut docs: Vec<DependencyMapFileDto> = Vec::new();
         let mut readme: Option<&str> = None;
-        let mut repo_pipelines = Vec::new();
+        let mut repo_pipelines: Vec<(String, &'static str)> = Vec::new();
         let mut repo_composes = Vec::new();
+        let mut unit_readmes: BTreeMap<String, String> = BTreeMap::new();
+        let mut settings: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut envs: BTreeMap<String, String> = BTreeMap::new();
+        let mut workspace_files: Vec<String> = Vec::new();
+        let mut solutions: Vec<String> = Vec::new();
+        let mut test_dirs: BTreeSet<String> = BTreeSet::new();
         for f in &synced.files {
             let dir = scan::dir_of(f).to_owned();
             match scan::classify(f) {
+                Some(Role::Manifest(_) | Role::Dockerfile) if scan::is_test_dir(&dir) => {
+                    test_dirs.insert(dir);
+                }
                 Some(Role::Manifest(eco)) => {
                     unit_at(&mut unit_dirs, &repo.dir, &dir)
                         .manifests
@@ -543,15 +996,27 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 }
                 Some(Role::Values) => values.push(f),
                 Some(Role::Pipeline(system)) => repo_pipelines.push((f.clone(), system)),
-                Some(Role::Compose) => repo_composes.push(f.clone()),
-                Some(Role::Readme) => {
+                Some(Role::Compose) if !scan::is_test_dir(&dir) => repo_composes.push(f.clone()),
+                Some(Role::Compose) => {}
+                Some(Role::Readme) if dir.is_empty() || dir == "docs" => {
                     if readme.is_none() && text(f).is_some() {
                         readme = Some(f.as_str());
                     } else {
                         docs.push(file(&repo.dir, f, "readme"));
                     }
                 }
+                Some(Role::Readme) => {
+                    if text(f).is_some() {
+                        unit_readmes.entry(dir).or_insert_with(|| f.clone());
+                    }
+                }
                 Some(Role::Doc) => docs.push(file(&repo.dir, f, "doc")),
+                Some(Role::Workspace) => workspace_files.push(f.clone()),
+                Some(Role::Solution) => solutions.push(f.clone()),
+                Some(Role::Settings) => settings.entry(dir).or_default().push(f.clone()),
+                Some(Role::Env) => {
+                    envs.entry(dir).or_insert_with(|| f.clone());
+                }
                 None => {}
             }
         }
@@ -572,9 +1037,10 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         // Units only where something marks one: a gear manifest alone does not.
         unit_dirs.retain(|_, u| !u.manifests.is_empty() || !u.dockerfiles.is_empty());
         // A root that only lists its workspace's members is the repository.
+        let root_workspace_file = workspace_files.iter().any(|f| scan::dir_of(f).is_empty());
         if unit_dirs.len() > 1
             && let Some(root) = unit_dirs.get("")
-            && only_a_workspace(root, &synced.texts)
+            && only_a_workspace(root, &synced.texts, root_workspace_file)
         {
             let root = unit_dirs.remove("").unwrap_or_default();
             let mut probe = Unit::default();
@@ -584,12 +1050,20 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             }
             repo_node.facts.extend(probe.facts);
         }
-        if unit_dirs.len() > MAX_UNITS_PER_REPO {
-            truncated = true;
-            let mut keep: Vec<String> = unit_dirs.keys().cloned().collect();
-            keep.sort_by_key(|d| (depth(d), d.clone()));
-            keep.truncate(MAX_UNITS_PER_REPO);
-            unit_dirs.retain(|d, _| keep.contains(d));
+        for f in &workspace_files {
+            if let Some(fact) = workspace_fact(f, text(f).unwrap_or_default()) {
+                repo_node.facts.push(fact);
+                repo_node.files.push(file(&repo.dir, f, "workspace"));
+            }
+        }
+        for f in &solutions {
+            let n = solution_projects(text(f).unwrap_or_default());
+            repo_node.facts.push(if n > 0 {
+                format!("A .NET solution ({f}): {}", count(n, "project", "projects"))
+            } else {
+                format!("A .NET solution ({f})")
+            });
+            repo_node.files.push(file(&repo.dir, f, "solution"));
         }
 
         // The README: the project's summary when it is the first.
@@ -607,17 +1081,30 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 });
             }
         }
+        // A short README points elsewhere: the first design document says more.
+        if extra_summary.is_none() {
+            extra_summary = docs
+                .iter()
+                .filter(|d| d.role == "doc")
+                .find_map(|d| scan::prose(text(&d.path).unwrap_or_default()));
+        }
         if let Some(s) = summary.as_mut() {
             s.docs.extend(docs.iter().cloned());
         }
         repo_node.files.extend(docs);
 
-        // Each unit's manifests and Dockerfiles.
+        // Each unit's manifests, Dockerfiles, README and settings.
         let name = repo_name(&repo.full_path, &repo.dir);
+        let mut repo_units: Vec<Unit> = Vec::new();
+        let mut dockerfile_targets: Vec<(String, scan::Dockerfile)> = Vec::new();
         for (dir, mut unit) in unit_dirs {
             unit.manifests.sort();
             for (path, eco) in unit.manifests.clone() {
                 read_manifest(&mut unit, &path, eco, text(&path), &all);
+            }
+            if unit.test {
+                test_dirs.insert(dir);
+                continue;
             }
             unit.typescript |= all.contains(
                 scan::join(&dir, "tsconfig.json")
@@ -626,11 +1113,14 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             );
             for df in unit.dockerfiles.clone() {
                 let parsed = scan::dockerfile(text(&df).unwrap_or_default());
-                for b in parsed.bases {
-                    push_unique(&mut unit.bases, b);
+                for b in &parsed.bases {
+                    push_unique(&mut unit.bases, b.clone());
                 }
-                for p in parsed.ports {
+                for p in &parsed.ports {
                     push_unique(&mut unit.facts, format!("Exposes {p}"));
+                }
+                if !parsed.targets.is_empty() {
+                    dockerfile_targets.push((df, parsed));
                 }
             }
             if !unit.gear.is_empty() {
@@ -638,6 +1128,15 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 unit.facts
                     .push("A gear: it declares itself in gear.toml or gear.gdl".into());
             }
+            if let Some(path) = unit_readmes.get(&dir) {
+                let body = text(path).unwrap_or_default();
+                if let Some(para) = scan::readme(body).1.or_else(|| scan::prose(body)) {
+                    unit.description = Some(para);
+                }
+                unit.readme = Some(path.clone());
+            }
+            unit.settings = settings.get(&dir).cloned().unwrap_or_default();
+            unit.env = envs.get(&dir).cloned();
             if unit.name.is_empty() {
                 unit.name = if dir.is_empty() {
                     name.clone()
@@ -657,8 +1156,81 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             } else {
                 scan::base_of(&dir)
             }));
-            units.push(unit);
+            repo_units.push(unit);
         }
+        // A multi-target Dockerfile: each target is the image of the unit
+        // whose directory it is built in.
+        for (df, parsed) in &dockerfile_targets {
+            let mut resolved: Vec<(usize, String)> = Vec::new();
+            for t in &parsed.targets {
+                let Some(w) = &t.workdir else { continue };
+                let w = w.trim_end_matches('/');
+                let found = repo_units
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, u)| {
+                        !u.dir.is_empty() && (w == u.dir || w.ends_with(&format!("/{}", u.dir)))
+                    })
+                    .max_by_key(|(_, u)| u.dir.len())
+                    .map(|(i, _)| i);
+                if let Some(i) = found {
+                    resolved.push((i, t.name.clone()));
+                }
+            }
+            // A target per unit, of two units at least: else the Dockerfile
+            // is one unit's own, its stages its business.
+            let distinct: BTreeSet<usize> = resolved.iter().map(|(i, _)| *i).collect();
+            if distinct.len() < 2 {
+                continue;
+            }
+            let mut built = Vec::new();
+            for (i, name) in resolved {
+                let u = &mut repo_units[i];
+                u.targets.push((name.clone(), df.clone()));
+                u.explicit_images.insert(norm(&name));
+                u.image_names.insert(norm(&name));
+                built.push(name);
+            }
+            {
+                repo_node.facts.push(format!(
+                    "{df} builds {}: {}",
+                    count(built.len(), "image", "images"),
+                    list(&built, 12)
+                ));
+                // The Dockerfile's own directory is no part of its own when it
+                // has no manifest: it is the others' build file.
+                let ddir = scan::dir_of(df).to_owned();
+                repo_units.retain(|u| {
+                    !(u.dir == ddir && u.manifests.is_empty() && u.dockerfiles.len() == 1)
+                });
+            }
+        }
+        if !test_dirs.is_empty() {
+            repo_node.facts.push(format!(
+                "{} not on the map",
+                count(test_dirs.len(), "test project", "test projects")
+            ));
+        }
+        // Names said twice in a repository (`Api`, `Handlers`) say their parent.
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+        for u in &repo_units {
+            *seen.entry(u.name.clone()).or_default() += 1;
+        }
+        for u in &mut repo_units {
+            if seen.get(&u.name).copied().unwrap_or(0) > 1 && !u.dir.is_empty() {
+                let parent = scan::base_of(scan::dir_of(&u.dir));
+                if !parent.is_empty() {
+                    u.name = format!("{parent}/{}", u.name);
+                }
+            }
+        }
+        if repo_units.len() > MAX_UNITS_PER_REPO {
+            truncated = true;
+            repo_units.sort_by_key(|u| (!(u.imaged() || u.is_app()), depth(&u.dir), u.dir.clone()));
+            repo_units.truncate(MAX_UNITS_PER_REPO);
+            repo_units.sort_by(|a, b| a.dir.cmp(&b.dir));
+        }
+        units.extend(repo_units);
 
         // Charts.
         for (dir, mut c) in chart_dirs.into_iter().take(MAX_DEPLOYERS_PER_REPO) {
@@ -681,26 +1253,14 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             }
             charts.push(c);
         }
-        for (file, system) in repo_pipelines.into_iter().take(MAX_DEPLOYERS_PER_REPO) {
-            let body = text(&file).unwrap_or_default();
-            let parsed = if body.is_empty() || system == "Jenkins" {
-                scan::Pipeline::default()
-            } else {
-                scan::pipeline(body)
-            };
-            pipelines.push(PipelineDraft {
-                repo: repo.dir.clone(),
-                name: parsed.name.unwrap_or_else(|| file.clone()),
-                environments: parsed.environments,
-                text: body.to_owned(),
-                file,
-                system,
-            });
-        }
+        let owned_text = |p: &str| text(p).map(str::to_owned);
+        let assembled = assemble_pipelines(&repo.dir, &repo_pipelines, &owned_text, &all);
+        pipelines.extend(assembled.into_iter().take(MAX_DEPLOYERS_PER_REPO));
         for file in repo_composes.into_iter().take(MAX_DEPLOYERS_PER_REPO) {
             composes.push(ComposeDraft {
                 repo: repo.dir.clone(),
                 services: scan::compose(text(&file).unwrap_or_default()),
+                env: envs.get(scan::dir_of(&file)).cloned(),
                 file,
             });
         }
@@ -713,21 +1273,83 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         });
         repo_nodes.push(repo_node);
     }
+    let text_in = |repo: &str, path: &str| -> &str {
+        texts_of
+            .get(repo)
+            .and_then(|t| t.get(path))
+            .map_or("", String::as_str)
+    };
 
-    // Compose: what it builds names the unit's image too.
-    let mut compose_links: Vec<(usize, usize, String)> = Vec::new();
-    for (ci, c) in composes.iter().enumerate() {
-        let cdir = scan::dir_of(&c.file);
+    let ids: Vec<String> = units.iter().map(|u| unit_id(&u.repo, &u.dir)).collect();
+    let mut shared: BTreeMap<String, SharedDraft> = BTreeMap::new();
+    // What uses which infrastructure: (from node id, infra kind, via).
+    let mut infra_uses: Vec<(String, &'static str, String)> = Vec::new();
+
+    // Compose: what it builds names the unit's image too; an image it runs
+    // may be another unit's, of any repository; the rest may be
+    // infrastructure.
+    let mut compose_links: Vec<(usize, usize, String, String)> = Vec::new();
+    let mut compose_infra: Vec<BTreeMap<String, &'static str>> = Vec::new();
+    let mut compose_images: Vec<BTreeMap<String, String>> = Vec::new();
+    for c in &composes {
+        let vars = c
+            .env
+            .as_deref()
+            .map(|e| scan::env_file(text_in(&c.repo, e)))
+            .unwrap_or_default();
+        let mut infra = BTreeMap::new();
+        let mut images = BTreeMap::new();
         for s in &c.services {
-            let Some(ctx) = s.context.as_deref().and_then(|x| scan::join(cdir, x)) else {
-                continue;
-            };
-            if let Some(ui) = units.iter().position(|u| u.repo == c.repo && u.dir == ctx) {
+            if let Some(img) = &s.image {
+                images.insert(s.name.clone(), scan::expand(img, &vars));
+            }
+            if s.context.is_some() {
+                let Some(ui) = built_unit(&units, c, s) else {
+                    continue;
+                };
                 units[ui].image_names.insert(norm(&s.name));
-                if let Some(img) = &s.image {
+                units[ui].explicit_images.insert(norm(&s.name));
+                if let Some(img) = images.get(&s.name) {
                     units[ui].image_names.insert(scan::image_name(img));
                 }
-                compose_links.push((ci, ui, s.name.clone()));
+                continue;
+            }
+            if let Some(img) = images.get(&s.name)
+                && let Some(kind) = scan::infra_of_image(img)
+            {
+                infra.insert(s.name.clone(), kind);
+            }
+        }
+        compose_infra.push(infra);
+        compose_images.push(images);
+    }
+    for (ci, c) in composes.iter().enumerate() {
+        for s in &c.services {
+            if s.context.is_some() {
+                if let Some(ui) = built_unit(&units, c, s) {
+                    compose_links.push((ci, ui, s.name.clone(), format!("service {}", s.name)));
+                }
+                continue;
+            }
+            let Some(img) = compose_images[ci].get(&s.name) else {
+                continue;
+            };
+            if img.contains('$') || compose_infra[ci].contains_key(&s.name) {
+                continue;
+            }
+            let short = scan::image_name(img);
+            // An image another unit builds: that unit runs here.
+            let found = units
+                .iter()
+                .position(|u| u.imaged() && u.has_image(&short) && u.repo == c.repo)
+                .or_else(|| units.iter().position(|u| u.imaged() && u.has_image(&short)));
+            if let Some(ui) = found {
+                compose_links.push((
+                    ci,
+                    ui,
+                    s.name.clone(),
+                    format!("service {} runs its image {short}", s.name),
+                ));
             }
         }
     }
@@ -739,7 +1361,6 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             by_package.entry(n.clone()).or_default().push(i);
         }
     }
-    let ids: Vec<String> = units.iter().map(|u| unit_id(&u.repo, &u.dir)).collect();
     let mut externals: Vec<BTreeSet<String>> = vec![BTreeSet::new(); units.len()];
     for (i, u) in units.iter().enumerate() {
         for (dep, manifest) in &u.deps {
@@ -771,6 +1392,15 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 Some(_) => {}
                 None => {
                     externals[i].insert(dep.name.clone());
+                    if !dep.indirect
+                        && let Some(kind) = scan::infra_of_dependency(&dep.name)
+                    {
+                        infra_uses.push((
+                            ids[i].clone(),
+                            kind,
+                            format!("{manifest_base}: {}", dep.name),
+                        ));
+                    }
                 }
             }
         }
@@ -779,7 +1409,7 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             let short = scan::image_name(base);
             if let Some(t) = units
                 .iter()
-                .position(|o| !o.dockerfiles.is_empty() && o.image_names.contains(&short))
+                .position(|o| o.imaged() && o.has_image(&short))
                 .filter(|t| *t != i)
             {
                 add_edge(
@@ -791,30 +1421,48 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 );
             }
         }
+        for s in &u.settings {
+            for kind in scan::settings_infra(text_in(&u.repo, s)) {
+                infra_uses.push((ids[i].clone(), kind, scan::base_of(s).to_owned()));
+            }
+        }
+        if let Some(e) = &u.env {
+            for kind in scan::env_infra(&scan::env_file(text_in(&u.repo, e))) {
+                infra_uses.push((ids[i].clone(), kind, scan::base_of(e).to_owned()));
+            }
+        }
     }
 
-    // Compose files: what they build is deployed by them; `depends_on`
-    // between two units is a dependency.
+    // Compose files: what they build or run is deployed by them; `depends_on`
+    // between two units is a dependency, on infrastructure a need.
     let compose_ids: Vec<String> = composes
         .iter()
         .map(|c| format!("compose:{}:{}", c.repo, c.file))
         .collect();
-    for (ci, ui, service) in &compose_links {
+    for (ci, ui, _, via) in &compose_links {
         add_edge(
             &mut edges,
             &ids[*ui],
             &compose_ids[*ci],
             "deployed-by",
-            format!("service {service}"),
+            via.clone(),
         );
     }
     for (ci, c) in composes.iter().enumerate() {
         let unit_of = |service: &str| {
             compose_links
                 .iter()
-                .find(|(x, _, s)| *x == ci && s == service)
-                .map(|(_, u, _)| *u)
+                .find(|(x, _, s, _)| *x == ci && s == service)
+                .map(|(_, u, _, _)| *u)
         };
+        for (service, kind) in &compose_infra[ci] {
+            let img = compose_images[ci].get(service).cloned().unwrap_or_default();
+            infra_uses.push((
+                compose_ids[ci].clone(),
+                kind,
+                format!("service {service} ({img})"),
+            ));
+        }
         for s in &c.services {
             let Some(from) = unit_of(&s.name) else {
                 continue;
@@ -828,6 +1476,12 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                         "depends-on",
                         format!("{}: depends_on {d}", scan::base_of(&c.file)),
                     );
+                } else if let Some(kind) = compose_infra[ci].get(d) {
+                    infra_uses.push((
+                        ids[from].clone(),
+                        kind,
+                        format!("{}: depends_on {d}", scan::base_of(&c.file)),
+                    ));
                 }
             }
         }
@@ -849,16 +1503,12 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             let matching = |same_repo: bool| -> Vec<usize> {
                 let all: Vec<usize> = (0..units.len())
                     .filter(|&u| {
-                        units[u].image_names.contains(&short)
-                            && (units[u].repo == c.repo) == same_repo
+                        units[u].has_image(&short) && (units[u].repo == c.repo) == same_repo
                     })
                     .collect();
                 // Units that build an image first.
-                let built: Vec<usize> = all
-                    .iter()
-                    .copied()
-                    .filter(|&u| !units[u].dockerfiles.is_empty())
-                    .collect();
+                let built: Vec<usize> =
+                    all.iter().copied().filter(|&u| units[u].imaged()).collect();
                 if built.is_empty() { all } else { built }
             };
             let mut found = matching(true);
@@ -875,7 +1525,15 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 );
             }
         }
+        for img in &c.images {
+            if let Some(kind) = scan::infra_of_image(img) {
+                infra_uses.push((chart_ids[ci].clone(), kind, format!("values image {img}")));
+            }
+        }
         for (dep, repository) in &c.dependencies {
+            if let Some(kind) = scan::infra_of_image(dep) {
+                infra_uses.push((chart_ids[ci].clone(), kind, format!("Chart.yaml: {dep}")));
+            }
             if let Some(rel) = repository.strip_prefix("file://")
                 && let Some(target) = scan::join(&c.dir, rel)
                 && let Some(t) = charts
@@ -893,7 +1551,8 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         }
     }
 
-    // Pipelines: what they name by its directory or Dockerfile.
+    // Pipelines: what they name by its directory or Dockerfile, and the
+    // shared definitions they include.
     let pipeline_ids: Vec<String> = pipelines
         .iter()
         .map(|p| format!("pipeline:{}:{}", p.repo, p.file))
@@ -912,7 +1571,7 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 .or_else(|| {
                     (!u.dir.is_empty() && scan::mentions(&p.text, &u.dir)).then(|| u.dir.clone())
                 });
-            let library = u.dockerfiles.is_empty() && !u.is_app();
+            let library = !u.imaged() && !u.is_app();
             if let Some(hit) = hit
                 && !library
             {
@@ -926,19 +1585,21 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 );
             }
         }
-        // A pipeline that builds an image and names no unit builds the root's.
+        // A pipeline that builds an image and names no unit builds the root's
+        // (or, with a multi-target Dockerfile at the root, each target's).
         if !named_one && scan::builds_image(&p.text) {
-            if let Some(ui) = units
-                .iter()
-                .position(|u| u.repo == p.repo && u.dir.is_empty() && !u.dockerfiles.is_empty())
-            {
-                add_edge(
-                    &mut edges,
-                    &ids[ui],
-                    &pipeline_ids[pi],
-                    "deployed-by",
-                    "builds an image".into(),
-                );
+            for (ui, u) in units.iter().enumerate() {
+                let root_image = u.dir.is_empty() && !u.dockerfiles.is_empty();
+                let root_target = u.targets.iter().any(|(_, df)| scan::dir_of(df).is_empty());
+                if u.repo == p.repo && (root_image || root_target) {
+                    add_edge(
+                        &mut edges,
+                        &ids[ui],
+                        &pipeline_ids[pi],
+                        "deployed-by",
+                        "builds an image".into(),
+                    );
+                }
             }
         }
         for (ci, c) in charts.iter().enumerate() {
@@ -952,6 +1613,108 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 );
             }
         }
+        for inc in &p.parsed.includes {
+            let id = ci_id(inc);
+            let draft = shared.entry(id.clone()).or_insert_with(|| SharedDraft {
+                kind: "ci-definition",
+                name: inc.target.clone(),
+                stack: vec![ci_kind(inc.kind).to_owned()],
+                facts: inc.version.iter().map(|v| format!("Version {v}")).collect(),
+            });
+            let inputs: Vec<String> = inc
+                .inputs
+                .iter()
+                .filter(|(_, v)| !v.contains('$'))
+                .map(|(k, v)| format!("{k}={}", scan::cut(v, 60)))
+                .collect();
+            draft.facts.push(if inputs.is_empty() {
+                format!("Included by {} of {}", p.file, p.repo)
+            } else {
+                format!(
+                    "Included by {} of {} with {}",
+                    p.file,
+                    p.repo,
+                    list(&inputs, 4)
+                )
+            });
+            add_edge(
+                &mut edges,
+                &pipeline_ids[pi],
+                &id,
+                "includes",
+                format!("include {}", inc.kind),
+            );
+            if !scan::ci_delivers(&inc.target) {
+                continue;
+            }
+            // A delivering definition whose inputs name a part: it builds or
+            // deploys that part.
+            let said: Vec<&str> = inc.inputs.iter().map(|(_, v)| v.as_str()).collect();
+            let said_text = said.join("\n");
+            for (ui, u) in units.iter().enumerate() {
+                if u.repo != p.repo || u.dir.is_empty() || (!u.imaged() && !u.is_app()) {
+                    continue;
+                }
+                if scan::mentions(&said_text, &u.dir) {
+                    add_edge(
+                        &mut edges,
+                        &ids[ui],
+                        &id,
+                        "deployed-by",
+                        format!("{}'s inputs name {}", p.file, u.dir),
+                    );
+                }
+            }
+            for (ci, c) in charts.iter().enumerate() {
+                if c.repo == p.repo && !c.dir.is_empty() && scan::mentions(&said_text, &c.dir) {
+                    add_edge(
+                        &mut edges,
+                        &chart_ids[ci],
+                        &id,
+                        "deployed-by",
+                        format!("{}'s inputs name {}", p.file, c.dir),
+                    );
+                }
+            }
+        }
+    }
+
+    // Infrastructure: one node per kind, an edge from each part that needs it.
+    for (from, kind, via) in &infra_uses {
+        let id = infra_id(kind);
+        shared.entry(id.clone()).or_insert_with(|| SharedDraft {
+            kind: "infrastructure",
+            name: scan::infra_label(kind).to_owned(),
+            stack: Vec::new(),
+            facts: Vec::new(),
+        });
+        add_edge(&mut edges, from, &id, "uses", via.clone());
+    }
+    // What a deployable part needs, what its libraries need included.
+    let direct_infra = |id: &str, edges: &Edges| -> BTreeSet<String> {
+        edges
+            .keys()
+            .filter(|(f, t, k)| f == id && k == "uses" && t.starts_with("infra:"))
+            .map(|(_, t, _)| t.clone())
+            .collect()
+    };
+    let mut unit_infra: Vec<BTreeSet<String>> = Vec::with_capacity(units.len());
+    for id in &ids {
+        let mut needs = direct_infra(id, &edges);
+        let mut visit = vec![id.clone()];
+        let mut seen = BTreeSet::new();
+        while let Some(d) = visit.pop() {
+            if !seen.insert(d.clone()) {
+                continue;
+            }
+            for (f, t, k) in edges.keys() {
+                if f == &d && k == "depends-on" && t.starts_with("unit:") {
+                    needs.extend(direct_infra(t, &edges));
+                    visit.push(t.clone());
+                }
+            }
+        }
+        unit_infra.push(needs);
     }
 
     // The nodes, now that every link is known.
@@ -983,10 +1746,12 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             .find(|(_, cid)| *cid == id)
             .map(|(c, _)| c)
     };
-    // Where a deployer deploys to, and its files, a chart's pipelines included.
-    let deploy_of = |id: &str| -> (Vec<DependencyMapFileDto>, Vec<String>) {
+    // Where a deployer deploys to, which of them only by hand, and its files,
+    // a chart's pipelines included.
+    let deploy_of = |id: &str| -> (Vec<DependencyMapFileDto>, Vec<String>, Vec<String>) {
         let mut files = Vec::new();
         let mut envs: Vec<String> = Vec::new();
+        let mut manual: Vec<String> = Vec::new();
         let mut visit = vec![id.to_owned()];
         let mut seen = BTreeSet::new();
         while let Some(d) = visit.pop() {
@@ -1004,28 +1769,79 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 visit.extend(deployers(&d));
             } else if let Some(p) = pipeline_of(&d) {
                 push_unique(&mut files, file(&p.repo, &p.file, "pipeline"));
-                p.environments
+                for part in &p.parts {
+                    push_unique(&mut files, file(&p.repo, part, "pipeline"));
+                }
+                p.parsed
+                    .environments
                     .iter()
                     .for_each(|e| push_unique(&mut envs, e.clone()));
+                p.parsed
+                    .manual
+                    .iter()
+                    .for_each(|e| push_unique(&mut manual, e.clone()));
             } else if let Some(c) = compose_of(&d) {
                 push_unique(&mut files, file(&c.repo, &c.file, "compose"));
             }
         }
-        (files, envs)
+        (files, envs, manual)
+    };
+    let deployer_phrase = |id: &str| -> Option<String> {
+        if let Some(c) = chart_of(id) {
+            Some(format!("the Helm chart {}", c.name))
+        } else if let Some(p) = pipeline_of(id) {
+            Some(format!("the {} pipeline {}", p.system, p.file))
+        } else if let Some(c) = compose_of(id) {
+            Some(format!("the compose file {}", c.file))
+        } else {
+            id.strip_prefix("ci:")
+                .map(|d| format!("the shared CI definition {d}"))
+        }
+    };
+    let envs_line = |envs: &[String], manual: &[String]| -> Option<String> {
+        if envs.is_empty() {
+            return None;
+        }
+        let gated: Vec<String> = envs
+            .iter()
+            .filter(|e| manual.contains(e))
+            .cloned()
+            .collect();
+        Some(if gated.is_empty() {
+            format!("Environments: {}", envs.join(", "))
+        } else {
+            format!(
+                "Environments: {}; by hand only: {}",
+                envs.join(", "),
+                gated.join(", ")
+            )
+        })
+    };
+    let infra_labels = |set: &BTreeSet<String>| -> Vec<String> {
+        set.iter()
+            .map(|id| scan::infra_label(id.trim_start_matches("infra:")).to_owned())
+            .collect()
     };
 
+    let mut categories: BTreeMap<String, usize> = BTreeMap::new();
     for (i, u) in units.iter().enumerate() {
         let mut deploy = Vec::new();
         let mut environments = Vec::new();
+        let mut manual = Vec::new();
         let mut deployed = false;
+        let mut deployed_by: Vec<String> = Vec::new();
         for d in deployers(&ids[i]) {
             deployed |= d.starts_with("chart:") || d.starts_with("compose:");
-            let (f, e) = deploy_of(&d);
+            let (f, e, m) = deploy_of(&d);
             f.into_iter().for_each(|x| push_unique(&mut deploy, x));
             e.into_iter()
                 .for_each(|x| push_unique(&mut environments, x));
+            m.into_iter().for_each(|x| push_unique(&mut manual, x));
+            if let Some(phrase) = deployer_phrase(&d) {
+                deployed_by.push(phrase);
+            }
         }
-        let kind = if !u.dockerfiles.is_empty() || deployed {
+        let kind = if u.imaged() || deployed {
             "service"
         } else if u.is_app() {
             "app"
@@ -1048,7 +1864,7 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         u.stack
             .iter()
             .for_each(|s| push_unique(&mut stack, s.clone()));
-        if !u.dockerfiles.is_empty() {
+        if u.imaged() {
             push_unique(&mut stack, "Docker".to_owned());
         }
         let mut build: Vec<DependencyMapFileDto> = u
@@ -1057,12 +1873,36 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             .map(|(p, _)| file(&u.repo, p, "manifest"))
             .collect();
         build.extend(u.dockerfiles.iter().map(|p| file(&u.repo, p, "dockerfile")));
+        for (_, df) in &u.targets {
+            push_unique(&mut build, file(&u.repo, df, "dockerfile"));
+        }
         let mut files = build.clone();
         files.extend(u.gear.iter().map(|p| file(&u.repo, p, "gear")));
+        files.extend(u.readme.iter().map(|p| file(&u.repo, p, "readme")));
+        files.extend(u.settings.iter().map(|p| file(&u.repo, p, "settings")));
+        files.extend(u.env.iter().map(|p| file(&u.repo, p, "env")));
         files.extend(deploy.iter().cloned());
         let mut facts = u.facts.clone();
         for b in &u.bases {
             facts.push(format!("Image built from {b}"));
+        }
+        let infrastructure = infra_labels(&unit_infra[i]);
+        let built = built_as(u);
+        let mut how: Vec<String> = Vec::new();
+        if let Some(b) = &built {
+            *categories.entry(built_category(b)).or_default() += 1;
+            how.push(format!("Built as a {b}"));
+        }
+        if !deployed_by.is_empty() {
+            how.push(format!("Deployed by {}", list(&deployed_by, 4)));
+        } else if kind != "library" {
+            how.push("Nothing in the repositories says how it is deployed".to_owned());
+        }
+        if let Some(line) = envs_line(&environments, &manual) {
+            how.push(line);
+        }
+        if !infrastructure.is_empty() {
+            how.push(format!("Needs {}", infrastructure.join(", ")));
         }
         let external: Vec<String> = externals[i].iter().take(MAX_EXTERNAL).cloned().collect();
         nodes.push(DependencyMapNodeDto {
@@ -1072,10 +1912,13 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             repo: u.repo.clone(),
             path: u.dir.clone(),
             stack,
-            description: None,
+            description: u.description.clone(),
+            built_as: built,
+            how,
             build,
             deploy,
             environments,
+            infrastructure,
             files,
             facts,
             external_count: u32::try_from(externals[i].len()).unwrap_or(u32::MAX),
@@ -1083,7 +1926,7 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         });
     }
     for (ci, c) in charts.iter().enumerate() {
-        let (mut deploy, environments) = deploy_of(&chart_ids[ci]);
+        let (mut deploy, environments, manual) = deploy_of(&chart_ids[ci]);
         let own: Vec<DependencyMapFileDto> = deploy
             .iter()
             .filter(|f| f.role == "chart" || f.role == "values")
@@ -1095,13 +1938,46 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             .iter()
             .map(|i| format!("Deploys the image {i}"))
             .collect();
-        facts.extend(c.dependencies.iter().map(|(n, r)| {
-            if r.is_empty() {
+        // A dependency the chart names many times (one per alias) is one line.
+        let mut deps: Vec<(String, usize)> = Vec::new();
+        for (n, r) in &c.dependencies {
+            let line = if r.is_empty() {
                 format!("Depends on the chart {n}")
             } else {
                 format!("Depends on the chart {n} ({r})")
+            };
+            match deps.iter_mut().find(|(l, _)| *l == line) {
+                Some((_, k)) => *k += 1,
+                None => deps.push((line, 1)),
             }
-        }));
+        }
+        facts.extend(deps.into_iter().map(
+            |(l, k)| {
+                if k > 1 { format!("{l}, {k} times") } else { l }
+            },
+        ));
+        let infrastructure = infra_labels(&direct_infra(&chart_ids[ci], &edges));
+        let deployed: Vec<&str> = edges
+            .keys()
+            .filter(|(_, t, k)| t == &chart_ids[ci] && k == "deployed-by")
+            .map(|(f, _, _)| f.as_str())
+            .collect();
+        let mut how = vec![format!(
+            "A Helm chart deploying {}",
+            count(deployed.len(), "part", "parts")
+        )];
+        let mut by: Vec<String> = Vec::new();
+        for d in deployers(&chart_ids[ci]) {
+            if let Some(p) = deployer_phrase(&d) {
+                by.push(p);
+            }
+        }
+        if !by.is_empty() {
+            how.push(format!("Released by {}", list(&by, 4)));
+        }
+        if let Some(line) = envs_line(&environments, &manual) {
+            how.push(line);
+        }
         nodes.push(DependencyMapNodeDto {
             id: chart_ids[ci].clone(),
             kind: "chart".into(),
@@ -1110,17 +1986,56 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             path: c.dir.clone(),
             stack: vec!["Helm".into()],
             description: c.description.clone(),
+            built_as: None,
+            how,
             build: Vec::new(),
             files: own.iter().chain(deploy.iter()).cloned().collect(),
             deploy,
             environments,
+            infrastructure,
             facts,
             external: Vec::new(),
             external_count: 0,
         });
     }
     for (pi, p) in pipelines.iter().enumerate() {
-        let f = file(&p.repo, &p.file, "pipeline");
+        let mut files = vec![file(&p.repo, &p.file, "pipeline")];
+        files.extend(p.parts.iter().map(|f| file(&p.repo, f, "pipeline")));
+        let mut facts = Vec::new();
+        if !p.parsed.stages.is_empty() {
+            facts.push(format!("Stages: {}", p.parsed.stages.join(" → ")));
+        }
+        if p.parsed.jobs > 0 {
+            facts.push(count(p.parsed.jobs, "job", "jobs"));
+        }
+        if !p.parts.is_empty() {
+            facts.push(format!("Includes {}", list(&p.parts, 8)));
+        }
+        let uses: Vec<String> =
+            p.parsed
+                .includes
+                .iter()
+                .map(scan::CiInclude::label)
+                .fold(Vec::new(), |mut v, l| {
+                    push_unique(&mut v, l);
+                    v
+                });
+        for t in &p.parsed.triggers {
+            facts.push(format!("Starts the pipeline of {t}"));
+        }
+        let mut how = Vec::new();
+        if !uses.is_empty() {
+            how.push(format!("Uses the shared CI definitions {}", list(&uses, 6)));
+        }
+        if !p.parsed.triggers.is_empty() {
+            how.push(format!(
+                "Hands over to the pipeline of {}",
+                p.parsed.triggers.join(", ")
+            ));
+        }
+        if let Some(line) = envs_line(&p.parsed.environments, &p.parsed.manual) {
+            how.push(line);
+        }
         nodes.push(DependencyMapNodeDto {
             id: pipeline_ids[pi].clone(),
             kind: "pipeline".into(),
@@ -1129,17 +2044,32 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             path: p.file.clone(),
             stack: vec![p.system.into()],
             description: None,
+            built_as: None,
+            how,
             build: Vec::new(),
-            deploy: vec![f.clone()],
-            environments: p.environments.clone(),
-            files: vec![f],
-            facts: Vec::new(),
+            deploy: files.clone(),
+            environments: p.parsed.environments.clone(),
+            infrastructure: Vec::new(),
+            files,
+            facts,
             external: Vec::new(),
             external_count: 0,
         });
     }
     for (ci, c) in composes.iter().enumerate() {
         let f = file(&c.repo, &c.file, "compose");
+        let mut files = vec![f.clone()];
+        files.extend(c.env.iter().map(|e| file(&c.repo, e, "env")));
+        let infrastructure = infra_labels(&direct_infra(&compose_ids[ci], &edges));
+        let parts = compose_links.iter().filter(|(x, ..)| *x == ci).count();
+        let mut how = vec![format!(
+            "A compose stack of {}, {} of the project",
+            count(c.services.len(), "service", "services"),
+            count(parts, "part", "parts")
+        )];
+        if !infrastructure.is_empty() {
+            how.push(format!("Runs {}", infrastructure.join(", ")));
+        }
         nodes.push(DependencyMapNodeDto {
             id: compose_ids[ci].clone(),
             kind: "compose".into(),
@@ -1148,19 +2078,80 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             path: c.file.clone(),
             stack: vec!["Docker Compose".into()],
             description: None,
+            built_as: None,
+            how,
             build: Vec::new(),
-            deploy: vec![f.clone()],
+            deploy: vec![f],
             environments: Vec::new(),
-            files: vec![f],
+            infrastructure,
+            files,
             facts: c
                 .services
                 .iter()
-                .map(|s| match (&s.context, &s.image) {
+                .map(|s| match (&s.context, compose_images[ci].get(&s.name)) {
                     (Some(ctx), _) => format!("Service {} built from {ctx}", s.name),
                     (None, Some(img)) => format!("Service {} runs {img}", s.name),
                     _ => format!("Service {}", s.name),
                 })
                 .collect(),
+            external: Vec::new(),
+            external_count: 0,
+        });
+    }
+    let node_name: BTreeMap<String, String> = nodes
+        .iter()
+        .map(|n| (n.id.clone(), n.name.clone()))
+        .collect();
+    for (id, d) in &shared {
+        let users: Vec<String> = edges
+            .keys()
+            .filter(|(_, t, k)| t == id && (k == "uses" || k == "includes"))
+            .filter_map(|(f, _, _)| node_name.get(f).cloned())
+            .fold(Vec::new(), |mut v, n| {
+                push_unique(&mut v, n);
+                v
+            });
+        let delivers: Vec<String> = edges
+            .keys()
+            .filter(|(_, t, k)| t == id && k == "deployed-by")
+            .filter_map(|(f, _, _)| node_name.get(f).cloned())
+            .collect();
+        let mut how = Vec::new();
+        if d.kind == "infrastructure" {
+            how.push(format!(
+                "Needed by {}: {}",
+                count(users.len(), "part", "parts"),
+                list(&users, 8)
+            ));
+        } else {
+            how.push(format!(
+                "Defined outside the project ({})",
+                d.stack.join(", ")
+            ));
+            if !delivers.is_empty() {
+                how.push(format!("Builds or deploys {}", list(&delivers, 8)));
+            }
+        }
+        let mut facts = Vec::new();
+        for f in &d.facts {
+            push_unique(&mut facts, f.clone());
+        }
+        nodes.push(DependencyMapNodeDto {
+            id: id.clone(),
+            kind: d.kind.into(),
+            name: d.name.clone(),
+            repo: String::new(),
+            path: String::new(),
+            stack: d.stack.clone(),
+            description: None,
+            built_as: None,
+            how,
+            build: Vec::new(),
+            deploy: Vec::new(),
+            environments: Vec::new(),
+            infrastructure: Vec::new(),
+            files: Vec::new(),
+            facts,
             external: Vec::new(),
             external_count: 0,
         });
@@ -1196,9 +2187,15 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                         push_unique(&mut repo.stack, s.clone());
                     }
                 }
+                for x in &n.infrastructure {
+                    push_unique(&mut repo.infrastructure, x.clone());
+                }
+                for e in &n.environments {
+                    push_unique(&mut repo.environments, e.clone());
+                }
             }
         }
-        let count = |k: &str| inside.iter().filter(|n| n.kind == k).count();
+        let count_of = |k: &str| inside.iter().filter(|n| n.kind == k).count();
         let parts: Vec<String> = [
             ("service", "services"),
             ("app", "apps"),
@@ -1207,16 +2204,24 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             ("pipeline", "pipelines"),
         ]
         .iter()
-        .filter_map(|(k, plural)| match count(k) {
+        .filter_map(|(k, plural)| match count_of(k) {
             0 => None,
-            1 => Some(format!("1 {k}")),
-            n => Some(format!("{n} {plural}")),
+            n => Some(count(n, k, plural)),
         })
         .collect();
         if !parts.is_empty() {
             repo.facts.insert(0, parts.join(", "));
         }
         repo.stack.sort();
+        repo.infrastructure.sort();
+    }
+
+    let overview = overview(&repo_nodes, &nodes, &edges, &pipelines, &categories);
+    if let (Some(s), Some(more)) = (summary.as_mut(), extra_summary)
+        && s.text.chars().count() < 160
+        && !s.text.contains(&more)
+    {
+        s.text = format!("{} {more}", s.text);
     }
 
     let order = |k: &str| match k {
@@ -1226,7 +2231,10 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         "library" => 3,
         "chart" => 4,
         "compose" => 5,
-        _ => 6,
+        "pipeline" => 6,
+        "ci-definition" => 7,
+        "infrastructure" => 8,
+        _ => 9,
     };
     let repo_index = |r: &str| repos.iter().position(|x| x.dir == r).unwrap_or(usize::MAX);
     let mut all_nodes = repo_nodes;
@@ -1242,6 +2250,7 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
     DependencyMapDto {
         project_id: project_id.to_owned(),
         summary,
+        overview,
         repositories,
         nodes: all_nodes,
         edges: edges
@@ -1254,4 +2263,186 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
             })
             .collect(),
     }
+}
+
+/// The project in a few lines: its repositories and parts, how they are
+/// built and deployed, to which environments, on what, and how the
+/// repositories depend on each other.
+fn overview(
+    repo_nodes: &[DependencyMapNodeDto],
+    nodes: &[DependencyMapNodeDto],
+    edges: &Edges,
+    pipelines: &[PipelineDraft],
+    categories: &BTreeMap<String, usize>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if repo_nodes.is_empty() {
+        return out;
+    }
+    let names: Vec<String> = repo_nodes.iter().map(|r| r.name.clone()).collect();
+    out.push(format!(
+        "{}: {}",
+        count(repo_nodes.len(), "repository", "repositories"),
+        list(&names, 8)
+    ));
+    let of = |k: &str| nodes.iter().filter(|n| n.kind == k).count();
+    let mut langs: Vec<String> = Vec::new();
+    for r in repo_nodes {
+        for s in &r.stack {
+            push_unique(&mut langs, s.clone());
+        }
+    }
+    let parts: Vec<String> = [
+        ("service", "services"),
+        ("app", "apps"),
+        ("library", "libraries"),
+    ]
+    .iter()
+    .filter(|(k, _)| of(k) > 0)
+    .map(|(k, p)| count(of(k), k, p))
+    .collect();
+    if !parts.is_empty() {
+        out.push(if langs.is_empty() {
+            format!("Made of {}", parts.join(", "))
+        } else {
+            format!("Made of {}, in {}", parts.join(", "), langs.join(", "))
+        });
+    }
+    if !categories.is_empty() {
+        let mut cats: Vec<(&String, &usize)> = categories.iter().collect();
+        cats.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        let line: Vec<String> = cats
+            .iter()
+            .map(|(c, n)| {
+                if **n == 1 {
+                    format!("1 {c}")
+                } else {
+                    format!("{n} × {c}")
+                }
+            })
+            .collect();
+        out.push(format!("Built as {}", list(&line, 6)));
+    }
+    let mut deploy: Vec<String> = Vec::new();
+    let mut systems: Vec<String> = Vec::new();
+    for p in pipelines {
+        push_unique(&mut systems, p.system.to_owned());
+    }
+    if !pipelines.is_empty() {
+        deploy.push(format!(
+            "{} ({})",
+            count(pipelines.len(), "pipeline", "pipelines"),
+            systems.join(", ")
+        ));
+    }
+    let cis: Vec<String> = nodes
+        .iter()
+        .filter(|n| n.kind == "ci-definition")
+        .filter(|n| {
+            edges
+                .keys()
+                .any(|(_, t, k)| t == &n.id && k == "deployed-by")
+        })
+        .map(|n| n.id.trim_start_matches("ci:").to_owned())
+        .collect();
+    if !cis.is_empty() {
+        deploy.push(format!(
+            "shared CI definitions that build or deploy parts: {}",
+            list(&cis, 6)
+        ));
+    }
+    let charts: Vec<String> = nodes
+        .iter()
+        .filter(|n| n.kind == "chart")
+        .map(|n| n.name.clone())
+        .collect();
+    if !charts.is_empty() {
+        deploy.push(format!(
+            "{}: {}",
+            count(charts.len(), "Helm chart", "Helm charts"),
+            list(&charts, 6)
+        ));
+    }
+    if of("compose") > 0 {
+        deploy.push(count(of("compose"), "compose file", "compose files"));
+    }
+    if !deploy.is_empty() {
+        out.push(format!("Built and deployed by {}", deploy.join("; ")));
+    }
+    let mut envs: Vec<String> = Vec::new();
+    let mut manual: Vec<String> = Vec::new();
+    for p in pipelines {
+        p.parsed
+            .environments
+            .iter()
+            .for_each(|e| push_unique(&mut envs, e.clone()));
+        p.parsed
+            .manual
+            .iter()
+            .for_each(|e| push_unique(&mut manual, e.clone()));
+    }
+    for n in nodes.iter().filter(|n| n.kind == "chart") {
+        n.environments
+            .iter()
+            .for_each(|e| push_unique(&mut envs, e.clone()));
+    }
+    if !envs.is_empty() {
+        out.push(if manual.is_empty() {
+            format!("Environments: {}", envs.join(", "))
+        } else {
+            format!(
+                "Environments: {}; by hand only: {}",
+                envs.join(", "),
+                manual.join(", ")
+            )
+        });
+    }
+    let infra: Vec<String> = nodes
+        .iter()
+        .filter(|n| n.kind == "infrastructure")
+        .map(|n| {
+            let users = edges
+                .keys()
+                .filter(|(_, t, k)| t == &n.id && k == "uses")
+                .count();
+            format!("{} ({})", n.name, count(users, "user", "users"))
+        })
+        .collect();
+    if !infra.is_empty() {
+        out.push(format!("Runs on {}", infra.join(", ")));
+    }
+    // Repository to repository: the edges that cross.
+    let repo_of: BTreeMap<&str, &str> = nodes
+        .iter()
+        .map(|n| (n.id.as_str(), n.repo.as_str()))
+        .collect();
+    let mut across: BTreeMap<(String, String, String), usize> = BTreeMap::new();
+    for (f, t, k) in edges.keys() {
+        if k != "depends-on" && k != "deployed-by" {
+            continue;
+        }
+        let (Some(a), Some(b)) = (repo_of.get(f.as_str()), repo_of.get(t.as_str())) else {
+            continue;
+        };
+        if a != b && !a.is_empty() && !b.is_empty() {
+            *across
+                .entry(((*a).to_owned(), (*b).to_owned(), k.clone()))
+                .or_default() += 1;
+        }
+    }
+    if !across.is_empty() {
+        let lines: Vec<String> = across
+            .iter()
+            .map(|((a, b, k), n)| {
+                let what = if k == "deployed-by" {
+                    "deployed by"
+                } else {
+                    "depends on"
+                };
+                format!("{a} {what} {b} ({})", count(*n, "link", "links"))
+            })
+            .collect();
+        out.push(format!("Across repositories: {}", lines.join(", ")));
+    }
+    out
 }

@@ -19,7 +19,7 @@ fn node() -> Value {
     object(
         json!({
             "project_id": { "type": "string", "description": PROJECT },
-            "id": { "type": "string", "description": "The node's id as dependency_map names it: repo:<repo>, unit:<repo>:<dir>, chart:<repo>:<dir>, pipeline:<repo>:<file>, compose:<repo>:<file>." }
+            "id": { "type": "string", "description": "The node's id as dependency_map names it: repo:<repo>, unit:<repo>:<dir>, chart:<repo>:<dir>, pipeline:<repo>:<file>, compose:<repo>:<file>, ci:<definition>[@<version>], infra:<kind>." }
         }),
         &["project_id", "id"],
     )
@@ -30,12 +30,16 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "dependency_map",
             description: "A project's dependency map, read from its own repositories and \
-                documents: what the project is (its first README), its repositories, the \
-                services, apps and libraries in them (each with its stack, how it is built -- \
-                manifest, Dockerfile -- and how it is deployed -- chart, values, pipeline, \
-                compose -- and to which environments), and the edges between them: contains, \
-                depends-on (package, path, FROM image, compose depends_on), deployed-by. \
-                Deterministic, read at the synced commits. Open one node with \
+                documents: what the project is (its first README) and an overview of it (parts, \
+                how they are built and deployed, environments with manual gates, \
+                infrastructure, links between repositories); its repositories; the services, \
+                apps and libraries in them, each with its stack, what building it makes \
+                (container image, static web bundle, package), how it is deployed (chart, \
+                values, pipeline, compose, shared CI definition) and to which environments, and \
+                the infrastructure it needs (PostgreSQL, Kafka, Redis, ...); and the edges: \
+                contains, depends-on (package, path, FROM image, compose depends_on), \
+                deployed-by, includes (pipeline to shared CI definition), uses (part to \
+                infrastructure). Deterministic, read at the synced commits. Open one node with \
                 dependency_map_node.",
             input_schema: project_only,
             effect: Effect::Read,

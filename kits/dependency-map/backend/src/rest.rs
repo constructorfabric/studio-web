@@ -159,17 +159,37 @@ pub async fn project_map(
         let synced = match tree {
             Some(tree) => {
                 let paths = map::to_read(&tree.files);
-                let texts = port
+                let mut texts: std::collections::BTreeMap<String, String> = port
                     .synced_texts(ctx, project_id, &source.dir, &tree.commit, &paths)
                     .await
                     .unwrap_or_else(|error| {
                         tracing::warn!(%project_id, source = %source.dir, error = %format!("{error:#}"), "dependency map: a source's files could not be read");
                         Vec::new()
-                    });
+                    })
+                    .into_iter()
+                    .collect();
+                // The files the pipelines include, a few levels down.
+                for _ in 0..3 {
+                    let more = map::included(&tree.files, &texts);
+                    if more.is_empty() {
+                        break;
+                    }
+                    match port
+                        .synced_texts(ctx, project_id, &source.dir, &tree.commit, &more)
+                        .await
+                    {
+                        Ok(read) if !read.is_empty() => texts.extend(read),
+                        Ok(_) => break,
+                        Err(error) => {
+                            tracing::warn!(%project_id, source = %source.dir, error = %format!("{error:#}"), "dependency map: a pipeline's included files could not be read");
+                            break;
+                        }
+                    }
+                }
                 Some(Synced {
                     commit: tree.commit,
                     files: tree.files,
-                    texts: texts.into_iter().collect(),
+                    texts,
                 })
             }
             None => None,
@@ -219,16 +239,23 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .summary("A project's dependency map, read from its repositories and documents")
         .description(
             "What the project is (the first README's title and paragraph, and the documents \
-             beside it), its repositories, and what they hold: services, apps and libraries \
-             (directories with a package manifest or a Dockerfile), Helm charts, CI pipelines \
-             and compose files. Edges: `contains` (repository to node), `depends-on` (a unit's \
-             manifest names another unit's package or path, its Dockerfile builds FROM another \
-             unit's image, a compose `depends_on`; a chart's `file://` dependency), \
-             `deployed-by` (a unit to the chart whose values name its image, the compose file \
-             that builds it, the pipeline that names its directory or Dockerfile; a chart to \
-             the pipeline that names it). Each node says how it is built and deployed, with \
-             its files, and the environments its deployers name. Read at the commits the last \
-             sync marked; a source not synced yet is listed with `synced: false`. \
+             beside it), an `overview` of it in a few lines (its parts, how they are built and \
+             deployed, environments, infrastructure, links between repositories), its \
+             repositories, and what they hold: services, apps and libraries (directories with a \
+             package manifest or a Dockerfile, or built by a multi-target Dockerfile), Helm \
+             charts, CI pipelines (a root pipeline with the files it includes) and compose \
+             files; project-wide, the shared CI definitions the pipelines include and the \
+             infrastructure the parts need. Edges: `contains` (repository to node), \
+             `depends-on` (a unit's manifest names another unit's package or path, its \
+             Dockerfile builds FROM another unit's image, a compose `depends_on`; a chart's \
+             `file://` dependency), `deployed-by` (a unit to the chart whose values name its \
+             image, the compose file that builds or runs it, the pipeline that names its \
+             directory or Dockerfile, the shared CI definition whose inputs name it; a chart \
+             to the pipeline that names it), `includes` (pipeline to shared CI definition), \
+             `uses` (a unit, chart or compose file to the infrastructure it needs). Each node \
+             says what building it makes (`built_as`) and how it is built and deployed \
+             (`how`), with its files, environments and infrastructure. Read at the commits the \
+             last sync marked; a source not synced yet is listed with `synced: false`. \
              Deterministic: the same files give the same map.",
         )
         .tag("StudioDependencyMap")
@@ -248,8 +275,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .summary("One node of a project's dependency map, with its edges and neighbours")
         .description(
             "The node `id` (as the map names it: `repo:<repo>`, `unit:<repo>:<dir>`, \
-             `chart:<repo>:<dir>`, `pipeline:<repo>:<file>`, `compose:<repo>:<file>`), every \
-             edge at it in either direction, and the nodes at their other ends.",
+             `chart:<repo>:<dir>`, `pipeline:<repo>:<file>`, `compose:<repo>:<file>`, \
+             `ci:<definition>[@<version>]`, `infra:<kind>`), every edge at it in either \
+             direction, and the nodes at their other ends.",
         )
         .tag("StudioDependencyMap")
         .authenticated()

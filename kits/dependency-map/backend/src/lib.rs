@@ -30,6 +30,8 @@ mod rest;
 pub mod scan;
 
 #[cfg(test)]
+mod local_harness;
+#[cfg(test)]
 mod map_tests;
 #[cfg(test)]
 mod scan_tests;

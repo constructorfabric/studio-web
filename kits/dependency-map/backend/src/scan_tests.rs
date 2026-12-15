@@ -35,7 +35,8 @@ fn the_files_that_matter_are_classified_and_build_output_is_not() {
     assert_eq!(classify("local/compose.dev.yaml"), Some(Role::Compose));
     assert_eq!(classify("README.md"), Some(Role::Readme));
     assert_eq!(classify("docs/README.md"), Some(Role::Readme));
-    assert_eq!(classify("apps/web/README.md"), None);
+    assert_eq!(classify("apps/web/README.md"), Some(Role::Readme));
+    assert_eq!(classify("apps/web/readme-notes.txt"), None);
     assert_eq!(classify("docs/index.md"), Some(Role::Doc));
     assert_eq!(classify("gears/x/gear.toml"), Some(Role::Gear));
     assert_eq!(classify("node_modules/react/package.json"), None);
@@ -278,4 +279,225 @@ fn a_readme_gives_its_title_and_first_paragraph_without_markdown() {
         (Some("Only a title".to_owned()), None)
     );
     assert_eq!(cut("one two three", 9), "one two…");
+}
+
+#[test]
+fn workspace_solution_settings_env_docs_and_pipeline_parts_are_classified() {
+    assert_eq!(classify("pnpm-workspace.yaml"), Some(Role::Workspace));
+    assert_eq!(classify("turbo.json"), Some(Role::Workspace));
+    assert_eq!(classify("Backend.slnx"), Some(Role::Solution));
+    assert_eq!(classify("src/Shop.sln"), Some(Role::Solution));
+    assert_eq!(
+        classify("services/Orders/Api/appsettings.json"),
+        Some(Role::Settings)
+    );
+    assert_eq!(classify("appsettings.Development.json"), None);
+    assert_eq!(classify(".env"), Some(Role::Env));
+    assert_eq!(classify("local/.env.example"), Some(Role::Env));
+    assert_eq!(
+        classify("documentation/architecture/DESIGN.md"),
+        Some(Role::Doc)
+    );
+    assert_eq!(classify("docs/adr/0001-x.md"), None);
+    assert_eq!(
+        classify(".gitlab-ci-release.yml"),
+        Some(Role::Pipeline("GitLab CI"))
+    );
+    assert!(is_test_dir("tests/Orders.Tests"));
+    assert!(is_test_dir("services/Orders.Tests.Unit"));
+    assert!(is_test_dir("apps/web-e2e"));
+    assert!(!is_test_dir("services/contest"));
+    assert!(!is_test_dir("apps/web"));
+}
+
+#[test]
+fn manifests_say_what_they_are_and_whether_they_are_tests() {
+    let p = package_json(r#"{"name":"@acme/kit","private":true,"description":"Shared UI kit"}"#)
+        .unwrap();
+    assert!(p.private);
+    assert_eq!(p.description.as_deref(), Some("Shared UI kit"));
+    let web = dotnet_project(
+        r#"<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><Description>Orders API</Description></PropertyGroup></Project>"#,
+        "Api",
+    );
+    assert_eq!(web.sdk, Some("ASP.NET Core"));
+    assert_eq!(web.description.as_deref(), Some("Orders API"));
+    assert!(web.runnable && !web.test);
+    let worker = dotnet_project(
+        r#"<Project Sdk="Microsoft.NET.Sdk.Worker"></Project>"#,
+        "Jobs",
+    );
+    assert_eq!(worker.sdk, Some("Worker"));
+    let test = dotnet_project(
+        r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17" /></ItemGroup></Project>"#,
+        "Orders.Tests",
+    );
+    assert!(test.test);
+    let go = go_mod(
+        "module example.com/accounts\nrequire (\n\tgithub.com/jackc/pgx/v5 v5.7.0\n\tgithub.com/go-sql-driver/mysql v1.8.0 // indirect\n)\n",
+        true,
+    )
+    .unwrap();
+    assert!(!go.deps[0].indirect);
+    assert!(go.deps[1].indirect);
+}
+
+#[test]
+fn a_multi_target_dockerfile_names_each_image_and_the_directory_it_is_built_in() {
+    let d = dockerfile(
+        "FROM mcr.example/dotnet/aspnet:10 AS base\nWORKDIR /app\n\
+         FROM mcr.example/dotnet/sdk:10 AS build\nWORKDIR /src\nCOPY . .\nRUN dotnet build\n\
+         FROM build AS publish-orders\nWORKDIR /src/services/Orders/Api\nRUN dotnet publish -o /out\n\
+         FROM base AS orders-api\nCOPY --from=publish-orders /out .\n\
+         FROM build AS publish-billing\nWORKDIR /src/services/Billing/Api\nRUN dotnet publish -o /out\n\
+         FROM base AS billing-api\nCOPY --from=publish-billing /out .\n",
+    );
+    assert_eq!(
+        d.bases,
+        ["mcr.example/dotnet/aspnet:10", "mcr.example/dotnet/sdk:10"]
+    );
+    assert_eq!(
+        d.targets,
+        [
+            DockerTarget {
+                name: "orders-api".into(),
+                workdir: Some("/src/services/Orders/Api".into())
+            },
+            DockerTarget {
+                name: "billing-api".into(),
+                workdir: Some("/src/services/Billing/Api".into())
+            },
+        ]
+    );
+    // One final stage: no targets.
+    assert!(
+        dockerfile("FROM node:20 AS build\nRUN npm ci\nFROM nginx\nCOPY --from=build /a /b\n")
+            .targets
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_gitlab_pipeline_gives_its_includes_stages_gates_and_triggers() {
+    let p = pipeline(
+        "include:\n\
+         \x20 - /.gitlab/stages/apps.yml\n\
+         \x20 - local: .gitlab-ci-release.yml\n\
+         \x20   inputs:\n\
+         \x20     environment: stage\n\
+         \x20 - component: $CI_SERVER_FQDN/acme/ci/build-deploy-web@2\n\
+         \x20   inputs:\n\
+         \x20     app_path: apps/portal\n\
+         \x20     paths: [a, b]\n\
+         \x20 - project: acme/ci\n\
+         \x20   ref: v1.2\n\
+         \x20   file: [/templates/a.yml, /templates/b.yml]\n\
+         \x20 - template: Security/SAST.gitlab-ci.yml\n\
+         stages: [build, deploy-dev, deploy-prod]\n\
+         .hidden:\n  script: [echo]\n\
+         build:\n  stage: build\n\
+         deploy-dev:\n  stage: deploy-dev\n\
+         deploy-prod:\n  stage: deploy-prod\n  environment:\n    name: prod\n  rules:\n    - if: $CI_COMMIT_TAG\n      when: manual\n\
+         promote:\n  stage: deploy\n  trigger:\n    project: acme/gitops\n",
+    );
+    assert_eq!(p.stages, ["build", "deploy-dev", "deploy-prod"]);
+    assert_eq!(p.jobs, 4);
+    assert_eq!(p.environments, ["dev", "prod", "stage"]);
+    assert_eq!(p.manual, ["prod"]);
+    assert_eq!(p.triggers, ["acme/gitops"]);
+    let kinds: Vec<(&str, String)> = p.includes.iter().map(|i| (i.kind, i.label())).collect();
+    assert_eq!(
+        kinds,
+        [
+            ("local", ".gitlab/stages/apps.yml".to_owned()),
+            ("local", ".gitlab-ci-release.yml".to_owned()),
+            ("component", "acme/ci/build-deploy-web@2".to_owned()),
+            ("project", "acme/ci:templates/a.yml@v1.2".to_owned()),
+            ("project", "acme/ci:templates/b.yml@v1.2".to_owned()),
+            ("template", "Security/SAST.gitlab-ci.yml".to_owned()),
+        ]
+    );
+    assert_eq!(
+        p.includes[2].inputs,
+        [
+            ("app_path".to_owned(), "apps/portal".to_owned()),
+            ("paths".to_owned(), "a, b".to_owned())
+        ]
+    );
+    // A file with a `spec:` header is two documents; `<<:` merges.
+    let t = pipeline(
+        "spec:\n  inputs:\n    environment:\n---\n.base: &base\n  stage: deploy-test\ndeploy:\n  <<: *base\n  script: [x]\n",
+    );
+    assert_eq!(t.environments, ["test"]);
+    assert_eq!(t.jobs, 1);
+    // GitHub: a reusable workflow is an include.
+    let gh = pipeline(
+        "jobs:\n  ship:\n    uses: acme/workflows/.github/workflows/deploy.yml@v3\n    with:\n      service: api\n",
+    );
+    assert_eq!(gh.includes[0].kind, "workflow");
+    assert_eq!(
+        gh.includes[0].label(),
+        "acme/workflows/.github/workflows/deploy.yml@v3"
+    );
+    assert_eq!(stage_environment("promote_prod").as_deref(), Some("prod"));
+    assert_eq!(stage_environment("deploy-docs"), None);
+    assert_eq!(stage_environment("deploy"), None);
+    assert!(ci_delivers("acme/ci/build-deploy-web"));
+    assert!(ci_delivers("acme/ci:templates/helm-publish.yml"));
+    assert!(!ci_delivers("acme/ci/helm-validate"));
+    assert!(!ci_delivers("acme/ci/web-tests"));
+}
+
+#[test]
+fn infrastructure_is_read_from_clients_images_settings_and_env() {
+    for (dep, id) in [
+        ("Npgsql.EntityFrameworkCore.PostgreSQL", "postgresql"),
+        ("github.com/jackc/pgx/v5", "postgresql"),
+        ("Confluent.Kafka", "kafka"),
+        ("StackExchange.Redis", "redis"),
+        ("RabbitMQ.Client", "rabbitmq"),
+        ("@aws-sdk/client-s3", "s3"),
+        ("mongoose", "mongodb"),
+    ] {
+        assert_eq!(infra_of_dependency(dep), Some(id), "{dep}");
+    }
+    assert_eq!(
+        infra_of_dependency("Serilog.Formatting.Elasticsearch"),
+        None
+    );
+    assert_eq!(infra_of_dependency("react"), None);
+    assert_eq!(infra_of_image("postgres:16"), Some("postgresql"));
+    assert_eq!(infra_of_image("bitnami/kafka:3"), Some("kafka"));
+    assert_eq!(
+        infra_of_image("registry.example/mirror/minio:latest"),
+        Some("s3")
+    );
+    assert_eq!(infra_of_image("provectuslabs/kafka-ui"), None);
+    assert_eq!(infra_label("s3"), "S3 / MinIO");
+    assert_eq!(
+        settings_infra(
+            r#"{"ConnectionStrings":{"Main":"Host=db;Database=orders"},"Redis":{"Host":"cache"},"Logging":{}}"#
+        ),
+        ["postgresql", "redis"]
+    );
+    let vars = env_file(
+        "# local\nexport KAFKA_BROKERS=kafka:9092\nPREFIX=${PREFIX:-registry.example/acme/}\nTAG=\":1\"\nIMAGE=${PREFIX}orders${TAG}\n",
+    );
+    assert_eq!(vars["PREFIX"], "registry.example/acme/");
+    assert_eq!(env_infra(&vars), ["kafka"]);
+    assert_eq!(expand("${IMAGE}", &vars), "registry.example/acme/orders:1");
+    assert_eq!(expand("${MISSING:-x}/$TAG", &vars), "x/:1");
+    assert_eq!(expand("${MISSING}", &vars), "${MISSING}");
+}
+
+#[test]
+fn a_document_gives_its_first_paragraph_of_prose() {
+    assert_eq!(
+        prose(
+            "---\ntype: design\n---\n# Design\n\n- [ ] `p1` - **ID**: x\n\n## Overview\n\nShop is a set of micro-frontends and services, deployed together to one cluster.\n"
+        )
+        .as_deref(),
+        Some("Shop is a set of micro-frontends and services, deployed together to one cluster.")
+    );
+    assert_eq!(prose("# Title\n\nShort.\n"), None);
 }
