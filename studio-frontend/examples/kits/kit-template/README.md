@@ -115,9 +115,15 @@ tarballs.
 
 ```bash
 cd mfe
+export NODE_AUTH_TOKEN=…   # read:packages; see 2. The SDK
 npm install        # never --legacy-peer-deps: some packages need their peers
 npx vite build     # writes mfe/dist/
 ```
+
+The token is needed only while npm fetches the two Studio packages from
+GitHub Packages. With tarballs named by file (3.), `npm install` takes
+nothing from there; an unset `NODE_AUTH_TOKEN` leaves `.npmrc` readable
+either way.
 
 Commit `mfe/package-lock.json`. `mfe/dist/` stays out of the sources.
 
