@@ -255,6 +255,8 @@ organization on its installed kits.
   project's code only when the project is the source organization's and that
   organization is a vendor: 403 `NOT_A_VENDOR` for one that is not, 404 for a project the
   caller does not reach, 400 for another organization's project.
+  *(ADR-0086 replaces this repository snapshot with a share of the project: versions of the
+  parts the vendor chose, accepted by the company.)*
 - **Project types are everyone's.** Every project type is offered to every organization
   again; the flag filters none. Vendor code declares two (Amendment 3): "Work on vendor
   code", and **"Existing product"** (`existing-product` in its model,
