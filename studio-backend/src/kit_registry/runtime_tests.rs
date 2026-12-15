@@ -133,7 +133,13 @@ async fn studio_s_own_inbox_sources_come_and_go_with_their_kits() {
     // (Project model, Product and Tests require Specs, ADR-0071 §5: they go
     // first.)
     let platform = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
-    for kit in ["project-domain-model", "project-product", "project-tests"] {
+    // (The Dependency map too, after Product, which requires it, #1220.)
+    for kit in [
+        "project-domain-model",
+        "project-product",
+        "project-tests",
+        "dependency-map",
+    ] {
         installer.uninstall_base(&platform, kit).await.unwrap();
     }
     installer

@@ -250,13 +250,24 @@ async fn uninstalling_a_kit_another_still_needs_is_refused_naming_it() {
             assert_eq!(kit, "project-specs");
             assert_eq!(
                 by,
-                ["project-domain-model", "project-product", "project-tests"]
+                [
+                    "dependency-map",
+                    "project-domain-model",
+                    "project-product",
+                    "project-tests"
+                ]
             );
         }
         other => panic!("{other:?}"),
     }
     // All, the requiring ones first, go.
-    for kit in ["project-domain-model", "project-product", "project-tests"] {
+    // The Dependency map after Product, which requires it (#1220).
+    for kit in [
+        "project-domain-model",
+        "project-product",
+        "project-tests",
+        "dependency-map",
+    ] {
         installer.uninstall_base(&platform, kit).await.unwrap();
     }
     installer
