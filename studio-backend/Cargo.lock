@@ -7782,6 +7782,8 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-kit-ports",
+ "tokio",
+ "toml_edit",
  "tracing",
  "utoipa",
  "uuid",
