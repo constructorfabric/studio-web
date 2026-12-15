@@ -33,7 +33,8 @@ The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
 - `claims`: `RouteClaims`, the claimed write routes' check, published by the
   core's studio-kits.
 - `project`: `ProjectReach` (filled by Project model's documents gear) and
-  `ProjectSources` (filled by the core).
+  `ProjectSources` (filled by the core): a project's sources, and its files
+  only at the commit a sync marked (`first_synced_file`, `synced_file`).
 - `VERSION`: this crate's version.
 
 [Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
