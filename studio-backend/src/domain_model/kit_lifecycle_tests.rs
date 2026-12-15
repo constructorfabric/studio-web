@@ -180,17 +180,15 @@ fn person(subject: Uuid) -> SecurityContext {
         .unwrap()
 }
 
-/// Take `kit` out of the base kits, and first the base kits that require it
-/// (ADR-0071 §5: the Project model requires Specs).
+/// Take `kit` out of the base kits, and first the base kits that require it,
+/// and theirs in turn (ADR-0071 §5: the Project model requires Specs; Project
+/// product requires the Dependency map, #1220).
 async fn uninstall_base_with_dependents(installer: &KitInstaller, kit: &str) {
     match installer.uninstall_base(&platform(), kit).await {
         Ok(()) => {}
         Err(Refusal::RequiredBy { by, .. }) => {
             for dependent in by {
-                installer
-                    .uninstall_base(&platform(), &dependent)
-                    .await
-                    .unwrap();
+                Box::pin(uninstall_base_with_dependents(installer, &dependent)).await;
             }
             installer.uninstall_base(&platform(), kit).await.unwrap();
         }
