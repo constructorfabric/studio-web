@@ -48,6 +48,8 @@ studio-spec-graph spec_graph_metrics
 studio-organizations project_status
 studio-organizations project_create
 studio-organizations project_create_status
+studio-organizations organization_vendor
+studio-organizations organization_vendor_set
 studio-user inbox
 studio-user me_inbox
 studio-user inbox_mark
@@ -122,8 +124,6 @@ studio-kits kit_base_install
 studio-kits kit_base_uninstall
 studio-kits kit_organization_install
 studio-kits kit_organization_uninstall
-studio-kits kit_organization_project_type_grant
-studio-kits kit_organization_project_type_revoke
 studio-kits kit_project_install
 studio-kits kit_project_uninstall
 studio-kits kits_shelf

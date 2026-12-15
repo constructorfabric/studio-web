@@ -1,9 +1,9 @@
 /**
  * The open project's type, for the tabs of one project type
  * (`presentation.projectTypes`, ADR-0073 Amendment 3): a kit may declare
- * several project types, and a tab of one of them (Vendor code's Shared
- * with, of its Vendor product) is not another's. The type is what the
- * project's creation recorded, `project.config` `project_type_id`.
+ * several project types, and a tab of one of them is not another's. The
+ * type is what the project's creation recorded, `project.config`
+ * `project_type_id`.
  */
 import { apiRegistry, useApiQuery, useAppSelector } from '@gears-frontx/react';
 import { AccountsApiService, PROJECT_CONFIG_TYPE, type ProjectConfig } from '@constructor-studio/mfe-shared';

@@ -402,6 +402,11 @@ export {
   type DomainCache,
   type PagedQuery,
 } from './data/domain';
+export {
+  invalidateOrganizationVendor,
+  organizationVendor,
+  organizationVendorPath,
+} from './data/organizationVendor';
 // The project's builds (ADR-0045): one model for Releases, Product and Infrastructure.
 export * from './builds/builds';
 export type { ArtifactNode as BuildArtifactNode } from './builds/artifactNode';

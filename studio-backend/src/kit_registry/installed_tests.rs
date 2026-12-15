@@ -530,7 +530,6 @@ fn a_stored_builtin_kit_takes_the_version_this_image_ships() {
         shelf: vec![],
         shelf_versions: vec![],
         renamed: None,
-        granted_types: vec![],
     };
     let base = base_kits(&doc, &catalogue());
     let issues = base.iter().find(|k| k.kit_slug == "project-tests").unwrap();

@@ -257,6 +257,71 @@ async fn delete_organization_logo(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Whether an organization is a vendor (ADR-0073 Amendment 4): it may share
+/// any of its projects' code with companies.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request, response)]
+pub struct OrganizationVendorDto {
+    pub vendor: bool,
+}
+
+/// Whose vendor flag: `?organization_id=`.
+#[derive(Debug, serde::Deserialize)]
+pub struct VendorQuery {
+    #[serde(default)]
+    pub organization_id: Option<String>,
+}
+
+fn vendor_org(query: &VendorQuery) -> ApiResult<Uuid> {
+    query
+        .organization_id
+        .as_deref()
+        .and_then(|raw| Uuid::parse_str(raw.trim()).ok())
+        .ok_or_else(|| {
+            OrganizationError::invalid_argument()
+                .with_constraint("organization_id must be the organization's uuid")
+                .create()
+        })
+}
+
+fn no_organization(org: Uuid) -> CanonicalError {
+    OrganizationError::not_found(format!("there is no organization {org} for this caller"))
+        .with_resource(org.to_string())
+        .create()
+}
+
+async fn get_organization_vendor(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<OrganizationService>>>,
+    axum::extract::Query(query): axum::extract::Query<VendorQuery>,
+) -> ApiResult<JsonBody<OrganizationVendorDto>> {
+    let service = configured(service)?;
+    let org = vendor_org(&query)?;
+    match service.vendor(&ctx, org).await {
+        Ok(Some(vendor)) => Ok(Json(OrganizationVendorDto { vendor })),
+        Ok(None) => Err(no_organization(org)),
+        Err(error) => Err(CanonicalError::internal(format!("{error:#}")).create()),
+    }
+}
+
+async fn put_organization_vendor(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<OrganizationService>>>,
+    axum::extract::Query(query): axum::extract::Query<VendorQuery>,
+    Json(request): Json<OrganizationVendorDto>,
+) -> ApiResult<JsonBody<OrganizationVendorDto>> {
+    let service = configured(service)?;
+    let org = vendor_org(&query)?;
+    if !service.is_platform_admin(&ctx).await {
+        return Err(admin_required());
+    }
+    match service.set_vendor(&ctx, org, request.vendor).await {
+        Ok(Some(vendor)) => Ok(Json(OrganizationVendorDto { vendor })),
+        Ok(None) => Err(no_organization(org)),
+        Err(error) => Err(CanonicalError::internal(format!("{error:#}")).create()),
+    }
+}
+
 /// One grant to put (`PUT /access-grants`).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
@@ -1967,6 +2032,58 @@ pub fn register_routes(
         )
         .handler(delete_organization_logo)
         .no_content_response(StatusCode::NO_CONTENT, "Removed")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-organizations/v1/vendor")
+        .operation_id("studio_organizations.get_organization_vendor")
+        .summary("Whether an organization is a vendor")
+        .description(
+            "A vendor may share any of its projects' code with companies (ADR-0073 Amendment \
+             4: Vendor code's snapshots, from a project's Shared with tab); an organization \
+             that is no vendor may not. Anyone who reaches the organization may read it; an \
+             organization never marked is no vendor. 404 for an organization the caller does \
+             not reach.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("organization_id", true, "The organization", "string")
+        .handler(get_organization_vendor)
+        .json_response_with_schema::<OrganizationVendorDto>(
+            openapi,
+            StatusCode::OK,
+            "Whether it is a vendor",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-organizations/v1/vendor")
+        .operation_id("studio_organizations.update_organization_vendor")
+        .summary("Mark an organization a vendor, or not")
+        .description(
+            "A platform administrator only; 403 `PLATFORM_ADMIN_REQUIRED` otherwise. A vendor \
+             may share any of its projects' code with companies (ADR-0073 Amendment 4); taking \
+             the flag back stops new shares, and what was shared stays. Answers the flag kept.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("organization_id", true, "The organization", "string")
+        .json_request::<OrganizationVendorDto>(openapi, "Whether it is a vendor")
+        .handler(put_organization_vendor)
+        .json_response_with_schema::<OrganizationVendorDto>(
+            openapi,
+            StatusCode::OK,
+            "The flag kept",
+        )
         .error_400(openapi)
         .error_401(openapi)
         .error_403(openapi)

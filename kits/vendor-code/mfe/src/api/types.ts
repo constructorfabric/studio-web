@@ -19,7 +19,7 @@ export interface VendorSnapshot {
   label: string;
   company?: string | null;
   private: boolean;
-  /** The vendor's Vendor product project it was published from, if any. */
+  /** The vendor's project it was published from, if any. */
   project_id?: string | null;
   branch?: string | null;
   commit?: string | null;
@@ -55,7 +55,7 @@ export interface PublishSnapshotBody {
   label?: string;
   company?: string;
   private: boolean;
-  /** The Vendor product project it is published from: recorded on the run. */
+  /** The vendor's project it is published from: recorded on the run. */
   project_id?: string;
 }
 

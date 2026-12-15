@@ -5,9 +5,9 @@
 #
 # The Vendor code kit (Glasshouse): Organization › Vendor snapshots -- the
 # snapshots of the vendor's code this organization published into companies'
-# repositories, and the dialog that publishes one. And its Vendor product
-# project type's Project › Shared with -- the companies a vendor's product is
-# shared with, published from the project's own repositories.
+# repositories, and the dialog that publishes one. And Project › Shared with,
+# in every project of a vendor organization -- the companies the project's
+# code is shared with, published from the project's own repositories.
 gdl_version = "1.5"
 
 mfe(

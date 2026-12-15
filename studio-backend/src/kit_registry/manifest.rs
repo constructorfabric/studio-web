@@ -150,7 +150,7 @@ pub struct KitManifest {
     /// What differs per project type in a kit that declares several
     /// (ADR-0073 Amendment 3): one entry per type of the kit's `model`
     /// that extends `project`, by its name, with that type's own
-    /// `project_creation` (else the kit's) and whether it is `granted`.
+    /// `project_creation` (else the kit's).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub project_types: Vec<ManifestProjectType>,
     /// The way of assembling a product this kit provides (ADR-0074): a
@@ -232,11 +232,6 @@ pub struct ManifestProjectType {
     /// The type's creation; the kit's `project_creation` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_creation: Option<ManifestProjectCreation>,
-    /// Offered only to an organization a platform administrator granted the
-    /// type (`PUT /studio-kits/v1/organization-project-types/{kit}/{type}`):
-    /// the Vendor product type, which makes the organization a vendor.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub granted: bool,
 }
 
 /// One next step after a project's creation.
@@ -275,8 +270,6 @@ pub struct ProjectSubtype {
     pub description: String,
     /// Its creation: its own (`project_types`), else the kit's.
     pub creation: Option<ManifestProjectCreation>,
-    /// Offered only where a platform administrator granted it.
-    pub granted: bool,
 }
 
 impl ProjectSubtype {
@@ -351,7 +344,6 @@ impl KitManifest {
                     creation: own
                         .and_then(|p| p.project_creation.clone())
                         .or_else(|| self.project_creation.clone()),
-                    granted: own.is_some_and(|p| p.granted),
                 }
             })
             .collect()

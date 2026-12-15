@@ -524,8 +524,8 @@ fn gears_off_names_the_stopped_kits_gears() {
 }
 
 /// A project type is offered only where its kit runs: Glasshouse offers its
-/// Vendor code project and no Gears, Research or M&A one; Studio the other
-/// way round.
+/// Vendor code types (Work on vendor code, Existing product) and no Gears,
+/// Research or M&A one; Studio the other way round.
 #[test]
 fn each_edition_offers_its_own_project_types() {
     let types = || -> Vec<String> {
@@ -534,7 +534,19 @@ fn each_edition_offers_its_own_project_types() {
             .collect()
     };
     let glasshouse = from_vendor(Some(&vendor(json!({ "edition": "glasshouse" })))).unwrap();
-    assert_eq!(with(glasshouse, types), ["vendor-code"]);
+    assert_eq!(with(glasshouse.clone(), types), ["vendor-code"]);
+    // New project's list in Glasshouse: each type of the kit, in the
+    // model's order.
+    let names = || -> Vec<String> {
+        crate::kit_registry::port::project_type_kits()
+            .flat_map(|k| crate::kit_registry::port::types_of(&k, None, "builtin"))
+            .map(|t| t.subtype.name)
+            .collect()
+    };
+    assert_eq!(
+        with(glasshouse, names),
+        ["Work on vendor code", "Existing product"]
+    );
     let studio = from_vendor(None).unwrap();
     assert_eq!(
         with(studio, types),
@@ -560,19 +572,34 @@ fn each_edition_offers_its_own_project_types() {
             "/releases"
         ]
     );
-    // And the vendor's side, its second type (ADR-0073 Amendment 3): its
-    // next steps open Sources and its own "Shared with" tab.
+    // Its second type, Existing product (ADR-0073 Amendment 4): a plain
+    // create with no repository step; connecting the product's repositories
+    // is its first next step, then specs, the domain model and the IDE.
     let product = kit
         .project_subtypes()
         .into_iter()
-        .find(|t| t.key == "vendor-product")
-        .expect("Vendor product");
+        .find(|t| t.key == "existing-product")
+        .expect("Existing product");
+    assert_eq!(product.name, "Existing product");
+    assert_eq!(product.creation_mode(), "modernize");
+    for step in ["repository", "sources", "scaffold"] {
+        assert!(!product.creation_takes(step), "{step}");
+    }
     let routes: Vec<&str> = product
         .next_steps()
         .iter()
         .map(|n| n.route.as_str())
         .collect();
-    assert_eq!(routes, ["/projects/sources", "/shared-with"]);
+    assert_eq!(
+        routes,
+        [
+            "/projects/sources",
+            "/projects/specs",
+            "/domain-model",
+            "/space"
+        ]
+    );
+    assert_eq!(product.next_steps()[0].done_when.as_deref(), Some("repos"));
 }
 
 /// The Glasshouse edition runs Project model without Spec mapping: the gear

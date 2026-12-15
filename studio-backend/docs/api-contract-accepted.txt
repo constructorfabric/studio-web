@@ -1459,6 +1459,7 @@ request	PUT /studio-organizations/v1/logo	data	String	required
 request	PUT /studio-organizations/v1/name	name	String	required
 request	PUT /studio-organizations/v1/project-types	phases	Vec<Value>	optional
 request	PUT /studio-organizations/v1/project-types	types	Vec<Value>	optional
+request	PUT /studio-organizations/v1/vendor	vendor	bool	required
 request	PUT /studio-product/v1/assembly-strategy	strategy	String	optional
 request	PUT /studio-product/v1/gear-explanations/{}	text	String	required
 request	PUT /studio-product/v1/gear-match-answers	match_id	Uuid	optional
@@ -1622,7 +1623,6 @@ response	DELETE /studio-environments/v1/images/{}/pin	state	String	always
 response	DELETE /studio-environments/v1/images/{}/pin	tags	Vec<String>	always
 response	DELETE /studio-environments/v1/previews/{}	run_id	Uuid	always
 response	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}	run_id	Uuid	always
-response	DELETE /studio-kits/v1/organization-project-types/{}/{}	granted_types	Vec<String>	always
 response	DELETE /studio-user/v1/me/avatar	avatar_url	String	optional
 response	DELETE /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always
 response	DELETE /studio-user/v1/me/avatar	display_name	String	optional
@@ -5909,6 +5909,7 @@ response	GET /studio-organizations/v1/rollups	items.specs_checked	u32	optional
 response	GET /studio-organizations/v1/rollups	items.specs_failing	u32	optional
 response	GET /studio-organizations/v1/rollups	items.team	u32	optional
 response	GET /studio-organizations/v1/rollups	total	u32	always
+response	GET /studio-organizations/v1/vendor	vendor	bool	always
 response	GET /studio-presence/v1/online	heartbeat_ms	i64	always
 response	GET /studio-presence/v1/online	items	Vec<{}>	always
 response	GET /studio-presence/v1/online	items.detail	String	optional
@@ -10360,7 +10361,6 @@ response	PUT /studio-kits/v1/organization-kits/{}	removable_by_organization	bool
 response	PUT /studio-kits/v1/organization-kits/{}	retired	bool	always
 response	PUT /studio-kits/v1/organization-kits/{}	shelf	String	always
 response	PUT /studio-kits/v1/organization-kits/{}	version	String	always
-response	PUT /studio-kits/v1/organization-project-types/{}/{}	granted_types	Vec<String>	always
 response	PUT /studio-kits/v1/project-kits/{}	available_in_deployment	bool	always
 response	PUT /studio-kits/v1/project-kits/{}	by_default	bool	always
 response	PUT /studio-kits/v1/project-kits/{}	icon	String	optional
@@ -10398,6 +10398,7 @@ response	PUT /studio-organizations/v1/logo	digest	String	always
 response	PUT /studio-organizations/v1/name	name	String	always
 response	PUT /studio-organizations/v1/name	tenant_id	String	always
 response	PUT /studio-organizations/v1/project-types	types	Vec<Value>	always
+response	PUT /studio-organizations/v1/vendor	vendor	bool	always
 response	PUT /studio-product/v1/assembly-strategy	chosen	String	always
 response	PUT /studio-product/v1/assembly-strategy	fallback	{}	optional
 response	PUT /studio-product/v1/assembly-strategy	fallback.code	String	optional
@@ -10837,7 +10838,6 @@ route	DELETE /studio-kits/v1/mna/findings/{}
 route	DELETE /studio-kits/v1/mna/open-questions/{}
 route	DELETE /studio-kits/v1/mna/risks/{}
 route	DELETE /studio-kits/v1/organization-kits/{}
-route	DELETE /studio-kits/v1/organization-project-types/{}/{}
 route	DELETE /studio-kits/v1/organization-shelf/{}
 route	DELETE /studio-kits/v1/platform-shelf/{}
 route	DELETE /studio-kits/v1/project-kits/{}
@@ -11062,6 +11062,7 @@ route	GET /studio-organizations/v1/project-creations/{}
 route	GET /studio-organizations/v1/project-status
 route	GET /studio-organizations/v1/project-types
 route	GET /studio-organizations/v1/rollups
+route	GET /studio-organizations/v1/vendor
 route	GET /studio-presence/v1/online
 route	GET /studio-product/v1/assembly-strategy
 route	GET /studio-product/v1/gdl-file
@@ -11391,7 +11392,6 @@ route	PUT /studio-kits/v1/mna/findings/{}
 route	PUT /studio-kits/v1/mna/open-questions/{}
 route	PUT /studio-kits/v1/mna/risks/{}
 route	PUT /studio-kits/v1/organization-kits/{}
-route	PUT /studio-kits/v1/organization-project-types/{}/{}
 route	PUT /studio-kits/v1/project-kits/{}
 route	PUT /studio-kits/v1/project-phase
 route	PUT /studio-organizations/v1/access-config
@@ -11399,6 +11399,7 @@ route	PUT /studio-organizations/v1/access-grants
 route	PUT /studio-organizations/v1/logo
 route	PUT /studio-organizations/v1/name
 route	PUT /studio-organizations/v1/project-types
+route	PUT /studio-organizations/v1/vendor
 route	PUT /studio-product/v1/assembly-strategy
 route	PUT /studio-product/v1/gear-explanations/{}
 route	PUT /studio-product/v1/gear-match-answers

@@ -89,13 +89,12 @@ pub const OPT_IN_BUILTIN: &[&str] = &[
 /// its creation.
 pub const MNA_KIT: &str = "mna";
 
-/// The Vendor code kit (`docs/glasshouse-plan.md`): Glasshouse's two project
-/// types (ADR-0073 Amendment 3). Work on vendor code, a company's work on its
-/// vendor's code -- a fork of the vendor's repository whose specifications,
-/// domain model, IDE and builds are the kits it requires; and Vendor product,
-/// the vendor's product shared with companies as snapshots, offered only to
-/// an organization a platform administrator granted it (`granted`).
-/// Installed for that one project by its creation.
+/// The Vendor code kit (`docs/glasshouse-plan.md`): Glasshouse's project
+/// type, Work on vendor code, a company's work on its vendor's code -- a fork
+/// of the vendor's repository whose specifications, domain model, IDE and
+/// builds are the kits it requires. Installed for that one project by its
+/// creation. A vendor organization shares any of its projects from the kit's
+/// Shared with tab (ADR-0073 Amendment 4).
 pub const VENDOR_CODE_KIT: &str = "vendor-code";
 
 /// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): building

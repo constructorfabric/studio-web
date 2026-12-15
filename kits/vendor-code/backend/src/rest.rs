@@ -9,6 +9,11 @@
 //! A snapshot's run is filed under the source's tenant -- the vendor's
 //! organization -- so `GET /snapshots?tenant=` lists what that organization
 //! published, to whoever reaches it.
+//!
+//! A snapshot published from a project (`project_id`, Project › Shared with)
+//! is a vendor organization's alone (ADR-0073 Amendment 4): any project of an
+//! organization a platform administrator marked a vendor may be shared, and a
+//! project of any other organization is refused.
 
 use std::sync::Arc;
 
@@ -24,7 +29,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use studio_kit_ports::git::GitConnections;
-use studio_kit_ports::org::acting_in_org;
+use studio_kit_ports::org::{OrganizationVendors, acting_in_org};
 use studio_kit_ports::pagination::PageQuery;
 use studio_kit_ports::tasks::{NewRun, RecentRuns, RunRecord, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
@@ -101,8 +106,9 @@ pub struct VendorSnapshotRequest {
     pub company: Option<String>,
     /// Whether a repository made by the run is private (default true).
     pub private: Option<bool>,
-    /// The vendor's Vendor product project it is published from, if any:
-    /// recorded on the run, so the project's "Shared with" tab finds it.
+    /// The vendor's project it is published from, if any: recorded on the
+    /// run, so the project's "Shared with" tab finds it. The project's
+    /// organization must be a vendor, and the source's.
     pub project_id: Option<Uuid>,
 }
 
@@ -170,12 +176,54 @@ pub fn payload_of(
     })
 }
 
+/// Reason of the refusal to share a project of an organization that is no
+/// vendor.
+pub const NOT_A_VENDOR: &str = "NOT_A_VENDOR";
+
+/// May `project`'s code be shared from `source` (the vendor's organization)?
+/// Only when the project is that organization's and the organization is a
+/// vendor (ADR-0073 Amendment 4).
+pub async fn shared_by_a_vendor(
+    vendors: &dyn OrganizationVendors,
+    ctx: &SecurityContext,
+    project: Uuid,
+    source: Uuid,
+) -> Result<(), CanonicalError> {
+    let found = vendors.vendor_of(ctx, project).await.map_err(|e| {
+        unavailable(format!(
+            "whether the organization is a vendor is unknown: {e:#}"
+        ))
+    })?;
+    match found {
+        None => Err(
+            VendorCodeError::not_found(format!("project {project} is not found"))
+                .with_resource(project.to_string())
+                .create(),
+        ),
+        Some((org, _)) if org != source => Err(invalid(
+            "project_id",
+            "the project is not the source organization's",
+        )),
+        Some((_, false)) => Err(VendorCodeError::permission_denied()
+            .with_reason(NOT_A_VENDOR)
+            .create()),
+        Some((_, true)) => Ok(()),
+    }
+}
+
 async fn publish_snapshot(
     Extension(ctx): Extension<SecurityContext>,
     Extension(st): Extension<Arc<State>>,
     Json(req): Json<VendorSnapshotRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<VendorSnapshotAcceptedDto>)> {
     let payload = payload_of(req, &ctx)?;
+    if let Some(project) = payload.project_id {
+        let vendors = st
+            .hub
+            .get::<dyn OrganizationVendors>()
+            .map_err(|_| unavailable("organizations are not available in this deployment"))?;
+        shared_by_a_vendor(vendors.as_ref(), &ctx, project, payload.source.tenant).await?;
+    }
     let connections = st
         .hub
         .get::<dyn GitConnections>()
@@ -259,7 +307,7 @@ pub struct VendorSnapshotDto {
     pub label: String,
     pub company: Option<String>,
     pub private: bool,
-    /// The vendor's Vendor product project it was published from, if any.
+    /// The vendor's project it was published from, if any.
     pub project_id: Option<String>,
     /// The company's branch the snapshot went on, once it succeeded.
     pub branch: Option<String>,
@@ -436,7 +484,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
              `vendor` branch over the previous snapshot, for the company to merge. The commit's \
              trailers record the source repository, the ref and the vendor's commit. Answers 202 \
              with the studio-tasks `run_id`: follow `GET /studio-tasks/v1/runs/{run_id}`, whose \
-             result is the snapshot's record.",
+             result is the snapshot's record. Published from a project (`project_id`): the \
+             project must be the source organization's, and that organization a vendor (403 \
+             `NOT_A_VENDOR` otherwise, ADR-0073 Amendment 4).",
         )
         .tag("StudioVendorCode")
         .authenticated()
@@ -450,6 +500,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         )
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -544,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_names_the_vendor_product_project_it_was_published_from() {
+    fn a_snapshot_names_the_project_it_was_published_from() {
         // A run queued before the field, or from Vendor snapshots, names none.
         assert_eq!(record_of(run("queued", None)).unwrap().project_id, None);
         let project = Uuid::from_u128(0x9a0e);
@@ -582,5 +634,72 @@ mod tests {
         assert_eq!(value["project_id"], serde_json::json!(project));
         let bare = serde_json::to_value(payload_of(request(None), &ctx).unwrap()).unwrap();
         assert!(bare.get("project_id").is_none());
+    }
+
+    /// The organizations of the test: `VENDOR` is a vendor, `COMPANY` is
+    /// not; each has one project.
+    struct Orgs;
+    const VENDOR: Uuid = Uuid::from_u128(0x7e);
+    const COMPANY: Uuid = Uuid::from_u128(0xc0);
+    const VENDORS_PROJECT: Uuid = Uuid::from_u128(0x7e1);
+    const COMPANYS_PROJECT: Uuid = Uuid::from_u128(0xc01);
+
+    #[async_trait::async_trait]
+    impl OrganizationVendors for Orgs {
+        async fn vendor_of(
+            &self,
+            _: &SecurityContext,
+            tenant: Uuid,
+        ) -> anyhow::Result<Option<(Uuid, bool)>> {
+            Ok(match tenant {
+                VENDORS_PROJECT => Some((VENDOR, true)),
+                COMPANYS_PROJECT => Some((COMPANY, false)),
+                _ => None,
+            })
+        }
+    }
+
+    fn caller() -> SecurityContext {
+        SecurityContext::builder()
+            .subject_id(Uuid::from_u128(7))
+            .subject_type("user")
+            .subject_tenant_id(VENDOR)
+            .build()
+            .unwrap()
+    }
+
+    /// ADR-0073 Amendment 4: any project of a vendor organization may be
+    /// shared; a project of one that is no vendor may not.
+    #[tokio::test]
+    async fn a_vendors_project_is_shared_and_a_companys_is_refused() {
+        let ctx = caller();
+        assert!(
+            shared_by_a_vendor(&Orgs, &ctx, VENDORS_PROJECT, VENDOR)
+                .await
+                .is_ok()
+        );
+        let refused = shared_by_a_vendor(&Orgs, &ctx, COMPANYS_PROJECT, COMPANY)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(refused, CanonicalError::PermissionDenied { .. }),
+            "{refused:?}"
+        );
+        assert!(format!("{refused:?}").contains(NOT_A_VENDOR), "{refused:?}");
+    }
+
+    #[tokio::test]
+    async fn a_project_of_another_organization_or_none_is_not_shared() {
+        let ctx = caller();
+        // The vendor's project, but published as another organization's code.
+        assert!(matches!(
+            shared_by_a_vendor(&Orgs, &ctx, VENDORS_PROJECT, COMPANY).await,
+            Err(CanonicalError::InvalidArgument { .. })
+        ));
+        // A project the caller does not reach.
+        assert!(matches!(
+            shared_by_a_vendor(&Orgs, &ctx, Uuid::from_u128(0xdead), VENDOR).await,
+            Err(CanonicalError::NotFound { .. })
+        ));
     }
 }

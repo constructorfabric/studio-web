@@ -88,3 +88,9 @@ response	GET /studio-environments/v1/project-build/refs	sources.items.subject	St
 response	GET /studio-environments/v1/project-build/refs	sources.repository	String	always
 response	GET /studio-environments/v1/project-build/refs	sources.suggested	String	always
 response	GET /studio-environments/v1/project-build/refs	sources.synced	bool	always
+
+# 2026-12-15: a vendor is the organization's flag, not a granted project type (ADR-0073 Amendment 4): the per-organization grant of a kit's project type is removed. Nothing had been granted, and only MCP and the REST routes themselves named it. Agreed by Andrej Kuchma.
+response	DELETE /studio-kits/v1/organization-project-types/{}/{}	granted_types	Vec<String>	always
+response	PUT /studio-kits/v1/organization-project-types/{}/{}	granted_types	Vec<String>	always
+route	DELETE /studio-kits/v1/organization-project-types/{}/{}
+route	PUT /studio-kits/v1/organization-project-types/{}/{}

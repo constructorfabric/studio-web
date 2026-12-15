@@ -1,6 +1,7 @@
 /**
- * The rules of Project › Shared with (the Vendor product kit), apart from
- * React: which of the vendor organization's snapshots are this product's,
+ * The rules of Project › Shared with (any project of a vendor organization,
+ * ADR-0073 Amendment 4), apart from React: which of the vendor
+ * organization's snapshots are this project's,
  * the companies they went to, and what "Share with a company" proposes.
  *
  * A snapshot is the product's when its run names the project (`project_id`,
@@ -93,15 +94,13 @@ export function sharedCompanies(
 }
 
 /**
- * "Share with a company" from a Vendor product project: the project's
+ * "Share with a company" from a vendor's project: the project's
  * repositories are the only sources, the run records the project, and a
  * company already shared with comes filled in.
  */
 export interface ProductScope {
   projectId: string;
   repositories: ProjectSource[];
-  /** The type's `default_ref`, when the project has one. */
-  defaultRef?: string | null;
   /** The company repository to share into again, and the repository it had. */
   again?: {
     targetOrgId: string;
@@ -112,13 +111,7 @@ export interface ProductScope {
   };
 }
 
-/** The ref a repository of the product is shared at: the type's default ref, else its branch in Sources, else `main`. */
-export function shareRef(repository: ProjectSource | null | undefined, defaultRef?: string | null): string {
-  return defaultRef?.trim() || repository?.branch?.trim() || 'main';
-}
-
-/** `default_ref` of the project's object in the model (the Vendor product type's field), when it holds one. */
-export function defaultRefOf(row: { value?: Record<string, unknown> } | null | undefined): string | null {
-  const v = row?.value?.default_ref;
-  return typeof v === 'string' && v.trim() ? v.trim() : null;
+/** The ref a repository of the project is shared at: its branch in Sources, else `main`. */
+export function shareRef(repository: ProjectSource | null | undefined): string {
+  return repository?.branch?.trim() || 'main';
 }

@@ -120,12 +120,10 @@ pub trait ProjectKitRequests: Send + Sync + 'static {
     /// the version it comes at. Read as this gear: the caller has been shown
     /// to reach the organization.
     async fn project_types(&self, _organization: Uuid) -> anyhow::Result<Vec<OrgProjectType>> {
-        // No organization's grants: no type the platform grants one.
         Ok(project_type_kits()
             .flat_map(|manifest| {
                 super::project_types::types_of(&manifest, None, super::service::SHELF_BUILTIN)
             })
-            .filter(|t| !t.subtype.granted)
             .collect())
     }
 }

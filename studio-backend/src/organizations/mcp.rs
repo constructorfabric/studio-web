@@ -115,5 +115,42 @@ pub fn tools() -> Vec<Tool> {
             experimental: false,
             run: Run::Get("/studio-organizations/v1/project-creations/{run_id}"),
         },
+        Tool {
+            name: "organization_vendor",
+            description: "Whether an organization is a vendor (ADR-0073 Amendment 4): a vendor \
+                shares any of its projects' code with companies (Vendor code's snapshots, from \
+                a project's Shared with tab); an organization that is no vendor may not.",
+            input_schema: || {
+                object(
+                    json!({ "organization_id": { "type": "string", "format": "uuid" } }),
+                    &["organization_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-organizations/v1/vendor"),
+        },
+        Tool {
+            name: "organization_vendor_set",
+            description: "Mark an organization a vendor, or not (ADR-0073 Amendment 4). A \
+                platform administrator only. A vendor may share any of its projects' code \
+                with companies; one that is not may not, and its projects lose their Shared \
+                with tab. Ask your person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string", "format": "uuid" },
+                        "vendor": { "type": "boolean" }
+                    }),
+                    &["organization_id", "vendor"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-organizations/v1/vendor",
+                query: &["organization_id"],
+            },
+        },
     ]
 }

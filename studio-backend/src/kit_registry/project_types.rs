@@ -18,19 +18,13 @@
 //! installed, not whatever the shelf moved on to since.
 //!
 //! A kit may declare several project types (ADR-0073 Amendment 3): each is
-//! offered on its own. One the kit marks `granted` (Vendor code's Vendor
-//! product) is offered only to an organization a platform administrator
-//! granted it ([`KitInstaller::grant_project_type`]): that grant is what makes
-//! the organization a vendor.
+//! offered on its own, to every organization.
 
 use std::collections::BTreeSet;
 
-use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::installed::{
-    InstalledDocument, KitInstaller, PLATFORM_TENANT, Refusal, service_context,
-};
+use super::installed::{KitInstaller, PLATFORM_TENANT, Refusal, service_context};
 use super::manifest::{
     KitManifest, PROJECT_CREATION_STEPS, ProjectSubtype, project_type_kit, project_type_kits,
 };
@@ -147,15 +141,14 @@ impl KitInstaller {
         let builtin =
             project_type_kits().flat_map(|manifest| types_of(&manifest, None, SHELF_BUILTIN));
         if org == PLATFORM_TENANT || org.is_nil() {
-            // No organization: no type the platform grants one.
-            return Ok(builtin.filter(|t| !t.subtype.granted).collect());
+            return Ok(builtin.collect());
         }
         let root = self
             .store()
             .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
             .await?;
         let doc = self.store().read(&service_context(org)?, org).await?;
-        let mut out: Vec<OrgProjectType> = builtin.filter(|t| granted_to(t, &doc)).collect();
+        let mut out: Vec<OrgProjectType> = builtin.collect();
         let mut base: Vec<_> = root
             .kits
             .iter()
@@ -185,11 +178,7 @@ impl KitInstaller {
                 } else {
                     SHELF_ORGANIZATION
                 };
-                out.extend(
-                    types_of(&manifest, Some(record.version.clone()), shelf)
-                        .into_iter()
-                        .filter(|t| granted_to(t, &doc)),
-                );
+                out.extend(types_of(&manifest, Some(record.version.clone()), shelf));
             }
         }
         Ok(out)
@@ -208,13 +197,11 @@ impl KitInstaller {
         // nowhere here.
         if let Some(manifest) = project_type_kit(slug).filter(|_| crate::composition::kit_on(slug))
         {
-            let doc = self.granted_document(org).await?;
             // A built-in type the organization installed itself comes at
             // that version; otherwise at Studio's.
             let version = self.organization_version(org, slug).await?;
             return Ok(types_of(&manifest, version, SHELF_BUILTIN)
                 .into_iter()
-                .filter(|t| doc.as_ref().is_some_and(|d| granted_to(t, d)) || !t.subtype.granted)
                 .find(wanted));
         }
         Ok(self
@@ -223,76 +210,6 @@ impl KitInstaller {
             .into_iter()
             .filter(|t| t.manifest.slug == slug)
             .find(wanted))
-    }
-
-    /// `org`'s installed-kits document, which holds the types granted it;
-    /// none for no organization.
-    async fn granted_document(&self, org: Uuid) -> Result<Option<InstalledDocument>, Refusal> {
-        if org == PLATFORM_TENANT || org.is_nil() {
-            return Ok(None);
-        }
-        Ok(Some(self.store().read(&service_context(org)?, org).await?))
-    }
-
-    /// Grant (or, with `grant` false, take back) the organization `tenant`
-    /// the project type `type_name` of the kit `slug`, one the kit marks
-    /// `granted`: the platform administrator's alone (ADR-0073 Amendment 3).
-    /// Answers the types granted the organization afterwards.
-    pub async fn grant_project_type(
-        &self,
-        ctx: &SecurityContext,
-        tenant: Uuid,
-        slug: &str,
-        type_name: &str,
-        grant: bool,
-    ) -> Result<Vec<String>, Refusal> {
-        self.require_platform_admin(ctx).await?;
-        let org = self.require_org_admin_pub(ctx, tenant).await?;
-        let manifest = match project_type_kit(slug) {
-            Some(manifest) => Some(manifest),
-            None => {
-                let doc = self.store().read(&service_context(org)?, org).await?;
-                match doc.kits.iter().find(|r| r.kit_slug == slug) {
-                    Some(record) => self.pinned_manifest(org, slug, &record.version).await?,
-                    None => None,
-                }
-            }
-        };
-        let Some(subtype) = manifest
-            .iter()
-            .flat_map(KitManifest::project_subtypes)
-            .find(|t| t.key == type_name && t.granted)
-        else {
-            return Err(Refusal::Invalid(format!(
-                "`{slug}` has no project type `{type_name}` a platform administrator grants"
-            )));
-        };
-        let gts = subtype.gts;
-        self.store()
-            .update(org, &mut |doc| {
-                doc.granted_types.retain(|g| *g != gts);
-                if grant {
-                    doc.granted_types.push(gts.clone());
-                }
-                Ok(None)
-            })
-            .await?;
-        self.audit_pub(
-            ctx,
-            org,
-            if grant {
-                "kit.project_type_granted"
-            } else {
-                "kit.project_type_revoked"
-            },
-            &format!("{slug}/{type_name}"),
-        )
-        .await;
-        Ok(self
-            .store()
-            .read(&service_context(org)?, org)
-            .await?
-            .granted_types)
     }
 
     /// The version `org` itself installed `slug` at, if it did.
@@ -307,13 +224,6 @@ impl KitInstaller {
             .find(|r| r.kit_slug == slug)
             .map(|r| r.version))
     }
-}
-
-/// Is the project type `t` offered to the organization whose installed-kits
-/// document is `doc`: always, unless its kit marks it `granted`; then only
-/// once a platform administrator granted it the organization.
-pub(super) fn granted_to(t: &OrgProjectType, doc: &InstalledDocument) -> bool {
-    !t.subtype.granted || doc.granted_types.contains(&t.subtype.gts)
 }
 
 #[cfg(test)]

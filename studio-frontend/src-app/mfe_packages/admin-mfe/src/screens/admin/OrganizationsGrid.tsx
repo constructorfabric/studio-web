@@ -1,7 +1,8 @@
 /**
  * Admin › Organizations' list on the kit's DataGrid, the way Specs draws its
  * list (#1076): every organization the caller sees, with what tells two of the
- * same name apart (id, workspaces, owners, members); a search by name, id and
+ * same name apart (id, workspaces, owners, members), and which are vendors
+ * (ADR-0073 Amendment 4); a search by name, id and
  * workspace; sorted by name. The organization shown below is marked: the
  * path bar's, until a row's name is clicked, which shows that one below
  * instead. A row's Open switches the shell to the organization (the shell's
@@ -34,6 +35,7 @@ interface OrganizationCells {
   t: ScreenText;
   members: Record<string, Room>;
   workspaces: Record<string, Tenant[]>;
+  vendors: Record<string, boolean>;
   duplicates: Set<string>;
   selectedId: string | null;
   /** Show this organization below the list. */
@@ -45,7 +47,7 @@ interface OrganizationCells {
 const [OrganizationCellsProvider, useOrganizationCells] = createGridCells<OrganizationCells>('Organizations');
 
 const NameCell: React.FC<{ item: Tenant }> = ({ item }) => {
-  const { t, duplicates, selectedId, onSelect } = useOrganizationCells();
+  const { t, duplicates, vendors, selectedId, onSelect } = useOrganizationCells();
   return (
     <div className={selectedId === item.id ? styles.selected : undefined} data-org-row={item.id}>
       <div className={styles.name}>
@@ -59,6 +61,11 @@ const NameCell: React.FC<{ item: Tenant }> = ({ item }) => {
         >
           {item.name}
         </button>{' '}
+        {vendors[item.id] && (
+          <Badge variant="info" data-org-vendor-badge={item.id}>
+            {t('org_vendor_badge')}
+          </Badge>
+        )}{' '}
         {duplicates.has(item.name.trim().toLowerCase()) && (
           <Badge variant="warning" title={t('org_same_name_hint')}>
             {t('org_same_name')}
@@ -123,11 +130,14 @@ const OrganizationsEmpty: React.FC = () => {
 export function OrganizationsGrid({
   orgs,
   workspaces,
+  vendors,
   selectedId,
   onSelect,
 }: {
   orgs: Tenant[];
   workspaces: Record<string, Tenant[]>;
+  /** Whether each organization is a vendor. */
+  vendors: Record<string, boolean>;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
@@ -172,8 +182,8 @@ export function OrganizationsGrid({
     [t]
   );
   const cells = useMemo<OrganizationCells>(
-    () => ({ t, members, workspaces, duplicates, selectedId, onSelect, onOpen }),
-    [t, members, workspaces, duplicates, selectedId, onSelect, onOpen]
+    () => ({ t, members, workspaces, vendors, duplicates, selectedId, onSelect, onOpen }),
+    [t, members, workspaces, vendors, duplicates, selectedId, onSelect, onOpen]
   );
 
   return (

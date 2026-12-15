@@ -1,6 +1,8 @@
 /**
- * Project › Shared with, the Vendor product kit's tab (Glasshouse): the
- * companies this vendor's product is shared with. Per company repository,
+ * Project › Shared with, the Vendor code kit's tab of every project of a
+ * vendor organization (Glasshouse, ADR-0073 Amendment 4: the shell shows it
+ * only where the organization is a vendor): the companies this project's
+ * code is shared with. Per company repository,
  * the newest snapshot into it and the one the company has; "Share with a
  * company" opens the same Publish picture as Organization › Vendor
  * snapshots, its source one of the project's repositories (Sources), and
@@ -28,7 +30,6 @@ import {
 import {
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   agoText,
-  selfQuery,
   useHostChrome,
   useOrganization,
   useScreenLanguage,
@@ -38,7 +39,6 @@ import { VendorCodeApiService } from '../../api/VendorCodeApiService';
 import type { VendorSnapshot } from '../../api/types';
 import { readAll } from '../../model/list';
 import {
-  defaultRefOf,
   productRepositories,
   sharedCompanies,
   type ProductScope,
@@ -73,10 +73,9 @@ export const SharedWithScreen: React.FC = () => {
 
 SharedWithScreen.displayName = 'SharedWithScreen';
 
-/** What the tab reads: the project's repositories and default ref, and the organization's snapshots. */
+/** What the tab reads: the project's repositories, and the organization's snapshots. */
 interface Read {
   repositories: ProjectSource[];
-  defaultRef: string | null;
   snapshots: VendorSnapshot[];
 }
 
@@ -105,19 +104,13 @@ function ProductSharing({
     let live = true;
     void (async () => {
       try {
-        const [config, snapshots, defaultRef] = await Promise.all([
+        const [config, snapshots] = await Promise.all([
           api.projectConfig({ projectId }).fetch({ staleTime: 0 }),
           readAll((offset, limit) => api.snapshots({ tenantId: org.id, offset, limit }).fetch({ staleTime: 0 })),
-          // The type's default ref is a nicety: a model that cannot be read leaves each repository's branch.
-          api
-            .projectObject(org.id)
-            .fetch(selfQuery('project', projectId))
-            .then((r) => defaultRefOf(r?.items?.[0]))
-            .catch(() => null),
         ]);
         if (!live) return;
         setError(null);
-        setRead({ repositories: productRepositories(config?.value), defaultRef, snapshots });
+        setRead({ repositories: productRepositories(config?.value), snapshots });
       } catch (e) {
         if (live) setError(errText(e));
       }
@@ -137,7 +130,6 @@ function ProductSharing({
     ? {
         projectId,
         repositories: read.repositories,
-        defaultRef: read.defaultRef,
         again: sharing?.again
           ? {
               targetOrgId: sharing.again.targetTenant,

@@ -78,18 +78,21 @@ it('requires a project type when kits supply a choice', async () => {
 });
 
 // A kit may declare several types (ADR-0073 Amendment 3): each is its own choice, by its id.
+// Glasshouse's Vendor code offers two: Work on vendor code and Existing product.
+const WORK_ON_VENDOR_CODE = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~';
+const EXISTING_PRODUCT = 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~';
 it('takes either type of a kit with two, and not one it does not offer', async () => {
   projectTypes.items = [
-    { slug: 'vendor-code', type_id: 'vc.project', name: 'Work on vendor code', description: '' },
-    { slug: 'vendor-code', type_id: 'vc.product', name: 'Vendor product', description: '' },
+    { slug: 'vendor-code', type_id: WORK_ON_VENDOR_CODE, name: 'Work on vendor code', description: '' },
+    { slug: 'vendor-code', type_id: EXISTING_PRODUCT, name: 'Existing product', description: '' },
   ];
   const { app } = await mountWizard();
   const { editDraft } = await import('../../slices/createSlice');
   act(() => { app.store.dispatch(editDraft({ name: 'Shop' })); });
   const create = screen.getByRole<HTMLButtonElement>('button', { name: 'create' });
-  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: 'vc.product' })); });
+  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: EXISTING_PRODUCT })); });
   expect(create.disabled).toBe(false);
-  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: 'vc.other' })); });
+  act(() => { app.store.dispatch(editDraft({ typeKit: 'vendor-code', typeId: 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.other.v1~' })); });
   expect(create.disabled).toBe(true);
 });
 
