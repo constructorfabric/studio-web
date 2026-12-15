@@ -41,7 +41,7 @@ pub fn tools() -> Vec<Tool> {
                 )
             },
             effect: Effect::Write,
-            experimental: false,
+            experimental: true,
             run: Run::Post {
                 path: "/studio-connector/v1/git-space-requests",
                 query: &[],
@@ -85,7 +85,7 @@ pub fn tools() -> Vec<Tool> {
                 )
             },
             effect: Effect::Write,
-            experimental: false,
+            experimental: true,
             run: Run::Post {
                 path: "/studio-connector/v1/git-space-requests/decide",
                 query: &[],
@@ -117,7 +117,7 @@ pub fn tools() -> Vec<Tool> {
                 )
             },
             effect: Effect::Write,
-            experimental: false,
+            experimental: true,
             run: Run::Put {
                 path: "/studio-connector/v1/git-space-settings",
                 query: &[],

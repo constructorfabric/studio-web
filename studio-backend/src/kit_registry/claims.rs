@@ -117,6 +117,14 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "project_sources_set",
     "project_connections",
     "connection_repositories",
+    // studio-connector: an organization's Git space in the installation Git
+    // (ADR-0087), the platform's core, not a kit's.
+    "git_space_status",
+    "git_space_request",
+    "git_space_requests",
+    "git_space_decide",
+    "git_space_settings",
+    "git_space_settings_set",
     // studio-user: the Inbox.
     "inbox",
     "me_inbox",
