@@ -512,6 +512,17 @@ impl GitSpaceService {
         self.settings(ctx).await
     }
 
+    /// Organization `org`'s Git space once it is ready: its connection and
+    /// the Gitea organization its repositories go under. Read as this gear,
+    /// for a kit that writes into the space after its own rules decided.
+    pub async fn ready_space(&self, org: Uuid) -> anyhow::Result<Option<(Uuid, String)>> {
+        let (ledger, _) = self.backing.load().await?;
+        Ok(ledger
+            .request(org)
+            .filter(|r| r.status == super::model::STATUS_READY)
+            .and_then(|r| Some((r.progress.connection_id?, r.progress.gitea_org.clone()?))))
+    }
+
     /// The installation Git as the ledger names it (for the deployment's seed).
     pub async fn installation_setting(&self) -> anyhow::Result<Option<Installation>> {
         self.installation().await

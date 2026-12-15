@@ -9170,6 +9170,7 @@ dependencies = [
  "inventory",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "studio-kit-ports",
  "time",
  "tokio",

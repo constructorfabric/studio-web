@@ -24,6 +24,7 @@ mod creation_port;
 mod events;
 /// Which kit owns which part of a project's status and path (ADR-0079).
 pub(crate) mod kit_parts;
+pub(crate) mod kit_records; // the kits' records and organization directory (studio_kit_ports)
 pub mod logo;
 mod mcp;
 /// The cost metering port: what kits meter of an organization's spend (ADR-0079).
@@ -209,6 +210,19 @@ impl Gear for StudioOrganizationsGear {
                 ctx.client_hub()
                     .register::<dyn studio_kit_ports::org::OrganizationVendors>(Arc::new(
                         vendor::Vendors(Arc::clone(&am)),
+                    ));
+                // What a kit's own crate keeps on an organization, and what it
+                // may know of one (ADR-0086's project shares).
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::records::KitRecords>(Arc::new(
+                        kit_records::AmKitRecords(Arc::clone(&am)),
+                    ));
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::org::OrganizationDirectory>(Arc::new(
+                        kit_records::Directory {
+                            am: Arc::clone(&am),
+                            hub: ctx.client_hub(),
+                        },
                     ));
                 ctx.client_hub()
                     .register::<dyn port::ProjectsOf>(Arc::new(port::TenantTreeProjects::new(am)));

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use studio_kit_ports::git::{GitConnection, GitConnections};
+use studio_kit_ports::git::{GitConnection, GitConnections, GitSpace, GitSpaces};
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -64,5 +64,45 @@ impl GitConnection for OpenGit {
             .create_empty_repository(&self.auth, owner, owner_is_org, name, private)
             .await
             .map(|made| made.full_name)
+    }
+}
+
+/// Publish the organizations' Git spaces as a kit's [`GitSpaces`].
+pub(super) fn publish_spaces(
+    hub: &ClientHub,
+    service: Arc<ConnectorService>,
+    spaces: Arc<super::git_space::service::GitSpaceService>,
+) {
+    hub.register::<dyn GitSpaces>(Arc::new(ServiceSpaces { service, spaces }));
+}
+
+struct ServiceSpaces {
+    service: Arc<ConnectorService>,
+    spaces: Arc<super::git_space::service::GitSpaceService>,
+}
+
+#[async_trait]
+impl GitSpaces for ServiceSpaces {
+    async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>> {
+        Ok(self
+            .spaces
+            .ready_space(org)
+            .await?
+            .map(|(connection_id, owner)| GitSpace {
+                connection_id,
+                owner,
+            }))
+    }
+
+    async fn open_space(&self, org: Uuid) -> anyhow::Result<Box<dyn GitConnection>> {
+        let Some((connection_id, _)) = self.spaces.ready_space(org).await? else {
+            anyhow::bail!("the organization has no Git space");
+        };
+        let ctx = super::service::gear_context(org)?;
+        let (driver, auth, _) = self
+            .service
+            .driver_and_auth(&ctx, org, connection_id)
+            .await?;
+        Ok(Box::new(OpenGit { driver, auth }))
     }
 }

@@ -14,6 +14,20 @@
 //!   that organization's snapshots read off its runs (Organization › Vendor
 //!   snapshots, `kits/vendor-code/mfe`).
 //!
+//! A **project share** (ADR-0086, #1213) replaces the lone snapshot: a vendor
+//! organization shares a project with a company organization, as numbered
+//! versions of the parts it chose, each copied when published:
+//!
+//! - [`share`]: the model and its rules (states, selection, versions);
+//! - `store`: the shares kept as this gear's account-management documents
+//!   (`studio_kit_ports::records`), and the frozen artifact copies;
+//! - `service`: each step, with its check of who asks (vendor flag and the
+//!   project on the vendor's side, the company's owner on the company's);
+//! - `artifacts`: the specifications and the dependency map, read as the
+//!   caller through the owning kits' public reads, frozen at publication;
+//! - `share_rest`: `/studio-vendor-code/v1/shares…`, `share-invitations` and
+//!   `share-inbox` (the kit's Inbox source); `mcp`: a tool per route.
+//!
 //! The company's `vendor-code` project is then made on that repository, with
 //! `vendor_repository` the source and `base_ref` the snapshot's ref
 //! (`docs/glasshouse/learn-demo.md`, "Vendor snapshot").
@@ -22,15 +36,23 @@
 //! `studio_kit_ports` -- its kit and API domain, whether it starts, the task
 //! contract and queue, the Git connections, the caller in an organization.
 
+mod artifacts;
+mod mcp;
 mod rest;
+mod service;
+#[cfg(test)]
+mod service_tests;
+pub mod share;
+mod share_rest;
 pub mod snapshot;
+mod store;
 mod task;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
-use studio_kit_ports::{composition, tasks};
+use studio_kit_ports::{access, composition, mcp as mcp_port, tasks};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
@@ -65,6 +87,7 @@ impl RestApiCapability for VendorCodeGear {
         let state = Arc::new(rest::State {
             hub: ctx.client_hub(),
         });
+        let router = share_rest::register_routes(router, openapi);
         Ok(rest::register_routes(router, openapi, state))
     }
 }
@@ -77,3 +100,21 @@ inventory::submit! {
     }
 }
 inventory::submit! { composition::ApiDomain("studio-vendor-code") }
+
+// The project shares are this gear's documents alone: the PDP refuses anybody
+// else's write, and the records port answers the gear only for these.
+inventory::submit! {
+    access::GearHeldMetadata {
+        gear: "studio-vendor-code",
+        type_ids: &[share::SHARES_METADATA_TYPE, share::ARTIFACTS_METADATA_TYPE],
+    }
+}
+
+// The project share's tools, after the spec graph's (`tools/list` order).
+inventory::submit! {
+    mcp_port::ToolSet {
+        gear: "studio-vendor-code",
+        order: 45,
+        tools: mcp::tools,
+    }
+}

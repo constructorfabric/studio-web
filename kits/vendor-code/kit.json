@@ -60,6 +60,26 @@
             "name": "gear",
             "type": "string?",
             "description": "The gear of the vendor's code the work is about"
+          },
+          {
+            "name": "share",
+            "type": "string?",
+            "description": "The project share this project was made from, when it was (ADR-0086)"
+          },
+          {
+            "name": "vendor_organization",
+            "type": "string?",
+            "description": "The vendor organization whose project is shared with this one"
+          },
+          {
+            "name": "share_version",
+            "type": "integer?",
+            "description": "The share version this project holds"
+          },
+          {
+            "name": "offered_version",
+            "type": "integer?",
+            "description": "The newest published share version, when it is newer than the one held"
           }
         ]
       },
@@ -151,21 +171,98 @@
       }
     }
   ],
+  "inbox": [
+    {
+      "id": "share-invitations",
+      "label": "A vendor shares a project with your organization",
+      "kind": "endpoint",
+      "path": "/studio-vendor-code/v1/share-inbox",
+      "destination": {
+        "mcp_tool": "project_share_accept"
+      }
+    }
+  ],
+  "mcp_tools": [
+    {
+      "name": "project_share_start",
+      "description": "Share a vendor's project with a company organization"
+    },
+    {
+      "name": "project_share_list",
+      "description": "The shares a vendor organization gives"
+    },
+    {
+      "name": "project_share_get",
+      "description": "One project share"
+    },
+    {
+      "name": "project_share_select",
+      "description": "Change what a share's next version copies"
+    },
+    {
+      "name": "project_share_publish",
+      "description": "Publish a share's next version"
+    },
+    {
+      "name": "project_share_versions",
+      "description": "A share's versions and what each copied"
+    },
+    {
+      "name": "project_share_revoke",
+      "description": "Revoke a project share"
+    },
+    {
+      "name": "project_share_invitations",
+      "description": "The shares a company organization received"
+    },
+    {
+      "name": "project_share_accept",
+      "description": "Accept a project share"
+    },
+    {
+      "name": "project_share_decline",
+      "description": "Decline a project share"
+    }
+  ],
   "permissions": {
     "reads": [
       "GET /studio-vendor-code/v1/snapshots",
       "GET /studio-tasks/v1/runs/{id}",
       "GET /studio-connector/v1/connections",
       "GET /studio-connector/v1/connections/{id}/repositories",
-      "GET /studio-user/v1/me/memberships"
+      "GET /studio-user/v1/me/memberships",
+      "GET /studio-vendor-code/v1/shares",
+      "GET /studio-vendor-code/v1/shares/{share_id}",
+      "GET /studio-vendor-code/v1/shares/{share_id}/versions",
+      "GET /studio-vendor-code/v1/share-invitations",
+      "GET /studio-vendor-code/v1/share-inbox",
+      "GET /studio-documents/v1/spec-rows"
     ],
     "writes": [
-      "POST /studio-vendor-code/v1/snapshots"
+      "POST /studio-vendor-code/v1/snapshots",
+      "POST /studio-vendor-code/v1/shares",
+      "PUT /studio-vendor-code/v1/shares/{share_id}/parts",
+      "POST /studio-vendor-code/v1/shares/{share_id}/versions",
+      "POST /studio-vendor-code/v1/shares/{share_id}/revoke",
+      "POST /studio-vendor-code/v1/shares/{share_id}/accept",
+      "POST /studio-vendor-code/v1/shares/{share_id}/decline"
     ]
   },
   "gears": [
     {
-      "gear": "studio-vendor-code"
+      "gear": "studio-vendor-code",
+      "mcp_tools": [
+        "project_share_start",
+        "project_share_list",
+        "project_share_get",
+        "project_share_select",
+        "project_share_publish",
+        "project_share_versions",
+        "project_share_revoke",
+        "project_share_invitations",
+        "project_share_accept",
+        "project_share_decline"
+      ]
     }
   ]
 }

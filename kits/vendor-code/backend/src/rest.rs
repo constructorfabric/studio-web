@@ -39,7 +39,7 @@ use super::task::{Side, SnapshotPayload, TASK_TYPE};
 #[resource_error(gts_id!("cf.studio._.vendor_code.v1~"))]
 pub struct VendorCodeError;
 
-struct License;
+pub(crate) struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -64,18 +64,7 @@ fn unavailable(why: impl Into<String>) -> CanonicalError {
 }
 
 /// A repository path: `owner/name`, or a GitLab group path of any depth.
-pub fn repository_ok(r: &str) -> bool {
-    let r = r.trim().trim_matches('/');
-    r.contains('/')
-        && r.split('/').all(|s| {
-            !s.is_empty()
-                && s != "."
-                && s != ".."
-                && !s.starts_with('-')
-                && s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-        })
-}
+pub use super::share::repository_ok;
 
 /// One side of a snapshot.
 #[derive(Debug)]
@@ -173,6 +162,8 @@ pub fn payload_of(
             .map(|c| c.trim().to_owned())
             .filter(|c| !c.is_empty()),
         project_id: req.project_id,
+        share: None,
+        target_in_git_space: false,
     })
 }
 
