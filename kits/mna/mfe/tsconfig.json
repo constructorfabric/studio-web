@@ -26,7 +26,7 @@
     "noImplicitThis": true,
     "baseUrl": ".",
     "paths": {
-      "@frontx-test-utils/*": ["../../__test-utils__/*"]
+      "@frontx-test-utils/*": ["../../../studio-frontend/src-app/__test-utils__/*"]
     }
   },
   "include": ["src"],

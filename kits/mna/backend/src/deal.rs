@@ -27,19 +27,20 @@
 //!
 //! Until kit functions run in Studio's function runtime (ADR-0068 §9), this
 //! built-in kit's function is compiled in, as Project lifecycle's is, and joins
-//! studio-kits through the kit-runtime port (`crate::kit_registry::runtime`).
+//! studio-kits through the kit-runtime port (`studio_kit_ports::runtime`): its
+//! kit's state in a project is [`KitObjects`]', reached through the
+//! [`KitScope`] it answers where the kit applies.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
+use studio_kit_ports::project::{ConfiguredSource, ProjectConfig, ProjectConfigs, SourceHistory};
+use studio_kit_ports::runtime::{KitObjects, KitScope, Refusal};
+use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
-
-use crate::domain_model::port::is_refusal;
-use crate::kit_registry::runtime::{KitRuntime, Refusal, builtin_overlay, now_rfc3339};
-use crate::project_sources::ProjectSource;
 
 /// The kit this is the function of.
 pub const SLUG: &str = "mna";
@@ -48,8 +49,9 @@ pub const SLUG: &str = "mna";
 pub const DEAL_LEAD_REQUIRED: &str = "DEAL_LEAD_REQUIRED";
 /// The `failed_precondition` kind for a sign-off with no recommendation.
 pub const NO_RECOMMENDATION: &str = "NO_RECOMMENDATION";
-/// The `permission_denied` reason when the PDP refuses the write.
-pub const DOMAIN_EDIT_REQUIRED: &str = "DOMAIN_EDIT_REQUIRED";
+/// The kit's manifest: the one place its vocabulary is written (its overlay,
+/// `model`), compiled in as the core compiles it in.
+const KIT_JSON: &str = include_str!("../../kit.json");
 
 /// The kit's project subtype, by its name in the overlay.
 const SUBTYPE: &str = "project";
@@ -80,11 +82,6 @@ impl Kind {
         }
     }
 
-    /// Its entity in the model.
-    pub fn entity(self) -> String {
-        crate::domain_model::port::kit_entity_id(SLUG, self.name())
-    }
-
     /// How a person calls one.
     pub fn noun(self) -> &'static str {
         match self {
@@ -104,24 +101,42 @@ impl Kind {
     }
 }
 
+/// The kit's `kit.json`, read once.
+fn manifest() -> &'static Value {
+    static MANIFEST: OnceLock<Value> = OnceLock::new();
+    MANIFEST.get_or_init(|| serde_json::from_str(KIT_JSON).expect("mna's kit.json reads"))
+}
+
 /// The values the kit's overlay allows for `field` of its type `type_name`
 /// (`a | b | c`): the one place the vocabulary is written.
 pub fn vocabulary(type_name: &str, field: &str) -> Vec<String> {
-    let overlay = builtin_overlay(SLUG).expect("mna brings a model");
-    overlay
-        .types
+    let types = manifest()["model"]["types"]
+        .as_array()
+        .expect("mna brings a model");
+    types
         .iter()
-        .find(|t| t.name == type_name)
-        .and_then(|t| t.fields.iter().find(|f| f.name == field))
-        .map(|f| {
-            f.type_name
-                .trim_end_matches('?')
+        .find(|t| t["name"] == type_name)
+        .and_then(|t| {
+            t["fields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["name"] == field)
+        })
+        .and_then(|f| f["type"].as_str())
+        .map(|t| {
+            t.trim_end_matches('?')
                 .split('|')
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Now, RFC 3339: what a write is stamped with.
+fn now_rfc3339() -> anyhow::Result<String> {
+    Ok(time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?)
 }
 
 /// The deal: the M&A subtype's fields on the project's object.
@@ -240,21 +255,25 @@ pub struct Evidence {
     pub read_at: String,
 }
 
-/// What the function reads of a project besides the model.
+/// What the function reads of a project besides its kit's objects.
 #[async_trait]
 pub trait DealProjects: Send + Sync {
-    /// The project's `project.config`, read as the caller; `Err` with the
+    /// The project's configuration, read as the caller; `Err` with the
     /// reason when it could not be read, `Ok(None)` when there is none.
-    async fn config(&self, ctx: &SecurityContext, project: Uuid) -> Result<Option<Value>, String>;
+    async fn config(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<Option<ProjectConfig>, String>;
 
     /// A source's contributors, `(author, commits)`, from the history of the
-    /// server's checkout of it (`ProjectCheckout`) -- never the provider. An
-    /// author is the commit's name, not a host login.
+    /// server's checkout of it -- never the provider. An author is the
+    /// commit's name, not a host login.
     async fn contributors(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
-        source: &ProjectSource,
+        source: &ConfiguredSource,
     ) -> Result<Vec<(String, u64)>, String>;
 }
 
@@ -265,71 +284,54 @@ pub trait GearReads: Send + Sync {
 }
 
 #[async_trait]
-impl GearReads for crate::mcp::sdk::Api {
+impl GearReads for studio_kit_ports::mcp::Api {
     async fn get(&self, path: &str, query: &[(String, String)]) -> Result<Value, String> {
-        crate::mcp::sdk::Api::get(self, path, query)
+        studio_kit_ports::mcp::Api::get(self, path, query)
             .await
             .map_err(|e| e.0)
     }
 }
 
-/// The real [`DealProjects`]: account-management for the configuration,
-/// the project's checkouts for the contributors.
+/// The real [`DealProjects`]: the project's configuration and its sources'
+/// history, as the core publishes them on the ClientHub
+/// ([`ProjectConfigs`], [`SourceHistory`]), resolved per call.
 pub struct HubProjects {
-    am: Arc<dyn account_management_sdk::AccountManagementClient>,
-    hub: Arc<toolkit::client_hub::ClientHub>,
+    hub: Arc<ClientHub>,
 }
 
 impl HubProjects {
-    pub fn new(
-        am: Arc<dyn account_management_sdk::AccountManagementClient>,
-        hub: Arc<toolkit::client_hub::ClientHub>,
-    ) -> Self {
-        Self { am, hub }
+    pub fn new(hub: Arc<ClientHub>) -> Self {
+        Self { hub }
     }
 }
 
 #[async_trait]
 impl DealProjects for HubProjects {
-    async fn config(&self, ctx: &SecurityContext, project: Uuid) -> Result<Option<Value>, String> {
-        match self
-            .am
-            .get_metadata(
-                ctx,
-                project,
-                gts::GtsTypeId::new(crate::project_sources::PROJECT_CONFIG_TYPE),
-            )
-            .await
-        {
-            Ok(entry) => Ok(Some(entry.value)),
-            Err(toolkit_canonical_errors::CanonicalError::NotFound { .. }) => Ok(None),
-            Err(e) => Err(format!("the project's config could not be read: {e}")),
-        }
+    async fn config(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<Option<ProjectConfig>, String> {
+        let configs = self.hub.get::<dyn ProjectConfigs>().map_err(|_| {
+            "the project's config could not be read: no project configurations on this server"
+                .to_owned()
+        })?;
+        configs.config(ctx, project).await
     }
 
     async fn contributors(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
-        source: &ProjectSource,
+        source: &ConfiguredSource,
     ) -> Result<Vec<(String, u64)>, String> {
-        let checkouts = self
+        let history = self
             .hub
-            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .get::<dyn SourceHistory>()
             .map_err(|_| "the project checkouts are not kept on this server".to_owned())?;
-        let checkout = checkouts
-            .checkout_of(ctx, project, &source.full_path)
-            .await
-            .ok_or_else(|| {
-                format!(
-                    "{} has not been synced to the server yet: Re-sync the project",
-                    source.full_path
-                )
-            })?;
-        let mut people = checkout
-            .authors(HISTORY_COMMITS)
-            .await
-            .map_err(|e| format!("{e:#}"))?;
+        let mut people = history
+            .authors(ctx, project, &source.full_path, HISTORY_COMMITS)
+            .await?;
         people.truncate(CONTRIBUTORS as usize);
         Ok(people)
     }
@@ -510,43 +512,26 @@ pub fn clean_item(
 
 /// The function: the deal, its items and its evidence.
 pub struct Mna {
-    runtime: Arc<dyn KitRuntime>,
+    objects: Arc<dyn KitObjects>,
     projects: Arc<dyn DealProjects>,
 }
 
 impl Mna {
-    pub fn new(runtime: Arc<dyn KitRuntime>, projects: Arc<dyn DealProjects>) -> Self {
-        Self { runtime, projects }
+    pub fn new(objects: Arc<dyn KitObjects>, projects: Arc<dyn DealProjects>) -> Self {
+        Self { objects, projects }
     }
 
-    fn port(&self) -> Result<Arc<dyn crate::domain_model::port::DomainObjects>, Refusal> {
-        self.runtime
-            .models()
-            .ok_or_else(|| Refusal::Internal(anyhow::anyhow!("the domain model is not running")))
-    }
-
-    /// The caller, acting in the project's organization, once the kit is
-    /// shown to apply and the model to carry it: `None` where it does not
-    /// apply.
+    /// Where the kit applies to the project, its types in the model: `None`
+    /// where it does not apply.
     async fn applies(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
-    ) -> Result<Option<(Uuid, SecurityContext)>, Refusal> {
-        if !self.runtime.applies_to_project(ctx, project, SLUG).await? {
-            return Ok(None);
-        }
-        let (org, at) = self.runtime.org_ctx(ctx, project).await?;
-        // The model may not carry the kit's types yet: make it.
-        self.runtime.models_in_step(org).await?;
-        Ok(Some((org, at)))
+    ) -> Result<Option<KitScope>, Refusal> {
+        self.objects.applies(ctx, project, SLUG).await
     }
 
-    async fn applying(
-        &self,
-        ctx: &SecurityContext,
-        project: Uuid,
-    ) -> Result<(Uuid, SecurityContext), Refusal> {
+    async fn applying(&self, ctx: &SecurityContext, project: Uuid) -> Result<KitScope, Refusal> {
         self.applies(ctx, project)
             .await?
             .ok_or_else(|| Refusal::KitNotInstalled(SLUG.to_owned()))
@@ -554,8 +539,7 @@ impl Mna {
 
     /// The project's owner, from its configuration: the deal lead.
     async fn deal_lead(&self, ctx: &SecurityContext, project: Uuid) -> Option<String> {
-        let config = self.projects.config(ctx, project).await.ok()??;
-        text(&config, "owner_id")
+        self.projects.config(ctx, project).await.ok()??.owner_id
     }
 
     fn deal_of(payload: &Value, lead: Option<String>, caller: Uuid) -> Deal {
@@ -578,7 +562,7 @@ impl Mna {
 
     /// `project`'s deal. The caller has been shown to reach it.
     pub async fn deal(&self, ctx: &SecurityContext, project: Uuid) -> Result<Deal, Refusal> {
-        let Some((_, at)) = self.applies(ctx, project).await? else {
+        let Some(scope) = self.applies(ctx, project).await? else {
             return Ok(Deal {
                 phases: vocabulary(SUBTYPE, "deal_phase"),
                 recommendations: vocabulary(SUBTYPE, "recommendation"),
@@ -586,10 +570,9 @@ impl Mna {
             });
         };
         let payload = self
-            .runtime
-            .project_object(&at, project)
+            .objects
+            .project_object(&scope)
             .await?
-            .map(|(_, p)| p)
             .unwrap_or(Value::Null);
         let lead = self.deal_lead(ctx, project).await;
         Ok(Self::deal_of(&payload, lead, ctx.subject_id()))
@@ -598,15 +581,14 @@ impl Mna {
     /// Write the project's object with `change` applied, as the caller.
     async fn write_project(
         &self,
-        at: &SecurityContext,
-        project: Uuid,
+        scope: &KitScope,
         change: impl FnOnce(&mut Map<String, Value>) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
+        let project = scope.project();
         let mut payload = self
-            .runtime
-            .project_object(at, project)
+            .objects
+            .project_object(scope)
             .await?
-            .map(|(_, p)| p)
             .filter(Value::is_object)
             .unwrap_or_else(|| json!({ "tenant_id": project.to_string() }));
         let obj = payload.as_object_mut().expect("an object, checked above");
@@ -614,12 +596,9 @@ impl Mna {
         for key in ["_scope", "id"] {
             obj.remove(key);
         }
-        // Through the runtime's pair, which alone names the type the
-        // project's object is stored as (ADR-0073 §6, studio-web#1118).
-        self.runtime
-            .put_project_object(at, project, payload)
-            .await
-            .map_err(write_refusal)
+        // Through the port's pair, which alone names the type the project's
+        // object is stored as (ADR-0073 §6, studio-web#1118).
+        self.objects.put_project_object(scope, payload).await
     }
 
     /// Change the deal: each field `patch` names. A change of the
@@ -690,8 +669,8 @@ impl Mna {
             }
             set.push(("conditions", json!(out)));
         }
-        let (_, at) = self.applying(ctx, project).await?;
-        self.write_project(&at, project, |obj| {
+        let scope = self.applying(ctx, project).await?;
+        self.write_project(&scope, |obj| {
             let mut unsigned = false;
             for (key, value) in set {
                 let before = obj.get(key).cloned().unwrap_or(Value::Null);
@@ -726,10 +705,10 @@ impl Mna {
                 NO_RECOMMENDATION,
             ));
         }
-        let (_, at) = self.applying(ctx, project).await?;
+        let scope = self.applying(ctx, project).await?;
         let by = ctx.subject_id().to_string();
         let now = now_rfc3339()?;
-        self.write_project(&at, project, |obj| {
+        self.write_project(&scope, |obj| {
             obj.insert("signed_off_by".into(), json!(by));
             obj.insert("signed_off_at".into(), json!(now));
             Ok(())
@@ -740,17 +719,8 @@ impl Mna {
 
     /// The stored objects of `kind` in the project: `(instance id, item)`,
     /// newest first.
-    async fn stored(
-        &self,
-        at: &SecurityContext,
-        project: Uuid,
-        kind: Kind,
-    ) -> Result<Vec<(String, Item)>, Refusal> {
-        let rows = self
-            .port()?
-            .list_in(at, &kind.entity(), &project.to_string())
-            .await
-            .map_err(Refusal::Internal)?;
+    async fn stored(&self, scope: &KitScope, kind: Kind) -> Result<Vec<(String, Item)>, Refusal> {
+        let rows = self.objects.list(scope, kind.name()).await?;
         let mut out: Vec<(String, Item)> = rows
             .into_iter()
             .filter_map(|r| {
@@ -778,24 +748,20 @@ impl Mna {
         project: Uuid,
         kind: Kind,
     ) -> Result<Vec<Item>, Refusal> {
-        let Some((_, at)) = self.applies(ctx, project).await? else {
+        let Some(scope) = self.applies(ctx, project).await? else {
             return Ok(Vec::new());
         };
         Ok(self
-            .stored(&at, project, kind)
+            .stored(&scope, kind)
             .await?
             .into_iter()
             .map(|(_, i)| i)
             .collect())
     }
 
-    async fn finding_ids(
-        &self,
-        at: &SecurityContext,
-        project: Uuid,
-    ) -> Result<Vec<String>, Refusal> {
+    async fn finding_ids(&self, scope: &KitScope) -> Result<Vec<String>, Refusal> {
         Ok(self
-            .stored(at, project, Kind::Finding)
+            .stored(scope, Kind::Finding)
             .await?
             .into_iter()
             .map(|(_, i)| i.id)
@@ -811,9 +777,9 @@ impl Mna {
         id: Option<&str>,
         body: &Value,
     ) -> Result<Item, Refusal> {
-        let (_, at) = self.applying(ctx, project).await?;
+        let scope = self.applying(ctx, project).await?;
         let findings = if kind == Kind::Risk {
-            self.finding_ids(&at, project).await?
+            self.finding_ids(&scope).await?
         } else {
             Vec::new()
         };
@@ -822,7 +788,7 @@ impl Mna {
         let id = match id {
             Some(id) => {
                 let existing = self
-                    .stored(&at, project, kind)
+                    .stored(&scope, kind)
                     .await?
                     .into_iter()
                     .find(|(_, i)| i.id == id)
@@ -845,16 +811,9 @@ impl Mna {
         let mut payload = fields.clone();
         payload.insert(ITEM_ID.into(), json!(id));
         payload.insert("tenant_id".into(), json!(project.to_string()));
-        self.port()?
-            .upsert_in(
-                &at,
-                &kind.entity(),
-                &id,
-                &project.to_string(),
-                Value::Object(payload),
-            )
-            .await
-            .map_err(write_refusal)?;
+        self.objects
+            .upsert(&scope, kind.name(), &id, Value::Object(payload))
+            .await?;
         Ok(Item { id, fields })
     }
 
@@ -866,17 +825,14 @@ impl Mna {
         kind: Kind,
         id: &str,
     ) -> Result<(), Refusal> {
-        let (_, at) = self.applying(ctx, project).await?;
+        let scope = self.applying(ctx, project).await?;
         let (instance, _) = self
-            .stored(&at, project, kind)
+            .stored(&scope, kind)
             .await?
             .into_iter()
             .find(|(_, i)| i.id == id)
             .ok_or_else(|| not_found(kind, id))?;
-        self.port()?
-            .delete(&at, &instance)
-            .await
-            .map_err(write_refusal)
+        self.objects.delete(&scope, &instance).await
     }
 
     /// The evidence summary, read as the caller: `reads` are the other
@@ -887,7 +843,8 @@ impl Mna {
         project: Uuid,
         reads: &dyn GearReads,
     ) -> Result<Evidence, Refusal> {
-        let (org, at) = self.applying(ctx, project).await?;
+        let scope = self.applying(ctx, project).await?;
+        let org = scope.organization();
         let p = project.to_string();
         let q = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
             pairs
@@ -915,8 +872,8 @@ impl Mna {
         // The repositories: the project's sources, and their sync.
         const SOURCES: &str = "the project's sources (project.config)";
         const SYNC: &str = "the repositories' last sync (studio-artifact-ingest)";
-        let sources: Option<Vec<ProjectSource>> = match &config {
-            Ok(Some(c)) => Some(crate::project_sources::parse(c)),
+        let sources: Option<Vec<ConfiguredSource>> = match &config {
+            Ok(Some(c)) => Some(c.sources.clone()),
             Ok(None) => Some(Vec::new()),
             Err(_) => None,
         };
@@ -1157,7 +1114,7 @@ impl Mna {
             ("risks_open", Kind::Risk),
             ("questions_open", Kind::Question),
         ] {
-            let items = self.stored(&at, project, kind).await?;
+            let items = self.stored(&scope, kind).await?;
             let open = items
                 .iter()
                 .filter(|(_, i)| {
@@ -1181,14 +1138,6 @@ fn not_found(kind: Kind, id: &str) -> Refusal {
         id.to_owned(),
         format!("the deal has no {} {id}", kind.noun()),
     )
-}
-
-fn write_refusal(e: anyhow::Error) -> Refusal {
-    if is_refusal(&e) {
-        Refusal::Forbidden(DOMAIN_EDIT_REQUIRED)
-    } else {
-        Refusal::Internal(e)
-    }
 }
 
 #[cfg(test)]

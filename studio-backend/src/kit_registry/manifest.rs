@@ -1015,8 +1015,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // boundary in the tree).
     include_str!("../../../kits/spec-graph/kit.json"),
     // Technical due diligence of an acquisition target (studio-web#1024):
-    // a deal is a project of this type; its function is `src/mna`.
-    include_str!("builtin/mna.kit.json"),
+    // a deal is a project of this type; its function is the crate in
+    // `kits/mna/backend/` (mna-kit), on the kit-runtime port.
+    include_str!("../../../kits/mna/kit.json"),
     // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
     // work on its vendor's code, and the vendor's product shared with
     // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is

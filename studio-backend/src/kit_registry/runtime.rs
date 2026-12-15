@@ -23,6 +23,15 @@
 //!
 //! The MCP tools a kit's function serves go through the core's MCP port
 //! (`crate::mcp::sdk::ToolSet`), registered beside its [`KitFunction`].
+//!
+//! **A kit whose backend is a crate of its own** (`kits/<slug>/backend/`,
+//! issue #1201: M&A due diligence's) registers the port's own
+//! [`studio_kit_ports::runtime::KitFunction`] instead, and is started with
+//! the port's host: its kit's state in a project through
+//! [`studio_kit_ports::runtime::KitObjects`] (answered here over the
+//! [`KitRuntime`], [`PortObjects`]), whether a caller reaches a project
+//! ([`PortAccess`]), and its refusals answered as studio-kits' own
+//! ([`port_refused`]). Both kinds are started, ordered and mounted alike.
 
 use std::sync::{Arc, Mutex};
 
@@ -42,11 +51,15 @@ use super::manifest::{builtin_manifest, overlay_of};
 /// The REST answer to a [`Refusal`], with the codes a client branches on:
 /// the one a kit's routes give, as studio-kits' own do.
 pub use super::rest::{ProjectKitQuery, refused};
-use crate::domain_model::port::{DomainObjects, KitOverlay};
+use crate::domain_model::port::{DomainObjects, KitOverlay, is_refusal, kit_entity_id};
 use crate::org_scope::OrgAccess;
+use studio_kit_ports::runtime as port;
+/// A started kit function's routes: the port's, so a function in the core
+/// and one in a kit's crate are mounted alike.
+pub use studio_kit_ports::runtime::KitRoutes;
 
 /// The gear a kit's function serves its routes and tools on.
-pub const GEAR: &str = "studio-kits";
+pub const GEAR: &str = port::GEAR;
 
 /// What studio-kits lends a kit's function: the kit's state where it acts.
 #[async_trait]
@@ -124,13 +137,6 @@ pub struct KitHost {
     pub access: OrgAccess,
 }
 
-/// A started kit function: the routes it serves on studio-kits.
-pub trait KitRoutes: Send + Sync {
-    /// Add its routes to `router`, each registered in `openapi`, with what
-    /// their handlers read layered on.
-    fn register_rest(&self, router: Router, openapi: &dyn OpenApiRegistry) -> Router;
-}
-
 /// A built-in kit's function, registered in the kit's own module:
 /// `inventory::submit! { crate::kit_registry::runtime::KitFunction { … } }`.
 pub struct KitFunction {
@@ -145,11 +151,51 @@ pub struct KitFunction {
 
 inventory::collect!(KitFunction);
 
-/// Every registered kit function, in [`KitFunction::order`].
-pub fn functions() -> Vec<&'static KitFunction> {
-    let mut found: Vec<&KitFunction> = inventory::iter::<KitFunction>.into_iter().collect();
+/// How a registered kit function starts: a core module's, with this host;
+/// a kit crate's, with the port's.
+#[derive(Clone, Copy)]
+pub enum Start {
+    Core(fn(&KitHost) -> anyhow::Result<Arc<dyn KitRoutes>>),
+    Port(fn(&port::KitHost) -> anyhow::Result<Arc<dyn KitRoutes>>),
+}
+
+/// A registered kit function, of either kind.
+#[derive(Clone, Copy)]
+pub struct Registered {
+    pub kit: &'static str,
+    pub order: u16,
+    pub start: Start,
+}
+
+/// Every registered kit function, the core's and the kit crates', in
+/// [`KitFunction::order`].
+pub fn functions() -> Vec<Registered> {
+    let mut found: Vec<Registered> = inventory::iter::<KitFunction>
+        .into_iter()
+        .map(|f| Registered {
+            kit: f.kit,
+            order: f.order,
+            start: Start::Core(f.start),
+        })
+        .chain(port::functions().into_iter().map(|f| Registered {
+            kit: f.kit,
+            order: f.order,
+            start: Start::Port(f.start),
+        }))
+        .collect();
     found.sort_by_key(|f| (f.order, f.kit));
     found
+}
+
+/// The port's host over `host`: what a kit crate's function is started
+/// with.
+pub fn port_host(host: &KitHost) -> port::KitHost {
+    port::KitHost {
+        objects: Arc::new(PortObjects(Arc::clone(&host.runtime))),
+        access: Arc::new(PortAccess(host.access.clone())),
+        hub: Arc::clone(&host.hub),
+        refused: port_refused,
+    }
 }
 
 /// The started functions: what `register_rest` mounts.
@@ -161,12 +207,17 @@ pub struct Started(pub Vec<(&'static str, Arc<dyn KitRoutes>)>);
 /// answered `project-phase` and drew the lifecycle's phase on every
 /// Overview (a minimal Studio, 2026-12-01).
 pub fn start_all(host: &KitHost) -> anyhow::Result<Started> {
+    let ported = port_host(host);
     let mut out = Vec::new();
     for f in functions()
         .into_iter()
         .filter(|f| crate::composition::kit_on(f.kit))
     {
-        let routes = (f.start)(host)
+        let started = match f.start {
+            Start::Core(start) => start(host),
+            Start::Port(start) => start(&ported),
+        };
+        let routes = started
             .map_err(|e| anyhow::anyhow!("the kit `{}`'s function did not start: {e:#}", f.kit))?;
         out.push((f.kit, routes));
     }
@@ -319,6 +370,182 @@ impl KitRuntime for InstallerRuntime {
         port.upsert_in(ctx, "project", "self", &project.to_string(), payload)
             .await
             .map(|_| ())
+    }
+}
+
+/// A kit crate's refusal as the core's: the same variant, so it is answered
+/// the same.
+impl From<port::Refusal> for Refusal {
+    fn from(r: port::Refusal) -> Self {
+        match r {
+            port::Refusal::Forbidden(reason) => Self::Forbidden(reason),
+            port::Refusal::Invalid(detail) => Self::Invalid(detail),
+            port::Refusal::NotFound(resource, detail) => Self::NotFound(resource, detail),
+            port::Refusal::KitNotInstalled(kit) => Self::KitNotInstalled(kit),
+            port::Refusal::Precondition(subject, detail, kind) => {
+                Self::Precondition(subject, detail, kind)
+            }
+            port::Refusal::Internal(e) => Self::Internal(e),
+            // Answered already; never reached through `port_refused`.
+            port::Refusal::Answered(e) => Self::Internal(anyhow::anyhow!("{e:?}")),
+        }
+    }
+}
+
+/// The core's refusal as a kit crate sees it: the variants the port has
+/// stay themselves, any other is answered here, as studio-kits answers it.
+fn to_port(r: Refusal) -> port::Refusal {
+    match r {
+        Refusal::Forbidden(reason) => port::Refusal::Forbidden(reason),
+        Refusal::Invalid(detail) => port::Refusal::Invalid(detail),
+        Refusal::NotFound(resource, detail) => port::Refusal::NotFound(resource, detail),
+        Refusal::KitNotInstalled(kit) => port::Refusal::KitNotInstalled(kit),
+        Refusal::Precondition(subject, detail, kind) => {
+            port::Refusal::Precondition(subject, detail, kind)
+        }
+        Refusal::Internal(e) => port::Refusal::Internal(e),
+        other => port::Refusal::Answered(refused(other)),
+    }
+}
+
+/// A kit crate's refusal over REST: studio-kits' own answer.
+pub fn port_refused(r: port::Refusal) -> toolkit_canonical_errors::CanonicalError {
+    match r {
+        port::Refusal::Answered(e) => e,
+        other => refused(other.into()),
+    }
+}
+
+/// A write the domain model refused: the PDP's refusal is a 403, anything
+/// else a failure.
+fn write_refusal(e: anyhow::Error) -> port::Refusal {
+    if is_refusal(&e) {
+        port::Refusal::Forbidden(port::DOMAIN_EDIT_REQUIRED)
+    } else {
+        port::Refusal::Internal(e)
+    }
+}
+
+/// The kit-runtime port's [`port::KitObjects`] over studio-kits'
+/// [`KitRuntime`]: a kit applies where the installer says, its objects are
+/// the organization's model's, in the project's scope, as the caller acting
+/// in the organization; a kit's type is its entity there
+/// ([`kit_entity_id`]).
+pub struct PortObjects(pub Arc<dyn KitRuntime>);
+
+impl PortObjects {
+    fn models(&self) -> Result<Arc<dyn DomainObjects>, port::Refusal> {
+        self.0.models().ok_or_else(|| {
+            port::Refusal::Internal(anyhow::anyhow!("the domain model is not running"))
+        })
+    }
+}
+
+#[async_trait]
+impl port::KitObjects for PortObjects {
+    async fn applies(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        kit: &str,
+    ) -> Result<Option<port::KitScope>, port::Refusal> {
+        if !self
+            .0
+            .applies_to_project(ctx, project, kit)
+            .await
+            .map_err(to_port)?
+        {
+            return Ok(None);
+        }
+        let (org, at) = self.0.org_ctx(ctx, project).await.map_err(to_port)?;
+        // The model may not carry the kit's types yet: make it.
+        self.0.models_in_step(org).await.map_err(to_port)?;
+        Ok(Some(port::KitScope::new(kit, org, project, at)))
+    }
+
+    async fn project_object(&self, scope: &port::KitScope) -> Result<Option<Value>, port::Refusal> {
+        Ok(self
+            .0
+            .project_object(scope.caller(), scope.project())
+            .await
+            .map_err(to_port)?
+            .map(|(_, payload)| payload))
+    }
+
+    async fn put_project_object(
+        &self,
+        scope: &port::KitScope,
+        payload: Value,
+    ) -> Result<(), port::Refusal> {
+        self.0
+            .put_project_object(scope.caller(), scope.project(), payload)
+            .await
+            .map_err(write_refusal)
+    }
+
+    async fn list(
+        &self,
+        scope: &port::KitScope,
+        type_name: &str,
+    ) -> Result<Vec<port::KitObject>, port::Refusal> {
+        let rows = self
+            .models()?
+            .list_in(
+                scope.caller(),
+                &kit_entity_id(scope.kit(), type_name),
+                &scope.project().to_string(),
+            )
+            .await
+            .map_err(port::Refusal::Internal)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| port::KitObject {
+                instance_id: r.instance_id,
+                payload: r.payload,
+            })
+            .collect())
+    }
+
+    async fn upsert(
+        &self,
+        scope: &port::KitScope,
+        type_name: &str,
+        key: &str,
+        payload: Value,
+    ) -> Result<(), port::Refusal> {
+        self.models()?
+            .upsert_in(
+                scope.caller(),
+                &kit_entity_id(scope.kit(), type_name),
+                key,
+                &scope.project().to_string(),
+                payload,
+            )
+            .await
+            .map(|_| ())
+            .map_err(write_refusal)
+    }
+
+    async fn delete(&self, scope: &port::KitScope, instance_id: &str) -> Result<(), port::Refusal> {
+        self.models()?
+            .delete(scope.caller(), instance_id)
+            .await
+            .map_err(write_refusal)
+    }
+}
+
+/// The port's [`port::ProjectAccess`] over the organization access check: a
+/// project is a tenant the caller reaches, and then acts in.
+pub struct PortAccess(pub OrgAccess);
+
+#[async_trait]
+impl port::ProjectAccess for PortAccess {
+    async fn reach(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<SecurityContext, toolkit_canonical_errors::CanonicalError> {
+        crate::org_scope::resolve(self.0.0.as_ref(), ctx, Some(project)).await
     }
 }
 

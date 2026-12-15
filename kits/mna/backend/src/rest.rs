@@ -1,7 +1,7 @@
 //! M&A due diligence's routes (studio-web#1024): a deal's attributes and
 //! sign-off, its findings, risks and open questions, and its evidence.
 //! The function is [`super::deal`]; the writes are claimed by the kit
-//! (`builtin/mna.kit.json`), so they answer `KIT_NOT_INSTALLED` where it does
+//! (`kits/mna/kit.json`), so they answer `KIT_NOT_INSTALLED` where it does
 //! not apply to the project.
 
 use std::sync::Arc;
@@ -15,10 +15,21 @@ use toolkit::api::{OpenApiRegistry, OperationBuilder};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use studio_kit_ports::mcp::api_as;
+use studio_kit_ports::pagination::{PageQuery, page_of};
+use studio_kit_ports::runtime::{ProjectAccess, ProjectKitQuery, Refusal};
+
 use super::deal::{Deal, DealPatch, Evidence, Item, Kind, Mna};
-use crate::kit_registry::runtime::{ProjectKitQuery, refused};
-use crate::org_scope::OrgAccess;
-use crate::pagination::{PageQuery, page_of};
+
+/// What the handlers read, put on the routes as an `Extension`: the
+/// function, whether the caller reaches the project, and how a refusal is
+/// answered.
+#[derive(Clone)]
+pub struct State {
+    pub mna: Arc<Mna>,
+    pub access: Arc<dyn ProjectAccess>,
+    pub refused: fn(Refusal) -> CanonicalError,
+}
 
 struct License;
 impl AsRef<str> for License {
@@ -350,33 +361,27 @@ fn evidence_dto(project: Uuid, e: Evidence) -> MnaEvidenceDto {
 }
 
 /// The caller, checked to reach the project.
-async fn reach(
-    access: &OrgAccess,
-    ctx: &SecurityContext,
-    project: Uuid,
-) -> ApiResult<SecurityContext> {
-    crate::org_scope::resolve(access.0.as_ref(), ctx, Some(project)).await
+async fn reach(s: &State, ctx: &SecurityContext, project: Uuid) -> ApiResult<SecurityContext> {
+    s.access.reach(ctx, project).await
 }
 
 async fn get_deal(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<JsonBody<MnaDealDto>> {
-    let ctx = reach(&access, &ctx, project_id).await?;
-    let deal = mna.deal(&ctx, project_id).await.map_err(refused)?;
+    let ctx = reach(&s, &ctx, project_id).await?;
+    let deal = s.mna.deal(&ctx, project_id).await.map_err(s.refused)?;
     Ok(Json(deal_dto(project_id, deal)))
 }
 
 async fn patch_deal(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<MnaDealPatchDto>,
 ) -> ApiResult<JsonBody<MnaDealDto>> {
-    let ctx = reach(&access, &ctx, project_id).await?;
+    let ctx = reach(&s, &ctx, project_id).await?;
     let patch = DealPatch {
         target: body.target,
         thesis: body.thesis,
@@ -385,87 +390,86 @@ async fn patch_deal(
         recommendation: body.recommendation,
         conditions: body.conditions,
     };
-    let deal = mna
+    let deal = s
+        .mna
         .update_deal(&ctx, project_id, patch)
         .await
-        .map_err(refused)?;
+        .map_err(s.refused)?;
     Ok(Json(deal_dto(project_id, deal)))
 }
 
 async fn confirm_sign_off(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<JsonBody<MnaDealDto>> {
-    let ctx = reach(&access, &ctx, project_id).await?;
-    let deal = mna.sign_off(&ctx, project_id).await.map_err(refused)?;
+    let ctx = reach(&s, &ctx, project_id).await?;
+    let deal = s.mna.sign_off(&ctx, project_id).await.map_err(s.refused)?;
     Ok(Json(deal_dto(project_id, deal)))
 }
 
 async fn get_evidence(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     headers: HeaderMap,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<JsonBody<MnaEvidenceDto>> {
-    let ctx = reach(&access, &ctx, project_id).await?;
-    let api = crate::mcp::api_as(headers.get(axum::http::header::AUTHORIZATION).cloned())
-        .ok_or_else(|| {
-            CanonicalError::service_unavailable()
-                .with_detail("studio-mcp is not running here, so the other gears cannot be read")
-                .create()
-        })?;
-    let evidence = mna
+    let ctx = reach(&s, &ctx, project_id).await?;
+    let api = api_as(headers.get(axum::http::header::AUTHORIZATION).cloned()).ok_or_else(|| {
+        CanonicalError::service_unavailable()
+            .with_detail("studio-mcp is not running here, so the other gears cannot be read")
+            .create()
+    })?;
+    let evidence = s
+        .mna
         .evidence(&ctx, project_id, &api)
         .await
-        .map_err(refused)?;
+        .map_err(s.refused)?;
     Ok(Json(evidence_dto(project_id, evidence)))
 }
 
 async fn items(
-    access: &OrgAccess,
-    mna: &Mna,
+    s: &State,
     ctx: &SecurityContext,
     query: ProjectPageQuery,
     kind: Kind,
 ) -> ApiResult<(Vec<Item>, u32)> {
-    let ctx = reach(access, ctx, query.project_id).await?;
-    let all = mna
+    let ctx = reach(s, ctx, query.project_id).await?;
+    let all = s
+        .mna
         .items(&ctx, query.project_id, kind)
         .await
-        .map_err(refused)?;
+        .map_err(s.refused)?;
     Ok(page_of(all, query.page))
 }
 
 async fn save(
-    access: &OrgAccess,
-    mna: &Mna,
+    s: &State,
     ctx: &SecurityContext,
     project: Uuid,
     kind: Kind,
     id: Option<&str>,
     body: &Value,
 ) -> ApiResult<Item> {
-    let ctx = reach(access, ctx, project).await?;
-    mna.save_item(&ctx, project, kind, id, body)
+    let ctx = reach(s, ctx, project).await?;
+    s.mna
+        .save_item(&ctx, project, kind, id, body)
         .await
-        .map_err(refused)
+        .map_err(s.refused)
 }
 
 async fn delete(
-    access: &OrgAccess,
-    mna: &Mna,
+    s: &State,
     ctx: &SecurityContext,
     project: Uuid,
     kind: Kind,
     id: &str,
 ) -> ApiResult<StatusCode> {
-    let ctx = reach(access, ctx, project).await?;
-    mna.delete_item(&ctx, project, kind, id)
+    let ctx = reach(s, ctx, project).await?;
+    s.mna
+        .delete_item(&ctx, project, kind, id)
         .await
-        .map_err(refused)?;
+        .map_err(s.refused)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -486,11 +490,10 @@ fn question_body(b: MnaQuestionBodyDto) -> Value {
 
 async fn list_findings(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(query): Query<ProjectPageQuery>,
 ) -> ApiResult<JsonBody<MnaFindingListDto>> {
-    let (items, total) = items(&access, &mna, &ctx, query, Kind::Finding).await?;
+    let (items, total) = items(&s, &ctx, query, Kind::Finding).await?;
     Ok(Json(MnaFindingListDto {
         items: items.into_iter().map(finding_dto).collect(),
         total,
@@ -499,14 +502,12 @@ async fn list_findings(
 
 async fn create_finding(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<MnaFindingBodyDto>,
 ) -> ApiResult<(StatusCode, JsonBody<MnaFindingDto>)> {
     let item = save(
-        &access,
-        &mna,
+        &s,
         &ctx,
         project_id,
         Kind::Finding,
@@ -519,15 +520,13 @@ async fn create_finding(
 
 async fn update_finding(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Path(finding_id): Path<String>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<MnaFindingBodyDto>,
 ) -> ApiResult<JsonBody<MnaFindingDto>> {
     let item = save(
-        &access,
-        &mna,
+        &s,
         &ctx,
         project_id,
         Kind::Finding,
@@ -540,21 +539,19 @@ async fn update_finding(
 
 async fn delete_finding(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Path(finding_id): Path<String>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<StatusCode> {
-    delete(&access, &mna, &ctx, project_id, Kind::Finding, &finding_id).await
+    delete(&s, &ctx, project_id, Kind::Finding, &finding_id).await
 }
 
 async fn list_risks(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(query): Query<ProjectPageQuery>,
 ) -> ApiResult<JsonBody<MnaRiskListDto>> {
-    let (items, total) = items(&access, &mna, &ctx, query, Kind::Risk).await?;
+    let (items, total) = items(&s, &ctx, query, Kind::Risk).await?;
     Ok(Json(MnaRiskListDto {
         items: items.into_iter().map(risk_dto).collect(),
         total,
@@ -563,35 +560,23 @@ async fn list_risks(
 
 async fn create_risk(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<MnaRiskBodyDto>,
 ) -> ApiResult<(StatusCode, JsonBody<MnaRiskDto>)> {
-    let item = save(
-        &access,
-        &mna,
-        &ctx,
-        project_id,
-        Kind::Risk,
-        None,
-        &risk_body(body),
-    )
-    .await?;
+    let item = save(&s, &ctx, project_id, Kind::Risk, None, &risk_body(body)).await?;
     Ok((StatusCode::CREATED, Json(risk_dto(item))))
 }
 
 async fn update_risk(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Path(risk_id): Path<String>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<MnaRiskBodyDto>,
 ) -> ApiResult<JsonBody<MnaRiskDto>> {
     let item = save(
-        &access,
-        &mna,
+        &s,
         &ctx,
         project_id,
         Kind::Risk,
@@ -604,21 +589,19 @@ async fn update_risk(
 
 async fn delete_risk(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Path(risk_id): Path<String>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<StatusCode> {
-    delete(&access, &mna, &ctx, project_id, Kind::Risk, &risk_id).await
+    delete(&s, &ctx, project_id, Kind::Risk, &risk_id).await
 }
 
 async fn list_questions(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(query): Query<ProjectPageQuery>,
 ) -> ApiResult<JsonBody<MnaQuestionListDto>> {
-    let (items, total) = items(&access, &mna, &ctx, query, Kind::Question).await?;
+    let (items, total) = items(&s, &ctx, query, Kind::Question).await?;
     Ok(Json(MnaQuestionListDto {
         items: items.into_iter().map(question_dto).collect(),
         total,
@@ -627,14 +610,12 @@ async fn list_questions(
 
 async fn create_question(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<MnaQuestionBodyDto>,
 ) -> ApiResult<(StatusCode, JsonBody<MnaQuestionDto>)> {
     let item = save(
-        &access,
-        &mna,
+        &s,
         &ctx,
         project_id,
         Kind::Question,
@@ -647,15 +628,13 @@ async fn create_question(
 
 async fn update_question(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Path(question_id): Path<String>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<MnaQuestionBodyDto>,
 ) -> ApiResult<JsonBody<MnaQuestionDto>> {
     let item = save(
-        &access,
-        &mna,
+        &s,
         &ctx,
         project_id,
         Kind::Question,
@@ -668,29 +647,15 @@ async fn update_question(
 
 async fn delete_question(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(mna): Extension<Arc<Mna>>,
+    Extension(s): Extension<State>,
     Path(question_id): Path<String>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<StatusCode> {
-    delete(
-        &access,
-        &mna,
-        &ctx,
-        project_id,
-        Kind::Question,
-        &question_id,
-    )
-    .await
+    delete(&s, &ctx, project_id, Kind::Question, &question_id).await
 }
 
 /// The routes, with the function as an `Extension`.
-pub fn register_routes(
-    mut router: Router,
-    openapi: &dyn OpenApiRegistry,
-    mna: Arc<Mna>,
-    access: OrgAccess,
-) -> Router {
+pub fn register_routes(mut router: Router, openapi: &dyn OpenApiRegistry, state: State) -> Router {
     router = OperationBuilder::get("/studio-kits/v1/mna/deal")
         .operation_id("studio_kits.get_mna_deal")
         .summary("A deal: the M&A project's attributes and sign-off (M&A due diligence)")
@@ -1084,5 +1049,5 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
-    router.layer(Extension(mna)).layer(Extension(access))
+    router.layer(Extension(state))
 }

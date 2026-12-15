@@ -2,7 +2,7 @@
 // @cpt-dod:cpt-frontx-dod-unit-test-generation-and-agent-verification-standard-test-convention:p1
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineMfeProject } from '../../vitest.mfe.base';
+import { defineMfeProject } from '../../../studio-frontend/src-app/vitest.mfe.base';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

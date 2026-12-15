@@ -19,6 +19,8 @@ mod kind;
 pub(crate) mod kit_gdl; // a kit's passport, `kit.gdl`: the registry's, the catalogue reads it too
 mod manifest;
 mod mcp;
+#[cfg(test)]
+mod mna_kit_tests;
 mod models;
 mod owners;
 mod platform_sources;
@@ -32,7 +34,7 @@ mod shelf;
 mod shelf_bundles;
 mod sweep;
 #[cfg(test)]
-pub(crate) mod testing; // an installer over memory, for a kit function's tests
+pub(crate) mod testing; // an installer over memory, for a kit function's tests // M&A due diligence's crate over this registry's kit-runtime port (#1201)
 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
 // The editions a built-in kit runs in, read by the composition switch.

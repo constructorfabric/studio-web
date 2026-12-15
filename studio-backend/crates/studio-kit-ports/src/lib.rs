@@ -26,7 +26,12 @@
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
 //!   it ([`project::ProjectReach`]), its sources and their synced files
-//!   ([`project::ProjectSources`]).
+//!   ([`project::ProjectSources`]), its configuration
+//!   ([`project::ProjectConfigs`]) and its sources' history
+//!   ([`project::SourceHistory`]);
+//! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
+//!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
+//!   state in a project ([`runtime::KitObjects`]).
 //!
 //! The core re-exports each item from the module it used to live in, so its
 //! own code names them as before.
@@ -45,6 +50,7 @@ pub mod mcp;
 pub mod org;
 pub mod pagination;
 pub mod project;
+pub mod runtime;
 pub mod tasks;
 
 /// This crate's version, the `<version>` of its release tag

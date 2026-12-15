@@ -745,6 +745,70 @@ impl studio_kit_ports::project::ProjectSources for HubProjectSources {
     }
 }
 
+/// A project's configuration as the kits' port has it
+/// (`studio_kit_ports::project::ProjectConfigs`, #1201): its owner and its
+/// sources with their branches, read from account-management as the caller.
+#[async_trait::async_trait]
+impl studio_kit_ports::project::ProjectConfigs for HubProjectSources {
+    async fn config(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Option<studio_kit_ports::project::ProjectConfig>, String> {
+        let am = self.0.get::<dyn AccountManagementClient>().map_err(|_| {
+            "the project's config could not be read: account-management is not running here"
+                .to_owned()
+        })?;
+        let config = match am
+            .get_metadata(ctx, project_id, GtsTypeId::new(PROJECT_CONFIG_TYPE))
+            .await
+        {
+            Ok(entry) => entry.value,
+            Err(toolkit_canonical_errors::CanonicalError::NotFound { .. }) => return Ok(None),
+            Err(e) => return Err(format!("the project's config could not be read: {e}")),
+        };
+        Ok(Some(studio_kit_ports::project::ProjectConfig {
+            owner_id: text(&config, "owner_id").map(str::to_owned),
+            sources: parse(&config)
+                .into_iter()
+                .map(|s| studio_kit_ports::project::ConfiguredSource {
+                    full_path: s.full_path,
+                    branch: s.branch,
+                })
+                .collect(),
+        }))
+    }
+}
+
+/// A source's history as the kits' port has it
+/// (`studio_kit_ports::project::SourceHistory`, #1201): from this server's
+/// checkout of it (`crate::project_checkout`), never the provider.
+#[async_trait::async_trait]
+impl studio_kit_ports::project::SourceHistory for HubProjectSources {
+    async fn authors(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        full_path: &str,
+        max_commits: usize,
+    ) -> Result<Vec<(String, u64)>, String> {
+        let checkouts = self
+            .0
+            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .map_err(|_| "the project checkouts are not kept on this server".to_owned())?;
+        let checkout = checkouts
+            .checkout_of(ctx, project_id, full_path)
+            .await
+            .ok_or_else(|| {
+                format!("{full_path} has not been synced to the server yet: Re-sync the project")
+            })?;
+        checkout
+            .authors(max_commits)
+            .await
+            .map_err(|e| format!("{e:#}"))
+    }
+}
+
 #[cfg(test)]
 #[path = "project_sources_tests.rs"]
 mod tests;
