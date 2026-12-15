@@ -679,3 +679,31 @@ async fn the_platform_shelf_may_not_take_an_organizations_slug() {
         ));
     }
 }
+
+/// #1156: a refresh is not an addition on an organization's shelf either. A
+/// clash with the platform shelf that predates the rule does not stop the
+/// organization's kit re-pinning; a new addition is still refused.
+#[tokio::test]
+async fn an_organization_kit_refreshes_past_an_older_platform_clash() {
+    let (installer, repo) = setup("ops");
+    let admin = caller(ADMIN, ORG);
+    let kit = installer
+        .add_shelf_kit(&admin, ORG, source())
+        .await
+        .unwrap();
+    // The platform shelf took the same slug before the rule held.
+    installer.put_on_shelf(PLATFORM_TENANT, kit).await.unwrap();
+
+    *repo.commit.lock().unwrap() = C2.into();
+    let fresh = installer
+        .refresh_shelf_kit(&admin, ORG, "ops")
+        .await
+        .unwrap();
+    assert_eq!(fresh.kit.default_version, C2);
+    assert!(matches!(
+        installer
+            .add_shelf_kit(&caller(ADMIN, OTHER_ORG), OTHER_ORG, source())
+            .await,
+        Err(Refusal::SlugOnPlatformShelf(slug)) if slug == "ops"
+    ));
+}

@@ -778,8 +778,8 @@ impl KitInstaller {
     }
 
     /// Read `input` and make the kit `holder`'s shelf would keep. Its slug is
-    /// checked against the library, and, when `adding`, against the other
-    /// shelves (#1156): an organization's kit does not take a slug the
+    /// checked against the library, and, when `adding` (a preview or an
+    /// addition, never a refresh), against the other shelves (#1156): an organization's kit does not take a slug the
     /// platform shelf offers, and a platform shelf kit does not take one an
     /// organization's own shelf has, where that kit would shadow it.
     async fn read_source(
@@ -801,7 +801,14 @@ impl KitInstaller {
             };
             (SHELF_PLATFORM, Vec::new(), organizations)
         } else {
-            (SHELF_ORGANIZATION, self.platform_shelf().await?, Vec::new())
+            // A refresh keeps the slug the kit already has, so a clash that
+            // predates the rule does not stop its pin moving.
+            let platform = if adding {
+                self.platform_shelf().await?
+            } else {
+                Vec::new()
+            };
+            (SHELF_ORGANIZATION, platform, Vec::new())
         };
         shelf_kit_on(shelf, input, fetched, by, at, &|slug: &str| {
             if library.iter().any(|k| k.slug == slug) {

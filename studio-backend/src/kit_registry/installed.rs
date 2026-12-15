@@ -1631,9 +1631,10 @@ impl InstalledStore for AmInstalledStore {
         })
     }
 
-    /// The platform root's children, as the model sweep walks them.
+    /// The platform root's children, as the model sweep walks them, but
+    /// every one or none: a list cut short would let a slug clash through.
     async fn organizations(&self) -> anyhow::Result<Vec<Uuid>> {
-        crate::model_sweep::children(
+        crate::model_sweep::every_child(
             self.am.as_ref(),
             &service_context(PLATFORM_TENANT)?,
             PLATFORM_TENANT,
