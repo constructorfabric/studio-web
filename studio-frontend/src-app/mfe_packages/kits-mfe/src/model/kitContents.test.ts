@@ -60,15 +60,15 @@ describe('kit contents', () => {
         gear: 'studio-environments',
         claims: true,
         calls: true,
-        syncOnlyWithKit: false,
         types: ['research-project'],
+        syncOnlyTypes: [],
         tools: ['research_projects'],
       },
-      { gear: 'studio-usage', claims: false, calls: true, syncOnlyWithKit: false, types: [], tools: [] },
+      { gear: 'studio-usage', claims: false, calls: true, types: [], syncOnlyTypes: [], tools: [] },
     ]);
   });
 
-  it('marks a gear whose claim syncs only where the kit applies', () => {
+  it('keeps the types of a claim that syncs only where the kit applies apart', () => {
     const builds: KitContents = {
       ...EMPTY,
       gears: [
@@ -77,8 +77,9 @@ describe('kit contents', () => {
       ],
     };
     const [use] = gearsOf(builds);
-    expect(use.syncOnlyWithKit).toBe(true);
-    expect(use.types).toEqual(['ci-run', 'product-build']);
+    // The flag is per claim: only the flagged claim's types sync only where the kit applies.
+    expect(use.types).toEqual(['ci-run']);
+    expect(use.syncOnlyTypes).toEqual(['product-build']);
   });
 
   it('names the archive as the server does: a commit shortened', () => {
