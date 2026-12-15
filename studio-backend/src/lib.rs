@@ -43,7 +43,7 @@ mod kit_registry; // Git-backed kit catalogue + project-scoped desired installat
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
 mod model_metadata; // tenant documents a gear keeps (account-management metadata), held as domain objects
-mod model_sweep; // moves every tenant's records into (or back out of) the domain model at start // M&A due diligence's function: a kit gear on the kit-runtime port (ADR-0079)
+mod model_sweep; // moves every tenant's records into (or back out of) the domain model at start
 // keycloak-idp-plugin is the official cf-gears-keycloak-idp-plugin (linked in
 // registered_gears.rs). The former in-crate implementation was removed once the
 // official plugin went green — see docs/keycloak-idp-migration.md.
@@ -512,7 +512,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 24] = [
+    const REST_MODULES: [(&str, &str); 26] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
