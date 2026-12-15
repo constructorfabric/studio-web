@@ -165,10 +165,7 @@
   },
   "gears": [
     {
-      "gear": "studio-vendor-code",
-      "routes": [
-        "POST /studio-vendor-code/v1/snapshots"
-      ]
+      "gear": "studio-vendor-code"
     }
   ]
 }

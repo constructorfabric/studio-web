@@ -600,6 +600,13 @@ fn each_edition_offers_its_own_project_types() {
         ]
     );
     assert_eq!(product.next_steps()[0].done_when.as_deref(), Some("repos"));
+    // Sharing is the vendor organization's, not the kit's (ADR-0073
+    // Amendment 4): the snapshot route is claimed by no kit, so no project
+    // is refused `KIT_NOT_INSTALLED` for lacking Vendor code (a Gears or any
+    // other project of a vendor shares too); only the vendor flag decides.
+    let claims = crate::kit_registry::port::builtin_gear_claims("studio-vendor-code");
+    assert!(!claims.is_empty(), "the gear stays Vendor code's");
+    assert!(claims.iter().all(|c| c.routes.is_empty()), "{claims:?}");
 }
 
 /// The Glasshouse edition runs Project model without Spec mapping: the gear
