@@ -45,6 +45,16 @@ studio-spec-graph spec_graph_search
 studio-spec-graph spec_graph_node
 studio-spec-graph spec_graph_neighbors
 studio-spec-graph spec_graph_metrics
+studio-vendor-code project_share_start
+studio-vendor-code project_share_list
+studio-vendor-code project_share_get
+studio-vendor-code project_share_select
+studio-vendor-code project_share_publish
+studio-vendor-code project_share_versions
+studio-vendor-code project_share_revoke
+studio-vendor-code project_share_invitations
+studio-vendor-code project_share_accept
+studio-vendor-code project_share_decline
 studio-organizations project_status
 studio-organizations project_create
 studio-organizations project_create_status

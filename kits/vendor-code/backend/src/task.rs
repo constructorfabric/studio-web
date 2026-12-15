@@ -1,6 +1,14 @@
 //! The `vendor_code.snapshot` task: publish one vendor snapshot into a
 //! company's repository ([`super::snapshot`]), making the repository when it
 //! is not there. Its result is the snapshot's record.
+//!
+//! A project share's version (ADR-0086) copies each repository part with
+//! one such run: its payload names the share's version and part
+//! ([`ShareLink`]), and the run records what it copied on the version,
+//! which settles once every part is copied. Its target is then the company
+//! organization's Git space, opened as Studio
+//! (`studio_kit_ports::git::GitSpaces`): the vendor who publishes does not
+//! reach the company's organization.
 
 use std::sync::Arc;
 
@@ -10,10 +18,12 @@ use serde_json::json;
 use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
 
-use studio_kit_ports::git::GitConnections;
+use studio_kit_ports::git::{GitConnections, GitSpaces};
 use studio_kit_ports::org::acting_in_org;
-use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::records::KitRecords;
+use studio_kit_ports::tasks::{EndedByQueue, TaskContext, TaskHandler, TaskOutcome};
 
+use super::share::{CopiedPart, PartState};
 use super::snapshot::{self, Remote, Request};
 
 /// Task type. A wire contract: stored on every queued run.
@@ -48,6 +58,55 @@ pub struct SnapshotPayload {
     /// its "Shared with" tab lists the project's snapshots by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<Uuid>,
+    /// The share version and part this snapshot copies, when it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share: Option<ShareLink>,
+    /// The target is the company organization's Git space, opened as Studio
+    /// rather than as the caller.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub target_in_git_space: bool,
+}
+
+/// The share version and part a snapshot run copies.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShareLink {
+    pub share_id: Uuid,
+    /// Where the share is kept.
+    pub vendor_organization_id: Uuid,
+    pub version: u32,
+    /// The part's key on the version (`repository:<path>`).
+    pub part: String,
+    /// Its place in the selection.
+    pub index: usize,
+}
+
+/// What a snapshot's outcome records on its share version's part; `None`
+/// for an outcome that is not the last word (a retry).
+pub fn copied_of(outcome: &TaskOutcome) -> Option<CopiedPart> {
+    match outcome {
+        TaskOutcome::Done { result, .. } => {
+            let r = result.clone().unwrap_or(serde_json::Value::Null);
+            let text = |k: &str| {
+                r.get(k)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            };
+            Some(CopiedPart {
+                state: Some(PartState::Copied),
+                source_commit: text("source_commit"),
+                target_repository: text("target_repository"),
+                branch: text("branch"),
+                commit: text("commit"),
+                ..CopiedPart::default()
+            })
+        }
+        TaskOutcome::Failed(why) => Some(CopiedPart {
+            state: Some(PartState::Failed),
+            error: Some(why.clone()),
+            ..CopiedPart::default()
+        }),
+        TaskOutcome::Retry(_) => None,
+    }
 }
 
 fn yes() -> bool {
@@ -96,6 +155,62 @@ impl TaskHandler for SnapshotTask {
                 ));
             }
         };
+        let outcome = self.snapshot(ctx, &p).await;
+        if let (Some(link), Some(copied)) = (&p.share, copied_of(&outcome))
+            && let Err(e) = self.report(link, copied).await
+        {
+            return TaskOutcome::Retry(format!(
+                "the share version could not record the snapshot: {e}"
+            ));
+        }
+        outcome
+    }
+
+    async fn ended_by_queue(&self, ended: &EndedByQueue<'_>) {
+        let Ok(p) = serde_json::from_value::<SnapshotPayload>(ended.payload.clone()) else {
+            return;
+        };
+        let Some(link) = &p.share else {
+            return;
+        };
+        let copied = CopiedPart {
+            state: Some(PartState::Failed),
+            error: Some(ended.reason.to_owned()),
+            ..CopiedPart::default()
+        };
+        if let Err(e) = self.report(link, copied).await {
+            tracing::warn!(share = %link.share_id, version = link.version, "studio-vendor-code: an ended snapshot was not recorded on its share version: {e}");
+        }
+    }
+}
+
+impl SnapshotTask {
+    /// Record a snapshot's outcome on its share version. A version settled
+    /// already (a retry of a run whose outcome was recorded) is left as it is.
+    async fn report(&self, link: &ShareLink, copied: CopiedPart) -> Result<(), String> {
+        let records = self
+            .hub
+            .get::<dyn KitRecords>()
+            .map_err(|_| "the kits' records are not available yet".to_owned())?;
+        match super::service::record_part(
+            records.as_ref(),
+            link.vendor_organization_id,
+            link.share_id,
+            link.version,
+            &link.part,
+            copied,
+        )
+        .await
+        {
+            Ok(()) => Ok(()),
+            Err(super::service::Denied::State { .. } | super::service::Denied::NotFound(_)) => {
+                Ok(())
+            }
+            Err(e) => Err(format!("{e:?}")),
+        }
+    }
+
+    async fn snapshot(&self, ctx: &TaskContext, p: &SnapshotPayload) -> TaskOutcome {
         let Ok(connections) = self.hub.get::<dyn GitConnections>() else {
             return TaskOutcome::Retry("connections are not available yet".into());
         };
@@ -117,15 +232,24 @@ impl TaskHandler for SnapshotTask {
                 ));
             }
         };
-        let dst = match connections
-            .open(
-                &acting_in_org(&ctx.security, p.target.tenant)
-                    .unwrap_or_else(|_| ctx.security.clone()),
-                p.target.tenant,
-                p.target.connection_id,
-            )
-            .await
-        {
+        let opened = if p.target_in_git_space {
+            // The company's Git space, opened as Studio: the share's rules
+            // decided before the run was queued.
+            match self.hub.get::<dyn GitSpaces>() {
+                Ok(spaces) => spaces.open_space(p.target.tenant).await,
+                Err(_) => return TaskOutcome::Retry("Git spaces are not available yet".into()),
+            }
+        } else {
+            connections
+                .open(
+                    &acting_in_org(&ctx.security, p.target.tenant)
+                        .unwrap_or_else(|_| ctx.security.clone()),
+                    p.target.tenant,
+                    p.target.connection_id,
+                )
+                .await
+        };
+        let dst = match opened {
             Ok(x) => x,
             Err(e) => {
                 return TaskOutcome::Failed(format!(

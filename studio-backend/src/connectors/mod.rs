@@ -380,6 +380,12 @@ impl Gear for StudioConnectorGear {
         // Git spaces: the platform's installation Git and the organizations'
         // requests for a place in it (ADR-0087); its provisioning is a task.
         let git_spaces = git_space::build(&service, ctx.client_hub())?;
+        // And as a kit's crate sees them: a company's space, opened as Studio.
+        kit_git::publish_spaces(
+            &ctx.client_hub(),
+            Arc::clone(&service),
+            Arc::clone(&git_spaces),
+        );
         let _ = self.git_spaces.set(git_spaces);
 
         let sender: Arc<dyn NotificationSender> = service.clone();

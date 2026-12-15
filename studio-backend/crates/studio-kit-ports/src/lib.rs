@@ -5,7 +5,10 @@
 //! must both name:
 //!
 //! - [`access`]: a service identity a gear vouches for in the PDP
-//!   ([`access::ServiceRule`]);
+//!   ([`access::ServiceRule`]), and the metadata types only a gear writes
+//!   ([`access::GearHeldMetadata`]);
+//! - [`audit`]: who did what ([`audit::AuditEvent`]), kept by the audit
+//!   kit's [`audit::AuditRecorder`];
 //! - [`claims`]: the core's check of a kit's claimed write routes
 //!   ([`claims::RouteClaims`]);
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),
@@ -24,6 +27,8 @@
 //! - [`org`]: a caller acting in an organization, and whether an
 //!   organization is a vendor ([`org::OrganizationVendors`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
+//! - [`records`]: documents a gear keeps on a tenant, as itself
+//!   ([`records::KitRecords`]);
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
@@ -43,6 +48,7 @@
 //! release changed.
 
 pub mod access;
+pub mod audit;
 pub mod claims;
 pub mod composition;
 pub mod git;
@@ -50,6 +56,7 @@ pub mod mcp;
 pub mod org;
 pub mod pagination;
 pub mod project;
+pub mod records;
 pub mod runtime;
 pub mod tasks;
 

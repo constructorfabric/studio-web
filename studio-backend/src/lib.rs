@@ -558,6 +558,10 @@ mod operation_docs_tests {
             "vendor-code-kit",
             include_str!("../../kits/vendor-code/backend/src/rest.rs"),
         ),
+        (
+            "vendor-code-kit-shares",
+            include_str!("../../kits/vendor-code/backend/src/share_rest.rs"),
+        ),
     ];
 
     /// One `OperationBuilder::…().register(…)` chain, as text.

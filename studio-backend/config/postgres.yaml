@@ -286,6 +286,26 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.vendor_code.project_shares.v1~"
+          # Project shares (ADR-0086): the shares an organization gives and
+          # those it received. Written only by studio-vendor-code; not inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio vendor-code project shares (free-form until gears issue #4)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.vendor_code.share_artifacts.v1~"
+          # The frozen artifact copies of a vendor's share versions (ADR-0086),
+          # by content hash. Written only by studio-vendor-code; not inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio vendor-code frozen share artifacts (free-form until gears issue #4)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.vendor.v1~"
           # Whether an organization is a vendor (ADR-0073 Amendment 4).
           # Written only by studio-organizations for a platform administrator

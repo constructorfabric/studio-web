@@ -45,6 +45,20 @@ whole, not one file at a time:
   call). Both are provided methods that answer nothing, so a port written
   for 0.1.0 still builds.
 
+For a vendor sharing a project with a company organization (#1213), a
+kit's own crate keeping its records and auditing as the core does:
+
+- `access::GearHeldMetadata`: the metadata types only one gear writes, moved
+  from the core so a kit's own crate registers its own.
+- `audit`: `AuditEvent` and `AuditRecorder`, moved from the core (which
+  re-exports them).
+- `records`: `KitRecords`, `KeptRecord`, `RecordConflict`: documents a gear
+  keeps on a tenant, as itself (filled by the core's studio-organizations).
+- `org::OrganizationDirectory`: an organization's name, read as Studio, and
+  whether the caller owns it.
+- `git::GitSpaces`, `git::GitSpace`: an organization's Git space, opened as
+  Studio (filled by the core's studio-connector).
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
