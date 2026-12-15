@@ -514,20 +514,6 @@ impl ProductService {
         Ok((issue.number, issue.url))
     }
 
-    /// The project's home repository (the source its description travels
-    /// with), checked to be reachable through a connection the organization
-    /// holds.
-    pub async fn project_repository(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-    ) -> anyhow::Result<RepositoryTarget> {
-        let target = self.home_target(ctx, project_id).await?;
-        self.ensure_owned(ctx, scope_of(ctx, project_id), &target)
-            .await?;
-        Ok(target)
-    }
-
     /// The text of `path` in the project's home repository, at the commit
     /// its last sync read, from the server's checkout (never the provider);
     /// `None` when the repository has no such file.
