@@ -1176,7 +1176,8 @@ for a digest until #1159. Three additions make that usable:
   no screens (`KIT_STUDIO_INCOMPATIBLE`); none named runs in every Studio.
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
-  `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`;
+  `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
+  `kits/dependency-map/backend`;
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1188,6 +1189,38 @@ for a digest until #1159. Three additions make that usable:
   project, not a layer, so a layered kit model (ADR-0070) fits them.
 
 The guide is `docs/kits-in-their-own-repository.md`.
+
+### 3.18 The Dependency map kit
+
+Issue #1220, ADR-0088. `kits/dependency-map/`: `kit.json`, the
+`studio-dependency-map` gear (`backend/`, the crate `dependency-map-kit`) and
+`dependency-map-mfe` (`mfe/`). A base kit in both editions, at project level,
+requiring `project-git` (the synced checkouts it reads) and `project-specs`
+(`ProjectReach`), never `components`. `project-product` requires it; the
+Product page's Gears composition overview stays `project-product`'s.
+
+- **What it reads**: each project source at the commit the last sync marked,
+  through `ProjectSources::synced_tree` and `synced_texts`
+  (`studio-kit-ports` 0.2.0): the file list, then at most 240 files per
+  repository -- the README, charts and compose files, manifests, Dockerfiles,
+  chart values, pipelines, documents. The map is kept per project while the
+  synced commits are unchanged.
+- **What it answers**: `GET /studio-dependency-map/v1/map?project_id=` --
+  a summary from the first README, the repositories (synced or not, truncated
+  or not), nodes (`repository`, `service`, `app`, `library`, `chart`,
+  `pipeline`, `compose`, each with its stack, build and deploy files,
+  environments, facts and external dependencies) and edges (`contains`,
+  `depends-on`, `deployed-by`, each with its `via`);
+  `GET /studio-dependency-map/v1/node?project_id=&id=` -- one node, its edges
+  and neighbours. Both are reads in `permissions.reads`: ADR-0086's share
+  copies the map through the first (#1214). MCP: `dependency_map`,
+  `dependency_map_node`.
+- **How**: pure and deterministic (`scan.rs` parses each kind of file,
+  `map.rs` links them); no model is asked. The rules are ADR-0088 §2.
+- **The screen**: Project › Dependency map (order 22): the summary, then per
+  repository what runs, its libraries and what builds and deploys them; a
+  node's detail lists its files, environments and relations, and its
+  neighbours are highlighted.
 
 ## 4. Additional context
 

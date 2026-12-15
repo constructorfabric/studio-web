@@ -30,6 +30,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-spec-mapping", "project-domain-model"),
     ("studio-spec-graph", "spec-graph"),
     ("studio-vendor-code", "vendor-code"),
+    ("studio-dependency-map", "dependency-map"),
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
     ("studio-product", "project-product"),
@@ -157,9 +158,12 @@ fn enabled_lists_the_only_kits_that_run() {
 /// The built-in kits that run in Glasshouse (`docs/glasshouse-plan.md`,
 /// "Editions"): the demo's -- a company's project on its vendor's code,
 /// its specs, domain model and spec graph, the IDE, builds and deploys.
-const GLASSHOUSE_KITS: [&str; 10] = [
+const GLASSHOUSE_KITS: [&str; 11] = [
     "assistant",
     "delivery",
+    // A project's map from its own repositories (#1220): an existing
+    // product's repositories, and the vendor's code a company works on.
+    "dependency-map",
     "ide",
     "org-costs",
     "project-domain-model",

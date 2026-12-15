@@ -59,6 +59,14 @@ fn the_builtin_screens_are_today_s_tabs() {
             )
         ]
     );
+    // The Dependency map kit's one tab, drawn by dependency-map-mfe (#1220).
+    assert_eq!(
+        screens("dependency-map"),
+        [(
+            "Dependency map".to_owned(),
+            Some("/dependency-map".to_owned())
+        )]
+    );
     // The Spec graph kit's one tab, drawn by spec-graph-mfe.
     assert_eq!(
         screens("spec-graph"),

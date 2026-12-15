@@ -1427,6 +1427,40 @@
     },
     {
       "method": "GET",
+      "path": "/studio-dependency-map/v1/map",
+      "operation_id": "studio_dependency_map.get_map",
+      "tag": "StudioDependencyMap",
+      "summary": "A project's dependency map, read from its repositories and documents",
+      "authenticated": true,
+      "responses": [
+        "DependencyMapDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-dependency-map/v1/node",
+      "operation_id": "studio_dependency_map.get_node",
+      "tag": "StudioDependencyMap",
+      "summary": "One node of a project's dependency map, with its edges and neighbours",
+      "authenticated": true,
+      "responses": [
+        "DependencyMapNodeDetailDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-documents/v1/application-parts",
       "operation_id": "studio_documents.list_application_parts",
       "tag": "StudioDocuments",

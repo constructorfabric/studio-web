@@ -743,6 +743,78 @@ impl studio_kit_ports::project::ProjectSources for HubProjectSources {
         }
         Ok(None)
     }
+
+    async fn synced_tree(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: &str,
+    ) -> anyhow::Result<Option<studio_kit_ports::project::SyncedTree>> {
+        let Some(checkout) = self.synced_checkout(ctx, project_id, source).await else {
+            return Ok(None);
+        };
+        // Only what a sync marked, as `first_synced_file` reads.
+        let Some(commit) = checkout
+            .resolve(crate::connectors::sdk::git_checkout::SYNCED_REF)
+            .await
+        else {
+            return Ok(None);
+        };
+        let (dir, rev) = (checkout.dir.clone(), commit.clone());
+        let files = tokio::task::spawn_blocking(move || {
+            crate::connectors::sdk::git_checkout::ls_tree_at(&dir, &rev)
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("the tree read did not finish: {e}"))?
+        .ok_or_else(|| anyhow::anyhow!("{}'s files could not be listed", checkout.full_path))?;
+        Ok(Some(studio_kit_ports::project::SyncedTree {
+            commit,
+            files: files.into_iter().map(|(path, _, _)| path).collect(),
+        }))
+    }
+
+    async fn synced_texts(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: &str,
+        commit: &str,
+        paths: &[String],
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        let Some(checkout) = self.synced_checkout(ctx, project_id, source).await else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::with_capacity(paths.len());
+        for path in paths {
+            if let Some(text) = checkout.read_file_at(commit, path).await? {
+                out.push((path.clone(), text));
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl HubProjectSources {
+    /// Source `source`'s checkout of `project_id`, read as `ctx` reads the
+    /// project's config; `None` when it is no source the caller sees or it
+    /// was never synced here.
+    async fn synced_checkout(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: &str,
+    ) -> Option<crate::project_checkout::SourceCheckout> {
+        let checkouts = self
+            .0
+            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .ok()?;
+        checkouts
+            .project_checkouts(ctx, project_id)
+            .await
+            .into_iter()
+            .find(|(s, _)| s.dir == source)
+            .and_then(|(_, checkout)| checkout)
+    }
 }
 
 /// The repository a write or a read goes to, through which connection, and

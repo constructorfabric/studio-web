@@ -1,0 +1,28 @@
+# This micro-frontend's passport: everything a tool that assembles a product
+# from FrontX packages (Gearbox, Constructor Studio) needs to know about it, in
+# one file. It restates what package.json and mfe.json say, and those tools
+# check that they agree, so keep them in step when either changes.
+#
+# The Dependency map kit (#1220): a built-in base kit, in Studio and in
+# Glasshouse. Its one screen is a project-level tab: what the project is, its
+# repositories, the services, apps and libraries in them and how they depend
+# on each other, and how each is built and deployed -- all read from the
+# project's own repositories and documents.
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/dependency-map-mfe",
+    version = "0.1.0-alpha.0",
+
+    # The backend gear its screen calls, by gear id.
+    requires = ["studio-dependency-map"],
+
+    screens = ["Dependency map"],
+    mounts = ["/dependency-map"],
+
+    frontx = "0.2.0-alpha.15",
+
+    roles = [],
+
+    preview = ["/dependency-map"],
+)

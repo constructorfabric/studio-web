@@ -27,6 +27,17 @@ pub trait ProjectReach: Send + Sync + 'static {
     ) -> anyhow::Result<Option<Uuid>>;
 }
 
+/// A source's files at the commit the last sync marked, as
+/// [`ProjectSources::synced_tree`] lists them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncedTree {
+    /// The full SHA the last sync marked: every path is of this commit, and
+    /// [`ProjectSources::synced_texts`] reads at it.
+    pub commit: String,
+    /// Every file's path from the repository's root, `/`-separated.
+    pub files: Vec<String>,
+}
+
 /// One of a project's Git sources, as [`ProjectSources::sources`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
@@ -61,6 +72,36 @@ pub trait ProjectSources: Send + Sync + 'static {
         source: Option<&str>,
         paths: &[&str],
     ) -> anyhow::Result<Option<(usize, String)>>;
+
+    /// Every file of source `source`'s checkout at the commit the last sync
+    /// marked (`git ls-tree` of it), and that commit. `Ok(None)` when the
+    /// source is not the project's, or no sync has marked a commit in it yet.
+    /// A port that predates it answers `Ok(None)` (0.1.1).
+    async fn synced_tree(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+        _source: &str,
+    ) -> anyhow::Result<Option<SyncedTree>> {
+        Ok(None)
+    }
+
+    /// The text of each of `paths` in source `source`'s checkout at `commit`
+    /// (a [`SyncedTree::commit`]), in the order asked: one look-up of the
+    /// checkout for many files, so a kit that reads a repository's manifests
+    /// does not resolve the project's config once per file. A path the commit
+    /// does not hold, or that is not text, is left out. A port that predates
+    /// it answers nothing (0.1.1).
+    async fn synced_texts(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+        _source: &str,
+        _commit: &str,
+        _paths: &[String],
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        Ok(Vec::new())
+    }
 
     /// `path`'s text in source `source`'s checkout, at the commit the last
     /// sync marked: [`Self::first_synced_file`] of one path.

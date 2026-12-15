@@ -19,7 +19,7 @@
 [package]
 name = "studio-kit-ports"
 description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections, MCP tools, access rules, route claims, projects, the kit runtime"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"

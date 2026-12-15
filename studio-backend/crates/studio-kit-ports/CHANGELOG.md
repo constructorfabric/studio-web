@@ -13,10 +13,14 @@ kit pins too.
 
 ## [Unreleased]
 
-New ports for the M&A due diligence kit's crate (`mna-kit`, #1201). The next
-release is 0.2.0: the crate now pins `cf-gears-toolkit =0.16.0` (without
-default features) and `cf-gears-toolkit-canonical-errors =0.11.0`, the pins
-a kit gear has already.
+## [0.2.0] - not yet tagged
+
+The next release, not tagged yet: it waits for the kits that need it to
+merge. A kit has to adapt to it, so the minor rises: the crate now pins
+`cf-gears-toolkit =0.16.0` (without default features) and
+`cf-gears-toolkit-canonical-errors =0.11.0`, the pins a kit gear has already.
+
+New ports for the M&A due diligence kit's crate (`mna-kit`, #1201):
 
 - `runtime`: the kit-runtime port (ADR-0079 §4) for a kit's own crate.
   `KitFunction` (collected by studio-kits, which mounts its routes held to
@@ -31,6 +35,15 @@ a kit gear has already.
   branches, `ProjectConfig` and `ConfiguredSource`) and `SourceHistory` (a
   source's commit authors from this server's checkout), both filled by the
   core on the ClientHub.
+
+For the Dependency map kit (#1220), which reads a project's repositories
+whole, not one file at a time:
+
+- `project`: `SyncedTree`; `ProjectSources::synced_tree` (a source's files at
+  the commit the last sync marked, and that commit) and
+  `ProjectSources::synced_texts` (many files' text at that commit in one
+  call). Both are provided methods that answer nothing, so a port written
+  for 0.1.0 still builds.
 
 ## [0.1.0]
 
@@ -58,4 +71,5 @@ The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
 - `VERSION`: this crate's version.
 
 [Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
+[0.2.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
 [0.1.0]: https://github.com/constructorfabric/studio-web/releases/tag/studio-kit-ports-v0.1.0

@@ -544,6 +544,10 @@ mod operation_docs_tests {
             "spec-graph-kit",
             include_str!("../../kits/spec-graph/backend/src/rest.rs"),
         ),
+        (
+            "dependency-map-kit",
+            include_str!("../../kits/dependency-map/backend/src/rest.rs"),
+        ),
         ("spec_quality", include_str!("spec_quality/rest.rs")),
         ("studio_session", include_str!("studio_session/rest.rs")),
         ("studio_theia", include_str!("studio_theia/rest.rs")),
