@@ -114,7 +114,7 @@ inventory::submit! {
 inventory::submit! {
     mcp_port::ToolSet {
         gear: "studio-vendor-code",
-        order: 45,
+        order: 46,
         tools: mcp::tools,
     }
 }

@@ -690,7 +690,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .register(router, openapi);
 
     let router = OperationBuilder::put("/studio-vendor-code/v1/shares/{share_id}/parts")
-        .operation_id("studio_vendor_code.select_share_parts")
+        .operation_id("studio_vendor_code.update_share_parts")
         .summary("Change what a share's next version copies")
         .description(
             "Replaces the share's selection. The change is the share's at once and reaches the \
@@ -713,7 +713,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/versions")
-        .operation_id("studio_vendor_code.publish_share_version")
+        .operation_id("studio_vendor_code.create_share_version")
         .summary("Publish a share's next version")
         .description(
             "Numbers the next version and copies the selection into it at this moment: each \
@@ -866,7 +866,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .register(router, openapi);
 
     OperationBuilder::get("/studio-vendor-code/v1/share-inbox")
-        .operation_id("studio_vendor_code.share_inbox")
+        .operation_id("studio_vendor_code.list_inbox_share_invitations")
         .summary("The caller's share invitations, as Inbox items")
         .description(
             "The Vendor code kit's Inbox source (`kit.json` `inbox`, kind `endpoint`): the \

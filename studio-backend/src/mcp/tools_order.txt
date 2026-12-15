@@ -45,6 +45,8 @@ studio-spec-graph spec_graph_search
 studio-spec-graph spec_graph_node
 studio-spec-graph spec_graph_neighbors
 studio-spec-graph spec_graph_metrics
+studio-dependency-map dependency_map
+studio-dependency-map dependency_map_node
 studio-vendor-code project_share_start
 studio-vendor-code project_share_list
 studio-vendor-code project_share_get
