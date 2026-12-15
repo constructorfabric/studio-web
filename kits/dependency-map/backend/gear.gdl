@@ -1,0 +1,20 @@
+# Studio Dependency Map: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/lib.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the kit's own
+# crate, dependency-map-kit, beside this file (issue #1220); `attr` names the
+# file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Dependency Map",
+    description = "A project's dependency map, read from its own repositories and documents: its repositories, services, apps and libraries, how they depend on each other, and how each is built and deployed.",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "dependency-map-kit",
+        lib = "dependency_map_kit",
+        path = ".",
+        attr = "src/lib.rs",
+    ),
+)

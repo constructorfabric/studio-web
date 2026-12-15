@@ -146,7 +146,7 @@ fn a_kit_crate_names_only_the_ports() {
         .skip(1)
         .filter(|b| crate::kits_layout::is_kit_crate(b))
         .collect();
-    for kit in ["vendor-code", "spec-graph"] {
+    for kit in ["vendor-code", "spec-graph", "dependency-map"] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
             "kits/{kit}/backend is a crate of its own"

@@ -227,6 +227,7 @@ studio-kit-ports = { path = "crates/studio-kit-ports" }
 vendor-code-kit = { path = "../kits/vendor-code/backend" }
 # The Spec graph kit's gear (#1180), the same way.
 spec-graph-kit = { path = "../kits/spec-graph/backend" }
+dependency-map-kit = { path = "../kits/dependency-map/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

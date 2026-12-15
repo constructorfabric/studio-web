@@ -513,7 +513,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 23] = [
+    const REST_MODULES: [(&str, &str); 24] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
@@ -540,6 +540,10 @@ mod operation_docs_tests {
         (
             "spec-graph-kit",
             include_str!("../../kits/spec-graph/backend/src/rest.rs"),
+        ),
+        (
+            "dependency-map-kit",
+            include_str!("../../kits/dependency-map/backend/src/rest.rs"),
         ),
         ("spec_quality", include_str!("spec_quality/rest.rs")),
         ("studio_session", include_str!("studio_session/rest.rs")),

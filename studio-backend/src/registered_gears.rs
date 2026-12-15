@@ -26,6 +26,7 @@ use usage_collector as _;
 // Kits whose backend is a crate of its own (ADR-0079, #1158), linked by path
 // until it is published from the kit's repository. The crate names the core
 // only through `studio_kit_ports`.
+use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository
 

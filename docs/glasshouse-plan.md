@@ -117,17 +117,18 @@ How it is kept (a proposal):
 ### The built-in kits
 
 From `studio-backend/src/kit_registry/builtin/` and `kits/<slug>/kit.json`,
-20 kits. In code since 2026-12-01: the `editions` field, the
+21 kits. In code since 2026-12-01: the `editions` field, the
 `vendor.studio.kits.edition` setting (`STUDIO_EDITION`,
-`studio-backend/src/composition.rs`), and the ten kits Glasshouse runs today
+`studio-backend/src/composition.rs`), and the eleven kits Glasshouse runs today
 (the demo: a company's project on the vendor's code, its specs and domain
 model, the spec graph, the IDE, builds and deploys; not a product assembled
-from gears).
+from gears), the dependency map among them since #1220.
 
 | Kit | Editions | What it does in Glasshouse |
 |---|---|---|
 | `assistant` | studio, glasshouse | The developer's agent; the guardrail and the audit through its request hook |
 | `delivery` | studio, glasshouse | Builds, the company's staging, signed releases |
+| `dependency-map` | studio, glasshouse | What a project is, what it is made of and how it is built and deployed, read from its own repositories and documents (ADR-0088, #1220): repositories, services, apps and libraries, their dependencies, and the Dockerfiles, charts, pipelines and environments. A base kit, so an Existing product and a company's work on vendor code have it by default; needs no catalogue. ADR-0086's share copies it through its public read (#1214) |
 | `ide` | studio, glasshouse | The locked session profile |
 | `project-git` | studio, glasshouse | The Git broker, feature branches, review |
 | `org-costs` | studio, glasshouse | Budgets and quotas per company |
@@ -140,7 +141,7 @@ from gears).
 | `gears-project` | studio | |
 | `project-domain-model` | studio, glasshouse | The domain model read from the company's documents of the vendor's code, and the open questions they leave. Its `studio-spec-mapping` gear runs with it (capabilities and requirements, its two MCP tools); the plan and the product findings stay Spec mapping's and answer `KIT_NOT_INSTALLED` |
 | `project-lifecycle` | studio | |
-| `project-product` | studio | |
+| `project-product` | studio | Requires `dependency-map`; its Product page keeps the Gears composition overview (ADR-0088 §4) |
 | `project-specs` | studio, glasshouse | The PRD, DESIGN, decomposition and ADRs written with the agent (DV-7 to DV-9, DV-22; added after the user-stories walk) |
 | `spec-graph` | studio, glasshouse | Contradictions and review threads on the company's specs; opt-in, needs the spec-graph service |
 | `spec-mapping` | studio | |

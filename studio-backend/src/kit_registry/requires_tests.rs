@@ -126,11 +126,21 @@ fn the_built_in_kits_declare_what_they_require() {
         // A Gears project composes a product and ships it.
         ("gears-project", s(&["project-product", DELIVERY])),
         ("project-domain-model", s(&["project-specs"])),
+        // The dependency map reads the project's synced repositories
+        // (project-git) and reaches a project as Project specs' documents
+        // gear answers (#1220).
+        ("dependency-map", s(&["project-git", "project-specs"])),
         // A product is made of components, read from its repositories and
-        // described by its specifications.
+        // described by its specifications; its repositories' map is the
+        // Dependency map kit's (#1220).
         (
             "project-product",
-            s(&["components", "project-git", "project-specs"]),
+            s(&[
+                "components",
+                "dependency-map",
+                "project-git",
+                "project-specs",
+            ]),
         ),
         // Test runs and pull requests are ingested from the project's
         // repositories; a pull request's checks are the specifications'.

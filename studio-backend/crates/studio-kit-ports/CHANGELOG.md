@@ -13,6 +13,17 @@ kit pins too.
 
 ## [Unreleased]
 
+## [0.1.1]
+
+An addition (#1220): the Dependency map kit reads a project's repositories
+whole, not one file at a time.
+
+- `project`: `SyncedTree`; `ProjectSources::synced_tree` (a source's files at
+  the commit the last sync marked, and that commit) and
+  `ProjectSources::synced_texts` (many files' text at that commit in one
+  call). Both are provided methods that answer nothing, so a port written
+  for 0.1.0 still builds.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
@@ -38,5 +49,6 @@ The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
   only at the commit a sync marked (`first_synced_file`, `synced_file`).
 - `VERSION`: this crate's version.
 
-[Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
+[Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.1...HEAD
+[0.1.1]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...studio-kit-ports-v0.1.1
 [0.1.0]: https://github.com/constructorfabric/studio-web/releases/tag/studio-kit-ports-v0.1.0

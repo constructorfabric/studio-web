@@ -496,6 +496,10 @@ describe('generated MFE manifest', () => {
         // what to decide comes before the work.
         'Open questions',
         'Artifacts',
+        // The Dependency map kit's screen (dependency-map-mfe, order 22,
+        // #1220): right after the artifacts the sync read, the map read from
+        // the same repositories.
+        'Dependency map',
         // The editor (space-mfe, order 25): the project's IDE, right after the
         // artifacts it opens (#1074).
         'IDE',
