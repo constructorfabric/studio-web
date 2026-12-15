@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn every_source_has_its_own_kind() {
         let kinds: Vec<&str> = tool_sources().iter().map(|s| s.kind).collect();
-        assert_eq!(kinds, vec!["deploy", "review", "pull", "run"]);
+        assert_eq!(kinds, vec!["deploy", "review", "pull", "git-space", "run"]);
     }
 
     #[test]
