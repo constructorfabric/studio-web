@@ -4,7 +4,7 @@
 //! A CyPilot repository says where its documents are in
 //! `.cypilot/config/artifacts.toml` (`.cf-studio/config/` for Studio's own
 //! fork of the tool), the same registry the documents gear types them by
-//! (`crate::documents::cypilot`). Every `[[systems]]` entry names its
+//! (the core's `documents::cypilot`). Every `[[systems]]` entry names its
 //! documents (`[[systems.artifacts]]`, a child system's under
 //! `[[systems.children.artifacts]]`); the proposed docs root is the deepest
 //! directory holding all of them, and the label is the first system's `slug`

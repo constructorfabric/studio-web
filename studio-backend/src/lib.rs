@@ -71,11 +71,6 @@ mod repository_synced; // who is told that a repository's sync finished: a core 
 mod research_emulator; // `research-emulator`: a stand-in for Constructor Research until Studio can reach one (ADR-0049)
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
-// A kit's gears live in its folder at the repository root, `kits/<slug>/backend/`
-// (one crate still: declared here by path). The core under `src/` names none of
-// them (`assembly::core_kit_tests`).
-#[path = "../../kits/spec-graph/backend/spec_graph/mod.rs"]
-mod spec_graph; // studio-spec-graph: a project's spec graph through the external spec-graph service
 mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
 mod spec_quality; // studio-spec-quality: authenticated wrapper over the external spec-quality detector service
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
@@ -543,8 +538,8 @@ mod operation_docs_tests {
         ("reports", include_str!("reports/rest.rs")),
         ("scheduler", include_str!("scheduler/rest.rs")),
         (
-            "spec_graph",
-            include_str!("../../kits/spec-graph/backend/spec_graph/rest.rs"),
+            "spec-graph-kit",
+            include_str!("../../kits/spec-graph/backend/src/rest.rs"),
         ),
         ("spec_quality", include_str!("spec_quality/rest.rs")),
         ("studio_session", include_str!("studio_session/rest.rs")),

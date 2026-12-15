@@ -1,10 +1,10 @@
-//! A project's spec graph as MCP tools (`crate::mcp`): set it up, check it,
+//! A project's spec graph as MCP tools (`studio_kit_ports::mcp`): set it up, check it,
 //! review a pull request, run the long jobs, read and decide its findings,
 //! and walk the graph. The Spec graph kit claims them (ADR-0071).
 
 use serde_json::{Value, json};
 
-use crate::mcp::sdk::{Effect, Run, Tool, object};
+use studio_kit_ports::mcp::{Effect, Run, Tool, object};
 
 const PROJECT: &str = "The project: the id in the portal's address of that project.";
 

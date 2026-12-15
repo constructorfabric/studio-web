@@ -15,7 +15,7 @@
 //!
 //! ```ignore
 //! inventory::submit! {
-//!     crate::studio_authz_plugin::ServiceRule {
+//!     studio_kit_ports::access::ServiceRule {
 //!         gear: "studio-spec-graph",
 //!         subject: config::service_subject,
 //!         resource_types: &[...],
@@ -27,23 +27,11 @@
 use authz_resolver_sdk::EvaluationRequest;
 use uuid::Uuid;
 
-/// One service identity a gear vouches for.
-pub struct ServiceRule {
-    /// The gear that registered it: a switched-off kit's gear vouches for
-    /// nobody.
-    pub gear: &'static str,
-    /// The subject the service's token carries, when this deployment
-    /// configures one. `None` means the rule names nobody and admits nothing.
-    pub subject: fn() -> Option<Uuid>,
-    /// The PDP resource types the service may touch, every action on them.
-    pub resource_types: &'static [&'static str],
-    /// The kit that has to apply where the service acts.
-    pub kit: &'static str,
-}
-
-inventory::collect!(ServiceRule);
-
-/// The rule whose subject made this request, if any.
+///// One service identity a gear vouches for. Defined in
+/// `studio_kit_ports::access`, so a kit's own crate submits the same type
+/// this module collects.
+pub use studio_kit_ports::access::ServiceRule;
+// The rule whose subject made this request, if any.
 pub(super) fn rule_for(request: &EvaluationRequest) -> Option<&'static ServiceRule> {
     // A person is never a service rule's subject, whatever id they carry.
     if request.subject.subject_type.as_deref() == Some("user") {

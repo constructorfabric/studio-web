@@ -681,6 +681,55 @@ inventory::submit! {
     }
 }
 
+/// A project's sources and their synced files as the kits' port has them
+/// (`studio_kit_ports::project::ProjectSources`), for a kit whose backend is a
+/// crate of its own: [`read`] for the list, the checkout port
+/// (`crate::project_checkout`) for a file. Resolved per call, so the gear that
+/// publishes it does not wait for the syncing kit's.
+pub struct HubProjectSources(pub std::sync::Arc<toolkit::client_hub::ClientHub>);
+
+#[async_trait::async_trait]
+impl studio_kit_ports::project::ProjectSources for HubProjectSources {
+    async fn sources(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Option<Vec<studio_kit_ports::project::SourceRef>> {
+        let am = self.0.get::<dyn AccountManagementClient>().ok()?;
+        let sources = read(am.as_ref(), ctx, project_id).await?;
+        Some(
+            sources
+                .into_iter()
+                .map(|s| studio_kit_ports::project::SourceRef {
+                    dir: s.dir,
+                    full_path: s.full_path,
+                })
+                .collect(),
+        )
+    }
+
+    async fn synced_file(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: Option<&str>,
+        path: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let Ok(checkouts) = self.0.get::<dyn crate::project_checkout::ProjectCheckout>() else {
+            return Ok(None);
+        };
+        let all = checkouts.project_checkouts(ctx, project_id).await;
+        let found = match source {
+            Some(name) => all.into_iter().find(|(s, _)| s.dir == name),
+            None => all.into_iter().next(),
+        };
+        match found {
+            Some((_, Some(checkout))) => checkout.read_file(path).await,
+            _ => Ok(None),
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "project_sources_tests.rs"]
 mod tests;

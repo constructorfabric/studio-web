@@ -223,6 +223,8 @@ studio-kit-ports = { path = "crates/studio-kit-ports" }
 # The Vendor code kit's gear, linked by path until the kit's repository
 # publishes it (src/registered_gears.rs names it so the linker keeps it).
 vendor-code-kit = { path = "../kits/vendor-code/backend" }
+# The Spec graph kit's gear (#1180), the same way.
+spec-graph-kit = { path = "../kits/spec-graph/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

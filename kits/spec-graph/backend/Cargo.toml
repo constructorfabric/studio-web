@@ -1,0 +1,43 @@
+# The Spec graph kit's backend: the studio-spec-graph gear (issues #1158, #1180).
+#
+# A crate of its own, as Vendor code's is: it depends on the kits' ports
+# (`studio-kit-ports`) and on external crates only, never on cf-studio-backend,
+# so it can move to the kit's own repository and depend on the ports by a git
+# tag. Until then the Studio backend links it by path (studio-backend/Cargo.toml,
+# src/registered_gears.rs) and its Cargo.lock records every version this crate
+# resolves to.
+[package]
+name = "spec-graph-kit"
+description = "Constructor Studio Spec graph kit: a project's documents as a typed graph, through the external spec-graph service"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "spec_graph_kit"
+doctest = false
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+inventory = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+utoipa = "5"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+
+[dev-dependencies]
+# The service rule's resource types are graph-storage's own (config.rs).
+graph_storage_sdk = { package = "cf-gears-graph-storage-sdk", version = "=0.4.2" }
+tokio = { version = "1", features = ["rt", "macros"] }

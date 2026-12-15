@@ -2,7 +2,7 @@
 //! checks, reviews, runs and findings, through the spec-graph service.
 //!
 //! Every route takes `?project_id=` and first shows that the caller reaches the
-//! project (the documents gear's `SpecNeeds::project_workspace`). The reads stay
+//! project (`ProjectReach::project_workspace`, Project model's). The reads stay
 //! open to whoever reaches it; the writes are refused by the kit registry's
 //! shared check where the Spec graph kit does not apply (ADR-0071 §4). The service is
 //! called with its own key; a call that reads the project's repository passes
@@ -24,8 +24,10 @@ use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::client::{CallHeaders, Client, UpstreamError};
-use crate::documents::port::SpecNeeds;
+use studio_kit_ports::mcp::api_as;
+use studio_kit_ports::project::{ProjectReach, ProjectSources};
+
+use crate::client::{CallHeaders, Client, UpstreamError};
 
 #[resource_error(gts_id!("cf.studio._.spec_graph.v1~"))]
 pub struct SpecGraphError;
@@ -101,7 +103,7 @@ async fn reach(st: &State, ctx: &SecurityContext, raw: &str) -> ApiResult<Uuid> 
     let project_id = parse_project(raw)?;
     let docs = st
         .hub
-        .get::<dyn SpecNeeds>()
+        .get::<dyn ProjectReach>()
         .map_err(|_| unavailable("the documents gear is not part of this deployment"))?;
     docs.project_workspace(ctx, project_id)
         .await
@@ -136,11 +138,12 @@ async fn repository_of(
     project: &Value,
 ) -> Option<String> {
     let name = source_name(project)?;
-    let am = st
+    let sources = st
         .hub
-        .get::<dyn account_management_sdk::AccountManagementClient>()
-        .ok()?;
-    let sources = crate::project_sources::read(am.as_ref(), ctx, project_id).await?;
+        .get::<dyn ProjectSources>()
+        .ok()?
+        .sources(ctx, project_id)
+        .await?;
     sources
         .into_iter()
         .find(|s| s.dir == name)
@@ -158,28 +161,18 @@ async fn proposed_scope(
     project_id: Uuid,
     source: Option<&str>,
 ) -> String {
-    let Ok(checkouts) = st
-        .hub
-        .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
-    else {
-        return super::scope::DEFAULT_SCOPE.to_owned();
+    let Ok(sources) = st.hub.get::<dyn ProjectSources>() else {
+        return crate::scope::DEFAULT_SCOPE.to_owned();
     };
-    let all = checkouts.project_checkouts(ctx, project_id).await;
-    let found = match source {
-        Some(name) => all.into_iter().find(|(s, _)| s.dir == name),
-        None => all.into_iter().next(),
-    };
-    if let Some((_, Some(checkout))) = found {
-        for manifest in super::scope::MANIFESTS {
-            if let Ok(Some(text)) = checkout.read_file(manifest).await {
-                if let Some(p) = super::scope::propose(&text) {
-                    return p.scope();
-                }
-                break;
+    for manifest in crate::scope::MANIFESTS {
+        if let Ok(Some(text)) = sources.synced_file(ctx, project_id, source, manifest).await {
+            if let Some(p) = crate::scope::propose(&text) {
+                return p.scope();
             }
+            break;
         }
     }
-    super::scope::DEFAULT_SCOPE.to_owned()
+    crate::scope::DEFAULT_SCOPE.to_owned()
 }
 
 fn caller(headers: &HeaderMap) -> Option<HeaderValue> {
@@ -451,7 +444,7 @@ async fn upsert_project(
         ));
     }
     // The project's Git sources as the caller reads them.
-    let api = crate::mcp::api_as(caller(&headers)).ok_or_else(|| {
+    let api = api_as(caller(&headers)).ok_or_else(|| {
         unavailable("studio-mcp is not running here, or the request has no token")
     })?;
     let sources = api
@@ -746,7 +739,7 @@ async fn decide_finding(
     };
     // The decision is Project model's (the kit requires it): one decision table
     // for every finding a project's people decide.
-    let api = crate::mcp::api_as(caller(&headers)).ok_or_else(|| {
+    let api = api_as(caller(&headers)).ok_or_else(|| {
         unavailable("studio-mcp is not running here, or the request has no token")
     })?;
     let decision = api

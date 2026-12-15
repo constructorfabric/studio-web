@@ -6462,6 +6462,21 @@ impl crate::documents::port::ProjectDocuments for DocumentsService {
     }
 }
 
+/// Whether a caller reaches a project, for a kit's own crate (the kits' port,
+/// `studio_kit_ports::project`): the same answer as [`SpecNeeds`]'s.
+///
+/// [`SpecNeeds`]: crate::documents::port::SpecNeeds
+#[async_trait::async_trait]
+impl studio_kit_ports::project::ProjectReach for DocumentsService {
+    async fn project_workspace(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> anyhow::Result<Option<Uuid>> {
+        crate::documents::port::SpecNeeds::project_workspace(self, ctx, project_id).await
+    }
+}
+
 #[async_trait::async_trait]
 impl crate::documents::port::SpecNeeds for DocumentsService {
     async fn project_workspace(

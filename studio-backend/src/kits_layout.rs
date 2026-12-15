@@ -116,10 +116,10 @@ mod tests {
 
     #[test]
     fn a_kit_s_files_are_named_from_the_crate_s_root() {
-        let file = root().join("../kits/spec-graph/backend/spec_graph/rest.rs");
+        let file = root().join("../kits/spec-graph/backend/src/rest.rs");
         assert_eq!(
             relative_to_crate(&file, root()),
-            "../kits/spec-graph/backend/spec_graph/rest.rs"
+            "../kits/spec-graph/backend/src/rest.rs"
         );
         assert_eq!(
             relative_to_crate(&root().join("src/lib.rs"), root()),

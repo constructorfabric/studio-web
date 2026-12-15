@@ -253,6 +253,10 @@ impl toolkit::Gear for StudioDocumentsGear {
         // What a project's specifications need, for the spec-mapping gear.
         ctx.client_hub()
             .register::<dyn port::SpecNeeds>(service.clone());
+        // Whether a caller reaches a project, for a kit's own crate (Spec
+        // graph, which requires this kit).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::project::ProjectReach>(service.clone());
         // The organization's capability vocabulary, for the catalogue's
         // registry to bound a model's suggestion by.
         ctx.client_hub()
