@@ -74,13 +74,13 @@ pub const SHELF_BUILTIN: &str = "builtin";
 /// May an organization uninstall the base kit `slug` for itself? A built-in
 /// kit whose `kit.json` says `organization_removable` (ADR-0074).
 pub fn is_organization_removable_base(slug: &str) -> bool {
-    super::manifest::builtin_manifest(slug).is_some_and(|m| m.organization_removable)
+    super::manifest::builtin_manifest_ref(slug).is_some_and(|m| m.organization_removable)
 }
 
 /// Is `slug` a built-in kit only where somebody installs it (ADR-0068 §7)?
 /// A built-in kit whose `kit.json` says `opt_in`.
 pub fn is_opt_in_builtin(slug: &str) -> bool {
-    super::manifest::builtin_manifest(slug).is_some_and(|m| m.opt_in)
+    super::manifest::builtin_manifest_ref(slug).is_some_and(|m| m.opt_in)
 }
 /// Constructor's kits in their own repositories, pinned by version.
 pub const SHELF_OFFICIAL: &str = "official";
@@ -822,21 +822,21 @@ pub const BUILTIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// of its screens is there. No repository: `cfs` never installs them and
 /// `repository_url` is empty.
 pub fn builtin_catalogue() -> Vec<KitDescriptor> {
-    super::manifest::builtin_manifests_in_order()
-        .into_iter()
+    super::manifest::builtin_manifests_ref()
+        .iter()
         .map(|m| {
             let platform = m.screens.iter().any(|s| s.level == LEVEL_PLATFORM)
                 && !m.levels.iter().any(|l| l == LEVEL_PLATFORM);
             let levels = platform
                 .then(|| LEVEL_PLATFORM.to_owned())
                 .into_iter()
-                .chain(m.levels)
+                .chain(m.levels.iter().cloned())
                 .collect();
             KitDescriptor {
-                slug: m.slug,
-                name: m.name,
-                description: m.description,
-                publisher: m.publisher,
+                slug: m.slug.clone(),
+                name: m.name.clone(),
+                description: m.description.clone(),
+                publisher: m.publisher.clone(),
                 visibility: "public".to_owned(),
                 source: SHELF_BUILTIN.to_owned(),
                 repository_url: String::new(),
@@ -844,7 +844,7 @@ pub fn builtin_catalogue() -> Vec<KitDescriptor> {
                 manifest_path: ".cf-studio-kit.toml".to_owned(),
                 shelf: SHELF_BUILTIN.to_owned(),
                 levels,
-                icon: m.icon,
+                icon: m.icon.clone(),
             }
         })
         .collect()

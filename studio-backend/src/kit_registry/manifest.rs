@@ -1018,15 +1018,21 @@ fn builtin_read() -> &'static [KitManifest] {
     })
 }
 
-/// Every built-in kit's `kit.json`, read and checked, in the order the
-/// library lists them.
-pub fn builtin_manifests_in_order() -> Vec<KitManifest> {
-    builtin_read().to_vec()
-}
-
 /// Built-in kit `slug`'s `kit.json`, when it has one.
 pub fn builtin_manifest(slug: &str) -> Option<KitManifest> {
-    builtin_read().iter().find(|m| m.slug == slug).cloned()
+    builtin_manifest_ref(slug).cloned()
+}
+
+/// Built-in kit `slug`'s `kit.json` as read once, for a caller that only
+/// looks at it.
+pub(crate) fn builtin_manifest_ref(slug: &str) -> Option<&'static KitManifest> {
+    builtin_read().iter().find(|m| m.slug == slug)
+}
+
+/// Every built-in kit's `kit.json` as read once, in the library's order, for
+/// a caller that only looks at them.
+pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
+    builtin_read()
 }
 
 /// The editions built-in kit `slug` runs in. A kit with no compiled-in

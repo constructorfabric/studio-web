@@ -495,14 +495,28 @@ fn builtin_kit_slugs(dir: &Path, kits: &Path) -> std::collections::BTreeSet<Stri
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        if let Some(i) = text.find("\"slug\": \"") {
-            let rest = &text[i + 9..];
-            if let Some(end) = rest.find('"') {
-                out.insert(rest[..end].to_owned());
+        match manifest_slug(&text) {
+            Some(slug) => {
+                out.insert(slug.to_owned());
             }
+            // A manifest whose slug the guard cannot read would leave its kit
+            // unchecked without a word: fail the build instead.
+            None => panic!("{}: no \"slug\" string the build can read", path.display()),
         }
     }
     out
+}
+
+/// The value of the first `"slug"` key of a `kit.json`, whatever the
+/// whitespace around its colon. The manifest's own slug comes first in every
+/// `kit.json`; a slug is plain ASCII, so it needs no unescaping.
+fn manifest_slug(text: &str) -> Option<&str> {
+    text.match_indices("\"slug\"").find_map(|(at, key)| {
+        let rest = text[at + key.len()..].trim_start().strip_prefix(':')?;
+        let rest = rest.trim_start().strip_prefix('"')?;
+        let end = rest.find('"')?;
+        Some(&rest[..end]).filter(|s| !s.is_empty())
+    })
 }
 
 /// Whether `text` holds `name` as a whole token: not inside a longer name
