@@ -708,13 +708,13 @@ impl studio_kit_ports::project::ProjectSources for HubProjectSources {
         )
     }
 
-    async fn synced_file(
+    async fn first_synced_file(
         &self,
         ctx: &SecurityContext,
         project_id: Uuid,
         source: Option<&str>,
-        path: &str,
-    ) -> anyhow::Result<Option<String>> {
+        paths: &[&str],
+    ) -> anyhow::Result<Option<(usize, String)>> {
         let Ok(checkouts) = self.0.get::<dyn crate::project_checkout::ProjectCheckout>() else {
             return Ok(None);
         };
@@ -723,10 +723,25 @@ impl studio_kit_ports::project::ProjectSources for HubProjectSources {
             Some(name) => all.into_iter().find(|(s, _)| s.dir == name),
             None => all.into_iter().next(),
         };
-        match found {
-            Some((_, Some(checkout))) => checkout.read_file(path).await,
-            _ => Ok(None),
+        let Some((_, Some(checkout))) = found else {
+            return Ok(None);
+        };
+        // The port reads only what a sync marked: `checkout.commit` falls back
+        // to `HEAD` for a checkout no sync has marked yet (the first sync's
+        // clone before it writes the ref, or the IDE's own), so resolve the
+        // marker itself, once, and read every path at that commit.
+        let Some(commit) = checkout
+            .resolve(crate::connectors::sdk::git_checkout::SYNCED_REF)
+            .await
+        else {
+            return Ok(None);
+        };
+        for (i, path) in paths.iter().enumerate() {
+            if let Some(text) = checkout.read_file_at(&commit, path).await? {
+                return Ok(Some((i, text)));
+            }
         }
+        Ok(None)
     }
 }
 
