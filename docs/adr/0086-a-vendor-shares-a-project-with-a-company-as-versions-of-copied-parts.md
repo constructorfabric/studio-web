@@ -291,13 +291,14 @@ project's "from \<vendor\>, version N" marks. The core learns no word of it: the
 the gear's (`/studio-vendor-code/v1/shares…`), the Inbox items and MCP tools come through
 their ports, the linked project is created through the project creation port, and the
 artifacts are read through the owning kits' public reads (`permissions.reads` in
-`kit.json`): project-specs for specifications, the component map's kit for the map,
+`kit.json`): project-specs for specifications, the dependency-map kit for the map,
 project-domain-model in step 2.
 
-The dependency and component map lives today in kits the Glasshouse edition does not run
-(project-product and components are Studio-only). The map part needs the map in Glasshouse:
-the step-1 work either adds a read of the map to the Glasshouse edition or offers the part
-only where the map's kit runs.
+The dependency and component map is its own kit (decided 2026-12-15, #1220): it moves out of
+project-product, which is Studio-only today, into a dependency-map kit that runs in the
+Glasshouse edition too and does not need the components catalogue to draw a project's own
+repositories. The map part reads the map through that kit's public read and is offered only
+in projects where the kit is installed.
 
 ### Migration from today's Shared with
 
