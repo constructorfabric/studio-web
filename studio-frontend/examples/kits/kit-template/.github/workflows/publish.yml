@@ -17,6 +17,7 @@ jobs:
   publish:
     permissions:
       contents: write
+      packages: read   # mfe/ installs the shell SDK from GitHub Packages
     uses: AndrejK666/studio-web/.github/workflows/kit-publish.yml@main
     with:
       kit-dir: .

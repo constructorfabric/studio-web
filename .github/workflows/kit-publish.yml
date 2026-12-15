@@ -14,13 +14,18 @@
 #     publish:
 #       permissions:
 #         contents: write
+#         packages: read    # the shell SDK on GitHub Packages
 #       uses: AndrejK666/studio-web/.github/workflows/kit-publish.yml@main
 #       with:
 #         kit-dir: .
 #
 # The kit's MFE builds against the Studio SDK it declares in its own
 # package.json (docs/kits-in-their-own-repository.md); this workflow takes
-# only the pack and publish scripts from Studio, at `studio-ref`.
+# only the pack and publish scripts from Studio, at `studio-ref`. A kit that
+# installs the SDK from GitHub Packages (`shell-sdk-v*`, its `mfe/.npmrc`
+# naming `${NODE_AUTH_TOKEN}`) gets the job's token there; GitHub Packages
+# asks for one even for a public package. Pass `packages-token` (a token with
+# `read:packages`) when the job's own is refused.
 name: kit-publish
 
 on:
@@ -60,9 +65,14 @@ on:
         description: The Studio commit or branch whose pack and publish scripts are used
         type: string
         default: main
+    secrets:
+      packages-token:
+        description: A token that reads the shell SDK on GitHub Packages, when the job's own cannot
+        required: false
 
 permissions:
   contents: write
+  packages: read
 
 jobs:
   publish:
@@ -87,6 +97,8 @@ jobs:
       - name: Build the micro-frontend
         if: inputs.mfe-dir != ''
         working-directory: ${{ inputs.kit-dir }}/${{ inputs.mfe-dir }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.packages-token || github.token }}
         run: ${{ inputs.build-command }}
       - name: Pack
         env:

@@ -14,6 +14,7 @@ This directory is not part of the portal's build: no workspace, no
 |---|---|
 | `kit.json` | The manifest: slug, version, levels, `kit_api`, `studio`, `editions` |
 | `mfe/package.json` | The screens' package, pinned to one Studio SDK |
+| `mfe/.npmrc` | Where the SDK's scope is installed from (GitHub Packages), and its token |
 | `mfe/mfe.json` | The FrontX manifest: one Module Federation entry, one screen extension (level `project`, route `/my-kit`, kit `my-kit`) |
 | `mfe/vite.config.ts` | The Module Federation build every Studio MFE uses, into `mfe/dist/` |
 | `mfe/src/` | The screen |
@@ -55,40 +56,78 @@ Then rename:
 - `mfe/vite.config.ts`: the federation `name`, a JavaScript identifier;
 - `mfe/package.json`: `name`.
 
-## 2. Get the SDK
+## 2. The SDK
 
-In a Studio checkout, after `npm ci` in `studio-frontend/`:
+The template installs the shell SDK from GitHub Packages, by version: two
+packages that `.github/workflows/shell-sdk-publish.yml` in the Studio
+repository publishes on every tag `shell-sdk-v<version>`, named in
+`mfe/package.json` by npm alias under the names the sources import:
+
+```json
+"@constructor-studio/mfe-shared": "npm:@constructorfabric/studio-mfe-shared@0.1.0",
+"@gears-frontx/frontx-template-shell": "npm:@constructorfabric/studio-frontx-template-shell@0.1.0"
+```
+
+GitHub Packages takes an npm package only under its repository owner's
+scope, hence `@constructorfabric/…`; the alias keeps the import paths the
+portal's own MFEs use. Everything else (React, `@gears-frontx/*`, the
+ui-kit) comes from npmjs.
+
+GitHub Packages asks for a token even for a public package.
+`mfe/.npmrc` points the scope at it and reads the token from
+`NODE_AUTH_TOKEN`:
+
+```text
+@constructorfabric:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+```
+
+Locally, export a personal access token with `read:packages`
+(`export NODE_AUTH_TOKEN=…`); never write the token into `.npmrc`. The
+publish workflow passes the job's own token (`packages: read`); when that is
+refused, pass a `packages-token` secret to `kit-publish.yml`.
+
+## 3. Move to another Studio
+
+Each SDK release (`shell-sdk-v<version>` on the Studio repository) carries
+`kit-sdk.json`: the kit API and the exact versions of the modules the shell
+provides at run time (`shared`), of the build packages (`build`), and the
+two aliases. Point `mfe/package.json` at it:
+
+```bash
+node <studio>/scripts/kit-template-sync.mjs --dir . \
+  --sdk https://github.com/constructorfabric/studio-web/releases/download/shell-sdk-v<version>/kit-sdk.json
+```
+
+It pins every module of `shared` and `build` to its exact version, names the
+two Studio packages by their aliases at the SDK's version, and adds the
+registry lines to `mfe/.npmrc` if they are missing. Set `kit_api` in
+`kit.json` to `kit-sdk.json`'s.
+
+Without a published SDK (a Studio branch, say), pack one from a Studio
+checkout after `npm ci` in `studio-frontend/` and name the tarballs by file:
 
 ```bash
 node <studio>/scripts/kit-sdk-pack.mjs --out sdk
-```
-
-This writes into `sdk/` the two tarballs, `constructor-studio-mfe-shared-<v>.tgz`
-and `gears-frontx-frontx-template-shell-<v>.tgz`, and `kit-sdk.json`: the
-kit API and the exact versions of the modules the shell provides at run time
-(`shared`) and of the build packages (`build`).
-
-## 3. Point `mfe/package.json` at it
-
-```bash
 node <studio>/scripts/kit-template-sync.mjs --sdk sdk/kit-sdk.json --dir .
 ```
 
-It pins every module of `shared` and `build` to its exact version and names
-the two tarballs by `file:../sdk/…`. With
-`--tarballs https://…/` it names them by URL instead, for a release or a
-registry that serves them. Commit `sdk/` (or use URLs): the publish workflow
-runs `npm ci` and needs both tarballs.
-
-Run it again with a newer SDK to move the kit to a newer Studio.
+Commit `sdk/` then: the publish workflow runs `npm ci` and needs both
+tarballs.
 
 ## 4. Build
 
 ```bash
 cd mfe
+export NODE_AUTH_TOKEN=…   # read:packages; see 2. The SDK
 npm install        # never --legacy-peer-deps: some packages need their peers
 npx vite build     # writes mfe/dist/
 ```
+
+The token is needed only while npm fetches the two Studio packages from
+GitHub Packages. With tarballs named by file (3.), `npm install` takes
+nothing from there; an unset `NODE_AUTH_TOKEN` leaves `.npmrc` readable
+either way.
 
 Commit `mfe/package-lock.json`. `mfe/dist/` stays out of the sources.
 
@@ -120,7 +159,7 @@ POST /studio-kits/v1/platform-shelf                             # every organiza
 Then install it (Organization › Kits, or a project's Kits tab). The tab
 **My kit** appears without a portal rebuild. A bundle built against another
 major (for 0.x, another minor) of a module the shell shares is refused with
-a tile that names the module: run steps 2–5 again with the Studio's SDK.
+a tile that names the module: run steps 3–5 again with the Studio's SDK.
 
 ## A backend for the kit
 

@@ -4,6 +4,8 @@
 //   node scripts/kit-template-sync.mjs --sdk sdk/kit-sdk.json --dir .
 //   node scripts/kit-template-sync.mjs --sdk sdk/kit-sdk.json --dir . \
 //     --tarballs https://github.com/<owner>/studio-web/releases/download/sdk-1/
+//   node scripts/kit-template-sync.mjs --dir . --sdk \
+//     https://github.com/constructorfabric/studio-web/releases/download/shell-sdk-v0.3.0/kit-sdk.json
 //
 // Reads the `kit-sdk.json` that `scripts/kit-sdk-pack.mjs` wrote and rewrites
 // `<dir>/mfe/package.json`:
@@ -22,6 +24,14 @@
 // `kit-sdk.json` is in, where kit-sdk-pack writes them. A module already in
 // `dependencies` or `devDependencies` stays in its section.
 //
+// A `kit-sdk.json` of a published SDK (`shell-sdk-v*`, kit-sdk-pack's
+// `--publish-as`) has `registry`: then, without `--tarballs`, the two Studio
+// packages are named by their npm aliases on GitHub Packages
+// (`npm:@constructorfabric/studio-mfe-shared@<v>`), mfe-shared's own
+// dependencies come from `mfe_shared_dependencies`, and `<dir>/mfe/.npmrc`
+// gets the scope's registry line if it has none. `--sdk` may be a URL: the
+// `kit-sdk.json` attached to the SDK's GitHub release.
+//
 // Run `npm install` in `mfe/` afterwards, so the lock file follows.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,6 +44,21 @@ const TEMPLATE_SHELL = '@gears-frontx/frontx-template-shell';
 function fail(message) {
   console.error(`kit-template-sync: ${message}`);
   process.exit(1);
+}
+
+/** What `.npmrc` needs to install a scope's packages from GitHub Packages.
+ *  GitHub Packages asks for a token even for a public package. */
+function npmrcLines(scope) {
+  return [
+    `${scope}:registry=https://npm.pkg.github.com`,
+    '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}',
+  ];
+}
+
+/** `npm:<name>@<version>` into its name and version. */
+function parseAlias(spec) {
+  const found = /^npm:(@[^/]+\/[^@]+)@(.+)$/.exec(spec);
+  return found ? { name: found[1], version: found[2] } : null;
 }
 
 function parseArgs(argv) {
@@ -61,9 +86,25 @@ function tarballName(name, version) {
 const isUrl = (value) => /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 
 const args = parseArgs(process.argv.slice(2));
-const sdkPath = resolve(args.sdk);
-if (!existsSync(sdkPath)) fail(`${sdkPath} does not exist: run kit-sdk-pack.mjs first`);
-const sdk = JSON.parse(readFileSync(sdkPath, 'utf8'));
+let sdkPath;
+let sdk;
+if (isUrl(args.sdk)) {
+  sdkPath = args.sdk;
+  const answer = await fetch(args.sdk);
+  if (!answer.ok) fail(`${args.sdk}: ${answer.status} ${answer.statusText}`);
+  sdk = await answer.json();
+} else {
+  sdkPath = resolve(args.sdk);
+  if (!existsSync(sdkPath)) fail(`${sdkPath} does not exist: run kit-sdk-pack.mjs first`);
+  sdk = JSON.parse(readFileSync(sdkPath, 'utf8'));
+}
+const registry = sdk.registry && !args.tarballs ? sdk.registry : null;
+if (registry) {
+  for (const name of [MFE_SHARED, TEMPLATE_SHELL]) {
+    if (!parseAlias(registry[name] ?? '')) fail(`${sdkPath}: registry has no npm alias for ${name}`);
+  }
+}
+if (isUrl(sdkPath) && !registry && !args.tarballs) fail('--sdk is a URL of an SDK with no `registry`: give --tarballs');
 for (const field of ['shared', 'build']) {
   if (typeof sdk[field] !== 'object' || sdk[field] === null) fail(`${sdkPath} has no \`${field}\``);
 }
@@ -76,10 +117,12 @@ const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 manifest.dependencies ??= {};
 manifest.devDependencies ??= {};
 
-const where = args.tarballs ?? dirname(sdkPath);
-/** How package.json names a tarball, and the local file when there is one. */
+const where = args.tarballs ?? (isUrl(sdkPath) ? null : dirname(sdkPath));
+/** How package.json names a tarball, and the local file when there is one. A
+ *  published SDK's tarballs carry the published name and version. */
 function tarball(name, version) {
-  const file = tarballName(name, version);
+  const published = sdk.registry ? parseAlias(sdk.registry[name] ?? '') : null;
+  const file = published ? tarballName(published.name, published.version) : tarballName(name, version);
   if (isUrl(where)) return { spec: `${where.replace(/\/?$/, '/')}${file}`, local: null };
   const local = resolve(where, file);
   if (!existsSync(local)) console.warn(`kit-template-sync: ${local} does not exist yet`);
@@ -111,14 +154,21 @@ function pin(name, spec, section) {
 }
 
 for (const [name, version] of Object.entries(sdk.shared)) pin(name, version, 'dependencies');
+const studioPackage = (name, version) => (registry ? { spec: registry[name], local: null } : tarball(name, version));
 for (const [name, version] of Object.entries(sdk.build)) {
-  pin(name, name === TEMPLATE_SHELL ? tarball(name, version).spec : version, 'devDependencies');
+  pin(name, name === TEMPLATE_SHELL ? studioPackage(name, version).spec : version, 'devDependencies');
 }
-const shared = tarball(MFE_SHARED, sdk.mfe_shared);
+const shared = studioPackage(MFE_SHARED, sdk.mfe_shared);
 pin(MFE_SHARED, shared.spec, 'dependencies');
 
-// What mfe-shared itself depends on, read out of its tarball.
-if (shared.local && existsSync(shared.local)) {
+// What mfe-shared itself depends on: from kit-sdk.json when published, else
+// read out of its tarball.
+if (registry) {
+  for (const [name, version] of Object.entries(sdk.mfe_shared_dependencies ?? {})) {
+    if (name === TEMPLATE_SHELL || name in sdk.shared || name in sdk.build) continue;
+    if (name in manifest.dependencies || name in manifest.devDependencies) pin(name, version, 'dependencies');
+  }
+} else if (shared.local && existsSync(shared.local)) {
   let inner = null;
   try {
     inner = JSON.parse(fileInTarball(shared.local, 'package/package.json'));
@@ -135,5 +185,16 @@ for (const section of ['dependencies', 'devDependencies']) {
   manifest[section] = Object.fromEntries(Object.entries(manifest[section]).sort(([a], [b]) => a.localeCompare(b)));
 }
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+if (registry) {
+  const scope = parseAlias(registry[MFE_SHARED]).name.split('/')[0];
+  const npmrc = join(mfeDir, '.npmrc');
+  const had = existsSync(npmrc) ? readFileSync(npmrc, 'utf8') : '';
+  const missing = npmrcLines(scope).filter((line) => !had.split(/\r?\n/).includes(line));
+  if (missing.length) {
+    writeFileSync(npmrc, `${had}${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+    changes.push(`${npmrc}: ${missing.length} line(s) for ${scope} on GitHub Packages`);
+  }
+}
 console.log(`kit-template-sync: ${manifestPath}: kit_api ${sdk.kit_api}, ${changes.length} change(s)`);
 for (const change of changes) console.log(`  ${change}`);
