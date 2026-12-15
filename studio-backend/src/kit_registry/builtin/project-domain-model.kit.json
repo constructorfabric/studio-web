@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:shapes",
   "name": "Project model",
-  "description": "What a project's documents say the application is, and the issues they leave to decide (not the Studio domain model).",
+  "description": "What a project's documents say the application is, and the open questions they leave to decide (not the Studio domain model).",
   "publisher": "Constructor Fabric",
   "editions": [
     "studio",

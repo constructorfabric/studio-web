@@ -883,7 +883,7 @@ integrates with.
 
 **Where it sits.** Slug `constructor-research`, name "Constructor Research",
 shelf `builtin`, levels `organization` and `project`. It is the first
-**opt-in built-in kit** (`OPT_IN_BUILTIN` in `service.rs`): compiled in like
+**opt-in built-in kit** (`"opt_in": true` in its `kit.json`): compiled in like
 every built-in kit, but not a base kit by default (ADR-0068 §7, "installed only
 where someone asks for them"). An organization's administrator installs it
 under Organization › Kits, or for one project under Project › Kits (it brings
@@ -1107,7 +1107,7 @@ loses it. Catalogue (`components`) writes no connection any more.
 - [ ] `p2` - **ID**: `cpt-studio-design-kits-mna-entry`
 
 The third built-in project type (studio-web#1024): slug `mna`, name "M&A due
-diligence", level `project`, opt-in (`OPT_IN_BUILTIN`). A deal is a project
+diligence", level `project`, opt-in (`"opt_in": true`). A deal is a project
 of its subtype of Project
 (`gts.cf.studio.domain.project.v1~cf.studio.kit_mna.project.v1~`: target,
 thesis, `deal_phase`, IC date, recommendation, conditions, sign-off), with

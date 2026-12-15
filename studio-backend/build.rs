@@ -390,6 +390,8 @@ fn module_refs(src: &Path, dirs: &[(String, std::path::PathBuf)], kits: &Path) -
     let mut name_refs: BTreeSet<(String, String)> = BTreeSet::new();
     let slugs = builtin_kit_slugs(&src.join("kit_registry").join("builtin"), kits);
     let mut slug_refs: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut registry_slug_refs: BTreeSet<(String, String)> = BTreeSet::new();
+    let registry_dir = src.join("kit_registry");
     for (from, files) in &modules {
         let root = from == "lib" || from == "main";
         for file in files {
@@ -421,6 +423,14 @@ fn module_refs(src: &Path, dirs: &[(String, std::path::PathBuf)], kits: &Path) -
                 }
                 if slugs.contains(literal) {
                     slug_refs.insert((from.clone(), literal.clone()));
+                    if from == "kit_registry" {
+                        let rel = file
+                            .strip_prefix(&registry_dir)
+                            .unwrap_or(file)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        registry_slug_refs.insert((rel, literal.clone()));
+                    }
                 }
             }
         }
@@ -455,6 +465,16 @@ fn module_refs(src: &Path, dirs: &[(String, std::path::PathBuf)], kits: &Path) -
     for (from, slug) in &slug_refs {
         let _ = writeln!(out, "    ({from:?}, {slug:?}),");
     }
+    out.push_str(
+        "];\n\n/// `(file, kit slug)`: a file of `kit_registry` (its path under\n\
+         /// `src/kit_registry/`) with a string literal that is a built-in kit's\n\
+         /// slug, outside test code and comments (see `build.rs`).\n\
+         #[cfg(test)]\n\
+         pub const KIT_REGISTRY_SLUG_REFS: &[(&str, &str)] = &[\n",
+    );
+    for (file, slug) in &registry_slug_refs {
+        let _ = writeln!(out, "    ({file:?}, {slug:?}),");
+    }
     out.push_str("];\n");
     out
 }
@@ -475,14 +495,28 @@ fn builtin_kit_slugs(dir: &Path, kits: &Path) -> std::collections::BTreeSet<Stri
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        if let Some(i) = text.find("\"slug\": \"") {
-            let rest = &text[i + 9..];
-            if let Some(end) = rest.find('"') {
-                out.insert(rest[..end].to_owned());
+        match manifest_slug(&text) {
+            Some(slug) => {
+                out.insert(slug.to_owned());
             }
+            // A manifest whose slug the guard cannot read would leave its kit
+            // unchecked without a word: fail the build instead.
+            None => panic!("{}: no \"slug\" string the build can read", path.display()),
         }
     }
     out
+}
+
+/// The value of the first `"slug"` key of a `kit.json`, whatever the
+/// whitespace around its colon. The manifest's own slug comes first in every
+/// `kit.json`; a slug is plain ASCII, so it needs no unescaping.
+fn manifest_slug(text: &str) -> Option<&str> {
+    text.match_indices("\"slug\"").find_map(|(at, key)| {
+        let rest = text[at + key.len()..].trim_start().strip_prefix(':')?;
+        let rest = rest.trim_start().strip_prefix('"')?;
+        let end = rest.find('"')?;
+        Some(&rest[..end]).filter(|s| !s.is_empty())
+    })
 }
 
 /// Whether `text` holds `name` as a whole token: not inside a longer name

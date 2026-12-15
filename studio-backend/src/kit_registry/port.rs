@@ -8,9 +8,8 @@
 //!   stays `cfs`'s job.
 //! - [`KitPresence`]: whether a kit applies to an organization or a project --
 //!   what a gear asks before it does what only a kit brings (ADR-0070 §7,
-//!   decision 5: `KIT_NOT_INSTALLED`). studio-environments asks for the
-//!   Constructor Research kit ([`CONSTRUCTOR_RESEARCH_KIT`]), studio-product
-//!   for the Gears matcher kit ([`GEARS_MATCHER_KIT`]).
+//!   decision 5: `KIT_NOT_INSTALLED`). Each gear names the kit it asks for
+//!   itself: the registry names no kit.
 //! - [`ProjectPhases`]: every project's phase in an organization (Project
 //!   lifecycle) -- what studio-organizations' rollups carry on a project's
 //!   row, so the projects list shows it without a request per row.
@@ -33,9 +32,6 @@ pub(crate) use super::manifest::{PROJECT_CREATION_STEPS, project_type_kit, proje
 pub use super::owners::{KitOwners, MarkOn, Rehome};
 pub(crate) use super::project_types::{OrgProjectType, types_of};
 use super::service::KitRegistryService;
-pub use super::service::{
-    CONSTRUCTOR_RESEARCH_KIT, GEARS_MATCHER_KIT, QUOTAS_KIT, SPEC_MAPPING_KIT,
-};
 
 /// A way of assembling a product that a kit provides (ADR-0074): its
 /// manifest's `assembly_strategy`.

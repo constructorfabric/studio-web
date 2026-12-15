@@ -62,6 +62,10 @@ mod research_builds_service;
 
 /// The privilege that manages an organization's environments and decides
 /// about deploys to its protected ones (ADR-0043 §1, §3).
+/// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): what
+/// Studio does in Constructor Research comes with it.
+pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
+
 pub const MANAGE_PRIVILEGE: &str = "environment.manage";
 
 /// Why a request was not done. Each maps onto one HTTP answer.
@@ -3734,7 +3738,7 @@ impl EnvironmentService {
     /// (`KitPresence`); an assembly without studio-kits has no kits to
     /// install, so nothing is held back there.
     async fn research_kit_applies(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<bool> {
-        use crate::kit_registry::port::{CONSTRUCTOR_RESEARCH_KIT, KitPresence};
+        use crate::kit_registry::port::KitPresence;
         let Ok(kits) = self.hub.get::<dyn KitPresence>() else {
             return Ok(true);
         };
@@ -3757,7 +3761,7 @@ impl EnvironmentService {
     /// removing the environment. The refusal is studio-kits' one shared
     /// `KIT_NOT_INSTALLED` (ADR-0071 §4).
     async fn require_research_kit(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<()> {
-        use crate::kit_registry::port::{CONSTRUCTOR_RESEARCH_KIT, require_kit};
+        use crate::kit_registry::port::require_kit;
         require_kit(&self.hub, ctx, tenant, CONSTRUCTOR_RESEARCH_KIT)
             .await
             .map_err(Refusal::Kit)
