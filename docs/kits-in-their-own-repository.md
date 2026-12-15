@@ -46,6 +46,7 @@ What `kit.json` says beyond a built-in kit's:
 |---|---|
 | `kit_api` | The kit API it was built for: `kit-sdk.json`'s `kit_api`. Absent means 1. Studio refuses a newer one. |
 | `editions` | The editions it runs in. Absent means every edition (§5). |
+| `studio` | The Studio versions it was built for, a semver range in Cargo's syntax (`"^0.1"`, `">=0.1.0, <0.3.0"`). Absent means every version. A Studio outside it refuses the kit (`KIT_STUDIO_INCOMPATIBLE`, §6). |
 | `mfe` | Leave it out. The pack writes it from what it packs. |
 
 ## 2. The SDK
@@ -184,8 +185,8 @@ Built-in kits keep their own rule: none named means `studio` only.
 | When | What |
 |---|---|
 | pack | `kit.json` reads; bundle names, files and sizes; records `kit_shared`, the shared module versions each bundle was built against |
-| add / refresh | the manifest checks; the slug is not one the library or the platform shelf has (`KIT_SLUG_TAKEN`); the edition; `kit_api` ≤ Studio's `KIT_API`; claims (`KIT_MODEL_CONFLICT`) |
-| install | levels, `requires`, the model overlay, the edition |
+| add / refresh | the manifest checks; the slug is not one the library or the platform shelf has (`KIT_SLUG_TAKEN`); the edition; `kit_api` ≤ Studio's `KIT_API`; `studio` reads as a range and admits this Studio's version (`KIT_STUDIO_INCOMPATIBLE`); claims (`KIT_MODEL_CONFLICT`) |
+| install | levels, `requires`, the model overlay, the edition, the `studio` range |
 | load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell's own versions: another major (for 0.x, another minor) is refused |
 
 ## 7. Open
@@ -196,7 +197,41 @@ Built-in kits keep their own rule: none named means `studio` only.
   Vendor code and Spec graph: each backend is a crate of its own
   (`kits/vendor-code/backend/`, `vendor-code-kit`;
   `kits/spec-graph/backend/`, `spec-graph-kit`) that names the core only
-  through `studio-kit-ports` (ADR-0079, migration step 6). Still open:
-  publishing the crates as versions from a kit's repository, and step 2, a
-  kit gear running beside Studio (ADR-0077).
+  through `studio-kit-ports` (ADR-0079, migration step 6). The ports are
+  released by git tag (§8). Still open: a kit crate taken by studio-backend
+  as a versioned dependency from the kit's repository, and step 2, a kit
+  gear running beside Studio (ADR-0077). Until then a kit's backend runs
+  only at platform level, linked into Studio's own build.
 - Signatures and install by digest (#1159).
+
+## 8. A kit's backend: the ports by git tag
+
+A kit's gears are a crate that names Studio only through
+`studio-kit-ports` (`studio-backend/crates/studio-kit-ports`). The crate is
+not on a registry. Each release is a tag of this repository,
+`studio-kit-ports-v<version>`, and a kit's repository depends on it by that
+tag:
+
+```toml
+[dependencies]
+studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.1.0" }
+# The gears-rust versions the release pins (its CHANGELOG says which), exactly:
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+```
+
+- **Versions.** Semver as Cargo reads 0.x: a change a kit has to adapt to
+  raises the minor (`0.1` to `0.2`), an addition or a fix the patch. What
+  each release changed is the crate's `CHANGELOG.md`.
+- **Cutting one.** Raise `version` in the crate's `Cargo.toml` and move the
+  CHANGELOG's `Unreleased` entries under `## [<version>]` in a PR. After it
+  merges, push the tag on the merge commit:
+  `git tag studio-kit-ports-v<version> <commit> && git push origin studio-kit-ports-v<version>`.
+  `.github/workflows/studio-kit-ports-release.yml` checks that the tag names
+  the crate's version, tests the crate, builds a crate outside this
+  repository against the tag, and makes a GitHub release with the
+  CHANGELOG's section.
+- **Which Studio.** The ports' version is not Studio's. A kit says which
+  Studio versions it runs in with `studio` in its `kit.json` (§1): the
+  Studio releases whose backend links the ports release it was built
+  against.

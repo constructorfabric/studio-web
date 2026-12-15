@@ -1,0 +1,122 @@
+name: studio-kit-ports release
+
+# The kits' ports crate (studio-backend/crates/studio-kit-ports) is published
+# by git tag, not to a registry (#1200). A kit in its own repository depends
+# on it as
+#
+#   studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.1.0" }
+#
+# Cutting a release:
+#   1. In a PR, set `version` in the crate's Cargo.toml and move CHANGELOG.md's
+#      "Unreleased" entries under `## [<version>]` (semver as Cargo reads 0.x:
+#      a change a kit must adapt to raises the minor, an addition the patch).
+#   2. After it merges, tag the merge commit and push the tag:
+#        git tag studio-kit-ports-v<version> <commit> && git push origin studio-kit-ports-v<version>
+#   3. This workflow checks the tag against the crate, tests it, resolves it
+#      from a crate outside this repository by that tag, and makes a GitHub
+#      release with the CHANGELOG's section as its notes.
+#
+# On a pull request that touches the crate it runs the checks only: the
+# version has a CHANGELOG section, and the crate's tests pass.
+
+on:
+  pull_request:
+    paths:
+      - studio-backend/crates/studio-kit-ports/**
+      - .github/workflows/studio-kit-ports-release.yml
+  push:
+    tags: ['studio-kit-ports-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: The version, its CHANGELOG section and the tag agree
+        id: version
+        run: |
+          crate=studio-backend/crates/studio-kit-ports
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -1)
+          [ -n "$version" ] || { echo "::error::no version in $crate/Cargo.toml"; exit 1; }
+          grep -q "^## \[$version\]" "$crate/CHANGELOG.md" \
+            || { echo "::error::$crate/CHANGELOG.md has no '## [$version]' section"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "studio-kit-ports-v$version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not name the crate's version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.97.0
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio-backend
+          save-if: false
+
+      # studio-backend is no workspace, so `cargo fmt -p` does not reach the
+      # crate it depends on by path: name its manifest.
+      - name: Format
+        working-directory: studio-backend
+        run: cargo fmt --manifest-path crates/studio-kit-ports/Cargo.toml --check
+      - name: Test
+        working-directory: studio-backend
+        run: cargo test --locked -p studio-kit-ports
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.97.0
+
+      # What a kit's repository does: a crate outside this one that names the
+      # ports by the tag just pushed, resolved and compiled from GitHub.
+      - name: A crate outside this repository builds against the tag
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          dir=$(mktemp -d)
+          mkdir -p "$dir/src"
+          cat > "$dir/Cargo.toml" <<TOML
+          [package]
+          name = "kit-ports-consumer"
+          version = "0.0.0"
+          edition = "2024"
+          publish = false
+
+          [dependencies]
+          studio-kit-ports = { git = "${REPO_URL}", tag = "${GITHUB_REF_NAME}" }
+          TOML
+          printf 'pub use studio_kit_ports::VERSION;\n' > "$dir/src/lib.rs"
+          cargo check --manifest-path "$dir/Cargo.toml"
+
+      - name: GitHub release with the CHANGELOG's section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[/ { exit }
+            on { print }
+          ' studio-backend/crates/studio-kit-ports/CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "studio-kit-ports $VERSION" --notes-file notes.md

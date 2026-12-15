@@ -172,6 +172,7 @@ impl KitInstaller {
             // installed; the rules can tighten since).
             if check_project_type(&manifest).is_ok()
                 && crate::composition::edition_admits(&manifest.editions)
+                && super::manifest::studio_admits(manifest.studio.as_deref())
             {
                 let shelf = if record.shelf == SHELF_PLATFORM {
                     SHELF_PLATFORM

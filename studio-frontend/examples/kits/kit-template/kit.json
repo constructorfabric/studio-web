@@ -6,6 +6,7 @@
   "publisher": "Acme",
   "version": "0.1.0",
   "kit_api": 1,
+  "studio": "^0.1",
   "editions": ["studio", "glasshouse"],
   "levels": ["organization", "project"],
   "docs": ["README.md"]

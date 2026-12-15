@@ -1144,6 +1144,19 @@ for a digest until #1159. Three additions make that usable:
   `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
   `mfe-shared`, the build plugin, and `kit-sdk.json` with the shared modules'
   versions.
+- **The Studio range** (#1200): `studio` in `kit.json`, a semver range held
+  against the backend's version (`manifest::STUDIO_VERSION`). A shelf kit
+  outside it is not added, not installed, offers no project type and shows
+  no screens (`KIT_STUDIO_INCOMPATIBLE`); none named runs in every Studio.
+- **The backend's ports by git tag** (#1200): a kit's gears are a crate that
+  depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
+  `kits/vendor-code/backend`, `kits/spec-graph/backend`). The ports crate is
+  released as a tag of this repository, `studio-kit-ports-v<version>`
+  (`.github/workflows/studio-kit-ports-release.yml`, the crate's
+  `CHANGELOG.md`), and a kit's repository names it by that tag. A kit's
+  backend still runs only at platform level, linked into Studio's build
+  (ADR-0077 is the gear beside Studio); the ports take a caller and a
+  project, not a layer, so a layered kit model (ADR-0070) fits them.
 
 The guide is `docs/kits-in-their-own-repository.md`.
 

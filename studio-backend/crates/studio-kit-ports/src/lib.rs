@@ -30,6 +30,12 @@
 //!
 //! The core re-exports each item from the module it used to live in, so its
 //! own code names them as before.
+//!
+//! **Versions.** A kit in its own repository depends on this crate by a git
+//! tag of the Studio repository, `studio-kit-ports-v<version>` (#1200), and
+//! names the Studio versions it runs in with `studio` in its `kit.json`.
+//! [`VERSION`] is this crate's; `CHANGELOG.md` beside it says what each
+//! release changed.
 
 pub mod access;
 pub mod claims;
@@ -40,3 +46,7 @@ pub mod org;
 pub mod pagination;
 pub mod project;
 pub mod tasks;
+
+/// This crate's version, the `<version>` of its release tag
+/// (`studio-kit-ports-v<version>`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
