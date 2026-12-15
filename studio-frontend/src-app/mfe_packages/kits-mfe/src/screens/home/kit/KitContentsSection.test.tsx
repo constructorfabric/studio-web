@@ -116,8 +116,36 @@ describe('KitContentsSection', () => {
     const gear = document.querySelector('[data-kit-gear-use="studio-kits"]') as HTMLElement;
     expect(within(gear).getByText('contents_gear_claims')).toBeTruthy();
     expect(within(gear).getByText('contents_gear_calls')).toBeTruthy();
+    // It syncs whatever the kit's installations: no sync-only mark.
+    expect(within(gear).queryByText('contents_gear_sync_only')).toBeNull();
     // The kit.gdl is marked rendered, and from what.
     expect(screen.getByText("contents_gdl_rendered(the built-in kit.json and Studio's screens)")).toBeTruthy();
+  });
+
+  it('marks the types of a claim that syncs only where the kit applies, with its hint', () => {
+    const detail: KitDetail = {
+      ...DETAIL,
+      contents: {
+        ...DETAIL.contents,
+        gears: [
+          { gear: 'studio-artifact-ingest', types: ['ci-run'], mcp_tools: [], routes: [], sync_only_with_kit: false },
+          {
+            gear: 'studio-artifact-ingest',
+            types: ['product-build'],
+            mcp_tools: [],
+            routes: [],
+            sync_only_with_kit: true,
+          },
+        ],
+      },
+    };
+    render(<KitContentsSection detail={detail} t={t} io={io()} />);
+    const gear = document.querySelector('[data-kit-gear-use="studio-artifact-ingest"]') as HTMLElement;
+    const badge = within(gear).getByText('contents_gear_sync_only');
+    expect(badge.getAttribute('title')).toBe('contents_gear_sync_only_hint');
+    // Only the flagged claim's type sits beside the mark; the other claim's type syncs as before.
+    expect(gear.querySelector('[data-kit-gear-sync-only]')?.textContent).toBe('product-build');
+    expect(within(gear).getByText('ci-run')).toBeTruthy();
   });
 
   it('opens kit.gdl and the source manifest as text, and downloads the archive', async () => {

@@ -246,6 +246,8 @@
   "contents_gears": "Gears it relies on",
   "contents_gear_claims": "claims",
   "contents_gear_calls": "calls",
+  "contents_gear_sync_only": "syncs only where installed",
+  "contents_gear_sync_only_hint": "The gear skips its sync of what this kit claims wherever the kit does not apply: after an install, that data starts from the next sync.",
   "contents_inbox": "Inbox sources",
   "contents_rules": "Rules",
   "contents_functions": "Functions",

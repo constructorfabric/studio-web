@@ -237,6 +237,16 @@ export function KitContentsSection({
             {g.claims && <Badge variant="secondary">{t('contents_gear_claims')}</Badge>}
             {g.calls && <Badge variant="outline">{t('contents_gear_calls')}</Badge>}
             {g.types.length > 0 && <span className={page.note}>{g.types.join(', ')}</span>}
+            {g.syncOnlyTypes.length > 0 && (
+              <>
+                <Badge variant="outline" title={t('contents_gear_sync_only_hint')}>
+                  {t('contents_gear_sync_only')}
+                </Badge>
+                <span className={page.note} data-kit-gear-sync-only>
+                  {g.syncOnlyTypes.join(', ')}
+                </span>
+              </>
+            )}
           </li>
         ))}
       </List>

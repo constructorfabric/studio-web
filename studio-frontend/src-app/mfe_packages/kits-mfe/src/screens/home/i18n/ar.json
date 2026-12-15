@@ -278,6 +278,8 @@
   "contents_gears": "gears التي تعتمد عليها",
   "contents_gear_claims": "تطالب",
   "contents_gear_calls": "تستدعي",
+  "contents_gear_sync_only": "يزامن فقط حيث يكون مثبتًا",
+  "contents_gear_sync_only_hint": "يتخطى الـ gear مزامنة ما يطالب به هذا الـ kit حيث لا ينطبق: بعد التثبيت تبدأ هذه البيانات من المزامنة التالية.",
   "contents_inbox": "مصادر Inbox",
   "contents_rules": "القواعد",
   "contents_functions": "الدوال",
