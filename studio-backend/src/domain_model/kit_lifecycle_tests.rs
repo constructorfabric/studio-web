@@ -184,11 +184,18 @@ fn person(subject: Uuid) -> SecurityContext {
 /// and theirs in turn (ADR-0071 §5: the Project model requires Specs; Project
 /// product requires the Dependency map, #1220).
 async fn uninstall_base_with_dependents(installer: &KitInstaller, kit: &str) {
+    uninstall_base_chain(installer, kit, false).await;
+}
+
+/// `kit` and every base kit that requires it. A dependent another
+/// dependent's chain already took out (`gone_ok`) is not there any more.
+async fn uninstall_base_chain(installer: &KitInstaller, kit: &str, gone_ok: bool) {
     match installer.uninstall_base(&platform(), kit).await {
         Ok(()) => {}
+        Err(Refusal::NotFound(..)) if gone_ok => {}
         Err(Refusal::RequiredBy { by, .. }) => {
             for dependent in by {
-                Box::pin(uninstall_base_with_dependents(installer, &dependent)).await;
+                Box::pin(uninstall_base_chain(installer, &dependent, true)).await;
             }
             installer.uninstall_base(&platform(), kit).await.unwrap();
         }
