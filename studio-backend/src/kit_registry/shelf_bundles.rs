@@ -137,7 +137,10 @@ impl<V: Clone> Bounded<V> {
     }
 }
 
-/// The organization shelf as a [`BundleSource`].
+/// The organization shelves and the platform shelf as a [`BundleSource`]. A
+/// platform shelf kit is held by the platform root ([`PinnedBundles::holder`]),
+/// so its grant names the platform root and the file route, given that
+/// grant, reads the platform's shelf (#1156).
 pub struct ShelfBundles {
     lookup: Arc<dyn ShelfLookup>,
     kits: Mutex<Bounded<PinnedBundles>>,
@@ -185,6 +188,10 @@ pub fn repository_path(dir: &str, package: &str, file: &BundleFile) -> String {
 impl BundleSource for ShelfBundles {
     fn per_organization(&self) -> bool {
         true
+    }
+
+    async fn holder(&self, org: Uuid, slug: &str, version: &str) -> Result<Option<Uuid>> {
+        Ok(self.pinned(org, slug, version).await?.map(|p| p.holder))
     }
 
     async fn packages(&self, org: Uuid, slug: &str, version: &str) -> Result<Vec<String>> {

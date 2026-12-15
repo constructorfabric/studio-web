@@ -257,7 +257,8 @@ pub fn tools() -> Vec<Tool> {
             name: "kit_shelf_add",
             description: "Add a kit from a repository to the organization's shelf, pinned to \
                 the newest commit that touched its directory on `ref`. Then install it with \
-                `kit_organization_install` or `kit_project_install`. The organization's kit \
+                `kit_organization_install` or `kit_project_install`. A slug Studio's library or \
+                the platform shelf has is refused (`KIT_SLUG_TAKEN`). The organization's kit \
                 administrators only. Ask your person first.",
             input_schema: shelf_source_schema,
             effect: Effect::Write,
@@ -330,6 +331,8 @@ pub fn tools() -> Vec<Tool> {
             name: "kit_platform_shelf_add",
             description: "Add a kit from a repository to the platform's shelf, offered to every \
                 organization, pinned to the newest commit that touched its directory on `ref`. \
+                A slug Studio's library or an organization's own shelf has is refused \
+                (`KIT_SLUG_TAKEN`; each organization holding it is a violation's subject). \
                 Platform administrators only. Ask your person first.",
             input_schema: platform_source_schema,
             effect: Effect::Write,

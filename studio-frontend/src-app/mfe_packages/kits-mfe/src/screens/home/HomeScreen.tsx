@@ -449,7 +449,8 @@ function KitControls({
   onRemove: (organizationId: string) => void;
   onInstallProject: () => void;
   onRemoveProject: () => void;
-  /** The kit is on the organization's own shelf. */
+  /** The kit is on the shelf this level manages: the organization's own, or
+   *  the platform's on Platform › Kits (#1156). */
   shelfKit: boolean;
   onRefreshShelf: () => void;
   onRemoveShelf: () => void;
@@ -514,12 +515,14 @@ function KitControls({
                 {t('install_for', { organization: name })}
               </Button>
             ))}
-          {scope === 'organization' && shelfKit && (
+          {(scope === 'organization' || scope === 'platform') && shelfKit && (
             <>
               <Button variant="ghost" size="sm" disabled={busy} data-shelf-refresh onClick={onRefreshShelf}>
                 {t('shelf_refresh')}
               </Button>
-              {!own && (
+              {/* Installed where this level installs it, it stays on the shelf: the
+                  organization's own installation, or a base kit on the platform's. */}
+              {!(scope === 'platform' ? base : own) && (
                 <Button variant="ghost" size="sm" disabled={busy} data-shelf-remove onClick={onRemoveShelf}>
                   {t('shelf_remove')}
                 </Button>

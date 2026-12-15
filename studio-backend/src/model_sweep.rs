@@ -91,7 +91,8 @@ pub fn start(am: Arc<dyn AccountManagementClient>, root: Uuid, after: Duration) 
     });
 }
 
-async fn children(
+/// The children of `parent`, every page (up to 50), read as `ctx`.
+pub(crate) async fn children(
     am: &dyn AccountManagementClient,
     ctx: &SecurityContext,
     parent: Uuid,
