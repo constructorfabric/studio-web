@@ -351,6 +351,10 @@ spec:
               value: {{ .Values.backend.telemetry.tracing | quote }}
             - name: STUDIO_OTLP_ENDPOINT
               value: {{ .Values.backend.telemetry.endpoint | quote }}
+            # The pod name, as the OTel `service.instance.id` (config/k8s.yaml),
+            # so each backend process pushes its own metric series.
+            - name: STUDIO_POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
             # The builder by digest (ADR-0062 §1), never this server's image:
             # empty takes the one the backend image was published with
             # (STUDIO_BUILDER_IMAGE_BUILT, baked by CI).

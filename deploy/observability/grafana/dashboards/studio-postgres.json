@@ -71,7 +71,7 @@
     {
       "type": "stat",
       "title": "Cache hit ratio",
-      "description": "Share of block reads served from shared buffers. A sustained drop usually means the working set outgrew memory, not that a query got worse.",
+      "description": "Share of block reads served from shared buffers over the last 5 minutes, across every database on the cluster. A sustained drop usually means the working set outgrew memory, not that a query got worse. Not cnpg_cache_hits / cnpg_cache_miss: those describe the exporter's own result cache, not Postgres' buffers.",
       "datasource": { "type": "prometheus", "uid": "vm" },
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
       "fieldConfig": {
@@ -94,7 +94,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum(cnpg_cache_hits{namespace=~\"$namespace\"}) / clamp_min(sum(cnpg_cache_hits{namespace=~\"$namespace\"}) + sum(cnpg_cache_miss{namespace=~\"$namespace\"}), 1)"
+          "expr": "sum(rate(cnpg_pg_stat_database_blks_hit{namespace=~\"$namespace\"}[5m])) / ((sum(rate(cnpg_pg_stat_database_blks_hit{namespace=~\"$namespace\"}[5m])) + sum(rate(cnpg_pg_stat_database_blks_read{namespace=~\"$namespace\"}[5m]))) > 0)"
         }
       ]
     },
@@ -159,7 +159,7 @@
     {
       "type": "timeseries",
       "title": "Database size",
-      "description": "One line per database — studio keeps a separate one per gear, so this is also the per-gear growth curve.",
+      "description": "One line per database — studio keeps a separate one per gear, so this is also the per-gear growth curve. A replica reports its primary's size again, so the largest instance is shown rather than the sum.",
       "datasource": { "type": "prometheus", "uid": "vm" },
       "gridPos": { "h": 9, "w": 12, "x": 12, "y": 4 },
       "fieldConfig": {
@@ -174,7 +174,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum by (datname) (cnpg_pg_database_size_bytes{namespace=~\"$namespace\"})",
+          "expr": "max by (datname) (cnpg_pg_database_size_bytes{namespace=~\"$namespace\"})",
           "legendFormat": "{{datname}}"
         }
       ]
@@ -225,8 +225,8 @@
         {
           "refId": "B",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum by (datname) (rate(cnpg_pg_stat_database_deadlocks{namespace=~\"$namespace\"}[5m]))",
-          "legendFormat": "deadlocks {{datname}}"
+          "expr": "sum by (datname) (increase(cnpg_pg_stat_database_deadlocks{namespace=~\"$namespace\"}[1h]))",
+          "legendFormat": "deadlocks/h {{datname}}"
         }
       ]
     }
