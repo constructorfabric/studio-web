@@ -179,7 +179,7 @@ The installation Git (Gitea) is connected from its Secret, not by hand:
 values (keys `url`, `token`, `username`, `password`, optional `admin_token`
 and `org`; [deploy/README.md](../../deploy/README.md)). A company's Git space
 is then asked for from its Connections and approved in Admin › Organizations
-([ADR-0086](../adr/0086-an-organization-asks-for-a-git-space-and-studio-provisions-it.md)).
+([ADR-0087](../adr/0087-an-organization-asks-for-a-git-space-and-studio-provisions-it.md)).
 
 Then, in the portal or over the API, as the organization's administrator
 (the same calls `local-setup.sh` makes, with other values):

@@ -96,7 +96,7 @@ export function sendMessagePath({ connectionId, tenantId }: SendMessageParams): 
   )}`;
 }
 
-/** An organization's Git space status (ADR-0086). */
+/** An organization's Git space status (ADR-0087). */
 export function gitSpacePath(organizationId: string): string {
   return `/git-space?organization_id=${encodeURIComponent(organizationId)}`;
 }
@@ -164,7 +164,7 @@ export class ConnectorsApiService extends BaseApiService {
     );
   }
 
-  /** An organization's Git space: whether it can ask, and its request (ADR-0086). */
+  /** An organization's Git space: whether it can ask, and its request (ADR-0087). */
   readonly gitSpace = this.protocol(RestEndpointProtocol).queryWith<GitSpaceStatusDto, { organizationId: string }>(
     ({ organizationId }) => gitSpacePath(organizationId)
   );

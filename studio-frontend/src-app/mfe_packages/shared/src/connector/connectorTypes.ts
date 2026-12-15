@@ -141,7 +141,7 @@ export interface SentMessageDto {
   message_id?: string | null;
 }
 
-/** A Git space request's status (ADR-0086). */
+/** A Git space request's status (ADR-0087). */
 export type GitSpaceStatus = 'pending' | 'provisioning' | 'ready' | 'failed' | 'rejected';
 
 /** What provisioning has made so far. */

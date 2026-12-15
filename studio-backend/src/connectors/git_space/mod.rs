@@ -1,6 +1,6 @@
 //! A Git space: an organization's own place in the installation Git, asked
 //! for by its owner and made by Studio once a platform administrator
-//! approves (ADR-0086).
+//! approves (ADR-0087).
 //!
 //! The platform connects its installation Git once: from the deployment's
 //! Secret at every start ([`seed`]), or by picking a root Gitea connection in

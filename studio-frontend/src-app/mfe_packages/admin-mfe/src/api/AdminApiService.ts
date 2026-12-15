@@ -355,7 +355,7 @@ export class AdminApiService extends BaseApiService {
     ({ tenant }) => `/studio-connector/v1/connections?${q({ tenant })}`
   );
 
-  /* ── studio-connector: Git spaces (ADR-0086) ── */
+  /* ── studio-connector: Git spaces (ADR-0087) ── */
 
   /** Every organization's Git space request; a platform administrator's. */
   readonly gitSpaceRequests = this.protocol(RestEndpointProtocol).queryWith<GitSpaceRequestListDto, { status?: GitSpaceStatus }>(

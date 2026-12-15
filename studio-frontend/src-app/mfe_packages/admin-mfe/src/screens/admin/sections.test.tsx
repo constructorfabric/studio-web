@@ -607,7 +607,7 @@ describe('Organizations', () => {
   });
 });
 
-// ADR-0086: a platform administrator approves or rejects an organization's
+// ADR-0087: a platform administrator approves or rejects an organization's
 // request for a Git space from Admin › Organizations.
 describe('Git space requests', () => {
   const PLATFORM = '00000000-0000-0000-0000-000000000001';

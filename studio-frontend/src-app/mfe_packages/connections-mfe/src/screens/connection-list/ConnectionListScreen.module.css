@@ -114,7 +114,7 @@
   height: var(--space-6);
 }
 
-/* The organization's Git space (ADR-0086), above the list. */
+/* The organization's Git space (ADR-0087), above the list. */
 .gitSpace {
   display: flex;
   flex-wrap: wrap;

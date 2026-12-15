@@ -4,7 +4,7 @@ status: proposed
 date: 2026-12-15
 ---
 
-# ADR-0086: An organization asks for a Git space in the installation Git, and Studio provisions it once a platform administrator approves
+# ADR-0087: An organization asks for a Git space in the installation Git, and Studio provisions it once a platform administrator approves
 
 **ID**: `cpt-studio-adr-git-space`
 

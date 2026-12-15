@@ -38,7 +38,7 @@ before acting through one for an organization, and take the holder from
 `locate`, which answers wherever an inherited catalogue listed it. The rule:
 `cpt-studio-constraint-connector-own-connections` in the design.
 
-## Git spaces (ADR-0086)
+## Git spaces (ADR-0087)
 
 `git_space/`: an organization's own place in the installation Git (Gitea),
 asked for by its owner and made once a platform administrator approves.

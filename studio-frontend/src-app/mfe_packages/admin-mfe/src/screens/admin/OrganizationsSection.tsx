@@ -7,7 +7,7 @@
  * conversion), delete; the access map of the caller's scope; the conversions
  * waiting on the caller's consent; and a new organization. A platform
  * administrator also sees the organizations' Git space requests
- * (`GitSpaceRequests`, ADR-0086).
+ * (`GitSpaceRequests`, ADR-0087).
  *
  * The organization below is the path bar's, as the prototype's admin header
  * picked it, until a row's name is clicked, which shows that one instead; a

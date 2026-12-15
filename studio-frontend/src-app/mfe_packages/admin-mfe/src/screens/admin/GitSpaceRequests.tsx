@@ -1,5 +1,5 @@
 /**
- * Admin › Organizations › Git spaces (ADR-0086): the platform's installation
+ * Admin › Organizations › Git spaces (ADR-0087): the platform's installation
  * Git, whether requests are approved automatically, and every organization's
  * request with Approve (or Retry) and Reject. A platform administrator's
  * alone; `OrganizationsSection` shows it to nobody else.

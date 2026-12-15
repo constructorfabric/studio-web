@@ -342,7 +342,7 @@ gears:
           x-gts-traits:
             inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.connector.git_spaces.v1~"
-          # Git spaces (ADR-0086): the platform's installation Git and every
+          # Git spaces (ADR-0087): the platform's installation Git and every
           # organization's request for a place in it. One row, on the platform's
           # root, written only by studio-connector; not inherited.
           "$schema": "http://json-schema.org/draft-07/schema#"

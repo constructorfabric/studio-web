@@ -37,7 +37,7 @@ pub(crate) mod clone;
 mod discord;
 mod driver;
 pub(crate) mod gear_repository; // a repository of gears a tier reads (ADR-0046)
-pub(crate) mod git_space; // an organization's own place in the installation Git (ADR-0086)
+pub(crate) mod git_space; // an organization's own place in the installation Git (ADR-0087)
 mod gitea; // the installation's own Git (Glasshouse)
 mod github;
 mod github_write;
@@ -378,7 +378,7 @@ impl Gear for StudioConnectorGear {
         )))?;
 
         // Git spaces: the platform's installation Git and the organizations'
-        // requests for a place in it (ADR-0086); its provisioning is a task.
+        // requests for a place in it (ADR-0087); its provisioning is a task.
         let git_spaces = git_space::build(&service, ctx.client_hub())?;
         let _ = self.git_spaces.set(git_spaces);
 
@@ -466,7 +466,7 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
         );
 
         // The installation Git from the deployment's Secret, at every start
-        // (ADR-0086): after every gear's `init`, retried until the catalogue
+        // (ADR-0087): after every gear's `init`, retried until the catalogue
         // and credstore answer.
         let git_spaces = self.git_spaces.get().cloned();
         if let (Some(service), Some(spaces)) = (self.service.get(), git_spaces.as_ref()) {

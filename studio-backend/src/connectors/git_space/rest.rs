@@ -1,4 +1,4 @@
-//! The Git space's routes (ADR-0086): an organization's status and request,
+//! The Git space's routes (ADR-0087): an organization's status and request,
 //! the platform administrator's list, decisions and settings.
 
 use std::sync::Arc;

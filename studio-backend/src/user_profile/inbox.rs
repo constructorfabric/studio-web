@@ -612,7 +612,7 @@ pub async fn read(
     }
     let runs = api.get("/studio-tasks/v1/runs", &rq);
     let kits = kit_sources(api, me, org, &spaces, listed.as_deref().unwrap_or_default());
-    // Git space requests waiting on a platform administrator (ADR-0086); a
+    // Git space requests waiting on a platform administrator (ADR-0087); a
     // caller who is not one is refused the list and has none.
     let git_spaces = crate::connectors::git_space::pending_requests(api);
     let (per, runs, kits, git_spaces) = tokio::join!(per, runs, kits, git_spaces);

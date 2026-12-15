@@ -101,7 +101,7 @@ One image, any environment:
 ## Feature flags in cluster v1
 
 - **The installation Git comes from a Secret** (`backend.installationGit`,
-  Glasshouse, ADR-0086). With `enabled: true` and `existingSecret` naming a
+  Glasshouse, ADR-0087). With `enabled: true` and `existingSecret` naming a
   Secret in Studio's namespace, the backend reads its keys (`urlKey`,
   `tokenKey`, `usernameKey`, `passwordKey`, `adminTokenKey`, `orgKey`; each
   optional, a missing one left out) and at every start keeps one platform

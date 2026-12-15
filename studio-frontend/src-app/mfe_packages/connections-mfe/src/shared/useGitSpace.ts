@@ -15,7 +15,7 @@ export interface GitSpaceState {
 }
 
 /**
- * The organization's Git space (ADR-0086): its status, read again while a
+ * The organization's Git space (ADR-0087): its status, read again while a
  * request is on its way, and the owner's request. A status that cannot be
  * read hides the panel rather than failing the screen: the list below still
  * works without it.

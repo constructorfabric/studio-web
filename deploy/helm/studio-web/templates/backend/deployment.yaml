@@ -231,7 +231,7 @@ spec:
             {{- fail "backend.installationGit.existingSecret is required when backend.installationGit.enabled" }}
             {{- end }}
             # The installation Git, seeded from its Secret at every start
-            # (ADR-0086). Every key optional: the backend seeds nothing
+            # (ADR-0087). Every key optional: the backend seeds nothing
             # without an address and a token.
             - name: STUDIO_INSTALLATION_GIT_KIND
               value: {{ .kind | default "gitea" | quote }}

@@ -1,5 +1,5 @@
 /**
- * What the organization's Connections show of its Git space (ADR-0086): an
+ * What the organization's Connections show of its Git space (ADR-0087): an
  * owner asks the platform for one; a platform administrator approves; Studio
  * makes it. The state is the server's (`GET /git-space`), read whole.
  */

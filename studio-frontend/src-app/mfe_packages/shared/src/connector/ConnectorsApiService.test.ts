@@ -77,7 +77,7 @@ describe('studio-connector paths', () => {
   });
 });
 
-describe('Git space paths (ADR-0086)', () => {
+describe('Git space paths (ADR-0087)', () => {
   it('names the organization in the query', () => {
     expect(gitSpacePath('o 1')).toBe('/git-space?organization_id=o%201');
     expect(gitSpaceRequestsPath()).toBe('/git-space-requests');

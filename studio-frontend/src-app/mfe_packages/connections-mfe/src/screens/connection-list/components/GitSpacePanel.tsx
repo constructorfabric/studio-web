@@ -13,7 +13,7 @@ interface GitSpacePanelProps {
 }
 
 /**
- * The organization's Git space in the installation Git (ADR-0086): ask the
+ * The organization's Git space in the installation Git (ADR-0087): ask the
  * platform for one, then see where the request stands. Nothing at all where
  * the platform has no installation Git or the organization is connected to it
  * already.

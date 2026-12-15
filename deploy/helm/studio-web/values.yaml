@@ -182,7 +182,7 @@ backend:
   # needs nothing here; the cluster's egress still has to reach it.
   connections:
     privateHosts: []
-  # The installation Git (Glasshouse, ADR-0086): connected from a Secret at
+  # The installation Git (Glasshouse, ADR-0087): connected from a Secret at
   # every start, never typed in. Studio keeps one platform connection,
   # "Installation Git", from `url` and `token` (the token reads and writes
   # repositories: write:repository, write:organization, read:user), and Git
