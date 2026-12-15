@@ -306,6 +306,8 @@ pub struct ProjectShareInboxItemDto {
 #[toolkit_macros::api_dto(response)]
 pub struct ProjectShareInboxDto {
     pub items: Vec<ProjectShareInboxItemDto>,
+    /// Every waiting invitation: the list is never paged.
+    pub total: u32,
 }
 
 fn part_dto(p: &SharePart, seen: Seen) -> ProjectSharePartDto {
@@ -590,6 +592,7 @@ async fn share_inbox(
 ) -> ApiResult<JsonBody<ProjectShareInboxDto>> {
     let shares = ports(&st, &headers)?.inbox(&ctx).await.map_err(refusal)?;
     Ok(Json(ProjectShareInboxDto {
+        total: u32::try_from(shares.len()).unwrap_or(u32::MAX),
         items: shares
             .iter()
             .map(|s| ProjectShareInboxItemDto {
