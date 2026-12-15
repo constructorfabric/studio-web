@@ -34,6 +34,11 @@
 //!   are one organization's ([`BundleSource::per_organization`]): one slug can
 //!   sit on two organizations' shelves, so their grant names the organization
 //!   ([`KitBundles::org_grant`]) and the file route reads it back from there.
+//!   The same source serves the platform shelf (#1156): a kit a platform
+//!   administrator added for every organization is held by the platform
+//!   root, and its grant names the platform root instead
+//!   ([`KitBundles::platform_grant`]), one grant for all organizations, as
+//!   there is one source for all ([`BundleSource::holder`]).
 //!
 //! # Who may read the files
 //!
@@ -55,8 +60,11 @@ use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use super::installed::PLATFORM_TENANT;
 use super::kit_gdl::{FILE as KIT_GDL_FILE, read as read_kit_gdl};
-use super::service::{KitDescriptor, SHELF_ORGANIZATION, is_shelf_kit, normalize_slug};
+use super::service::{
+    KitDescriptor, SHELF_ORGANIZATION, SHELF_PLATFORM, is_shelf_kit, normalize_slug,
+};
 
 /// A directory of kits, each a subdirectory with a `kit.gdl` (development).
 pub const BUNDLES_DIR_ENV: &str = "STUDIO_KIT_BUNDLES_DIR";
@@ -89,6 +97,15 @@ pub trait BundleSource: Send + Sync {
     /// that is not ignores `org`.
     fn per_organization(&self) -> bool {
         false
+    }
+    /// The tenant whose shelf holds `slug` at `version` as `org` sees it:
+    /// `org` itself for an organization's own kit, the platform root for a
+    /// platform shelf kit (#1156). The grant names it, so a platform shelf
+    /// kit has one grant for every organization. `None` when this source does
+    /// not say, which names `org`.
+    async fn holder(&self, org: Uuid, slug: &str, version: &str) -> Result<Option<Uuid>> {
+        let _ = (org, slug, version);
+        Ok(None)
     }
     /// The packages `slug` has at `version` for `org`; empty when this source
     /// has none.
@@ -345,6 +362,15 @@ impl KitBundles {
         )
     }
 
+    /// What proves a caller was shown the platform shelf's kit `slug` at
+    /// `version` (#1156): an organization's grant naming the platform root.
+    /// The kit is one source for every organization, so is its grant: a
+    /// member of any organization the kit applies to is shown the same one,
+    /// and the file route reads the platform's shelf.
+    pub fn platform_grant(&self, slug: &str, version: &str) -> String {
+        self.org_grant(PLATFORM_TENANT, slug, version)
+    }
+
     /// Whether `grant` is an organization's ([`Self::org_grant`]): everything
     /// it covers is at a pinned commit, so it never changes.
     pub fn is_org_grant(grant: &str) -> bool {
@@ -359,8 +385,10 @@ impl KitBundles {
     /// Where `kit`'s bundled icon is served (#1081): the kit bundle route
     /// with the kit's grant, through the gateway. `None` for a kit whose icon
     /// is a lucide name or is not there, and for an organization's own kit
-    /// when `org` is unknown: its grant names the organization. A shelf kit's
-    /// icon is read at its pinned commit, so its URL never goes stale.
+    /// when `org` is unknown: its grant names the organization. A platform
+    /// shelf kit's grant names the platform root, so it needs no `org`. A
+    /// shelf kit's icon is read at its pinned commit, so its URL never goes
+    /// stale.
     pub fn icon_url(&self, kit: &KitDescriptor, org: Option<Uuid>) -> Option<String> {
         let icon = kit.icon.as_deref()?;
         let package_paths: Vec<String> = icon
@@ -374,7 +402,9 @@ impl KitBundles {
             return None;
         };
         let (slug, version) = (&kit.slug, &kit.default_version);
-        let grant = if is_shelf_kit(&kit.shelf) && kit.source != SOURCE_BUNDLE_DIR {
+        let grant = if kit.shelf == SHELF_PLATFORM {
+            self.platform_grant(slug, version)
+        } else if is_shelf_kit(&kit.shelf) && kit.source != SOURCE_BUNDLE_DIR {
             self.org_grant(org?, slug, version)
         } else {
             self.grant(slug, version)
@@ -392,10 +422,20 @@ impl KitBundles {
             let Some((source, packages)) = self.source_for(org, slug, version, None).await else {
                 continue;
             };
-            let grant = if source.per_organization() {
-                self.org_grant(org, slug, version)
+            // The tenant whose shelf holds the kit: the organization, or the
+            // platform root for a platform shelf kit, whose grant is then the
+            // same for every organization. Its files are read as that tenant.
+            let (grant, reader) = if source.per_organization() {
+                let holder = match source.holder(org, slug, version).await {
+                    Ok(holder) => holder.unwrap_or(org),
+                    Err(error) => {
+                        tracing::warn!(kit = %slug, %version, organization_id = %org, "studio-kits: a bundle source cannot say whose shelf holds a kit: {error:#}");
+                        org
+                    }
+                };
+                (self.org_grant(holder, slug, version), holder)
             } else {
-                self.grant(slug, version)
+                (self.grant(slug, version), org)
             };
             let prefix =
                 format!("{GATEWAY_PREFIX}/studio-kits/v1/kits/{slug}/{version}/mfe/{grant}");
@@ -403,7 +443,7 @@ impl KitBundles {
                 let base_path = format!("{prefix}/{package}/");
                 let (config, error) = match read_config(
                     source.as_ref(),
-                    org,
+                    reader,
                     slug,
                     version,
                     &package,

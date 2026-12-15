@@ -293,12 +293,12 @@ The tool list itself does not change with the kits.
 | `kit_project_uninstall` | *changes:* uninstalls the project's own kit; a base or organization kit is refused, and so is one another of the project's kits requires (`KIT_REQUIRED_BY`) |
 | `kits_shelf` | the kits an organization added from its own repositories, each with its `origin` (connection, repository, directory, ref, pinned commit) |
 | `kit_shelf_preview` | reads a kit from a repository through the organization's connection without adding it (kit administrators) |
-| `kit_shelf_add` | *changes:* adds a kit from a repository to the organization's shelf, pinned to a commit (kit administrators); a slug Studio's library has is refused (`KIT_SLUG_TAKEN`) |
+| `kit_shelf_add` | *changes:* adds a kit from a repository to the organization's shelf, pinned to a commit (kit administrators); a slug Studio's library or the platform shelf has is refused (`KIT_SLUG_TAKEN`) |
 | `kit_shelf_refresh` | *changes:* reads a shelf kit again at its ref and re-pins it |
 | `kit_shelf_remove` | *changes:* takes a kit off the shelf; refused while the organization has it installed (`KIT_INSTALLED`) |
 | `kits_platform_shelf` | the kits the platform added from repositories for every organization (`shelf` = `platform`), each with its `origin` |
 | `kit_platform_shelf_preview` | reads a kit from a repository through a platform connection without adding it (platform administrators) |
-| `kit_platform_shelf_add` | *changes:* adds a kit to the platform's shelf, offered to every organization (platform administrators); `KIT_SLUG_TAKEN`, `KIT_NOT_IN_EDITION` |
+| `kit_platform_shelf_add` | *changes:* adds a kit to the platform's shelf, offered to every organization (platform administrators); a slug Studio's library or an organization's own shelf has is refused (`KIT_SLUG_TAKEN`, naming the organizations), `KIT_NOT_IN_EDITION` |
 | `kit_platform_shelf_refresh` | *changes:* reads a platform shelf kit again at its ref and re-pins it |
 | `kit_platform_shelf_remove` | *changes:* takes a kit off the platform's shelf; refused while it is a base kit (`KIT_INSTALLED`) |
 | `project_phase` | a project's phase (Project lifecycle): the phase, its owner, since when, and the moves open |

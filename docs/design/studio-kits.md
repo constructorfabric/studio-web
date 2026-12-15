@@ -1137,6 +1137,27 @@ for a digest until #1159. Three additions make that usable:
   installations elsewhere. A deployment may name its sources in
   `STUDIO_KIT_PLATFORM_SOURCES`; the gear adds the missing ones at start, as
   itself, and installs those marked `base` as base kits.
+  - *Grants.* A platform shelf kit is one source for every organization, so
+    its bundle grant names the platform root, not the organization that
+    asked (`KitBundles::platform_grant`, `BundleSource::holder`): one URL per
+    kit and version, cached once, and the anonymous file route reads the
+    platform's shelf. An organization's own kit keeps a grant naming the
+    organization (§3.12). A grant issued earlier, naming an organization,
+    still reads a platform kit through that organization's view.
+  - *One slug, one kit.* A slug is a kit across both shelves, so neither
+    shadows the other. An organization adding a slug the platform shelf has
+    is refused (`KIT_SLUG_TAKEN`, "the platform shelf offers it"). A platform
+    administrator adding a slug that organizations' own shelves have is
+    refused too (`KIT_SLUG_TAKEN`, one violation per such organization, its
+    id the subject): the organization takes its kit off its shelf first, or
+    the platform kit takes another slug. The check lists every organization
+    and reads its shelf, once per addition (preview and add, not refresh: a
+    kit on the shelf holds its slug already). An organization that cannot be
+    read stops the addition. A clash left from before this rule is still
+    resolved for the organization's own kit (`installed::kit_for`).
+  - *Platform › Kits* (kits-mfe) adds a kit from a repository through a
+    connection the platform root holds, and refreshes or removes a platform
+    shelf kit on its row; removal is not offered while it is a base kit.
 - **Editions** (#1157): a shelf kit's `editions` are held against the
   deployment's (ADR-0079 §5). A kit that names none runs everywhere.
   Otherwise it is refused (`KIT_NOT_IN_EDITION`), not listed and not loaded.

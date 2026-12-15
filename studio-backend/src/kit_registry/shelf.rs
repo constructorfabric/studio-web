@@ -11,7 +11,10 @@
 //!
 //! The shelf is the organization's alone: nobody else's catalogue lists it,
 //! and its slugs may not shadow a built-in or official kit
-//! ([`KIT_SLUG_TAKEN`]). Adding, refreshing and removing need the same
+//! ([`KIT_SLUG_TAKEN`]). The platform shelf (#1156) is the same shape, kept
+//! on the platform root and offered to every organization; one slug is one
+//! kit across both, so neither may add a slug the other has (also
+//! [`KIT_SLUG_TAKEN`], naming the platform shelf or the organizations). Adding, refreshing and removing need the same
 //! authority as installing (`kit.manage`); a kit the organization has
 //! installed is not removed from its shelf ([`KIT_INSTALLED`]). Installing and
 //! uninstalling go through the installer like any other kit's.
@@ -33,7 +36,8 @@ use super::service::{
 };
 
 /// The `failed_precondition` kind for a shelf kit whose slug a built-in or
-/// official kit already has.
+/// official kit already has, or a kit of the other shelf: the platform's,
+/// for an organization's kit, or an organization's, for a platform kit.
 pub const KIT_SLUG_TAKEN: &str = "KIT_SLUG_TAKEN";
 /// The `failed_precondition` kind for removing from the shelf a kit the
 /// organization has installed.
@@ -325,14 +329,15 @@ pub fn detail(kit: &ShelfKit) -> super::contents::KitDetail {
 
 /// The kit of `shelf` ([`SHELF_ORGANIZATION`] or [`SHELF_PLATFORM`]) a
 /// fetched manifest makes: read, checked, its catalogue entry built. `taken`
-/// says whether the library already has a slug.
+/// answers the refusal for a slug something else already has, `None` when
+/// it is free.
 pub fn shelf_kit_on(
     shelf: &str,
     input: &SourceInput,
     fetched: Fetched,
     by: String,
     at: String,
-    taken: &dyn Fn(&str) -> bool,
+    taken: &dyn Fn(&str) -> Option<Refusal>,
 ) -> Result<ShelfKit, Refusal> {
     let manifest = match fetched.file {
         KIT_JSON => read_kit_json(&fetched.body),
@@ -347,8 +352,8 @@ pub fn shelf_kit_on(
             manifest.slug
         )));
     }
-    if taken(&manifest.slug) {
-        return Err(Refusal::SlugTaken(manifest.slug));
+    if let Some(refusal) = taken(&manifest.slug) {
+        return Err(refusal);
     }
     if let Some(refusal) = deployment_refusal(&manifest) {
         return Err(refusal);
@@ -594,6 +599,7 @@ impl KitInstaller {
             &input,
             ctx.subject_id().to_string(),
             now_rfc3339()?,
+            true,
         )
         .await
     }
@@ -629,6 +635,8 @@ impl KitInstaller {
                 &input,
                 old.origin.added_by.clone(),
                 old.origin.added_at.clone(),
+                // The kit holds its slug already: a refresh re-pins it.
+                false,
             )
             .await?;
         kit.origin.refreshed_at = Some(now_rfc3339()?);
@@ -769,6 +777,11 @@ impl KitInstaller {
         }
     }
 
+    /// Read `input` and make the kit `holder`'s shelf would keep. Its slug is
+    /// checked against the library, and, when `adding`, against the other
+    /// shelves (#1156): an organization's kit does not take a slug the
+    /// platform shelf offers, and a platform shelf kit does not take one an
+    /// organization's own shelf has, where that kit would shadow it.
     async fn read_source(
         &self,
         ctx: &SecurityContext,
@@ -776,18 +789,55 @@ impl KitInstaller {
         input: &SourceInput,
         by: String,
         at: String,
+        adding: bool,
     ) -> Result<ShelfKit, Refusal> {
         let fetched = self.reader().fetch(ctx, holder, input).await?;
         let library = self.library();
-        let (shelf, platform) = if holder == PLATFORM_TENANT {
-            (SHELF_PLATFORM, Vec::new())
+        let (shelf, platform, organizations) = if holder == PLATFORM_TENANT {
+            let organizations = if adding {
+                self.organization_shelf_slugs().await?
+            } else {
+                Vec::new()
+            };
+            (SHELF_PLATFORM, Vec::new(), organizations)
         } else {
-            // An organization's kit does not shadow one the platform offers.
-            (SHELF_ORGANIZATION, self.platform_shelf().await?)
+            (SHELF_ORGANIZATION, self.platform_shelf().await?, Vec::new())
         };
         shelf_kit_on(shelf, input, fetched, by, at, &|slug: &str| {
-            library.iter().any(|k| k.slug == slug) || platform.iter().any(|k| k.kit.slug == slug)
+            if library.iter().any(|k| k.slug == slug) {
+                return Some(Refusal::SlugTaken(slug.to_owned()));
+            }
+            if platform.iter().any(|k| k.kit.slug == slug) {
+                return Some(Refusal::SlugOnPlatformShelf(slug.to_owned()));
+            }
+            let clashing: Vec<Uuid> = organizations
+                .iter()
+                .filter(|(_, slugs)| slugs.iter().any(|s| s == slug))
+                .map(|(org, _)| *org)
+                .collect();
+            (!clashing.is_empty()).then(|| Refusal::SlugOnOrganizationShelves {
+                slug: slug.to_owned(),
+                organizations: clashing,
+            })
         })
+    }
+
+    /// Every organization and the slugs on its own shelf. Read once per
+    /// platform shelf addition, a platform administrator's rare act; an
+    /// organization that cannot be read stops the addition rather than let a
+    /// clash through.
+    async fn organization_shelf_slugs(&self) -> Result<Vec<(Uuid, Vec<String>)>, Refusal> {
+        let mut out = Vec::new();
+        for org in self.store().organizations().await? {
+            if org == PLATFORM_TENANT || org.is_nil() {
+                continue;
+            }
+            let doc = self.store().read(&service_context(org)?, org).await?;
+            if !doc.shelf.is_empty() {
+                out.push((org, doc.shelf.into_iter().map(|k| k.kit.slug).collect()));
+            }
+        }
+        Ok(out)
     }
 
     /// The organization `tenant` is, when the caller may manage its kits.
