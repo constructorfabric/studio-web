@@ -649,10 +649,44 @@ fn glasshouse_runs_a_gear_project_model_shares_with_spec_mapping() {
         // else brings them; the spec graph's runs.
         assert!(gear_on("studio-spec-graph"));
         assert!(gear_on("studio-documents") && gear_on("studio-artifact-ingest"));
-        // studio-product is on all the same: the vendor-code kit brings it
-        // too (f3d51bfc9), since its `ProjectFiles` port is how an own build
-        // reads the project's repository. The components catalogue stays off.
-        assert!(gear_on("studio-product"));
+        // studio-product is off with Project product: Vendor code no longer
+        // brings it (#1199). The components catalogue stays off too.
+        assert!(!gear_on("studio-product"));
         assert!(!gear_on("studio-components-catalog"));
+    });
+}
+
+/// Vendor code is self-contained (#1199): no core gear starts for it, and a
+/// deployment with `vendor-code` on and `project-product` off still builds a
+/// vendor-code project -- the delivery gear and the core gear that answers
+/// the project's repository (`project_sources::ProjectRepository`) run, while
+/// studio-product does not.
+#[test]
+fn vendor_code_builds_without_project_product() {
+    for (gear, kits) in [
+        ("studio-product", super::kits_of("studio-product")),
+        ("studio-environments", super::kits_of("studio-environments")),
+        ("studio-theia", super::kits_of("studio-theia")),
+    ] {
+        assert!(
+            !kits.contains(&"vendor-code"),
+            "{gear} registers for the vendor-code kit: {kits:?}"
+        );
+    }
+    let only = from_vendor(Some(&vendor(json!({
+        "enabled": ["vendor-code", "delivery", "project-git"]
+    }))))
+    .unwrap();
+    assert!(only.kit_on("vendor-code") && !only.kit_on("project-product"));
+    with(only, || {
+        assert!(gear_on("studio-vendor-code"));
+        assert!(
+            gear_on("studio-environments"),
+            "the build is the delivery kit's"
+        );
+        assert!(!gear_on("studio-product"), "Project product is off");
+        // The repository port's publisher is the core's: no kit claims it.
+        assert!(super::kits_of("studio-organizations").is_empty());
+        assert!(gear_on("studio-organizations"));
     });
 }

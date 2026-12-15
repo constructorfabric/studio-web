@@ -199,7 +199,7 @@ impl EnvironmentService {
         let tip = async {
             let files = self
                 .hub
-                .get::<dyn crate::product::port::ProjectFiles>()
+                .get::<dyn crate::project_sources::ProjectRepository>()
                 .ok()?;
             let target = files.repository(ctx, &project.to_string()).await.ok()?;
             let checkout = self

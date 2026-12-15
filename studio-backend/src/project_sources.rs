@@ -745,6 +745,139 @@ impl studio_kit_ports::project::ProjectSources for HubProjectSources {
     }
 }
 
+/// The repository a write or a read goes to, through which connection, and
+/// its base branch: a project's home repository as [`ProjectRepository`]
+/// answers it (studio-product's writers take the same target).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepositoryTarget {
+    /// The tenant whose connection reaches the repository.
+    pub tenant: Uuid,
+    pub connection_id: Option<Uuid>,
+    /// `owner/name`.
+    pub repo: String,
+    pub base_branch: String,
+}
+
+/// A project's home repository and its files, as a gear that builds or reads
+/// the project's code needs them (the delivery kit's own build, ADR-0054
+/// §7): the core's port (ADR-0079), filled by studio-organizations over the
+/// project's config, the connections and the checkout port. No kit's gear
+/// has to run for it -- a Vendor code project in Glasshouse, where Project
+/// product does not run, builds from its repository through it (#1199).
+#[async_trait::async_trait]
+pub trait ProjectRepository: Send + Sync {
+    /// The project's home repository (the source its description travels
+    /// with, [`description_home`]), through a connection the project's
+    /// organization holds.
+    async fn repository(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<RepositoryTarget>;
+
+    /// `path`'s text in the home repository, at the commit its last sync read,
+    /// from the server's checkout (never the provider); `None` when absent.
+    async fn read(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        path: &str,
+    ) -> anyhow::Result<Option<String>>;
+}
+
+/// The core's [`ProjectRepository`]: resolved per call from the hub, so the
+/// gear that publishes it does not wait for the connectors' or the syncing
+/// kit's.
+pub struct HubProjectRepository(pub std::sync::Arc<toolkit::client_hub::ClientHub>);
+
+impl HubProjectRepository {
+    fn connectors(
+        &self,
+    ) -> anyhow::Result<std::sync::Arc<crate::connectors::sdk::ConnectorService>> {
+        crate::connectors::sdk::Connectors::new(std::sync::Arc::clone(&self.0))
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("connectors service unavailable"))
+    }
+}
+
+/// What a read says when a project has no repository to read.
+fn no_home_repository() -> anyhow::Error {
+    anyhow::anyhow!("this project has no repository connected — add one on its Sources tab")
+}
+
+#[async_trait::async_trait]
+impl ProjectRepository for HubProjectRepository {
+    async fn repository(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<RepositoryTarget> {
+        let project = Uuid::parse_str(project_id.trim())
+            .map_err(|_| anyhow::anyhow!("`{project_id}` is not a project id"))?;
+        let am = self
+            .0
+            .get::<dyn AccountManagementClient>()
+            .map_err(|_| anyhow::anyhow!("account-management is not available here"))?;
+        let sources = read(am.as_ref(), ctx, project).await.unwrap_or_default();
+        let source = description_home(&sources)
+            .cloned()
+            .ok_or_else(no_home_repository)?;
+        let connection_id = source.connection_id.ok_or_else(no_home_repository)?;
+        let connectors = self.connectors()?;
+        let tenant = connectors
+            .locate(ctx, project, connection_id)
+            .await
+            .ok_or_else(no_home_repository)?;
+        let target = RepositoryTarget {
+            tenant,
+            connection_id: Some(connection_id),
+            repo: source.full_path,
+            base_branch: source
+                .branch
+                .filter(|b| !b.trim().is_empty())
+                .unwrap_or_else(|| "main".to_owned()),
+        };
+        // The same rule studio-product's writers hold: a connection the
+        // project's organization does not own is not read through.
+        crate::connectors::sdk::ownership::Ownership::ensure_owned(
+            connectors.as_ref(),
+            ctx,
+            project,
+            target.tenant,
+            target.connection_id,
+            "github",
+        )
+        .await?;
+        Ok(target)
+    }
+
+    async fn read(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        path: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let target = self.repository(ctx, project_id).await?;
+        let project = Uuid::parse_str(project_id.trim())
+            .map_err(|_| anyhow::anyhow!("`{project_id}` is not a project id"))?;
+        let checkouts = self
+            .0
+            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .map_err(|_| anyhow::anyhow!("the project checkouts are not kept on this server"))?;
+        checkouts
+            .checkout_of(ctx, project, &target.repo)
+            .await
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{} has not been synced to the server yet: Re-sync the project",
+                    target.repo
+                )
+            })?
+            .read_file(path)
+            .await
+    }
+}
+
 #[cfg(test)]
 #[path = "project_sources_tests.rs"]
 mod tests;

@@ -353,16 +353,9 @@ pub struct DeclarationFile {
 }
 
 /// The repository a declaration is written into, through which connection,
-/// and the branch its pull request goes back to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RepositoryTarget {
-    /// The tenant whose connection reaches the repository.
-    pub tenant: Uuid,
-    pub connection_id: Option<Uuid>,
-    /// `owner/name`.
-    pub repo: String,
-    pub base_branch: String,
-}
+/// and the branch its pull request goes back to: the core's type
+/// (`crate::project_sources`), which the project repository port answers.
+pub use crate::project_sources::RepositoryTarget;
 
 /// The words of a declaration's commit and pull request.
 #[derive(Clone, Debug, PartialEq, Eq)]

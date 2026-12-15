@@ -183,6 +183,13 @@ impl Gear for StudioOrganizationsGear {
             .register::<dyn studio_kit_ports::project::ProjectSources>(Arc::new(
                 crate::project_sources::HubProjectSources(ctx.client_hub()),
             ));
+        // A project's home repository and its files, for a gear that builds
+        // or reads the project's code (the delivery kit's own build): the
+        // core's, so no kit's gear has to run for it (#1199).
+        ctx.client_hub()
+            .register::<dyn crate::project_sources::ProjectRepository>(Arc::new(
+                crate::project_sources::HubProjectRepository(ctx.client_hub()),
+            ));
         // An organization's projects, for a gear that needs every one of them
         // (the components registry): published at init so it is there for
         // every gear's REST phase, whatever the order.
