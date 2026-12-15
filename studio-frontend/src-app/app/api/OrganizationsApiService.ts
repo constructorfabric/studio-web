@@ -74,6 +74,16 @@ export class OrganizationsApiService extends BaseApiService {
   >(({ orgId }) => `/logo?organization_id=${encodeURIComponent(orgId)}`);
 
   /**
+   * Whether an organization is a vendor (ADR-0073 Amendment 4): it shares its
+   * projects' code with companies, and its projects have the tabs that say
+   * `presentation.vendorOnly`. A platform administrator sets it in Admin ›
+   * Organizations.
+   */
+  readonly vendor = this.protocol(RestEndpointProtocol).queryWith<{ vendor: boolean }, { orgId: string }>(
+    ({ orgId }) => `/vendor?organization_id=${encodeURIComponent(orgId)}`
+  );
+
+  /**
    * Create an organization and become its owner.
    *
    * `organization_id` finishes one a previous attempt left half-created; the

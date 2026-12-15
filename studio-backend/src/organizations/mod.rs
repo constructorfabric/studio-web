@@ -33,10 +33,14 @@ mod overview;
 pub(crate) mod project_create;
 mod project_create_rest;
 pub mod project_types;
+/// Whether an organization is a vendor (ADR-0073 Amendment 4).
+pub mod vendor;
 /// The logo document only this gear writes, for the PDP's gear-held list.
 pub use logo::LOGO_METADATA_TYPE;
 /// The subject the organization gear acts as (its project creation run, the logo).
 pub use logo::SERVICE_SUBJECT_ID;
+/// The vendor flag only this gear writes, for the PDP's gear-held list.
+pub use vendor::VENDOR_METADATA_TYPE;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // Where a project stands.
 inventory::submit! {
@@ -186,6 +190,12 @@ impl Gear for StudioOrganizationsGear {
                         ctx.client_hub(),
                     )),
                 )))?;
+                // Whether an organization is a vendor, for a kit's gear
+                // (ADR-0073 Amendment 4).
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::org::OrganizationVendors>(Arc::new(
+                        vendor::Vendors(Arc::clone(&am)),
+                    ));
                 ctx.client_hub()
                     .register::<dyn port::ProjectsOf>(Arc::new(port::TenantTreeProjects::new(am)));
             }

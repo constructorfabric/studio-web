@@ -236,6 +236,16 @@ export interface OrganizationLogo {
   digest: string;
 }
 
+/**
+ * Whether an organization is a vendor (ADR-0073 Amendment 4), as
+ * `GET /studio-organizations/v1/vendor` answers: a vendor may share any of
+ * its projects' code with companies, and its projects show the vendor-only
+ * tabs (Vendor code's Shared with). Only a platform administrator sets it.
+ */
+export interface OrganizationVendor {
+  vendor: boolean;
+}
+
 /** Workspace settings (AM tenant metadata): only what Secrets reads. */
 export interface WorkspaceSettings {
   root_token_ref?: string;

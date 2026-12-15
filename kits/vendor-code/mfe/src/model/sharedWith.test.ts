@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectSource } from '@constructor-studio/mfe-shared';
 import type { VendorSnapshot } from '../api/types';
-import { defaultRefOf, isProductSnapshot, productRepositories, shareRef, sharedCompanies } from './sharedWith';
+import { isProductSnapshot, productRepositories, shareRef, sharedCompanies } from './sharedWith';
 import { publishBody, EMPTY_DRAFT } from './snapshots';
 
 const repo = (full_path: string, connection_id = 'gh', branch?: string): ProjectSource => ({
@@ -27,7 +27,7 @@ const snapshot = (over: Partial<VendorSnapshot>): VendorSnapshot => ({
   ...over,
 });
 
-describe("a Vendor product's repositories", () => {
+describe("a vendor's project's repositories", () => {
   it('are the Sources with a connection and a path, each once', () => {
     expect(
       productRepositories({
@@ -37,17 +37,14 @@ describe("a Vendor product's repositories", () => {
     expect(productRepositories(null)).toEqual([]);
   });
 
-  it('are shared at the default ref, else their branch, else main', () => {
-    expect(shareRef(repo('a/b', 'gh', 'develop'), 'v1.4')).toBe('v1.4');
-    expect(shareRef(repo('a/b', 'gh', 'develop'), '  ')).toBe('develop');
+  it('are shared at their branch, else main', () => {
+    expect(shareRef(repo('a/b', 'gh', 'develop'))).toBe('develop');
+    expect(shareRef(repo('a/b', 'gh', '  '))).toBe('main');
     expect(shareRef(repo('a/b'))).toBe('main');
-    expect(defaultRefOf({ value: { default_ref: ' v2 ' } })).toBe('v2');
-    expect(defaultRefOf({ value: {} })).toBeNull();
-    expect(defaultRefOf(undefined)).toBeNull();
   });
 });
 
-describe("a Vendor product's snapshots", () => {
+describe("a vendor's project's snapshots", () => {
   const repos = [repo('frontend/learn')];
 
   it('are those naming the project, or naming none from one of its repositories through the same connection', () => {

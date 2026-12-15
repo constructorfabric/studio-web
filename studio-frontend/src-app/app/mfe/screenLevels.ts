@@ -58,6 +58,12 @@ export interface LeveledPresentation {
    * project the kit applies to.
    */
   projectTypes?: readonly string[];
+  /**
+   * Shown only where the organization in scope is a vendor (ADR-0073
+   * Amendment 4): a vendor shares any of its projects' code with companies
+   * (Vendor code's Shared with). Not while that is unknown.
+   */
+  vendorOnly?: boolean;
   placement?: string;
   section?: string;
   parentSection?: string;

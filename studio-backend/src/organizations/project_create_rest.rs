@@ -244,12 +244,10 @@ fn type_dto(t: OrgProjectType) -> ProjectTypeKitDto {
     }
 }
 
-/// The built-in project types offered with no organization in view: none a
-/// platform administrator grants one.
+/// The built-in project types offered with no organization in view.
 fn builtin_types() -> impl Iterator<Item = OrgProjectType> {
     project_type_kits()
         .flat_map(|kit| crate::kit_registry::port::types_of(&kit, None, SHELF_BUILTIN))
-        .filter(|t| !t.subtype.granted)
 }
 
 /// The project types `organization` offers (ADR-0073 Amendment 2): the
@@ -1013,9 +1011,9 @@ mod tests {
                 "gears-project",
                 "constructor-research",
                 "mna",
+                "vendor-code",
                 "vendor-code"
-            ],
-            "Vendor code's Vendor product is granted, offered to no organization unasked"
+            ]
         );
         let vendor = &items[3];
         assert_eq!(
@@ -1077,6 +1075,30 @@ mod tests {
             .map(|n| n.done_when.as_deref().unwrap_or(""))
             .collect();
         assert_eq!(done, ["repos", "types", "model", "", "build"]);
+        // Vendor code's second type (ADR-0073 Amendment 4): a plain create,
+        // its repositories connected first thing after.
+        let product = &items[4];
+        assert_eq!(
+            product.type_id,
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~"
+        );
+        assert_eq!(product.name, "Existing product");
+        assert_eq!(product.mode, "modernize");
+        assert!(product.steps.is_empty());
+        let next: Vec<(&str, &str)> = product
+            .next_steps
+            .iter()
+            .map(|n| (n.route.as_str(), n.done_when.as_deref().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            next,
+            [
+                ("/projects/sources", "repos"),
+                ("/projects/specs", "types"),
+                ("/domain-model", "model"),
+                ("/space", "")
+            ]
+        );
     }
 
     #[test]

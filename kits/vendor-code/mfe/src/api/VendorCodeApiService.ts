@@ -3,7 +3,7 @@
  * write, through the gateway (`/cf`) with every gear named in its path: the
  * snapshots (studio-vendor-code), the run that publishes one (studio-tasks),
  * the organizations the caller sees (account-management, studio-user), their
- * Git connections and repositories (studio-connector), and a Vendor product
+ * Git connections and repositories (studio-connector), and a vendor's
  * project's repositories (its `project.config` in account-management). The
  * connector and account paths are mfe-shared's, so they cannot drift from the
  * other screens'.
@@ -25,8 +25,6 @@ import {
   tenantPath,
   type ConnectionListDto,
   type ConnectionTestDto,
-  type DomainQueryRequest,
-  type DomainQueryResult,
   type Me,
   type MetadataEntry,
   type Page,
@@ -135,17 +133,6 @@ export class VendorCodeApiService extends BaseApiService {
   >(({ projectId }) =>
     `${under(ACCOUNTS_API_BASE_URL)}${tenantMetadataPath({ tenantId: projectId, metadataType: PROJECT_CONFIG_TYPE })}`
   );
-
-  /**
-   * The project's object in the organization's model (`POST
-   * /studio-domain-model/v1/query`, a read): a Vendor product's `default_ref`.
-   */
-  projectObject(orgId: string) {
-    return this.protocol(RestEndpointProtocol).mutation<DomainQueryResult, DomainQueryRequest>(
-      'POST',
-      `/studio-domain-model/v1/query?${new URLSearchParams({ organization_id: orgId }).toString()}`
-    );
-  }
 
   /** The organizations the caller is a member of. */
   readonly memberships = this.protocol(RestEndpointProtocol).query<MembershipList>('/studio-user/v1/me/memberships');

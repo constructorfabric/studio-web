@@ -1001,6 +1001,9 @@ inventory::submit! {
         gear: "studio-core",
         type_ids: &[
             crate::organizations::LOGO_METADATA_TYPE,
+            // Whether an organization is a vendor: a platform administrator's
+            // (ADR-0073 Amendment 4).
+            crate::organizations::VENDOR_METADATA_TYPE,
             // Base kits (on the root) and an organization's kits (ADR-0069 §4).
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ],
@@ -1911,6 +1914,7 @@ mod tests {
             crate::usage::BUDGETS_METADATA_TYPE,
             crate::environments::DEPLOYMENTS_METADATA_TYPE,
             crate::organizations::LOGO_METADATA_TYPE,
+            crate::organizations::VENDOR_METADATA_TYPE,
             crate::product::EXPLANATIONS_METADATA_TYPE,
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ];

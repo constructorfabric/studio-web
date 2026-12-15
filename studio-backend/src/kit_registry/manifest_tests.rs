@@ -652,21 +652,15 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
     );
     // Without its own creation a type takes the kit's.
     assert_eq!(subtypes[1].creation_mode(), "modernize");
-    assert!(!subtypes[1].granted);
-    // Vendor code's two: the company's, and the vendor's, granted.
+    // Vendor code's two, offered alike (sharing is the vendor organization's,
+    // ADR-0073 Amendment 4, not a project type's).
     let vendor = project_type_kit("vendor-code").expect("vendor-code");
-    let sides: Vec<(String, bool)> = vendor
+    let names: Vec<String> = vendor
         .project_subtypes()
         .into_iter()
-        .map(|t| (t.name, t.granted))
+        .map(|t| t.name)
         .collect();
-    assert_eq!(
-        sides,
-        [
-            ("Work on vendor code".to_owned(), false),
-            ("Vendor product".to_owned(), true)
-        ]
-    );
+    assert_eq!(names, ["Work on vendor code", "Existing product"]);
     let types: Vec<String> = project_type_kits().map(|k| k.slug).collect();
     assert_eq!(
         types,
@@ -738,7 +732,9 @@ fn a_project_types_creation_is_checked() {
             ),
         )
     };
-    assert!(read_kit_json(&with_types(r#"[{"type": "fund", "granted": true}]"#)).is_ok());
+    assert!(read_kit_json(&with_types(r#"[{"type": "fund"}]"#)).is_ok());
+    // The grant it once took is no field any more (ADR-0073 Amendment 4).
+    assert!(read_kit_json(&with_types(r#"[{"type": "fund", "granted": true}]"#)).is_err());
     assert!(
         read_kit_json(&with_types(r#"[{"type": "nope"}]"#))
             .unwrap_err()

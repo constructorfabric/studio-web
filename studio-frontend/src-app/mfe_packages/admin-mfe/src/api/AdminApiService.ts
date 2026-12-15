@@ -55,6 +55,7 @@ import type {
   OrgInvitation,
   OrgMember,
   OrganizationLogo,
+  OrganizationVendor,
   PersonAlias,
   PersonLogin,
   PlatformIdentity,
@@ -296,6 +297,19 @@ export class AdminApiService extends BaseApiService {
 
   deleteLogo(orgId: string) {
     return this.rest.mutation<void, void>('DELETE', `/studio-organizations/v1/logo?${q({ organization_id: orgId })}`);
+  }
+
+  /** Whether an organization is a vendor (ADR-0073 Amendment 4); anyone who reaches it reads it. */
+  readonly vendor = this.protocol(RestEndpointProtocol).queryWith<OrganizationVendor, { orgId: string }>(
+    ({ orgId }) => `/studio-organizations/v1/vendor?${q({ organization_id: orgId })}`
+  );
+
+  /** Mark an organization a vendor, or not: a platform administrator alone. */
+  setVendor(orgId: string) {
+    return this.rest.mutation<OrganizationVendor, OrganizationVendor>(
+      'PUT',
+      `/studio-organizations/v1/vendor?${q({ organization_id: orgId })}`
+    );
   }
 
   /* ── credstore ── */

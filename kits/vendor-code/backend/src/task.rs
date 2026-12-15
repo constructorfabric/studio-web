@@ -44,8 +44,8 @@ pub struct SnapshotPayload {
     /// The company the snapshot is for, as the record says.
     #[serde(default)]
     pub company: Option<String>,
-    /// The vendor's Vendor product project the snapshot was published from,
-    /// when it was: its "Shared with" tab lists the project's snapshots by it.
+    /// The vendor's project the snapshot was published from, when it was:
+    /// its "Shared with" tab lists the project's snapshots by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<Uuid>,
 }

@@ -15,7 +15,7 @@
  * name, the company's repository) is derived from what was read, so nothing
  * is copied into state behind their back.
  *
- * Opened from a Vendor product project (Project › Shared with, `product`),
+ * Opened from a vendor's project (Project › Shared with, `product`),
  * the source is one of the project's repositories, each through the
  * organization's connection Sources attached it with, at the type's default
  * ref or the repository's branch; the run records the project.
@@ -101,7 +101,7 @@ interface Props {
   onClose: () => void;
   /** A snapshot was queued or its run ended: the list is read again. */
   onChanged: () => void;
-  /** Published from a Vendor product project: its repositories are the sources. */
+  /** Published from a vendor's project: its repositories are the sources. */
   product?: ProductScope;
 }
 
@@ -184,7 +184,7 @@ function PublishForm({ org, orgs, t, onClose, onChanged, product }: Props) {
       (productRepos.length === 1 ? productRepos[0] : null))
     : null;
   const sourceRepository = productRepos ? (productRepo?.full_path ?? '') : draft.sourceRepository;
-  const gitRef = productRepos && !touched.ref ? (productRepo ? shareRef(productRepo, product?.defaultRef) : '') : draft.gitRef;
+  const gitRef = productRepos && !touched.ref ? (productRepo ? shareRef(productRepo) : '') : draft.gitRef;
   const sourceConnectionId = productRepos
     ? (productRepo?.connection_id ?? '')
     : draft.sourceConnectionId || (sourceConns?.length === 1 ? sourceConns[0].id : '');

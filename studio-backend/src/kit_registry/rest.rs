@@ -772,15 +772,6 @@ pub struct CatalogueQuery {
     pub page: PageQuery,
 }
 
-/// The project types a platform administrator granted an organization
-/// (ADR-0073 Amendment 3).
-#[derive(Debug)]
-#[toolkit_macros::api_dto(response)]
-pub struct GrantedProjectTypesDto {
-    /// Their GTS ids (`type_id` of `project-creation-types`).
-    pub granted_types: Vec<String>,
-}
-
 /// One installed kit (ADR-0069 §4).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
@@ -1386,30 +1377,6 @@ async fn delete_organization_kit(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn grant_organization_project_type(
-    OrgCtx(ctx): OrgCtx,
-    Extension(installer): Extension<Arc<KitInstaller>>,
-    Path((kit_slug, type_name)): Path<(String, String)>,
-) -> ApiResult<JsonBody<GrantedProjectTypesDto>> {
-    let granted_types = installer
-        .grant_project_type(&ctx, ctx.subject_tenant_id(), &kit_slug, &type_name, true)
-        .await
-        .map_err(refused)?;
-    Ok(Json(GrantedProjectTypesDto { granted_types }))
-}
-
-async fn revoke_organization_project_type(
-    OrgCtx(ctx): OrgCtx,
-    Extension(installer): Extension<Arc<KitInstaller>>,
-    Path((kit_slug, type_name)): Path<(String, String)>,
-) -> ApiResult<JsonBody<GrantedProjectTypesDto>> {
-    let granted_types = installer
-        .grant_project_type(&ctx, ctx.subject_tenant_id(), &kit_slug, &type_name, false)
-        .await
-        .map_err(refused)?;
-    Ok(Json(GrantedProjectTypesDto { granted_types }))
-}
-
 /// The installer's routes (ADR-0069 §4).
 fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) -> Router {
     router = OperationBuilder::get("/studio-kits/v1/installed-kits")
@@ -1648,77 +1615,6 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
-
-    router = OperationBuilder::put(
-        "/studio-kits/v1/organization-project-types/{kit_slug}/{type_name}",
-    )
-    .operation_id("studio_kits.upsert_organization_project_type")
-    .summary("Grant an organization a project type the platform grants")
-    .description(
-        "A platform administrator only; 403 `PLATFORM_ADMIN_REQUIRED` otherwise. `type_name` is \
-         the name, in the kit's model, of a project type the kit marks `granted` (ADR-0073 \
-         Amendment 3: Vendor code's `vendor-product`, which makes the organization a vendor); any other \
-         is 400. The organization is then offered the type \
-         (`GET /studio-organizations/v1/project-creation-types`). Answers the types granted the \
-         organization.",
-    )
-    .tag("StudioKits")
-    .authenticated()
-    .require_license_features::<License>([])
-    .path_param("kit_slug", "Kit slug")
-    .path_param("type_name", "The project type's name in the kit's model")
-    .query_param_typed(
-        crate::org_scope::PARAM,
-        false,
-        crate::org_scope::PARAM_DOC,
-        "string",
-    )
-    .handler(grant_organization_project_type)
-    .json_response_with_schema::<GrantedProjectTypesDto>(
-        openapi,
-        StatusCode::OK,
-        "The types granted the organization",
-    )
-    .error_400(openapi)
-    .error_401(openapi)
-    .error_403(openapi)
-    .error_404(openapi)
-    .error_500(openapi)
-    .register(router, openapi);
-
-    router = OperationBuilder::delete(
-        "/studio-kits/v1/organization-project-types/{kit_slug}/{type_name}",
-    )
-    .operation_id("studio_kits.delete_organization_project_type")
-    .summary("Take back a project type granted an organization")
-    .description(
-        "A platform administrator only; 403 `PLATFORM_ADMIN_REQUIRED` otherwise. The \
-         organization is no longer offered the type; its projects of the type stay. Answers the \
-         types granted the organization.",
-    )
-    .tag("StudioKits")
-    .authenticated()
-    .require_license_features::<License>([])
-    .path_param("kit_slug", "Kit slug")
-    .path_param("type_name", "The project type's name in the kit's model")
-    .query_param_typed(
-        crate::org_scope::PARAM,
-        false,
-        crate::org_scope::PARAM_DOC,
-        "string",
-    )
-    .handler(revoke_organization_project_type)
-    .json_response_with_schema::<GrantedProjectTypesDto>(
-        openapi,
-        StatusCode::OK,
-        "The types granted the organization",
-    )
-    .error_400(openapi)
-    .error_401(openapi)
-    .error_403(openapi)
-    .error_404(openapi)
-    .error_500(openapi)
-    .register(router, openapi);
 
     OperationBuilder::delete("/studio-kits/v1/organization-kits/{kit_slug}")
         .operation_id("studio_kits.delete_organization_kit")
