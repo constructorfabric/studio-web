@@ -733,8 +733,16 @@ fn a_project_types_creation_is_checked() {
         )
     };
     assert!(read_kit_json(&with_types(r#"[{"type": "fund"}]"#)).is_ok());
-    // The grant it once took is no field any more (ADR-0073 Amendment 4).
-    assert!(read_kit_json(&with_types(r#"[{"type": "fund", "granted": true}]"#)).is_err());
+    // The grant it once took (ADR-0073 Amendment 3) is read and ignored
+    // (Amendment 4): it offers the type to every organization, and is not
+    // written back.
+    let legacy = read_kit_json(&with_types(r#"[{"type": "fund", "granted": true}]"#)).unwrap();
+    assert_eq!(legacy.project_types[0].legacy_granted, Some(true));
+    assert!(
+        !serde_json::to_string(&legacy.project_types[0])
+            .unwrap()
+            .contains("granted")
+    );
     assert!(
         read_kit_json(&with_types(r#"[{"type": "nope"}]"#))
             .unwrap_err()

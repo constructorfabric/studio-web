@@ -934,3 +934,66 @@ async fn a_creation_run_installs_the_project_type_kit_in_its_new_project() {
         Err(Refusal::Forbidden(_))
     ));
 }
+
+/// An organization's document that stored a shelf kit whose `project_types`
+/// said `granted` (ADR-0073 Amendment 3, removed by Amendment 4) still
+/// reads: the field is ignored, and the type is every organization's.
+#[test]
+fn a_stored_shelf_kit_with_a_granted_project_type_still_reads() {
+    use crate::kit_registry::shelf::{KitOrigin, ShelfKit};
+    let manifest = crate::kit_registry::manifest::read_kit_json(
+        r#"{"slug": "deals", "name": "Deals", "levels": ["organization", "project"],
+            "model": {"types": [
+                {"name": "project", "extends": "project", "label": "Deal"},
+                {"name": "fund", "extends": "project", "label": "Fund"}]},
+            "project_types": [{"type": "fund"}]}"#,
+    )
+    .unwrap();
+    let origin = KitOrigin {
+        connection_id: Uuid::from_u128(0xc0),
+        provider: "github".into(),
+        repository: "acme/kits".into(),
+        path: "deals".into(),
+        git_ref: None,
+        commit: "1111111111111111111111111111111111111111".into(),
+        manifest_file: "kit.json".into(),
+        added_by: "a".into(),
+        added_at: "2026-11-16T00:00:00Z".into(),
+        refreshed_at: None,
+    };
+    let kit = ShelfKit {
+        kit: KitDescriptor {
+            slug: "deals".into(),
+            name: "Deals".into(),
+            description: String::new(),
+            publisher: "Acme".into(),
+            visibility: "public".into(),
+            source: "github".into(),
+            repository_url: "https://github.com/acme/kits".into(),
+            default_version: origin.commit.clone(),
+            manifest_path: "deals/kit.json".into(),
+            shelf: crate::kit_registry::service::SHELF_ORGANIZATION.into(),
+            levels: vec!["organization".into(), "project".into()],
+            icon: None,
+        },
+        origin,
+        manifest,
+    };
+    let mut stored = serde_json::to_value(InstalledDocument {
+        shelf: vec![kit],
+        ..InstalledDocument::default()
+    })
+    .unwrap();
+    // As a document written before Amendment 4 holds it.
+    stored["shelf"][0]["manifest"]["project_types"][0]["granted"] = serde_json::json!(true);
+    let read: InstalledDocument = serde_json::from_value(stored).unwrap();
+    let names: Vec<String> = read.shelf[0]
+        .manifest
+        .project_subtypes()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(names, ["Deal", "Fund"]);
+    // Written again, it no longer says `granted`.
+    assert!(!serde_json::to_string(&read).unwrap().contains("granted"));
+}

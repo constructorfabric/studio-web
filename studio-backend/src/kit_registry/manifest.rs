@@ -232,6 +232,12 @@ pub struct ManifestProjectType {
     /// The type's creation; the kit's `project_creation` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_creation: Option<ManifestProjectCreation>,
+    /// Legacy: `granted`, a type offered only where a platform administrator
+    /// granted it (ADR-0073 Amendment 3), removed by Amendment 4. Accepted
+    /// and ignored, so an organization's installed-kits document that stored
+    /// a shelf kit with it stays readable; never written back.
+    #[serde(default, rename = "granted", skip_serializing)]
+    pub legacy_granted: Option<bool>,
 }
 
 /// One next step after a project's creation.
