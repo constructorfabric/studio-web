@@ -39,14 +39,14 @@
     {
       "type": "stat",
       "title": "Tenants (all levels)",
-      "description": "EVERY tenant row in `active`, not organizations — account-management counts the platform root, organizations, workspaces and projects in one gauge. On studio-dev today that is 1 root + 6 organizations + 7 workspaces + 9 projects = 23. Splitting them here is not possible: am_tenants carries only status and self_managed, no depth or tenant type.",
+      "description": "EVERY tenant row in `active`, not organizations — account-management counts the platform root, organizations, workspaces and projects in one gauge. On studio-dev today that is 1 root + 6 organizations + 7 workspaces + 9 projects = 23. Splitting them here is not possible: am_tenants carries only status and self_managed, no depth or tenant type. Every backend process reports the whole inventory, and during a rollout two of them push into the same environment, so each environment is collapsed with max before the environments are added up.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 3,
         "x": 0,
         "y": 0
       },
@@ -84,22 +84,22 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "sum(am_tenants{status=\"active\", env=~\"$env\"})"
+          "expr": "sum(max by (env, self_managed) (am_tenants{status=\"active\", env=~\"$env\"}))"
         }
       ]
     },
     {
       "type": "stat",
-      "title": "With a connection configured",
-      "description": "Tenants that have stored a credential — a repository token, an LLM key. The gap between this and Organizations is how many signed up and stopped.",
+      "title": "Tenants with a stored credential",
+      "description": "Tenants at any level - organization, workspace or project - that hold at least one secret: a repository token, an LLM key. Collapsed with max per environment, for the same reason as the tenant count.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 4,
+        "w": 3,
+        "x": 3,
         "y": 0
       },
       "fieldConfig": {
@@ -136,7 +136,7 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "sum(credstore_tenants_with_secrets{env=~\"$env\"})"
+          "expr": "sum(max by (env) (credstore_tenants_with_secrets{env=~\"$env\"}))"
         }
       ]
     },
@@ -150,8 +150,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 8,
+        "w": 3,
+        "x": 6,
         "y": 0
       },
       "fieldConfig": {
@@ -195,15 +195,15 @@
     {
       "type": "stat",
       "title": "Sign-ins (24h)",
-      "description": "Successful token validations. Sessions, not people: one person signing in twice counts twice.",
+      "description": "Successful Keycloak logins in the trailing 24 hours - password, social broker and SSO-cookie logins alike, in the studio realm. Logins, not people. The sparkline is the same trailing-24h count at each moment, so it falls as old logins leave the window. Needs Keycloak user-event metrics (KC_EVENT_METRICS_USER_ENABLED) and the keycloak scrape job.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 12,
+        "w": 3,
+        "x": 9,
         "y": 0
       },
       "fieldConfig": {
@@ -217,7 +217,8 @@
                 "value": null
               }
             ]
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
@@ -240,22 +241,132 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "sum(increase(authn_request_success_duration_seconds_count{env=~\"$env\"}[24h]))"
+          "expr": "sum(increase(keycloak_user_events_total{env=~\"$env\", realm=\"studio\", event=\"login\", error=\"\"}[24h])) or vector(0)"
         }
       ]
     },
     {
       "type": "stat",
-      "title": "Sign-in failures (24h)",
-      "description": "Rejected authentications. A steady trickle is expired tokens on open tabs; a step change is an IdP problem or a misconfigured client.",
+      "title": "Failed sign-ins (24h)",
+      "description": "Keycloak login attempts that ended in an error - wrong password, disabled user, a broker failure - in the trailing 24 hours. The error is the `error` label; a successful login carries an empty one.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 16,
+        "w": 3,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 20
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "vm"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(keycloak_user_events_total{env=~\"$env\", realm=\"studio\", event=\"login\", error!=\"\"}[24h])) or vector(0)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Authenticated API requests (24h)",
+      "description": "API requests whose bearer token the backend validated, trailing 24 hours. Every authenticated call counts, so this is API activity, not sign-ins: one session makes hundreds. Zero means nobody used the product in the window - health probes carry no token.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "vm"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 15,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "vm"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(authn_request_success_duration_seconds_count{env=~\"$env\"}[24h])) or vector(0)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Rejected API tokens (24h)",
+      "description": "API requests whose bearer token the backend refused - not failed sign-ins. A steady trickle is expired tokens on open tabs; a step change is an IdP problem or a misconfigured client.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "vm"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 18,
         "y": 0
       },
       "fieldConfig": {
@@ -273,7 +384,8 @@
                 "value": 50
               }
             ]
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
@@ -296,22 +408,22 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "sum(increase(authn_request_failure_count_total{env=~\"$env\"}[24h]))"
+          "expr": "sum(increase(authn_request_failure_count_total{env=~\"$env\"}[24h])) or vector(0)"
         }
       ]
     },
     {
       "type": "stat",
-      "title": "IdP reachable",
-      "description": "Keycloak availability as authn sees it. Below 1 means sign-in is degraded for everyone.",
+      "title": "IdP reachable (JWKS circuit)",
+      "description": "The backend's circuit breaker towards Keycloak's key endpoint: 1 while it is closed, 0 while it is open or half-open. Below 1 means token validation cannot refresh keys. It changes only when the breaker changes state, so it says nothing about the login page itself.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 20,
+        "w": 3,
+        "x": 21,
         "y": 0
       },
       "fieldConfig": {
@@ -360,7 +472,7 @@
     {
       "type": "timeseries",
       "title": "What people use",
-      "description": "Requests per product surface, health and docs excluded. Grouped by route template, so `/cf/studio-documents/...` is the documents surface being used rather than one person's click.",
+      "description": "Requests per product surface, health and docs excluded. Grouped by route template, so `/cf/studio-documents/...` is the documents surface being used rather than one person's click. The ten routes are chosen once, over the whole time range, so the legend does not reshuffle at every step.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
@@ -401,7 +513,7 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "topk(10, sum by (http_route) (rate(http_server_request_duration_seconds_count{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\"}[5m])))",
+          "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\"}[5m])) and on (http_route) topk(10, sum by (http_route) (increase(http_server_request_duration_seconds_count{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\"}[$__range] @ end())))",
           "legendFormat": "{{http_route}}"
         }
       ]
@@ -556,7 +668,7 @@
     {
       "type": "timeseries",
       "title": "Slow for them (p95)",
-      "description": "95th percentile per surface, top 5 — the shape over time. For the ranking with traffic beside it, read the table below. Long-lived streams are excluded along with health, so this is ordinary request latency.",
+      "description": "95th percentile per surface, top 5 — the shape over time. For the ranking with traffic beside it, read the table below. Long-lived streams are excluded along with health, so this is ordinary request latency. Only routes with at least 20 requests in the hour: below that a p95 is one slow request, not a trend.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
@@ -597,14 +709,14 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "topk(5, histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[1h]))))",
+          "expr": "topk(5, histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[1h]))) and on (http_route) sum by (http_route) (increase(http_server_request_duration_seconds_count{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[1h])) >= 20)",
           "legendFormat": "{{http_route}}"
         }
       ]
     },
     {
       "type": "timeseries",
-      "title": "Why tokens were rejected",
+      "title": "Rejected tokens per hour, by reason",
       "description": "`expired` is the ordinary one — a tab left open. Anything else is worth a look.",
       "datasource": {
         "type": "prometheus",
@@ -623,7 +735,8 @@
             "drawStyle": "line",
             "lineWidth": 1,
             "fillOpacity": 8
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
@@ -646,7 +759,7 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "sum by (reason) (rate(authn_token_rejection_count_total{env=~\"$env\"}[15m]))",
+          "expr": "sum by (reason) (increase(authn_token_rejection_count_total{env=~\"$env\"}[1h]))",
           "legendFormat": "{{reason}}"
         }
       ]
@@ -695,7 +808,7 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "sum by (sharing) (credstore_secrets{env=~\"$env\"})",
+          "expr": "sum by (sharing) (max by (env, sharing) (credstore_secrets{env=~\"$env\"}))",
           "legendFormat": "{{sharing}}"
         }
       ]
@@ -703,7 +816,7 @@
     {
       "type": "table",
       "title": "Slowest surfaces (24h)",
-      "description": "The same latency as the graph beside it, read the way you actually ask the question: what is slow, and does anybody hit it. A tail on an endpoint nobody calls is a bug to file; the same tail on a hot one is an incident. Sorted by p95 over 24h, so it is stable enough to act on.",
+      "description": "The same latency as the graph beside it, read the way you actually ask the question: what is slow, and does anybody hit it. A tail on an endpoint nobody calls is a bug to file; the same tail on a hot one is an incident. Sorted by p95 over 24h, so it is stable enough to act on. Routes with fewer than 20 requests in the 24 hours are left out of the percentiles.",
       "datasource": {
         "type": "prometheus",
         "uid": "vm"
@@ -809,7 +922,7 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[24h])))",
+          "expr": "histogram_quantile(0.95, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[24h]))) and on (http_route) sum by (http_route) (increase(http_server_request_duration_seconds_count{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[24h])) >= 20",
           "format": "table",
           "instant": true
         },
@@ -820,7 +933,7 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[24h])))",
+          "expr": "histogram_quantile(0.99, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[24h]))) and on (http_route) sum by (http_route) (increase(http_server_request_duration_seconds_count{env=~\"$env\", http_route!~\"/cf/(health|docs.*)\", http_route!~\".*/studio-events/v1/stream|.*/studio-session/v1/ide.*\"}[24h])) >= 20",
           "format": "table",
           "instant": true
         },
@@ -919,7 +1032,7 @@
             "uid": "vm"
           },
           "editorMode": "code",
-          "expr": "max(sum by (container) (rate(container_cpu_cfs_throttled_periods_total{job=\"kubelet-cadvisor\", namespace=~\"studio-($env)\", container!=\"\"}[5m])) / clamp_min(sum by (container) (rate(container_cpu_cfs_periods_total{job=\"kubelet-cadvisor\", namespace=~\"studio-($env)\", container!=\"\"}[5m])), 1))"
+          "expr": "max(sum by (container) (rate(container_cpu_cfs_throttled_periods_total{job=\"kubelet-cadvisor\", namespace=~\"studio-($env)\", container!=\"\"}[5m])) / (sum by (container) (rate(container_cpu_cfs_periods_total{job=\"kubelet-cadvisor\", namespace=~\"studio-($env)\", container!=\"\"}[5m])) > 0))"
         }
       ]
     },

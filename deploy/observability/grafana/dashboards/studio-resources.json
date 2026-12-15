@@ -83,8 +83,8 @@
     },
     {
       "type": "stat",
-      "title": "OOMKilled containers",
-      "description": "Containers whose last termination was the kernel reclaiming memory. Distinct from a crash: the process did nothing wrong, the limit did.",
+      "title": "OOMKills (24h)",
+      "description": "Restarts in the last 24 hours whose last termination was the kernel reclaiming memory. Distinct from a crash: the process did nothing wrong, the limit did. Counted from restarts rather than from the last-terminated reason alone, because that reason is sticky: it stays OOMKilled until the container terminates again for another reason.",
       "datasource": { "type": "prometheus", "uid": "vm" },
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
       "fieldConfig": {
@@ -105,7 +105,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum(kube_pod_container_status_last_terminated_reason{namespace=~\"$namespace\", reason=\"OOMKilled\"}) or vector(0)",
+          "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=~\"$namespace\"}[24h]) * on (namespace, pod, container) group_left max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=~\"$namespace\", reason=\"OOMKilled\"})) or vector(0)",
           "instant": true
         }
       ]
@@ -130,10 +130,11 @@
     {
       "type": "timeseries",
       "title": "CPU by pod",
+      "description": "Cores in use. Read from cAdvisor only: the kubelet's resource endpoint exports the same container_* series, and summing both doubles every pod.",
       "datasource": { "type": "prometheus", "uid": "vm" },
       "gridPos": { "h": 9, "w": 12, "x": 0, "y": 4 },
       "fieldConfig": {
-        "defaults": { "unit": "short", "custom": { "lineWidth": 1, "fillOpacity": 8, "showPoints": "never" } },
+        "defaults": { "unit": "cores", "custom": { "lineWidth": 1, "fillOpacity": 8, "showPoints": "never" } },
         "overrides": []
       },
       "options": {
@@ -144,7 +145,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=~\"$namespace\", container!=\"\"}[5m]))",
+          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{job=\"kubelet-cadvisor\", namespace=~\"$namespace\", container!=\"\"}[5m]))",
           "legendFormat": "{{pod}}"
         }
       ]
@@ -152,7 +153,7 @@
     {
       "type": "timeseries",
       "title": "Memory working set by pod",
-      "description": "Working set, not RSS: this is the number the kubelet compares against the limit when it decides to OOMKill.",
+      "description": "Working set, not RSS: this is the number the kubelet compares against the limit when it decides to OOMKill. cAdvisor only: the kubelet resource endpoint exports the same series, and summing both doubles it.",
       "datasource": { "type": "prometheus", "uid": "vm" },
       "gridPos": { "h": 9, "w": 12, "x": 12, "y": 4 },
       "fieldConfig": {
@@ -167,7 +168,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=~\"$namespace\", container!=\"\"})",
+          "expr": "sum by (pod) (container_memory_working_set_bytes{job=\"kubelet-cadvisor\", namespace=~\"$namespace\", container!=\"\"})",
           "legendFormat": "{{pod}}"
         }
       ]
@@ -201,7 +202,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum by (pod, container) (container_memory_working_set_bytes{namespace=~\"$namespace\", container!=\"\"}) / sum by (pod, container) (kube_pod_container_resource_limits{namespace=~\"$namespace\", resource=\"memory\"})",
+          "expr": "sum by (pod, container) (container_memory_working_set_bytes{job=\"kubelet-cadvisor\", namespace=~\"$namespace\", container!=\"\"}) / sum by (pod, container) (kube_pod_container_resource_limits{namespace=~\"$namespace\", resource=\"memory\"})",
           "legendFormat": "{{pod}}/{{container}}"
         }
       ]
@@ -282,7 +283,7 @@
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "vm" },
-          "expr": "sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace=~\"$namespace\", container!=\"\"}[5m])) / sum by (pod) (rate(container_cpu_cfs_periods_total{namespace=~\"$namespace\", container!=\"\"}[5m]))",
+          "expr": "sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace=~\"$namespace\", container!=\"\"}[5m])) / (sum by (pod) (rate(container_cpu_cfs_periods_total{namespace=~\"$namespace\", container!=\"\"}[5m])) > 0)",
           "legendFormat": "{{pod}}"
         }
       ]

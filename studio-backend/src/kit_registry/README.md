@@ -42,10 +42,10 @@ This README is what you need to work in the directory.
   (Studio AI, the chat panel the shell docks in its sidebar; no route, its
   permissions are studio-llm-proxy's client settings and chat completions) and
   `constructor-research`. Every built-in kit is a base kit by default except
-  those in `OPT_IN_BUILTIN` (`service.rs`): `constructor-research` and
+  those whose `kit.json` says `"opt_in": true`: `constructor-research` and
   `gears-matcher` apply only where an organization (or one project) installs
-  them (or a platform administrator makes one a base kit). The base kits of
-  `ORGANIZATION_REMOVABLE_BASE` (`spec-mapping`) an organization administrator
+  them (or a platform administrator makes one a base kit). The base kits whose
+  `kit.json` says `"organization_removable": true` (`spec-mapping`) an organization administrator
   may uninstall for that organization alone: its document's `removed_base`,
   taken back by installing the kit for it again (ADR-0074). A kit's manifest
   may declare the assembly strategy it provides (`assembly_strategy`,

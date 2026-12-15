@@ -108,6 +108,12 @@ opentelemetry:
     service_name: "studio-backend"
     attributes:
       deployment.environment: "${STUDIO_ENVIRONMENT:-local}"
+      # One process, one series. The OTLP->Prometheus conversion makes this the
+      # `instance` label; without it every backend process writes into the
+      # same series, so during a rollout two processes interleave one counter
+      # (read as a reset each time, which `increase` over-counts) and gauges
+      # summed across processes double. The chart sets it to the pod name.
+      service.instance.id: "${STUDIO_POD_NAME:-local}"
   exporter:
     kind: "otlp_grpc"
     endpoint: "${STUDIO_OTLP_ENDPOINT:-http://alloy-metrics.studio-monitoring.svc.cluster.local:4317}"

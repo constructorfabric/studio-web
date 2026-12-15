@@ -7,12 +7,27 @@
 # task queue's client traits, the Git connections a kit reaches through the
 # ClientHub, and a few small shared shapes. The core re-exports each from
 # where it was before, so core code names them as it always did.
+#
+# Published by git tag, not to a registry (#1200): a release is the tag
+# `studio-kit-ports-v<version>` on this repository, cut by
+# .github/workflows/studio-kit-ports-release.yml once `version` and
+# CHANGELOG.md say it. A kit in its own repository depends on it as
+#   studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.1.0" }
+# Semver as Cargo reads it for 0.x: a change a kit must adapt to raises the
+# minor (0.1 -> 0.2), an addition or a fix the patch. The gears-rust pins
+# below are part of the contract: a kit pins the same exact versions.
 [package]
 name = "studio-kit-ports"
-description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections"
+description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections, MCP tools, access rules, route claims, projects"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.97"
 license = "Apache-2.0"
+repository = "https://github.com/constructorfabric/studio-web"
+homepage = "https://github.com/constructorfabric/studio-web/blob/main/docs/kits-in-their-own-repository.md"
+documentation = "https://github.com/constructorfabric/studio-web/blob/main/docs/design/studio-kits.md"
+keywords = ["constructor-studio", "kit", "ports"]
+# Not on crates.io: released as a git tag of this repository.
 publish = false
 
 [lib]
@@ -28,11 +43,15 @@ test-support = []
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
+# A claimed route's check wraps a gear's router; an MCP tool reaches Studio
+# over HTTP with the caller's own header.
+axum = "0.8"
 inventory = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
-tokio = { version = "1", features = ["sync", "rt"] }
+tokio = { version = "1", features = ["sync", "rt", "time"] }
 tokio-util = "0.7"
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 tracing = "0.1"

@@ -1,0 +1,20 @@
+# Studio Spec Graph: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/lib.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the kit's own
+# crate, spec-graph-kit, beside this file (issues #1158, #1180); `attr` names
+# the file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Spec Graph",
+    description = "A project's documents as a typed graph, checked by deterministic rules and judged by models, through the external spec-graph service.",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "spec-graph-kit",
+        lib = "spec_graph_kit",
+        path = ".",
+        attr = "src/lib.rs",
+    ),
+)

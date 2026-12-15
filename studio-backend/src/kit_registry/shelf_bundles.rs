@@ -66,8 +66,11 @@ impl ShelfLookup for KitInstaller {
             .map_err(|r| anyhow::anyhow!("{r:?}"))?;
         Ok(kit.map(|(holder, k)| PinnedBundles {
             holder,
-            // A kit of another edition (#1157) shows no screens here.
-            packages: if crate::composition::edition_admits(&k.manifest.editions) {
+            // A kit of another edition (#1157), or built for other Studio
+            // versions (#1200), shows no screens here.
+            packages: if crate::composition::edition_admits(&k.manifest.editions)
+                && super::manifest::studio_admits(k.manifest.studio.as_deref())
+            {
                 k.manifest
                     .mfe
                     .iter()

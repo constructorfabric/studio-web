@@ -279,7 +279,7 @@ jobs:
       # A kit's own crate and the ports keep their tests (#1158); `cargo test`
       # above runs only this crate's.
       - name: Test the kit crates
-        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit
+        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt
@@ -395,6 +395,9 @@ jobs:
       # Which screens the build's previews visit and what the stand-in backend
       # answers (scripts/mfe-screen-previews.mjs).
       - run: node --test scripts/mfe-screen-previews.test.mjs
+      # The shell SDK as packages: the manifest each is published with and
+      # how a kit's package.json names a published SDK (#1155).
+      - run: node --test scripts/kit-sdk.test.mjs
       # Glasshouse demo B: push, build in Studio, deploy that build, through
       # the session's delegation helper only (docs/glasshouse/demo-b.md).
       - run: node --test scripts/glasshouse/gear-demo-ship.test.mjs

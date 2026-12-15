@@ -15,7 +15,7 @@
 //!
 //! ```ignore
 //! inventory::submit! {
-//!     crate::studio_authz_plugin::ServiceRule {
+//!     studio_kit_ports::access::ServiceRule {
 //!         gear: "studio-spec-graph",
 //!         subject: config::service_subject,
 //!         resource_types: &[...],
@@ -27,23 +27,11 @@
 use authz_resolver_sdk::EvaluationRequest;
 use uuid::Uuid;
 
-/// One service identity a gear vouches for.
-pub struct ServiceRule {
-    /// The gear that registered it: a switched-off kit's gear vouches for
-    /// nobody.
-    pub gear: &'static str,
-    /// The subject the service's token carries, when this deployment
-    /// configures one. `None` means the rule names nobody and admits nothing.
-    pub subject: fn() -> Option<Uuid>,
-    /// The PDP resource types the service may touch, every action on them.
-    pub resource_types: &'static [&'static str],
-    /// The kit that has to apply where the service acts.
-    pub kit: &'static str,
-}
-
-inventory::collect!(ServiceRule);
-
-/// The rule whose subject made this request, if any.
+///// One service identity a gear vouches for. Defined in
+/// `studio_kit_ports::access`, so a kit's own crate submits the same type
+/// this module collects.
+pub use studio_kit_ports::access::ServiceRule;
+// The rule whose subject made this request, if any.
 pub(super) fn rule_for(request: &EvaluationRequest) -> Option<&'static ServiceRule> {
     // A person is never a service rule's subject, whatever id they carry.
     if request.subject.subject_type.as_deref() == Some("user") {
@@ -130,4 +118,30 @@ pub(super) fn is_gear_held(type_id: &str) -> bool {
 pub trait MirrorSyncSubject: Send + Sync {
     /// The subject the sync's client-credentials token carries.
     async fn subject_id(&self) -> Option<Uuid>;
+}
+
+#[cfg(all(test, feature = "graph"))]
+mod graph_resources_tests {
+    /// A rule names PDP resource types as strings, and today every one is
+    /// graph-storage's (the spec-graph service's rule, from its kit's own
+    /// crate): a rename there would otherwise leave the service refused
+    /// everywhere without a word. A rule naming another gear's types adds
+    /// them here.
+    #[test]
+    fn a_service_rule_names_graph_storages_resource_types() {
+        use graph_storage_sdk::gts::{EDGE_RESOURCE, NODE_RESOURCE, TYPE_RESOURCE};
+        let known = [NODE_RESOURCE, EDGE_RESOURCE, TYPE_RESOURCE];
+        let rules: Vec<&super::ServiceRule> =
+            inventory::iter::<super::ServiceRule>.into_iter().collect();
+        assert!(!rules.is_empty(), "no service rule is registered");
+        for rule in rules {
+            for t in rule.resource_types {
+                assert!(
+                    known.contains(t),
+                    "{}: `{t}` is not one of graph-storage's resource types",
+                    rule.gear
+                );
+            }
+        }
+    }
 }

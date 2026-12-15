@@ -107,6 +107,8 @@ inventory = "0.3"
 tracing = "0.1"
 tokio-util = "0.7"
 toml_edit = "0.25"
+# A kit's `studio` range against this Studio's version (kit_registry::manifest).
+semver = "1"
 utoipa = "5"
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 # Invitation tokens are stored as digests, never as themselves: a read of the
@@ -223,6 +225,8 @@ studio-kit-ports = { path = "crates/studio-kit-ports" }
 # The Vendor code kit's gear, linked by path until the kit's repository
 # publishes it (src/registered_gears.rs names it so the linker keeps it).
 vendor-code-kit = { path = "../kits/vendor-code/backend" }
+# The Spec graph kit's gear (#1180), the same way.
+spec-graph-kit = { path = "../kits/spec-graph/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

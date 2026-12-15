@@ -883,7 +883,7 @@ integrates with.
 
 **Where it sits.** Slug `constructor-research`, name "Constructor Research",
 shelf `builtin`, levels `organization` and `project`. It is the first
-**opt-in built-in kit** (`OPT_IN_BUILTIN` in `service.rs`): compiled in like
+**opt-in built-in kit** (`"opt_in": true` in its `kit.json`): compiled in like
 every built-in kit, but not a base kit by default (ADR-0068 §7, "installed only
 where someone asks for them"). An organization's administrator installs it
 under Organization › Kits, or for one project under Project › Kits (it brings
@@ -1107,7 +1107,7 @@ loses it. Catalogue (`components`) writes no connection any more.
 - [ ] `p2` - **ID**: `cpt-studio-design-kits-mna-entry`
 
 The third built-in project type (studio-web#1024): slug `mna`, name "M&A due
-diligence", level `project`, opt-in (`OPT_IN_BUILTIN`). A deal is a project
+diligence", level `project`, opt-in (`"opt_in": true`). A deal is a project
 of its subtype of Project
 (`gts.cf.studio.domain.project.v1~cf.studio.kit_mna.project.v1~`: target,
 thesis, `deal_phase`, IC date, recommendation, conditions, sign-off), with
@@ -1143,7 +1143,23 @@ for a digest until #1159. Three additions make that usable:
 - **The kit API** (#1155): `kit_api` in `kit.json`, against the backend's
   `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
   `mfe-shared`, the build plugin, and `kit-sdk.json` with the shared modules'
-  versions.
+  versions. A tag `shell-sdk-v<version>` publishes both packages to GitHub
+  Packages as `@constructorfabric/studio-mfe-shared` and
+  `@constructorfabric/studio-frontx-template-shell`, which a kit names by
+  npm alias under their usual names (`.github/workflows/shell-sdk-publish.yml`).
+- **The Studio range** (#1200): `studio` in `kit.json`, a semver range held
+  against the backend's version (`manifest::STUDIO_VERSION`). A shelf kit
+  outside it is not added, not installed, offers no project type and shows
+  no screens (`KIT_STUDIO_INCOMPATIBLE`); none named runs in every Studio.
+- **The backend's ports by git tag** (#1200): a kit's gears are a crate that
+  depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
+  `kits/vendor-code/backend`, `kits/spec-graph/backend`). The ports crate is
+  released as a tag of this repository, `studio-kit-ports-v<version>`
+  (`.github/workflows/studio-kit-ports-release.yml`, the crate's
+  `CHANGELOG.md`), and a kit's repository names it by that tag. A kit's
+  backend still runs only at platform level, linked into Studio's build
+  (ADR-0077 is the gear beside Studio); the ports take a caller and a
+  project, not a layer, so a layered kit model (ADR-0070) fits them.
 
 The guide is `docs/kits-in-their-own-repository.md`.
 

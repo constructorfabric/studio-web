@@ -2,7 +2,7 @@
 //! platform's quota metrics, asked of a [`QuotaResolver`] (ADR-0085 §8).
 //!
 //! - **Opt-in per organization.** The kit is a built-in kit nobody has until
-//!   it is installed (`OPT_IN_BUILTIN`): where it does not apply, everything
+//!   it is installed (`"opt_in": true` in its `kit.json`): where it does not apply, everything
 //!   is admitted and nothing is held. Whether it applies is studio-kits'
 //!   [`KitPresence`]; an answer it cannot give is unavailable (fail closed).
 //! - **No resolver** (`enforce: false`, the default while no client exists):
@@ -28,7 +28,9 @@ use super::resolver::{Denial, LeaseOutcome, QuotaResolver};
 use crate::admission::{AdmissionPort, Allocation, Lease, LimitState, Refusal, Verdict, resources};
 use crate::kit_registry::port::KitPresence;
 
-pub use crate::kit_registry::port::QUOTAS_KIT;
+/// The Limits kit (ADR-0085), whose `kit.json` says it is opt-in: it counts
+/// only for an organization it is installed for.
+pub const QUOTAS_KIT: &str = "quotas";
 
 /// The quota metric type a resource is counted as: a GTS type derived from
 /// the resolver's metric base, owned by Studio (quota-enforcement ADR-0013).

@@ -32,7 +32,7 @@ outlives the product, and a second gear would need a port back into the product
 for every action.
 
 The **kit** is its own (ADR-0072): `gears-matcher`, a built-in kit that is not
-a base kit by default (`OPT_IN_BUILTIN`), levels organization and project,
+a base kit by default (`"opt_in": true`), levels organization and project,
 `requires: ["project-product"]`. It claims (ADR-0071 §1) the gear-match write
 routes and the three MCP tools of §5, brings the Inbox source and the two
 screens, and provides the `gears_matcher` assembly strategy (its manifest's

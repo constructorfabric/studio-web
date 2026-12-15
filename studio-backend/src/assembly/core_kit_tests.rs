@@ -20,12 +20,24 @@
 
 use std::collections::BTreeSet;
 
-use super::manifest::{MODULE_NAME_REFS, MODULE_REFS, MODULE_SLUG_REFS};
+use super::manifest::{KIT_REGISTRY_SLUG_REFS, MODULE_NAME_REFS, MODULE_REFS, MODULE_SLUG_REFS};
 
-/// The kit registry: naming the built-in kits by slug is what it is for
-/// (their manifests, the catalogue, the retired slugs), until a kit
-/// registers its own manifest (ADR-0079 §5).
+/// The kit registry: held to its own, stricter rule
+/// ([`the_kit_registry_names_no_kit`]) instead of the allowlist.
 const REGISTRY: &str = "kit_registry";
+
+/// What the kit registry may still name a built-in kit by, file by file: the
+/// retired slugs' alias table names the kits they resolve to until step 7
+/// of ADR-0071 removes it (#1089). Everything else the registry knows of a
+/// built-in kit it reads from that kit's `kit.json`
+/// (`kit_registry::manifest::BUILTIN_MANIFESTS`, compiled in by path).
+const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
+    ("aliases.rs", "delivery"),
+    ("aliases.rs", "project-domain-model"),
+    ("aliases.rs", "project-git"),
+    ("aliases.rs", "project-lifecycle"),
+    ("aliases.rs", "project-product"),
+];
 
 /// The folders under `src/` that are kits' gears (ADR-0079 §7), and the two
 /// kits' modules the ADR's list predates: `gears_matcher` (the gears-matcher
@@ -48,7 +60,6 @@ const KIT_GEARS: &[&str] = &[
     "quotas",
     "reports",
     "research_emulator",
-    "spec_graph",
     "spec_mapping",
     "spec_quality",
     "studio_theia",
@@ -135,10 +146,12 @@ fn a_kit_crate_names_only_the_ports() {
         .skip(1)
         .filter(|b| crate::kits_layout::is_kit_crate(b))
         .collect();
-    assert!(
-        crates.iter().any(|b| b.ends_with("vendor-code/backend")),
-        "kits/vendor-code/backend is a crate of its own"
-    );
+    for kit in ["vendor-code", "spec-graph"] {
+        assert!(
+            crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
+            "kits/{kit}/backend is a crate of its own"
+        );
+    }
     for backend in crates {
         let manifest = std::fs::read_to_string(backend.join("Cargo.toml")).unwrap();
         // Its manifest without comments: what it depends on.
@@ -304,5 +317,46 @@ fn the_scanner_sees_references_between_modules() {
     assert!(
         has(MODULE_SLUG_REFS, "artifact_ingest", "project-git"),
         "build.rs read no kit slugs in strings"
+    );
+}
+
+/// The kit registry knows no particular kit (epic #1197): a built-in kit's
+/// name, description, levels, icon, whether it is opt-in or removable by an
+/// organization, and what it brings come from its `kit.json`, and a gear
+/// that asks for a kit names it itself. Outside test code, no file of
+/// `kit_registry` has a built-in kit's slug as a string literal, except the
+/// pairs of [`REGISTRY_MAY_NAME`], and a listed pair the code no longer has
+/// fails too, so the list only shrinks.
+#[test]
+fn the_kit_registry_names_no_kit() {
+    let found: BTreeSet<(String, String)> = KIT_REGISTRY_SLUG_REFS
+        .iter()
+        .map(|(f, s)| ((*f).to_owned(), (*s).to_owned()))
+        .collect();
+    let allowed: BTreeSet<(String, String)> = REGISTRY_MAY_NAME
+        .iter()
+        .map(|(f, s)| ((*f).to_owned(), (*s).to_owned()))
+        .collect();
+    let new: Vec<String> = found
+        .difference(&allowed)
+        .map(|(f, s)| format!("kit_registry/{f} -> {s}"))
+        .collect();
+    assert!(
+        new.is_empty(),
+        "kit_registry names a built-in kit by its slug: {new:?}. Say it in the kit's kit.json \
+         (a manifest field the registry reads), or name the kit in the gear that asks for it."
+    );
+    let gone: Vec<String> = allowed
+        .difference(&found)
+        .map(|(f, s)| format!("kit_registry/{f} -> {s}"))
+        .collect();
+    assert!(
+        gone.is_empty(),
+        "REGISTRY_MAY_NAME lists slugs the registry no longer names: {gone:?}. Remove them."
+    );
+    // The scanner reads the registry: the alias table is there until #1089.
+    assert!(
+        MODULE_SLUG_REFS.iter().any(|(from, _)| *from == REGISTRY)
+            == !KIT_REGISTRY_SLUG_REFS.is_empty()
     );
 }

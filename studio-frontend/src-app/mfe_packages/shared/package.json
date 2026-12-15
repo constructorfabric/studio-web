@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "What a Studio micro-frontend shares: data hooks, page frames, grids. Packed for kits in their own repository by scripts/kit-sdk-pack.mjs.",
+  "description": "What a Studio micro-frontend shares: data hooks, page frames, grids. Packed for kits in their own repository by scripts/kit-sdk-pack.mjs, and published on a tag shell-sdk-v* as @constructorfabric/studio-mfe-shared.",
   "files": [
     "src",
     "!src/**/*.test.ts",

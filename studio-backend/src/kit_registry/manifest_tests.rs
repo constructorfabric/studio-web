@@ -733,8 +733,16 @@ fn a_project_types_creation_is_checked() {
         )
     };
     assert!(read_kit_json(&with_types(r#"[{"type": "fund"}]"#)).is_ok());
-    // The grant it once took is no field any more (ADR-0073 Amendment 4).
-    assert!(read_kit_json(&with_types(r#"[{"type": "fund", "granted": true}]"#)).is_err());
+    // The grant it once took (ADR-0073 Amendment 3) is read and ignored
+    // (Amendment 4): it offers the type to every organization, and is not
+    // written back.
+    let legacy = read_kit_json(&with_types(r#"[{"type": "fund", "granted": true}]"#)).unwrap();
+    assert_eq!(legacy.project_types[0].legacy_granted, Some(true));
+    assert!(
+        !serde_json::to_string(&legacy.project_types[0])
+            .unwrap()
+            .contains("granted")
+    );
     assert!(
         read_kit_json(&with_types(r#"[{"type": "nope"}]"#))
             .unwrap_err()
@@ -793,6 +801,33 @@ fn every_built_in_kit_names_its_version() {
             crate::kit_registry::service::BUILTIN_VERSION,
             "builtin/{}.kit.json: a built-in kit is installed at Studio's version until the catalogue reads its own",
             kit.slug
+        );
+    }
+}
+
+/// #1200: a kit's `studio` range, held against a Studio version.
+#[test]
+fn a_studio_range_admits_the_versions_it_names() {
+    assert!(studio_range_admits(None, "0.1.0"));
+    assert!(studio_range_admits(Some(">=0.1.0, <0.3.0"), "0.2.5"));
+    assert!(!studio_range_admits(Some(">=0.1.0, <0.3.0"), "0.3.0"));
+    assert!(studio_range_admits(Some("^0.1"), "0.1.9"));
+    assert!(!studio_range_admits(Some("^0.1"), "0.2.0"));
+    assert!(!studio_range_admits(Some("not a range"), "0.1.0"));
+    // This Studio's own version is one a range can name.
+    assert!(studio_admits(Some(&format!("={STUDIO_VERSION}"))));
+}
+
+/// #1200: every built-in kit that names a `studio` range runs in this Studio:
+/// they are built with it.
+#[test]
+fn every_builtin_kit_runs_in_this_studio() {
+    for m in builtin_manifests_ref() {
+        assert!(
+            studio_admits(m.studio.as_deref()),
+            "{}: `studio` {:?} does not admit {STUDIO_VERSION}",
+            m.slug,
+            m.studio
         );
     }
 }

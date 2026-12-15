@@ -128,6 +128,14 @@ impl Gear for StudioKitsGear {
             .register::<dyn port::KitPresence>(Arc::new(port::InstalledKits::new(Arc::clone(
                 &installer,
             ))) as Arc<dyn port::KitPresence>);
+        // The claimed write routes' check, for a kit whose backend is a crate
+        // of its own (studio_kit_ports::claims): published at init, so it is
+        // there for every gear's REST phase.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::claims::RouteClaims>(Arc::new(gate::HubRouteClaims(
+                ctx.client_hub(),
+            ))
+                as Arc<dyn studio_kit_ports::claims::RouteClaims>);
         // The built-in kits' functions (ADR-0068 §9), each registered in its
         // own module through the kit-runtime port (ADR-0079): started here,
         // their routes mounted in `register_rest`. This gear names none.

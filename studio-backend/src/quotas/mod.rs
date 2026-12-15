@@ -4,7 +4,7 @@
 //! It fills the core's admission port ([`crate::admission`]) with
 //! [`port::QuotaAdmission`]: Studio's resources as quota metrics, asked of the
 //! platform's `quota-resolver` ([`resolver`]). The kit is built-in and opt-in
-//! (`OPT_IN_BUILTIN`): it counts only for an organization it is installed
+//! (`"opt_in": true` in its `kit.json`): it counts only for an organization it is installed
 //! for, and it requires `org-costs`, the kit that meters what is used.
 //!
 //! Phase 1 (ADR-0085 §12): the port, the kit, IDE sessions as the first

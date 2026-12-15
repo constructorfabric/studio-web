@@ -115,7 +115,7 @@ the project's object in the model has it set. The Overview reads that object
 project) only when a pending step names a field. The project path knows
 nothing of a kit's fields, so this is not a path step.
 
-The kit is opt-in (`OPT_IN_BUILTIN`): it applies only to a project created as
+The kit is opt-in (`"opt_in": true` in its `kit.json`): it applies only to a project created as
 a deal, or where somebody installs it for a project. Its level is `project`
 only.
 

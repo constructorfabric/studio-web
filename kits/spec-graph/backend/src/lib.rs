@@ -17,13 +17,18 @@
 //! tools and the write routes, so where it is not installed they answer
 //! `KIT_NOT_INSTALLED` (ADR-0071). The integration's design is the neurosymbolic
 //! repository's `docs/studio-web-integration.md`.
+//!
+//! A crate of its own (issues #1158, #1180): it names the core only through
+//! `studio_kit_ports` -- its kit and API domain, whether it starts, its MCP
+//! tools, the service's access rule, the claimed routes' check, and a project
+//! as a kit reads it.
 
 mod client;
 pub mod config;
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
+    mcp_port::ToolSet {
         gear: "studio-spec-graph",
         order: 40,
         tools: mcp::tools,
@@ -34,7 +39,7 @@ inventory::submit! {
 // client-credentials token reaches graph-storage in a project's tenant
 // (`?tenant=`) where the Spec graph kit applies, and nothing else.
 inventory::submit! {
-    crate::studio_authz_plugin::ServiceRule {
+    access::ServiceRule {
         gear: "studio-spec-graph",
         subject: config::service_subject,
         resource_types: &config::GRAPH_RESOURCES,
@@ -49,6 +54,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::Router;
+use studio_kit_ports::claims::RouteClaims;
+use studio_kit_ports::mcp as mcp_port;
+use studio_kit_ports::{access, composition};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
@@ -66,7 +74,7 @@ pub struct SpecGraphGear {
 impl Gear for SpecGraphGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: SpecGraphConfig = ctx.config_or_default()?;
@@ -113,7 +121,7 @@ impl RestApiCapability for SpecGraphGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !composition::gear_on(Self::MODULE_NAME) {
             return Ok(router);
         }
         let cfg = self.config.get().cloned().unwrap_or_default();
@@ -131,21 +139,23 @@ impl RestApiCapability for SpecGraphGear {
         let router = rest::register_routes(router, openapi, state);
         // The write routes the Spec graph kit claims answer KIT_NOT_INSTALLED
         // without it (ADR-0071 §4): studio-kits' one shared check.
-        Ok(crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-spec-graph",
-        ))
+        let claims = ctx.client_hub().get::<dyn RouteClaims>().map_err(|_| {
+            anyhow::anyhow!(
+                "studio-spec-graph: the kit registry's route claims are not on the ClientHub; \
+                 the writes the Spec graph kit claims would go unchecked"
+            )
+        })?;
+        Ok(claims.with_claimed_routes(router, "studio-spec-graph"))
     }
 }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (ADR-0079 §5), and the core lists no
+// kit's domain.
 inventory::submit! {
-    crate::composition::KitGear {
+    composition::KitGear {
         gear: "studio-spec-graph",
         kit: "spec-graph",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-spec-graph") }
+inventory::submit! { composition::ApiDomain("studio-spec-graph") }

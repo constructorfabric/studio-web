@@ -1,8 +1,9 @@
 # Grafana Alloy — the collector.
 #
 # One Deployment plays both roles the stack needs:
-#   * scraper  — pull-scrapes kubelet/cAdvisor, kube-state-metrics, Traefik and
-#                the CloudNativePG instances, then remote-writes to VictoriaMetrics.
+#   * scraper  — pull-scrapes kubelet/cAdvisor, kube-state-metrics, Traefik,
+#                the CloudNativePG instances and Keycloak, then remote-writes to
+#                VictoriaMetrics.
 #   * receiver — accepts OTLP push on :4317/:4318 from studio-backend and turns
 #                it into the same remote_write stream.
 #
@@ -223,6 +224,51 @@ alloy:
       }
 
       // ─────────────────────────────────────────────────────────────
+      // Keycloak — the management port (:9000, named `management`) serves
+      // /metrics next to the health probes. The image enables metrics and
+      // user-event metrics (keycloak/Dockerfile), which is where sign-ins
+      // come from: `keycloak_user_events_total{event="login", error=""}`.
+      // The backend only ever sees tokens, never a login. Kept on the chart's
+      // own component label, so a Keycloak from another release is not
+      // picked up by accident.
+      // ─────────────────────────────────────────────────────────────
+
+      discovery.relabel "keycloak" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name", "__meta_kubernetes_pod_label_app_kubernetes_io_component"]
+          separator     = ";"
+          regex         = "studio-web;keycloak"
+          action        = "keep"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_port_name"]
+          regex         = "management"
+          action        = "keep"
+        }
+        rule {
+          target_label = "__metrics_path__"
+          replacement  = "/metrics"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "keycloak" {
+        targets         = discovery.relabel.keycloak.output
+        forward_to      = [prometheus.relabel.drop_noise.receiver]
+        job_name        = "keycloak"
+        scrape_interval = "30s"
+      }
+
+      // ─────────────────────────────────────────────────────────────
       // OTLP receiver — studio-backend pushes metrics (and, when enabled,
       // traces) here. Metrics are converted to the Prometheus model and
       // join the same remote_write stream as the scrapes.
@@ -251,15 +297,19 @@ alloy:
         // Resource attributes become labels. Without this the backend's OTLP
         // series carry `job` and `instance` and nothing else — and BOTH
         // application namespaces push to this one collector, so dev's RED
-        // metrics and test's would land on the same series, separable only by
-        // a per-process `instance` uuid. The `deployment.environment` resource
+        // metrics and test's would land on the same series, separable at best
+        // by the pod name in `instance`. The `deployment.environment` resource
         // attribute (config/k8s.yaml, fed by STUDIO_ENVIRONMENT) becomes
         // `deployment_environment`, which the relabel pass below copies to
         // `env` so pushed series are filtered exactly like scraped ones.
         //
         // It converts EVERY resource attribute, which is affordable here: the
-        // backend declares two (service.name, deployment.environment) plus the
-        // toolkit's own, and `instance` already churns per process restart.
+        // backend declares three (service.name, deployment.environment,
+        // service.instance.id) plus the
+        // toolkit's own. `instance` comes from `service.instance.id`, which the
+        // chart sets to the pod name (STUDIO_POD_NAME): one series per process,
+        // a new set per rollout. Before that attribute existed the series had
+        // no `instance` at all, and every process wrote into the same one.
         resource_to_telemetry_conversion = true
 
         forward_to = [prometheus.relabel.drop_noise.receiver]

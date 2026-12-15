@@ -38,8 +38,12 @@ use toolkit_db::secure::{SecureDeleteExt, SecureEntityExt, SecureInsertExt, Secu
 use toolkit_security::AccessScope;
 use uuid::Uuid;
 
-/// The kits that bring the shipped strategies.
-pub use crate::kit_registry::port::{GEARS_MATCHER_KIT, SPEC_MAPPING_KIT};
+/// The Spec mapping kit (ADR-0074), which brings the `spec_mapping`
+/// strategy.
+pub const SPEC_MAPPING_KIT: &str = "spec-mapping";
+/// The Gears matcher kit (ADR-0072), which brings the `gears_matcher`
+/// strategy and runs every service strategy.
+pub const GEARS_MATCHER_KIT: &str = "gears-matcher";
 
 /// The privilege that sets the organization's default: the one that installs
 /// kits, since the default is the Gears matcher kit's setting.

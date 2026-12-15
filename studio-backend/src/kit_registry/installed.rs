@@ -7,7 +7,7 @@
 //!   organization. One document on the platform's root tenant. The built-in
 //!   kits are base kits by default: a built-in kit with no record is installed,
 //!   and removing one records it in `removed_builtin` so it stays removed. The
-//!   opt-in built-in kits ([`super::service::OPT_IN_BUILTIN`]) are not: they
+//!   opt-in built-in kits ([`super::service::is_opt_in_builtin`]) are not: they
 //!   are base kits only once a platform administrator installs one.
 //! * **Organization kits**, installed by an organization administrator (or a
 //!   platform administrator) for that organization only. One document on the
@@ -22,7 +22,7 @@
 //!
 //! An organization cannot uninstall a base kit, and a project neither a base
 //! kit nor an organization kit -- except the base kits of
-//! [`super::service::ORGANIZATION_REMOVABLE_BASE`] (ADR-0074), which an
+//! [`super::service::is_organization_removable_base`] (ADR-0074), which an
 //! organization administrator uninstalls for that organization alone: the
 //! organization's document records it in `removed_base`, and installing the
 //! kit for the organization again takes it back. A kit installed on more than one level is one
@@ -95,7 +95,7 @@ pub struct InstalledDocument {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed_builtin: Vec<String>,
     /// Base kits this organization uninstalled for itself (ADR-0074), of
-    /// those it may ([`super::service::ORGANIZATION_REMOVABLE_BASE`]). Only an
+    /// those it may ([`super::service::is_organization_removable_base`]). Only an
     /// organization's document has any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed_base: Vec<String>,
@@ -1254,7 +1254,7 @@ fn applies(record: &InstalledRecord, catalogue: &[KitDescriptor]) -> bool {
 }
 
 /// Is `kit` a base kit when the root has no record of it: built in, and not
-/// one of the kits an organization asks for ([`super::service::OPT_IN_BUILTIN`]).
+/// one of the kits an organization asks for ([`super::service::is_opt_in_builtin`]).
 fn base_by_default(kit: &KitDescriptor) -> bool {
     kit.shelf == SHELF_BUILTIN && !is_opt_in_builtin(&kit.slug)
 }

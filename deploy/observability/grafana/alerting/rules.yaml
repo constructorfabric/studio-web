@@ -29,10 +29,13 @@ groups:
     folder: Studio
     interval: 1m
     rules:
-      # Traefik in this cluster is scoped to studio-dev and studio-test
-      # (`--providers.kubernetesingress.namespaces=...`), so every service it
-      # reports is one of ours and the query needs no filter — one that matched
-      # nothing would be a rule that never fires, which is worse than no rule.
+      # Traefik serves more than the two application namespaces now (Grafana
+      # itself, design and showcase stands), so the rule is scoped to the
+      # services of studio-dev and studio-test by their Traefik service id
+      # (`<namespace>-<service>-<port>@kubernetes`), the same capture the Edge
+      # board's Namespace dropdown uses. The prefix is checked against the live
+      # series, not assumed: a filter that matched nothing would be a rule that
+      # never fires, which is worse than no rule.
       - uid: studio-edge-5xx
         title: Edge 5xx ratio above 5%
         condition: C
@@ -68,12 +71,12 @@ groups:
               # 0.05 rps is three requests a minute.
               expr: >-
                 (
-                  sum by (service) (rate(traefik_service_requests_total{code=~"5.."}[5m]))
+                  sum by (service) (rate(traefik_service_requests_total{service=~"studio-(dev|test)-.*", code=~"5.."}[5m]))
                   /
-                  clamp_min(sum by (service) (rate(traefik_service_requests_total[5m])), 0.001)
+                  clamp_min(sum by (service) (rate(traefik_service_requests_total{service=~"studio-(dev|test)-.*"}[5m])), 0.001)
                 )
                 and
-                (sum by (service) (rate(traefik_service_requests_total[5m])) > 0.05)
+                (sum by (service) (rate(traefik_service_requests_total{service=~"studio-(dev|test)-.*"}[5m])) > 0.05)
           - refId: B
             datasourceUid: __expr__
             model:

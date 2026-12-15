@@ -67,20 +67,9 @@ pub fn tools_by_gear() -> Vec<(&'static str, sdk::Tool)> {
         .collect()
 }
 
-/// The client and the gateway URL the tools use, once the gear has started.
-static SELF_API: OnceLock<(reqwest::Client, String)> = OnceLock::new();
-
-/// This backend's REST API as the caller of a request, for a gear that
-/// composes an answer from other gears' routes the way the portal composed
-/// it (a project's status, a person's Inbox): the caller's own
-/// `Authorization` header is sent on, so every route's checks apply as they
-/// would to the portal and the composed answer shows no more than they do.
-/// `None` while studio-mcp has not started (it holds the gateway's address)
-/// or the request came without the header.
-pub fn api_as(authorization: Option<axum::http::HeaderValue>) -> Option<sdk::Api> {
-    let (client, url) = SELF_API.get()?;
-    Some(sdk::Api::new(client.clone(), url, Some(authorization?)))
-}
+/// This backend's REST API as the caller of a request: the MCP port's
+/// (`studio_kit_ports::mcp::api_as`), which this gear fills when it starts.
+pub use studio_kit_ports::mcp::api_as;
 
 /// `gears.studio-mcp.config`. Every setting has a default that works in every
 /// profile, and the ones a deployment differs on also read a variable.
@@ -194,7 +183,7 @@ impl Gear for McpGear {
             ])),
             hub: ctx.client_hub(),
         });
-        let _ = SELF_API.set((state.client.clone(), state.api_url.clone()));
+        studio_kit_ports::mcp::set_self_api(state.client.clone(), state.api_url.clone());
         tracing::info!(
             api_url = %state.api_url,
             authorization_server = %state.authorization_server,

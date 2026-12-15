@@ -272,6 +272,17 @@ pub fn with_claimed_routes(
     ))
 }
 
+/// [`with_claimed_routes`] as the kits' port has it
+/// (`studio_kit_ports::claims::RouteClaims`): what a kit's own crate puts on
+/// its router. Published on the ClientHub at this gear's `init`.
+pub struct HubRouteClaims(pub Arc<ClientHub>);
+
+impl studio_kit_ports::claims::RouteClaims for HubRouteClaims {
+    fn with_claimed_routes(&self, router: axum::Router, gear: &'static str) -> axum::Router {
+        with_claimed_routes(router, Arc::clone(&self.0), gear)
+    }
+}
+
 async fn claimed_route(hub: &ClientHub, gear: &str, request: Request, next: Next) -> Response {
     let Some((claim, params)) =
         Claims::builtin().route_match(request.method().as_str(), request.uri().path())

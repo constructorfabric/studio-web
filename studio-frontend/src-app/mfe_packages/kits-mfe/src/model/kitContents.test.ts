@@ -61,10 +61,25 @@ describe('kit contents', () => {
         claims: true,
         calls: true,
         types: ['research-project'],
+        syncOnlyTypes: [],
         tools: ['research_projects'],
       },
-      { gear: 'studio-usage', claims: false, calls: true, types: [], tools: [] },
+      { gear: 'studio-usage', claims: false, calls: true, types: [], syncOnlyTypes: [], tools: [] },
     ]);
+  });
+
+  it('keeps the types of a claim that syncs only where the kit applies apart', () => {
+    const builds: KitContents = {
+      ...EMPTY,
+      gears: [
+        { gear: 'studio-artifact-ingest', types: ['ci-run'], mcp_tools: [], routes: [], sync_only_with_kit: false },
+        { gear: 'studio-artifact-ingest', types: ['product-build'], mcp_tools: [], routes: [], sync_only_with_kit: true },
+      ],
+    };
+    const [use] = gearsOf(builds);
+    // The flag is per claim: only the flagged claim's types sync only where the kit applies.
+    expect(use.types).toEqual(['ci-run']);
+    expect(use.syncOnlyTypes).toEqual(['product-build']);
   });
 
   it('names the archive as the server does: a commit shortened', () => {

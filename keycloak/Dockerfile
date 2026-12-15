@@ -17,6 +17,12 @@ FROM ${KEYCLOAK_IMAGE} AS builder
 ENV KC_DB=postgres
 ENV KC_HEALTH_ENABLED=true
 ENV KC_METRICS_ENABLED=true
+# Sign-ins as a metric: keycloak_user_events_total{realm, event, error} on the
+# management port's /metrics (scraped by deploy/observability/alloy-metrics).
+# Set at build time with the other metrics option, since the server starts
+# --optimized; the deployment repeats it so the two cannot drift silently.
+# The default tag set (realm) keeps cardinality to one series per event/error.
+ENV KC_EVENT_METRICS_USER_ENABLED=true
 ENV KC_VAULT=file
 ENV KC_HTTP_RELATIVE_PATH=/auth
 ENV KC_HTTP_MANAGEMENT_RELATIVE_PATH=/

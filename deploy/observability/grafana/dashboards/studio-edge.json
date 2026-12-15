@@ -205,7 +205,7 @@
     {
       "type": "timeseries",
       "title": "Traefik exporter up (cluster-wide)",
-      "description": "An instant view per pod: a replaced replica drops off the graph instead of showing as falsely up.",
+      "description": "One line per Traefik pod, discovered per pod: a replaced replica drops off the graph instead of showing as falsely up.",
       "datasource": { "type": "prometheus", "uid": "vm" },
       "gridPos": { "h": 6, "w": 24, "x": 0, "y": 22 },
       "fieldConfig": {
