@@ -24,7 +24,8 @@ The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
   and the queue's client traits (`TaskQueue`, `RecentRuns`).
 - `git`: `GitConnections` and `GitConnection`, published by the core's
   studio-connector.
-- `org`: `acting_in_org`.
+- `org`: `acting_in`, `acting_in_org`, and `OrganizationVendors` (whether an
+  organization is a vendor; filled by the core's studio-organizations, #1196).
 - `pagination`: `PageQuery`.
 - `mcp`: the MCP port, `ToolSet`, `Instruction`, `Tool`, `Run`, `Effect`,
   `Api`, and `api_as` (filled by the core's studio-mcp).
