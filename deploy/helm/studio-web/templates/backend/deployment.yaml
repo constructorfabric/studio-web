@@ -269,6 +269,10 @@ spec:
             # reads as null.
             - name: STUDIO_ORG_MAX_OWNED
               value: {{ .Values.backend.organizations.maxOwned | quote }}
+            # The sandbox tenant studio-organizations seeds: the brokers'
+            # tenant_id (global.sandboxTenantId).
+            - name: STUDIO_SANDBOX_TENANT_ID
+              value: {{ .Values.global.sandboxTenantId | quote }}
             # The GitLab the realm brokers sign-ins from: where studio-user
             # looks a GitLab user's photo up (`studio-user.gitlab_url`). Unset,
             # the gear asks gitlab.com.

@@ -319,6 +319,11 @@ pub fn config_declared_types() -> Vec<(&'static str, &'static str)> {
             "account-management",
             "gts.cf.core.am.tenant_type.v1~cf.studio.tenant.project.v1~",
         ),
+        // The sandbox tenant studio-organizations seeds (`organizations::sandbox`).
+        (
+            "studio-organizations",
+            crate::organizations::sandbox::SANDBOX_TENANT_TYPE,
+        ),
         (
             "studio-workspace-settings",
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.workspace.settings.v1~",

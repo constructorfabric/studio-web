@@ -8,6 +8,13 @@ global:
   customDomains: []
   environmentName: "dev"
   environmentType: "prod" # policy: default reflects production behavior
+  # The sandbox tenant: the tenant_id the realm's brokers (Constructor,
+  # GitLab; keycloak/*_SSO.md) put in a new person's token, and the tenant
+  # studio-organizations seeds at start so that id exists (not an
+  # organization; it reaches nothing). One value for both: the brokers'
+  # `keycloak.*Idp.tenantId` default to it, the backend reads it as
+  # STUDIO_SANDBOX_TENANT_ID (config/k8s.yaml `studio-organizations`).
+  sandboxTenantId: "00000000-0000-0000-0000-000000000002"
 
 backend:
   image:
@@ -904,8 +911,9 @@ keycloak:
     clientId: ""           # the client registered at that IdP
     displayName: "Constructor"
     # The tenant_id a new Constructor user gets: Studio refuses a token
-    # without one. The sandbox tenant, as the github broker's mapper sets.
-    tenantId: "00000000-0000-0000-0000-000000000002"
+    # without one. Empty: the sandbox tenant (`global.sandboxTenantId`), as
+    # the github broker's mapper sets.
+    tenantId: ""
     # How long the Job waits for Keycloak to accept the admin sign-in.
     waitSeconds: 600
     resources:
@@ -928,8 +936,9 @@ keycloak:
     clientId: ""           # the GitLab OAuth application's Application ID
     displayName: "GitLab"
     # The tenant_id a new GitLab user gets: Studio refuses a token without
-    # one. The sandbox tenant, as the github broker's mapper sets.
-    tenantId: "00000000-0000-0000-0000-000000000002"
+    # one. Empty: the sandbox tenant (`global.sandboxTenantId`), as the github
+    # broker's mapper sets.
+    tenantId: ""
     # How long the Job waits for Keycloak to accept the admin sign-in.
     waitSeconds: 600
     resources:

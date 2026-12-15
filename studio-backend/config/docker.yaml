@@ -276,6 +276,19 @@ gears:
           x-gts-traits:
             allowed_parent_types: ["gts.cf.core.am.tenant_type.v1~cf.studio.tenant.organization.v1~"]
             idp_provisioning: false
+        # The sandbox tenant (src/organizations/sandbox.rs): the home the realm's
+        # brokers put in a new person's token, seeded at start by
+        # studio-organizations. Not an organization, and no type admits it as a
+        # parent, so it never holds a workspace or a project.
+        - "$id": "gts://gts.cf.core.am.tenant_type.v1~cf.studio.tenant.sandbox.v1~"
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio sandbox tenant (a brokered sign-in's home; not an organization)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_type.v1~"
+          x-gts-traits:
+            allowed_parent_types: ["gts.cf.core.am.tenant_type.v1~cf.core.am.platform.v1~"]
+            idp_provisioning: false
         # Studio project tenant: a project is its own codebase context (sources,
         # IDE session, artifact graph, spec-quality) — all of which are already
         # tenant-scoped, so the id of this tenant is what the session/ingest/

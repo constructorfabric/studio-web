@@ -33,6 +33,10 @@
       "type_id": "gts.cf.core.am.tenant_type.v1~cf.studio.tenant.project.v1~"
     },
     {
+      "gear": "studio-organizations",
+      "type_id": "gts.cf.core.am.tenant_type.v1~cf.studio.tenant.sandbox.v1~"
+    },
+    {
       "gear": "studio-workspace-settings",
       "type_id": "gts.cf.core.am.tenant_metadata.v1~cf.studio.workspace.settings.v1~"
     },
