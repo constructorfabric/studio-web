@@ -5472,6 +5472,91 @@
     },
     {
       "method": "GET",
+      "path": "/studio-vendor-code/v1/share-inbox",
+      "operation_id": "studio_vendor_code.list_inbox_share_invitations",
+      "tag": "StudioVendorCode",
+      "summary": "The caller's share invitations, as Inbox items",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareInboxDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-vendor-code/v1/share-invitations",
+      "operation_id": "studio_vendor_code.list_share_invitations",
+      "tag": "StudioVendorCode",
+      "summary": "The shares a company organization received",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-vendor-code/v1/shares",
+      "operation_id": "studio_vendor_code.list_shares",
+      "tag": "StudioVendorCode",
+      "summary": "The shares a vendor organization gives, or one project's",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-vendor-code/v1/shares/{share_id}",
+      "operation_id": "studio_vendor_code.get_share",
+      "tag": "StudioVendorCode",
+      "summary": "One project share, from the vendor's side or the company's",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/versions",
+      "operation_id": "studio_vendor_code.list_share_versions",
+      "tag": "StudioVendorCode",
+      "summary": "A share's versions, newest first",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareVersionListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-vendor-code/v1/snapshots",
       "operation_id": "studio_vendor_code.list_snapshots",
       "tag": "StudioVendorCode",
@@ -9101,6 +9186,97 @@
     },
     {
       "method": "POST",
+      "path": "/studio-vendor-code/v1/shares",
+      "operation_id": "studio_vendor_code.start_share",
+      "tag": "StudioVendorCode",
+      "summary": "Start sharing a vendor's project with a company organization",
+      "authenticated": true,
+      "request": "ProjectShareStartRequest",
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/accept",
+      "operation_id": "studio_vendor_code.accept_share",
+      "tag": "StudioVendorCode",
+      "summary": "Accept a project share, as an owner of the company organization",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/decline",
+      "operation_id": "studio_vendor_code.decline_share",
+      "tag": "StudioVendorCode",
+      "summary": "Decline a project share, as an owner of the company organization",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/revoke",
+      "operation_id": "studio_vendor_code.revoke_share",
+      "tag": "StudioVendorCode",
+      "summary": "Revoke a project share",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/versions",
+      "operation_id": "studio_vendor_code.create_share_version",
+      "tag": "StudioVendorCode",
+      "summary": "Publish a share's next version",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareVersionDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-vendor-code/v1/snapshots",
       "operation_id": "studio_vendor_code.create_snapshot",
       "tag": "StudioVendorCode",
@@ -10325,6 +10501,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/parts",
+      "operation_id": "studio_vendor_code.update_share_parts",
+      "tag": "StudioVendorCode",
+      "summary": "Change what a share's next version copies",
+      "authenticated": true,
+      "request": "ProjectShareSelectRequest",
+      "responses": [
+        "ProjectShareDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     }
