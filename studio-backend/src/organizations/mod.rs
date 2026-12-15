@@ -57,6 +57,7 @@ mod rest;
 /// The rollup counts port: what kits count per project for its row (ADR-0079).
 mod rollup_port;
 pub mod rollups;
+pub mod sandbox;
 pub mod sdk;
 mod service;
 pub(crate) mod status;
@@ -116,6 +117,18 @@ pub struct StudioOrganizationsConfig {
     /// appointment never counts against it (ADR-0051 §2).
     #[serde(default)]
     pub max_owned: Option<usize>,
+
+    /// The sandbox tenant (`sandbox.rs`): the home the realm's brokers give a
+    /// person they admit, seeded at start. The same id as the brokers'
+    /// `tenantId` (chart value `sandboxTenantId`). Blank: none is seeded. A
+    /// value that does not parse seeds none and leaves the rest of this
+    /// configuration as it is.
+    #[serde(default = "default_sandbox_tenant_id")]
+    pub sandbox_tenant_id: String,
+}
+
+fn default_sandbox_tenant_id() -> String {
+    sandbox::DEFAULT_SANDBOX_TENANT_ID.to_string()
 }
 
 impl Default for StudioOrganizationsConfig {
@@ -123,6 +136,7 @@ impl Default for StudioOrganizationsConfig {
         Self {
             self_service: Creation::Open,
             max_owned: None,
+            sandbox_tenant_id: default_sandbox_tenant_id(),
         }
     }
 }
@@ -158,6 +172,7 @@ impl Gear for StudioOrganizationsGear {
                 StudioOrganizationsConfig {
                     self_service: Creation::Off,
                     max_owned: None,
+                    sandbox_tenant_id: default_sandbox_tenant_id(),
                 }
             }
         };
@@ -186,8 +201,17 @@ impl Gear for StudioOrganizationsGear {
         // An organization's projects, for a gear that needs every one of them
         // (the components registry): published at init so it is there for
         // every gear's REST phase, whatever the order.
+        let sandbox = sandbox::configured(&cfg.sandbox_tenant_id, PLATFORM_ROOT_TENANT_ID)
+            .unwrap_or_else(|error| {
+                warn!("studio-organizations: no sandbox tenant is seeded: {error:#}");
+                None
+            });
         match ctx.client_hub().get::<dyn AccountManagementClient>() {
             Ok(am) => {
+                // The home a broker's sign-in carries, made to exist.
+                if let Some(id) = sandbox {
+                    sandbox::spawn(Arc::clone(&am), PLATFORM_ROOT_TENANT_ID, id);
+                }
                 // A project's creation, as one background run (studio-tasks'
                 // registry is process-global, so the order of init does not
                 // matter).
