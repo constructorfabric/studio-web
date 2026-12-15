@@ -923,5 +923,22 @@
   "prof_connect_github": "Connect a personal GitHub account",
   "int_add_personal": "Add personal connection",
   "int_add_for_org": "Add connection for {organization}",
-  "help_label": "About this tab"
+  "help_label": "About this tab",
+  "git_space_title": "Git spaces",
+  "git_space_about": "An organization's owner asks for its own place in the installation Git; once approved, Studio creates a private Gitea organization, a service user with its token, and the organization's connection.",
+  "git_space_installation": "Installation Git: {label} {url}",
+  "git_space_from_secret": "from the deployment's Secret",
+  "git_space_no_installation": "No installation Git is connected, so no organization can ask for a Git space.",
+  "git_space_auto_approve": "Approve requests automatically",
+  "git_space_none": "No organization has asked for a Git space.",
+  "git_space_approve": "Approve",
+  "git_space_retry": "Retry",
+  "git_space_reject": "Reject",
+  "git_space_reject_reason": "Why it is rejected",
+  "git_space_reason": "Reason: {reason}",
+  "git_space_status_pending": "waiting",
+  "git_space_status_provisioning": "being set up",
+  "git_space_status_ready": "ready",
+  "git_space_status_failed": "stopped",
+  "git_space_status_rejected": "rejected"
 }

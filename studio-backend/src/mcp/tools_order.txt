@@ -60,6 +60,12 @@ studio-organizations project_sources_set
 studio-artifact-ingest project_source_detach
 studio-connector project_connections
 studio-connector connection_repositories
+studio-connector git_space_status
+studio-connector git_space_request
+studio-connector git_space_requests
+studio-connector git_space_decide
+studio-connector git_space_settings
+studio-connector git_space_settings_set
 studio-product product_description
 studio-product product_description_revisions
 studio-product product_description_revision

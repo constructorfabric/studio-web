@@ -18,6 +18,13 @@ import {
   DOMAIN_MODEL_PATH,
   domainTypes,
   gateway,
+  gitSpaceRequestsPath,
+  type GitSpaceDecisionBody,
+  type GitSpaceRequestDto,
+  type GitSpaceRequestListDto,
+  type GitSpaceSettingsBody,
+  type GitSpaceSettingsDto,
+  type GitSpaceStatus,
   readColleagues,
   readOrgMembers,
   withQuery,
@@ -346,6 +353,27 @@ export class AdminApiService extends BaseApiService {
 
   readonly connections = this.protocol(RestEndpointProtocol).queryWith<{ items: Connection[] }, { tenant: string }>(
     ({ tenant }) => `/studio-connector/v1/connections?${q({ tenant })}`
+  );
+
+  /* ── studio-connector: Git spaces (ADR-0087) ── */
+
+  /** Every organization's Git space request; a platform administrator's. */
+  readonly gitSpaceRequests = this.protocol(RestEndpointProtocol).queryWith<GitSpaceRequestListDto, { status?: GitSpaceStatus }>(
+    ({ status }) => `/studio-connector/v1${gitSpaceRequestsPath(status)}`
+  );
+
+  /** Approve (or retry) or reject a request. */
+  readonly decideGitSpace = this.protocol(RestEndpointProtocol).mutation<GitSpaceRequestDto, GitSpaceDecisionBody>(
+    'POST',
+    '/studio-connector/v1/git-space-requests/decide'
+  );
+
+  /** The installation Git and whether requests are approved automatically. */
+  readonly gitSpaceSettings = this.protocol(RestEndpointProtocol).query<GitSpaceSettingsDto>('/studio-connector/v1/git-space-settings');
+
+  readonly setGitSpaceSettings = this.protocol(RestEndpointProtocol).mutation<GitSpaceSettingsDto, GitSpaceSettingsBody>(
+    'PUT',
+    '/studio-connector/v1/git-space-settings'
   );
 
   /* ── studio-connector: Integrations ── */

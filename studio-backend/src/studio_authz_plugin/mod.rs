@@ -1915,6 +1915,7 @@ mod tests {
             crate::environments::DEPLOYMENTS_METADATA_TYPE,
             crate::organizations::LOGO_METADATA_TYPE,
             crate::organizations::VENDOR_METADATA_TYPE,
+            crate::connectors::git_space::GIT_SPACES_METADATA_TYPE,
             crate::product::EXPLANATIONS_METADATA_TYPE,
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ];

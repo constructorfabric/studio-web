@@ -3,6 +3,8 @@ import {
   CONNECTORS_API_BASE_URL,
   connectionTestPath,
   connectionsPath,
+  gitSpacePath,
+  gitSpaceRequestsPath,
   repositoriesPath,
   sendMessagePath,
   targetsPath,
@@ -72,5 +74,13 @@ describe('studio-connector paths', () => {
     expect(sendMessagePath({ connectionId: 'c/1', tenantId: 'a b&c' })).toBe(
       '/connections/c%2F1/messages?tenant=a%20b%26c'
     );
+  });
+});
+
+describe('Git space paths (ADR-0087)', () => {
+  it('names the organization in the query', () => {
+    expect(gitSpacePath('o 1')).toBe('/git-space?organization_id=o%201');
+    expect(gitSpaceRequestsPath()).toBe('/git-space-requests');
+    expect(gitSpaceRequestsPath('pending')).toBe('/git-space-requests?status=pending');
   });
 });

@@ -182,6 +182,26 @@ backend:
   # needs nothing here; the cluster's egress still has to reach it.
   connections:
     privateHosts: []
+  # The installation Git (Glasshouse, ADR-0087): connected from a Secret at
+  # every start, never typed in. Studio keeps one platform connection,
+  # "Installation Git", from `url` and `token` (the token reads and writes
+  # repositories: write:repository, write:organization, read:user), and Git
+  # spaces are provisioned through it once a platform administrator approves an
+  # organization's request. Provisioning needs Gitea's admin API: give either
+  # `adminTokenKey` (a token with write:admin) or the site administrator's
+  # `usernameKey`/`passwordKey`, with which Studio makes its own
+  # `studio-provisioner` token at start (the password is never stored). A key
+  # the Secret lacks is left out. Nothing is rendered while `enabled` is false.
+  installationGit:
+    enabled: false
+    kind: gitea
+    existingSecret: ""
+    urlKey: url
+    tokenKey: token
+    usernameKey: username
+    passwordKey: password
+    adminTokenKey: admin_token
+    orgKey: org
   # Knowledge-graph embeddings (graph-storage gear). ONE provider per
   # deployment; switching it over a populated graph blocks vector search until
   # the graph is re-embedded, and the backend logs that at boot.

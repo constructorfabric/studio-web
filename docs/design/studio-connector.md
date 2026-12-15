@@ -611,6 +611,12 @@ None. The catalogue is account-management tenant metadata
 (`cpt-studio-entity-connection`) and the tokens are credstore secrets, so the
 gear has no database and no `database:` block.
 
+Git spaces ([ADR-0087](../adr/0087-an-organization-asks-for-a-git-space-and-studio-provisions-it.md))
+keep their ledger the same way: one gear-held metadata row on the platform
+root, `cf.studio.connector.git_spaces.v1` (the installation Git, whether to
+approve automatically, every organization's request and its provisioning
+progress), and the `studio-provisioner` admin token in credstore.
+
 ### 3.8 Deployment Topology
 
 In-process in the one `studio-backend` binary: gear `studio-connector`,
@@ -631,5 +637,5 @@ getting each one, sending, and what the drivers do not do.
 
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
-- **ADRs**: [ADR-0012](../adr/0012-self-service-identity-resolution.md), [ADR-0025](../adr/0025-the-person-is-the-key-not-the-login.md)
+- **ADRs**: [ADR-0012](../adr/0012-self-service-identity-resolution.md), [ADR-0025](../adr/0025-the-person-is-the-key-not-the-login.md), [ADR-0087](../adr/0087-an-organization-asks-for-a-git-space-and-studio-provisions-it.md)
 - **Code**: [`studio-backend/src/connectors/`](../../studio-backend/src/connectors/)

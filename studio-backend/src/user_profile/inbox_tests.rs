@@ -150,6 +150,8 @@ async fn backend() -> (Api, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
                     "items": [pull(&format!("p-{ws}"))], "total": 1, "members_known": true}),
                 "/studio-tasks/v1/runs" => json!({"items": []}),
                 "/studio-domain-model/v1/query" => json!({"items": []}),
+                // Not a platform administrator's Inbox: no Git space request.
+                "/studio-connector/v1/git-space-requests" => json!({"items": [], "total": 0}),
                 _ => {
                     return (
                         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -459,4 +461,20 @@ fn an_item_of_studio_s_own_source_names_its_kit_and_keeps_its_key() {
     // Without an owner, an item stays the shell's.
     let reviews = owned_by(reviews, None);
     assert!(reviews[0].kit.is_none());
+}
+
+#[test]
+fn a_pending_git_space_request_waits_on_the_platform_administrator() {
+    let items = git_space_items(&[serde_json::json!({
+        "organization_id": "o1", "organization_name": "Acme",
+        "requested_at": "2026-12-15T10:00:00Z", "status": "pending"
+    })]);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].source, "git-space-requests");
+    assert_eq!(items[0].key, "git-space:o1@2026-12-15T10:00:00Z");
+    assert_eq!(
+        items[0].title,
+        "Approve a Git space for Acme (Admin › Organizations)"
+    );
+    assert!(items[0].kit.is_none());
 }

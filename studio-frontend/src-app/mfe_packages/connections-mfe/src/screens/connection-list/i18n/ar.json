@@ -28,5 +28,18 @@
   "count_two": "اتصالان ({count})",
   "count_few": "{count} اتصالات",
   "count_many": "{count} اتصالًا",
-  "count_other": "{count} اتصال"
+  "count_other": "{count} اتصال",
+  "git_space_title": "مساحة Git",
+  "git_space_ask": "طلب مساحة Git",
+  "git_space_ask_again": "اطلب مرة أخرى",
+  "git_space_ask_failed": "تعذّر إرسال الطلب.",
+  "git_space_owner_only": "مالك المؤسسة وحده يمكنه طلب مساحة Git.",
+  "git_space_ask_line": "اطلب من المنصة مكانًا خاصًا بهذه المؤسسة في Git الخاص بالتثبيت. بعد موافقة مسؤول المنصة، ينشئه Studio ويضيف اتصاله هنا.",
+  "git_space_pending": "تم الطلب. بانتظار موافقة مسؤول المنصة.",
+  "git_space_provisioning": "تمت الموافقة. يقوم Studio بإعداد مساحة Git واتصالها.",
+  "git_space_ready": "جاهزة. اتصال مساحة Git الخاصة بالمؤسسة موجود في القائمة أدناه.",
+  "git_space_ready_org": "المؤسسة في Git الخاص بالتثبيت: {org}",
+  "git_space_failed": "توقف إعداد مساحة Git. يمكن لمسؤول المنصة إعادة المحاولة.",
+  "git_space_rejected": "تم رفض الطلب. يمكنك الطلب مرة أخرى.",
+  "git_space_reason": "السبب: {reason}"
 }

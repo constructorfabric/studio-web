@@ -136,6 +136,33 @@ pub fn failed_run_items(runs: Vec<Value>, me: &str, now: OffsetDateTime) -> Vec<
         .collect()
 }
 
+/// Pending Git space requests (`GET /studio-connector/v1/git-space-requests`
+/// items) as items of the platform administrator's: the shell's own source,
+/// answered in Admin › Organizations. One comes back when it is asked again.
+pub fn git_space_items(requests: &[Value]) -> Vec<Item> {
+    use crate::connectors::git_space::{INBOX_SOURCE, inbox_title};
+    requests
+        .iter()
+        .map(|r| Item {
+            key: format!(
+                "git-space:{}@{}",
+                r["organization_id"].as_str().unwrap_or_default(),
+                r["requested_at"].as_str().unwrap_or_default()
+            ),
+            source: INBOX_SOURCE.to_owned(),
+            kit: None,
+            workspace_id: String::new(),
+            workspace_name: String::new(),
+            title: inbox_title(r),
+            url: None,
+            due_at: None,
+            overdue: false,
+            record: r.clone(),
+            destination: None,
+        })
+        .collect()
+}
+
 /// The string a kit's source query names the person by.
 pub const ME: &str = "$me";
 
@@ -585,7 +612,10 @@ pub async fn read(
     }
     let runs = api.get("/studio-tasks/v1/runs", &rq);
     let kits = kit_sources(api, me, org, &spaces, listed.as_deref().unwrap_or_default());
-    let (per, runs, kits) = tokio::join!(per, runs, kits);
+    // Git space requests waiting on a platform administrator (ADR-0087); a
+    // caller who is not one is refused the list and has none.
+    let git_spaces = crate::connectors::git_space::pending_requests(api);
+    let (per, runs, kits, git_spaces) = tokio::join!(per, runs, kits, git_spaces);
     let mut members_known = true;
     let mut by_source: Vec<Vec<Item>> = sources.iter().map(|_| Vec::new()).collect();
     for (id, name, rows) in per {
@@ -608,6 +638,14 @@ pub async fn read(
             OffsetDateTime::now_utc(),
         )),
         Err(e) => unread.push(format!("{FAILED_RUNS}: {}", e.0)),
+    }
+    match git_spaces {
+        Ok(requests) => items.extend(git_space_items(&requests)),
+        Err(e) => unread.push(format!(
+            "{}: {}",
+            crate::connectors::git_space::INBOX_SOURCE,
+            e.0
+        )),
     }
     // The kits' items after the shell's own.
     items.extend(kits.items);

@@ -950,5 +950,22 @@
   "prof_connect_github": "Подключить личный аккаунт GitHub",
   "int_add_personal": "Добавить личное подключение",
   "int_add_for_org": "Добавить подключение для {organization}",
-  "help_label": "Об этой вкладке"
+  "help_label": "Об этой вкладке",
+  "git_space_title": "Git-пространства",
+  "git_space_about": "Владелец организации запрашивает собственное место в Git установки; после одобрения Studio создаёт приватную организацию в Gitea, служебного пользователя с его токеном и подключение организации.",
+  "git_space_installation": "Git установки: {label} {url}",
+  "git_space_from_secret": "из Secret развёртывания",
+  "git_space_no_installation": "Git установки не подключён, поэтому ни одна организация не может запросить Git-пространство.",
+  "git_space_auto_approve": "Одобрять запросы автоматически",
+  "git_space_none": "Ни одна организация не запрашивала Git-пространство.",
+  "git_space_approve": "Одобрить",
+  "git_space_retry": "Повторить",
+  "git_space_reject": "Отклонить",
+  "git_space_reject_reason": "Причина отклонения",
+  "git_space_reason": "Причина: {reason}",
+  "git_space_status_pending": "ожидает",
+  "git_space_status_provisioning": "настраивается",
+  "git_space_status_ready": "готово",
+  "git_space_status_failed": "остановлено",
+  "git_space_status_rejected": "отклонено"
 }

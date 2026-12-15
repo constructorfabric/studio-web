@@ -37,6 +37,7 @@ pub(crate) mod clone;
 mod discord;
 mod driver;
 pub(crate) mod gear_repository; // a repository of gears a tier reads (ADR-0046)
+pub(crate) mod git_space; // an organization's own place in the installation Git (ADR-0087)
 mod gitea; // the installation's own Git (Glasshouse)
 mod github;
 mod github_write;
@@ -54,6 +55,13 @@ inventory::submit! {
         gear: "studio-connector",
         order: 90,
         tools: mcp::tools,
+    }
+}
+inventory::submit! {
+    crate::mcp::sdk::ToolSet {
+        gear: "studio-connector",
+        order: 91,
+        tools: git_space::mcp::tools,
     }
 }
 mod notify;
@@ -255,6 +263,7 @@ fn default_vendor() -> String {
 #[derive(Default)]
 pub struct StudioConnectorGear {
     service: std::sync::OnceLock<Arc<ConnectorService>>,
+    git_spaces: std::sync::OnceLock<Arc<git_space::service::GitSpaceService>>,
 }
 
 #[async_trait]
@@ -368,6 +377,11 @@ impl Gear for StudioConnectorGear {
             ctx.client_hub(),
         )))?;
 
+        // Git spaces: the platform's installation Git and the organizations'
+        // requests for a place in it (ADR-0087); its provisioning is a task.
+        let git_spaces = git_space::build(&service, ctx.client_hub())?;
+        let _ = self.git_spaces.set(git_spaces);
+
         let sender: Arc<dyn NotificationSender> = service.clone();
         ctx.client_hub().register_scoped::<dyn NotificationSender>(
             ClientScope::gts_id(NOTIFY_SENDER_INSTANCE_ID),
@@ -450,6 +464,15 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
                 })
                 .ok(),
         );
+
+        // The installation Git from the deployment's Secret, at every start
+        // (ADR-0087): after every gear's `init`, retried until the catalogue
+        // and credstore answer.
+        let git_spaces = self.git_spaces.get().cloned();
+        if let (Some(service), Some(spaces)) = (self.service.get(), git_spaces.as_ref()) {
+            git_space::seed::spawn(Arc::clone(service), Arc::clone(spaces));
+        }
+        let router = git_space::rest::register_routes(router, openapi, git_spaces);
 
         Ok(crate::studio_session::gate_api(rest::register_routes(
             router,
