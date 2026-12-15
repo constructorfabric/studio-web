@@ -351,7 +351,7 @@ only where the map's kit runs.
   company takes new versions when it chooses (§5, §6).
 - Not in scope: changes going back from the company to the vendor (the `contributions` kit
   of the plan), release descriptions and a code owner's approval of a version.
-- Work: the epic "Glasshouse: a vendor shares a project with a company" and its sub-issues.
+- Work: epic #1212 "Glasshouse: a vendor shares a project with a company", with #1213 (model, versions, MCP), #1214 (step-1 parts), #1215 (vendor UI), #1216 (company side), #1217 (step 2), #1218 (migration).
 
 ## Traceability
 
