@@ -218,6 +218,7 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
             "constructor-research",
             "mna",
             "vendor-code",
+            "vendor-code",
             "deals"
         ],
         "the built-in types, then the organization's own"
@@ -288,6 +289,8 @@ async fn an_organizations_kit_from_its_shelf_becomes_a_project_type_and_types_th
 
 const VENDOR_CODE_GTS: &str =
     "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~";
+const EXISTING_PRODUCT_GTS: &str =
+    "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~";
 
 /// The names of `kit`'s types among `types`, in order.
 fn names_of(types: &[OrgProjectType], kit: &str) -> Vec<String> {
@@ -298,25 +301,52 @@ fn names_of(types: &[OrgProjectType], kit: &str) -> Vec<String> {
         .collect()
 }
 
-/// Glasshouse's Vendor code kit is one project type, "Work on vendor code",
-/// offered to every organization. Sharing a vendor's code is not a project
-/// type: it is the vendor organization's (ADR-0073 Amendment 4).
+/// Glasshouse's Vendor code kit declares two project types (ADR-0073
+/// Amendments 3 and 4), both offered to every organization: "Work on vendor
+/// code" and "Existing product", a project on the organization's existing
+/// repositories. Sharing a project's code is not a type's: it is the vendor
+/// organization's.
 #[tokio::test]
-async fn vendor_code_is_one_project_type_offered_to_every_organization() {
+async fn vendor_codes_two_project_types_are_offered_to_every_organization() {
     let (installer, ..) = setup(deals("/projects/sources", &["prd"]));
     for org in [ORG, Uuid::from_u128(0xc0de)] {
         assert_eq!(
             names_of(&installer.project_types(org).await.unwrap(), "vendor-code"),
-            ["Work on vendor code"]
+            ["Work on vendor code", "Existing product"]
         );
-        let only = installer
+        let first = installer
             .project_type(org, "vendor-code", None)
             .await
             .unwrap()
             .expect("Work on vendor code");
-        assert_eq!(only.subtype.gts, VENDOR_CODE_GTS);
-        assert_eq!(only.shelf, "builtin");
+        assert_eq!(first.subtype.gts, VENDOR_CODE_GTS);
+        assert_eq!(first.shelf, "builtin");
+        let product = installer
+            .project_type(org, "vendor-code", Some(EXISTING_PRODUCT_GTS))
+            .await
+            .unwrap()
+            .expect("Existing product");
+        assert_eq!(product.subtype.name, "Existing product");
+        assert_eq!(product.shelf, "builtin");
+        // A plain create: no repository asked for; connecting the
+        // product's repositories is the first thing after it.
+        assert!(!product.subtype.creation_takes("sources"));
+        assert!(!product.subtype.creation_takes("repository"));
+        assert_eq!(product.subtype.creation_mode(), "modernize");
+        assert_eq!(product.subtype.next_steps()[0].route, "/projects/sources");
     }
+    // A project created as one: its kits go in with the type asked for.
+    let installed = installer
+        .install_for_created_project(
+            &run_in_project(),
+            PROJECT,
+            ORG,
+            "vendor-code",
+            Some(EXISTING_PRODUCT_GTS),
+        )
+        .await
+        .unwrap();
+    assert_eq!(installed.kit_slug, "vendor-code");
 }
 
 /// An organization's own kit with two project types (ADR-0073 Amendment 3):

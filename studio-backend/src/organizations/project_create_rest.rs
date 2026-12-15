@@ -1011,6 +1011,7 @@ mod tests {
                 "gears-project",
                 "constructor-research",
                 "mna",
+                "vendor-code",
                 "vendor-code"
             ]
         );
@@ -1074,6 +1075,30 @@ mod tests {
             .map(|n| n.done_when.as_deref().unwrap_or(""))
             .collect();
         assert_eq!(done, ["repos", "types", "model", "", "build"]);
+        // Vendor code's second type (ADR-0073 Amendment 4): a plain create,
+        // its repositories connected first thing after.
+        let product = &items[4];
+        assert_eq!(
+            product.type_id,
+            "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~"
+        );
+        assert_eq!(product.name, "Existing product");
+        assert_eq!(product.mode, "modernize");
+        assert!(product.steps.is_empty());
+        let next: Vec<(&str, &str)> = product
+            .next_steps
+            .iter()
+            .map(|n| (n.route.as_str(), n.done_when.as_deref().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            next,
+            [
+                ("/projects/sources", "repos"),
+                ("/projects/specs", "types"),
+                ("/domain-model", "model"),
+                ("/space", "")
+            ]
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:git-fork",
   "name": "Vendor code",
-  "description": "A company's work on its vendor's code, and the vendor's side of it: the company's project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed; the vendor's project is its product on its existing repositories, shared with companies as snapshots.",
+  "description": "A company's work on its vendor's code, and the vendor's side of it: the company's project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed; an existing product is a project on the organization's existing repositories, which a vendor organization shares with companies as snapshots.",
   "publisher": "Constructor Fabric",
   "editions": [
     "glasshouse"
@@ -61,6 +61,12 @@
             "description": "The gear of the vendor's code the work is about"
           }
         ]
+      },
+      {
+        "name": "existing-product",
+        "extends": "project",
+        "label": "Existing product",
+        "description": "A project on the organization's existing repositories: their code, specs and domain model. A vendor organization can share it with companies."
       }
     ]
   },
@@ -106,6 +112,44 @@
       }
     ]
   },
+  "project_types": [
+    {
+      "type": "existing-product",
+      "project_creation": {
+        "mode": "modernize",
+        "steps": [],
+        "next_steps": [
+          {
+            "id": "connect-product-repositories",
+            "label": "Connect the product's repositories",
+            "description": "Attach the product's existing repositories through the organization's Git connections. Studio reads their code and documents from them.",
+            "route": "/projects/sources",
+            "done_when": "repos"
+          },
+          {
+            "id": "check-specs",
+            "label": "Check the specs",
+            "description": "Type the repositories' documents and improve the product's specifications.",
+            "route": "/projects/specs",
+            "done_when": "types"
+          },
+          {
+            "id": "build-domain-model",
+            "label": "Build the domain model",
+            "description": "Read the documents into the project's domain model and decide the open questions they leave.",
+            "route": "/domain-model",
+            "done_when": "model"
+          },
+          {
+            "id": "open-ide",
+            "label": "Open the IDE",
+            "description": "Work on the product's code in the project's IDE.",
+            "route": "/space"
+          }
+        ]
+      }
+    }
+  ],
   "permissions": {
     "reads": [
       "GET /studio-vendor-code/v1/snapshots",

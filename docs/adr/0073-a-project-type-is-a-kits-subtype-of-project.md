@@ -194,8 +194,9 @@ project on its vendor's code ("Work on vendor code") and the vendor's product sh
 companies ("Vendor product"). They share the kit's gear (studio-vendor-code), its MFE and
 its snapshots; splitting them into two kits only to satisfy the rule duplicated the kit's
 plumbing (a second gear binding, a `requires` allow-list exception) and made "a vendor" a
-kit install. *(Amendment 4 takes the vendor's side out of the kit's types again; the
-capability to declare several stays.)*
+kit install. *(Amendment 4 takes sharing out of the kit's types: a vendor is an
+organization. Vendor code keeps a second type, "Existing product", offered to every
+organization.)*
 
 - **Several subtypes.** Each type of a kit's overlay that `extends` `project` is a project
   type (`KitManifest::project_subtypes`, in the overlay's order), catalogued as §1 says
@@ -255,13 +256,19 @@ organization on its installed kits.
   organization is a vendor: 403 `NOT_A_VENDOR` for one that is not, 404 for a project the
   caller does not reach, 400 for another organization's project.
 - **Project types are everyone's.** Every project type is offered to every organization
-  again; the flag filters none. Vendor code is one project type, "Work on vendor code".
+  again; the flag filters none. Vendor code declares two (Amendment 3): "Work on vendor
+  code", and **"Existing product"** (`existing-product` in its model,
+  `…kit_vendor_code.existing_product.v1~`), a project on the organization's existing
+  repositories: their code, specs and domain model. Existing product is a plain create (no
+  creation step: the dialog asks for the name, goal and owner); its next steps connect the
+  product's repositories (Sources, done with `repos`), check the specs, build the domain
+  model and open the IDE. A vendor organization shares it, as any of its projects, from
+  Shared with; the type grants nothing.
 - **Removed.** The "Vendor product" type (`vendor-product` in Vendor code's model, its
   `project_types` entry and its `default_ref` field), `granted` in `project_types`, the
   organization's `granted_types`, `PUT`/`DELETE
   /studio-kits/v1/organization-project-types/{kit}/{type}` and the MCP tools
-  `kit_organization_project_type_grant` / `_revoke`. Nothing had been granted. Amendment
-  3's several types per kit stays a capability no built-in kit uses now.
+  `kit_organization_project_type_grant` / `_revoke`. Nothing had been granted.
 
 ## Consequences
 
@@ -298,8 +305,11 @@ organization on its installed kits.
 
 - Amendment 4: `kits/vendor-code/backend` `rest.rs` (a vendor's project is shared, a
   company's is refused with `NOT_A_VENDOR`, another organization's or an unreached one is
-  not), `kit_registry/project_types_tests.rs` and `manifest_tests.rs` (Vendor code is one
-  type offered to every organization; `granted` is no field), the `studio_authz_plugin`
+  not), `kit_registry/project_types_tests.rs` and `manifest_tests.rs` (Vendor code's two
+  types, Existing product among them, offered to every organization and created by id;
+  `granted` is no field), `composition_tests.rs` (Glasshouse's New project list is Work on
+  vendor code and Existing product), `project_create_rest.rs` (Existing product takes no
+  creation step, its repositories connected first after), the `studio_authz_plugin`
   gear-held test (the flag is the gear's to write), the shell's `useOrganizationVendor`
   and `LevelTabs` tests (a vendor-only tab), admin-mfe's `sections.test.tsx` (the Vendor
   mark, the switch and the create's box, for a platform administrator alone).

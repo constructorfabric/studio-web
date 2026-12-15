@@ -386,7 +386,10 @@ organization reads it (`GET`, MCP `organization_vendor`). A screen that only a
 vendor's projects have says `presentation.vendorOnly`: Vendor code's Shared
 with, from which any project of a vendor shares its code with companies; the
 snapshot route refuses a project of an organization that is no vendor
-(`NOT_A_VENDOR`). Vendor code is one project type, "Work on vendor code".
+(`NOT_A_VENDOR`). Vendor code declares two project types, offered to every
+organization: "Work on vendor code" and "Existing product" (a project on the
+organization's existing repositories: a plain create, then connect the
+repositories, check the specs, build the domain model, open the IDE).
 
 An organization's own kit can be a project type too (ADR-0073 Amendment 2).
 An organization's project types are the built-in ones plus the kits it

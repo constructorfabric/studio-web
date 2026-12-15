@@ -652,15 +652,15 @@ fn a_kit_is_a_project_type_by_the_subtype_of_project_its_model_derives() {
     );
     // Without its own creation a type takes the kit's.
     assert_eq!(subtypes[1].creation_mode(), "modernize");
-    // Vendor code's one: the company's (sharing is the vendor organization's,
-    // ADR-0073 Amendment 4, not a project type).
+    // Vendor code's two, offered alike (sharing is the vendor organization's,
+    // ADR-0073 Amendment 4, not a project type's).
     let vendor = project_type_kit("vendor-code").expect("vendor-code");
     let names: Vec<String> = vendor
         .project_subtypes()
         .into_iter()
         .map(|t| t.name)
         .collect();
-    assert_eq!(names, ["Work on vendor code"]);
+    assert_eq!(names, ["Work on vendor code", "Existing product"]);
     let types: Vec<String> = project_type_kits().map(|k| k.slug).collect();
     assert_eq!(
         types,

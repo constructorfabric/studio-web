@@ -47,13 +47,17 @@ describe('the project the server is asked to create', () => {
 
   // A kit may declare several types (ADR-0073 Amendment 3): the one picked goes by its id.
   it('sends which of the kit\'s types was picked, and gives each its own creation key', () => {
-    const company = { ...draft, typeKit: 'deals', typeId: 'gts.cf.studio.domain.project.v1~cf.studio.kit_deals.project.v1~' };
-    const vendor = { ...draft, typeKit: 'deals', typeId: 'gts.cf.studio.domain.project.v1~cf.studio.kit_deals.fund.v1~' };
-    expect(creationBody('w1', vendor, 'k')).toMatchObject({
-      project_type_kit: 'deals',
-      project_type_id: 'gts.cf.studio.domain.project.v1~cf.studio.kit_deals.fund.v1~',
+    const company = { ...draft, typeKit: 'vendor-code', typeId: 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~' };
+    const product = { ...draft, typeKit: 'vendor-code', typeId: 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~' };
+    expect(creationBody('w1', product, 'k')).toMatchObject({
+      project_type_kit: 'vendor-code',
+      project_type_id: 'gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.existing_product.v1~',
     });
+    // Existing product is a plain create: name, goal, owner; no repository asked for.
+    const asked = creationBody('w1', product, 'k');
+    expect(asked).not.toHaveProperty('sources');
+    expect(asked).not.toHaveProperty('repository');
     expect(creationBody('w1', { ...draft, typeKit: 'gears-project' }, 'k').project_type_id).toBeUndefined();
-    expect(keyFor('w1', company)).not.toBe(keyFor('w1', vendor));
+    expect(keyFor('w1', company)).not.toBe(keyFor('w1', product));
   });
 });
