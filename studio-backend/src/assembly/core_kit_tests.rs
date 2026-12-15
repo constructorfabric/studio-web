@@ -60,7 +60,6 @@ const KIT_GEARS: &[&str] = &[
     "quotas",
     "reports",
     "research_emulator",
-    "spec_graph",
     "spec_mapping",
     "spec_quality",
     "studio_theia",
@@ -147,10 +146,12 @@ fn a_kit_crate_names_only_the_ports() {
         .skip(1)
         .filter(|b| crate::kits_layout::is_kit_crate(b))
         .collect();
-    assert!(
-        crates.iter().any(|b| b.ends_with("vendor-code/backend")),
-        "kits/vendor-code/backend is a crate of its own"
-    );
+    for kit in ["vendor-code", "spec-graph"] {
+        assert!(
+            crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
+            "kits/{kit}/backend is a crate of its own"
+        );
+    }
     for backend in crates {
         let manifest = std::fs::read_to_string(backend.join("Cargo.toml")).unwrap();
         // Its manifest without comments: what it depends on.

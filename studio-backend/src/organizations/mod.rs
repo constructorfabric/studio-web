@@ -176,6 +176,13 @@ impl Gear for StudioOrganizationsGear {
             mode: cfg.self_service,
             max_owned: cfg.max_owned,
         });
+        // A project's sources and their synced files, for a kit whose backend
+        // is a crate of its own (studio_kit_ports::project): published at
+        // init, read per call.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::project::ProjectSources>(Arc::new(
+                crate::project_sources::HubProjectSources(ctx.client_hub()),
+            ));
         // An organization's projects, for a gear that needs every one of them
         // (the components registry): published at init so it is there for
         // every gear's REST phase, whatever the order.

@@ -9,7 +9,7 @@
 # where it was before, so core code names them as it always did.
 [package]
 name = "studio-kit-ports"
-description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections"
+description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections, MCP tools, access rules, route claims, projects"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
@@ -28,11 +28,15 @@ test-support = []
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
+# A claimed route's check wraps a gear's router; an MCP tool reaches Studio
+# over HTTP with the caller's own header.
+axum = "0.8"
 inventory = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
-tokio = { version = "1", features = ["sync", "rt"] }
+tokio = { version = "1", features = ["sync", "rt", "time"] }
 tokio-util = "0.7"
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 tracing = "0.1"

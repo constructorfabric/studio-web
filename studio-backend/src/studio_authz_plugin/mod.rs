@@ -63,7 +63,7 @@ use types_registry_sdk::GtsId;
 use uuid::Uuid;
 
 mod rules;
-pub use rules::{GearHeldMetadata, MirrorSyncSubject, ServiceRule};
+pub use rules::{GearHeldMetadata, MirrorSyncSubject};
 
 pub(crate) const INSTANCE_ID: &str = "cf.studio.authz_resolver.plugin.v1";
 /// AM tenant-metadata type holding the org access config (portal writes it).

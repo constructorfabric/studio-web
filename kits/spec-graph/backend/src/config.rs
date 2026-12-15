@@ -147,18 +147,6 @@ mod tests {
         assert!(c.resolve_secret().is_none());
     }
 
-    /// The rule's resource types are graph-storage's own; a rename there
-    /// would otherwise leave the service refused everywhere without a word.
-    #[cfg(feature = "graph")]
-    #[test]
-    fn the_graph_resources_are_graph_storages() {
-        use graph_storage_sdk::gts::{EDGE_RESOURCE, NODE_RESOURCE, TYPE_RESOURCE};
-        assert_eq!(
-            GRAPH_RESOURCES,
-            [NODE_RESOURCE, EDGE_RESOURCE, TYPE_RESOURCE]
-        );
-    }
-
     #[test]
     fn a_service_subject_is_an_id_or_nothing() {
         let unset = SpecGraphConfig {

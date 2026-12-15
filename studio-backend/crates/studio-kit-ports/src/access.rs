@@ -1,0 +1,38 @@
+//! The access-rules port (ADR-0079 §4): a gear vouches for a service identity
+//! of its own, and the core's PDP reads the registrations instead of naming
+//! the gear.
+//!
+//! A service beside Studio that works in projects' tenants on nobody's behalf
+//! (the spec-graph service indexing a project's documents) signs in with a
+//! client-credentials token of its own. A [`ServiceRule`] narrows that subject
+//! to the resource types it lists, in a target tenant the request names, where
+//! the rule's kit applies. The gear registers it in its own module:
+//!
+//! ```ignore
+//! inventory::submit! {
+//!     studio_kit_ports::access::ServiceRule {
+//!         gear: "studio-spec-graph",
+//!         subject: config::service_subject,
+//!         resource_types: &[...],
+//!         kit: "spec-graph",
+//!     }
+//! }
+//! ```
+
+use uuid::Uuid;
+
+/// One service identity a gear vouches for.
+pub struct ServiceRule {
+    /// The gear that registered it: a switched-off kit's gear vouches for
+    /// nobody.
+    pub gear: &'static str,
+    /// The subject the service's token carries, when this deployment
+    /// configures one. `None` means the rule names nobody and admits nothing.
+    pub subject: fn() -> Option<Uuid>,
+    /// The PDP resource types the service may touch, every action on them.
+    pub resource_types: &'static [&'static str],
+    /// The kit that has to apply where the service acts.
+    pub kit: &'static str,
+}
+
+inventory::collect!(ServiceRule);

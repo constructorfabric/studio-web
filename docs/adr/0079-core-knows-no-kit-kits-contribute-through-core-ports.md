@@ -229,7 +229,14 @@ the ports of §4.
    where it was. Done for Vendor code: `kits/vendor-code/backend/` is the
    crate `vendor-code-kit`, which depends on the ports and external crates
    only and is linked by path; `core_kit_tests.rs` holds it to that.
-   Spec graph is still a `#[path]` module.
+   Done for Spec graph too (#1180): `kits/spec-graph/backend/` is the crate
+   `spec-graph-kit`. The ports grew what it needs: the MCP port
+   (`studio_kit_ports::mcp`, `ToolSet` and the `Api` a tool calls through,
+   `api_as`), the access-rules port (`access::ServiceRule`), the claimed
+   routes' check (`claims::RouteClaims`, published by studio-kits) and a
+   project as a kit reads it (`project::ProjectReach`, filled by Project
+   model's documents gear; `project::ProjectSources`, filled by the core over
+   the project's config and the checkout port).
 
 ## Consequences
 

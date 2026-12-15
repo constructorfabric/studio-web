@@ -2692,6 +2692,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
+ "spec-graph-kit",
  "studio-kit-ports",
  "studio-postgres-usage-collector-plugin",
  "testcontainers",
@@ -7766,6 +7767,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "spec-graph-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "toml_edit",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8104,8 +8128,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "cf-gears-toolkit-security",
  "inventory",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "time",
