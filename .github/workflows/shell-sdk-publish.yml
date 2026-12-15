@@ -1,0 +1,103 @@
+# Publish the shell SDK a kit in its own repository builds against (#1155).
+#
+# On a tag `shell-sdk-v<version>` (or by hand, for a dry run), packs the two
+# packages a kit's micro-frontend takes from Studio and publishes them to
+# GitHub Packages at <version>:
+#
+#   @constructorfabric/studio-mfe-shared            <- @constructor-studio/mfe-shared
+#   @constructorfabric/studio-frontx-template-shell <- @gears-frontx/frontx-template-shell
+#
+# GitHub Packages takes an npm package only under the scope of the
+# repository's owner, so the packages are renamed into `@constructorfabric`;
+# a kit names them by npm alias under their usual names, so its sources
+# import what the portal's MFEs import (scripts/kit-sdk-pack.mjs
+# --publish-as, scripts/kit-template-sync.mjs). The release `shell-sdk-v<version>`
+# carries `kit-sdk.json` (the kit API, the shared modules' versions, the
+# aliases) and both tarballs, for `kit-template-sync.mjs --sdk <url>`.
+#
+# A version is published once: npm refuses to publish it again, so a fix is
+# a new tag. The guide is docs/kits-in-their-own-repository.md §2.
+name: shell-sdk-publish
+
+on:
+  push:
+    tags: ['shell-sdk-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to pack (a dry run; only a tag publishes)
+        required: true
+        default: 0.0.0-dry-run
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TAG: ${{ github.ref_name }}
+      DRY_RUN: ${{ github.event_name != 'push' }}
+      INPUT_VERSION: ${{ github.event.inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: studio-frontend/package-lock.json
+          registry-url: https://npm.pkg.github.com
+          scope: '@constructorfabric'
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$DRY_RUN" == true ]]; then version="$INPUT_VERSION"; else version="${TAG#shell-sdk-v}"; fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$version is not a version (tag shell-sdk-v<major>.<minor>.<patch>)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install
+        working-directory: studio-frontend
+        run: npm ci
+      - name: Test the SDK scripts
+        run: node --test scripts/kit-sdk.test.mjs
+      - name: Pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/kit-sdk-pack.mjs --out "$RUNNER_TEMP/sdk" --publish-as "$VERSION" --scope @constructorfabric
+      - name: Publish to GitHub Packages
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cat "$RUNNER_TEMP/sdk/kit-sdk.json"
+          flags=()
+          if [[ "$DRY_RUN" == true ]]; then flags+=(--dry-run); fi
+          # A pre-release version is published under its own dist-tag, so it
+          # never becomes `latest`.
+          if [[ "$VERSION" == *-* ]]; then flags+=(--tag next); fi
+          for tarball in "$RUNNER_TEMP"/sdk/constructorfabric-*.tgz; do
+            npm publish "$tarball" "${flags[@]}"
+          done
+      - name: The release
+        if: env.DRY_RUN != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          flags=(--repo "$GITHUB_REPOSITORY" --title "Shell SDK $VERSION" --verify-tag --latest=false
+            --notes "The shell SDK for kits in their own repository: @constructorfabric/studio-mfe-shared and @constructorfabric/studio-frontx-template-shell $VERSION on GitHub Packages. Point a kit at it with \`node scripts/kit-template-sync.mjs --dir <kit> --sdk https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/kit-sdk.json\` (docs/kits-in-their-own-repository.md).")
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}" "$RUNNER_TEMP"/sdk/kit-sdk.json "$RUNNER_TEMP"/sdk/*.tgz

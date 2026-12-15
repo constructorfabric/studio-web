@@ -1133,7 +1133,10 @@ for a digest until #1159. Three additions make that usable:
 - **The kit API** (#1155): `kit_api` in `kit.json`, against the backend's
   `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
   `mfe-shared`, the build plugin, and `kit-sdk.json` with the shared modules'
-  versions.
+  versions. A tag `shell-sdk-v<version>` publishes both packages to GitHub
+  Packages as `@constructorfabric/studio-mfe-shared` and
+  `@constructorfabric/studio-frontx-template-shell`, which a kit names by
+  npm alias under their usual names (`.github/workflows/shell-sdk-publish.yml`).
 
 The guide is `docs/kits-in-their-own-repository.md`.
 

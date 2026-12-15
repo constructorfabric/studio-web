@@ -36,9 +36,10 @@ Its `vite.config.ts` has the build every kit uses. `kits/vendor-code` has the
 same layout inside this repository.
 
 To start a new kit, copy `studio-frontend/examples/kits/kit-template`: one
-project tab, a publish workflow, and a README with the steps below. Point its
-`mfe/package.json` at an SDK with
-`node scripts/kit-template-sync.mjs --sdk <kit-sdk.json> --dir <kit> [--tarballs <dir or URL prefix>]`.
+project tab, a publish workflow, and a README with the steps below. It
+installs a published SDK by version (§2). Point its `mfe/package.json` at
+another SDK with
+`node scripts/kit-template-sync.mjs --sdk <kit-sdk.json or its URL> --dir <kit> [--tarballs <dir or URL prefix>]`.
 
 What `kit.json` says beyond a built-in kit's:
 
@@ -64,8 +65,49 @@ offers. Run it after `npm ci` in `studio-frontend/`. It writes three files:
 - `kit-sdk.json`: `kit_api`, plus the exact versions of the shared modules
   and build packages.
 
-A kit's `mfe/package.json` names both tarballs, by file or by URL, and pins
-the shared modules to the versions in `kit-sdk.json`.
+A kit's `mfe/package.json` pins the shared modules to the versions in
+`kit-sdk.json` and names the two Studio packages in one of two ways.
+
+**Published, by version (the default).** A tag `shell-sdk-v<version>` runs
+`.github/workflows/shell-sdk-publish.yml`: it packs both packages with
+`kit-sdk-pack.mjs --publish-as <version>` and publishes them to GitHub
+Packages, and the release of the same name carries `kit-sdk.json` and the
+tarballs. GitHub Packages takes an npm package only under its repository
+owner's scope, so the packages are published as
+
+| Published | Imported as |
+|---|---|
+| `@constructorfabric/studio-mfe-shared` | `@constructor-studio/mfe-shared` |
+| `@constructorfabric/studio-frontx-template-shell` | `@gears-frontx/frontx-template-shell` |
+
+and a kit names them by npm alias, so its sources import what the portal's
+MFEs import:
+
+```json
+"@constructor-studio/mfe-shared": "npm:@constructorfabric/studio-mfe-shared@<version>"
+```
+
+Both are published at the SDK's version, whatever the workspace packages'
+own versions; a version is published once, so a fix is a new tag. A
+pre-release version goes to the `next` dist-tag. GitHub Packages asks for a
+token even for a public package, so the kit's `mfe/.npmrc` reads one from
+the environment:
+
+```text
+@constructorfabric:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+```
+
+Locally that is a personal access token with `read:packages`; in
+`kit-publish.yml` the job's token (`packages: read`), or a `packages-token`
+secret when that is refused. `kit-template-sync.mjs --sdk
+https://github.com/constructorfabric/studio-web/releases/download/shell-sdk-v<version>/kit-sdk.json`
+writes the aliases and the `.npmrc` lines.
+
+**Unpublished, by file or URL.** `kit-sdk-pack.mjs --out <dir>` without
+`--publish-as`, then `kit-template-sync.mjs --sdk <dir>/kit-sdk.json`: the
+tarballs are named by `file:` path, or by URL with `--tarballs`. For a Studio
+branch no release has.
 
 ## 3. Build, pack, publish
 
@@ -190,8 +232,9 @@ Built-in kits keep their own rule: none named means `studio` only.
 
 ## 7. Open
 
-- Where the SDK tarballs are published: a release of this repository, or a
-  package registry. The scripts make the same files either way.
+- The rest of #1155: the shell's GTS schemas and context property ids as a
+  package of their own, and the `studio` range in `kit.json`. The ui-kit is
+  on npmjs already and travels inside a kit's bundle.
 - A kit whose backend runs beside Studio (#1158). Step 1 is done for
   Vendor code: its backend is a crate of its own (`kits/vendor-code/backend/`,
   `vendor-code-kit`) that names the core only through `studio-kit-ports`
