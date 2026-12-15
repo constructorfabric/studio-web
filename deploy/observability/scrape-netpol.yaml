@@ -16,6 +16,11 @@
 # is reachable across the namespace boundary. A workload that does not export
 # anything stays as unreachable as it is today.
 #
+# Keycloak is the one exception to "the port named `metrics`": it serves
+# /metrics on its management port (:9000, named `management`, shared with the
+# health probes), and that name is what its probes use. A second, separate
+# policy opens that port alone, to the same source, on the Keycloak pod alone.
+#
 # Nothing here loosens egress: the backend's OTLP push out to the collector is
 # an outbound connection, and only ingress is denied by default.
 #
@@ -62,3 +67,51 @@ spec:
       ports:
         - protocol: TCP
           port: metrics
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-keycloak-metrics-scrape
+  namespace: studio-dev
+  labels:
+    app.kubernetes.io/part-of: studio-web
+    app.kubernetes.io/component: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: studio-web
+      app.kubernetes.io/component: keycloak
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: studio-monitoring
+      ports:
+        - protocol: TCP
+          port: management
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-keycloak-metrics-scrape
+  namespace: studio-test
+  labels:
+    app.kubernetes.io/part-of: studio-web
+    app.kubernetes.io/component: observability
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: studio-web
+      app.kubernetes.io/component: keycloak
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: studio-monitoring
+      ports:
+        - protocol: TCP
+          port: management

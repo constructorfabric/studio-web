@@ -15,7 +15,8 @@ studio-backend ──OTLP :4317──┐
 kubelet / cAdvisor ──────────┤
 kube-state-metrics ──────────┼──► Alloy ──remote_write──► VictoriaMetrics ──PromQL──► (Grafana)
 Traefik :9100 ───────────────┤     1 replica              30 d, 20 Gi
-CloudNativePG :9187 ─────────┘
+CloudNativePG :9187 ─────────┤
+Keycloak :9000 ──────────────┘
 ```
 
 ## Components
@@ -42,7 +43,8 @@ the cluster had to be modified to be observed.
 | `kube-state-metrics` | in-namespace Service `:8080` | Restarts, OOMKills, ready-vs-desired, pod phase |
 | `traefik` | Traefik pods `:9100` | Edge RED: request rate, status classes, TLS and connection failures |
 | `cnpg` | CloudNativePG instance pods `:9187` | Postgres: connections, transactions, replication, WAL, database size |
-| (OTLP) | pushed by `studio-backend` | `http_server_request_duration_seconds_*` — RED per `http.route` |
+| `keycloak` | Keycloak pod, management port `:9000/metrics` | Sign-ins: `keycloak_user_events_total` by `event` and `error` (user-event metrics, enabled in `keycloak/Dockerfile`) |
+| (OTLP) | pushed by `studio-backend` | `http_server_request_duration_seconds_*` — RED per `http.route`; the gears' own families (`authn_*`, `am_*`, `credstore_*`). One series set per pod: `instance` is the pod name, from `service.instance.id` |
 
 The OTLP receiver listened from day one. The backend pushes from the first
 deploy that carries `backend.telemetry.metrics: true`, which the dev and test
@@ -58,7 +60,7 @@ every file in that directory ships, so a new board needs no list updated:
 | `studio-resources` | Per-pod CPU, memory vs limit, throttling, network I/O, restarts, OOMKills, ready-vs-desired, live Theia sessions. |
 | `studio-edge` | Traefik: request rate, status classes, per-service rate and errors, latency percentiles, exporter health. |
 | `studio-postgres` | CNPG: instances up, backends, cache hit ratio, longest transaction, commits/rollbacks, database sizes, replication lag, lock waits. |
-| `studio-product` | What people do: tenants, sign-ins, sessions, most-used and slowest routes, errors people see. |
+| `studio-product` | What people do: tenants, sign-ins (Keycloak), authenticated and rejected API requests, sessions, most-used and slowest routes, errors people see. |
 | `studio-graph-storage` | One database at a time, default `graph_storage`: rows read and written, scan ratio, cache hits, disk reads, temp spills, backends, longest transaction, deadlocks, rollbacks, checkpoints, size — next to the backend's latency for the gears that call graph-storage and CPU throttling. |
 
 The first three carry the same **Namespace** dropdown, so one choice of environment
