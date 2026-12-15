@@ -47,14 +47,33 @@ pub trait ProjectSources: Send + Sync + 'static {
     /// be read (logged by the core).
     async fn sources(&self, ctx: &SecurityContext, project_id: Uuid) -> Option<Vec<SourceRef>>;
 
-    /// `path`'s text in source `source`'s checkout (the project's first
-    /// source when `None`), at the commit the last sync read. `Ok(None)` when
-    /// the source is not there, was never synced, or holds no such file.
+    /// The first of `paths` that source `source`'s checkout (the project's
+    /// first source when `None`) holds, and its text: its index in `paths`.
+    /// Every path is read at one commit, the one the last sync marked, so a
+    /// sync that lands between two reads does not mix two commits.
+    /// `Ok(None)` when the source is not there, no sync has marked a commit
+    /// in it yet (a checkout the IDE cloned is not read at its `HEAD`), or it
+    /// holds none of `paths`.
+    async fn first_synced_file(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: Option<&str>,
+        paths: &[&str],
+    ) -> anyhow::Result<Option<(usize, String)>>;
+
+    /// `path`'s text in source `source`'s checkout, at the commit the last
+    /// sync marked: [`Self::first_synced_file`] of one path.
     async fn synced_file(
         &self,
         ctx: &SecurityContext,
         project_id: Uuid,
         source: Option<&str>,
         path: &str,
-    ) -> anyhow::Result<Option<String>>;
+    ) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .first_synced_file(ctx, project_id, source, &[path])
+            .await?
+            .map(|(_, text)| text))
+    }
 }

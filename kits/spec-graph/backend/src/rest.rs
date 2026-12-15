@@ -164,15 +164,16 @@ async fn proposed_scope(
     let Ok(sources) = st.hub.get::<dyn ProjectSources>() else {
         return crate::scope::DEFAULT_SCOPE.to_owned();
     };
-    for manifest in crate::scope::MANIFESTS {
-        if let Ok(Some(text)) = sources.synced_file(ctx, project_id, source, manifest).await {
-            if let Some(p) = crate::scope::propose(&text) {
-                return p.scope();
-            }
-            break;
-        }
+    // Every candidate is read at one synced commit; the first found wins,
+    // and one that proposes nothing proposes the default.
+    match sources
+        .first_synced_file(ctx, project_id, source, crate::scope::MANIFESTS)
+        .await
+    {
+        Ok(Some((_, text))) => crate::scope::propose(&text)
+            .map_or_else(|| crate::scope::DEFAULT_SCOPE.to_owned(), |p| p.scope()),
+        _ => crate::scope::DEFAULT_SCOPE.to_owned(),
     }
-    crate::scope::DEFAULT_SCOPE.to_owned()
 }
 
 fn caller(headers: &HeaderMap) -> Option<HeaderValue> {
