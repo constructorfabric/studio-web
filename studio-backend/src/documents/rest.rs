@@ -451,6 +451,10 @@ pub struct DocumentBindingDto {
     pub content_sha: String,
     /// True when the project's spec pipeline confirmed the type, not a person.
     pub auto_confirmed: bool,
+    /// True when a spec layout keeps the file as history (an OpenSpec
+    /// archive): shown, but not one of the project's current specs. Read
+    /// from the path.
+    pub history: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -1786,6 +1790,7 @@ fn binding_dto(b: DocumentBinding, inherited: bool) -> DocumentBindingDto {
         capabilities: b.capabilities,
         content_sha: b.content_sha,
         auto_confirmed: b.auto_confirmed,
+        history: b.history,
         created_at: b.created_at,
         updated_at: b.updated_at,
     }
@@ -8873,6 +8878,10 @@ pub struct SpecRowDto {
     /// `confirmed`), its proposal having scored at or over the project's
     /// threshold; a person may still change it. False otherwise.
     pub auto_confirmed: bool,
+    /// True for a repository file a spec layout keeps as history (an
+    /// OpenSpec archive): a record of a change already applied, shown and
+    /// marked, never counted among the project's specs. False otherwise.
+    pub history: bool,
     /// RFC 3339 time of the newest verdict recorded for this document, from
     /// ANY detector — `bloat` and `traceability`, which a sync runs over every
     /// typed document as a set, included. So it says that something looked,
@@ -9051,6 +9060,7 @@ async fn list_spec_rows(
             repo_full_path: r.repo_full_path,
             confidence: r.confidence.map(f64::from),
             auto_confirmed: r.auto_confirmed,
+            history: r.history,
             checked_at: r.review.checked_at,
             findings: r.review.findings,
         })
@@ -9324,6 +9334,7 @@ async fn read_both(
             conforms: b.conforms,
             confidence: b.confidence,
             auto_confirmed: b.auto_confirmed,
+            history: b.history,
             updated_at: b.updated_at,
         })
         .collect();
@@ -9530,7 +9541,12 @@ pub struct SpecsPerSourceDto {
     pub repo: String,
     /// Files in it that somebody DECIDED are documents. A scanner's guess is
     /// not a spec, and `not_a_document` is a decision that it never was.
+    /// History is not among them: see `history`.
     pub specs: u32,
+    /// Decided documents in it that a spec layout keeps as history (an
+    /// OpenSpec archive's proposals, designs and specs): shown, marked, and
+    /// counted here rather than in `specs`.
+    pub history: u32,
     /// Files in it that are writing at all, whatever they turned out to be:
     /// a documentation extension (`md`, `markdown`, `txt`, `rst`, `adoc`,
     /// `asciidoc`), outside tool configuration (`.claude/`, `.github/`,
@@ -9608,15 +9624,16 @@ async fn specs_per_source(
         None => (std::collections::HashMap::new(), false),
     };
 
-    // (specs, doc files) per repository.
+    // Specs, history and doc files per repository.
     let counts = counting.per_repository(&repo_of);
 
     let items: Vec<SpecsPerSourceDto> = counts
         .into_iter()
-        .map(|(repo, (specs, doc_files))| SpecsPerSourceDto {
+        .map(|(repo, c)| SpecsPerSourceDto {
             repo,
-            specs,
-            doc_files,
+            specs: c.specs,
+            history: c.history,
+            doc_files: c.doc_files,
         })
         .collect();
     Ok(Json(SpecsPerSourceListDto {

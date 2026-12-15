@@ -69,6 +69,12 @@ export const TypeCell: React.FC<TypeCellProps> = ({
           {t('type_auto')}
         </span>
       )}
+      {type.history && (
+        <span className={styles.muted} title={t('type_history_title')} data-type-history="">
+          {' · '}
+          {t('type_history')}
+        </span>
+      )}
     </>
   );
   if (!row.typeEditable) return <span className={styles.type}>{label}</span>;

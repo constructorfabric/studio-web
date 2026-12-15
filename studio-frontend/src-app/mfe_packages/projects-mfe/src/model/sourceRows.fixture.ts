@@ -16,6 +16,7 @@ export function sourceRow(overrides: Partial<SourceRow> = {}): SourceRow {
     nodeId: 'n-api',
     specs: 12,
     docFiles: null,
+    history: 0,
     activity: null,
     lastSync: { kind: 'synced', at: '2026-10-14T10:52:00Z' },
     sync: { kind: 'none' },

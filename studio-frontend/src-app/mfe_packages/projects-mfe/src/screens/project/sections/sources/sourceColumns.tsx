@@ -207,12 +207,18 @@ const SpecsCell: React.FC<{ row: SourcesTableRow; actions: SourceRowActions }> =
 }) => {
   const t = useSourcesText();
   // With the doc files known the count is a share, so both are words: "23 specs · 154 doc files",
-  // and "0 specs · 68 doc files" says the writing is there and none of it is bound yet.
+  // and "0 specs · 68 doc files" says the writing is there and none of it is bound yet. History
+  // (an OpenSpec archive) is counted apart, and only when there is some: "57 specs · 140 history ·
+  // 219 doc files".
   const docFiles = row.kind === 'repository' && row.specs !== null ? row.docFiles : null;
+  const history = row.kind === 'repository' && docFiles !== null ? row.history : 0;
   const specs = docFiles === null ? row.specs : t.count('cell_specs', row.specs ?? 0);
   const of =
     docFiles === null ? null : (
-      <span className={styles.muted}>{` · ${t.count('cell_doc_files', docFiles)}`}</span>
+      <span className={styles.muted}>
+        {history > 0 && ` · ${t.count('cell_history', history)}`}
+        {` · ${t.count('cell_doc_files', docFiles)}`}
+      </span>
     );
   if (row.specs === null || row.specs === 0) {
     return (

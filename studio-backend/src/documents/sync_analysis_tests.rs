@@ -907,3 +907,153 @@ async fn a_proposal_over_the_threshold_is_confirmed_automatically_and_one_below_
     assert_eq!(read("docs/a.md").await, (BindingState::Confirmed, true));
     assert_eq!(read("docs/b.md").await, (BindingState::Confirmed, false));
 }
+
+// ── an OpenSpec archive, read as history ─────────────────────────────────
+
+/// An OpenSpec change as it is archived: no front matter, OpenSpec's own
+/// headings.
+const OPENSPEC_TEXT: &str = "# Login\n\n## Requirements\n\n### Requirement: Sign in\n\nThe system SHALL let a user sign in.\n";
+
+const ARCHIVED_PROPOSAL: &str = "openspec/changes/archive/2025-01-01-add-2fa/proposal.md";
+const ARCHIVED_DESIGN: &str = "openspec/changes/archive/2025-01-01-add-2fa/design.md";
+const ARCHIVED_SPEC: &str = "openspec/changes/archive/2025-01-01-add-2fa/specs/login/spec.md";
+const ARCHIVED_TASKS: &str = "openspec/changes/archive/2025-01-01-add-2fa/tasks.md";
+const LIVING_SPEC: &str = "openspec/specs/login/spec.md";
+
+/// What the rig's scope holds for `path`: its state, and whether it is
+/// history.
+async fn bound_as(rig: &Rig, path: &str) -> (super::model::BindingState, bool) {
+    let (bindings, _) = rig
+        .service
+        .list_bindings(
+            &rig.ctx,
+            rig.workspace,
+            None,
+            crate::pagination::PageQuery::default(),
+        )
+        .await
+        .unwrap();
+    let b = bindings.into_iter().find(|b| b.path == path).unwrap();
+    (b.state, b.history)
+}
+
+/// The archive is bound by the layout, as history, and a sync does not pay
+/// to analyse it: only the living spec is asked about.
+#[tokio::test]
+async fn an_archived_openspec_change_is_bound_as_history_and_not_analysed() {
+    use super::model::BindingState;
+
+    let _flag = CONFIGURED_FLAG.lock().await;
+    crate::spec_quality::set_configured_for_tests(true);
+    let rig = Rig::new(Some(50)).await;
+    rig.sync(&[
+        (ARCHIVED_PROPOSAL, OPENSPEC_TEXT),
+        (ARCHIVED_DESIGN, OPENSPEC_TEXT),
+        (ARCHIVED_SPEC, OPENSPEC_TEXT),
+        (ARCHIVED_TASKS, "- [x] 1.1 Done\n"),
+        (LIVING_SPEC, OPENSPEC_TEXT),
+    ])
+    .await;
+
+    for path in [ARCHIVED_PROPOSAL, ARCHIVED_DESIGN, ARCHIVED_SPEC] {
+        assert_eq!(
+            bound_as(&rig, path).await,
+            (BindingState::Confirmed, true),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        bound_as(&rig, ARCHIVED_TASKS).await,
+        (BindingState::NotADocument, true)
+    );
+    assert_eq!(
+        bound_as(&rig, LIVING_SPEC).await,
+        (BindingState::Confirmed, false)
+    );
+
+    // History is not held to today's template: no check is kept, so an old
+    // proposal never reads as a failing spec.
+    let (bindings, _) = rig
+        .service
+        .list_bindings(
+            &rig.ctx,
+            rig.workspace,
+            None,
+            crate::pagination::PageQuery::default(),
+        )
+        .await
+        .unwrap();
+    for b in bindings.iter().filter(|b| b.history) {
+        assert_eq!(b.conforms, None, "{}", b.path);
+    }
+
+    let runs = rig.take_runs();
+    let purpose = run_for(&runs, "purpose").unwrap();
+    assert_eq!(item_ids(purpose), [LIVING_SPEC]);
+}
+
+/// An install from before the archive was read: its files were bound
+/// `not_a_document` by the layout's old rule. The next sync of the same text
+/// binds them by the rule as it is now, with nobody asked; a person's own
+/// rejection of an archived file stands.
+#[tokio::test]
+async fn a_stale_layout_verdict_is_rebound_on_the_next_sync_and_a_persons_stands() {
+    use super::model::BindingState;
+    use super::service::{BindingAction, BindingDecision};
+
+    let _flag = CONFIGURED_FLAG.lock().await;
+    crate::spec_quality::set_configured_for_tests(false);
+    let rig = Rig::new(None).await;
+    let files = [
+        (ARCHIVED_PROPOSAL, OPENSPEC_TEXT),
+        (ARCHIVED_DESIGN, OPENSPEC_TEXT),
+    ];
+    rig.sync(&files).await;
+
+    // What the old rule wrote: the scan's own `not_a_document`, on the very
+    // text the next sync reads (same `content_sha`).
+    let repo = super::repo_tests::repo().await;
+    let mut stale = super::repo_tests::binding(
+        rig.workspace,
+        None,
+        &node(ARCHIVED_PROPOSAL),
+        ARCHIVED_PROPOSAL,
+        None,
+        "not_a_document",
+    );
+    stale.source = Some("heuristic".to_owned());
+    stale.content_sha = super::service::content_digest(OPENSPEC_TEXT);
+    repo.upsert_binding(stale).await.unwrap();
+    assert_eq!(
+        bound_as(&rig, ARCHIVED_PROPOSAL).await,
+        (BindingState::NotADocument, true)
+    );
+
+    // A person rejects the archived design: their word.
+    rig.service
+        .decide_binding(
+            &rig.ctx,
+            rig.workspace,
+            rig.binding(ARCHIVED_DESIGN),
+            BindingDecision {
+                action: BindingAction::Reject,
+                source: None,
+                confidence: None,
+                content: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    rig.sync(&files).await;
+    assert_eq!(
+        bound_as(&rig, ARCHIVED_PROPOSAL).await,
+        (BindingState::Confirmed, true),
+        "the layout's stale verdict is read again"
+    );
+    assert_eq!(
+        bound_as(&rig, ARCHIVED_DESIGN).await,
+        (BindingState::NotADocument, true),
+        "a person's rejection is never re-guessed"
+    );
+}

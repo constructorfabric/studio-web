@@ -106,6 +106,7 @@ describe('a source in the config is a row', () => {
       nodeId: 'n-api',
       specs: 12,
       docFiles: 40,
+      history: 0,
       activity: { open: 3, merged: 4, commits: 9, days: [0, 1, 0, 2, 0, 0, 1] },
       lastSync: { kind: 'synced', at: '2026-10-14T10:52:00Z' },
       sync: { kind: 'none' },
@@ -318,6 +319,21 @@ describe('a missing number is not zero', () => {
       answers({ specs: { items: [{ repo: 'n-api', specs: 0, doc_files: 68 }], total: 1, files_known: true } })
     );
     expect([row.specs, row.docFiles]).toEqual([0, 68]);
+  });
+
+  it('history is counted apart from the specs, and is none from a server that does not count it', () => {
+    const counted = only(
+      answers({
+        specs: {
+          items: [{ repo: 'n-api', specs: 57, history: 140, doc_files: 219 }],
+          total: 1,
+          files_known: true,
+        },
+      })
+    );
+    expect([counted.specs, counted.history, counted.docFiles]).toEqual([57, 140, 219]);
+    expect(only(answers()).history).toBe(0);
+    expect(only(answers({ specs: null })).history).toBe(0);
   });
 
   it('pull requests and commits are missing when the activity could not be read', () => {

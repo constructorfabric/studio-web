@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::classify::{classify_in, is_prose_path};
+use super::classify::{classify_in, is_history_path, is_prose_path};
 use super::cypilot::Registry;
 use super::entity::{analysis, capability, doc_type, document, document_binding, stage};
 use super::intake::{self, Answer};
@@ -1405,6 +1405,11 @@ impl DocumentsService {
             if super::spec_model::is_template_path(&binding.path) {
                 continue;
             }
+            // History declares what a change asked for then, not what the
+            // product needs now.
+            if binding.history {
+                continue;
+            }
             let confirmed = match binding.state {
                 BindingState::Confirmed | BindingState::Manual => true,
                 BindingState::Detected if binding.type_key.is_some() => false,
@@ -1775,9 +1780,12 @@ fn evaluate_stage(
         .iter()
         .map(|type_key| {
             let doc = docs.iter().find(|d| &d.type_key == type_key);
+            // History (an OpenSpec archive) is not the project's current
+            // document of that type: an archived proposal is not its PRD.
             let bound = bindings.iter().find(|b| {
                 b.type_key.as_deref() == Some(type_key.as_str())
                     && matches!(b.state, BindingState::Confirmed | BindingState::Manual)
+                    && !b.history
             });
             let analyses_outstanding = match doc {
                 Some(doc) => stage
@@ -2523,6 +2531,10 @@ impl DocumentsService {
             // placeholders and its links to sibling documents read as dangling
             // references in every project that keeps one in its code.
             .filter(|row| !super::spec_model::is_template_path(&row.path))
+            // History (an OpenSpec archive) records changes already applied;
+            // what they changed is in the living specs, and reading both
+            // would state every applied requirement twice.
+            .filter(|row| !row.history)
             .filter_map(|mut row| {
                 let doc_type = read_as(&row.path, row.state.is_typed(), row.type_key.as_deref())?;
                 row.type_key = doc_type;
@@ -3071,6 +3083,8 @@ impl DocumentsService {
             .await?
             .into_iter()
             .filter(|b| matches!(b.state, BindingState::Confirmed | BindingState::Manual))
+            // History is a record, not a document a check holds to account.
+            .filter(|b| !b.history)
             .filter_map(|b| b.type_key.map(|t| (b.path, t)))
             .collect())
     }
@@ -4011,7 +4025,7 @@ fn convention_confirmed(prior: &document_binding::Model) -> bool {
 }
 
 /// Stable digest of a document's content.
-fn content_digest(content: &str) -> String {
+pub(super) fn content_digest(content: &str) -> String {
     Uuid::new_v5(&CONTENT_NS, content.as_bytes())
         .simple()
         .to_string()
@@ -4262,6 +4276,7 @@ fn gate_on_approvals(
         let bound = bindings.iter().find(|b| {
             b.type_key.as_deref() == Some(req.type_key.as_str())
                 && matches!(b.state, BindingState::Confirmed | BindingState::Manual)
+                && !b.history
         });
         let Some((subject, version, maturity)) = doc
             .map(|d| {
@@ -4359,13 +4374,28 @@ pub struct CapabilitySource {
     pub confirmed: bool,
 }
 
+/// One repository's numbers on the Sources table.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RepositoryCounts {
+    /// Decided documents that are the project's specs.
+    pub specs: u32,
+    /// Decided documents a spec layout keeps as history (an OpenSpec
+    /// archive): shown, never counted among `specs`.
+    pub history: u32,
+    /// Files on a path the classifier reads.
+    pub doc_files: u32,
+}
+
 /// What `/specs-per-source` counts, read off [`DocumentsService::binding_keys`].
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SourceCounting {
     /// Files somebody decided ARE documents (`confirmed`, `manual`), with how
     /// many bindings decided so: a file decided in the workspace and again in
-    /// a project counts twice, as it always has.
+    /// a project counts twice, as it always has. History is not among them.
     pub decided: BTreeMap<String, u32>,
+    /// Decided documents on a path a spec layout keeps as history
+    /// ([`is_history_path`]), counted as `decided` is.
+    pub history: BTreeMap<String, u32>,
     /// Files on a path the classifier reads ([`is_prose_path`]), once however
     /// many scopes bound them.
     pub doc_files: std::collections::BTreeSet<String>,
@@ -4380,7 +4410,12 @@ impl SourceCounting {
             }
             if matches!(k.state.as_str(), "confirmed" | "manual") {
                 let n = u32::try_from(k.count).unwrap_or(u32::MAX);
-                let slot = out.decided.entry(k.node_id.clone()).or_default();
+                let into = if is_history_path(&k.path) {
+                    &mut out.history
+                } else {
+                    &mut out.decided
+                };
+                let slot = into.entry(k.node_id.clone()).or_default();
                 *slot = slot.saturating_add(n);
             }
         }
@@ -4390,28 +4425,35 @@ impl SourceCounting {
     /// Every file whose repository the count needs, each once.
     pub fn files(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.decided.keys().cloned().collect();
+        ids.extend(self.history.keys().cloned());
         ids.extend(self.doc_files.iter().cloned());
         ids.sort();
         ids.dedup();
         ids
     }
 
-    /// `(specs, doc files)` per repository, given which repository each file
-    /// came from. A file with no repository counts nowhere.
+    /// Specs, history and doc files per repository, given which repository
+    /// each file came from. A file with no repository counts nowhere.
     pub fn per_repository(
         &self,
         repo_of: &std::collections::HashMap<String, String>,
-    ) -> BTreeMap<String, (u32, u32)> {
-        let mut counts: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    ) -> BTreeMap<String, RepositoryCounts> {
+        let mut counts: BTreeMap<String, RepositoryCounts> = BTreeMap::new();
         for (node_id, n) in &self.decided {
             if let Some(repo) = repo_of.get(node_id) {
-                let slot = &mut counts.entry(repo.clone()).or_default().0;
+                let slot = &mut counts.entry(repo.clone()).or_default().specs;
+                *slot = slot.saturating_add(*n);
+            }
+        }
+        for (node_id, n) in &self.history {
+            if let Some(repo) = repo_of.get(node_id) {
+                let slot = &mut counts.entry(repo.clone()).or_default().history;
                 *slot = slot.saturating_add(*n);
             }
         }
         for node_id in &self.doc_files {
             if let Some(repo) = repo_of.get(node_id) {
-                counts.entry(repo.clone()).or_default().1 += 1;
+                counts.entry(repo.clone()).or_default().doc_files += 1;
             }
         }
         counts
@@ -4419,6 +4461,8 @@ impl SourceCounting {
 }
 
 fn binding_from_row(row: document_binding::Model) -> Result<DocumentBinding> {
+    // Read off the path before it moves: history is where a file sits.
+    let history = is_history_path(&row.path);
     Ok(DocumentBinding {
         id: row.id,
         tenant_id: row.tenant_id,
@@ -4439,6 +4483,7 @@ fn binding_from_row(row: document_binding::Model) -> Result<DocumentBinding> {
         content_sha: row.content_sha,
         auto_confirmed: row.state == BindingState::Confirmed.as_str()
             && row.confirmed_by.as_deref() == Some(super::pipeline::CONFIRMED_BY_AUTO),
+        history,
         created_at: rfc3339(row.created_at),
         updated_at: rfc3339(row.updated_at),
     })
@@ -4704,9 +4749,17 @@ impl DocumentsService {
             let capabilities = super::intake::declared_capabilities(&file.content);
             let requirements = reading::declared_requirements(&file.content);
             let inferred = inferred_for(&file.content, &vocabulary);
+            // History (an OpenSpec archive) is a record of work already
+            // done, not a document anybody brings up to today's template:
+            // its check is not kept (a proposal archived years ago would
+            // read as a failing spec), and a sync does not pay to analyse it.
+            // The check above still settled a front matter's type.
+            let history = is_history_path(&file.path);
+            let report = report.filter(|_| !history);
             if collect
                 && type_key.is_some()
                 && state != BindingState::NotADocument
+                && !history
                 && !file.content.trim().is_empty()
             {
                 let doc = quality::SpecDoc {
@@ -5936,9 +5989,20 @@ mod tests {
             inferred_capabilities: Vec::new(),
             content_sha: String::new(),
             auto_confirmed: false,
+            history: false,
             created_at: String::new(),
             updated_at: String::new(),
         }
+    }
+
+    /// An archived proposal is history, not the project's PRD.
+    #[test]
+    fn history_does_not_satisfy_a_required_type() {
+        let mut archived = bound("prd", BindingState::Confirmed, Some(true));
+        archived.history = true;
+        let status = evaluate_stage(stage_with(&["prd"], &[]), &[], &[archived], &[], &[]);
+        assert!(!status.requirements[0].present);
+        assert!(!status.complete);
     }
 
     /// A project whose PRD has always lived in its repository has a PRD.
@@ -6140,6 +6204,68 @@ mod once_per_path_tests {
 }
 
 #[cfg(test)]
+mod source_counting_tests {
+    //! What the Sources table counts per repository: specs, history and doc
+    //! files, read off `(node, path, state)` groups.
+
+    use super::*;
+    use crate::documents::data::BindingKey;
+
+    fn key(node: &str, path: &str, state: &str) -> BindingKey {
+        BindingKey {
+            node_id: node.into(),
+            path: path.into(),
+            state: state.into(),
+            count: 1,
+        }
+    }
+
+    #[test]
+    fn history_is_counted_apart_from_specs() {
+        let keys = [
+            key("living", "openspec/specs/login/spec.md", "confirmed"),
+            key(
+                "proposal",
+                "openspec/changes/archive/2025-01-01-a/proposal.md",
+                "confirmed",
+            ),
+            key(
+                "spec",
+                "openspec/changes/archive/2025-01-01-a/specs/login/spec.md",
+                "manual",
+            ),
+            key(
+                "tasks",
+                "openspec/changes/archive/2025-01-01-a/tasks.md",
+                "not_a_document",
+            ),
+            key(
+                "rejected",
+                "openspec/changes/archive/2025-01-01-a/design.md",
+                "not_a_document",
+            ),
+        ];
+        let counting = SourceCounting::of(&keys);
+        assert_eq!(counting.decided.len(), 1);
+        assert_eq!(counting.history.len(), 2);
+        assert_eq!(counting.files().len(), 5);
+        let repo_of = counting
+            .files()
+            .into_iter()
+            .map(|n| (n, "repo".to_owned()))
+            .collect();
+        assert_eq!(
+            counting.per_repository(&repo_of).get("repo"),
+            Some(&RepositoryCounts {
+                specs: 1,
+                history: 2,
+                doc_files: 5,
+            })
+        );
+    }
+}
+
+#[cfg(test)]
 mod reclassification_tests {
     //! Which verdicts a re-classification is allowed to overwrite.
     //!
@@ -6320,6 +6446,35 @@ mod reclassification_tests {
             assert!(keep_existing_verdict(&auto(path)).is_none(), "{path}");
         }
         assert!(keep_existing_verdict(&auto("docs/login.md")).is_some());
+    }
+
+    /// An install from before the archive was read holds the scan's own
+    /// `not_a_document` on every archived proposal, design and spec. That
+    /// verdict is read again on the next sync, whatever the text, and the
+    /// rule as it is now binds the file as history; a person's rejection of
+    /// the same file stands.
+    #[test]
+    fn an_archived_file_the_old_rule_rejected_is_read_again() {
+        let types = crate::documents::model::builtin_types();
+        for (path, want) in [
+            ("openspec/changes/archive/2025-01-01-a/proposal.md", "prd"),
+            ("openspec/changes/archive/2025-01-01-a/design.md", "design"),
+            (
+                "openspec/changes/archive/2025-01-01-a/specs/login/spec.md",
+                "feature",
+            ),
+        ] {
+            let mut stale = at(path, row("not_a_document", Some("heuristic")));
+            stale.type_key = None;
+            assert!(keep_existing_verdict(&stale).is_none(), "{path}");
+            assert!(!ruled_by_person(&stale), "{path}");
+            let now = classify_in(path, "# Change\n", &types, &Registry::default());
+            assert_eq!(now.type_key.as_deref(), Some(want), "{path}");
+            assert!(now.by_convention && is_history_path(path), "{path}");
+
+            let rejected = at(path, row("not_a_document", Some("manual")));
+            assert!(keep_existing_verdict(&rejected).is_some(), "{path}");
+        }
     }
 
     /// A file the repository's CyPilot registry names is read again like a

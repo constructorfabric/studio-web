@@ -74,6 +74,20 @@ describe('the Type cell', () => {
     expect(button.textContent).not.toContain('type_proposed');
   });
 
+  it('marks history (an OpenSpec archive), and still offers the menu', () => {
+    renderCell({ state: 'confirmed', history: true });
+    const button = screen.getByRole('button', { name: /type_change prd\.md/ });
+    expect(button.textContent).toContain('PRD · type_history');
+    expect(button.querySelector('[data-type-history]')?.getAttribute('title')).toBe(
+      'type_history_title'
+    );
+  });
+
+  it('marks nothing as history for a current spec', () => {
+    renderCell({ state: 'confirmed' });
+    expect(screen.getByRole('button').textContent).not.toContain('type_history');
+  });
+
   it('says nothing of the pipeline for a type a person confirmed', () => {
     renderCell({ state: 'confirmed', auto_confirmed: false });
     expect(screen.getByRole('button').textContent).not.toContain('type_auto');

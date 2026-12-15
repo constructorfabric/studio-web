@@ -3573,6 +3573,7 @@ response	GET /studio-documents/v1/spec-rows	items.checked_at	String	optional
 response	GET /studio-documents/v1/spec-rows	items.confidence	f64	optional
 response	GET /studio-documents/v1/spec-rows	items.conforms	bool	optional
 response	GET /studio-documents/v1/spec-rows	items.findings	u32	always
+response	GET /studio-documents/v1/spec-rows	items.history	bool	always
 response	GET /studio-documents/v1/spec-rows	items.id	String	always
 response	GET /studio-documents/v1/spec-rows	items.name	String	always
 response	GET /studio-documents/v1/spec-rows	items.node_id	String	optional
@@ -3596,6 +3597,7 @@ response	GET /studio-documents/v1/spec-rows	total	u32	always
 response	GET /studio-documents/v1/specs-per-source	files_known	bool	always
 response	GET /studio-documents/v1/specs-per-source	items	Vec<{}>	always
 response	GET /studio-documents/v1/specs-per-source	items.doc_files	u32	always
+response	GET /studio-documents/v1/specs-per-source	items.history	u32	always
 response	GET /studio-documents/v1/specs-per-source	items.repo	String	always
 response	GET /studio-documents/v1/specs-per-source	items.specs	u32	always
 response	GET /studio-documents/v1/specs-per-source	total	u32	always
@@ -3619,6 +3621,7 @@ response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.confiden
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.conforms	bool	optional
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.content_sha	String	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.created_at	String	always
+response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.history	bool	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.id	Uuid	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.inherited	bool	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.node_id	String	always
@@ -3690,6 +3693,7 @@ response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	it
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.conforms	bool	optional
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.content_sha	String	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.created_at	String	always
+response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.history	bool	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.id	Uuid	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.inherited	bool	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.node_id	String	always
@@ -7833,6 +7837,7 @@ response	POST /studio-documents/v1/document-bindings/confirm	confirmed.confidenc
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.conforms	bool	optional
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.content_sha	String	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.created_at	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.history	bool	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.id	Uuid	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.inherited	bool	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.node_id	String	always
@@ -8217,6 +8222,7 @@ response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	item
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.conforms	bool	optional
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.content_sha	String	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.created_at	String	always
+response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.history	bool	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.id	Uuid	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.inherited	bool	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.node_id	String	always
@@ -8273,6 +8279,7 @@ response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/c
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.conforms	bool	optional
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.content_sha	String	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.created_at	String	always
+response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.history	bool	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.id	Uuid	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.inherited	bool	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.node_id	String	always
@@ -10149,6 +10156,7 @@ response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	confidence	
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	conforms	bool	optional
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	content_sha	String	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	created_at	String	always
+response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	history	bool	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	id	Uuid	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	inherited	bool	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	node_id	String	always

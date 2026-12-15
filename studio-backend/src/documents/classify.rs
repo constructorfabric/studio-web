@@ -145,6 +145,11 @@ pub struct ConventionRule {
     /// ignoring case.
     pub pattern: &'static [&'static str],
     pub verdict: ConventionVerdict,
+    /// True when the place keeps history: changes already applied, kept for
+    /// the record. A type such a rule declares is bound like any layout's,
+    /// and the document is shown, marked as history; it is not counted as a
+    /// spec, not analysed by a sync, and never waits for a person.
+    pub history: bool,
     /// Why, in words, for the person reading the binding.
     pub why: &'static str,
 }
@@ -155,40 +160,78 @@ pub struct ConventionRule {
 ///
 /// OpenSpec: `specs/` holds the living specs, one capability per directory;
 /// `changes/<id>/` a change in flight — its proposal, its design and its task
-/// list — and `changes/archive/` the changes already applied.
+/// list — and `changes/archive/<id>/` the changes already applied, each kept
+/// in the same shape (its proposal, design, task list and the delta specs
+/// under `specs/`).
 ///
 /// A proposal is bound as `prd`: the catalogue has no change-proposal type,
 /// and a proposal (why, what changes, impact) is the requirements side of a
 /// change, which is what a PRD holds.
+///
+/// The archive is read by the same layout as a change in flight, as
+/// **history** ([`ConventionRule::history`]): its proposals, designs and
+/// specs are bound and shown, marked as history, and never counted as the
+/// project's specs. Its task lists, and anything else in it, are not specs.
+/// (Until 2026-12 the whole archive was "not a spec", which hid most of the
+/// writing of a repository that had used OpenSpec for long.)
 pub const CONVENTIONS: &[ConventionRule] = &[
+    ConventionRule {
+        root: "openspec",
+        pattern: &["changes", "archive", "*", "specs", "**", "spec.md"],
+        verdict: ConventionVerdict::Type("feature"),
+        history: true,
+        why: "OpenSpec archive: a spec of a change already applied, kept as history \
+              (openspec/changes/archive/<id>/specs/<capability>/spec.md)",
+    },
+    ConventionRule {
+        root: "openspec",
+        pattern: &["changes", "archive", "*", "proposal.md"],
+        verdict: ConventionVerdict::Type("prd"),
+        history: true,
+        why: "OpenSpec archive: the proposal of a change already applied, kept as history \
+              (openspec/changes/archive/<id>/proposal.md)",
+    },
+    ConventionRule {
+        root: "openspec",
+        pattern: &["changes", "archive", "*", "design.md"],
+        verdict: ConventionVerdict::Type("design"),
+        history: true,
+        why: "OpenSpec archive: the design of a change already applied, kept as history \
+              (openspec/changes/archive/<id>/design.md)",
+    },
     ConventionRule {
         root: "openspec",
         pattern: &["changes", "archive", "**"],
         verdict: ConventionVerdict::NotASpec,
-        why: "OpenSpec archive: a change already applied, kept as history",
+        history: true,
+        why: "OpenSpec archive: a change already applied, kept as history; not a spec",
     },
     ConventionRule {
         root: "openspec",
         pattern: &["specs", "**", "spec.md"],
         verdict: ConventionVerdict::Type("feature"),
+        history: false,
         why: "OpenSpec layout: a living spec (openspec/specs/<capability>/spec.md)",
     },
     ConventionRule {
         root: "openspec",
         pattern: &["changes", "*", "proposal.md"],
         verdict: ConventionVerdict::Type("prd"),
+        history: false,
         why: "OpenSpec layout: a change proposal (openspec/changes/<id>/proposal.md)",
     },
     ConventionRule {
         root: "openspec",
         pattern: &["changes", "*", "design.md"],
         verdict: ConventionVerdict::Type("design"),
+        history: false,
         why: "OpenSpec layout: a change's design (openspec/changes/<id>/design.md)",
     },
     ConventionRule {
         root: "openspec",
         pattern: &["changes", "*", "tasks.md"],
         verdict: ConventionVerdict::NotASpec,
+        history: false,
         why: "OpenSpec layout: a change's task list, a plan rather than a spec",
     },
 ];
@@ -219,6 +262,13 @@ pub fn convention_for(path: &str) -> Option<&'static ConventionRule> {
             .filter(|(_, s)| s.eq_ignore_ascii_case(rule.root))
             .any(|(i, _)| glob_segments(rule.pattern, &segments[i + 1..]))
     })
+}
+
+/// True when a spec layout keeps `path` as history ([`ConventionRule::history`]):
+/// an OpenSpec archive. Read from the path, so a binding written before the
+/// rule existed reads it too, with nothing stored.
+pub fn is_history_path(path: &str) -> bool {
+    convention_for(path).is_some_and(|rule| rule.history)
 }
 
 /// Directories inside a kit that hold its scaffolding: the artifact
@@ -465,6 +515,20 @@ fn score(ty: &DocumentType, path: &str, content: &str) -> (f32, String) {
     (total, why.join(", "))
 }
 
+/// What a layout's "not a spec" place makes of a file: known, and nobody's
+/// to look at.
+fn not_a_spec_by() -> Classification {
+    Classification {
+        type_key: None,
+        confidence: 0.0,
+        source: DetectionSource::Heuristic,
+        candidates: Vec::new(),
+        is_prose: true,
+        not_a_spec: true,
+        by_convention: true,
+    }
+}
+
 /// Decide which type a file is, given the effective type catalogue, with no
 /// registry: what the tests ask.
 #[cfg(test)]
@@ -545,20 +609,20 @@ pub fn classify_in(
     // A layout's declaration is the next best thing: the file sits where the
     // layout keeps one kind of document. A type the catalogue lacks (a
     // workspace that removed it) falls through to scoring.
+    //
+    // History is the exception: a layout's history whose type the catalogue
+    // lacks is not a spec rather than a guess, since nobody needs to place
+    // a record of work already done.
     if let Some(rule) = convention_for(path) {
+        let known = |key: &str| types.iter().any(|t| t.key == key);
         match rule.verdict {
             ConventionVerdict::NotASpec => {
-                return Classification {
-                    type_key: None,
-                    confidence: 0.0,
-                    source: DetectionSource::Heuristic,
-                    candidates: Vec::new(),
-                    is_prose: true,
-                    not_a_spec: true,
-                    by_convention: true,
-                };
+                return not_a_spec_by();
             }
-            ConventionVerdict::Type(key) if types.iter().any(|t| t.key == key) => {
+            ConventionVerdict::Type(key) if rule.history && !known(key) => {
+                return not_a_spec_by();
+            }
+            ConventionVerdict::Type(key) if known(key) => {
                 return Classification {
                     type_key: Some(key.to_string()),
                     confidence: CONVENTION_CONFIDENCE,
@@ -948,22 +1012,80 @@ mod tests {
         assert_eq!(tasks.type_key, None);
     }
 
-    /// The archive is history: every file in it, proposal and spec alike,
-    /// is known and never counted.
+    /// The archive is read by the same layout as a change in flight, as
+    /// history: its proposals, designs and specs are bound by the layout and
+    /// marked history; its task lists and anything else are not specs.
     #[test]
-    fn the_openspec_archive_is_history_not_current_specs() {
+    fn the_openspec_archive_is_read_as_history() {
         let types = builtin_types();
-        for path in [
-            "openspec/changes/archive/2025-01-01-add-2fa/proposal.md",
-            "openspec/changes/archive/2025-01-01-add-2fa/design.md",
-            "openspec/changes/archive/2025-01-01-add-2fa/specs/login/spec.md",
-            "openspec/changes/archive/README.md",
+        for (path, want) in [
+            (
+                "openspec/changes/archive/2025-01-01-add-2fa/proposal.md",
+                "prd",
+            ),
+            (
+                "openspec/changes/archive/2025-01-01-add-2fa/design.md",
+                "design",
+            ),
+            (
+                "openspec/changes/archive/2025-01-01-add-2fa/specs/login/spec.md",
+                "feature",
+            ),
+            (
+                "openspec/changes/archive/2025-01-01-add-2fa/specs/auth/login/spec.md",
+                "feature",
+            ),
         ] {
             let c = classify(path, OPENSPEC_TEXT, &types);
-            assert!(c.not_a_spec, "{path} is history");
+            assert_eq!(c.type_key.as_deref(), Some(want), "{path}");
+            assert_eq!(c.confidence, CONVENTION_CONFIDENCE, "{path}");
             assert!(c.by_convention, "{path}");
+            assert!(!c.not_a_spec, "{path}");
+            assert!(c.candidates[0].why.contains("history"), "{path}");
+            assert!(is_history_path(path), "{path}");
+        }
+        for path in [
+            "openspec/changes/archive/2025-01-01-add-2fa/tasks.md",
+            "openspec/changes/archive/2025-01-01-add-2fa/notes.md",
+            "openspec/changes/archive/README.md",
+            "openspec/changes/archive/2025-01-01-add-2fa/specs/login/notes.md",
+        ] {
+            let c = classify(path, OPENSPEC_TEXT, &types);
+            assert!(c.not_a_spec, "{path} is not a spec");
+            assert!(c.by_convention, "{path}");
+            assert!(is_history_path(path), "{path}");
             assert_eq!(c.type_key, None, "{path}");
         }
+        // The live layout is not history.
+        for path in [
+            "openspec/specs/login/spec.md",
+            "openspec/changes/add-2fa/proposal.md",
+            "openspec/changes/add-2fa/design.md",
+            "docs/prd.md",
+        ] {
+            assert!(!is_history_path(path), "{path}");
+        }
+    }
+
+    /// History whose type the catalogue lacks is not a spec, not a guess
+    /// for a person to place.
+    #[test]
+    fn archived_history_missing_from_the_catalogue_is_not_a_spec() {
+        let types: Vec<DocumentType> = builtin_types()
+            .into_iter()
+            .filter(|t| t.key != "prd")
+            .collect();
+        let c = classify(
+            "openspec/changes/archive/2025-01-01-a/proposal.md",
+            OPENSPEC_TEXT,
+            &types,
+        );
+        assert!(c.not_a_spec);
+        assert!(c.by_convention);
+        assert!(is_history_path(
+            "openspec/changes/archive/2025-01-01-a/proposal.md"
+        ));
+        assert_eq!(c.type_key, None);
     }
 
     #[test]
@@ -978,14 +1100,13 @@ mod tests {
             let c = classify(path, OPENSPEC_TEXT, &types);
             assert_eq!(c.type_key.as_deref(), want, "{path}");
         }
-        assert!(
-            classify(
-                "UI/openspec/changes/archive/a/proposal.md",
-                OPENSPEC_TEXT,
-                &types
-            )
-            .not_a_spec
+        let archived = classify(
+            "UI/openspec/changes/archive/a/proposal.md",
+            OPENSPEC_TEXT,
+            &types,
         );
+        assert_eq!(archived.type_key.as_deref(), Some("prd"));
+        assert!(is_history_path("UI/openspec/changes/archive/a/proposal.md"));
         assert!(classify("UI/openspec/changes/x/tasks.md", OPENSPEC_TEXT, &types).not_a_spec);
     }
 
