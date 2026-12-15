@@ -615,7 +615,10 @@ Git spaces ([ADR-0087](../adr/0087-an-organization-asks-for-a-git-space-and-stud
 keep their ledger the same way: one gear-held metadata row on the platform
 root, `cf.studio.connector.git_spaces.v1` (the installation Git, whether to
 approve automatically, every organization's request and its provisioning
-progress), and the `studio-provisioner` admin token in credstore.
+progress), and the `studio-provisioner` admin token in credstore. An
+organization's owner asks for its space; a platform administrator may create
+one for any organization, owned or not, approved at once (ADR-0087
+Amendment 1), from Admin › Git spaces or `git_space_request`.
 
 ### 3.8 Deployment Topology
 

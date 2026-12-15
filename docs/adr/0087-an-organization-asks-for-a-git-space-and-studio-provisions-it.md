@@ -70,8 +70,8 @@ more.
   "Request a Git space", shown only while the platform has an installation Git
   and the organization holds no connection to it), or calls
   `git_space_request`.
-- The request waits for a **platform administrator**: Admin › Organizations
-  lists every request with Approve and Reject (a reason required), and a
+- The request waits for a **platform administrator**: Admin › Git spaces
+  (its own tab since Amendment 1) lists every organization and its request with Approve and Reject (a reason required), and a
   pending one is an item of the administrator's Inbox (the shell's own source
   `git-space-requests`, and `git-space` items of the MCP `inbox` tool).
 - A platform setting **approve automatically** (default off) approves at once.
@@ -128,11 +128,31 @@ decided (owner asks, platform administrator decides and sets).
 | REST (`/studio-connector/v1`) | MCP | Who |
 |---|---|---|
 | `GET /git-space?organization_id=` | `git_space_status` | anyone who reaches the organization |
-| `POST /git-space-requests` | `git_space_request` | the organization's owner |
+| `POST /git-space-requests` | `git_space_request` | the organization's owner; a platform administrator for any organization (Amendment 1) |
 | `GET /git-space-requests?status=` | `git_space_requests` | platform administrator |
 | `POST /git-space-requests/decide` (`decision`: `approve`, which also retries, or `reject` with a `reason`) | `git_space_decide` | platform administrator |
 | `GET /git-space-settings` | `git_space_settings` | platform administrator; `installation.source` is `deployment_secret` when seeded |
 | `PUT /git-space-settings` | `git_space_settings_set` | platform administrator |
+
+## Amendment 1: a platform administrator creates a Git space for any organization
+
+2026-12-15. An organization may have no owner yet (a real case on a stand),
+so nobody could ask for its space. A platform administrator may now call
+`POST /git-space-requests` (MCP `git_space_request` with `organization_id`,
+the same route and check) for **any** organization, owned or not, without
+reaching it as a member: the request is recorded as asked by that
+administrator and approved at once (`decided_by` is them), and provisioning
+starts. One already pending or failed is approved (retried) the same way; one
+provisioning or ready is answered as it stands. Anybody else is still the
+owner only (403 `ORGANIZATION_OWNER_REQUIRED`).
+
+The administrator's surface is its own Admin tab, **Git spaces** (platform
+administrators only), instead of a card at the top of Admin › Organizations:
+the installation Git and where it came from, approve automatically, and a
+table of every organization with its Git space state (none, pending,
+provisioning, ready with the Gitea organization, failed with the error,
+rejected with the reason) and Create, Approve, Reject (a reason required)
+and Retry.
 
 ## Consequences
 
@@ -152,5 +172,6 @@ decided (owner asks, platform administrator decides and sets).
 `connectors/git_space/service_tests.rs` provisions against a fake Gitea: the
 happy path, a retry after a failure in the middle, a failed connection made
 again with a fresh token, names taken by somebody else, a space claimed after
-a lost record, and the permission rules; `seed.rs` tests the Secret's reading
+a lost record, and the permission rules (a platform administrator's ask on
+any organization approved at once, a non-owner refused); `seed.rs` tests the Secret's reading
 and hash; `studio_authz_plugin` holds the ledger gear-held.

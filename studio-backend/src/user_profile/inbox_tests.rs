@@ -474,7 +474,7 @@ fn a_pending_git_space_request_waits_on_the_platform_administrator() {
     assert_eq!(items[0].key, "git-space:o1@2026-12-15T10:00:00Z");
     assert_eq!(
         items[0].title,
-        "Approve a Git space for Acme (Admin › Organizations)"
+        "Approve a Git space for Acme (Admin › Git spaces)"
     );
     assert!(items[0].kit.is_none());
 }

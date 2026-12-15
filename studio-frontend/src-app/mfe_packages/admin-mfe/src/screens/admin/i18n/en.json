@@ -925,12 +925,11 @@
   "int_add_for_org": "Add connection for {organization}",
   "help_label": "About this tab",
   "git_space_title": "Git spaces",
-  "git_space_about": "An organization's owner asks for its own place in the installation Git; once approved, Studio creates a private Gitea organization, a service user with its token, and the organization's connection.",
+  "git_space_about": "Every organization's own place in the installation Git. An organization's owner asks for one, and a platform administrator approves it; a platform administrator may also create one for any organization, owned or not. Studio then creates a private Gitea organization, a service user with its token, and the organization's connection.",
   "git_space_installation": "Installation Git: {label} {url}",
   "git_space_from_secret": "from the deployment's Secret",
   "git_space_no_installation": "No installation Git is connected, so no organization can ask for a Git space.",
   "git_space_auto_approve": "Approve requests automatically",
-  "git_space_none": "No organization has asked for a Git space.",
   "git_space_approve": "Approve",
   "git_space_retry": "Retry",
   "git_space_reject": "Reject",
@@ -940,5 +939,8 @@
   "git_space_status_provisioning": "being set up",
   "git_space_status_ready": "ready",
   "git_space_status_failed": "stopped",
-  "git_space_status_rejected": "rejected"
+  "git_space_status_rejected": "rejected",
+  "git_space_status_none": "none",
+  "git_space_create": "Create Git space",
+  "git_space_col_state": "Git space"
 }

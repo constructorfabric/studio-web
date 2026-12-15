@@ -169,7 +169,10 @@ export class ConnectorsApiService extends BaseApiService {
     ({ organizationId }) => gitSpacePath(organizationId)
   );
 
-  /** The organization's owner asks for a Git space. */
+  /**
+   * The organization's owner asks for a Git space; a platform administrator
+   * may for any organization, approved at once (ADR-0087 Amendment 1).
+   */
   readonly requestGitSpace = this.protocol(RestEndpointProtocol).mutation<
     GitSpaceRequestDto,
     { organization_id: string; note?: string }

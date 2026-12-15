@@ -362,6 +362,16 @@ export class AdminApiService extends BaseApiService {
     ({ status }) => `/studio-connector/v1${gitSpaceRequestsPath(status)}`
   );
 
+  /**
+   * Create an organization's Git space. A platform administrator may for any
+   * organization, owned or not: the request is theirs and approved at once
+   * (ADR-0087 Amendment 1).
+   */
+  readonly createGitSpace = this.protocol(RestEndpointProtocol).mutation<
+    GitSpaceRequestDto,
+    { organization_id: string; note?: string }
+  >('POST', '/studio-connector/v1/git-space-requests');
+
   /** Approve (or retry) or reject a request. */
   readonly decideGitSpace = this.protocol(RestEndpointProtocol).mutation<GitSpaceRequestDto, GitSpaceDecisionBody>(
     'POST',

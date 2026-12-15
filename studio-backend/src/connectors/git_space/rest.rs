@@ -391,10 +391,11 @@ pub fn register_routes(
         .operation_id("studio_connector.create_git_space_request")
         .summary("Ask the platform for a Git space in the installation Git")
         .description(
-            "The organization's owner only (403 `ORGANIZATION_OWNER_REQUIRED`). Asking again \
-             answers the request that stands; after a rejection it files a new one. With the \
-             platform's `auto_approve` the space is made at once. 400 `NO_INSTALLATION_GIT` \
-             when the platform has none.",
+            "The organization's owner (403 `ORGANIZATION_OWNER_REQUIRED`), or a platform \
+             administrator for any organization, owned or not: theirs is approved at once, and \
+             one pending or failed is approved (retried). Asking again answers the request that \
+             stands; after a rejection it files a new one. With the platform's `auto_approve` \
+             the space is made at once. 400 `NO_INSTALLATION_GIT` when the platform has none.",
         )
         .tag("StudioConnectors")
         .authenticated()
