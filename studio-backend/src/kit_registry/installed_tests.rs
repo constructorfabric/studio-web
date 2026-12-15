@@ -713,7 +713,7 @@ async fn only_a_project_level_kit_goes_in_a_project() {
 
 #[tokio::test]
 async fn an_opt_in_builtin_kit_applies_only_where_someone_installs_it() {
-    use crate::kit_registry::service::CONSTRUCTOR_RESEARCH_KIT as RESEARCH;
+    const RESEARCH: &str = "constructor-research";
     let (installer, store) = installer();
     let member = caller(MEMBER, ORG);
     // In the library, built in, and installed nowhere by default.
@@ -787,7 +787,8 @@ async fn an_opt_in_builtin_kit_applies_only_where_someone_installs_it() {
 
 #[tokio::test]
 async fn a_gear_asks_whether_a_kit_applies_to_an_organization_or_its_project() {
-    use crate::kit_registry::port::{CONSTRUCTOR_RESEARCH_KIT, InstalledKits, KitPresence};
+    const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
+    use crate::kit_registry::port::{InstalledKits, KitPresence};
     let (installer, _) = installer();
     let installer = Arc::new(installer);
     let presence = InstalledKits::new(Arc::clone(&installer));
@@ -826,7 +827,8 @@ async fn a_gear_asks_whether_a_kit_applies_to_an_organization_or_its_project() {
 
 #[tokio::test]
 async fn a_project_installs_constructor_research_on_its_own() {
-    use crate::kit_registry::port::{CONSTRUCTOR_RESEARCH_KIT, InstalledKits, KitPresence};
+    const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
+    use crate::kit_registry::port::{InstalledKits, KitPresence};
     let (installer, _) = installer();
     let installer = Arc::new(installer);
     let presence = InstalledKits::new(Arc::clone(&installer));

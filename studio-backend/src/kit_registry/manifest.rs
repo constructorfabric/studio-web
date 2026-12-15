@@ -95,6 +95,21 @@ pub struct KitManifest {
     /// ([`kit_icon`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// A built-in kit that is **not** a base kit by default (ADR-0068 §7:
+    /// "installed only where someone asks for them"): an organization
+    /// installs it for itself, or a platform administrator makes it a base
+    /// kit for every organization; until then it is in the library and
+    /// applies nowhere. Read only for a built-in kit: any other kit applies
+    /// only where it is installed anyway.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opt_in: bool,
+    /// A built-in base kit an organization administrator may uninstall for
+    /// that organization alone (ADR-0074): the uninstall is recorded in the
+    /// organization's own document (`removed_base`), and installing the kit
+    /// again for the organization takes it back. Every other base kit is the
+    /// platform's to remove. Read only for a built-in kit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub organization_removable: bool,
     /// The kit's built micro-frontends, each a directory beside the manifest,
     /// `mfe/<package>` (as `kit.gdl`'s `mfe = [path(...)]`): served to the
     /// shell from the repository at the pinned commit
@@ -497,17 +512,34 @@ pub struct ManifestStrategyService {
 /// /v1/runs/{id}/report`, `POST /v1/runs/{id}/cancel`, a bearer).
 pub const STRATEGY_CONTRACTS: &[&str] = &["gears-matcher/v1"];
 
-/// The strategy studio-product runs itself, and the kit that brings it.
-const CODE_STRATEGY: (&str, &str) = ("spec_mapping", "spec-mapping");
-/// The service strategy Studio ships, and the kit that brings it; the kit
-/// whose routes, screens and Inbox run and read every service strategy.
-const SHIPPED_SERVICE_STRATEGY: (&str, &str) = ("gears_matcher", "gears-matcher");
+/// A strategy a built-in kit brings (ADR-0074), as its `kit.json` says:
+/// the strategy's id, the kit's slug, and whether a service runs it. A
+/// strategy without a service is one studio-product runs itself; a built-in
+/// kit's service strategy is the one Studio ships, and that kit's routes,
+/// screens and Inbox run and read every service strategy. Read without the
+/// manifest's checks, which call this.
+fn builtin_strategies() -> &'static [(String, String, bool)] {
+    static STRATEGIES: std::sync::OnceLock<Vec<(String, String, bool)>> =
+        std::sync::OnceLock::new();
+    STRATEGIES.get_or_init(|| {
+        BUILTIN_MANIFESTS
+            .iter()
+            .filter_map(|body| {
+                let raw: KitManifest =
+                    serde_json::from_str(body).expect("a built-in kit.json reads");
+                let s = raw.assembly_strategy?;
+                Some((s.id, raw.slug, s.service.is_some()))
+            })
+            .collect()
+    })
+}
 
 /// `assembly_strategy` as written: a `snake_case` id of at most 40
-/// characters, a name, a description of at most 400. Only Spec mapping
-/// brings a strategy without a service, and only it `spec_mapping`; only
-/// Gears matcher `gears_matcher`. A service strategy speaks a known contract,
-/// and its kit requires `gears-matcher`, whose pipeline runs it.
+/// characters, a name, a description of at most 400. A built-in kit's
+/// strategy id is that kit's alone ([`builtin_strategies`]); only a built-in
+/// kit brings a strategy without a service. A service strategy speaks a
+/// known contract, and its kit requires the built-in kit whose service
+/// strategy Studio ships, whose pipeline runs it.
 fn check_assembly_strategy(m: &KitManifest) -> Result<(), String> {
     let Some(s) = &m.assembly_strategy else {
         return Ok(());
@@ -534,8 +566,9 @@ fn check_assembly_strategy(m: &KitManifest) -> Result<(), String> {
             "{KIT_JSON}: assembly_strategy.description: at most 400 characters"
         ));
     }
-    for (id, slug) in [CODE_STRATEGY, SHIPPED_SERVICE_STRATEGY] {
-        if s.id == id && m.slug != slug {
+    let builtin = builtin_strategies();
+    for (id, slug, _) in builtin {
+        if s.id == *id && m.slug != *slug {
             return Err(format!(
                 "{KIT_JSON}: assembly_strategy.id: `{id}` is the `{slug}` kit's; name your \
                  strategy otherwise"
@@ -543,7 +576,10 @@ fn check_assembly_strategy(m: &KitManifest) -> Result<(), String> {
         }
     }
     let Some(service) = &s.service else {
-        if s.id != CODE_STRATEGY.0 {
+        if !builtin
+            .iter()
+            .any(|(id, _, service)| !service && *id == s.id)
+        {
             return Err(format!(
                 "{KIT_JSON}: assembly_strategy.service: a kit's strategy is run by a service; \
                  declare `service: {{\"contract\": \"{}\"}}`",
@@ -559,8 +595,10 @@ fn check_assembly_strategy(m: &KitManifest) -> Result<(), String> {
             STRATEGY_CONTRACTS.join(", ")
         ));
     }
-    let pipeline = SHIPPED_SERVICE_STRATEGY.1;
-    if m.slug != pipeline && !m.requires.iter().any(|r| r == pipeline) {
+    let Some((_, pipeline, _)) = builtin.iter().find(|(_, _, service)| *service) else {
+        return Ok(());
+    };
+    if m.slug != *pipeline && !m.requires.iter().any(|r| r == pipeline) {
         return Err(format!(
             "{KIT_JSON}: assembly_strategy.service: a service strategy runs through the \
              `{pipeline}` kit's gear matches; add `{pipeline}` to `requires`"
@@ -887,101 +925,108 @@ pub struct ManifestMaterial {
 /// `gts.cf.studio.kit.<slug>.<type>.v1~`, each token with `-` as `_`.
 pub use crate::domain_model::port::kit_type_gts;
 
-/// The `kit.json` of the built-in kits that bring more than a screen: a
-/// model, an Inbox source, MCP tools. Compiled in, read like any other.
-const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
-    (
-        "project-lifecycle",
-        include_str!("builtin/project-lifecycle.kit.json"),
-    ),
+/// The `kit.json` of every built-in kit, compiled in and read like any
+/// other: the one source of what the library says of a built-in kit (its
+/// name, description, levels, icon, whether it is opt-in), what it brings,
+/// and what it claims. In the order the library lists them; the project
+/// types among them in the order the New project wizard offers them
+/// (`project_type_kits`). A kit's slug is in its `kit.json` alone: the
+/// registry names no built-in kit (`assembly::core_kit_tests`).
+const BUILTIN_MANIFESTS: &[&str] = &[
+    // Phases, milestones, risks and the project's Timeline.
+    include_str!("builtin/project-lifecycle.kit.json"),
+    include_str!("builtin/project-tests.kit.json"),
+    include_str!("builtin/org-costs.kit.json"),
     // `report` and the organization's Reports tab, moved out of the core
     // (ADR-0070 phase 5): declared with their existing ids.
-    ("org-reports", include_str!("builtin/org-reports.kit.json")),
-    ("assistant", include_str!("builtin/assistant.kit.json")),
-    ("project-git", include_str!("builtin/project-git.kit.json")),
+    include_str!("builtin/org-reports.kit.json"),
+    include_str!("builtin/project-specs.kit.json"),
+    // The API reference: a screen and the route it reads.
+    include_str!("builtin/studio-api-docs.kit.json"),
+    // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
+    // out of the shell (ADR-0079); a base kit by default.
+    include_str!("builtin/ide.kit.json"),
+    include_str!("builtin/components.kit.json"),
     // From a build to a running environment (ADR-0071 §6): org-infrastructure
     // and product-releases' Releases, merged.
-    ("delivery", include_str!("builtin/delivery.kit.json")),
-    ("org-costs", include_str!("builtin/org-costs.kit.json")),
+    include_str!("builtin/delivery.kit.json"),
     // What the product is made of (ADR-0071 §6): product-releases' Product
     // and the project's Components.
-    (
-        "project-product",
-        include_str!("builtin/project-product.kit.json"),
-    ),
-    (
-        "project-domain-model",
-        include_str!("builtin/project-domain-model.kit.json"),
-    ),
-    ("components", include_str!("builtin/components.kit.json")),
-    (
-        "project-specs",
-        include_str!("builtin/project-specs.kit.json"),
-    ),
-    (
-        "project-tests",
-        include_str!("builtin/project-tests.kit.json"),
-    ),
-    // The project types, in the order the New project wizard offers them
-    // (`project_type_kits`): Gears, Constructor Research, M&A due diligence.
-    (
-        "gears-project",
-        include_str!("builtin/gears-project.kit.json"),
-    ),
-    (
-        "constructor-research",
-        include_str!("builtin/constructor-research.kit.json"),
-    ),
+    include_str!("builtin/project-product.kit.json"),
+    include_str!("builtin/project-domain-model.kit.json"),
+    // The project types come in the wizard's order: Gears, Constructor
+    // Research, M&A due diligence, Vendor code.
+    include_str!("builtin/gears-project.kit.json"),
+    include_str!("builtin/constructor-research.kit.json"),
     // An organization within the platform's limits (ADR-0085): fills the
     // core's admission port; opt-in, extends Costs.
-    ("quotas", include_str!("builtin/quotas.kit.json")),
+    include_str!("builtin/quotas.kit.json"),
+    // What the gears-matcher service reads in a project's specifications
+    // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
+    // out of project-product; opt-in.
+    include_str!("builtin/gears-matcher.kit.json"),
+    // studio-spec-mapping's plan and the `spec_mapping` assembly strategy
+    // (ADR-0074), out of project-domain-model (tools) and project-product
+    // (the decision route); a base kit by default, which an organization
+    // may uninstall for itself.
+    include_str!("builtin/spec-mapping.kit.json"),
+    // A project's spec graph through the external spec-graph service
+    // (studio-spec-graph): its tools and write routes; opt-in, extends
+    // Project model. Its folder is `kits/spec-graph/` (the kit/core
+    // boundary in the tree).
+    include_str!("../../../kits/spec-graph/kit.json"),
     // Technical due diligence of an acquisition target (studio-web#1024):
     // a deal is a project of this type; its function is `src/mna`.
-    ("mna", include_str!("builtin/mna.kit.json")),
+    include_str!("builtin/mna.kit.json"),
     // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
     // work on its vendor's code, and the vendor's product shared with
     // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is
     // `granted`, offered where a platform administrator granted it).
-    (
-        "vendor-code",
-        include_str!("../../../kits/vendor-code/kit.json"),
-    ),
-    // What the gears-matcher service reads in a project's specifications
-    // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
-    // out of project-product; opt-in.
-    (
-        "gears-matcher",
-        include_str!("builtin/gears-matcher.kit.json"),
-    ),
-    // studio-spec-mapping's plan and the `spec_mapping` assembly strategy
-    // (ADR-0074), out of project-domain-model (tools) and project-product
-    // (the decision route); a base kit by default.
-    (
-        "spec-mapping",
-        include_str!("builtin/spec-mapping.kit.json"),
-    ),
-    // A project's spec graph through the external spec-graph service
-    // (studio-spec-graph): its tools and write routes; opt-in, extends
-    // Project model.
-    // Its folder is `kits/spec-graph/` (the kit/core boundary in the tree).
-    (
-        "spec-graph",
-        include_str!("../../../kits/spec-graph/kit.json"),
-    ),
-    // The API reference: a screen and the route it reads.
-    (
-        "studio-api-docs",
-        include_str!("builtin/studio-api-docs.kit.json"),
-    ),
-    // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
-    // out of the shell (ADR-0079); a base kit by default.
-    ("ide", include_str!("builtin/ide.kit.json")),
+    include_str!("../../../kits/vendor-code/kit.json"),
+    include_str!("builtin/assistant.kit.json"),
+    include_str!("builtin/project-git.kit.json"),
 ];
+
+/// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order.
+/// The slug is read without the manifest's checks, which themselves read
+/// the built-in kits ([`builtin_strategies`]).
+fn builtin_index() -> &'static [(String, &'static str)] {
+    static INDEX: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
+    INDEX.get_or_init(|| {
+        BUILTIN_MANIFESTS
+            .iter()
+            .map(|body| {
+                let raw: KitManifest =
+                    serde_json::from_str(body).expect("a built-in kit.json reads");
+                (raw.slug, *body)
+            })
+            .collect()
+    })
+}
+
+/// Every built-in kit's `kit.json`, read and checked once, in the order the
+/// library lists them.
+fn builtin_read() -> &'static [KitManifest] {
+    static READ: std::sync::OnceLock<Vec<KitManifest>> = std::sync::OnceLock::new();
+    READ.get_or_init(|| {
+        builtin_index()
+            .iter()
+            .map(|(_, body)| {
+                read_manifest(body, Shelf::Builtin).expect("a built-in kit.json reads")
+            })
+            .collect()
+    })
+}
+
+/// Every built-in kit's `kit.json`, read and checked, in the order the
+/// library lists them.
+pub fn builtin_manifests_in_order() -> Vec<KitManifest> {
+    builtin_read().to_vec()
+}
 
 /// Built-in kit `slug`'s `kit.json`, when it has one.
 pub fn builtin_manifest(slug: &str) -> Option<KitManifest> {
-    builtin_manifest_text(slug)
-        .map(|body| read_manifest(body, Shelf::Builtin).expect("a built-in kit.json reads"))
+    builtin_read().iter().find(|m| m.slug == slug).cloned()
 }
 
 /// The editions built-in kit `slug` runs in. A kit with no compiled-in
@@ -1007,7 +1052,7 @@ pub(crate) fn project_type_kits() -> impl Iterator<Item = KitManifest> {
 /// Every built-in project type, whether its kit runs here or not: the model
 /// a type brings stays an organization's either way.
 pub(crate) fn every_project_type_kit() -> impl Iterator<Item = KitManifest> {
-    BUILTIN_MANIFESTS
+    builtin_index()
         .iter()
         .filter_map(|(slug, _)| project_type_kit(slug))
 }
@@ -1015,9 +1060,9 @@ pub(crate) fn every_project_type_kit() -> impl Iterator<Item = KitManifest> {
 /// Built-in kit `slug`'s compiled-in `kit.json` as written, for a kit's
 /// page and its archive.
 pub fn builtin_manifest_text(slug: &str) -> Option<&'static str> {
-    BUILTIN_MANIFESTS
+    builtin_index()
         .iter()
-        .find(|(s, _)| *s == slug)
+        .find(|(s, _)| s == slug)
         .map(|(_, body)| *body)
 }
 

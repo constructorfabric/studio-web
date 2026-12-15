@@ -30,6 +30,10 @@ use crate::components_catalog::port::{CodeUnreadable, ComponentCatalog};
 use crate::documents::port::{Capability, CapabilitySource, DeclaredCapability, SpecNeeds};
 use crate::org_scope::OrgCtx;
 
+/// The Spec mapping kit (ADR-0074), whose plan this gear keeps: the routes
+/// that run only part of a call ask for it themselves.
+const SPEC_MAPPING_KIT: &str = "spec-mapping";
+
 #[resource_error(gts_id!("cf.studio._.spec_mapping.v1~"))]
 pub struct SpecMappingError;
 
@@ -96,14 +100,9 @@ async fn require_spec_mapping(
     ctx: &SecurityContext,
     project_id: Uuid,
 ) -> ApiResult<()> {
-    crate::kit_registry::port::require_kit(
-        &ports.hub,
-        ctx,
-        project_id,
-        crate::kit_registry::port::SPEC_MAPPING_KIT,
-    )
-    .await
-    .map_err(|r| r.problem())
+    crate::kit_registry::port::require_kit(&ports.hub, ctx, project_id, SPEC_MAPPING_KIT)
+        .await
+        .map_err(|r| r.problem())
 }
 
 fn internal(e: anyhow::Error) -> CanonicalError {

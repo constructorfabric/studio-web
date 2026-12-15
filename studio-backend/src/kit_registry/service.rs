@@ -67,86 +67,20 @@ pub struct KitDescriptor {
 
 /// Shipped in Studio's image and versioned with it (ADR-0068 §4). Installed
 /// for every organization as a base kit until a platform administrator
-/// removes it (ADR-0069 §4), except the kits of [`OPT_IN_BUILTIN`].
+/// removes it (ADR-0069 §4), except the kits whose `kit.json` says `opt_in`
+/// ([`is_opt_in_builtin`]).
 pub const SHELF_BUILTIN: &str = "builtin";
 
-/// Built-in kits that are **not** base kits by default (ADR-0068 §7: "installed
-/// only where someone asks for them"). An organization installs one for
-/// itself, or a platform administrator makes it a base kit for every
-/// organization; until then it is in the library and applies nowhere.
-pub const OPT_IN_BUILTIN: &[&str] = &[
-    CONSTRUCTOR_RESEARCH_KIT,
-    QUOTAS_KIT,
-    GEARS_MATCHER_KIT,
-    "gears-project",
-    SPEC_GRAPH_KIT,
-    MNA_KIT,
-    VENDOR_CODE_KIT,
-];
-
-/// The M&A due diligence kit (studio-web#1024, `docs/design/mna-kit.md`): a
-/// project type whose project is a deal, installed for that one project by
-/// its creation.
-pub const MNA_KIT: &str = "mna";
-
-/// The Vendor code kit (`docs/glasshouse-plan.md`): Glasshouse's project
-/// type, Work on vendor code, a company's work on its vendor's code -- a fork
-/// of the vendor's repository whose specifications, domain model, IDE and
-/// builds are the kits it requires. Installed for that one project by its
-/// creation. A vendor organization shares any of its projects from the kit's
-/// Shared with tab (ADR-0073 Amendment 4).
-pub const VENDOR_CODE_KIT: &str = "vendor-code";
-
-/// The Constructor Research kit (`docs/design/studio-kits.md` §3.13): building
-/// a project's product in Constructor Research and running it there as one of
-/// its applications (ADR-0049). studio-environments asks for it before a
-/// Research environment is added or changed, or a build, deploy or rollback
-/// to one starts.
-pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
-
-/// The Limits kit (ADR-0085): an organization runs within limits the
-/// platform sets, counted by the platform's quota-enforcement. It fills the
-/// core's admission port (`crate::admission`), so a creating gear (an IDE
-/// session today) is refused at the limit. Requires Costs (`org-costs`),
-/// opt-in: the platform installs it for the organizations it limits.
-pub const QUOTAS_KIT: &str = "quotas";
-
-/// The Gears matcher kit (ADR-0072): which gears cover a project's
-/// specifications, as the gears-matcher service reads them, and a product
-/// assembled from what it proposes. studio-product asks for it before a
-/// project's product is assembled by the `gears_matcher` strategy.
-pub const GEARS_MATCHER_KIT: &str = "gears-matcher";
-
-/// The Spec mapping kit (ADR-0074): studio-spec-mapping's plan -- the gears
-/// that could provide each capability a project's specifications name -- and
-/// the product's `spec_mapping` assembly strategy. A base kit by default, so
-/// an organization that never thought about it keeps what it had; one of the
-/// base kits an organization may uninstall for itself
-/// ([`ORGANIZATION_REMOVABLE_BASE`]).
-pub const SPEC_MAPPING_KIT: &str = "spec-mapping";
-
-/// The Spec graph kit: a project's documents as a typed graph through the
-/// external spec-graph service (studio-spec-graph) -- deterministic rules that
-/// may gate a pull request, contradictions judged and calibrated, and the graph
-/// to resolve them. An extension of Project model (`requires`), opt-in: an
-/// organization with the service installs it.
-pub const SPEC_GRAPH_KIT: &str = "spec-graph";
-
-/// Base kits an organization administrator may uninstall for that
-/// organization alone (ADR-0074): the uninstall is recorded in the
-/// organization's own document (`removed_base`), and installing the kit
-/// again for the organization takes it back. Every other base kit is the
-/// platform's to remove.
-pub const ORGANIZATION_REMOVABLE_BASE: &[&str] = &[SPEC_MAPPING_KIT];
-
-/// May an organization uninstall the base kit `slug` for itself?
+/// May an organization uninstall the base kit `slug` for itself? A built-in
+/// kit whose `kit.json` says `organization_removable` (ADR-0074).
 pub fn is_organization_removable_base(slug: &str) -> bool {
-    ORGANIZATION_REMOVABLE_BASE.contains(&slug)
+    super::manifest::builtin_manifest(slug).is_some_and(|m| m.organization_removable)
 }
 
-/// Is `slug` a built-in kit only where somebody installs it?
+/// Is `slug` a built-in kit only where somebody installs it (ADR-0068 §7)?
+/// A built-in kit whose `kit.json` says `opt_in`.
 pub fn is_opt_in_builtin(slug: &str) -> bool {
-    OPT_IN_BUILTIN.contains(&slug)
+    super::manifest::builtin_manifest(slug).is_some_and(|m| m.opt_in)
 }
 /// Constructor's kits in their own repositories, pinned by version.
 pub const SHELF_OFFICIAL: &str = "official";
@@ -882,201 +816,43 @@ pub(crate) fn official_catalogue() -> Vec<KitDescriptor> {
 /// is compiled into its image and changes only with a Studio release.
 pub const BUILTIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Each built-in kit's icon (#1081), a lucide glyph. A built-in kit with a
-/// `kit.json` names the same one there (`builtin_kits_name_their_icon_once`).
-pub const BUILTIN_ICONS: &[(&str, &str)] = &[
-    ("project-lifecycle", "lucide:route"),
-    ("project-tests", "lucide:flask-conical"),
-    ("org-costs", "lucide:wallet"),
-    ("org-reports", "lucide:chart-column"),
-    ("project-specs", "lucide:file-text"),
-    ("studio-api-docs", "lucide:book-open"),
-    ("components", "lucide:package"),
-    ("delivery", "lucide:rocket"),
-    ("project-product", "lucide:package"),
-    ("project-domain-model", "lucide:shapes"),
-    (CONSTRUCTOR_RESEARCH_KIT, "lucide:atom"),
-    (QUOTAS_KIT, "lucide:gauge"),
-    (GEARS_MATCHER_KIT, "lucide:scan-search"),
-    (SPEC_GRAPH_KIT, "lucide:waypoints"),
-    (SPEC_MAPPING_KIT, "lucide:git-compare-arrows"),
-    ("gears-project", "lucide:boxes"),
-    (MNA_KIT, "lucide:handshake"),
-    (VENDOR_CODE_KIT, "lucide:git-fork"),
-    ("assistant", "lucide:sparkles"),
-    ("project-git", "lucide:git-pull-request"),
-    ("ide", "lucide:file-code"),
-];
-
-/// Built-in kit `slug`'s icon.
-pub fn builtin_icon(slug: &str) -> Option<&'static str> {
-    BUILTIN_ICONS
-        .iter()
-        .find(|(s, _)| *s == slug)
-        .map(|(_, icon)| *icon)
-}
-
-/// The kits shipped in Studio's image (ADR-0068 §7): today's tabs, each
-/// becoming a kit. No repository: their manifest is compiled in, so `cfs`
-/// never installs them and `repository_url` is empty.
+/// The kits shipped in Studio's image (ADR-0068 §7), each read from its
+/// compiled-in `kit.json` (`manifest::BUILTIN_MANIFESTS`): its name,
+/// description, publisher, icon and levels, the platform first where one
+/// of its screens is there. No repository: `cfs` never installs them and
+/// `repository_url` is empty.
 pub fn builtin_catalogue() -> Vec<KitDescriptor> {
-    let kit = |slug: &str, name: &str, description: &str, levels: &[&str]| KitDescriptor {
-        slug: slug.to_owned(),
-        name: name.to_owned(),
-        description: description.to_owned(),
-        publisher: "Constructor Fabric".to_owned(),
-        visibility: "public".to_owned(),
-        source: SHELF_BUILTIN.to_owned(),
-        repository_url: String::new(),
-        default_version: BUILTIN_VERSION.to_owned(),
-        manifest_path: ".cf-studio-kit.toml".to_owned(),
-        shelf: SHELF_BUILTIN.to_owned(),
-        levels: levels.iter().map(|level| (*level).to_owned()).collect(),
-        icon: builtin_icon(slug).map(str::to_owned),
-    };
-    vec![
-        kit(
-            "project-lifecycle",
-            "Planning",
-            "Project phases and templates, milestones, risks and delivery scope, and the project's Timeline.",
-            &["organization", "workspace", "project"],
-        ),
-        kit(
-            "project-tests",
-            "Tests",
-            "The project's Tests tab: its test runs and their results.",
-            &["project"],
-        ),
-        kit(
-            "org-costs",
-            "Costs",
-            "What an organization's model calls and IDE sessions cost, its price list and monthly budgets.",
-            &["organization"],
-        ),
-        kit(
-            "org-reports",
-            "Reports",
-            "Every report Studio draws, configured once for the organization.",
-            &["organization"],
-        ),
-        kit(
-            "project-specs",
-            "Specs",
-            "A project's specifications and their quality, and the document types a workspace offers.",
-            &["workspace", "project"],
-        ),
-        kit(
-            "studio-api-docs",
-            "Docs & API",
-            "The backend's API reference, grouped by the gear that serves it, opened from the product menu.",
-            &["platform"],
-        ),
-        kit(
-            "ide",
-            "IDE",
-            "A project's IDE in the browser (space-mfe), and a file handed to the desktop app where the project is open there.",
-            &["project"],
-        ),
-        kit(
-            "components",
-            "Catalogue",
-            "The platform's and the organization's component catalogue and registry, their gear repositories and publication requests.",
-            &["platform", "organization", "project"],
-        ),
-        kit(
-            "delivery",
-            "Builds, releases & environments",
-            "From a build to a running environment: the places an organization holds and the environments on them, a project's builds, images, its own environments and deploys up the ladder.",
-            &["organization", "project"],
-        ),
-        kit(
-            "project-product",
-            "Product",
-            "What a project's product is made of: its map, configurator, description and frontend, and the project's Components.",
-            &["project"],
-        ),
-        kit(
-            "project-domain-model",
-            "Project model",
-            "What a project's documents say the application is, and the open questions they leave to decide (not the Studio domain model).",
-            &["project"],
-        ),
-        kit(
-            "gears-project",
-            "Gears",
-            "Compose a product from Gears, configure its components and ship it through Releases.",
-            &["project"],
-        ),
-        // Not a base kit by default (`OPT_IN_BUILTIN`): an organization that
-        // runs its products in Constructor Research installs it.
-        kit(
-            CONSTRUCTOR_RESEARCH_KIT,
-            "Constructor Research",
-            "Build a project's product in Constructor Research and run it there as one of its applications: the Research projects, their hardware, and the deploys, rollbacks and addresses of what runs there. For the whole organization, or for one project.",
-            &["organization", "project"],
-        ),
-        // Not a base kit by default (`OPT_IN_BUILTIN`): the platform installs
-        // it for the organizations whose limits it enforces (ADR-0085).
-        kit(
-            QUOTAS_KIT,
-            "Limits",
-            "Run an organization within limits the platform sets: how many IDE sessions run at once, counted by the platform's quota-enforcement; at the limit a new one is refused with \"ask your administrator\".",
-            &["organization"],
-        ),
-        // Not a base kit by default either (ADR-0072): an organization that
-        // has the gears-matcher service and wants its paid reading installs it.
-        kit(
-            GEARS_MATCHER_KIT,
-            "Gears matcher",
-            "Which gears of the catalogue cover a project's specifications, as the gears-matcher service reads them requirement by requirement, and a product assembled from what it proposes. For the whole organization, or for one project.",
-            &["organization", "project"],
-        ),
-        // A base kit by default (ADR-0074), which an organization may
-        // uninstall for itself (`ORGANIZATION_REMOVABLE_BASE`).
-        kit(
-            SPEC_MAPPING_KIT,
-            "Spec mapping",
-            "The gears that could provide each capability a project's specifications name, matched by words and contracts: the plan on Components, the product map and the gear match, and a product assembled from it. Instant, free and deterministic. For the whole organization, or for one project.",
-            &["organization", "project"],
-        ),
-        // Not a base kit by default: an organization that runs the
-        // spec-graph service installs it.
-        kit(
-            SPEC_GRAPH_KIT,
-            "Spec graph",
-            "A project's documents as a typed graph: deterministic rules that may gate a pull request, contradictions judged by models and calibrated on people's decisions, review threads, and the graph to resolve what was found. Extends Project model. For the whole organization, or for one project.",
-            &["organization", "project"],
-        ),
-        // A project type (ADR-0073), installed for the one project a deal is.
-        kit(
-            MNA_KIT,
-            "M&A due diligence",
-            "Technical due diligence of an acquisition target: the deal as a project, the target's repositories as its sources, findings, risks and open questions, the evidence Studio already holds, and a recommendation the deal lead signs off.",
-            &["project"],
-        ),
-        // Glasshouse's project type, installed for the one project it is; and
-        // at the organization, whose Vendor snapshots tab it draws (its
-        // kit.json `levels`).
-        kit(
-            VENDOR_CODE_KIT,
-            "Vendor code",
-            "A company's work on its vendor's code, and the vendor's side of it: the company's project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed; the vendor's project is its product on its existing repositories, shared with companies as snapshots.",
-            &["organization", "project"],
-        ),
-        kit(
-            "assistant",
-            "Assistant",
-            "Studio AI: the chat assistant docked beside every screen, answering on the person's own model key.",
-            &["organization", "workspace", "project"],
-        ),
-        kit(
-            "project-git",
-            "Git collaboration",
-            "Work on a project's Git host: the pull requests of its repositories, its tracker issues, the discussion on both, and the project's Activity.",
-            &["organization", "project"],
-        ),
-    ]
+    super::manifest::builtin_manifests_in_order()
+        .into_iter()
+        .map(|m| {
+            let platform = m.screens.iter().any(|s| s.level == LEVEL_PLATFORM)
+                && !m.levels.iter().any(|l| l == LEVEL_PLATFORM);
+            let levels = platform
+                .then(|| LEVEL_PLATFORM.to_owned())
+                .into_iter()
+                .chain(m.levels)
+                .collect();
+            KitDescriptor {
+                slug: m.slug,
+                name: m.name,
+                description: m.description,
+                publisher: m.publisher,
+                visibility: "public".to_owned(),
+                source: SHELF_BUILTIN.to_owned(),
+                repository_url: String::new(),
+                default_version: BUILTIN_VERSION.to_owned(),
+                manifest_path: ".cf-studio-kit.toml".to_owned(),
+                shelf: SHELF_BUILTIN.to_owned(),
+                levels,
+                icon: m.icon,
+            }
+        })
+        .collect()
 }
+
+/// The level of the platform's catalogue and the product menu, which a
+/// built-in kit's screen may name and every organization has.
+const LEVEL_PLATFORM: &str = "platform";
 
 pub(crate) fn normalize_slug(value: &str) -> Result<String> {
     let value = value.trim().to_ascii_lowercase();

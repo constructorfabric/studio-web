@@ -31,8 +31,7 @@ use crate::kit_registry::installed::{
     PLATFORM_TENANT, Refusal,
 };
 use crate::kit_registry::service::{
-    KitDescriptor, OPT_IN_BUILTIN, SHELF_BUILTIN, builtin_catalogue, is_opt_in_builtin,
-    official_catalogue,
+    KitDescriptor, SHELF_BUILTIN, builtin_catalogue, is_opt_in_builtin, official_catalogue,
 };
 use crate::org_scope::OrgCtx;
 
@@ -750,8 +749,13 @@ async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_
 
 #[tokio::test]
 async fn an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once() {
-    assert!(!OPT_IN_BUILTIN.is_empty());
-    for &slug in OPT_IN_BUILTIN {
+    let opt_in: Vec<String> = builtin_catalogue()
+        .into_iter()
+        .map(|k| k.slug)
+        .filter(|s| is_opt_in_builtin(s))
+        .collect();
+    assert!(!opt_in.is_empty());
+    for slug in opt_in.iter().map(String::as_str) {
         let org = Org::with_base_kits().await;
         let member = person(MEMBER);
         let installed = org.installer.installed(&member, ORG).await.unwrap();

@@ -390,6 +390,8 @@ fn module_refs(src: &Path, dirs: &[(String, std::path::PathBuf)], kits: &Path) -
     let mut name_refs: BTreeSet<(String, String)> = BTreeSet::new();
     let slugs = builtin_kit_slugs(&src.join("kit_registry").join("builtin"), kits);
     let mut slug_refs: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut registry_slug_refs: BTreeSet<(String, String)> = BTreeSet::new();
+    let registry_dir = src.join("kit_registry");
     for (from, files) in &modules {
         let root = from == "lib" || from == "main";
         for file in files {
@@ -421,6 +423,14 @@ fn module_refs(src: &Path, dirs: &[(String, std::path::PathBuf)], kits: &Path) -
                 }
                 if slugs.contains(literal) {
                     slug_refs.insert((from.clone(), literal.clone()));
+                    if from == "kit_registry" {
+                        let rel = file
+                            .strip_prefix(&registry_dir)
+                            .unwrap_or(file)
+                            .to_string_lossy()
+                            .replace('\\', "/");
+                        registry_slug_refs.insert((rel, literal.clone()));
+                    }
                 }
             }
         }
@@ -454,6 +464,16 @@ fn module_refs(src: &Path, dirs: &[(String, std::path::PathBuf)], kits: &Path) -
     );
     for (from, slug) in &slug_refs {
         let _ = writeln!(out, "    ({from:?}, {slug:?}),");
+    }
+    out.push_str(
+        "];\n\n/// `(file, kit slug)`: a file of `kit_registry` (its path under\n\
+         /// `src/kit_registry/`) with a string literal that is a built-in kit's\n\
+         /// slug, outside test code and comments (see `build.rs`).\n\
+         #[cfg(test)]\n\
+         pub const KIT_REGISTRY_SLUG_REFS: &[(&str, &str)] = &[\n",
+    );
+    for (file, slug) in &registry_slug_refs {
+        let _ = writeln!(out, "    ({file:?}, {slug:?}),");
     }
     out.push_str("];\n");
     out

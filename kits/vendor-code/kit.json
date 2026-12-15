@@ -3,6 +3,7 @@
   "slug": "vendor-code",
   "version": "0.1.0",
   "icon": "lucide:git-fork",
+  "opt_in": true,
   "name": "Vendor code",
   "description": "A company's work on its vendor's code, and the vendor's side of it: the company's project is a fork of the vendor's repository, its specifications improved and read into a domain model, changed in the IDE, built and deployed; an existing product is a project on the organization's existing repositories, which a vendor organization shares with companies as snapshots.",
   "publisher": "Constructor Fabric",
