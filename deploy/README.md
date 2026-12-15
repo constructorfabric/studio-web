@@ -100,6 +100,25 @@ One image, any environment:
 
 ## Feature flags in cluster v1
 
+- **The installation Git comes from a Secret** (`backend.installationGit`,
+  Glasshouse, ADR-0086). With `enabled: true` and `existingSecret` naming a
+  Secret in Studio's namespace, the backend reads its keys (`urlKey`,
+  `tokenKey`, `usernameKey`, `passwordKey`, `adminTokenKey`, `orgKey`; each
+  optional, a missing one left out) and at every start keeps one platform
+  connection, "Installation Git", from `url` and `token`. Provisioning an
+  organization's Git space needs Gitea's admin API: an `admin_token` with
+  `write:admin` is used as it is; otherwise the site administrator's user name
+  and password make Studio's own `studio-provisioner` token once (the password
+  is never stored). A changed Secret is applied at the next start (a hash of
+  its values is compared, never a value). Disabled, nothing is rendered.
+
+  ```yaml
+  backend:
+    installationGit:
+      enabled: true
+      existingSecret: gitea-admin   # keys: url, token, username, password, org
+  ```
+
 - **An installation names its own administrators** (`backend.platformAdmins`).
   A platform administrator is a membership of the platform root and nothing
   else (ADR-0018 §3): the token's tenant stopped granting it, so an

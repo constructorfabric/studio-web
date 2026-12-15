@@ -38,6 +38,39 @@ before acting through one for an organization, and take the holder from
 `locate`, which answers wherever an inherited catalogue listed it. The rule:
 `cpt-studio-constraint-connector-own-connections` in the design.
 
+## Git spaces (ADR-0086)
+
+`git_space/`: an organization's own place in the installation Git (Gitea),
+asked for by its owner and made once a platform administrator approves.
+
+- **The installation Git** is one root connection, seeded at every start
+  from the deployment's Secret (`git_space/seed.rs`, env
+  `STUDIO_INSTALLATION_GIT_{KIND,URL,TOKEN,USERNAME,PASSWORD,ADMIN_TOKEN,ORG}`,
+  the chart's `backend.installationGit`), or picked in Admin where none is
+  seeded. Provisioning calls Gitea's admin API with `studio-provisioner`, an
+  admin-scoped token kept in credstore (given as `admin_token`, or made once
+  with the administrator's password, which is never stored).
+- **The ledger** (settings and every request) is one gear-held metadata row
+  on the root, `cf.studio.connector.git_spaces.v1`.
+- **Provisioning** is the `connector.git_space_provision` task: a private
+  Gitea organization, a restricted service user, a team with write on every
+  repository, the user's token (`write:repository`, `write:organization`,
+  `read:user`) and the organization's organization-level `gitea` connection.
+  Each step is recorded when done and checked before it is done again.
+
+| Method + path | Does | Who |
+|---|---|---|
+| `GET /git-space?organization_id=` | the organization's status and request | who reaches it |
+| `POST /git-space-requests` | ask for a Git space | its owner |
+| `GET /git-space-requests?status=` | every request | platform administrator |
+| `POST /git-space-requests/decide` | `approve` (or retry) or `reject` with a reason | platform administrator |
+| `GET`/`PUT /git-space-settings` | installation Git, approve automatically | platform administrator |
+
+MCP: `git_space_status`, `git_space_request`, `git_space_requests`,
+`git_space_decide`, `git_space_settings`,
+`git_space_settings_set`. A pending request is an Inbox item of the platform
+administrator's (`git-space-requests`).
+
 ## Sharing from the IDE
 
 "Share with the team" in the IDE commits a person's edited documents. Each
@@ -76,7 +109,8 @@ Notifications that must survive a failure go through
 - Config sections `gears.studio-connector` and
   `gears.<provider>-connector-plugin` (`vendor`, `priority`).
 - Registers the task type `connector.graph_sync` with
-  [`../tasks`](../tasks) when built with the `graph` feature.
+  [`../tasks`](../tasks) when built with the `graph` feature, and
+  `connector.git_space_provision` always.
 
 ## Adding a provider
 

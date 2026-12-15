@@ -140,3 +140,81 @@ export interface SentMessageDto {
   target: string;
   message_id?: string | null;
 }
+
+/** A Git space request's status (ADR-0086). */
+export type GitSpaceStatus = 'pending' | 'provisioning' | 'ready' | 'failed' | 'rejected';
+
+/** What provisioning has made so far. */
+export interface GitSpaceProgressDto {
+  gitea_org?: string | null;
+  service_user?: string | null;
+  team_id?: number | null;
+  member_added: boolean;
+  connection_id?: string | null;
+}
+
+/** One organization's request for a Git space in the installation Git. */
+export interface GitSpaceRequestDto {
+  organization_id: string;
+  organization_name: string;
+  status: GitSpaceStatus;
+  requested_by: string;
+  requested_at: string;
+  note?: string | null;
+  /** The platform administrator who decided, or `auto`. */
+  decided_by?: string | null;
+  decided_at?: string | null;
+  /** Why it was rejected. */
+  reason?: string | null;
+  /** Why the last provisioning attempt stopped. */
+  last_error?: string | null;
+  run_id?: string | null;
+  progress: GitSpaceProgressDto;
+  updated_at: string;
+}
+
+export interface GitSpaceRequestListDto {
+  items: GitSpaceRequestDto[];
+  total: number;
+}
+
+/** `POST /git-space-requests/decide`: a platform administrator's decision. */
+export interface GitSpaceDecisionBody {
+  organization_id: string;
+  /** `approve` also retries a failed request. */
+  decision: 'approve' | 'reject';
+  /** Required with `reject`. */
+  reason?: string;
+}
+
+/** `GET /git-space?organization_id=`: whether the organization can ask, and its request. */
+export interface GitSpaceStatusDto {
+  organization_id: string;
+  /** The platform has an installation Git. */
+  available: boolean;
+  /** The organization holds a connection to it already. */
+  connected: boolean;
+  request?: GitSpaceRequestDto | null;
+}
+
+/** The installation Git as the platform administrator sees it. */
+export interface GitSpaceInstallationDto {
+  connection_id: string;
+  /** `deployment_secret` (read-only) or `platform_admin`. */
+  source: string;
+  label?: string | null;
+  base_url?: string | null;
+  org?: string | null;
+  provisioner: boolean;
+  updated_at?: string | null;
+}
+
+export interface GitSpaceSettingsDto {
+  installation?: GitSpaceInstallationDto | null;
+  auto_approve: boolean;
+}
+
+export interface GitSpaceSettingsBody {
+  installation_connection_id?: string;
+  auto_approve: boolean;
+}

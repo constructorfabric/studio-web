@@ -2192,6 +2192,194 @@ fn platform_context() -> anyhow::Result<SecurityContext> {
         .map_err(|e| anyhow!("connectors: cannot build the platform reader's context: {e}"))
 }
 
+/// This gear acting in `tenant` as itself: for the Git space's
+/// provisioning (`super::git_space`), which writes an organization's
+/// connection after a platform administrator's decision, not as whoever made it.
+pub(crate) fn gear_context(tenant: Uuid) -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(PLATFORM_READER_SUBJECT)
+        .subject_type("service")
+        .subject_tenant_id(tenant)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow!("connectors: cannot build this gear's context: {e}"))
+}
+
+/// What the Git space (`super::git_space`) needs of the catalogue, every call
+/// made as this gear: the caller's right to it was checked before.
+impl ConnectorService {
+    /// A connection the platform's root holds, with its credentials; `None`
+    /// when the root holds no connection by that id.
+    pub(crate) async fn platform_connection(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<Option<(Connection, ConnectionAuth)>> {
+        let ctx = platform_context()?;
+        let Some(c) = self
+            .load_own(&ctx, PLATFORM_ROOT_TENANT)
+            .await?
+            .items
+            .into_iter()
+            .find(|c| c.id == id)
+        else {
+            return Ok(None);
+        };
+        let auth = self.auth(&ctx, &c).await?;
+        Ok(Some((c, auth)))
+    }
+
+    /// The connections the platform's root holds itself.
+    pub(crate) async fn platform_connections(&self) -> anyhow::Result<Vec<Connection>> {
+        Ok(self
+            .load_own(&platform_context()?, PLATFORM_ROOT_TENANT)
+            .await?
+            .items)
+    }
+
+    /// Add or replace the platform connection `id` (the deployment's seed): the
+    /// credential is verified, kept in credstore under the connection's own
+    /// reference, and the row written to the root's catalogue. The address
+    /// passes `url_guard` as a typed one does.
+    pub(crate) async fn upsert_platform_connection(
+        &self,
+        id: Uuid,
+        provider: &str,
+        label: &str,
+        base_url: &str,
+        token: &str,
+    ) -> anyhow::Result<Connection> {
+        let ctx = platform_context()?;
+        let driver = self.driver(provider)?;
+        let base_url = resolve_base_url(driver.as_ref(), Some(base_url))?;
+        let identity = driver
+            .test(&ConnectionAuth {
+                base_url: base_url.clone(),
+                token: token.to_owned(),
+            })
+            .await
+            .context(refusal(driver.as_ref()))?;
+        let secret_ref = format!("studio-connection-{id}");
+        self.keep_secret(&ctx, &secret_ref, token, SharingMode::Tenant)
+            .await?;
+        let mut catalogue = self.load_own(&ctx, PLATFORM_ROOT_TENANT).await?;
+        let connection = Connection {
+            id,
+            owner_tenant_id: PLATFORM_ROOT_TENANT,
+            provider: provider.to_owned(),
+            label: label.to_owned(),
+            account: identity.account,
+            base_url,
+            secret_ref,
+            scope: ConnectionScope::Workspace.as_str().to_owned(),
+            created_by: ctx.subject_id().to_string(),
+            created_at_epoch_secs: now_secs(),
+            options: BTreeMap::new(),
+        };
+        match catalogue.items.iter_mut().find(|c| c.id == id) {
+            Some(row) => *row = connection.clone(),
+            None => catalogue.items.push(connection.clone()),
+        }
+        self.store(&ctx, PLATFORM_ROOT_TENANT, &catalogue).await?;
+        Ok(connection)
+    }
+
+    /// Keep `value` in credstore under `reference`, held by the context's
+    /// tenant: created, or overwritten when it is there already.
+    pub(crate) async fn keep_secret(
+        &self,
+        ctx: &SecurityContext,
+        reference: &str,
+        value: &str,
+        sharing: SharingMode,
+    ) -> anyhow::Result<()> {
+        let key = SecretRef::new(reference).map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        let present = self
+            .credstore
+            .get(ctx, &key)
+            .await
+            .map_err(|e| anyhow!("credstore: {e}"))?
+            .is_some();
+        let secret = SecretValue::new(value.as_bytes().to_vec());
+        if present {
+            self.credstore
+                .put(ctx, &key, secret, sharing, WritePrecondition::Exists)
+                .await
+                .map_err(|e| anyhow!("cannot keep the secret: {e}"))?;
+        } else {
+            self.credstore
+                .create(ctx, &key, secret, sharing)
+                .await
+                .map_err(|e| anyhow!("cannot keep the secret: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// A secret the platform's root keeps, read as this gear; `None` when absent.
+    pub(crate) async fn platform_secret(&self, reference: &str) -> anyhow::Result<Option<String>> {
+        let key = SecretRef::new(reference).map_err(|e| anyhow!("bad secret reference: {e}"))?;
+        let Some(secret) = self
+            .credstore
+            .get(&platform_context()?, &key)
+            .await
+            .map_err(|e| anyhow!("credstore: {e}"))?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(
+            String::from_utf8(secret.value.as_bytes().to_vec())
+                .context("stored secret is not valid UTF-8")?,
+        ))
+    }
+
+    /// Keep a secret of the platform's root, as this gear.
+    pub(crate) async fn keep_platform_secret(
+        &self,
+        reference: &str,
+        value: &str,
+    ) -> anyhow::Result<()> {
+        self.keep_secret(&platform_context()?, reference, value, SharingMode::Tenant)
+            .await
+    }
+
+    /// The connections `org` holds itself, read as this gear.
+    pub(crate) async fn own_connections_of(&self, org: Uuid) -> anyhow::Result<Vec<Connection>> {
+        Ok(self.load_own(&gear_context(org)?, org).await?.items)
+    }
+
+    /// Add an organization-level connection to `org`, as this gear: the
+    /// credential verified and kept in credstore like any connection's.
+    pub(crate) async fn create_for_organization(
+        &self,
+        org: Uuid,
+        provider: &str,
+        label: &str,
+        base_url: &str,
+        token: &str,
+    ) -> anyhow::Result<Connection> {
+        let (connection, _) = self
+            .create(
+                &gear_context(org)?,
+                None,
+                NewConnection {
+                    owner_tenant: org,
+                    provider,
+                    label,
+                    base_url: Some(base_url),
+                    token,
+                    scope: ConnectionScope::Organization.as_str(),
+                    options: BTreeMap::new(),
+                },
+            )
+            .await?;
+        Ok(connection)
+    }
+
+    /// The account-management client this gear reads through.
+    pub(crate) fn account_management(&self) -> &Arc<dyn AccountManagementClient> {
+        &self.am
+    }
+}
+
 /// Whether an AI connection answers for a model key: its provider, then its
 /// options.
 pub type ModelKeyAccepts<'a> = dyn Fn(&str, &BTreeMap<String, String>) -> bool + Send + Sync + 'a;

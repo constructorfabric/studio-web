@@ -5,7 +5,9 @@
  * same name apart (id, workspaces, owners, members); the organization the path
  * bar has picked — rename, logo, managed or self-managed (a dual-consent
  * conversion), delete; the access map of the caller's scope; the conversions
- * waiting on the caller's consent; and a new organization.
+ * waiting on the caller's consent; and a new organization. A platform
+ * administrator also sees the organizations' Git space requests
+ * (`GitSpaceRequests`, ADR-0086).
  *
  * The organization below is the path bar's, as the prototype's admin header
  * picked it, until a row's name is clicked, which shows that one instead; a
@@ -32,6 +34,7 @@ import type { Conversion } from '../../api/types';
 import { PLATFORM_ROOT_TENANT_ID } from '../../model/members';
 import { ErrorLine, Header, errText, useAdmin, useConfirm } from './common';
 import { OrganizationsGrid } from './OrganizationsGrid';
+import { GitSpaceRequests } from './GitSpaceRequests';
 import styles from './Admin.module.css';
 
 /** A logo is a small mark: what the backend keeps at most. */
@@ -188,6 +191,7 @@ export function OrganizationsSection() {
         <p className={styles.muted}>{t('reading')}</p>
       ) : (
         <>
+          {platform && <GitSpaceRequests />}
           {(platform || scope.orgs.length > 1) && (
             <OrganizationsGrid
               orgs={scope.orgs}

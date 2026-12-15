@@ -113,3 +113,44 @@
 .rowSkeleton {
   height: var(--space-6);
 }
+
+/* The organization's Git space (ADR-0086), above the list. */
+.gitSpace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+
+.gitSpaceText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.gitSpaceTitle {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  font-weight: var(--text-label-weight);
+}
+
+.gitSpaceLine {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+}
+
+.gitSpaceError {
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+}

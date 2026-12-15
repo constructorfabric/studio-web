@@ -5,6 +5,8 @@ import { useConnectionListScreenTranslations, useConnectionListText } from '../.
 import { useConnectionList } from '../../shared/useConnectionList';
 import { ConnectionsToolbar } from './components/ConnectionsToolbar';
 import { ConnectionsGrid } from './components/ConnectionsGrid';
+import { GitSpacePanel } from './components/GitSpacePanel';
+import { useGitSpace } from '../../shared/useGitSpace';
 import styles from './ConnectionListScreen.module.css';
 
 export const ConnectionListScreen: React.FC = () => {
@@ -13,10 +15,20 @@ export const ConnectionListScreen: React.FC = () => {
 
   const { rows, loading, failed, org, retry } = useConnectionList();
   const busy = (!isLoaded && !translationsFailed) || loading;
+  const gitSpace = useGitSpace(org?.id);
 
   return (
     <div className={styles.screen}>
       <ConnectionsToolbar busy={busy} />
+
+      {!busy && !translationsFailed && (
+        <GitSpacePanel
+          status={gitSpace.status}
+          asking={gitSpace.asking}
+          askError={gitSpace.askError}
+          onAsk={() => void gitSpace.ask()}
+        />
+      )}
 
       <section className={styles.body}>
         {busy ? (

@@ -7,6 +7,13 @@ import type {
   ConnectionListDto,
   ConnectionTestDto,
   CreateConnectionBody,
+  GitSpaceDecisionBody,
+  GitSpaceRequestDto,
+  GitSpaceRequestListDto,
+  GitSpaceSettingsBody,
+  GitSpaceSettingsDto,
+  GitSpaceStatus,
+  GitSpaceStatusDto,
   NotifyTargetListDto,
   ProviderListDto,
   RemoteRepoListDto,
@@ -89,6 +96,16 @@ export function sendMessagePath({ connectionId, tenantId }: SendMessageParams): 
   )}`;
 }
 
+/** An organization's Git space status (ADR-0086). */
+export function gitSpacePath(organizationId: string): string {
+  return `/git-space?organization_id=${encodeURIComponent(organizationId)}`;
+}
+
+/** Every Git space request, or those in one status. */
+export function gitSpaceRequestsPath(status?: GitSpaceStatus): string {
+  return status ? `/git-space-requests?status=${encodeURIComponent(status)}` : '/git-space-requests';
+}
+
 export class ConnectorsApiService extends BaseApiService {
   constructor() {
     const restProtocol = new RestProtocol({ timeout: 30000 });
@@ -146,4 +163,35 @@ export class ConnectorsApiService extends BaseApiService {
       connectionTestPath(params)
     );
   }
+
+  /** An organization's Git space: whether it can ask, and its request (ADR-0086). */
+  readonly gitSpace = this.protocol(RestEndpointProtocol).queryWith<GitSpaceStatusDto, { organizationId: string }>(
+    ({ organizationId }) => gitSpacePath(organizationId)
+  );
+
+  /** The organization's owner asks for a Git space. */
+  readonly requestGitSpace = this.protocol(RestEndpointProtocol).mutation<
+    GitSpaceRequestDto,
+    { organization_id: string; note?: string }
+  >('POST', '/git-space-requests');
+
+  /** Every request: a platform administrator's. */
+  readonly gitSpaceRequests = this.protocol(RestEndpointProtocol).queryWith<
+    GitSpaceRequestListDto,
+    { status?: GitSpaceStatus }
+  >(({ status }) => gitSpaceRequestsPath(status));
+
+  /** A platform administrator approves (or retries) or rejects a request. */
+  readonly decideGitSpace = this.protocol(RestEndpointProtocol).mutation<GitSpaceRequestDto, GitSpaceDecisionBody>(
+    'POST',
+    '/git-space-requests/decide'
+  );
+
+  /** The installation Git and whether requests are approved automatically. */
+  readonly gitSpaceSettings = this.protocol(RestEndpointProtocol).query<GitSpaceSettingsDto>('/git-space-settings');
+
+  readonly setGitSpaceSettings = this.protocol(RestEndpointProtocol).mutation<GitSpaceSettingsDto, GitSpaceSettingsBody>(
+    'PUT',
+    '/git-space-settings'
+  );
 }

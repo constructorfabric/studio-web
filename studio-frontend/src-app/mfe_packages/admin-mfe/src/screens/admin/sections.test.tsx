@@ -131,6 +131,10 @@ function serve(over: Record<string, unknown> = {}) {
     setTypeComponent: write('setTypeComponent'),
     vendor: read('vendor', { vendor: false }),
     setVendor: write('setVendor', { vendor: true }),
+    gitSpaceSettings: read('gitSpaceSettings', { installation: null, auto_approve: false }),
+    gitSpaceRequests: read('gitSpaceRequests', { items: [] }),
+    decideGitSpace: { fetch: (body: unknown) => (calls.push({ what: 'decideGitSpace', body }), Promise.resolve({})) },
+    setGitSpaceSettings: { fetch: (body: unknown) => (calls.push({ what: 'setGitSpaceSettings', body }), Promise.resolve({})) },
     ...over,
   });
 }
@@ -600,5 +604,96 @@ describe('Organizations', () => {
     });
     render(<OrganizationsSection />);
     await waitFor(() => expect(screen.getAllByText('org_same_name')).toHaveLength(2));
+  });
+});
+
+// ADR-0086: a platform administrator approves or rejects an organization's
+// request for a Git space from Admin › Organizations.
+describe('Git space requests', () => {
+  const PLATFORM = '00000000-0000-0000-0000-000000000001';
+  const gitRequest = (id: string, name: string, status: string, patch: Record<string, unknown> = {}) => ({
+    organization_id: id,
+    organization_name: name,
+    status,
+    requested_by: 'u1',
+    requested_at: '2026-12-15T10:00:00Z',
+    progress: { member_added: false },
+    updated_at: '2026-12-15T10:00:00Z',
+    ...patch,
+  });
+  const asPlatformAdmin = (over: Record<string, unknown> = {}) =>
+    serve({
+      getMe: read('getMe', { subject_id: 's', subject_tenant_id: PLATFORM }),
+      getTenant: read('getTenant', tenant(PLATFORM, 'Platform', { tenant_type: 'root' })),
+      getOrganizations: read('getOrganizations', { items: [tenant('o1', 'Acme'), tenant('o2', 'Globex')] }),
+      gitSpaceSettings: read('gitSpaceSettings', {
+        installation: { connection_id: 'c9', source: 'deployment_secret', label: 'Installation Git', provisioner: true },
+        auto_approve: false,
+      }),
+      gitSpaceRequests: read('gitSpaceRequests', {
+        items: [
+          gitRequest('o1', 'Acme', 'pending'),
+          gitRequest('o2', 'Globex', 'ready', { progress: { member_added: true, gitea_org: 'globex' } }),
+        ],
+      }),
+      ...over,
+    });
+
+  it('is not shown to an organization administrator', async () => {
+    render(<OrganizationsSection />);
+    await waitFor(() => expect(calls.some((c) => c.what === 'getMe')).toBe(true));
+    expect(document.querySelector('[data-git-spaces]')).toBeNull();
+  });
+
+  it('lists the requests, and approves a pending one', async () => {
+    asPlatformAdmin();
+    render(<OrganizationsSection />);
+    await shown('[data-git-space-request="o1"]');
+    // A ready one takes no decision; the seeded installation says where it came from.
+    expect(document.querySelector('[data-git-space-approve="o2"]')).toBeNull();
+    expect(screen.getByText('git_space_from_secret')).toBeTruthy();
+    const before = calls.filter((c) => c.what === 'gitSpaceRequests').length;
+    fireEvent.click(await shown('[data-git-space-approve="o1"]'));
+    await waitFor(() =>
+      expect(calls.find((c) => c.what === 'decideGitSpace')?.body).toEqual({ organization_id: 'o1', decision: 'approve' })
+    );
+    await waitFor(() => expect(calls.filter((c) => c.what === 'gitSpaceRequests').length).toBeGreaterThan(before));
+  });
+
+  it('rejects only with a reason', async () => {
+    asPlatformAdmin();
+    render(<OrganizationsSection />);
+    fireEvent.click(await shown('[data-git-space-reject="o1"]'));
+    const submit = screen.getByRole('button', { name: 'git_space_reject' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(await shown('[data-git-space-reason="o1"]'), { target: { value: 'not this quarter' } });
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(calls.find((c) => c.what === 'decideGitSpace')?.body).toEqual({
+        organization_id: 'o1',
+        decision: 'reject',
+        reason: 'not this quarter',
+      })
+    );
+  });
+
+  it('turns automatic approval on', async () => {
+    asPlatformAdmin();
+    render(<OrganizationsSection />);
+    fireEvent.click(await shown('[data-git-space-auto]'));
+    await waitFor(() =>
+      expect(calls.find((c) => c.what === 'setGitSpaceSettings')?.body).toEqual({ auto_approve: true })
+    );
+  });
+
+  it("shows the gear's refusal", async () => {
+    asPlatformAdmin({
+      decideGitSpace: {
+        fetch: () => Promise.reject(Object.assign(new Error('400'), { response: { status: 400, data: { detail: 'No installation Git' } } })),
+      },
+    });
+    render(<OrganizationsSection />);
+    fireEvent.click(await shown('[data-git-space-approve="o1"]'));
+    expect(await screen.findByText('No installation Git')).toBeTruthy();
   });
 });

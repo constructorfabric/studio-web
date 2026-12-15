@@ -1345,6 +1345,56 @@
     },
     {
       "method": "GET",
+      "path": "/studio-connector/v1/git-space",
+      "operation_id": "studio_connector.get_git_space",
+      "tag": "StudioConnectors",
+      "summary": "An organization's Git space: whether it can ask for one, and its request",
+      "authenticated": true,
+      "responses": [
+        "GitSpaceStatusDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/git-space-requests",
+      "operation_id": "studio_connector.list_git_space_requests",
+      "tag": "StudioConnectors",
+      "summary": "Every organization's Git space request",
+      "authenticated": true,
+      "responses": [
+        "GitSpaceRequestListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/git-space-settings",
+      "operation_id": "studio_connector.get_git_space_settings",
+      "tag": "StudioConnectors",
+      "summary": "The platform's Git space settings and its installation Git",
+      "authenticated": true,
+      "responses": [
+        "GitSpaceSettingsDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-connector/v1/providers",
       "operation_id": "studio_connector.list_providers",
       "tag": "StudioConnectors",
@@ -6015,6 +6065,44 @@
     },
     {
       "method": "POST",
+      "path": "/studio-connector/v1/git-space-requests",
+      "operation_id": "studio_connector.create_git_space_request",
+      "tag": "StudioConnectors",
+      "summary": "Ask the platform for a Git space in the installation Git",
+      "authenticated": true,
+      "request": "GitSpaceRequestBody",
+      "responses": [
+        "GitSpaceRequestDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/git-space-requests/decide",
+      "operation_id": "studio_connector.decide_git_space_request",
+      "tag": "StudioConnectors",
+      "summary": "Approve or reject an organization's Git space request",
+      "authenticated": true,
+      "request": "GitSpaceDecisionBody",
+      "responses": [
+        "GitSpaceRequestDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-connector/v1/oauth/complete",
       "operation_id": "studio_connector.confirm_sign_in",
       "tag": "StudioConnectors",
@@ -9154,6 +9242,24 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-connector/v1/git-space-settings",
+      "operation_id": "studio_connector.update_git_space_settings",
+      "tag": "StudioConnectors",
+      "summary": "Approve Git space requests automatically, or pick the installation Git",
+      "authenticated": true,
+      "request": "GitSpaceSettingsBody",
+      "responses": [
+        "GitSpaceSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "500"
       ]
     },
