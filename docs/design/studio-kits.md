@@ -1309,6 +1309,42 @@ Product page's Gears composition overview stays `project-product`'s.
   built and deployed, and lists its files, environments, infrastructure and
   relations (calls and called by included).
 
+### 3.19 The Gitea kit
+
+ADR-0090 phase 2. `kits/gitea/`: `kit.json` and the gear module `gitea`
+(`backend/gitea/`, declared by `#[path]` in `lib.rs`: a module of
+cf-studio-backend from the kit's folder, `kits_layout`, not a crate of its
+own, because the driver contract and the connection catalogue it writes
+through are not ports yet). A base kit in both editions, at organization
+level, which an organization administrator may remove for that organization
+alone (`organization_removable`). It requires no kit; `vendor-code`
+requires it (ADR-0090 §2), so installing Vendor code where it does not apply
+is refused with `KIT_REQUIRES_KIT`, and removing it where Vendor code applies
+with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
+
+- **The plugin gear** `gitea-connector-plugin` (`plugin/`), registered as a
+  `KitGear` of `gitea`: it does not start where the kit is switched off. It
+  registers the Gitea driver (`driver.rs`, with its CI half) under
+  studio-connector's plugin point, under the plugin id it always had
+  (`connectors::gts::GITEA_INSTANCE_ID`, ADR-0090 §9), and starts Git spaces.
+- **Git spaces behind a port**: `git_space/` is what a Git space is on Gitea
+  (ADR-0087): the ledger row `cf.studio.connector.git_spaces.v1`, the
+  `connector.git_space_provision` task, the Gitea admin calls, the seed of
+  the installation Git from the deployment's Secret. It is published on the
+  ClientHub as `studio_kit_ports::git_space::GitSpaceProvider`. The core's
+  routes (`/studio-connector/v1/git-space*`), MCP tools (`git_space_*`),
+  Inbox item and the Connections and Admin screens stay the core's and ask
+  that port per call: with no provider, or where the provider's kit does not
+  apply to the organization, the status answers `available: false` and a
+  request is refused with `KIT_NOT_INSTALLED`. `studio_kit_ports::git::
+  GitSpaces` (a company's space, for Vendor code) reads the same port.
+- **Gitea Actions**: the kit says which CI it brings
+  (`studio_kit_ports::org::CiKit { ci: "gitea-actions", kit: "gitea" }`), so
+  the organization's `ci` setting (`organizations::ci`) names no kit; a value
+  no linked kit brings is never available.
+- **What the core still names**: the plugin's GTS id and the source-host
+  driver ids (`connectors::source_driver_ids`), as for every source host.
+
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the

@@ -44,13 +44,13 @@ use serde::de::DeserializeOwned;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 
-use super::driver::{
+use crate::connectors::driver::{
     ConnectionAuth, ConnectorCategory, ConnectorDriver, CreatedRepository, DownloadNeedsProxy,
     DownloadTarget, DriverIdentity, RemoteBuildArtifact, RemoteFile, RemoteFileList,
     RemoteFileText, RemoteIssue, RemotePullRequest, RemoteRepo, RemoteWorkflowJob,
     RemoteWorkflowRun, RepoTree, RepoTreeEntry, WrittenFile,
 };
-use super::url_guard::HostRule;
+use crate::connectors::sdk::drivers::HostRule;
 
 /// Entries per page of a tree; Gitea caps a page at its own maximum anyway.
 const TREE_PAGE: u32 = 1000;
@@ -1238,5 +1238,5 @@ impl ConnectorDriver for GiteaDriver {
 }
 
 #[cfg(test)]
-#[path = "gitea_tests.rs"]
+#[path = "driver_tests.rs"]
 mod tests;

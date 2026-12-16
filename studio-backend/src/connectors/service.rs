@@ -3262,9 +3262,9 @@ mod base_url_rule_tests {
     use super::{address_change_needs_token, resolve_base_url};
     use crate::connectors::bitbucket::BitbucketDriver;
     use crate::connectors::driver::ConnectorDriver;
-    use crate::connectors::gitea::GiteaDriver;
     use crate::connectors::github::GitHubDriver;
     use crate::connectors::gitlab::GitLabDriver;
+    use crate::gitea::driver::GiteaDriver;
 
     fn http() -> reqwest::Client {
         reqwest::Client::new()

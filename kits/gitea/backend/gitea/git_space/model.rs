@@ -11,15 +11,6 @@ pub const STATUS_READY: &str = "ready";
 pub const STATUS_FAILED: &str = "failed";
 pub const STATUS_REJECTED: &str = "rejected";
 
-/// Every status, for a filter that names one.
-pub const STATUSES: [&str; 5] = [
-    STATUS_PENDING,
-    STATUS_PROVISIONING,
-    STATUS_READY,
-    STATUS_FAILED,
-    STATUS_REJECTED,
-];
-
 /// Who decided an automatically approved request.
 pub const AUTO_APPROVED_BY: &str = "auto";
 

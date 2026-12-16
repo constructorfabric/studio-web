@@ -1,7 +1,10 @@
 //! The Git space's ports over the real thing: the ledger as an
 //! account-management metadata row on the platform's root, the catalogue
-//! through [`ConnectorService`], studio-user's answers about the caller, and
-//! studio-tasks' queue.
+//! through the core's [`ConnectorService`], studio-user's answers about the
+//! caller, and studio-tasks' queue.
+//!
+//! The kit's gear starts before studio-connector does, so the catalogue is
+//! resolved from the ClientHub at each call, never held.
 
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -15,17 +18,17 @@ use toolkit_security::SecurityContext;
 use tracing::warn;
 use uuid::Uuid;
 
-use super::super::ownership::PLATFORM_ROOT_TENANT;
-use super::super::service::{ConnectorService, gear_context};
 use super::model::{Installation, Ledger};
 use super::service::{AdminAccess, Authority, Backing, ConnectionRef, GitSpaceService, Runner};
 use super::{GIT_SPACES_METADATA_TYPE, PROVISIONER_SECRET_REF, task};
+use crate::connectors::sdk::ownership::PLATFORM_ROOT_TENANT;
+use crate::connectors::sdk::{Connection, ConnectorService, gear_context};
 
 fn type_id() -> GtsTypeId {
     GtsTypeId::new(GIT_SPACES_METADATA_TYPE)
 }
 
-fn connection_ref(c: super::super::service::Connection) -> ConnectionRef {
+fn connection_ref(c: Connection) -> ConnectionRef {
     ConnectionRef {
         id: c.id,
         provider: c.provider,
@@ -34,14 +37,26 @@ fn connection_ref(c: super::super::service::Connection) -> ConnectionRef {
     }
 }
 
-pub struct ServiceBacking(pub Arc<ConnectorService>);
+/// studio-connector's catalogue, resolved when used.
+fn connectors(hub: &ClientHub) -> anyhow::Result<Arc<ConnectorService>> {
+    hub.get::<ConnectorService>()
+        .map_err(|_| anyhow!("studio-connector has not started: no connection catalogue"))
+}
+
+pub struct ServiceBacking(pub Arc<ClientHub>);
+
+impl ServiceBacking {
+    fn connectors(&self) -> anyhow::Result<Arc<ConnectorService>> {
+        connectors(&self.0)
+    }
+}
 
 #[async_trait]
 impl Backing for ServiceBacking {
     async fn load(&self) -> anyhow::Result<(Ledger, Option<i64>)> {
         let ctx = gear_context(PLATFORM_ROOT_TENANT)?;
         match self
-            .0
+            .connectors()?
             .account_management()
             .get_metadata(&ctx, PLATFORM_ROOT_TENANT, type_id())
             .await
@@ -62,7 +77,7 @@ impl Backing for ServiceBacking {
         if let Some(v) = version {
             request = request.with_expected_version(v);
         }
-        self.0
+        self.connectors()?
             .account_management()
             .upsert_metadata(&ctx, PLATFORM_ROOT_TENANT, request)
             .await
@@ -72,7 +87,7 @@ impl Backing for ServiceBacking {
 
     async fn platform_connections(&self) -> anyhow::Result<Vec<ConnectionRef>> {
         Ok(self
-            .0
+            .connectors()?
             .platform_connections()
             .await?
             .into_iter()
@@ -81,13 +96,13 @@ impl Backing for ServiceBacking {
     }
 
     async fn admin_access(&self, installation: &Installation) -> anyhow::Result<AdminAccess> {
-        let (connection, auth) = self
-            .0
+        let connectors = self.connectors()?;
+        let (connection, auth) = connectors
             .platform_connection(installation.connection_id)
             .await?
             .ok_or_else(|| anyhow!("the installation Git connection is gone from the platform"))?;
         let token = if installation.provisioner {
-            self.0
+            connectors
                 .platform_secret(PROVISIONER_SECRET_REF)
                 .await?
                 .ok_or_else(|| {
@@ -106,7 +121,7 @@ impl Backing for ServiceBacking {
 
     async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>> {
         match self
-            .0
+            .connectors()?
             .account_management()
             .get_tenant(&gear_context(org)?, org)
             .await
@@ -119,7 +134,7 @@ impl Backing for ServiceBacking {
 
     async fn organization_connections(&self, org: Uuid) -> anyhow::Result<Vec<ConnectionRef>> {
         Ok(self
-            .0
+            .connectors()?
             .own_connections_of(org)
             .await?
             .into_iter()
@@ -135,7 +150,7 @@ impl Backing for ServiceBacking {
         token: &str,
     ) -> anyhow::Result<Uuid> {
         Ok(self
-            .0
+            .connectors()?
             .create_for_organization(org, super::service::PROVIDER, label, base_url, token)
             .await?
             .id)
@@ -146,7 +161,6 @@ impl Backing for ServiceBacking {
 /// `init`. Absent, nobody is anybody, and every guarded call is refused.
 pub struct HubAuthority {
     pub hub: Arc<ClientHub>,
-    pub connectors: Arc<ConnectorService>,
 }
 
 #[async_trait]
@@ -177,7 +191,10 @@ impl Authority for HubAuthority {
     }
 
     async fn reaches(&self, ctx: &SecurityContext, org: Uuid) -> bool {
-        self.connectors.organization_of(ctx, org).await == Some(org)
+        match connectors(&self.hub) {
+            Ok(c) => c.organization_of(ctx, org).await == Some(org),
+            Err(_) => false,
+        }
     }
 }
 

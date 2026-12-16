@@ -4100,6 +4100,7 @@ response	GET /studio-environments/v1/build-setup	build.web.resources.memory_limi
 response	GET /studio-environments/v1/build-setup	build.web.resources.memory_request	String	optional
 response	GET /studio-environments/v1/build-setup	build.web.run_as_user	u32	optional
 response	GET /studio-environments/v1/build-setup	build.web.writable_paths	Vec<String>	optional
+response	GET /studio-environments/v1/build-setup	build_on_default	String	always
 response	GET /studio-environments/v1/build-setup	configuration	{}	always
 response	GET /studio-environments/v1/build-setup	configuration.build_on	{}	optional
 response	GET /studio-environments/v1/build-setup	configuration.build_on.environment_id	Uuid	optional
@@ -10778,6 +10779,7 @@ response	PUT /studio-environments/v1/build-setup/configuration	build.web.resourc
 response	PUT /studio-environments/v1/build-setup/configuration	build.web.resources.memory_request	String	optional
 response	PUT /studio-environments/v1/build-setup/configuration	build.web.run_as_user	u32	optional
 response	PUT /studio-environments/v1/build-setup/configuration	build.web.writable_paths	Vec<String>	optional
+response	PUT /studio-environments/v1/build-setup/configuration	build_on_default	String	always
 response	PUT /studio-environments/v1/build-setup/configuration	configuration	{}	always
 response	PUT /studio-environments/v1/build-setup/configuration	configuration.build_on	{}	optional
 response	PUT /studio-environments/v1/build-setup/configuration	configuration.build_on.environment_id	Uuid	optional

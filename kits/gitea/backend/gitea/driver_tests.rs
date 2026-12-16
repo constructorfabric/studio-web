@@ -9,8 +9,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Method, Response, Uri};
 use serde_json::{Value, json};
 
-use super::super::driver::{ConnectionAuth, ConnectorDriver};
 use super::GiteaDriver;
+use crate::connectors::driver::{ConnectionAuth, ConnectorDriver};
 
 /// One request the fake saw.
 #[derive(Clone, Debug)]
@@ -432,16 +432,16 @@ async fn issues_and_pull_requests_are_none_rather_than_a_failed_sync() {
 
 /* ── The CI half: Gitea Actions (ADR-0090), on Gitea 28.4's replies ── */
 
-/// A recorded Gitea 28.4 reply (`testdata/gitea/`).
+/// A recorded Gitea 28.4 reply (`testdata/`).
 fn recorded(name: &str) -> String {
     match name {
-        "actions_runs" => include_str!("testdata/gitea/actions_runs.json"),
-        "actions_run_jobs" => include_str!("testdata/gitea/actions_run_jobs.json"),
-        "actions_artifacts" => include_str!("testdata/gitea/actions_artifacts.json"),
-        "dispatch_run_details" => include_str!("testdata/gitea/dispatch_run_details.json"),
-        "contents_file" => include_str!("testdata/gitea/contents_file.json"),
-        "file_write" => include_str!("testdata/gitea/file_write.json"),
-        "job_501.log" => include_str!("testdata/gitea/job_501.log"),
+        "actions_runs" => include_str!("testdata/actions_runs.json"),
+        "actions_run_jobs" => include_str!("testdata/actions_run_jobs.json"),
+        "actions_artifacts" => include_str!("testdata/actions_artifacts.json"),
+        "dispatch_run_details" => include_str!("testdata/dispatch_run_details.json"),
+        "contents_file" => include_str!("testdata/contents_file.json"),
+        "file_write" => include_str!("testdata/file_write.json"),
+        "job_501.log" => include_str!("testdata/job_501.log"),
         other => panic!("no recorded reply {other}"),
     }
     .to_owned()
@@ -598,7 +598,7 @@ async fn artifacts_are_all_on_page_one_and_carry_their_run_and_commit() {
 
 #[tokio::test]
 async fn an_artifact_has_no_browser_link_and_studio_follows_gitea_s_redirect_itself() {
-    use super::super::driver::{DownloadNeedsProxy, DownloadTarget};
+    use crate::connectors::driver::{DownloadNeedsProxy, DownloadTarget};
 
     // Somebody else's storage: fetched without the token.
     let (elsewhere, elsewhere_seen) = fake(|c| match c.path.as_str() {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_LOGO_BYTES, base64Of, heldBy, logoProblem, logoSrc, modeAction } from './model';
+import { MAX_LOGO_BYTES, base64Of, ciNameKey, ciRow, heldBy, logoProblem, logoSrc, modeAction } from './model';
 
 describe('organization settings model', () => {
   it('takes a small image as a logo and refuses other types and big files', () => {
@@ -28,5 +28,34 @@ describe('organization settings model', () => {
     // Unknown until both are read.
     expect(heldBy(undefined, [])).toBeNull();
     expect(heldBy(2, undefined)).toBeNull();
+  });
+
+  it('offers the CI switch only where a kit brings another CI, and keeps a choice whose kit went away', () => {
+    const options = (gitea: boolean) => [
+      { ci: 'studio', requires_kit: null, available: true },
+      { ci: 'gitea-actions', requires_kit: 'gitea', available: gitea },
+    ];
+    const without = ciRow({ ci: 'studio', effective_ci: 'studio', options: options(false) });
+    expect(without.switchable).toBe(false);
+    expect(without.offers).toEqual([{ ci: 'gitea-actions', available: false, requiresKit: 'gitea' }]);
+
+    const withKit = ciRow({ ci: 'studio', effective_ci: 'studio', options: options(true) });
+    expect(withKit.switchable).toBe(true);
+    expect(withKit.keptChoice).toBeNull();
+
+    const chosen = ciRow({ ci: 'gitea-actions', effective_ci: 'gitea-actions', options: options(true) });
+    expect(chosen.effective).toBe('gitea-actions');
+    expect(chosen.offers.map((o) => o.ci)).toEqual(['studio']);
+
+    const gone = ciRow({ ci: 'gitea-actions', effective_ci: 'studio', options: options(false) });
+    expect(gone.switchable).toBe(true);
+    expect(gone.keptChoice).toBe('gitea-actions');
+    expect(gone.offers.map((o) => o.ci)).toEqual(['studio']);
+  });
+
+  it('names the CIs it knows and leaves another value as spelled', () => {
+    expect(ciNameKey('studio')).toBe('ci_studio');
+    expect(ciNameKey('gitea-actions')).toBe('ci_gitea_actions');
+    expect(ciNameKey('gitlab-ci')).toBeNull();
   });
 });

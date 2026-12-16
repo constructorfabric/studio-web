@@ -163,7 +163,7 @@ fn now() -> String {
 const WRITE_ATTEMPTS: usize = 4;
 
 fn same_host(a: &str, b: &str) -> bool {
-    let root = |u: &str| super::super::gitea::instance_root(u).to_ascii_lowercase();
+    let root = |u: &str| super::super::driver::instance_root(u).to_ascii_lowercase();
     root(a) == root(b)
 }
 

@@ -52,6 +52,7 @@ const KIT_GEARS: &[&str] = &[
     "environments",
     "gears_matcher",
     "git_proxy",
+    "gitea",
     "insight",
     "llm_proxy",
     "product",
