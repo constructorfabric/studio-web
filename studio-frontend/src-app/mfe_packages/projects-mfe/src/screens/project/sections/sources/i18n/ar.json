@@ -172,5 +172,11 @@
   "cell_doc_files_two": "{count} ملفا توثيق",
   "cell_doc_files_few": "{count} ملفات توثيق",
   "cell_doc_files_many": "{count} ملف توثيق",
-  "cell_doc_files_other": "{count} ملف توثيق"
+  "cell_doc_files_other": "{count} ملف توثيق",
+  "cell_history_zero": "لا شيء في السجل ({count})",
+  "cell_history_one": "{count} في السجل",
+  "cell_history_two": "{count} في السجل",
+  "cell_history_few": "{count} في السجل",
+  "cell_history_many": "{count} في السجل",
+  "cell_history_other": "{count} في السجل"
 }

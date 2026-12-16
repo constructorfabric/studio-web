@@ -106,6 +106,8 @@ export interface SourceRow {
    * whatever it turned out to be. `null` when unknown, or when the server does not count them.
    */
   docFiles: number | null;
+  /** Decided documents kept as history (an OpenSpec archive), apart from `specs`; 0 when none or unknown. */
+  history: number;
   activity: SourceActivity | null;
   lastSync: SourceLastSync;
   sync: SourceSync;
@@ -306,6 +308,7 @@ export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
     const specs = specsKnown && node ? (counted?.specs ?? 0) : null;
     // Unlisted is none of either; a listed repository without the field is a server that does not count them.
     const docFiles = specsKnown && node ? (counted ? (counted.doc_files ?? null) : 0) : null;
+    const history = specsKnown && node ? (counted?.history ?? 0) : 0;
     // @cpt-end:cpt-studiofrontend-algo-project-sources-rows:p2:inst-6
     // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-7
     const activity =
@@ -329,6 +332,7 @@ export function buildSourceRows(answers: SourcesAnswers): SourcesTableRow[] {
       nodeId: node?.instance_id ?? null,
       specs,
       docFiles,
+      history,
       activity,
       // @cpt-begin:cpt-studiofrontend-algo-project-sources-rows:p2:inst-8
       // Connections that could not be read say nothing about this one.

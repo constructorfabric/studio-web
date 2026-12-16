@@ -328,6 +328,23 @@ describe('the Specs cell', () => {
     );
   });
 
+  it('counts history apart from the specs, and only when there is some', () => {
+    const row = sourceRow({ specs: 57, history: 140, docFiles: 219 });
+    const { container } = cell('specs', row);
+    expect(container.textContent).toBe('57 specs · 140 history · 219 doc files');
+    expect(screen.getByRole('button', { name: '57 specs' })).toBeTruthy();
+    cleanup();
+
+    expect(
+      cell('specs', sourceRow({ specs: 0, history: 3, docFiles: 5 })).container.textContent
+    ).toBe('0 specs · 3 history · 5 doc files');
+    cleanup();
+
+    expect(
+      cell('specs', sourceRow({ specs: 2, history: 0, docFiles: 5 })).container.textContent
+    ).toBe('2 specs · 5 doc files');
+  });
+
   it('is a dash, with no doc files, when the specs are missing', () => {
     const { container } = cell('specs', sourceRow({ specs: null, docFiles: 12 }));
     expect(container.textContent).toBe('—');
@@ -339,6 +356,7 @@ describe('the Specs cell', () => {
     expect(t.count('cell_specs', 2)).toBe('2 спецификации');
     expect(t.count('cell_doc_files', 1)).toBe('1 файл документации');
     expect(t.count('cell_doc_files', 68)).toBe('68 файлов документации');
+    expect(t.count('cell_history', 140)).toBe('140 в истории');
   });
 });
 

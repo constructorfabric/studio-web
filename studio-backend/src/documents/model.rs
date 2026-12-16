@@ -910,6 +910,12 @@ pub struct DocumentBinding {
     /// may still change it. False for every other binding.
     #[serde(default)]
     pub auto_confirmed: bool,
+    /// True when a spec layout keeps the file as history (an OpenSpec
+    /// archive, `classify::is_history_path`): a record of work already done,
+    /// shown but not one of the project's current specs. Read from the path,
+    /// never stored.
+    #[serde(default)]
+    pub history: bool,
     pub created_at: String,
     pub updated_at: String,
 }

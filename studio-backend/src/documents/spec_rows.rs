@@ -107,6 +107,8 @@ pub struct Binding {
     pub confidence: Option<f32>,
     /// The project's spec pipeline confirmed the type, not a person.
     pub auto_confirmed: bool,
+    /// A spec layout keeps the file as history (an OpenSpec archive).
+    pub history: bool,
     pub updated_at: String,
 }
 
@@ -170,6 +172,9 @@ pub struct SpecRow {
     /// True when the project's spec pipeline confirmed the type, its
     /// proposal having scored at or over the project's threshold.
     pub auto_confirmed: bool,
+    /// A repository file a spec layout keeps as history (an OpenSpec
+    /// archive): shown and marked, never waiting in Needs review.
+    pub history: bool,
     /// What the document's recorded Spec Quality verdicts say. Default — no
     /// date, no findings — when none was ever recorded, which is also how a
     /// refusal reads: Spec Quality records nothing for a type it will not take.
@@ -382,6 +387,7 @@ pub fn rows(
             repo_full_path,
             confidence: b.confidence,
             auto_confirmed: b.auto_confirmed,
+            history: b.history,
             review: known.review(&b.node_id),
         });
     }
@@ -402,6 +408,7 @@ pub fn rows(
             repo_full_path: String::new(),
             confidence: None,
             auto_confirmed: false,
+            history: false,
             review: known.review(&authored_subject(&d.id)),
         });
     }
@@ -433,6 +440,7 @@ pub fn rows(
             repo_full_path,
             confidence: None,
             auto_confirmed: false,
+            history: false,
             review: known.review(&c.node_id),
         });
     }
@@ -619,6 +627,7 @@ mod tests {
             conforms: None,
             confidence: None,
             auto_confirmed: false,
+            history: false,
             updated_at: "2026-09-01T00:00:00Z".to_owned(),
         }
     }
