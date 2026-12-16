@@ -1,13 +1,14 @@
-//! What another gear may ask of a model provider: Studio's one way out to
-//! them (ADR-0039).
+//! The model-provider port (ADR-0039, ADR-0079 §4): what another gear may
+//! ask of a model provider, Studio's one way out to them.
 //!
-//! `studio-llm-proxy` is the only Studio code that sends a request to a model
+//! `studio-llm-proxy`, the assistant kit's gear, is the only Studio code that sends a request to a model
 //! provider. A gear that needs one — today the connector gear's "test this
 //! key", tomorrow anything that wants a completion — takes this client from
 //! the ClientHub instead of carrying an HTTP client and a provider's URL
 //! conventions of its own. Which providers exist, where they live and how
-//! each wants its key are this gear's configuration (`providers`), so they
-//! are stated once.
+//! each wants its key are that gear's configuration, so they are stated
+//! once. It publishes [`ModelProviders`] on the ClientHub; absent, a gear
+//! that asks says there is no model provider.
 //!
 //! Narrow on purpose: one method per thing a caller actually needs. A
 //! streamed completion on a member's key is the routes' job
@@ -19,7 +20,34 @@
 use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 
-pub use super::providers::KeyHeader;
+/// How a provider takes its key on a request.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyHeader {
+    /// `Authorization: Bearer <key>` — OpenAI.
+    Bearer,
+    /// `x-api-key: <key>` — Anthropic.
+    XApiKey,
+}
+
+/// The display names of the model providers a kit configures as data (an
+/// installation's gateways), for [`provider_label`]: registered with
+/// `inventory::submit! { ProviderLabels { label_of } }` in the kit's crate.
+pub struct ProviderLabels {
+    /// What a person reads provider `name` as, when it is one of the kit's.
+    pub label_of: fn(&str) -> Option<&'static str>,
+}
+
+inventory::collect!(ProviderLabels);
+
+/// The model names a session's agents ask for when their calls go out on a
+/// model gateway with an allow-list: `ANTHROPIC_MODEL=…`,
+/// `STUDIO_CODEX_MODEL=…`. Contributed on the ClientHub by the kit that
+/// proxies model calls; absent, a session sets none. Only names, never a key.
+#[async_trait]
+pub trait SessionModelNames: Send + Sync {
+    async fn model_env(&self, ctx: &SecurityContext, workspace_id: uuid::Uuid) -> Vec<String>;
+}
 
 /// One question to a model, answered whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,7 +142,7 @@ pub trait ModelProviders: Send + Sync {
 
     /// [`Self::list_models`] with the key carried as `key_header` says rather
     /// than as the provider takes it: a model gateway speaking the provider's
-    /// API may want it otherwise (`super::gateway`). `None` is the
+    /// API may want it otherwise. `None` is the
     /// provider's own way.
     async fn list_models_at(
         &self,
@@ -168,7 +196,7 @@ pub trait ModelProviders: Send + Sync {
 }
 
 /// The option an AI connection names its model with (an installation's
-/// gateway's, [`super::gateways`]): what the chat and Studio's own
+/// gateway's): what the chat and Studio's own
 /// completions ask for on its key, instead of the provider's chat model.
 pub const OPTION_MODEL: &str = "model";
 
@@ -182,12 +210,15 @@ pub fn no_key_message(provider: &str) -> String {
 }
 
 /// A model provider's name as a person reads it: a configured gateway's
-/// display name ([`super::gateways::label_of`]), else the name itself.
+/// display name ([`ProviderLabels`]), else the name itself.
 pub fn provider_label(name: &str) -> &str {
     match name {
         "anthropic" => "Anthropic",
         "openai" => "OpenAI",
-        other => super::gateways::label_of(other).unwrap_or(other),
+        other => inventory::iter::<ProviderLabels>
+            .into_iter()
+            .find_map(|l| (l.label_of)(other))
+            .unwrap_or(other),
     }
 }
 

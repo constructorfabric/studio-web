@@ -5,7 +5,7 @@
 //! - `PUT /studio-product/v1/gear-explanations/{gear_id}` -- a person's words.
 //! - `POST /studio-product/v1/gear-explanations/{gear_id}/generations` -- a
 //!   model's, on the caller's own key through studio-llm-proxy
-//!   (`llm_proxy::port::ModelProviders::complete`, ADR-0039), written from the
+//!   (`studio_kit_ports::models::ModelProviders::complete`, ADR-0039), written from the
 //!   catalogue's facts and the crate's README. Never over a person's words
 //!   unless `force`.
 //!
@@ -19,11 +19,11 @@
 use toolkit::client_hub::ClientScope;
 
 use super::*;
-use crate::llm_proxy::port::{CompletionError, ModelProviders};
 use crate::product::explanations::{
     self, Explanation, GearBrief, Source, Store, checked_text, clean_answer, explanation_request,
     may_generate,
 };
+use studio_kit_ports::models::{CompletionError, ModelProviders};
 
 /// One gear's explanation.
 #[derive(Debug)]

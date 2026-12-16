@@ -13,9 +13,9 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::*;
-use crate::llm_proxy::port::{CompletionError, CompletionRequest, ModelInfo, ModelProviders};
 use crate::tasks::sdk::NewRun;
 use crate::tasks::{RunView, TASK_QUEUE_INSTANCE_ID, TaskQueue};
+use studio_kit_ports::models::{CompletionError, CompletionRequest, ModelInfo, ModelProviders};
 
 fn settings(enabled: bool, threshold: f32) -> PipelineSettings {
     PipelineSettings {
@@ -254,7 +254,7 @@ impl ModelProviders for Keyless {
     }
 }
 
-use crate::llm_proxy::port::Completion;
+use studio_kit_ports::models::Completion;
 
 fn worker() -> SecurityContext {
     SecurityContext::builder()
@@ -318,7 +318,7 @@ async fn without_a_usable_key_the_build_stops_and_the_step_says_why_and_stays_st
 /// installation offers -- its own gateways among them when configured.
 #[test]
 fn a_missing_key_is_told_in_the_organizations_terms() {
-    let refused = crate::llm_proxy::port::no_key_message("anthropic, openai or acme-llm");
+    let refused = studio_kit_ports::models::no_key_message("anthropic, openai or acme-llm");
     let shown = stopped_reason(&refused);
     assert!(!shown.contains("Studio profile, or connect one"), "{shown}");
     assert!(
@@ -333,7 +333,7 @@ fn a_missing_key_is_told_in_the_organizations_terms() {
     );
 
     // Without a gateway configured, none is offered.
-    let shown = stopped_reason(&crate::llm_proxy::port::no_key_message(
+    let shown = stopped_reason(&studio_kit_ports::models::no_key_message(
         "anthropic or openai",
     ));
     assert!(shown.contains("for Anthropic or OpenAI."), "{shown}");

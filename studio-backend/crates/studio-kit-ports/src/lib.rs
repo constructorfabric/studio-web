@@ -20,17 +20,29 @@
 //! - [`tasks`]: the background-work contract (a [`tasks::TaskHandler`] and
 //!   its process-wide registry) and the queue's client traits
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;
+//! - [`connectors`]: the connector-driver port -- a kit's driver of a
+//!   provider ([`connectors::ProviderDriver`], [`connectors::register_drivers`])
+//!   and the model-provider keys a caller reaches through AI connections
+//!   ([`connectors::ModelKeys`]);
+//! - [`gate`]: the installation's trusted-device check on a gear's API
+//!   ([`gate::gate_api`]);
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector;
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
+//! - [`metering`]: the cost-metering port -- what a gear meters
+//!   ([`metering::UsageRecord`]) and the handle it records through
+//!   ([`metering::Usage`]);
 //! - [`model`]: the domain-model port -- an organization's effective model
 //!   as a kit reads it, every piece marked with its layer
 //!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
 //!   step ([`model::DomainModel::contribute`]), shaped for ADR-0070's
 //!   layers;
+//! - [`models`]: the model-provider port -- Studio's one way out to a model
+//!   provider ([`models::ModelProviders`]), and the model names a session's
+//!   agents ask for ([`models::SessionModelNames`]);
 //! - [`org`]: a caller acting in an organization, and whether an
 //!   organization is a vendor ([`org::OrganizationVendors`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
@@ -59,9 +71,13 @@ pub mod audit;
 pub mod claims;
 pub mod cli;
 pub mod composition;
+pub mod connectors;
+pub mod gate;
 pub mod git;
 pub mod mcp;
+pub mod metering;
 pub mod model;
+pub mod models;
 pub mod org;
 pub mod pagination;
 pub mod project;

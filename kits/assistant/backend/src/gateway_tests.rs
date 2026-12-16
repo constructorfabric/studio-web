@@ -17,11 +17,11 @@ use uuid::Uuid;
 use super::connector_drivers::{LLM_GATEWAY_INSTANCE_ID, LlmGatewayDriver, ProviderLink};
 use super::gateway;
 use super::port::{KeyHeader, ModelProviders};
+use super::providers::WorkspaceAccess;
 use super::providers::{KeySource, ProviderConfig, ProviderKey, Providers, default_providers};
-use crate::connectors::sdk::drivers::{ConnectionAuth, ConnectorDriver, resolve_base_url};
-use crate::studio_session::sdk::WorkspaceAccess;
-use crate::usage::port::Payer;
-use crate::usage::sdk::Usage;
+use studio_kit_ports::connectors::{ConnectionAuth, HostRule, ProviderDriver};
+use studio_kit_ports::metering::Payer;
+use studio_kit_ports::metering::Usage;
 
 /// What the fake gateway saw: method, path, `x-api-key`, `authorization`,
 /// body.
@@ -244,31 +244,15 @@ fn a_gateway_is_pinned_to_the_installations_hosts() {
         "Token Factory",
     )
     .unwrap();
-    assert_eq!(
-        resolve_base_url(&driver, None).unwrap(),
-        "https://tf.example.com"
-    );
-    assert!(resolve_base_url(&driver, Some("https://tf.example.com/anthropic")).is_ok());
-    assert!(resolve_base_url(&driver, Some("https://eu.tf.example.com/openai/v1")).is_ok());
-    for refused in [
-        "https://api.anthropic.com",
-        "https://tf.example.com.attacker.org",
-        "http://tf.example.com",
-        "https://10.0.0.5/v1",
-        "https://tf.svc.cluster.local",
-    ] {
-        assert!(
-            resolve_base_url(&driver, Some(refused)).is_err(),
-            "{refused} was accepted"
-        );
-    }
+    assert_eq!(driver.default_base_url(), "https://tf.example.com");
+    assert_eq!(driver.base_url_rule(), HostRule::OneOf(&["tf.example.com"]));
     assert!(LlmGatewayDriver::new(none, gateway::hosts(&[], None), "Token Factory").is_none());
 }
 
 /// The form asks for the flavour as a choice, and its options are checked.
 #[test]
 fn the_form_asks_which_api_the_gateway_speaks() {
-    use crate::connectors::sdk::drivers::{FieldKind, FormField};
+    use studio_kit_ports::connectors::{FieldKind, FormField};
     let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
     let driver =
         LlmGatewayDriver::new(none, vec!["tf.example.com".into()], "Token Factory").unwrap();
@@ -300,7 +284,7 @@ fn the_form_asks_which_api_the_gateway_speaks() {
             .is_err()
     );
     assert_eq!(driver.provider(), gateway::PROVIDER);
-    assert!(crate::connectors::sdk::drivers::slots().contains(&LLM_GATEWAY_INSTANCE_ID));
+    assert!(studio_kit_ports::connectors::slots().contains(&LLM_GATEWAY_INSTANCE_ID));
 }
 
 /// THE POINT: Claude Code's call (the session's `ANTHROPIC_BASE_URL`, the

@@ -8,7 +8,7 @@ use tracing::info;
 
 use super::connector_drivers::{LLM_GATEWAY_INSTANCE_ID, LlmGatewayDriver, hub_link};
 use super::gateway;
-use crate::connectors::sdk::drivers::{ConnectorDriver, register_driver};
+use studio_kit_ports::connectors::{ProviderDriver, register_driver};
 
 /// This driver's section: the vendor studio-connector selects drivers by, its
 /// priority among them, and the installation's gateway.
@@ -56,7 +56,7 @@ pub struct LlmGatewayConnectorPlugin {}
 impl Gear for LlmGatewayConnectorPlugin {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: Config = ctx.config_or_default()?;
@@ -73,7 +73,7 @@ impl Gear for LlmGatewayConnectorPlugin {
             return Ok(());
         };
         info!(hosts = ?hosts, label = %cfg.label, "llm-gateway-connector-plugin: model gateway offered");
-        let driver: Arc<dyn ConnectorDriver> = Arc::new(driver);
+        let driver: Arc<dyn ProviderDriver> = Arc::new(driver);
         register_driver(
             ctx,
             LLM_GATEWAY_INSTANCE_ID,

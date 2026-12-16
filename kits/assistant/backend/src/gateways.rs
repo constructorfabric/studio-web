@@ -265,6 +265,10 @@ pub fn configured() -> &'static [OpenAiGateway] {
     GATEWAYS.get_or_init(|| from_env(|name| std::env::var(name).ok()))
 }
 
+// What the model-provider port says a gateway's name as
+// (`studio_kit_ports::models::provider_label`).
+inventory::submit! { studio_kit_ports::models::ProviderLabels { label_of } }
+
 /// What a person reads the configured gateway `id` as, when it is one.
 pub fn label_of(id: &str) -> Option<&'static str> {
     configured()

@@ -75,6 +75,29 @@ For the runtime kits' crates (#1201, wave 3):
 - `cli`: `CliCommand`, the command-line port (a `studio-backend` subcommand
   a kit brings, run before the configuration is read), moved from the core
   (which re-exports it). The crate now depends on `clap` 4.
+- `models`: the model-provider port (ADR-0039), moved from the assistant
+  kit's gear: `ModelProviders` (on the ClientHub, filled by studio-llm-proxy),
+  `CompletionRequest`, `Completion`, `CompletionError`, `ModelInfo`,
+  `KeyOption`, `KeyHeader`, `OnKey`, `no_key_message`, `no_key_providers`,
+  `either_of`, `not_offered`, `provider_label` with `ProviderLabels` (a kit's
+  configured providers' names), and `SessionModelNames` (moved from the
+  core's studio-session, which re-exports it).
+- `metering`: the cost-metering port, moved from the core (which re-exports
+  it): `UsageRecord`, `Source`, `Payer`, `TokenCounts`, `Runtime`,
+  `SESSION_ITEM`, `UsageRecorder` and the `Usage` handle (`Usage::fixed` and
+  `Usage::none` no longer test-only).
+- `connectors`: the connector-driver port for a kit's own crate.
+  `ProviderDriver` (a provider whose credential is a pasted key), registered
+  with `register_drivers` / `register_driver` through the core's
+  `DriverRegistrar`; `DriverSlot` and `slots` (moved from the core); the
+  driver's vocabulary `ConnectionAuth`, `ConnectorCategory` (with
+  `credential_label`), `DriverIdentity`, `DriverCheck`, `FormField`,
+  `FieldKind`, `Holder`, `HostRule` (moved from the core, which re-exports
+  them); and `ModelKeys` with `ModelKey`, `ModelKeyQuery`, `ModelKeyAccepts`
+  (a caller's model-provider keys from AI connections, published by
+  studio-connector).
+- `gate`: `gate_api`, the installation's trusted-device check on a gear's
+  routes, answered by the core's studio-session through `ApiGate`.
 
 ## [0.1.0]
 

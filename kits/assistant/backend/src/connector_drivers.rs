@@ -31,9 +31,9 @@ use super::gateway::{self, Flavour, proxy_base};
 use super::gateways::OpenAiGateway;
 use super::port::{ModelInfo, ModelProviders};
 use super::providers::OPTION_MODEL;
-use crate::connectors::sdk::drivers::{
-    ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity, DriverSlot,
-    FieldKind, FormField, HostRule,
+use studio_kit_ports::connectors::{
+    ConnectionAuth, ConnectorCategory, DriverCheck, DriverIdentity, DriverSlot, FieldKind,
+    FormField, HostRule, ProviderDriver,
 };
 
 /// The drivers' instance ids under studio-connector's plugin contract.
@@ -107,7 +107,7 @@ impl AnthropicDriver {
 }
 
 #[async_trait]
-impl ConnectorDriver for AnthropicDriver {
+impl ProviderDriver for AnthropicDriver {
     fn provider(&self) -> &'static str {
         "anthropic"
     }
@@ -159,7 +159,7 @@ impl OpenAiDriver {
 }
 
 #[async_trait]
-impl ConnectorDriver for OpenAiDriver {
+impl ProviderDriver for OpenAiDriver {
     fn provider(&self) -> &'static str {
         "openai"
     }
@@ -307,7 +307,7 @@ fn gateway_identity(
 }
 
 #[async_trait]
-impl ConnectorDriver for LlmGatewayDriver {
+impl ProviderDriver for LlmGatewayDriver {
     fn provider(&self) -> &'static str {
         gateway::PROVIDER
     }
@@ -491,7 +491,7 @@ fn listed_identity(display: &str, listed: Vec<ModelInfo>, model: Option<&str>) -
 }
 
 #[async_trait]
-impl ConnectorDriver for OpenAiGatewayDriver {
+impl ProviderDriver for OpenAiGatewayDriver {
     fn provider(&self) -> &'static str {
         self.provider
     }
@@ -652,31 +652,25 @@ mod tests {
     }
 
     /// Model providers have one set of endpoints. An address anywhere else is
-    /// a stored API key pointed somewhere it was not issued for.
+    /// a stored API key pointed somewhere it was not issued for: each driver
+    /// pins its own hosts (studio-connector's guard holds an address to the
+    /// rule), and its own default is one of them.
     #[test]
     fn a_model_provider_is_pinned_to_its_own_hosts() {
-        use crate::connectors::sdk::drivers::resolve_base_url;
         let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
-        let drivers: [Box<dyn ConnectorDriver>; 2] = [
-            Box::new(AnthropicDriver::new(none.clone())),
-            Box::new(OpenAiDriver::new(none.clone())),
-        ];
-        for driver in &drivers {
-            assert!(
-                resolve_base_url(driver.as_ref(), Some("https://api.example.org")).is_err(),
-                "{} accepted a foreign host",
-                driver.provider()
-            );
-            // Its own default passes its own rule, and no internal address does.
-            assert_eq!(
-                resolve_base_url(driver.as_ref(), None).unwrap(),
-                driver.default_base_url()
-            );
-            assert!(resolve_base_url(driver.as_ref(), Some("https://127.0.0.1:8090/cf")).is_err());
-        }
-        // Their own hosts, and subdomains of them, stay usable.
+        let anthropic = AnthropicDriver::new(none.clone());
+        let openai = OpenAiDriver::new(none);
+        assert_eq!(
+            anthropic.base_url_rule(),
+            HostRule::OneOf(&["anthropic.com"])
+        );
+        assert!(anthropic.default_base_url().ends_with("anthropic.com"));
+        let HostRule::OneOf(hosts) = openai.base_url_rule() else {
+            panic!("OpenAI is not pinned to its hosts");
+        };
         assert!(
-            resolve_base_url(drivers[0].as_ref(), Some("https://api.anthropic.com/v1")).is_ok()
+            hosts.iter().any(|h| openai.default_base_url().contains(h)),
+            "{hosts:?}"
         );
     }
 
@@ -684,7 +678,6 @@ mod tests {
     /// pasted provider's; anyone may hold one.
     #[test]
     fn a_key_form_is_the_default_one() {
-        use crate::connectors::sdk::drivers::{FieldKind, FormField, Holder};
         let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
         let driver = AnthropicDriver::new(none);
         let fields = driver.form_fields();
@@ -698,13 +691,12 @@ mod tests {
         assert_eq!(fields[1].label, "API Key");
         assert_eq!(fields[1].placeholder, "sk-ant-…");
         assert!(fields[1].required);
-        assert_eq!(driver.holder(), Holder::Any);
     }
 
     /// The core looks for these drivers only because their slots say so.
     #[test]
     fn both_drivers_are_in_the_port() {
-        let slots = crate::connectors::sdk::drivers::slots();
+        let slots = studio_kit_ports::connectors::slots();
         assert!(slots.contains(&ANTHROPIC_INSTANCE_ID), "{slots:?}");
         assert!(slots.contains(&OPENAI_INSTANCE_ID), "{slots:?}");
     }
@@ -714,7 +706,7 @@ mod tests {
     /// A gateway as an installation configures it: the staging Token Factory
     /// Glasshouse's test stand runs on.
     fn gateway() -> OpenAiGateway {
-        crate::llm_proxy::gateways::parse(&format!(
+        super::super::gateways::parse(&format!(
             r#"[{{"id": "token-factory", "displayName": "Token Factory",
                  "baseUrl": "{TF_STAGING}", "model": "deepseek-v4.1-flash-1017"}}]"#
         ))
@@ -737,7 +729,7 @@ mod tests {
         assert_eq!(driver.display_name(), "Token Factory");
         assert_eq!(driver.category(), ConnectorCategory::Ai);
         assert_eq!(driver.default_base_url(), TF_STAGING);
-        let slots = crate::connectors::sdk::drivers::slots();
+        let slots = studio_kit_ports::connectors::slots();
         assert!(slots.contains(&OPENAI_GATEWAY_INSTANCE_ID), "{slots:?}");
     }
 
@@ -745,29 +737,16 @@ mod tests {
     /// stored key is never sent to a host of somebody's choosing.
     #[test]
     fn a_gateway_is_pinned_to_the_configured_host() {
-        use crate::connectors::sdk::drivers::resolve_base_url;
         let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
         let driver = gateway_driver(none);
-        assert_eq!(resolve_base_url(&driver, None).unwrap(), TF_STAGING);
-        assert!(resolve_base_url(&driver, Some("https://23.111.239.47/v1/")).is_ok());
-        for foreign in [
-            "https://23.111.239.48/v1",
-            "https://api.openai.com/v1",
-            "https://tf.example.org",
-            "http://23.111.239.47/v1",
-        ] {
-            assert!(
-                resolve_base_url(&driver, Some(foreign)).is_err(),
-                "{foreign} accepted"
-            );
-        }
+        assert_eq!(driver.default_base_url(), TF_STAGING);
+        assert_eq!(driver.base_url_rule(), HostRule::OneOf(&["23.111.239.47"]));
     }
 
     /// The form: the address, the key, then the model it runs on, whose
     /// empty value means the configured model.
     #[test]
     fn a_gateway_asks_for_a_model() {
-        use crate::connectors::sdk::drivers::{FieldKind, FormField};
         let none: ProviderLink = Arc::new(|| anyhow::bail!("not in this test"));
         let fields = gateway_driver(none).form_fields();
         assert_eq!(

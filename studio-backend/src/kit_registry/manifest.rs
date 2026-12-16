@@ -1028,7 +1028,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is
     // `granted`, offered where a platform administrator granted it).
     include_str!("../../../kits/vendor-code/kit.json"),
-    include_str!("builtin/assistant.kit.json"),
+    // Its folder is `kits/assistant/` (studio-llm-proxy and the model
+    // providers' drivers).
+    include_str!("../../../kits/assistant/kit.json"),
     include_str!("builtin/project-git.kit.json"),
 ];
 

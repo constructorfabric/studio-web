@@ -6,7 +6,7 @@
 //!   as the `publish` decision.
 //! - `POST /registry/{name}/suggest` -- a model's description, category and
 //!   capability keys for the entry, on the caller's own key through
-//!   studio-llm-proxy (`llm_proxy::port::ModelProviders::complete`), bounded
+//!   studio-llm-proxy (`studio_kit_ports::models::ModelProviders::complete`), bounded
 //!   by the organization's capability vocabulary
 //!   (`documents::port::CapabilityVocabulary`, the built-in one without the
 //!   documents gear). Stored on the entry; never a state change.
@@ -34,9 +34,9 @@ impl Catalog {
 
     /// Studio's one way out to a model provider (ADR-0039): a 503 in an
     /// assembly without studio-llm-proxy.
-    fn model(&self) -> ApiResult<Arc<dyn crate::llm_proxy::port::ModelProviders>> {
+    fn model(&self) -> ApiResult<Arc<dyn studio_kit_ports::models::ModelProviders>> {
         self.hub
-            .get::<dyn crate::llm_proxy::port::ModelProviders>()
+            .get::<dyn studio_kit_ports::models::ModelProviders>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(

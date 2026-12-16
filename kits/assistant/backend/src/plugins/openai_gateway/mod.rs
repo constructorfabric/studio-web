@@ -10,7 +10,7 @@ use super::connector_drivers::{
     OPENAI_GATEWAY_INSTANCE_ID, OpenAiGatewayDriver, ProviderLink, hub_link,
 };
 use super::gateways::{self, OpenAiGateway};
-use crate::connectors::sdk::drivers::{ConnectorDriver, register_drivers};
+use studio_kit_ports::connectors::{ProviderDriver, register_drivers};
 
 /// This driver's section: the vendor studio-connector selects drivers by, and
 /// its priority among them. The gateways themselves are the installation's
@@ -56,7 +56,7 @@ pub struct OpenAiGatewayConnectorPlugin {}
 impl Gear for OpenAiGatewayConnectorPlugin {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: Config = ctx.config_or_default()?;
@@ -70,9 +70,9 @@ impl Gear for OpenAiGatewayConnectorPlugin {
         }
         let providers: Vec<&str> = drivers.iter().map(|d| d.provider()).collect();
         info!(gateways = ?providers, "openai-gateway-connector-plugin: gateways offered");
-        let drivers: Vec<Arc<dyn ConnectorDriver>> = drivers
+        let drivers: Vec<Arc<dyn ProviderDriver>> = drivers
             .into_iter()
-            .map(|d| Arc::new(d) as Arc<dyn ConnectorDriver>)
+            .map(|d| Arc::new(d) as Arc<dyn ProviderDriver>)
             .collect();
         register_drivers(
             ctx,

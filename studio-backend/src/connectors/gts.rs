@@ -44,7 +44,7 @@ pub const GITEA_INSTANCE_ID: &str =
     "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitea_connector.v1";
 // A kit's driver names its own instance id, beside its driver, and submits it
 // as a `sdk::drivers::DriverSlot` (ADR-0079): the model providers' are in
-// `llm_proxy::connector_drivers`, a cluster's (Kubernetes) in
+// the assistant kit's crate (`kits/assistant/backend`), a cluster's (Kubernetes) in
 // `environments::cluster_driver`.
 // Chat platforms. Two ids per platform, because a bot token and an incoming
 // webhook are different credentials with different reach — see

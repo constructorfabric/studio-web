@@ -328,12 +328,12 @@ backend:
   # connection the platform root holds. Empty adds none; a value that does not
   # read stops the backend.
   kitPlatformSources: ""
-  # A model gateway (provider llm-gateway, src/llm_proxy/README.md): the
+  # A model gateway (provider llm-gateway, kits/assistant/backend/README.md): the
   # hosts a gateway connection may point at, comma separated. Empty offers
   # none.
   llmGateway:
     hosts: ""
-  # The installation's own OpenAI-compatible gateways (src/llm_proxy/README.md,
+  # The installation's own OpenAI-compatible gateways (kits/assistant/backend/README.md,
   # "STUDIO_LLM_GATEWAYS"), rendered as that JSON list. Each is a provider of
   # its own after Anthropic and OpenAI, in this order, and an AI connection
   # pinned to its host. Per entry: id (provider id, [a-z0-9-]), displayName,

@@ -48,19 +48,19 @@ use super::port::{
     not_offered,
 };
 use super::usage_tap::{Reported, Tapped, UsageScan};
-use crate::studio_session::sdk::WorkspaceAccess;
-use crate::usage::port::{Payer, Runtime, Source, TokenCounts, UsageRecord};
-use crate::usage::sdk::Usage;
+use studio_kit_ports::metering::Usage;
+use studio_kit_ports::metering::{Payer, Runtime, Source, TokenCounts, UsageRecord};
 
-/// How a provider wants its key.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum KeyHeader {
-    /// `Authorization: Bearer <key>` — OpenAI.
-    Bearer,
-    /// `x-api-key: <key>` — Anthropic.
-    XApiKey,
+/// Whether the caller reaches a workspace, asked before a request that names
+/// one is served. A yes/no on purpose: "not yours" and "not there" are one
+/// answer.
+#[async_trait::async_trait]
+pub trait WorkspaceAccess: Send + Sync + 'static {
+    async fn may_reach(&self, ctx: &SecurityContext, workspace_id: Uuid) -> bool;
 }
+
+/// How a provider wants its key: the model-provider port's.
+pub use studio_kit_ports::models::KeyHeader;
 
 /// One upstream a member's agents and chat may reach.
 #[derive(Debug, Clone, Deserialize)]
@@ -393,7 +393,7 @@ impl Call {
         let tenant = workspace.unwrap_or_else(|| ctx.subject_tenant_id());
         Self {
             usage: usage.clone(),
-            ctx: crate::org_scope::acting_in(ctx, tenant).unwrap_or_else(|_| ctx.clone()),
+            ctx: studio_kit_ports::org::acting_in(ctx, tenant).unwrap_or_else(|_| ctx.clone()),
             person: ctx.subject_id(),
             tenant,
             payer: key.payer,
@@ -1903,7 +1903,7 @@ mod tests {
     struct Recorded(Mutex<Vec<(Uuid, UsageRecord)>>);
 
     #[async_trait]
-    impl crate::usage::sdk::UsageRecorder for Recorded {
+    impl studio_kit_ports::metering::UsageRecorder for Recorded {
         async fn record(
             &self,
             ctx: &SecurityContext,

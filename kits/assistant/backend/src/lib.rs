@@ -11,6 +11,13 @@
 //! It is also Studio's one way out to a model provider (ADR-0039): another
 //! gear that needs a provider takes [`port::ModelProviders`] from the
 //! ClientHub rather than calling one itself.
+//!
+//! The assistant kit's crate (`kits/assistant/backend/`, ADR-0079 §7,
+//! #1201): it names the core only through `studio_kit_ports` -- the
+//! model-provider port it fills (`models`), the connector-driver port its
+//! drivers and a member's AI connection keys come through (`connectors`), the
+//! cost-metering port its calls are recorded through (`metering`), and the
+//! installation's device gate on its routes (`gate`).
 
 pub mod config;
 /// The model providers' connector drivers, contributed through
@@ -50,36 +57,36 @@ mod openai_connector_plugin;
 mod openai_gateway_connector_plugin;
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (`studio_kit_ports::composition`,
+// ADR-0079 §5), and the core lists no kit's domain.
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "studio-llm-proxy",
         kit: "assistant",
     }
 }
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "anthropic-connector-plugin",
         kit: "assistant",
     }
 }
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "openai-connector-plugin",
         kit: "assistant",
     }
 }
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "llm-gateway-connector-plugin",
         kit: "assistant",
     }
 }
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "openai-gateway-connector-plugin",
         kit: "assistant",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-llm") }
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-llm") }

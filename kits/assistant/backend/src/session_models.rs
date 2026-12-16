@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::gateway;
 use super::providers::{KeySource, ProviderConfig, chat_model_for};
-use crate::studio_session::sdk::SessionModelNames;
+use studio_kit_ports::models::SessionModelNames;
 
 /// The proxy's answer: each provider's key resolved in the proxy's own order
 /// (profile key, personal, workspace, organization, the platform's gateway).
@@ -85,7 +85,7 @@ impl SessionModelNames for ProxySessionModels {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm_proxy::providers::{ProviderKey, default_providers};
+    use crate::providers::{ProviderKey, default_providers};
 
     /// Keys as the proxy would resolve them: Anthropic's from a gateway with
     /// an allow-list, OpenAI's straight from OpenAI.
@@ -100,7 +100,7 @@ mod tests {
             workspace: Option<Uuid>,
         ) -> anyhow::Result<Option<ProviderKey>> {
             assert_eq!(workspace, Some(Uuid::from_u128(0xD2)), "the session's");
-            let payer = crate::usage::port::Payer::Organization;
+            let payer = studio_kit_ports::metering::Payer::Organization;
             Ok(Some(match provider.name.as_str() {
                 "anthropic" => ProviderKey {
                     route: gateway::route(
@@ -159,20 +159,19 @@ mod tests {
             provider: &ProviderConfig,
             _workspace: Option<Uuid>,
         ) -> anyhow::Result<Option<ProviderKey>> {
-            Ok(self
-                .0
-                .contains(&provider.name.as_str())
-                .then(|| ProviderKey::direct("k".into(), crate::usage::port::Payer::Organization)))
+            Ok(self.0.contains(&provider.name.as_str()).then(|| {
+                ProviderKey::direct("k".into(), studio_kit_ports::metering::Payer::Organization)
+            }))
         }
     }
 
     /// The defaults, then two of the installation's gateways.
     fn with_gateways() -> Vec<ProviderConfig> {
-        let gateways = crate::llm_proxy::gateways::parse(
+        let gateways = crate::gateways::parse(
             r#"[{"id": "token-factory", "baseUrl": "https://tf.example.com/v1", "model": "tf-chat"},
                 {"id": "acme-llm", "baseUrl": "https://llm.acme.example/v1", "model": "acme-chat"}]"#,
         );
-        crate::llm_proxy::providers::with_gateways(default_providers(), &gateways)
+        crate::providers::with_gateways(default_providers(), &gateways)
     }
 
     async fn env_with(keys: &'static [&'static str]) -> Vec<String> {

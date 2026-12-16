@@ -10,7 +10,7 @@ use super::*;
 use crate::catalog_graph::MemorySink;
 use crate::components_catalog::project_gears::LocalGear;
 use crate::components_catalog::registry::{RepoRead, STATE_DECLARED, Walk, plan};
-use crate::llm_proxy::port::{Completion, ModelInfo};
+use studio_kit_ports::models::{Completion, ModelInfo};
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const P1: Uuid = Uuid::from_u128(0x101);
