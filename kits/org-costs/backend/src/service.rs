@@ -113,8 +113,8 @@ impl UsageService {
     pub async fn may(&self, ctx: &SecurityContext, org: Uuid, privilege: &str) -> bool {
         match self
             .hub
-            .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             )) {
             Ok(authority) => authority.may_administer(ctx, org, privilege).await,
             // Without studio-user nobody can be shown to hold it.
@@ -337,7 +337,7 @@ impl UsageService {
         let lookups = places.clone().into_iter().map(|place| {
             let collector = Arc::clone(&collector);
             async move {
-                let acting = crate::org_scope::acting_in(ctx, place.id)
+                let acting = studio_kit_ports::org::acting_in(ctx, place.id)
                     .map_err(|e| Refusal::Internal(format!("cannot act in {}: {e}", place.id)))?;
                 facts_of(collector.as_ref(), &acting, place.id, from, to)
                     .await
@@ -378,7 +378,7 @@ impl UsageService {
         }];
         let projects = self
             .hub
-            .get::<dyn crate::organizations::port::ProjectsOf>()
+            .get::<dyn studio_kit_ports::org::ProjectsOf>()
             .map_err(|_| Refusal::Unavailable("the organization's tree cannot be read".into()))?
             .projects_of(ctx, org)
             .await
@@ -541,7 +541,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::usage::prices::{ModelPrice, SessionPrice};
+    use crate::prices::{ModelPrice, SessionPrice};
 
     const WS: Uuid = Uuid::from_u128(0xD2);
     const ADA: Uuid = Uuid::from_u128(0xADA);
@@ -710,7 +710,7 @@ mod tests {
         let session = &facts[2];
         assert_eq!(session.kind, FactKind::Session);
         assert_eq!(session.person, None);
-        assert_eq!(session.item, crate::usage::port::SESSION_ITEM);
+        assert_eq!(session.item, crate::port::SESSION_ITEM);
         assert_eq!(
             (
                 session.session_seconds,

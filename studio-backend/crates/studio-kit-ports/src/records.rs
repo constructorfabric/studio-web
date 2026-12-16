@@ -10,7 +10,19 @@
 //! PDP refuses anybody's own write of it. Each type is also registered with
 //! the types registry (the deployment's configuration), as every metadata
 //! type is.
+//!
+//! A gear that keeps its documents through account-management itself (the
+//! costs kit's price list and budgets) and wants their records to be domain
+//! objects, as the core's own gears' are (ADR-0066 §8a), says which documents
+//! and which of their lists ([`MetadataKind`]), registers them
+//! ([`ModelKinds`]) and reads and writes through [`client_for`]: the
+//! account-management client the core puts in front of the gear's, which
+//! keeps those documents in the domain model where the gear's
+//! `storage.metadata` setting says so.
 
+use std::sync::Arc;
+
+use account_management_sdk::AccountManagementClient;
 use async_trait::async_trait;
 use serde_json::Value;
 use uuid::Uuid;
@@ -59,4 +71,74 @@ pub trait KitRecords: Send + Sync + 'static {
         value: Value,
         expected_version: Option<i64>,
     ) -> anyhow::Result<()>;
+}
+
+/// One list (or map) inside a kept document, and the model type its records
+/// become.
+#[derive(Debug)]
+pub struct MetadataPart {
+    /// The document's field that holds the records.
+    pub field: &'static str,
+    pub entity: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    /// The record fields that identify it in the list; empty for a map,
+    /// whose key does.
+    pub key: &'static [&'static str],
+}
+
+/// A document kept in the model: its metadata type and its parts. Every
+/// other field of the document is a setting, kept on its `tenant-document`.
+#[derive(Debug)]
+pub struct MetadataKind {
+    pub type_id: &'static str,
+    /// The gear that keeps it, and so writes it.
+    pub gear: &'static str,
+    pub parts: &'static [MetadataPart],
+}
+
+/// The documents a kit's gear keeps in the model, registered in its own
+/// module so the core's model declares their types:
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::records::ModelKinds { gear: "studio-usage", kinds: MODEL_KINDS }
+/// }
+/// ```
+pub struct ModelKinds {
+    pub gear: &'static str,
+    pub kinds: &'static [MetadataKind],
+}
+
+inventory::collect!(ModelKinds);
+
+/// Every registered [`ModelKinds`].
+pub fn model_kinds() -> impl Iterator<Item = &'static ModelKinds> {
+    inventory::iter::<ModelKinds>.into_iter()
+}
+
+/// What the core answers [`client_for`] with, submitted once, by the core:
+/// `inventory::submit! { KeptInModel { client_for } }`.
+pub struct KeptInModel {
+    pub client_for: fn(
+        &toolkit::GearCtx,
+        Arc<dyn AccountManagementClient>,
+        &'static [MetadataKind],
+    ) -> Arc<dyn AccountManagementClient>,
+}
+
+inventory::collect!(KeptInModel);
+
+/// The account-management client a gear keeping `kinds` uses: `am`, with
+/// those documents where the gear's `storage.metadata` setting says. In a
+/// build that links no core, `am` unchanged.
+pub fn client_for(
+    ctx: &toolkit::GearCtx,
+    am: Arc<dyn AccountManagementClient>,
+    kinds: &'static [MetadataKind],
+) -> Arc<dyn AccountManagementClient> {
+    match inventory::iter::<KeptInModel>.into_iter().next() {
+        Some(core) => (core.client_for)(ctx, am, kinds),
+        None => am,
+    }
 }

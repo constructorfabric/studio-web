@@ -134,7 +134,7 @@ impl OrganizationUsage for UsageReader {
         let lookups = places.into_iter().map(|place| {
             let collector = Arc::clone(&collector);
             async move {
-                let acting = crate::org_scope::acting_in(ctx, place.id)?;
+                let acting = studio_kit_ports::org::acting_in(ctx, place.id)?;
                 facts_of(collector.as_ref(), &acting, place.id, from, to)
                     .await
                     .map_err(|e| anyhow::anyhow!("usage of {} cannot be read: {e}", place.label))

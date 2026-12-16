@@ -87,7 +87,6 @@ mod test_graph; // the graph-storage gear in process, over its in-memory store
 #[cfg(test)]
 mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
-mod usage; // studio-usage: what model calls and IDE sessions use (usage-collector), and what it costs
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
 
 use std::path::{Path, PathBuf};
@@ -549,11 +548,14 @@ mod operation_docs_tests {
             "dependency-map-kit",
             include_str!("../../kits/dependency-map/backend/src/rest.rs"),
         ),
+        (
+            "org-costs-kit",
+            include_str!("../../kits/org-costs/backend/src/rest.rs"),
+        ),
         ("spec_quality", include_str!("spec_quality/rest.rs")),
         ("studio_session", include_str!("studio_session/rest.rs")),
         ("studio_theia", include_str!("studio_theia/rest.rs")),
         ("tasks", include_str!("tasks/rest.rs")),
-        ("usage", include_str!("usage/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
         (
             "vendor-code-kit",

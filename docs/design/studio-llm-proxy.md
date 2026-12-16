@@ -124,7 +124,9 @@ its usage to be read on the way through (below).
 A successful answer is read as it streams past (`usage_tap.rs`) for the usage
 the provider reports in it: input, output, cache read and cache write tokens,
 and the model that answered. Once the answer has gone by, the call is recorded
-with the platform's `usage-collector` (`src/usage`): the caller, the tenant
+with the platform's `usage-collector` (through the metering port,
+`src/metering.rs`, whose recorder is the Costs kit's,
+`kits/org-costs/backend`): the caller, the tenant
 the request was made in, and whose key paid — the caller's own (profile key or
 personal connection), the workspace's or the organization's. A streamed chat
 completion is asked for its usage (`stream_options.include_usage`), because an

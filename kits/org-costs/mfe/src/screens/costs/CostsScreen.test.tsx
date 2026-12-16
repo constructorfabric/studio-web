@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
 import type { BudgetList, BudgetStatus, CostReport, PriceList } from '../../api/types';
 
 // The kit's DataGrid measures its header.

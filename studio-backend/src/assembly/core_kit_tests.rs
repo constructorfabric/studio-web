@@ -45,7 +45,8 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// constructor-research kit's stand-in for Constructor Research, ADR-0049); and
 /// the built-in kit's function on the kit-runtime port still in this crate,
 /// `project_lifecycle` (Project lifecycle). M&A due diligence's is a crate of
-/// its own (`kits/mna/backend/`, #1201).
+/// its own (`kits/mna/backend/`, #1201), as is Costs' studio-usage
+/// (`kits/org-costs/backend/`).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
@@ -63,7 +64,6 @@ const KIT_GEARS: &[&str] = &[
     "spec_mapping",
     "spec_quality",
     "studio_theia",
-    "usage",
 ];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");
@@ -146,7 +146,13 @@ fn a_kit_crate_names_only_the_ports() {
         .skip(1)
         .filter(|b| crate::kits_layout::is_kit_crate(b))
         .collect();
-    for kit in ["vendor-code", "spec-graph", "mna", "dependency-map"] {
+    for kit in [
+        "vendor-code",
+        "spec-graph",
+        "mna",
+        "dependency-map",
+        "org-costs",
+    ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
             "kits/{kit}/backend is a crate of its own"

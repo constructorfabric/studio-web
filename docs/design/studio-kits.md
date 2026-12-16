@@ -1185,7 +1185,7 @@ for a digest until #1159. Three additions make that usable:
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
   `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
-  `kits/dependency-map/backend`;
+  `kits/dependency-map/backend`, `kits/org-costs/backend`;
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1261,6 +1261,39 @@ Product page's Gears composition overview stays `project-product`'s.
   what is shared. A node's detail says what building it makes and how it is
   built and deployed, and lists its files, environments, infrastructure and
   relations (calls and called by included).
+
+### 3.19 The Costs kit out of the core
+
+Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
+`studio-usage` gear (`backend/`, the crate `org-costs-kit`) and `costs-mfe`
+(`mfe/`, Organization › Costs). The design of the gear itself is
+[`studio-usage.md`](studio-usage.md).
+
+- **What stays in the core.** Metering is the core's: studio-llm-proxy
+  records every model call and studio-session every session window through
+  `crate::metering`'s `Usage` handle, which looks the recorder up on the
+  ClientHub per record and records nothing when no kit registered one. The
+  vocabulary (`UsageRecord`, `Payer`, `Source`, `TokenCounts`, `Runtime`,
+  `SESSION_ITEM`) and the `UsageRecorder` trait moved to the metering port,
+  and the core re-exports them, so switching Costs off keeps the core
+  starting and its gears metering into nothing. The `cost.view` and
+  `cost.manage` privileges and the two metadata types in `config/*.yaml`
+  stay core configuration.
+- **What the kit uses of the core**, all through `studio-kit-ports` 0.2.0:
+  `metering` (the recorder it registers, the `CostMeter` the metrics board
+  reads), `overview` (the Spend block, `OverviewBlock`; moved out of
+  `organizations::blocks`, which re-exports it), `org` (`ProjectsOf` for the
+  organization's tree, `OrgAuthority` for `cost.view` and `cost.manage`,
+  `acting_in`), `records` (the price list and the budgets kept as domain
+  objects through `records::client_for`, their types declared by
+  `ModelKinds`), `access::GearHeldMetadata`, `claims::RouteClaims` and
+  `composition`. Whether the caller reaches an `?organization_id=` it names
+  the gear asks account-management itself (`org_scope.rs`), as the core's
+  `org_scope` does.
+- **Not carried over**: the installation-wide Construct Browser check
+  (`studio_session::gate_api`) is not called by the kit crate, as
+  vendor-code's is not; the check is a layer every later core gear puts on
+  the shared router.
 
 ## 4. Additional context
 

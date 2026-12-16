@@ -4,8 +4,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::*;
-use crate::usage::port::TokenCounts;
-use crate::usage::{Fact, FactKind};
+use crate::port::TokenCounts;
+use crate::{Fact, FactKind};
 
 const P1: Uuid = Uuid::from_u128(0xA1);
 const P2: Uuid = Uuid::from_u128(0xB1);

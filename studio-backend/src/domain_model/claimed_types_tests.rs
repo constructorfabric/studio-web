@@ -27,8 +27,9 @@ fn ctx() -> SecurityContext {
 
 /// What studio-usage declares: the price list and the budgets.
 fn usage_needs() -> Vec<TypeNeed> {
-    crate::model_metadata::declared_types(crate::usage::MODEL_KINDS)
+    crate::model_metadata::kit_kinds()
         .into_iter()
+        .flat_map(crate::model_metadata::declared_types)
         .filter(|n| n.declared_by == "studio-usage")
         .collect()
 }

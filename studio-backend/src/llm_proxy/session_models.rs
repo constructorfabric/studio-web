@@ -100,7 +100,7 @@ mod tests {
             workspace: Option<Uuid>,
         ) -> anyhow::Result<Option<ProviderKey>> {
             assert_eq!(workspace, Some(Uuid::from_u128(0xD2)), "the session's");
-            let payer = crate::usage::port::Payer::Organization;
+            let payer = crate::metering::Payer::Organization;
             Ok(Some(match provider.name.as_str() {
                 "anthropic" => ProviderKey {
                     route: gateway::route(
@@ -162,7 +162,7 @@ mod tests {
             Ok(self
                 .0
                 .contains(&provider.name.as_str())
-                .then(|| ProviderKey::direct("k".into(), crate::usage::port::Payer::Organization)))
+                .then(|| ProviderKey::direct("k".into(), crate::metering::Payer::Organization)))
         }
     }
 

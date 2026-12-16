@@ -48,9 +48,9 @@ use super::port::{
     not_offered,
 };
 use super::usage_tap::{Reported, Tapped, UsageScan};
+use crate::metering::Usage;
+use crate::metering::{Payer, Runtime, Source, TokenCounts, UsageRecord};
 use crate::studio_session::sdk::WorkspaceAccess;
-use crate::usage::port::{Payer, Runtime, Source, TokenCounts, UsageRecord};
-use crate::usage::sdk::Usage;
 
 /// How a provider wants its key.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -1903,7 +1903,7 @@ mod tests {
     struct Recorded(Mutex<Vec<(Uuid, UsageRecord)>>);
 
     #[async_trait]
-    impl crate::usage::sdk::UsageRecorder for Recorded {
+    impl crate::metering::UsageRecorder for Recorded {
         async fn record(
             &self,
             ctx: &SecurityContext,

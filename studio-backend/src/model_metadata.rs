@@ -73,29 +73,9 @@ pub enum MetadataStorage {
     Metadata,
 }
 
-/// One list (or map) inside a document, and the model type its records
-/// become.
-#[derive(Debug)]
-pub struct Part {
-    /// The document's field that holds the records.
-    pub field: &'static str,
-    pub entity: &'static str,
-    pub name: &'static str,
-    pub description: &'static str,
-    /// The record fields that identify it in the list; empty for a map,
-    /// whose key does.
-    pub key: &'static [&'static str],
-}
-
-/// A document kept in the model: its metadata type and its parts. Every
-/// other field of the document is a setting, kept on its `tenant-document`.
-#[derive(Debug)]
-pub struct Kind {
-    pub type_id: &'static str,
-    /// The gear that keeps it, and so writes it.
-    pub gear: &'static str,
-    pub parts: &'static [Part],
-}
+// A document kept in the model and its lists are the records port's
+// (`studio_kit_ports::records`): a kit's gear names them too.
+pub use studio_kit_ports::records::{MetadataKind as Kind, MetadataPart as Part};
 
 const HEADER: &str = "tenant-document";
 const TENANT: &str = "doc_tenant_id";
@@ -1222,6 +1202,21 @@ pub fn client_for(
     let client = build(am, ctx.client_hub(), storage, kinds);
     crate::model_sweep::register(client.clone());
     client
+}
+
+// What a kit's gear gets from the records port (`records::client_for`): the
+// same client, so its documents are kept as the core's gears' are.
+inventory::submit! {
+    studio_kit_ports::records::KeptInModel { client_for }
+}
+
+/// The documents kits' gears keep in the model (`records::ModelKinds`), for
+/// the claims and snapshot tests.
+#[cfg(test)]
+pub(crate) fn kit_kinds() -> Vec<&'static [Kind]> {
+    studio_kit_ports::records::model_kinds()
+        .map(|k| k.kinds)
+        .collect()
 }
 
 #[async_trait]

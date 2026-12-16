@@ -2,8 +2,8 @@
 //! costs an organization (issue #781).
 //!
 //! **Recording** is not this gear's code path: studio-llm-proxy records every
-//! model call and studio-session every running session through the core's
-//! metering port (`crate::metering`), and this gear's recorder ([`sdk`],
+//! model call and studio-session every running session through the metering
+//! port (`studio_kit_ports::metering`), and this gear's recorder ([`sdk`],
 //! registered at init) puts them into the platform's `usage-collector` gear,
 //! whose storage is `plugins/postgres-usage-collector-plugin`. This module
 //! holds the shape of a use ([`port`]) and the usage types it becomes
@@ -19,10 +19,16 @@
 //!
 //! No database of its own: the records are the collector's and the price list
 //! is bounded.
+//!
+//! The Costs kit's crate (`kits/org-costs/backend`, issue #1201): it names the
+//! core only through `studio_kit_ports` -- its kit and API domain, whether it
+//! starts, the metering, Overview and records ports, an organization's
+//! projects and who may administer it, the claimed-route check.
 
 mod budgets;
 mod costs;
 mod metering; // its meter behind the cost metering port (ADR-0079)
+mod org_scope;
 mod prices;
 mod rest;
 mod service;
@@ -43,6 +49,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
+use studio_kit_ports::{access, claims, composition, records};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
@@ -58,7 +65,7 @@ pub const BUDGETS_METADATA_TYPE: &str =
 // Only this gear writes the price list and the budgets; the PDP refuses a
 // caller's own write of either (ADR-0079 §4 access rules).
 inventory::submit! {
-    crate::studio_authz_plugin::GearHeldMetadata {
+    access::GearHeldMetadata {
         gear: "studio-usage",
         type_ids: &[PRICES_METADATA_TYPE, BUDGETS_METADATA_TYPE],
     }
@@ -66,8 +73,8 @@ inventory::submit! {
 
 /// The documents this gear keeps as domain objects, each record of their
 /// lists an object (ADR-0066 §8a, `storage.metadata`).
-pub(crate) static MODEL_KINDS: &[crate::model_metadata::Kind] = {
-    use crate::model_metadata::{Kind, Part};
+pub static MODEL_KINDS: &[records::MetadataKind] = {
+    use records::{MetadataKind as Kind, MetadataPart as Part};
     &[
         Kind {
             type_id: PRICES_METADATA_TYPE,
@@ -94,6 +101,14 @@ pub(crate) static MODEL_KINDS: &[crate::model_metadata::Kind] = {
     ]
 };
 
+// The core's model declares their records' types (`budget`, `model-price`).
+inventory::submit! {
+    records::ModelKinds {
+        gear: "studio-usage",
+        kinds: MODEL_KINDS,
+    }
+}
+
 #[toolkit::gear(
     name = "studio-usage",
     deps = [account_management],
@@ -106,12 +121,12 @@ pub struct StudioUsageGear;
 impl Gear for StudioUsageGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
-        // Where every metering gear's records go (the core's metering port).
+        // Where every metering gear's records go (the metering port).
         ctx.client_hub()
-            .register::<dyn crate::metering::UsageRecorder>(sdk::recorder(ctx.client_hub()));
+            .register::<dyn sdk::UsageRecorder>(sdk::recorder(ctx.client_hub()));
         // An organization's priced usage, for the organization's overview.
         if let Ok(am) = ctx
             .client_hub()
@@ -119,7 +134,7 @@ impl Gear for StudioUsageGear {
         {
             ctx.client_hub()
                 .register::<dyn reader::OrganizationUsage>(Arc::new(reader::UsageReader::new(
-                    crate::model_metadata::client_for(ctx, am, MODEL_KINDS),
+                    records::client_for(ctx, am, MODEL_KINDS),
                     ctx.client_hub(),
                 )));
         }
@@ -135,41 +150,32 @@ impl RestApiCapability for StudioUsageGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
         }
         let am = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()?;
-        let access = crate::org_scope::OrgAccess(Arc::new(
-            crate::studio_session::sdk::TenantMembership::new(Arc::clone(&am)),
-        ));
+        let access = org_scope::OrgAccess(Arc::clone(&am));
         let service = Arc::new(service::UsageService::new(
-            crate::model_metadata::client_for(ctx, am, MODEL_KINDS),
+            records::client_for(ctx, am, MODEL_KINDS),
             ctx.client_hub(),
         ));
         let router = rest::register_routes(router, openapi, service);
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        let router = crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-usage",
-        );
+        let claims = ctx.client_hub().get::<dyn claims::RouteClaims>()?;
+        let router = claims.with_claimed_routes(router, "studio-usage");
         // `?organization_id=` resolves through it.
-        Ok(crate::studio_session::gate_api(
-            router.layer(axum::Extension(access)),
-        ))
+        Ok(router.layer(axum::Extension(access)))
     }
 }
 
-// The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// The kit this gear belongs to, and the API domain it serves (ADR-0079 §5).
 inventory::submit! {
-    crate::composition::KitGear {
+    composition::KitGear {
         gear: "studio-usage",
         kit: "org-costs",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-usage") }
+inventory::submit! { composition::ApiDomain("studio-usage") }

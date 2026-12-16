@@ -18,7 +18,7 @@
 # below are part of the contract: a kit pins the same exact versions.
 [package]
 name = "studio-kit-ports"
-description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections, MCP tools, access rules, route claims, projects, the kit runtime"
+description = "The ports a Constructor Studio kit's backend uses: composition, tasks, Git connections, MCP tools, access rules, route claims, projects, the kit runtime, metering, the Overview"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.97"
@@ -41,6 +41,9 @@ doctest = false
 test-support = []
 
 [dependencies]
+# The records port's documents kept in the model (`records::client_for`) are
+# read and written through account-management's client, as the core's are.
+account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
 anyhow = "1"
 async-trait = "0.1"
 # A claimed route's check wraps a gear's router; an MCP tool reaches Studio
@@ -59,5 +62,8 @@ tokio-util = "0.7"
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0", default-features = false }
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+# The Overview port's tile and needs are response DTOs (`api_dto`).
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 tracing = "0.1"
+utoipa = "5"
 uuid = { version = "1", features = ["serde", "v4"] }

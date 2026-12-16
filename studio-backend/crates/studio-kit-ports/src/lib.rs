@@ -21,6 +21,9 @@
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector;
+//! - [`metering`]: what Studio meters ([`metering::UsageRecord`]), the
+//!   recorder a use goes to ([`metering::UsageRecorder`]), and an
+//!   organization's spend as the costs kit says it ([`metering::CostMeter`]);
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
@@ -29,11 +32,15 @@
 //!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
 //!   step ([`model::DomainModel::contribute`]), shaped for ADR-0070's
 //!   layers;
-//! - [`org`]: a caller acting in an organization, and whether an
-//!   organization is a vendor ([`org::OrganizationVendors`]);
+//! - [`org`]: a caller acting in an organization, whether an organization is
+//!   a vendor ([`org::OrganizationVendors`]), its projects
+//!   ([`org::ProjectsOf`]) and who may administer it ([`org::OrgAuthority`]);
+//! - [`overview`]: the Overview port -- a block a kit puts on an
+//!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
 //! - [`records`]: documents a gear keeps on a tenant, as itself
-//!   ([`records::KitRecords`]);
+//!   ([`records::KitRecords`]), or through account-management with their
+//!   records kept as domain objects ([`records::client_for`]);
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
@@ -58,8 +65,10 @@ pub mod claims;
 pub mod composition;
 pub mod git;
 pub mod mcp;
+pub mod metering;
 pub mod model;
 pub mod org;
+pub mod overview;
 pub mod pagination;
 pub mod project;
 pub mod records;

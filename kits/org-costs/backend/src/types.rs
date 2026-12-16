@@ -147,7 +147,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::usage::port::{Payer, Runtime, TokenCounts};
+    use crate::port::{Payer, Runtime, TokenCounts};
 
     fn call() -> UsageRecord {
         UsageRecord {
@@ -218,7 +218,7 @@ mod tests {
             source: Source::Session,
             payer: Payer::Organization,
             provider: "kubernetes".into(),
-            item: crate::usage::port::SESSION_ITEM.into(),
+            item: crate::port::SESSION_ITEM.into(),
             tokens: TokenCounts::default(),
             runtime: Runtime {
                 seconds: 300,

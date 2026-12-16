@@ -813,7 +813,7 @@ An organization asked what its models and IDE sessions cost it (issue #781).
 
 ##### Responsibility scope
 
-`studio-backend/src/usage/`: what studio-llm-proxy and studio-session record with the platform's `usage-collector`, an organization's price list, and `/studio-usage/v1/{prices,costs}`.
+`kits/org-costs/backend/` (the Costs kit's crate, `org-costs-kit`): what studio-llm-proxy and studio-session record with the platform's `usage-collector`, an organization's price list, and `/studio-usage/v1/{prices,costs}`.
 
 ##### Responsibility boundaries
 
@@ -1150,7 +1150,7 @@ Credentials, files, per-user settings and usage metering are platform services.
 
 ##### Responsibility scope
 
-`credstore` with `static_credstore_plugin` (displaced by `cpt-studio-component-credstore-pg` at a lower priority value), `file_storage` (with the S3 data-plane sidecar on Kubernetes), `simple_user_settings`, and `usage_collector` with Studio's `postgres-usage-collector-plugin` (`studio-backend/plugins/`, the published TimescaleDB plugin's code on a plain table until the shared Postgres can have TimescaleDB): studio-llm-proxy records every model call there and studio-session every running session, through `studio-backend/src/usage` (issue #781).
+`credstore` with `static_credstore_plugin` (displaced by `cpt-studio-component-credstore-pg` at a lower priority value), `file_storage` (with the S3 data-plane sidecar on Kubernetes), `simple_user_settings`, and `usage_collector` with Studio's `postgres-usage-collector-plugin` (`studio-backend/plugins/`, the published TimescaleDB plugin's code on a plain table until the shared Postgres can have TimescaleDB): studio-llm-proxy records every model call there and studio-session every running session, through the core's metering port (`studio-backend/src/metering.rs`), whose recorder the Costs kit's crate `kits/org-costs/backend` registers (issues #781, #1201).
 
 ##### Responsibility boundaries
 

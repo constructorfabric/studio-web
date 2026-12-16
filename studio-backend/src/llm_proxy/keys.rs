@@ -49,7 +49,7 @@ use super::providers::{
     KeySource, OPTION_MODEL, OfferedKey, ProviderConfig, ProviderKey, scope_of_payer,
 };
 use crate::connectors::sdk::{Connectors, ModelKey, ModelKeyQuery};
-use crate::usage::port::Payer;
+use crate::metering::Payer;
 
 /// The connector providers whose organization connection the platform's root
 /// holds answers for every organization that keeps none of its own (step 5):

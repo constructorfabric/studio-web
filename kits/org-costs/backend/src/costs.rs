@@ -145,7 +145,7 @@ pub fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::usage::prices::{ModelPrice, SessionPrice};
+    use crate::prices::{ModelPrice, SessionPrice};
 
     const WS: Uuid = Uuid::from_u128(0xD2);
     const ADA: Uuid = Uuid::from_u128(0xADA);

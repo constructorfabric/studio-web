@@ -1,11 +1,11 @@
 //! Where Studio's usage records go: this gear's [`UsageRecorder`] for the
-//! core's metering port (`crate::metering`), registered in the ClientHub at
-//! init, so a gear's [`Usage`] handle reaches it without naming this gear.
+//! metering port (`studio_kit_ports::metering`), registered in the ClientHub at
+//! init, so the core's metering gears reach it without naming this gear.
 //!
 //! Records go to the platform's `usage-collector` gear
 //! ([`UsageCollectorClientV1`] on the ClientHub), resolved when a record is
-//! made: Studio gears share one crate, so the toolkit's `deps` cannot order a
-//! recording gear after the collector. An assembly without the collector
+//! made: the toolkit's `deps` cannot order a recording gear after the
+//! collector. An assembly without the collector
 //! records nothing, and says so once.
 //!
 //! The usage types ([`super::types`]) are put in the collector's catalogue
@@ -21,7 +21,7 @@ use usage_collector_sdk::{UsageCollectorClientV1, UsageCollectorError};
 
 pub use super::port::UsageRecord;
 use super::types;
-pub use crate::metering::{Usage, UsageRecorder};
+pub use studio_kit_ports::metering::UsageRecorder;
 
 /// The recorder this gear registers for the metering port.
 pub fn recorder(hub: Arc<ClientHub>) -> Arc<dyn UsageRecorder> {

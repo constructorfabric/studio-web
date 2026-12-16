@@ -19,9 +19,9 @@ use super::gateway;
 use super::port::{KeyHeader, ModelProviders};
 use super::providers::{KeySource, ProviderConfig, ProviderKey, Providers, default_providers};
 use crate::connectors::sdk::drivers::{ConnectionAuth, ConnectorDriver, resolve_base_url};
+use crate::metering::Payer;
+use crate::metering::Usage;
 use crate::studio_session::sdk::WorkspaceAccess;
-use crate::usage::port::Payer;
-use crate::usage::sdk::Usage;
 
 /// What the fake gateway saw: method, path, `x-api-key`, `authorization`,
 /// body.

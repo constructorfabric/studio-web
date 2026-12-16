@@ -17,8 +17,8 @@ use super::port::ModelProviders;
 use super::providers::{ProviderConfig, Providers, with_gateways};
 use super::rest;
 use crate::connectors::sdk::Connectors;
+use crate::metering::Usage;
 use crate::studio_session::sdk::{TenantMembership, WorkspaceAccess};
-use crate::usage::sdk::Usage;
 
 /// Workspace membership, asked of account-management when a request names a
 /// workspace. Resolved per use: Studio gears share one crate, so `deps` cannot

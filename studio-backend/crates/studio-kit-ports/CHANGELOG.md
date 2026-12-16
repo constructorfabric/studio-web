@@ -36,6 +36,31 @@ New ports for the M&A due diligence kit's crate (`mna-kit`, #1201):
   source's commit authors from this server's checkout), both filled by the
   core on the ClientHub.
 
+New ports for the Costs kit's crate (`org-costs-kit`, #1201). The crate now
+also pins `cf-gears-account-management-sdk =0.10.2` and
+`cf-gears-toolkit-macros =0.8.0`, and depends on `utoipa` 5:
+
+- `metering`: the metering vocabulary moved out of the core (`Source`,
+  `Payer`, `TokenCounts`, `Runtime`, `UsageRecord`, `SESSION_ITEM`), the
+  `UsageRecorder` the core's metering gears record through (on the
+  ClientHub, filled by the costs kit), and the cost meter the metrics board
+  reads (`CostMeter`, collected; `MeterSource`, `Metered`, `MeteredItem`).
+- `overview`: the Overview port moved out of the core: `OverviewBlock`
+  (collected), `Level`, `BlockSource`, `BlockAt`, `BlockScope`, `Prepared`,
+  `BlockAnswer`, `Signals`, `Activity`, the tile and need DTOs (`TileDto`,
+  `LineDto`, `ArgDto`, `LinkDto`, `ItemsDto`, `OverviewItemDto`,
+  `BlockNeedDto`, `DetailsDto`, `DetailRowDto`), `Words` with `words` and
+  `english`, and what a block reads of the organization: `Row`,
+  `RosterMember`, `Windows`, `Period`, `windows`, `growth`, `GROWTH_ALERT`.
+- `org`: `OrgProject` and `ProjectsOf` (an organization's projects, on the
+  ClientHub), `OrgAuthority` and `IDENTITY_INSTANCE_ID` (who may administer
+  an organization, on the ClientHub under that scope), moved out of the core.
+- `records`: `MetadataKind` and `MetadataPart` (a document kept in the
+  model and its lists), `ModelKinds` (collected: a kit gear's kept
+  documents, declared in the model), `KeptInModel` (the core's answer,
+  submitted once) and `client_for` (the account-management client that
+  keeps them).
+
 The domain-model port (#1200), shaped for ADR-0070's layered model:
 
 - `model`: `DomainModel` (on the ClientHub, filled by the core's

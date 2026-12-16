@@ -28,6 +28,7 @@ use usage_collector as _;
 // only through `studio_kit_ports`.
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
+use org_costs_kit as _; // studio-usage: what model calls and IDE sessions use, and what it costs
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository
 

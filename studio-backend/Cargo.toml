@@ -231,6 +231,8 @@ spec-graph-kit = { path = "../kits/spec-graph/backend" }
 mna-kit = { path = "../kits/mna/backend" }
 # The Dependency map kit's gear (#1220), the same way.
 dependency-map-kit = { path = "../kits/dependency-map/backend" }
+# The Costs kit's gear, studio-usage (#1201), the same way.
+org-costs-kit = { path = "../kits/org-costs/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

@@ -59,6 +59,7 @@ COPY kits/dependency-map/backend/ /src/kits/dependency-map/backend/
 # manifest beside it comes along.
 COPY kits/mna/backend/ /src/kits/mna/backend/
 COPY kits/mna/kit.json /src/kits/mna/kit.json
+COPY kits/org-costs/backend/ /src/kits/org-costs/backend/
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
 # The kits' own folders (kits/<slug>/): their gear folders are modules of this

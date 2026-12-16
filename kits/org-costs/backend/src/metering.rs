@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::port::Payer;
 use super::reader::{OrganizationUsage, PricedUsage};
-use crate::organizations::port::{CostMeter, MeterSource, Metered, MeteredItem};
+use studio_kit_ports::metering::{CostMeter, MeterSource, Metered, MeteredItem};
 
 inventory::submit! {
     CostMeter {

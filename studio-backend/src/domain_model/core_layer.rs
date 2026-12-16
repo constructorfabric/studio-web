@@ -1017,8 +1017,9 @@ mod tests {
     fn the_equality_check_does_not_count_a_kit_a_claim_set() {
         // ADR-0071 step 1: an organization with every base kit reads the same
         // model apart from the `meta.kit` the claims set on gear types.
-        let budget = crate::model_metadata::declared_types(crate::usage::MODEL_KINDS)
+        let budget = crate::model_metadata::kit_kinds()
             .into_iter()
+            .flat_map(crate::model_metadata::declared_types)
             .find(|n| n.id == "budget")
             .unwrap();
         let mut before = Ontology::load();

@@ -773,14 +773,9 @@ pub(crate) async fn children_of(
     Ok(out)
 }
 
-/// One project of an organization, with the workspace it sits in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OrgProject {
-    pub id: Uuid,
-    pub name: String,
-    pub workspace_id: Uuid,
-    pub workspace_name: String,
-}
+/// One project of an organization, with the workspace it sits in (the
+/// organization port's, `studio_kit_ports::org`).
+pub use studio_kit_ports::org::OrgProject;
 
 /// Every project tenant under the organization `org`: its workspaces, then
 /// each workspace's projects -- the same two levels the portfolio walks.

@@ -5,12 +5,12 @@
 //!
 //! ```ignore
 //! inventory::submit! {
-//!     crate::organizations::port::OverviewBlock {
+//!     studio_kit_ports::overview::OverviewBlock {
 //!         kit: "org-costs",
 //!         gear: "studio-usage",
 //!         id: "spend",
 //!         order: 10,
-//!         level: crate::organizations::port::Level::Organization,
+//!         level: studio_kit_ports::overview::Level::Organization,
 //!         source: &SpendBlock,
 //!     }
 //! }
@@ -39,48 +39,21 @@
 //! [`BlockSource::prepare`] starts with the organization alone, beside the
 //! core's reads of the tree; [`BlockSource::answer`] gets the tree.
 
-use std::any::Any;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use async_trait::async_trait;
 use serde_json::Value;
-use time::OffsetDateTime;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
-#[cfg(test)]
-pub use super::overview::windows;
-pub use super::overview::{GROWTH_ALERT, Row, STUCK_DAYS, Windows, growth, median};
+pub use super::overview::{GROWTH_ALERT, Row, STUCK_DAYS, Windows, growth, median, windows};
 pub use super::status::Kits;
-pub use crate::user_profile::RosterMember;
-
-/// Where a block is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    /// Organization › Overview.
-    Organization,
-    /// Project › Overview (not collected yet: the project's status still
-    /// composes its kits' parts itself).
-    #[allow(dead_code, reason = "the project overview is the port's next step")]
-    Project,
-}
-
-/// A block, registered by the kit gear that computes it.
-pub struct OverviewBlock {
-    /// The kit it belongs to: shown only where that kit is installed.
-    pub kit: &'static str,
-    /// The gear that computes it (`studio-usage`), for logs.
-    pub gear: &'static str,
-    /// Its name inside the kit (`spend`); `kit/id` is unique.
-    pub id: &'static str,
-    /// Where it stands among the blocks, lowest first.
-    pub order: u16,
-    pub level: Level,
-    pub source: &'static dyn BlockSource,
-}
-
-inventory::collect!(OverviewBlock);
+// The block a kit registers, what it is given and what it answers are the
+// Overview port's (`studio_kit_ports::overview`); the core collects them here.
+pub use studio_kit_ports::overview::{
+    Activity, ArgDto, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, DetailRowDto,
+    DetailsDto, ItemsDto, Level, LineDto, LinkDto, OverviewBlock, OverviewItemDto, Prepared,
+    RosterMember, Signals, TileDto, Words, english, words,
+};
 
 /// Every registered block of `level`, lowest `order` first, then by id.
 pub fn registered(level: Level) -> Vec<&'static OverviewBlock> {
@@ -104,106 +77,6 @@ pub fn applicable(level: Level, kits: &Kits) -> Vec<&'static OverviewBlock> {
         .into_iter()
         .filter(|b| kits.has(Some(b.kit)))
         .collect()
-}
-
-/// What a block is asked for before the tree is read.
-#[derive(Clone, Copy, Debug)]
-pub struct BlockAt {
-    pub organization: Uuid,
-    /// The periods the overview compares.
-    pub windows: Windows,
-    #[allow(
-        dead_code,
-        reason = "part of the block contract; no block reads it yet"
-    )]
-    pub now: OffsetDateTime,
-    /// Only the signals one project's health reads (`project-status`): no
-    /// tile, no needs, and nothing read only for them.
-    pub health_only: bool,
-}
-
-/// The organization as the core read it, for a block's answer.
-pub struct BlockScope<'a> {
-    pub at: &'a BlockAt,
-    #[allow(
-        dead_code,
-        reason = "part of the block contract; no block reads it yet"
-    )]
-    pub organization_name: &'a str,
-    /// The workspaces' and projects' rows; one project's alone when
-    /// [`BlockAt::health_only`].
-    pub rows: &'a [Row],
-    /// Every tenant's name a figure can be keyed by: the organization, its
-    /// workspaces and projects.
-    pub places: &'a BTreeMap<String, String>,
-    /// The organization's active members; `None` when they could not be read.
-    pub members: Option<&'a [RosterMember]>,
-    /// Person id to display name.
-    pub names: &'a BTreeMap<String, String>,
-}
-
-impl BlockScope<'_> {
-    /// The project rows (not the workspaces').
-    pub fn projects(&self) -> impl Iterator<Item = &Row> {
-        self.rows.iter().filter(|r| r.workspace.is_some())
-    }
-}
-
-/// What a block read before the tree was in, handed back to its answer.
-pub type Prepared = Box<dyn Any + Send + Sync>;
-
-#[async_trait]
-pub trait BlockSource: Send + Sync {
-    /// Reads that need only the organization, started beside the core's.
-    async fn prepare(&self, _hub: &ClientHub, _ctx: &SecurityContext, _at: &BlockAt) -> Prepared {
-        Box::new(())
-    }
-
-    /// The block, from what [`Self::prepare`] read and the tree. `None`
-    /// leaves the block out (its source is not in this assembly).
-    async fn answer(
-        &self,
-        hub: &ClientHub,
-        ctx: &SecurityContext,
-        prepared: Prepared,
-        scope: &BlockScope<'_>,
-    ) -> Option<BlockAnswer>;
-}
-
-/// Who a block saw at work in the period, for the idle-people rule.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Activity {
-    /// The block says nothing about people.
-    #[default]
-    Silent,
-    /// It would, but could not tell (its source could not be read or is
-    /// not the caller's to see): nobody can be called idle.
-    Unknown,
-    /// These people (person ids).
-    Seen(BTreeSet<String>),
-}
-
-/// What the core's own rules read off a block.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Signals {
-    /// Spend per tenant (id) over the period and the one before; `None`
-    /// when this block does not say, or it is unknown.
-    pub spend: Option<BTreeMap<String, f64>>,
-    pub previous: Option<BTreeMap<String, f64>>,
-    /// The currency spend is in.
-    pub currency: Option<String>,
-    /// Stuck work per project (id); `None` when this block does not say.
-    pub stuck: Option<BTreeMap<String, u32>>,
-    pub activity: Activity,
-}
-
-/// One block's answer.
-#[derive(Clone, Debug, Default)]
-pub struct BlockAnswer {
-    pub tile: Option<TileDto>,
-    pub needs: Vec<BlockNeedDto>,
-    pub signals: Signals,
-    pub data: Value,
 }
 
 /// Every block's signals, merged: the first block to say spend says it,
@@ -262,176 +135,6 @@ pub async fn answer_all(
 }
 
 // ── What the portal draws ────────────────────────────────────────────────────
-
-/// Words in each language the portal speaks, by language tag (`en`, `ru`).
-/// `en` is always there; the portal falls back to it. A `{name}` is an
-/// argument of the line ([`LineDto::args`]).
-pub type Words = BTreeMap<String, String>;
-
-/// Words in English and Russian.
-pub fn words(en: &str, ru: &str) -> Words {
-    BTreeMap::from([
-        ("en".to_owned(), en.to_owned()),
-        ("ru".to_owned(), ru.to_owned()),
-    ])
-}
-
-/// Words in English only.
-pub fn english(en: &str) -> Words {
-    BTreeMap::from([("en".to_owned(), en.to_owned())])
-}
-
-/// One line of words with its arguments, formatted by the portal in the
-/// reader's language.
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct LineDto {
-    pub text: Words,
-    pub args: BTreeMap<String, ArgDto>,
-}
-
-/// One argument: `money` (`value` in `currency`), `count` (`value`, null
-/// for unknown), `share` (`value`, a share, `+23%`), or `text` (`text`).
-#[derive(Debug, Clone, Default, PartialEq)]
-#[toolkit_macros::api_dto(response)]
-pub struct ArgDto {
-    pub kind: String,
-    pub value: Option<f64>,
-    pub currency: Option<String>,
-    pub text: Option<String>,
-}
-
-impl LineDto {
-    pub fn new(text: Words) -> Self {
-        Self {
-            text,
-            args: BTreeMap::new(),
-        }
-    }
-
-    pub fn money(mut self, name: &str, value: f64, currency: &str) -> Self {
-        self.args.insert(
-            name.to_owned(),
-            ArgDto {
-                kind: "money".into(),
-                value: Some(value),
-                currency: Some(currency.to_owned()),
-                text: None,
-            },
-        );
-        self
-    }
-
-    /// A number; `None` is said as unknown, never as zero.
-    pub fn count(mut self, name: &str, value: Option<f64>) -> Self {
-        self.args.insert(
-            name.to_owned(),
-            ArgDto {
-                kind: "count".into(),
-                value,
-                ..ArgDto::default()
-            },
-        );
-        self
-    }
-
-    pub fn text(mut self, name: &str, text: impl Into<String>) -> Self {
-        self.args.insert(
-            name.to_owned(),
-            ArgDto {
-                kind: "text".into(),
-                text: Some(text.into()),
-                ..ArgDto::default()
-            },
-        );
-        self
-    }
-}
-
-/// Where something leads: a screen at `route` (with `view` in it), or, with
-/// `project_id`, that screen inside the project. The portal offers it only
-/// where the screen shows.
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct LinkDto {
-    pub route: String,
-    pub view: Option<String>,
-    pub label: Words,
-    pub workspace_id: Option<String>,
-    pub project_id: Option<String>,
-}
-
-impl LinkDto {
-    pub fn to(route: &str, label: Words) -> Self {
-        Self {
-            route: route.to_owned(),
-            label,
-            ..Self::default()
-        }
-    }
-}
-
-/// A list a tile folds out, each row leading somewhere.
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct ItemsDto {
-    /// The button that folds it out.
-    pub label: Words,
-    pub rows: Vec<OverviewItemDto>,
-}
-
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct OverviewItemDto {
-    pub text: LineDto,
-    pub link: LinkDto,
-}
-
-/// A tile: a title, its figure, quieter lines under it, where its figures
-/// come from, and a list it folds out.
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct TileDto {
-    pub title: Words,
-    pub value: Option<LineDto>,
-    pub lines: Vec<LineDto>,
-    pub link: Option<LinkDto>,
-    pub items: Option<ItemsDto>,
-}
-
-/// Something that waits on the organization's leaders, in the kit's words.
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct BlockNeedDto {
-    /// Stable within the block (`queue:<person>`).
-    pub key: String,
-    /// `danger`, `warn` or `info`.
-    pub tone: String,
-    pub sentence: LineDto,
-    pub detail: Option<LineDto>,
-    /// Where it is answered.
-    pub action: Option<LinkDto>,
-    /// What it is about, folded out instead of the action.
-    pub details: Option<DetailsDto>,
-}
-
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct DetailsDto {
-    /// The button that folds them out.
-    pub label: Words,
-    pub rows: Vec<DetailRowDto>,
-}
-
-#[derive(Debug, Clone, Default)]
-#[toolkit_macros::api_dto(response)]
-pub struct DetailRowDto {
-    pub text: String,
-    /// An `http(s)` address it opens, in a new tab.
-    pub href: Option<String>,
-    /// What follows it, quieter.
-    pub note: Vec<LineDto>,
-}
 
 /// One block of the overview, as the portal reads it.
 #[derive(Debug, Clone)]

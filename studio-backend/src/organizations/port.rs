@@ -16,19 +16,9 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-pub use super::rollups::OrgProject;
-
-#[async_trait]
-pub trait ProjectsOf: Send + Sync {
-    /// Every project tenant of the organization `org`, with its workspace, in
-    /// tree order. An error when the tree could not be listed: "none" is an
-    /// answer, "could not tell" is not one.
-    async fn projects_of(
-        &self,
-        ctx: &SecurityContext,
-        org: Uuid,
-    ) -> anyhow::Result<Vec<OrgProject>>;
-}
+// A kit's gear asks it too: the trait is the organization port's
+// (`studio_kit_ports::org`).
+pub use studio_kit_ports::org::{OrgProject, ProjectsOf};
 
 /// The organizations gear's answer to [`ProjectsOf`].
 pub struct TenantTreeProjects {
