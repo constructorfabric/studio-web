@@ -81,6 +81,14 @@ export interface HiddenTabs {
 
 const NOTHING_HIDDEN: string[] = [];
 
+/**
+ * How long a level's settings document is shared between its readers: the
+ * top bar's row, the sidebar's list and the bar over the screen each read it
+ * on mounting, three or four reads of one document per navigation. A save
+ * here marks it stale at once.
+ */
+export const HIDDEN_TABS_FRESH_MS = 15_000;
+
 // A save heard by every reader of the same level and tenant: the top bar's
 // row, the sidebar's list and the bar over the screen read the document each
 // on its own, and one saving must not leave the others showing the old list.
@@ -89,6 +97,7 @@ const savedListeners = new Set<SavedListener>();
 
 /** The names `tenantId`'s settings document hides from `level`'s tabs, and how to change them. */
 export function useHiddenTabs(level: ScreenLevel, tenantId: string | null): HiddenTabs {
+  const cache = useQueryCache();
   const [read, setRead] = useState<{ key: string; hidden: string[] } | null>(null);
   const tabLevel: TabLevel | null = isTabLevel(level) ? level : null;
   const key = tabLevel && tenantId ? `${tabLevel}\u0000${tenantId}` : null;
@@ -99,7 +108,7 @@ export function useHiddenTabs(level: ScreenLevel, tenantId: string | null): Hidd
     apiRegistry
       .getService(AccountsApiService)
       .getTenantMetadata<unknown>({ tenantId, metadataType: levelSettingsType(tabLevel) })
-      .fetch({ staleTime: 0 })
+      .fetch({ staleTime: HIDDEN_TABS_FRESH_MS })
       .then(
         (entry) => live && setRead({ key, hidden: parseHiddenTabs(entry?.value) }),
         // Not readable here: every tab shows — hiding is never the fallback.
@@ -128,12 +137,15 @@ export function useHiddenTabs(level: ScreenLevel, tenantId: string | null): Hidd
       const type = levelSettingsType(tabLevel);
       // Read, changed, written back whole, as every other writer of the
       // document does, so its other fields (icon, sources, stages…) stay.
-      const current = await accounts.getTenantMetadata<unknown>({ tenantId, metadataType: type }).fetch({ staleTime: 0 });
+      const document = accounts.getTenantMetadata<unknown>({ tenantId, metadataType: type });
+      const current = await document.fetch({ staleTime: 0 });
       await accounts.putTenantMetadata<Record<string, unknown>>(tenantId, type).fetch(withHiddenTabs(current?.value, next));
+      // A reader that mounts next reads the saved document, not the shared copy.
+      void cache.invalidate(document.key);
       setRead({ key, hidden: next });
       for (const listener of [...savedListeners]) listener(key, next);
     },
-    [tabLevel, tenantId, key]
+    [tabLevel, tenantId, key, cache]
   );
 
   return {

@@ -12,7 +12,7 @@ import React from 'react';
 import { apiRegistry, useApiQuery, useSharedProperty } from '@gears-frontx/react';
 import {
   anchorKitThemeOnShadowHost,
-  isRunEnding,
+  isRunEndingFor,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   StudioMfeLifecycle,
   useStudioEventRefresh,
@@ -29,7 +29,7 @@ export function OverviewPath({ projectId }: { projectId: string }) {
   const read = useApiQuery(apiRegistry.getService(ProjectPathApiService).status({ projectId }), {
     staleTime: STATUS_FRESH_MS,
   });
-  useStudioEventRefresh(isRunEnding, () => void read.refetch());
+  useStudioEventRefresh(isRunEndingFor(projectId), () => void read.refetch());
   if (!read.data) return null;
   const stages = stagesOf(read.data.stages) ?? stagesFromStatus(read.data.path);
   if (stages.length === 0) return null;

@@ -50,6 +50,70 @@ export function isRunEnding(event: StudioEvent): event is StudioEvent<StudioRunE
 }
 
 /**
+ * Whether an event is a run's transition (queued, running, an ending) rather
+ * than one of its progress reports (`task.progress`): what changes which runs
+ * a list holds and in what state, where a progress report only moves a phase
+ * line. A run that reports several times a second would otherwise make a
+ * list read again every few hundred milliseconds.
+ */
+export function isRunTransition(event: StudioEvent): event is StudioEvent<StudioRunEvent> {
+  return isRunEvent(event) && event.kind !== 'task.progress';
+}
+
+/**
+ * Studio's housekeeping: runs whose ending changes no organization's or
+ * project's status — a notice delivered (queued after every run a person
+ * asked for, so it would double each refresh), the retention sweep, the reap
+ * of idle sessions, the image and preview sweeps, the components catalogue's
+ * own refresh. A type not named here counts as work.
+ */
+const HOUSEKEEPING_TASK_TYPES: ReadonlySet<string> = new Set([
+  'notify.deliver',
+  'tasks.retention_sweep',
+  'session.reap',
+  'environments.image_sweep',
+  'environments.previews.sweep',
+  'catalog.registry',
+  'catalog.sync',
+]);
+
+/** The project a run event names, when it names one (`project_id`, on the event or in its result). */
+export function runProjectId(event: StudioEvent): string | null {
+  const payload = event.payload as
+    | (Partial<StudioRunEvent> & { project_id?: unknown; result?: { project_id?: unknown } | null })
+    | null;
+  const id = payload?.project_id ?? payload?.result?.project_id;
+  return typeof id === 'string' && id ? id : null;
+}
+
+/**
+ * Whether an event is the ending of a run that may have changed what an
+ * organization's screens show: {@link isRunEnding}, less Studio's
+ * housekeeping. The channel is the organization's own already (the shell
+ * holds one stream per organization on screen), so no other organization's
+ * run arrives here.
+ */
+export function isWorkRunEnding(event: StudioEvent): event is StudioEvent<StudioRunEvent> {
+  if (!isRunEnding(event)) return false;
+  const type = (event.payload as Partial<StudioRunEvent> | null)?.task_type;
+  return !(type && HOUSEKEEPING_TASK_TYPES.has(type));
+}
+
+/**
+ * A matcher for the endings that may have moved one project's status: a
+ * {@link isWorkRunEnding} that names this project, or names none (a run
+ * event carries no project of its own today, so one that says nothing may be
+ * this project's). An ending that names another project is not news here.
+ */
+export function isRunEndingFor(projectId: string): (event: StudioEvent) => boolean {
+  return (event) => {
+    if (!isWorkRunEnding(event)) return false;
+    const project = runProjectId(event);
+    return project === null || project === projectId;
+  };
+}
+
+/**
  * A matcher for domain changes (ADR-0066, the prototype's `useDomainRefresh`):
  * objects of one of `types` were written, deleted or related
  * (`domain.objects_changed`), or — with `model` — the model itself changed

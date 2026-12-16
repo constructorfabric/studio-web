@@ -15,7 +15,7 @@
  * build reads the document again.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 import {
   apiRegistry,
@@ -41,7 +41,7 @@ import {
 } from '@constructor-studio/mfe-shared';
 import { GridFailed } from '@constructor-studio/mfe-shared/grid';
 import { KitAbsentState, PageEmpty, PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
-import { IssuesApiService } from '../../api/IssuesApiService';
+import { freshness, IssuesApiService } from '../../api/IssuesApiService';
 import type {
   DocQualityRow,
   NewIssue,
@@ -161,10 +161,11 @@ function ProjectIssues({
   /** When the screen last read: the build's ETA is counted from it, never from render. */
   const [now, setNow] = useState(0);
 
-  const load = useCallback(async () => {
+  /** `fresh`: the model asked again rather than shared a few seconds old (after a write, once a build ended). */
+  const load = useCallback(async (fresh = false) => {
     try {
       const [model, queue, readiness, better] = await Promise.all([
-        api.model({ projectId }).fetch({ staleTime: 0 }),
+        api.model({ projectId }).fetch(freshness(fresh)),
         api.issues(projectId),
         api.readiness({ projectId }).fetch({ staleTime: 0 }),
         api.docQuality(projectId).catch(() => noRows),
@@ -183,23 +184,46 @@ function ProjectIssues({
 
   // The first read starts after the effect: every state it sets comes from its answers.
   useEffect(() => {
-    void Promise.resolve().then(load);
+    void Promise.resolve().then(() => load());
   }, [load]);
 
-  // While a build runs, read again until it stops: the build is in the
-  // backend's process, and nothing pushes its progress.
+  // While a build runs, ask where it stands until it stops: the build is in
+  // the backend's process, and nothing pushes its progress. Only the build
+  // (`GET …/build`) — not the model, the queue, the readiness and the
+  // documentation's thin places, each a read of the model store — and all of
+  // them once, when it stops. A backend before the build route answers 404:
+  // everything is read, as before.
   const running = read?.model.build.running ?? false;
+  const pollBuild = useCallback(() => {
+    api
+      .buildState({ projectId })
+      .fetch({ staleTime: 0 })
+      .then(
+        (build) => {
+          if (!build.running) {
+            void load(true);
+            return;
+          }
+          setRead((r) => (r ? { ...r, model: { ...r.model, build } } : r));
+          setNow(Date.now());
+        },
+        () => void load(true)
+      );
+  }, [api, projectId, load]);
   // Not while the tab is hidden: shown again, it reads at once.
-  usePollWhileVisible(() => void load(), POLL_MS, running);
+  usePollWhileVisible(pollBuild, POLL_MS, running);
 
   // What the next build would read and how long it should take, read again
-  // whenever a build stops. An older backend answers 404: no estimate shown.
+  // whenever a build stops — then fresh, the build having changed it. An
+  // older backend answers 404: no estimate shown.
+  const estimateReads = useRef(0);
   useEffect(() => {
     if (running) return;
     let live = true;
+    const fresh = estimateReads.current++ > 0;
     api
       .buildEstimate({ projectId })
-      .fetch({ staleTime: 0 })
+      .fetch(freshness(fresh))
       .then((e) => live && setEstimate(e))
       .catch(() => live && setEstimate(null));
     return () => {
@@ -232,7 +256,7 @@ function ProjectIssues({
     try {
       const key = modelKeys ? keyToSend(modelKeys, chosenKey) : undefined;
       await api.startBuild.fetch(key ? { project_id: projectId, key } : { project_id: projectId });
-      await load();
+      await load(true);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -365,7 +389,7 @@ function ProjectIssues({
           </p>
         ) : (
           // Nothing read yet: the list's own failure, with a retry.
-          <GridFailed message={error} retry={t('retry')} onRetry={() => void load()} />
+          <GridFailed message={error} retry={t('retry')} onRetry={() => void load(true)} />
         ))}
       {absent && !read && <KitAbsentState absence={absent} />}
       {!read && !error && !absent && <PageLoading label={t('loading')} />}

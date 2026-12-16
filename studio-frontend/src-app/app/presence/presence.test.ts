@@ -58,6 +58,34 @@ describe('usePresence', () => {
     expect(client.leave).toHaveBeenCalled();
   });
 
+  it('rests while the tab is hidden, and beats at once when it is shown again', async () => {
+    let visibility: DocumentVisibilityState = 'visible';
+    const spy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    try {
+      const { unmount } = renderHook(() => usePresence({ place: 'specs' }, client));
+      await settle();
+      const before = client.beat.mock.calls.length;
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await act(async () => {
+        vi.advanceTimersByTime(BEAT_MS * 3);
+      });
+      expect(client.beat.mock.calls.length).toBe(before);
+      visibility = 'visible';
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(client.beat.mock.calls.length).toBe(before + 1);
+      await act(async () => {
+        vi.advanceTimersByTime(BEAT_MS);
+      });
+      expect(client.beat.mock.calls.length).toBe(before + 2);
+      unmount();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('beats again when the person moves and the new place holds', async () => {
     const { rerender } = renderHook(({ place }) => usePresence({ place }, client), { initialProps: { place: 'specs' } });
     await settle();

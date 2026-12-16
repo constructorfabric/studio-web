@@ -5,8 +5,10 @@ import { factKey } from '../../model/review-state';
 
 vi.mock('../../i18n', async () => (await import('../common/testText')).i18nMock());
 
-const { dmApi, openScreen, openProfileModelKeys, modelKeys } = vi.hoisted(() => ({
+const { dmApi, openScreen, openProfileModelKeys, modelKeys, poll } = vi.hoisted(() => ({
   dmApi: {} as Record<string, ReturnType<typeof vi.fn>>,
+  /** The tick the screen polls with while a build runs, `null` while it polls nothing. */
+  poll: { tick: null as (() => void) | null },
   openScreen: vi.fn(),
   openProfileModelKeys: vi.fn(),
   /** What `useModelKeys` answers: `null` is a backend without the list. */
@@ -16,6 +18,9 @@ vi.mock('../../api/client', () => ({ dmApi }));
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   openScreen,
+  usePollWhileVisible: (fn: () => void, _ms: number, enabled = true) => {
+    poll.tick = enabled ? fn : null;
+  },
   useModelKeys: () => modelKeys.value,
   // The shared picker is tested on its own; here only what it hands the screen.
   openProfileModelKeys,
@@ -115,6 +120,7 @@ describe('DomainModelScreen', () => {
   afterEach(() => {
     vi.clearAllMocks();
     modelKeys.value = null;
+    poll.tick = null;
   });
 
   it('opens on the entities of the Domain layer, read from the documents', async () => {
@@ -123,7 +129,34 @@ describe('DomainModelScreen', () => {
     expect(within(table).getByText('Order')).toBeTruthy();
     expect(within(table).getByText('Customer')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /tab_entities/ }).getAttribute('aria-selected')).toBe('true');
-    expect(dmApi.specModel).toHaveBeenCalledWith('p1');
+    expect(dmApi.specModel).toHaveBeenCalledWith('p1', false);
+  });
+
+  it('while a build runs polls where it stands alone, and reads the model again once when it stops', async () => {
+    const running = { ...model().build, running: true, documents: 2, done: 1, finished_at: null };
+    dmApi.specModel.mockResolvedValue(model({ build: running }));
+    dmApi.specModelBuild = vi.fn().mockResolvedValue({ ...running, done: 2 });
+    renderScreen();
+    await waitFor(() => expect(poll.tick).not.toBeNull());
+    expect(dmApi.specModel).toHaveBeenCalledTimes(1);
+    expect(dmApi.specModelReviews).toHaveBeenCalledTimes(1);
+
+    poll.tick?.();
+    await waitFor(() => expect(dmApi.specModelBuild).toHaveBeenCalledWith('p1'));
+    // Still running: neither the model nor its reviews and glossary were read again.
+    expect(dmApi.specModel).toHaveBeenCalledTimes(1);
+    expect(dmApi.specModelReviews).toHaveBeenCalledTimes(1);
+    expect(dmApi.glossary).toHaveBeenCalledTimes(1);
+
+    dmApi.specModelBuild.mockResolvedValue({ ...running, running: false, done: 2, finished_at: '2026-11-10T09:05:00Z' });
+    dmApi.specModel.mockResolvedValue(model());
+    poll.tick?.();
+    await waitFor(() => expect(dmApi.specModel).toHaveBeenLastCalledWith('p1', true));
+    expect(dmApi.glossary).toHaveBeenLastCalledWith('p1', true);
+    expect(dmApi.specModelReviews).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(poll.tick).toBeNull());
+    // The estimate the ended build changed is read fresh.
+    await waitFor(() => expect(dmApi.specModelBuildEstimate).toHaveBeenLastCalledWith('p1', undefined, true));
   });
 
   it('builds on the viewer key with the estimate on the button', async () => {

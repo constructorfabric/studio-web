@@ -3,7 +3,17 @@ import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMfeBridgeFixture } from '@frontx-test-utils/createMfeBridgeFixture';
 import { STUDIO_SHARED_PROPERTY_LIVE_EVENT } from '../host/hostProperties';
-import { domainChanged, isRunEnding, isRunEvent, isStudioEvent, useStudioEventRefresh } from './liveEvents';
+import {
+  domainChanged,
+  isRunEnding,
+  isRunEndingFor,
+  isRunEvent,
+  isRunTransition,
+  isStudioEvent,
+  isWorkRunEnding,
+  runProjectId,
+  useStudioEventRefresh,
+} from './liveEvents';
 import type { StudioEvent } from './StudioEventsApiService';
 
 function event(seq: number, subject_type = 'task_run'): StudioEvent {
@@ -29,6 +39,47 @@ describe('isStudioEvent', () => {
   it('tells a run transition from anything else', () => {
     expect(isRunEvent(event(1))).toBe(true);
     expect(isRunEvent(event(1, 'workspace'))).toBe(false);
+  });
+});
+
+describe('run matchers for screens', () => {
+  const run = (payload: Record<string, unknown>, kind = 'task.succeeded'): StudioEvent => ({
+    ...event(1),
+    kind,
+    payload: { run_id: 'r', state: 'succeeded', ...payload },
+  });
+
+  it("tells a run's transition from its progress report", () => {
+    expect(isRunTransition(run({ state: 'queued' }, 'task.queued'))).toBe(true);
+    expect(isRunTransition(run({ state: 'running' }, 'task.running'))).toBe(true);
+    expect(isRunTransition(run({}))).toBe(true);
+    expect(isRunTransition(run({ state: 'running', phase: 'cloning' }, 'task.progress'))).toBe(false);
+    expect(isRunTransition({ ...run({}), subject_type: 'workspace' })).toBe(false);
+  });
+
+  it("leaves Studio's housekeeping out of the work that ended", () => {
+    expect(isWorkRunEnding(run({ task_type: 'connector.graph_sync' }))).toBe(true);
+    expect(isWorkRunEnding(run({}))).toBe(true);
+    expect(isWorkRunEnding(run({ task_type: 'notify.deliver' }))).toBe(false);
+    expect(isWorkRunEnding(run({ task_type: 'tasks.retention_sweep' }))).toBe(false);
+    expect(isWorkRunEnding(run({ task_type: 'connector.graph_sync', state: 'running' }, 'task.running'))).toBe(false);
+  });
+
+  it('reads the project a run names, on the event or in its result', () => {
+    expect(runProjectId(run({ project_id: 'p1' }))).toBe('p1');
+    expect(runProjectId(run({ result: { project_id: 'p2' } }))).toBe('p2');
+    expect(runProjectId(run({ result: null }))).toBeNull();
+    expect(runProjectId(run({ project_id: 7 }))).toBeNull();
+  });
+
+  it("matches a project's endings, and those that name no project", () => {
+    const mine = isRunEndingFor('p1');
+    expect(mine(run({ task_type: 'artifact.ingest', project_id: 'p1' }))).toBe(true);
+    expect(mine(run({ task_type: 'artifact.ingest', result: { project_id: 'p1' } }))).toBe(true);
+    expect(mine(run({ task_type: 'artifact.ingest', project_id: 'p2' }))).toBe(false);
+    expect(mine(run({ task_type: 'artifact.ingest' }))).toBe(true);
+    expect(mine(run({ task_type: 'notify.deliver' }))).toBe(false);
+    expect(mine(run({ state: 'running', project_id: 'p1' }, 'task.progress'))).toBe(false);
   });
 });
 
