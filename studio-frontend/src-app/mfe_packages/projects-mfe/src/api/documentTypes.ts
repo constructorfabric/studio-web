@@ -173,13 +173,13 @@ export interface SpecRowDto {
   checked_at: string | null;
   /** Findings placed in the text, across every verdict of the document. */
   findings: number;
-  /** Out of `not-scanned`, `needs-review`, `bound`, `not-documents`. */
+  /** Out of `not-scanned`, `needs-review`, `bound`, `history`, `not-documents`; history is never `bound`. */
   queues: string[];
 }
 
 /** Mirrors `SpecCountDto`. */
 export interface SpecCountDto {
-  /** `not-scanned`, `needs-review`, `bound`, `not-documents` or `all`. */
+  /** `not-scanned`, `needs-review`, `bound`, `history`, `not-documents` or `all`. */
   queue: string;
   count: number;
 }

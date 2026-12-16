@@ -2093,6 +2093,7 @@ impl crate::documents::port::DocumentCounter for DocumentsService {
                     super::spec_rows::BindingState::parse(b.state.as_str())
                         .unwrap_or(super::spec_rows::BindingState::Unknown),
                     b.conforms,
+                    b.history,
                 )
             }),
             documents.into_iter().map(|d| d.conforms),
@@ -2164,17 +2165,35 @@ pub(super) fn project_documents_of(
         .map(|(k, n)| (k.as_slice(), *n))
         .collect();
     let count: u64 = bindings.iter().map(|(_, n)| *n).sum();
+    let state_of = |k: &[serde_json::Value]| {
+        k.get(1)
+            .and_then(serde_json::Value::as_str)
+            .and_then(super::spec_rows::BindingState::parse)
+    };
     // A state nobody knows fails the whole read, as reading the rows does.
-    let states: Option<Vec<(super::spec_rows::BindingState, Option<bool>, u64)>> = bindings
-        .iter()
-        .map(|(k, n)| {
-            let state = k
-                .get(1)
-                .and_then(serde_json::Value::as_str)
-                .and_then(super::spec_rows::BindingState::parse)?;
-            Some((state, k.get(2).and_then(serde_json::Value::as_bool), *n))
-        })
-        .collect();
+    let known = bindings.iter().all(|(k, _)| state_of(*k).is_some());
+    // The specs are read off the decided groups, which carry the path that
+    // tells history apart (`classify::is_history_path`).
+    type Decided = (super::spec_rows::BindingState, Option<bool>, bool, u64);
+    let states: Option<Vec<Decided>> = known.then(|| {
+        groups
+            .decided
+            .iter()
+            .filter(|(k, _)| sees(k.as_slice()))
+            .filter_map(|(k, n)| {
+                let history = k
+                    .get(3)
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(is_history_path);
+                Some((
+                    state_of(k.as_slice())?,
+                    k.get(2).and_then(serde_json::Value::as_bool),
+                    history,
+                    *n,
+                ))
+            })
+            .collect()
+    });
     let authored = groups
         .documents
         .iter()
@@ -2185,7 +2204,7 @@ pub(super) fn project_documents_of(
         super::spec_rows::summary(
             states
                 .into_iter()
-                .flat_map(|(s, c, n)| std::iter::repeat_n((s, c), repeat(n))),
+                .flat_map(|(s, c, h, n)| std::iter::repeat_n((s, c, h), repeat(n))),
             authored.flat_map(|(c, n)| std::iter::repeat_n(c, repeat(n))),
         )
     });

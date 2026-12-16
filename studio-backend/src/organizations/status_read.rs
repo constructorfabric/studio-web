@@ -31,13 +31,14 @@ fn text(v: &Value) -> Option<String> {
     v.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// The spec rows' three queues, from their `(queue, count)`.
+/// The spec rows' queues, from their `(queue, count)`.
 pub fn spec_queues(counts: &[(String, u32)]) -> SpecQueues {
     let n = |q: &str| counts.iter().find(|(k, _)| k == q).map_or(0, |(_, c)| *c);
     SpecQueues {
         bound: n("bound"),
         needs_review: n("needs-review"),
         not_scanned: n("not-scanned"),
+        history: n("history"),
     }
 }
 
@@ -236,14 +237,16 @@ mod tests {
         let counts = vec![
             ("bound".to_owned(), 74),
             ("needs-review".to_owned(), 1),
-            ("all".to_owned(), 90),
+            ("history".to_owned(), 12),
+            ("all".to_owned(), 102),
         ];
         assert_eq!(
             spec_queues(&counts),
             SpecQueues {
                 bound: 74,
                 needs_review: 1,
-                not_scanned: 0
+                not_scanned: 0,
+                history: 12,
             }
         );
         assert_eq!(

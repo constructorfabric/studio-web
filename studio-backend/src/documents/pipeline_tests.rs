@@ -419,3 +419,37 @@ fn the_steps_read_back_from_the_view_rows() {
     assert_eq!(steps["product"].reason.as_deref(), Some("no matcher"));
     assert!(!due(Some(&steps["product"]), "x"));
 }
+
+/// The Specs step's "N bound" is the project's documents: history (an
+/// OpenSpec archive) is told apart, never among them, and neither is a guess.
+#[test]
+fn the_specs_step_counts_history_apart_from_the_bound_documents() {
+    use BindingState::{Confirmed, Detected, Manual, NotADocument};
+    let counts = SpecCounts::of([
+        (Confirmed, true, false),
+        (Manual, false, false),
+        (Confirmed, false, true),
+        (Manual, false, true),
+        (Detected, false, false),
+        (Detected, false, true),
+        (NotADocument, false, true),
+    ]);
+    assert_eq!(
+        counts,
+        SpecCounts {
+            bound: 2,
+            auto: 1,
+            history: 2,
+            proposed: 2,
+        }
+    );
+    assert_eq!(
+        counts.summary(0, 0.8),
+        "2 bound (1 confirmed automatically), 2 kept as history, 2 proposed below 80% wait for a person"
+    );
+    // No history, no clause: the sentence reads as it always has.
+    assert_eq!(
+        SpecCounts::of([(Confirmed, false, false)]).summary(1, 0.5),
+        "1 bound (0 confirmed automatically, 1 now), 0 proposed below 50% wait for a person"
+    );
+}
