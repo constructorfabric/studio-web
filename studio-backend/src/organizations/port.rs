@@ -71,10 +71,6 @@ pub use super::metering_port::{CostMeter, MeterSource, Metered, MeteredItem};
 pub use super::project_create::{
     MadeRepo, Plan, StepError, retry as creation_retry, service_ctx as creation_service_ctx,
 };
-/// The repository metrics port (ADR-0079 §4): what a kit's gear registers to
-/// answer the metrics board's repository half. Defined in
-/// `studio_kit_ports::metrics`.
-pub use super::repository_metrics_port::{RepositoryMetrics, RepositoryMetricsSource};
 /// The rollup counts port (ADR-0079 §4): what a kit's gear publishes on the
 /// ClientHub to fill a project's row in the portfolio and the projects table.
 pub use super::rollup_port::{

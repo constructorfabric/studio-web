@@ -390,7 +390,7 @@ pub trait ProjectSignalSource: Send + Sync + 'static {
     }
 }
 
-pub use super::service::{QualityFinding, QualityLink};
+pub use super::service::QualityFinding;
 
 pub use super::ci_runs::{CiRun, latest_completed as latest_completed_run};
 

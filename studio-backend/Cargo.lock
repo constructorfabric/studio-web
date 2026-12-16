@@ -2671,11 +2671,13 @@ dependencies = [
  "dependency-map-kit",
  "flate2",
  "futures-util",
+ "gears-matcher-kit",
  "gts",
  "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "insight-kit",
  "inventory",
  "json-patch",
  "k8s-openapi",
@@ -2683,6 +2685,7 @@ dependencies = [
  "libc",
  "mimalloc",
  "mna-kit",
+ "project-specs-kit",
  "regex",
  "reqwest 0.12.28",
  "rust_decimal",
@@ -3872,6 +3875,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gears-matcher-kit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4575,6 +4587,28 @@ name = "inlinable_string"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8fae54786f62fb2918dcfae3d568594e50eb9b5c25bf04371af6fe7516452fb"
+
+[[package]]
+name = "insight-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+]
 
 [[package]]
 name = "instant-xml"
@@ -6408,6 +6442,29 @@ dependencies = [
  "syn 2.0.119",
  "version_check",
  "yansi",
+]
+
+[[package]]
+name = "project-specs-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
