@@ -1060,7 +1060,7 @@ pub(crate) fn with_linked(
         raw.slug
     };
     let mut out: Vec<(String, &'static str)> =
-        listed.iter().map(|body| (slug_of(*body), *body)).collect();
+        listed.iter().map(|body| (slug_of(body), *body)).collect();
     let mut extra: Vec<(String, &'static str)> = linked
         .into_iter()
         .map(|body| (slug_of(body), body))
