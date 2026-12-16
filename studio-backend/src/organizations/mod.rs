@@ -18,6 +18,8 @@ pub(crate) mod blocks;
 pub(crate) use access_grants::{
     ChangeError as AccessChangeError, save_document as save_access_document,
 };
+/// The organization's CI: Studio's own or Gitea Actions (ADR-0090).
+pub mod ci;
 mod creation;
 /// The project creation port: kits' steps and fields of a new project (ADR-0079).
 mod creation_port;
@@ -36,6 +38,9 @@ mod project_create_rest;
 pub mod project_types;
 /// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod vendor;
+/// The organization's CI choice only this gear writes, for the PDP's
+/// gear-held list.
+pub use ci::CI_METADATA_TYPE;
 /// The logo document only this gear writes, for the PDP's gear-held list.
 pub use logo::LOGO_METADATA_TYPE;
 /// The subject the organization gear acts as (its project creation run, the logo).

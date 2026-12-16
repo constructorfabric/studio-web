@@ -322,6 +322,104 @@ async fn put_organization_vendor(
     }
 }
 
+/// An organization's CI (ADR-0090 §3): where its projects' builds and
+/// pipelines run.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct OrganizationCiDto {
+    /// What was chosen: `studio` (Studio's own CI on Kubernetes, the default)
+    /// or `gitea-actions` (Gitea's own CI, on the organization's runners).
+    pub ci: String,
+    /// What is in force: the choice, or `studio` when a kit it needs no
+    /// longer applies to the organization.
+    pub effective_ci: String,
+    /// The ADR-0089 `build_on` kind a project's build configuration starts
+    /// from when none was chosen: `environment` or `ci`.
+    pub build_on: String,
+    /// Every value, and whether it may be chosen here.
+    pub options: Vec<OrganizationCiOptionDto>,
+}
+
+/// One CI an organization may choose.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct OrganizationCiOptionDto {
+    pub ci: String,
+    /// The kit that must apply to the organization for it, if any.
+    pub requires_kit: Option<String>,
+    /// Whether it may be chosen now.
+    pub available: bool,
+}
+
+/// Choose an organization's CI.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct PutOrganizationCiRequest {
+    /// `studio` or `gitea-actions`.
+    pub ci: String,
+}
+
+fn ci_dto(view: super::ci::CiView) -> OrganizationCiDto {
+    OrganizationCiDto {
+        ci: view.ci.as_str().to_owned(),
+        effective_ci: view.effective.as_str().to_owned(),
+        build_on: view.effective.build_on().to_owned(),
+        options: view
+            .options
+            .into_iter()
+            .map(|o| OrganizationCiOptionDto {
+                ci: o.ci.as_str().to_owned(),
+                requires_kit: o.requires_kit.map(str::to_owned),
+                available: o.available,
+            })
+            .collect(),
+    }
+}
+
+async fn get_organization_ci(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<OrganizationService>>>,
+    axum::extract::Query(query): axum::extract::Query<VendorQuery>,
+) -> ApiResult<JsonBody<OrganizationCiDto>> {
+    let service = configured(service)?;
+    let org = vendor_org(&query)?;
+    match service.ci(&ctx, org).await {
+        Ok(Some(view)) => Ok(Json(ci_dto(view))),
+        Ok(None) => Err(no_organization(org)),
+        Err(error) => Err(CanonicalError::internal(format!("{error:#}")).create()),
+    }
+}
+
+async fn put_organization_ci(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(service): Extension<Option<Arc<OrganizationService>>>,
+    axum::extract::Query(query): axum::extract::Query<VendorQuery>,
+    Json(request): Json<PutOrganizationCiRequest>,
+) -> ApiResult<JsonBody<OrganizationCiDto>> {
+    let service = configured(service)?;
+    let org = vendor_org(&query)?;
+    let ci = super::ci::Ci::parse(&request.ci).ok_or_else(|| {
+        OrganizationError::invalid_argument()
+            .with_constraint(format!("ci is one of {}", super::ci::values()))
+            .create()
+    })?;
+    if !service.may_set_ci(&ctx, org).await {
+        return Err(OrganizationError::permission_denied()
+            .with_reason("ORG_ADMIN_REQUIRED")
+            .create());
+    }
+    match service.set_ci(&ctx, org, ci).await {
+        Ok(super::service::CiChange::Done(view)) => Ok(Json(ci_dto(view))),
+        Ok(super::service::CiChange::NotFound) => Err(no_organization(org)),
+        Ok(super::service::CiChange::KitMissing(why)) => {
+            Err(OrganizationError::failed_precondition()
+                .with_precondition_violation("ci".to_owned(), why, "KIT_NOT_INSTALLED")
+                .create())
+        }
+        Err(error) => Err(CanonicalError::internal(format!("{error:#}")).create()),
+    }
+}
+
 /// One grant to put (`PUT /access-grants`).
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
@@ -2081,6 +2179,61 @@ pub fn register_routes(
             openapi,
             StatusCode::OK,
             "The flag kept",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-organizations/v1/ci")
+        .operation_id("studio_organizations.get_organization_ci")
+        .summary("Where an organization's builds and pipelines run")
+        .description(
+            "ADR-0090: `studio` (the default: Studio's own CI on Kubernetes, the BuildKit \
+             build Job) or `gitea-actions` (Gitea's own CI, on the organization's Gitea \
+             runners; needs the Gitea kit). `effective_ci` is `studio` while a kit the \
+             choice needs does not apply; `build_on` is the build configuration's default \
+             (ADR-0089); `options` says which values may be chosen. Anyone who reaches the \
+             organization may read it. 404 for an organization the caller does not reach.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("organization_id", true, "The organization", "string")
+        .handler(get_organization_ci)
+        .json_response_with_schema::<OrganizationCiDto>(
+            openapi,
+            StatusCode::OK,
+            "The organization's CI",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-organizations/v1/ci")
+        .operation_id("studio_organizations.update_organization_ci")
+        .summary("Choose where an organization's builds and pipelines run")
+        .description(
+            "ADR-0090: `ci` is `studio` or `gitea-actions`. Whoever administers the \
+             organization's builds (its owner, a role with `environment.manage`) or a \
+             platform administrator; 403 `ORG_ADMIN_REQUIRED` otherwise. `gitea-actions` \
+             is refused with 400 `KIT_NOT_INSTALLED` unless the Gitea kit applies to the \
+             organization. Answers the organization's CI as it now reads.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param_typed("organization_id", true, "The organization", "string")
+        .json_request::<PutOrganizationCiRequest>(openapi, "The CI to use")
+        .handler(put_organization_ci)
+        .json_response_with_schema::<OrganizationCiDto>(
+            openapi,
+            StatusCode::OK,
+            "The organization's CI",
         )
         .error_400(openapi)
         .error_401(openapi)

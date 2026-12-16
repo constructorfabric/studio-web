@@ -3920,6 +3920,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-organizations/v1/ci",
+      "operation_id": "studio_organizations.get_organization_ci",
+      "tag": "StudioOrganizations",
+      "summary": "Where an organization's builds and pipelines run",
+      "authenticated": true,
+      "responses": [
+        "OrganizationCiDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-organizations/v1/logo",
       "operation_id": "studio_organizations.get_organization_logo",
       "tag": "StudioOrganizations",
@@ -9966,6 +9983,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-organizations/v1/ci",
+      "operation_id": "studio_organizations.update_organization_ci",
+      "tag": "StudioOrganizations",
+      "summary": "Choose where an organization's builds and pipelines run",
+      "authenticated": true,
+      "request": "PutOrganizationCiRequest",
+      "responses": [
+        "OrganizationCiDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

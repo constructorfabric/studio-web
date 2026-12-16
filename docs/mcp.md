@@ -234,6 +234,8 @@ without the portal; each step is the REST route the portal calls for it.
 | Path | `project_path` | where the project stands from its product to running: each step's state, why, what is missing, the next action, a failure's cause |
 | Build | `build_setup` | what the project builds and where it goes, read from its repositories (ADR-0089): each part's recipe, evidence, toolchain, steps, output and what deploys it, a generated Dockerfile; and the build configuration (`build_on`, `publish_to`, per-part overrides); needs no environment |
 | | `build_setup_configure` | *changes:* replaces the build configuration: where builds run and publish, parts left out, answers, an edited generated Dockerfile |
+| | `organization_ci` | where the organization's builds and pipelines run ([ADR-0090](adr/0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md)): `studio` (Studio's BuildKit Job, the default) or `gitea-actions` (Gitea's own CI; needs the Gitea kit), what is in force, the `build_on` a project starts from, which values may be chosen |
+| | `organization_ci_set` | *changes:* chooses the organization's CI (its build administrators, a platform administrator); `gitea-actions` is refused with `KIT_NOT_INSTALLED` where the Gitea kit is not installed |
 | | `build_plan` | what a build would do and why it would be refused; starts nothing |
 | | `build_start` | *changes:* builds in an environment's cluster |
 | | `build_list` | the project's builds, newest first, with status and failure |

@@ -112,6 +112,9 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "project_create_status",
     "organization_vendor",
     "organization_vendor_set",
+    // An organization's CI (ADR-0090): the core's, like the vendor flag.
+    "organization_ci",
+    "organization_ci_set",
     // A project's sources and the connections they are read through.
     "project_sources",
     "project_sources_set",

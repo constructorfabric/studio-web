@@ -152,5 +152,47 @@ pub fn tools() -> Vec<Tool> {
                 query: &["organization_id"],
             },
         },
+        Tool {
+            name: "organization_ci",
+            description: "Where an organization's builds and pipelines run (ADR-0090): `ci` is \
+                `studio` (the default: Studio's own CI on Kubernetes, the BuildKit build Job) \
+                or `gitea-actions` (Gitea's own CI, on the organization's Gitea runners, which \
+                needs the Gitea kit). `effective_ci` is what is in force (`studio` while a kit \
+                the choice needs is not installed), `build_on` the build configuration's \
+                default for a project that chose none, `options` which values may be chosen.",
+            input_schema: || {
+                object(
+                    json!({ "organization_id": { "type": "string", "format": "uuid" } }),
+                    &["organization_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-organizations/v1/ci"),
+        },
+        Tool {
+            name: "organization_ci_set",
+            description: "Choose where an organization's builds and pipelines run (ADR-0090): \
+                `studio` or `gitea-actions`. Whoever administers the organization's builds, \
+                or a platform administrator. `gitea-actions` is refused (`KIT_NOT_INSTALLED`) \
+                unless the Gitea kit is installed for the organization; read `organization_ci` \
+                for the values that may be chosen. Changes where every project of the \
+                organization builds by default: ask your person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "organization_id": { "type": "string", "format": "uuid" },
+                        "ci": { "type": "string", "enum": ["studio", "gitea-actions"] }
+                    }),
+                    &["organization_id", "ci"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-organizations/v1/ci",
+                query: &["organization_id"],
+            },
+        },
     ]
 }

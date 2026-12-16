@@ -1,0 +1,231 @@
+//! An organization's CI (ADR-0090 §3): where its projects' builds and
+//! pipelines run. `studio`, the default, is Studio's own CI on Kubernetes (the
+//! BuildKit build Job, ADR-0062); `gitea-actions` is Gitea's own CI, on the
+//! organization's Gitea runners, and needs the Gitea kit.
+//!
+//! Kept as one account-management metadata row on the organization, as the
+//! vendor flag is. Read as this gear, once the caller was shown to reach the
+//! organization. Written only by this gear, as the service, after checking
+//! that the caller administers the organization's builds or is a platform
+//! administrator, and that every kit the choice needs applies to the
+//! organization: the PDP refuses anybody else's write of the row
+//! (`studio_authz_plugin::GEAR_HELD_METADATA`).
+//!
+//! The core names the values and the kit slug each needs, never the kit's
+//! code: which kits apply comes through `KitPresence` (ADR-0079).
+
+use std::sync::Arc;
+
+use account_management_sdk::{AccountManagementClient, UpsertMetadataRequest};
+use anyhow::anyhow;
+use gts::GtsTypeId;
+use serde::{Deserialize, Serialize};
+use toolkit_canonical_errors::CanonicalError;
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+use super::logo::SERVICE_SUBJECT_ID;
+
+/// The metadata type the choice is kept under, on the organization's tenant.
+pub const CI_METADATA_TYPE: &str =
+    "gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.ci.v1~";
+
+/// The kit that brings Gitea, its runners and Gitea Actions (ADR-0090 §1).
+pub const GITEA_KIT: &str = "gitea";
+
+/// The privilege that lets an organization's role choose its CI: the one
+/// that manages its environments and builds (`environments::MANAGE_PRIVILEGE`).
+/// Its owner and a platform administrator may without it.
+pub const CI_PRIVILEGE: &str = "environment.manage";
+
+/// Where an organization's builds and pipelines run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ci {
+    /// Studio's own CI on Kubernetes: the BuildKit build Job.
+    #[default]
+    Studio,
+    /// Gitea's own CI, on the organization's Gitea runners.
+    GiteaActions,
+}
+
+impl Ci {
+    /// Every value, in the order a screen offers them.
+    pub const ALL: [Ci; 2] = [Ci::Studio, Ci::GiteaActions];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Ci::Studio => "studio",
+            Ci::GiteaActions => "gitea-actions",
+        }
+    }
+
+    /// A value as the API spells it, case and surrounding blanks aside.
+    pub fn parse(raw: &str) -> Option<Ci> {
+        let raw = raw.trim();
+        Ci::ALL
+            .into_iter()
+            .find(|c| c.as_str().eq_ignore_ascii_case(raw))
+    }
+
+    /// The kit that must apply to the organization for this choice.
+    pub fn requires_kit(self) -> Option<&'static str> {
+        match self {
+            Ci::Studio => None,
+            Ci::GiteaActions => Some(GITEA_KIT),
+        }
+    }
+
+    /// The ADR-0089 `build_on` kind a project's build configuration starts
+    /// from when its members chose none (ADR-0090 §4): an environment's
+    /// cluster for Studio's CI, the repository's CI for Gitea Actions.
+    pub fn build_on(self) -> &'static str {
+        match self {
+            Ci::Studio => "environment",
+            Ci::GiteaActions => "ci",
+        }
+    }
+
+    /// Whether this choice may be made where `kits` apply.
+    pub fn available(self, kits: &[String]) -> bool {
+        self.requires_kit()
+            .is_none_or(|kit| kits.iter().any(|k| k == kit))
+    }
+}
+
+/// The values the API takes, for a refusal's words.
+pub fn values() -> String {
+    Ci::ALL
+        .iter()
+        .map(|c| c.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// One value a screen offers, and whether it may be chosen here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CiOption {
+    pub ci: Ci,
+    pub requires_kit: Option<&'static str>,
+    pub available: bool,
+}
+
+/// The organization's CI as it reads: the choice kept, the one in force, and
+/// every option.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CiView {
+    /// What was chosen; `studio` when nothing was.
+    pub ci: Ci,
+    /// What is in force: the choice, or `studio` when a kit it needs no
+    /// longer applies (the choice is kept, builds go on).
+    pub effective: Ci,
+    pub options: Vec<CiOption>,
+}
+
+/// The view of `stored` where `kits` apply.
+pub fn view(stored: Ci, kits: &[String]) -> CiView {
+    CiView {
+        ci: stored,
+        effective: if stored.available(kits) {
+            stored
+        } else {
+            Ci::Studio
+        },
+        options: Ci::ALL
+            .into_iter()
+            .map(|ci| CiOption {
+                ci,
+                requires_kit: ci.requires_kit(),
+                available: ci.available(kits),
+            })
+            .collect(),
+    }
+}
+
+/// May `ci` be chosen where `kits` apply? The refusal says which kit is
+/// missing.
+pub fn check(ci: Ci, kits: &[String]) -> Result<(), String> {
+    match ci.requires_kit() {
+        Some(kit) if !ci.available(kits) => Err(format!(
+            "`{}` needs the `{kit}` kit, which is not installed for this organization",
+            ci.as_str()
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The stored row. The value is kept as written, so a value a newer Studio
+/// wrote reads as `studio` here instead of failing the read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiRow {
+    #[serde(default)]
+    pub ci: String,
+}
+
+impl CiRow {
+    pub fn ci(&self) -> Ci {
+        Ci::parse(&self.ci).unwrap_or_default()
+    }
+}
+
+fn service_context(tenant: Uuid) -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(SERVICE_SUBJECT_ID)
+        .subject_type("service")
+        .subject_tenant_id(tenant)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow!("studio-organizations: cannot build a service context: {e}"))
+}
+
+/// The row and its version, read as this gear; `None` when it was never set.
+async fn row(
+    am: &Arc<dyn AccountManagementClient>,
+    org: Uuid,
+) -> anyhow::Result<Option<(CiRow, i64)>> {
+    let ctx = service_context(org)?;
+    match am
+        .get_metadata(&ctx, org, GtsTypeId::new(CI_METADATA_TYPE))
+        .await
+    {
+        Ok(entry) => {
+            let row: CiRow = serde_json::from_value(entry.value)
+                .map_err(|e| anyhow!("the stored CI choice is unreadable: {e}"))?;
+            Ok(Some((row, entry.version)))
+        }
+        Err(CanonicalError::NotFound { .. }) => Ok(None),
+        Err(e) => Err(anyhow!("cannot read the organization's CI: {e}")),
+    }
+}
+
+/// The CI `org` chose; `studio` when it never chose.
+pub async fn read(am: &Arc<dyn AccountManagementClient>, org: Uuid) -> anyhow::Result<Ci> {
+    Ok(row(am, org)
+        .await?
+        .map(|(row, _)| row.ci())
+        .unwrap_or_default())
+}
+
+/// Keep `ci` as `org`'s choice. Written as the service; the caller's right
+/// to it and the kits it needs are checked before.
+pub async fn write(am: &Arc<dyn AccountManagementClient>, org: Uuid, ci: Ci) -> anyhow::Result<()> {
+    let version = row(am, org).await?.map(|(_, v)| v);
+    // The default, and never chosen: done already.
+    if ci == Ci::Studio && version.is_none() {
+        return Ok(());
+    }
+    let value = serde_json::to_value(CiRow {
+        ci: ci.as_str().to_owned(),
+    })?;
+    let mut request = UpsertMetadataRequest::new(GtsTypeId::new(CI_METADATA_TYPE), value);
+    if let Some(version) = version {
+        request = request.with_expected_version(version);
+    }
+    am.upsert_metadata(&service_context(org)?, org, request)
+        .await
+        .map(|_| ())
+        .map_err(|e| anyhow!("cannot keep the organization's CI: {e}"))
+}
+
+#[cfg(test)]
+#[path = "ci_tests.rs"]
+mod tests;

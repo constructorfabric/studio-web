@@ -1285,6 +1285,26 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         Ok(Vec::new())
     }
 
+    /// The log of one CI job as plain text, by the provider's job id
+    /// ([`RemoteWorkflowJob::id`]). Defaulted to an error: a driver without
+    /// CI has no logs to read.
+    #[allow(
+        dead_code,
+        reason = "read by build_log once a build starts on the repository's CI (ADR-0090 §4, phase 4)"
+    )]
+    async fn workflow_job_log(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        job_id: i64,
+    ) -> anyhow::Result<String> {
+        let _ = (auth, repo_full_path, job_id);
+        Err(anyhow::anyhow!(
+            "{} cannot read CI job logs through this connection",
+            self.display_name()
+        ))
+    }
+
     /// Files in one repository as a flat, recursive tree of the given ref (or
     /// the repo's default branch when `git_ref` is `None`). There is no paging
     /// contract — providers return the whole tree in one response, which they

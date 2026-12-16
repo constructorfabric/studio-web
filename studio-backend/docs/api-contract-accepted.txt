@@ -1486,6 +1486,7 @@ request	PUT /studio-organizations/v1/access-grants	scope_type	String	required
 request	PUT /studio-organizations/v1/access-grants	subject_id	String	required
 request	PUT /studio-organizations/v1/access-grants	subject_name	String	optional
 request	PUT /studio-organizations/v1/access-grants	subject_type	String	required
+request	PUT /studio-organizations/v1/ci	ci	String	required
 request	PUT /studio-organizations/v1/logo	content_type	String	required
 request	PUT /studio-organizations/v1/logo	data	String	required
 request	PUT /studio-organizations/v1/name	name	String	required
@@ -6007,6 +6008,13 @@ response	GET /studio-organizations/v1/access-config	version	i64	always
 response	GET /studio-organizations/v1/capabilities	decides_requests	bool	always
 response	GET /studio-organizations/v1/capabilities	organization_creation	String	always
 response	GET /studio-organizations/v1/capabilities	self_service	bool	always
+response	GET /studio-organizations/v1/ci	build_on	String	always
+response	GET /studio-organizations/v1/ci	ci	String	always
+response	GET /studio-organizations/v1/ci	effective_ci	String	always
+response	GET /studio-organizations/v1/ci	options	Vec<{}>	always
+response	GET /studio-organizations/v1/ci	options.available	bool	always
+response	GET /studio-organizations/v1/ci	options.ci	String	always
+response	GET /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	GET /studio-organizations/v1/logo	content_type	String	always
 response	GET /studio-organizations/v1/logo	data	String	always
 response	GET /studio-organizations/v1/logo	digest	String	always
@@ -11130,6 +11138,13 @@ response	PUT /studio-organizations/v1/access-grants	scope_type	String	always
 response	PUT /studio-organizations/v1/access-grants	subject_id	String	always
 response	PUT /studio-organizations/v1/access-grants	subject_name	String	always
 response	PUT /studio-organizations/v1/access-grants	subject_type	String	always
+response	PUT /studio-organizations/v1/ci	build_on	String	always
+response	PUT /studio-organizations/v1/ci	ci	String	always
+response	PUT /studio-organizations/v1/ci	effective_ci	String	always
+response	PUT /studio-organizations/v1/ci	options	Vec<{}>	always
+response	PUT /studio-organizations/v1/ci	options.available	bool	always
+response	PUT /studio-organizations/v1/ci	options.ci	String	always
+response	PUT /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	PUT /studio-organizations/v1/logo	content_type	String	always
 response	PUT /studio-organizations/v1/logo	data	String	always
 response	PUT /studio-organizations/v1/logo	digest	String	always
@@ -11820,6 +11835,7 @@ route	GET /studio-mcp/v1/oauth-protected-resource
 route	GET /studio-organizations/v1/access-catalogue
 route	GET /studio-organizations/v1/access-config
 route	GET /studio-organizations/v1/capabilities
+route	GET /studio-organizations/v1/ci
 route	GET /studio-organizations/v1/logo
 route	GET /studio-organizations/v1/metrics
 route	GET /studio-organizations/v1/organization-requests
@@ -12177,6 +12193,7 @@ route	PUT /studio-kits/v1/project-kits/{}
 route	PUT /studio-kits/v1/project-phase
 route	PUT /studio-organizations/v1/access-config
 route	PUT /studio-organizations/v1/access-grants
+route	PUT /studio-organizations/v1/ci
 route	PUT /studio-organizations/v1/logo
 route	PUT /studio-organizations/v1/name
 route	PUT /studio-organizations/v1/project-types
