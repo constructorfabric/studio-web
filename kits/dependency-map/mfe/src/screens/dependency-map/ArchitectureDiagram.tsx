@@ -1,13 +1,15 @@
 /**
  * The dependency map as an architecture diagram (the screen's first view):
- * a lane per repository with what runs, its libraries (one box until opened)
- * and what builds and deploys them; a lane for the shared CI definitions and
- * one for the infrastructure. Boxes are shaped and coloured by kind, links
- * drawn by kind (calls, depends on, deployed by, uses, includes; a call
- * guessed from a name is dashed), with a legend. Drag to pan, Ctrl+wheel or
- * the buttons to zoom, Fit to start again; filters leave out libraries,
- * deployers, the shared lanes or kinds of link so a large map stays
- * readable. Selecting a box opens the part's detail beside.
+ * a lane per repository with what runs, its utilities and libraries (one box
+ * each until opened) and what builds and deploys them (compose files in one
+ * box); a lane for the shared CI definitions and one for the infrastructure.
+ * Boxes are shaped and coloured by kind, links drawn square through the
+ * gutters by kind (calls, depends on, deployed by, uses, includes; a call
+ * guessed from a name is dashed), with a legend. The whole drawing fits the
+ * width at first; drag to pan, Ctrl+wheel or the buttons to zoom, Fit to
+ * start again; filters leave out libraries, deployers, the shared lanes or
+ * kinds of link so a large map stays readable. Selecting a box opens the
+ * part's detail beside and draws every link it has.
  */
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -20,6 +22,7 @@ import {
   boxOf,
   defaultFilters,
   diagram,
+  ellipsize,
   type DiagramFilters,
   type DiagramLane,
   type DiagramNode,
@@ -29,7 +32,6 @@ import {
 import type { Text } from './text';
 import styles from './ArchitectureDiagram.module.css';
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 const clamp = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
@@ -37,12 +39,15 @@ const clamp = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
 const KIND_CLASS: Record<DiagramNodeKind, string | undefined> = {
   service: styles.kindService,
   app: styles.kindApp,
+  utilities: styles.kindUtilities,
   library: styles.kindLibrary,
   libraries: styles.kindLibraries,
   chart: styles.kindChart,
   pipeline: styles.kindPipeline,
   compose: styles.kindCompose,
+  composes: styles.kindComposes,
   'ci-definition': styles.kindCi,
+  checks: styles.kindChecks,
   infrastructure: styles.kindInfrastructure,
 };
 
@@ -63,12 +68,16 @@ export const Shape: React.FC<{ kind: DiagramNodeKind; w: number; h: number }> = 
     case 'library':
       return <rect width={w} height={h} rx={2} />;
     case 'libraries':
+    case 'utilities':
+    case 'composes': {
+      const rx = kind === 'utilities' ? h / 2 : 4;
       return (
         <>
-          <rect className={styles.behind} x={4} y={-4} width={w} height={h} rx={4} />
-          <rect width={w} height={h} rx={4} />
+          <rect className={styles.behind} x={4} y={-4} width={w} height={h} rx={rx} />
+          <rect width={w} height={h} rx={rx} />
         </>
       );
+    }
     case 'chart': {
       const c = Math.min(12, w / 6);
       return <polygon points={`${c},0 ${w - c},0 ${w},${h / 2} ${w - c},${h} ${c},${h} 0,${h / 2}`} />;
@@ -78,6 +87,15 @@ export const Shape: React.FC<{ kind: DiagramNodeKind; w: number; h: number }> = 
       const c = Math.min(10, w / 6);
       return <polygon points={`${c},0 ${w},0 ${w - c},${h} 0,${h}`} />;
     }
+    case 'checks': {
+      const c = Math.min(10, w / 6);
+      return (
+        <>
+          <polygon className={styles.behind} points={`${c + 4},-4 ${w + 4},-4 ${w - c + 4},${h - 4} 4,${h - 4}`} />
+          <polygon points={`${c},0 ${w},0 ${w - c},${h} 0,${h}`} />
+        </>
+      );
+    }
     case 'compose':
       return (
         <>
@@ -86,7 +104,7 @@ export const Shape: React.FC<{ kind: DiagramNodeKind; w: number; h: number }> = 
         </>
       );
     case 'infrastructure': {
-      const e = Math.min(6, h / 4);
+      const e = Math.min(4, h / 6);
       return (
         <>
           <path d={`M0 ${e} A ${w / 2} ${e} 0 0 1 ${w} ${e} V ${h - e} A ${w / 2} ${e} 0 0 1 0 ${h - e} Z`} />
@@ -108,8 +126,36 @@ const laneTitle = (lane: DiagramLane, t: Text) =>
         ? (lane.title ?? '')
         : `${lane.title ?? ''} · ${t('not_synced_short')}`;
 
-const nodeLabel = (n: DiagramNode, t: Text) => (n.kind === 'libraries' ? t('libraries_count', { count: n.label }) : n.label);
-const nodeSub = (n: DiagramNode, t: Text) => (n.kind === 'libraries' ? t('libraries_open') : (n.sub ?? t(`kind_${n.kind}`)));
+const isGroup = (n: DiagramNode) =>
+  n.kind === 'libraries' || n.kind === 'utilities' || n.kind === 'composes' || n.kind === 'checks';
+const nodeLabel = (n: DiagramNode, t: Text) => (isGroup(n) ? t(`${n.kind}_count`, { count: n.label }) : n.label);
+const nodeSub = (n: DiagramNode, t: Text) =>
+  isGroup(n)
+    ? t('group_open')
+    : n.kind === 'infrastructure'
+      ? t('used_by', { count: String(n.usedBy) })
+      : (n.sub ?? t(`kind_${n.kind}`));
+const nodeTitle = (n: DiagramNode, t: Text) => {
+  const title = isGroup(n) ? `${nodeLabel(n, t)}: ${n.title}` : n.title;
+  return n.uses.length > 0 ? `${title}\n${t('uses_infra', { names: n.uses.join(', ') })}` : title;
+};
+
+/** A small cylinder with how many pieces of infrastructure a box uses, at its top right. */
+const UsesBadge: React.FC<{ n: DiagramNode; t: Text }> = ({ n, t }) => {
+  if (n.uses.length === 0 || n.kind === 'infrastructure') return null;
+  const w = 30;
+  const x = n.w - w - 6;
+  return (
+    <g className={styles.badge} transform={`translate(${x} ${n.h - 15})`} data-uses-badge={n.uses.length}>
+      <title>{t('uses_infra', { names: n.uses.join(', ') })}</title>
+      <rect width={w} height={11} rx={5.5} />
+      <path className={styles.badgeIcon} d="M5 3.5 a3 1.2 0 0 1 6 0 v4 a3 1.2 0 0 1 -6 0 z" />
+      <text x={14} y={8.5}>
+        {n.uses.length}
+      </text>
+    </g>
+  );
+};
 
 export const ArchitectureDiagram: React.FC<{
   map: DependencyMap;
@@ -127,6 +173,15 @@ export const ArchitectureDiagram: React.FC<{
   const bright = useMemo(() => around(d, box), [d, box]);
   const links = map.edges.filter((e) => e.kind !== 'contains').length;
 
+  // The drawing is as tall as its lanes: when they change, show the whole of it again.
+  // Adjusted while rendering, as React advises for state derived from props.
+  const size = `${d.width}x${d.height}`;
+  const [drawnSize, setDrawnSize] = useState(size);
+  if (drawnSize !== size) {
+    setDrawnSize(size);
+    setView({ x: 0, y: 0, k: 1 });
+  }
+
   // Diagram units per screen pixel: the drawing is scaled to the viewport's width.
   const unit = () => {
     const w = svgRef.current?.clientWidth ?? 0;
@@ -139,21 +194,17 @@ export const ArchitectureDiagram: React.FC<{
       return { k, x: cx - (cx - v.x) * r, y: cy - (cy - v.y) * r };
     });
 
-  // The wheel pans; with Ctrl or Cmd it zooms at the pointer. Not passive, to keep the page still.
+  // Ctrl or Cmd and the wheel zoom at the pointer (not passive, to keep the page still); the
+  // wheel alone scrolls the page, the drawing being as tall as it needs.
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return undefined;
     const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       const u = unit();
-      if (event.ctrlKey || event.metaKey) {
-        const rect = svg.getBoundingClientRect();
-        const cx = (event.clientX - rect.left) * u;
-        const cy = (event.clientY - rect.top) * u;
-        zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15, cx, cy);
-      } else {
-        setView((v) => ({ ...v, x: v.x - event.deltaX * u, y: v.y - event.deltaY * u }));
-      }
+      const rect = svg.getBoundingClientRect();
+      zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15, (event.clientX - rect.left) * u, (event.clientY - rect.top) * u);
     };
     svg.addEventListener('wheel', onWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onWheel);
@@ -179,6 +230,18 @@ export const ArchitectureDiagram: React.FC<{
       setFilters((f) => ({ ...f, libraries: 'shown' }));
       return;
     }
+    if (n.kind === 'utilities') {
+      setFilters((f) => ({ ...f, collapseUtilities: false }));
+      return;
+    }
+    if (n.kind === 'composes') {
+      setFilters((f) => ({ ...f, collapseComposes: false }));
+      return;
+    }
+    if (n.kind === 'checks') {
+      setFilters((f) => ({ ...f, collapseChecks: false }));
+      return;
+    }
     onSelect(n.id === selected ? null : n.id);
   };
   const onKey = (event: React.KeyboardEvent, n: DiagramNode) => {
@@ -188,7 +251,8 @@ export const ArchitectureDiagram: React.FC<{
     }
   };
   const setLibraries = (libraries: LibrariesMode) => setFilters((f) => ({ ...f, libraries }));
-  const toggle = (key: 'deployers' | 'ci' | 'infrastructure') => setFilters((f) => ({ ...f, [key]: !f[key] }));
+  const toggle = (key: 'deployers' | 'ci' | 'infrastructure' | 'collapseUtilities' | 'collapseComposes' | 'collapseChecks') =>
+    setFilters((f) => ({ ...f, [key]: !f[key] }));
   const toggleEdge = (kind: EdgeKind) => setFilters((f) => ({ ...f, edges: { ...f.edges, [kind]: !f.edges[kind] } }));
 
   return (
@@ -213,6 +277,18 @@ export const ArchitectureDiagram: React.FC<{
             <label key={key} className={styles.check}>
               <input type="checkbox" checked={filters[key]} onChange={() => toggle(key)} data-filter={key} />
               {t(`show_${key}`)}
+            </label>
+          ))}
+          {(
+            [
+              ['collapseUtilities', 'collapse_utilities'],
+              ['collapseComposes', 'collapse_composes'],
+              ['collapseChecks', 'collapse_checks'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className={styles.check}>
+              <input type="checkbox" checked={filters[key]} onChange={() => toggle(key)} data-filter={key} />
+              {t(label)}
             </label>
           ))}
         </div>
@@ -281,7 +357,7 @@ export const ArchitectureDiagram: React.FC<{
               {d.lanes.map((lane) => (
                 <g key={lane.id} data-lane={lane.id}>
                   <rect className={styles.lane} x={4} y={lane.y} width={d.width - 8} height={lane.h} rx={8} />
-                  <text className={styles.laneTitle} x={16} y={lane.y + 22}>
+                  <text className={styles.laneTitle} x={16} y={lane.y + 20}>
                     {laneTitle(lane, t)}
                   </text>
                 </g>
@@ -321,14 +397,15 @@ export const ArchitectureDiagram: React.FC<{
                   onClick={() => choose(n)}
                   onKeyDown={(event) => onKey(event, n)}
                 >
-                  <title>{`${nodeLabel(n, t)} · ${nodeSub(n, t)}`}</title>
+                  <title>{nodeTitle(n, t)}</title>
                   <Shape kind={n.kind} w={n.w} h={n.h} />
                   <text className={styles.nodeLabel} x={16} y={n.h / 2 - 5}>
-                    {clip(nodeLabel(n, t), 26)}
+                    {ellipsize(nodeLabel(n, t), 25)}
                   </text>
                   <text className={styles.nodeSub} x={16} y={n.h / 2 + 11}>
-                    {clip(nodeSub(n, t), 32)}
+                    {ellipsize(nodeSub(n, t), n.uses.length > 0 ? 25 : 31)}
                   </text>
+                  <UsesBadge n={n} t={t} />
                 </g>
               ))}
             </g>

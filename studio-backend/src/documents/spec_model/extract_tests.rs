@@ -166,3 +166,30 @@ fn the_question_asks_for_a_layer() {
     assert!(r.system.contains("\"layer\""));
     assert!(r.system.contains("deployment (where it runs"));
 }
+
+#[test]
+fn a_cut_off_answer_is_told_apart_and_its_whole_facts_salvaged() {
+    let c = chunk_of(DOC);
+    let cut = r#"{"facts": [{"kind":"constraint","subject":"window","text":"t","status":"active","line_start":6,"line_end":6,"quote":"A window inside a month returns nothing."}, {"kind":"entity","subject":"seat snap"#;
+    let err = read_answer("d.md", &c, cut).unwrap_err();
+    assert!(is_cut_off(&err), "{err}");
+    let got = salvage("d.md", &c, cut);
+    assert_eq!(got.facts.len(), 1);
+    assert_eq!(got.facts[0].line_start, 6);
+    // Broken JSON that is not cut off is not mistaken for it.
+    let bad = read_answer("d.md", &c, r#"{"facts": [1, }"#).unwrap_err();
+    assert!(!is_cut_off(&bad), "{bad}");
+}
+
+#[test]
+fn halves_cut_a_piece_at_its_middle_and_keep_line_numbers() {
+    let c = Chunk {
+        first_line: 10,
+        lines: (0..6).map(|i| format!("line {i}")).collect(),
+    };
+    let (a, b) = halves(&c).expect("long enough");
+    assert_eq!((a.first_line, a.lines.len()), (10, 3));
+    assert_eq!((b.first_line, b.lines.len()), (13, 3));
+    assert_eq!(b.lines[0], "line 3");
+    assert!(halves(&chunk_of("a\nb\nc")).is_none());
+}
