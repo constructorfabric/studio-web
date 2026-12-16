@@ -249,7 +249,11 @@ export {
   domainChanged,
   isRunEvent,
   isRunEnding,
+  isRunEndingFor,
+  isRunTransition,
   isStudioEvent,
+  isWorkRunEnding,
+  runProjectId,
   useLiveStudioEvent,
   useStudioEventRefresh,
 } from './tasks/liveEvents';

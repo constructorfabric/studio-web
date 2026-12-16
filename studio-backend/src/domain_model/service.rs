@@ -84,6 +84,47 @@ const TRUSTED_BATCH: usize = 500;
 /// versions in batches of hundreds took the backend down (the catalogue graph
 /// sink wrote 32 for that reason).
 const EMBEDDED_BATCH: usize = 32;
+/// Write a trusted batch, and when the graph gives up on it for its deadline,
+/// write it again in halves, down to one object.
+///
+/// graph-storage has one deadline for every operation, the interactive one
+/// (10 s by default), and an ingest batch on a slow disk passes it: on a
+/// stand an embedded batch of 32 took up to 16 s. A smaller batch fits the
+/// same deadline, so an ingest gets the time it needs without a longer
+/// deadline for everyone. A trusted write carries no expected version, so
+/// writing a batch that may have landed again is safe; the read model reads
+/// back what the failed one left ([`super::mirror`]).
+pub(crate) async fn upsert_in_halves(
+    store: &dyn DomainStore,
+    ctx: &SecurityContext,
+    nodes: &[NodeUpsert],
+    embed: bool,
+) -> anyhow::Result<u64> {
+    let mut written = 0;
+    let mut pending = vec![nodes];
+    while let Some(batch) = pending.pop() {
+        let res = if embed {
+            store.upsert_nodes(ctx, batch).await
+        } else {
+            store.upsert_nodes_keeping_vectors(ctx, batch).await
+        };
+        match res {
+            Ok(n) => written += n,
+            Err(e) if batch.len() > 1 && super::store::is_write_deadline(&e) => {
+                tracing::warn!(
+                    objects = batch.len(),
+                    "studio-domain-model: a graph write ran out of time; writing it again in halves"
+                );
+                let (a, b) = batch.split_at(batch.len() / 2);
+                pending.push(b);
+                pending.push(a);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(written)
+}
+
 /// Offending objects named in the sample.
 const CONFORMANCE_SAMPLE: usize = 5;
 /// The most objects a bounded read asks the store for while it looks for
@@ -2401,11 +2442,11 @@ impl DomainModelService {
         // meaning; the rest keep no vector and go in larger batches.
         if ontology.held_by(&entity_id).is_some() && !ontology.is_searchable(&entity_id) {
             for chunk in nodes.chunks(TRUSTED_BATCH) {
-                self.store.upsert_nodes_keeping_vectors(ctx, chunk).await?;
+                upsert_in_halves(self.store.as_ref(), ctx, chunk, false).await?;
             }
         } else {
             for chunk in nodes.chunks(EMBEDDED_BATCH) {
-                self.store.upsert_nodes(ctx, chunk).await?;
+                upsert_in_halves(self.store.as_ref(), ctx, chunk, true).await?;
             }
         }
         let ids: Vec<String> = nodes.iter().map(|n| n.node_key.clone()).collect();
@@ -2448,7 +2489,7 @@ impl DomainModelService {
             })
             .collect();
         for chunk in nodes.chunks(TRUSTED_BATCH) {
-            self.store.upsert_nodes_keeping_vectors(ctx, chunk).await?;
+            upsert_in_halves(self.store.as_ref(), ctx, chunk, false).await?;
         }
         let ids: Vec<String> = nodes.iter().map(|n| n.node_key.clone()).collect();
         self.notify.objects_changed(ctx, &entity_id, &ids, "delete");

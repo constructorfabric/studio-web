@@ -44,6 +44,7 @@ use super::rollup_port::{
     SpecSummary,
 };
 use crate::access_config::AccessConfig;
+use crate::flight_cache::FlightCache;
 use crate::kit_registry::port::ProjectPhases;
 use crate::user_profile::{OrganizationRoster, RosterMember};
 
@@ -168,7 +169,33 @@ pub struct Sources {
     /// studio-kits' Project lifecycle: every project's phase, read once per
     /// workspace's organization.
     pub phases: Option<Arc<dyn ProjectPhases>>,
+    /// `GET /rollups` answers, one read per key at a time and kept for
+    /// [`ROLLUPS_KEPT_FOR`] ([`Sources::answer`]).
+    pub kept: FlightCache<RollupKey, Vec<Rollup>>,
 }
+
+/// What `GET /rollups` was asked for: one project, one workspace and its
+/// projects, or the caller's whole portfolio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RollupScope {
+    Project(Uuid),
+    Workspace(Uuid),
+    Portfolio,
+}
+
+/// A kept rollup answer's key: the scope, the caller and the tenant they act
+/// in. The tree is read as the caller and the portfolio starts at their
+/// tenant, so one caller's answer is never another's, nor the same caller's
+/// in another organization.
+pub type RollupKey = (RollupScope, Uuid, Uuid);
+
+/// How long one caller's rollups are reused. A screen opening asks for them
+/// from several places at once, and every answer walks the tree and asks
+/// each counter; what it counts moves by the minute, not the second.
+pub const ROLLUPS_KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Project configurations of one workspace read at once.
+const PARALLEL_CONFIGS: usize = 4;
 
 /// A parent tenant's team basis and its workspaces, `(id, name)`.
 type ParentWorkspaces = (Option<TeamBasis>, Vec<(Uuid, String)>);
@@ -188,6 +215,27 @@ struct TeamBasis {
 }
 
 impl Sources {
+    /// The rollups of `scope` for this caller: the answer kept from the last
+    /// [`ROLLUPS_KEPT_FOR`] when there is one, or the read another request
+    /// of the same caller already has in flight, which this one waits for.
+    pub async fn answer(&self, ctx: &SecurityContext, scope: RollupScope) -> Arc<Vec<Rollup>> {
+        let key = (scope, ctx.subject_id(), ctx.subject_tenant_id());
+        self.kept
+            .get_or_read(key, move || async move {
+                Ok::<_, std::convert::Infallible>(match scope {
+                    RollupScope::Project(id) => self
+                        .one_project(ctx, id)
+                        .await
+                        .into_iter()
+                        .collect::<Vec<Rollup>>(),
+                    RollupScope::Workspace(id) => self.one_workspace(ctx, id).await,
+                    RollupScope::Portfolio => self.portfolio(ctx).await,
+                })
+            })
+            .await
+            .unwrap_or_else(|never| match never {})
+    }
+
     /// Every workspace under the caller's tenant, and every project under those.
     ///
     /// The caller's tenant comes from the security context and is never a
@@ -491,10 +539,16 @@ impl Sources {
         projects: Vec<(Uuid, String)>,
         team: Option<&TeamBasis>,
     ) -> Vec<Rollup> {
-        let (counts, configs) = tokio::join!(
-            self.counts(ctx, workspace_id, &projects),
-            futures_util::future::join_all(projects.iter().map(|(id, _)| self.config(ctx, *id))),
-        );
+        // A few configurations at once, in the order of `projects`: a
+        // workspace of twenty projects asked account-management twenty times
+        // at the same moment, beside every other workspace's.
+        use futures_util::StreamExt;
+        let ids: Vec<Uuid> = projects.iter().map(|(id, _)| *id).collect();
+        let configs = futures_util::stream::iter(ids)
+            .map(|id| self.config(ctx, id))
+            .buffered(PARALLEL_CONFIGS)
+            .collect::<Vec<Option<serde_json::Value>>>();
+        let (counts, configs) = tokio::join!(self.counts(ctx, workspace_id, &projects), configs);
         projects
             .into_iter()
             .zip(configs)

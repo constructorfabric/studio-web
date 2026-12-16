@@ -13,7 +13,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Checkbox, Input } from '@gears-frontx/ui-kit';
-import { errorMessage, isRunEnding, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
+import { errorMessage, isRunEndingFor, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
 import { DocumentsApiService } from '../../../../api/DocumentsApiService';
 import type { SpecPipelineDto, SpecPipelineSettingsRequest } from '../../../../api/documentTypes';
 import type { BadgeVariant } from '../../../../model/projectStatus';
@@ -70,7 +70,7 @@ export const SpecPipeline: React.FC<{ projectId: string }> = ({ projectId }) => 
   useEffect(() => {
     void load();
   }, [load]);
-  useStudioEventRefresh(isRunEnding, () => void load());
+  useStudioEventRefresh(isRunEndingFor(projectId), () => void load());
 
   const save = (change: Omit<SpecPipelineSettingsRequest, 'project_id'>) => {
     setBusy(true);

@@ -12,7 +12,7 @@ const { services, calls, context, events, model } = vi.hoisted(() => ({
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   useAppSelector: (selector: (state: Record<string, unknown>) => unknown) => selector({ 'app/context': context.value }),
-  useQueryCache: () => ({}),
+  useQueryCache: () => ({ invalidate: (key: unknown) => calls.push({ what: 'invalidate-key', arg: key }) }),
   apiRegistry: {
     getService: (service: { name: string }) =>
       service.name === 'DomainModelApiService' ? services.domain : services.accounts,
@@ -35,9 +35,16 @@ vi.mock('@/app/live/useLiveChannel', () => ({
 }));
 
 import { WORKSPACE_SETTINGS_TYPE } from '@constructor-studio/mfe-shared';
-import { useDomainModelInvalidation, useHiddenTabs, useLevelModelTabs, useLevelTenant } from './useModelTabs';
+import {
+  HIDDEN_TABS_FRESH_MS,
+  useDomainModelInvalidation,
+  useHiddenTabs,
+  useLevelModelTabs,
+  useLevelTenant,
+} from './useModelTabs';
 
 const reply = (what: string, answer: unknown) => (arg?: unknown) => ({
+  key: [what, arg],
   fetch: (body?: unknown) => {
     calls.push({ what, arg, body });
     return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -104,10 +111,11 @@ describe('the tenant whose document hides a level’s tabs', () => {
 });
 
 describe('hidden tabs', () => {
-  it('are read from the level’s settings document', async () => {
+  it('are read from the level’s settings document, shared a few seconds between its readers', async () => {
     const { result } = renderHook(() => useHiddenTabs('workspace', 'w1'));
     await waitFor(() => expect(result.current.hidden).toEqual(['vendors']));
     expect(calls[0]).toMatchObject({ what: 'read', arg: { tenantId: 'w1', metadataType: WORKSPACE_SETTINGS_TYPE } });
+    expect((calls[0].body as { staleTime: number }).staleTime).toBe(HIDDEN_TABS_FRESH_MS);
   });
 
   it('hide nothing when the document will not answer', async () => {
@@ -128,6 +136,15 @@ describe('hidden tabs', () => {
       body: { icon: 'rocket', hidden_tabs: ['org'] },
     });
     expect(result.current.hidden).toEqual(['org']);
+    // The shared copy is stale now: the document was read past it and marked so.
+    expect(calls.filter((c) => c.what === 'read').map((c) => c.body)).toEqual([
+      { staleTime: HIDDEN_TABS_FRESH_MS },
+      { staleTime: 0 },
+    ]);
+    expect(calls[calls.length - 1]).toEqual({
+      what: 'invalidate-key',
+      arg: ['read', { tenantId: 'w1', metadataType: WORKSPACE_SETTINGS_TYPE }],
+    });
   });
 
   it('cannot be saved where no place is open', () => {

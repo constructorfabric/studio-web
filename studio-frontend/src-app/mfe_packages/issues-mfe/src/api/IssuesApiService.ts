@@ -36,6 +36,18 @@ export const MAX_PAGE = 200;
 
 const FRESH = { staleTime: 0 };
 
+/**
+ * The model and the build estimate are heavy reads (the model store and every
+ * document behind it), asked by this screen and the Project domain model
+ * screen alike: a read within this long of the last answer shares it (and a
+ * read in flight is joined), unless the screen asks fresh — after a write or
+ * once a build has ended.
+ */
+export const SHARED_FRESH_MS = 15_000;
+
+/** How fresh a model or estimate read must be: `fresh` asks the server again. */
+export const freshness = (fresh?: boolean) => (fresh ? FRESH : { staleTime: SHARED_FRESH_MS });
+
 /** Every page of a list, with the first page's other fields (its counts) kept. */
 async function allRows<P extends { items: unknown[]; total: number }>(read: (offset: number) => Promise<P>): Promise<P> {
   let first: P | null = null;
@@ -66,6 +78,11 @@ export class IssuesApiService extends BaseApiService {
 
   readonly model = this.protocol(RestEndpointProtocol).queryWith<ServedSpecModel, { projectId: string }>(
     ({ projectId }) => `${DOCS}?${q({ project_id: projectId })}`
+  );
+
+  /** Where the running or last build stands, without the model: what the screen polls while one runs. */
+  readonly buildState = this.protocol(RestEndpointProtocol).queryWith<SpecModelBuild, { projectId: string }>(
+    ({ projectId }) => `${DOCS}/build?${q({ project_id: projectId })}`
   );
 
   readonly issuesPage = this.protocol(RestEndpointProtocol).queryWith<

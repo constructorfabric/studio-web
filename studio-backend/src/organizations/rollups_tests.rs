@@ -28,7 +28,8 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::{
-    ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, Rollup, Sources, WORKSPACE_TENANT_TYPE,
+    ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, Rollup, RollupScope, Sources,
+    WORKSPACE_TENANT_TYPE,
 };
 use crate::organizations::port::{
     ArtifactCounter, DocumentCounter, ProjectDocumentCounts, RowSignalSource, RowSignals,
@@ -363,6 +364,7 @@ fn sources(counted: &Arc<Counted>) -> Sources {
         signals: Some(counted.clone()),
         roster: None,
         phases: None,
+        kept: crate::flight_cache::FlightCache::new(super::ROLLUPS_KEPT_FOR),
     }
 }
 
@@ -390,6 +392,44 @@ async fn an_organization_is_counted_once_per_workspace_not_once_per_project() {
         counted.named.load(Ordering::SeqCst),
         3 * 8,
         "and each project is named once to each of them"
+    );
+}
+
+#[tokio::test]
+async fn concurrent_rollup_requests_of_one_caller_share_one_read() {
+    let counted = Arc::new(Counted::default());
+    let sources = sources(&counted);
+    let ctx = ctx();
+    let answers = futures_util::future::join_all(
+        (0..4).map(|_| sources.answer(&ctx, RollupScope::Workspace(WS_1))),
+    )
+    .await;
+    for rows in &answers {
+        assert_eq!(projects(rows).len(), 5);
+    }
+    assert_eq!(
+        counted.batches.load(Ordering::SeqCst),
+        3,
+        "three sources, asked once for the one workspace, whoever asked"
+    );
+}
+
+#[tokio::test]
+async fn another_callers_rollups_are_read_for_them() {
+    let counted = Arc::new(Counted::default());
+    let sources = sources(&counted);
+    let other = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(2))
+        .subject_tenant_id(ORG)
+        .build()
+        .unwrap();
+    sources.answer(&ctx(), RollupScope::Workspace(WS_1)).await;
+    sources.answer(&other, RollupScope::Workspace(WS_1)).await;
+    sources.answer(&ctx(), RollupScope::Workspace(WS_2)).await;
+    assert_eq!(
+        counted.batches.load(Ordering::SeqCst),
+        3 * 3,
+        "one read per caller and scope, none shared between them"
     );
 }
 

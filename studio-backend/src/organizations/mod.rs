@@ -306,6 +306,7 @@ impl RestApiCapability for StudioOrganizationsGear {
                         .client_hub()
                         .get::<dyn crate::kit_registry::port::ProjectPhases>()
                         .ok(),
+                    kept: crate::flight_cache::FlightCache::new(rollups::ROLLUPS_KEPT_FOR),
                 })
             });
         if sources.is_none() {

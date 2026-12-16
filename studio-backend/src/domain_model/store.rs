@@ -175,6 +175,16 @@ pub fn wrote_nothing(e: &anyhow::Error) -> bool {
     text.contains(WRITE_REFUSED) || text.contains(VERSION_TAKEN)
 }
 
+/// The marker a write the graph gave up on for its deadline carries. The
+/// batch may still have landed (see [`WRITE_REFUSED`]); a caller with a large
+/// batch can try again in smaller ones, each of which fits the deadline.
+pub const WRITE_DEADLINE: &str = "domain-model: the graph write ran out of time";
+
+/// True for the deadline above.
+pub fn is_write_deadline(e: &anyhow::Error) -> bool {
+    e.to_string().contains(WRITE_DEADLINE)
+}
+
 /// What [`DomainStore::delete_relation`] answers when it cannot tell whether
 /// the relation is there: the walk that looks for the edge was cut by the
 /// graph's budget before it reached it. Nothing was removed.
@@ -667,6 +677,146 @@ mod graph_backend {
     /// against work done per node.
     const TRAVERSE_SEEDS: usize = 250;
 
+    /// A traversed edge as the store hands it on.
+    fn edge_view(e: graph_storage_sdk::models::EdgeRef) -> EdgeView {
+        EdgeView {
+            type_id: gts::our_type_from_graph(&e.edge_type_id),
+            from: e.src,
+            to: e.dst,
+            relation: e.discriminator.filter(|d| !d.is_empty()),
+            key: Some(e.edge_key),
+        }
+    }
+
+    /// True when the graph failed a walk rather than refused it: `unknown` /
+    /// `internal` (its catch-all for a failed statement), a deadline, or an
+    /// exhausted resource. Each can come from the walk's size alone.
+    ///
+    /// graph-storage 0.4 resolves a hop's endpoints with one `IN` list of
+    /// every node the hop's edges touch, up to twice
+    /// `traversal_max_edges_scanned` (100 000) ids, and Postgres takes at
+    /// most 65 535 bound parameters per statement. 250 seeds around a few
+    /// artifact hubs pass that, the statement is refused, and the gear
+    /// answers `unknown: internal error` with the cause only in its own log.
+    /// That kept a stand's read model unfilled for good: every refill failed
+    /// on the same chunk. Fewer seeds touch fewer endpoints, so the chunk is
+    /// walked again in halves, as a cut one is.
+    fn failed_on_size(e: &CanonicalError) -> bool {
+        matches!(
+            e,
+            CanonicalError::Unknown { .. }
+                | CanonicalError::Internal { .. }
+                | CanonicalError::DeadlineExceeded { .. }
+                | CanonicalError::ResourceExhausted { .. }
+        )
+    }
+
+    /// Every edge of `seeds`, walking them [`TRAVERSE_SEEDS`] at a time.
+    ///
+    /// A chunk whose walk the budget cuts, or the graph fails on its size
+    /// ([`failed_on_size`]), is split in two and each half walked again,
+    /// down to single seeds; a seed whose own walk is still cut or failed has
+    /// its edges `list`ed page by page instead (an artifact hub). A seed
+    /// whose listing fails too is reported in `cut` when its walk was cut,
+    /// and fails the read when its walk failed: then nothing says how many
+    /// edges it has. Halving costs about two walks per level, against one
+    /// walk per seed for re-walking a chunk seed by seed.
+    pub(super) async fn read_whole<W, WF, L, LF>(
+        seeds: &[String],
+        mut walk: W,
+        mut list: L,
+    ) -> anyhow::Result<super::EdgeRead>
+    where
+        W: FnMut(Vec<String>) -> WF,
+        WF: std::future::Future<Output = Result<(Vec<EdgeView>, bool), CanonicalError>>,
+        L: FnMut(String) -> LF,
+        LF: std::future::Future<Output = anyhow::Result<Vec<EdgeView>>>,
+    {
+        let mut read = super::EdgeRead::default();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut keep = |read: &mut super::EdgeRead, edges: Vec<EdgeView>| {
+            for e in edges {
+                let fresh = match &e.key {
+                    Some(k) => seen.insert(k.clone()),
+                    None => true,
+                };
+                if fresh {
+                    read.edges.push(e);
+                }
+            }
+        };
+        let mut pending: Vec<Vec<String>> = seeds
+            .chunks(TRAVERSE_SEEDS)
+            .rev()
+            .map(<[String]>::to_vec)
+            .collect();
+        let (mut walks, mut failed) = (0usize, 0usize);
+        while let Some(chunk) = pending.pop() {
+            walks += 1;
+            let (edges, cut, failure) = match walk(chunk.clone()).await {
+                Ok((edges, cut)) => (edges, cut, None),
+                Err(e) if failed_on_size(&e) => {
+                    failed += 1;
+                    if failed == 1 {
+                        tracing::warn!(
+                            seeds = chunk.len(),
+                            error = %e,
+                            "studio-domain-model: the graph failed a walk of the read model's fill; walking it again over fewer seeds"
+                        );
+                    }
+                    (Vec::new(), true, Some(e))
+                }
+                Err(e) => {
+                    return Err(anyhow::anyhow!(
+                        "graph-storage traversal of {} seeds: {e}",
+                        chunk.len()
+                    ));
+                }
+            };
+            if cut && chunk.len() > 1 {
+                // Walked again in halves; this walk's edges come back with
+                // them.
+                let (a, b) = chunk.split_at(chunk.len() / 2);
+                pending.push(b.to_vec());
+                pending.push(a.to_vec());
+                continue;
+            }
+            if cut {
+                // One node with more edges than one walk carries, or than
+                // one walk can resolve: its edges are listed instead. On the
+                // stand two such nodes kept an organization's read model
+                // unfilled for good.
+                let seed = chunk.into_iter().next().unwrap_or_default();
+                match list(seed.clone()).await {
+                    Ok(listed) => keep(&mut read, listed),
+                    Err(listing) => match failure {
+                        Some(walked) => {
+                            return Err(anyhow::anyhow!(
+                                "graph-storage traversal of {seed}: {walked}; its edge listing failed too: {listing:#} (graph-storage logs the walk's cause as `unexpected graph-storage failure`)"
+                            ));
+                        }
+                        None => {
+                            tracing::debug!(%seed, error = %format!("{listing:#}"), "studio-domain-model: a hub's edges could not be listed");
+                            read.cut.push(seed);
+                            keep(&mut read, edges);
+                        }
+                    },
+                }
+                continue;
+            }
+            keep(&mut read, edges);
+        }
+        tracing::debug!(
+            seeds = seeds.len(),
+            walks,
+            failed,
+            edges = read.edges.len(),
+            cut = read.cut.len(),
+            "studio-domain-model: edges read whole"
+        );
+        Ok(read)
+    }
+
     pub struct GraphStorageBackend {
         client: Arc<dyn GraphStorageClientV1>,
     }
@@ -799,6 +949,8 @@ mod graph_backend {
         );
         if refused {
             anyhow::anyhow!("{what}: {}: {e}", super::WRITE_REFUSED)
+        } else if matches!(e, CanonicalError::DeadlineExceeded { .. }) {
+            anyhow::anyhow!("{what}: {}: {e}", super::WRITE_DEADLINE)
         } else {
             anyhow::anyhow!("{what}: {e}")
         }
@@ -1466,93 +1618,49 @@ mod graph_backend {
             Ok(out)
         }
 
-        /// Chunks as [`Self::read_edges`] walks them. A chunk the budget cuts
-        /// is split in two and each half walked again, down to single seeds;
-        /// a seed whose own walk is still cut is reported in `cut`. Halving
-        /// costs about two walks per cut level, against one walk per seed
-        /// for re-walking a cut chunk seed by seed.
+        /// Chunks as [`Self::read_edges`] walks them, through
+        /// [`read_whole`]: a chunk the budget cuts, or one the graph fails
+        /// to answer, is walked again in halves; a single seed still cut or
+        /// failed has its edges listed page by page instead.
         async fn read_edges_whole(
             &self,
             ctx: &SecurityContext,
             seeds: &[String],
         ) -> anyhow::Result<super::EdgeRead> {
-            let mut read = super::EdgeRead::default();
-            let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-            let mut pending: Vec<Vec<String>> = seeds
-                .chunks(TRAVERSE_SEEDS)
-                .rev()
-                .map(<[String]>::to_vec)
-                .collect();
-            let mut walks = 0usize;
-            while let Some(chunk) = pending.pop() {
-                walks += 1;
-                let res = self
-                    .client
-                    .traverse(
-                        ctx,
-                        TraverseRequest {
-                            seeds: chunk.clone(),
-                            depth: 1,
-                            ..Default::default()
-                        },
+            read_whole(
+                seeds,
+                |chunk| async move {
+                    let res = self
+                        .client
+                        .traverse(
+                            ctx,
+                            TraverseRequest {
+                                seeds: chunk,
+                                depth: 1,
+                                ..Default::default()
+                            },
+                        )
+                        .await?;
+                    let cut = res.truncated.is_some();
+                    Ok::<_, CanonicalError>((res.edges.into_iter().map(edge_view).collect(), cut))
+                },
+                |seed| async move {
+                    Ok::<_, anyhow::Error>(
+                        self.edges_listed(ctx, &seed)
+                            .await?
+                            .into_iter()
+                            .map(|e| EdgeView {
+                                type_id: gts::our_type_from_graph(&e.edge_type_id),
+                                from: e.src,
+                                to: e.dst,
+                                relation: e.discriminator.filter(|d| !d.is_empty()),
+                                key: Some(e.edge_key),
+                            })
+                            .collect(),
                     )
-                    .await
-                    .map_err(|e| anyhow::anyhow!("graph-storage traversal: {e}"))?;
-                let cut = res.truncated.is_some();
-                if cut && chunk.len() > 1 {
-                    // Walked again in halves; this walk's edges come back
-                    // with them.
-                    let (a, b) = chunk.split_at(chunk.len() / 2);
-                    pending.push(b.to_vec());
-                    pending.push(a.to_vec());
-                    continue;
-                }
-                if cut {
-                    // One node with more edges than one walk carries (an
-                    // artifact hub): its edges are listed page by page
-                    // instead. On the stand two such nodes kept an
-                    // organization's read model unfilled for good.
-                    match self.edges_listed(ctx, &chunk[0]).await {
-                        Ok(listed) => {
-                            for e in listed {
-                                if seen.insert(e.edge_key.clone()) {
-                                    read.edges.push(EdgeView {
-                                        type_id: gts::our_type_from_graph(&e.edge_type_id),
-                                        from: e.src,
-                                        to: e.dst,
-                                        relation: e.discriminator.filter(|d| !d.is_empty()),
-                                        key: Some(e.edge_key),
-                                    });
-                                }
-                            }
-                            continue;
-                        }
-                        Err(e) => {
-                            tracing::debug!(seed = %chunk[0], error = %format!("{e:#}"), "studio-domain-model: a hub's edges could not be listed");
-                            read.cut.extend(chunk);
-                        }
-                    }
-                }
-                for e in res.edges {
-                    if seen.insert(e.edge_key.clone()) {
-                        read.edges.push(EdgeView {
-                            type_id: gts::our_type_from_graph(&e.edge_type_id),
-                            from: e.src,
-                            to: e.dst,
-                            relation: e.discriminator.filter(|d| !d.is_empty()),
-                            key: Some(e.edge_key),
-                        });
-                    }
-                }
-            }
-            tracing::debug!(
-                seeds = seeds.len(),
-                walks,
-                edges = read.edges.len(),
-                cut = read.cut.len(),
-                "studio-domain-model: edges read whole"
-            );
-            Ok(read)
+                },
+            )
+            .await
         }
 
         async fn search(
@@ -1697,8 +1805,123 @@ mod graph_backend {
 
     #[cfg(test)]
     mod tests {
-        use super::straddled_key;
+        use super::{CanonicalError, EdgeView, read_whole, straddled_key};
         use uuid::Uuid;
+
+        /// One edge per seed, from the seed to a node of its own.
+        fn edge_of(seed: &str) -> EdgeView {
+            EdgeView {
+                type_id: "rel".to_owned(),
+                from: seed.to_owned(),
+                to: format!("{seed}-far"),
+                relation: None,
+                key: Some(format!("e-{seed}")),
+            }
+        }
+
+        fn seeds(n: usize) -> Vec<String> {
+            (0..n).map(|i| format!("s{i}")).collect()
+        }
+
+        /// The stand's failure: a walk over many seeds fails as `internal`
+        /// (graph-storage's answer to a statement Postgres refused), and the
+        /// fill used to fail with it every time. Halved, every edge is read.
+        #[tokio::test]
+        async fn a_walk_the_graph_fails_on_its_size_is_walked_again_in_halves() {
+            let all = seeds(600);
+            let walks = std::cell::Cell::new(0usize);
+            let read = read_whole(
+                &all,
+                |chunk: Vec<String>| {
+                    walks.set(walks.get() + 1);
+                    async move {
+                        if chunk.len() > 100 {
+                            Err(CanonicalError::internal("too many bound parameters").create())
+                        } else {
+                            Ok((chunk.iter().map(|s| edge_of(s)).collect(), false))
+                        }
+                    }
+                },
+                |_seed: String| async { Err::<Vec<EdgeView>, _>(anyhow::anyhow!("not listed")) },
+            )
+            .await
+            .expect("read whole");
+            assert_eq!(read.edges.len(), 600, "every seed's edge");
+            assert!(read.cut.is_empty());
+            assert!(walks.get() > 3, "walked again over fewer seeds");
+        }
+
+        /// A single seed the graph cannot walk (a hub) has its edges listed.
+        #[tokio::test]
+        async fn a_seed_the_graph_cannot_walk_has_its_edges_listed() {
+            let all = seeds(10);
+            let read = read_whole(
+                &all,
+                |chunk: Vec<String>| async move {
+                    if chunk.iter().any(|s| s == "s3") {
+                        Err(CanonicalError::internal("hub").create())
+                    } else {
+                        Ok((chunk.iter().map(|s| edge_of(s)).collect(), false))
+                    }
+                },
+                |seed: String| async move {
+                    Ok::<_, anyhow::Error>(vec![edge_of(&seed), edge_of("extra")])
+                },
+            )
+            .await
+            .expect("read whole");
+            assert_eq!(read.edges.len(), 11, "nine walked, the hub's two listed");
+            assert!(read.cut.is_empty());
+        }
+
+        /// A seed whose walk failed and whose listing failed too fails the
+        /// read, naming both: nothing says how many edges it has.
+        #[tokio::test]
+        async fn a_seed_neither_walked_nor_listed_fails_the_read_with_both_causes() {
+            let all = seeds(4);
+            let err = read_whole(
+                &all,
+                |chunk: Vec<String>| async move {
+                    if chunk.iter().any(|s| s == "s1") {
+                        Err(CanonicalError::internal("hub").create())
+                    } else {
+                        Ok((chunk.iter().map(|s| edge_of(s)).collect(), false))
+                    }
+                },
+                |_seed: String| async {
+                    Err::<Vec<EdgeView>, _>(anyhow::anyhow!("listing refused"))
+                },
+            )
+            .await
+            .expect_err("the hub is unreadable");
+            let text = format!("{err:#}");
+            assert!(
+                text.contains("s1") && text.contains("listing refused"),
+                "{text}"
+            );
+        }
+
+        /// A refusal is not about size: it fails the read at once, unsplit.
+        #[tokio::test]
+        async fn a_refused_walk_fails_the_read_without_splitting() {
+            let all = seeds(300);
+            let walks = std::cell::Cell::new(0usize);
+            let res = read_whole(
+                &all,
+                |_chunk: Vec<String>| {
+                    walks.set(walks.get() + 1);
+                    async {
+                        Err::<(Vec<EdgeView>, bool), _>(
+                            CanonicalError::service_unavailable().create(),
+                        )
+                    }
+                },
+                |_seed: String| async { Err::<Vec<EdgeView>, _>(anyhow::anyhow!("not listed")) },
+            )
+            .await;
+            assert!(res.is_err());
+            assert_eq!(walks.get(), 1);
+        }
 
         #[test]
         fn a_page_ending_in_other_tenants_rows_of_a_key_is_read_again_for_it() {

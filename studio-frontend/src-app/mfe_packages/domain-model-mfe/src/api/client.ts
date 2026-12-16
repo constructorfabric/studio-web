@@ -2,7 +2,9 @@
  * The prototype's client calls the Project domain model tab made (src/api.ts at
  * 00828880), with its names and arguments minus the bearer (it travels with
  * `authShared()`), over `DomainModelApiService`. Every read asks the server
- * again: the tab reads after each write, as the prototype's did.
+ * again — the tab reads after each write, as the prototype's did — except
+ * the model, its glossary and the build estimate, shared for a few seconds
+ * unless asked `fresh` (`SHARED_FRESH_MS`).
  */
 
 import { apiRegistry } from '@gears-frontx/react';
@@ -17,17 +19,31 @@ const svc = (): DomainModelApiService => apiRegistry.getService(DomainModelApiSe
 
 const FRESH = { staleTime: 0 };
 
+/**
+ * The model, its glossary and the build estimate are heavy reads (the model
+ * store and every document behind it), asked by this screen and the Issues
+ * screen alike: a read within this long of the last answer shares it (and a
+ * read in flight is joined), unless the caller asks `fresh` — after a write
+ * or once a build has ended.
+ */
+export const SHARED_FRESH_MS = 15_000;
+const SHARED = { staleTime: SHARED_FRESH_MS };
+const freshness = (fresh?: boolean) => (fresh ? FRESH : SHARED);
+
 /** A page of kit installations at most; the prototype walked every page. */
 const KIT_PAGE = 100;
 
 export const dmApi = {
-  specModel: (projectId: string) => svc().specModel({ projectId }).fetch(FRESH),
+  specModel: (projectId: string, fresh?: boolean) => svc().specModel({ projectId }).fetch(freshness(fresh)),
+  /** The running or last build alone: polled while one runs, instead of the whole model. */
+  specModelBuild: (projectId: string) => svc().buildState({ projectId }).fetch(FRESH),
   /** `key`: the key the person picked (`GET /studio-llm/v1/keys`); absent is the first they have. */
   startSpecModelBuild: (projectId: string, path?: string, key?: string) =>
     svc()
       .startBuild()
       .fetch({ project_id: projectId, ...(path ? { path } : {}), ...(key ? { key } : {}) }),
-  specModelBuildEstimate: (projectId: string, path?: string) => svc().buildEstimate({ projectId, path }).fetch(FRESH),
+  specModelBuildEstimate: (projectId: string, path?: string, fresh?: boolean) =>
+    svc().buildEstimate({ projectId, path }).fetch(freshness(fresh)),
 
   specModelUploads: (projectId: string) => svc().uploads({ projectId }).fetch(FRESH),
   uploadSpecModelSource: (projectId: string, name: string, content: string) =>
@@ -46,7 +62,7 @@ export const dmApi = {
 
   saveSpecModelEntity: (projectId: string, entity: SpecModelEntityEdit) => svc().saveEntity(projectId).fetch(entity),
 
-  glossary: (projectId: string) => svc().glossary({ projectId }).fetch(FRESH),
+  glossary: (projectId: string, fresh?: boolean) => svc().glossary({ projectId }).fetch(freshness(fresh)),
   glossaryDocument: (projectId: string) => svc().glossaryDocument({ projectId }).fetch(FRESH),
   decideGlossaryEntry: (projectId: string, key: string, decision: { name: string | null; alias_of: string | null }) =>
     svc()
