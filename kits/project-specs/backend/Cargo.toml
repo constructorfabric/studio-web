@@ -22,12 +22,6 @@ publish = false
 name = "project_specs_kit"
 doctest = false
 
-[features]
-# Its tests build a task context with no queue behind it
-# (`studio_kit_ports::tasks::TaskContext::for_tests`): run them with
-# `--features project-specs-kit/test-support`. Production never turns it on.
-test-support = ["studio-kit-ports/test-support"]
-
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
 

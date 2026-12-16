@@ -36,6 +36,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use toolkit_security::SecurityContext;
 use tracing::warn;
 
 use super::analyze_task::{Watched, watch_upstream};
@@ -111,7 +112,7 @@ impl AnalyzeBatchTask {
     /// recorded as a pending gate verdict that says so.
     async fn record_refusal(
         &self,
-        ctx: &TaskContext,
+        security: &SecurityContext,
         spec: &RecordSpec,
         detector: &str,
         item_id: &str,
@@ -132,7 +133,7 @@ impl AnalyzeBatchTask {
         };
         if let Err(e) = recorder
             .record_detector_verdict(
-                &ctx.security,
+                security,
                 studio_kit_ports::spec_quality::DetectorVerdict {
                     workspace_id: spec.workspace_id,
                     binding_id: subject.binding_id,
@@ -160,7 +161,7 @@ impl AnalyzeBatchTask {
     /// the graph or the documents database simply records less.
     async fn record(
         &self,
-        ctx: &TaskContext,
+        security: &SecurityContext,
         spec: &RecordSpec,
         detector: &str,
         item: &BatchItem,
@@ -226,7 +227,7 @@ impl AnalyzeBatchTask {
             };
             if let Err(e) = writer
                 .write_spec_findings(
-                    &ctx.security,
+                    security,
                     &findings,
                     &duplicates,
                     Some(&workspace),
@@ -248,7 +249,7 @@ impl AnalyzeBatchTask {
                 }
                 if let Err(e) = recorder
                     .record_detector_verdict(
-                        &ctx.security,
+                        security,
                         studio_kit_ports::spec_quality::DetectorVerdict {
                             workspace_id: spec.workspace_id,
                             binding_id: subject.binding_id,
@@ -325,7 +326,7 @@ impl TaskHandler for AnalyzeBatchTask {
                 // why it is not satisfied, and a sync that analyses documents
                 // never analysed does not ask about this one every time.
                 if let Some(spec) = payload.record.as_ref() {
-                    self.record_refusal(ctx, spec, &payload.detector, &item.id, &why)
+                    self.record_refusal(&ctx.security, spec, &payload.detector, &item.id, &why)
                         .await;
                 }
                 outcomes.push(ItemOutcome {
@@ -386,7 +387,7 @@ impl TaskHandler for AnalyzeBatchTask {
                     succeeded += 1;
                     if let Some(spec) = payload.record.as_ref() {
                         recorded += self
-                            .record(ctx, spec, &payload.detector, item, &task_id, result.as_ref())
+                            .record(&ctx.security, spec, &payload.detector, item, &task_id, result.as_ref())
                             .await;
                     }
                     // Kept for the set-wide reading below, and only the two
@@ -675,7 +676,7 @@ mod tests {
 
     struct Rig {
         task: AnalyzeBatchTask,
-        ctx: TaskContext,
+        security: SecurityContext,
         writer: Arc<FakeWriter>,
         recorder: Arc<FakeRecorder>,
     }
@@ -698,7 +699,7 @@ mod tests {
         hub.register::<dyn AnalysisRecorder>(recorder.clone());
         Rig {
             task: bare_task(hub),
-            ctx: TaskContext::for_tests(json!({}), security()),
+            security: security(),
             writer,
             recorder,
         }
@@ -767,7 +768,7 @@ mod tests {
         let n = rig
             .task
             .record(
-                &rig.ctx,
+                &rig.security,
                 &spec,
                 "purpose",
                 &item("docs/PRD.md", json!({ "text": "..." })),
@@ -820,7 +821,7 @@ mod tests {
         let n = rig
             .task
             .record(
-                &rig.ctx,
+                &rig.security,
                 &spec,
                 "leak",
                 &item(&path, json!({ "text": "...", "doc_type": "prd" })),
@@ -870,7 +871,7 @@ mod tests {
         let n = rig
             .task
             .record(
-                &rig.ctx,
+                &rig.security,
                 &spec,
                 "bloat",
                 &item("set", json!({ "docs": docs })),
@@ -946,7 +947,7 @@ mod tests {
         let n = rig
             .task
             .record(
-                &rig.ctx,
+                &rig.security,
                 &spec,
                 "bloat",
                 &item("set", json!({ "docs": docs })),
@@ -976,7 +977,7 @@ mod tests {
         let n = rig
             .task
             .record(
-                &rig.ctx,
+                &rig.security,
                 &spec,
                 "purpose",
                 &item("docs/other.md", json!({})),
@@ -994,7 +995,7 @@ mod tests {
     #[tokio::test]
     async fn a_hub_without_either_writer_records_nothing_and_does_not_fail() {
         let task = bare_task(Arc::new(ClientHub::new()));
-        let ctx = TaskContext::for_tests(json!({}), security());
+        let ctx = security();
         let spec = spec(&[("docs/a.md", binding("node-a", BINDING_A))]);
         let n = task
             .record(
@@ -1019,7 +1020,7 @@ mod tests {
         let spec = spec(&[("docs/app.md", binding("node-app", BINDING_A))]);
         rig.task
             .record_refusal(
-                &rig.ctx,
+                &rig.security,
                 &spec,
                 "leak",
                 "docs/app.md",
@@ -1057,10 +1058,10 @@ mod tests {
             },
         )]);
         rig.task
-            .record_refusal(&rig.ctx, &spec, "purpose", "nobody.md", "why")
+            .record_refusal(&rig.security, &spec, "purpose", "nobody.md", "why")
             .await;
         rig.task
-            .record_refusal(&rig.ctx, &spec, "purpose", "b.md", "why")
+            .record_refusal(&rig.security, &spec, "purpose", "b.md", "why")
             .await;
         assert!(rig.verdicts().is_empty());
     }
