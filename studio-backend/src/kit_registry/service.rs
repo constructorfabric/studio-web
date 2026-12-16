@@ -1194,6 +1194,7 @@ mod tests {
                 "spec-graph",
                 "mna",
                 "vendor-code",
+                "insight",
                 "assistant",
                 "project-git"
             ]

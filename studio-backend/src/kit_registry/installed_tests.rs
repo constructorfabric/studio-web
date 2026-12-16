@@ -135,6 +135,7 @@ async fn every_builtin_kit_is_a_base_kit_until_the_platform_removes_it() {
             "delivery",
             "dependency-map",
             "ide",
+            "insight",
             "org-costs",
             "org-reports",
             "project-domain-model",
