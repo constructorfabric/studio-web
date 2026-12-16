@@ -19,14 +19,15 @@
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use toolkit::client_hub::ClientHub;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::super::service::ConnectorService;
 use super::PROVISIONER_SECRET_REF;
 use super::gitea_admin::{GiteaAdmin, PROVISIONER_TOKEN_SCOPES};
 use super::model::{Installation, SOURCE_DEPLOYMENT_SECRET};
 use super::service::{GitSpaceService, PROVIDER};
+use crate::connectors::sdk::ConnectorService;
 
 /// The seeded connection's id: the same at every start, so a start replaces
 /// it rather than adding another.
@@ -214,20 +215,19 @@ pub async fn seed_once(
     Ok(Seeded::Applied)
 }
 
-/// Apply the Secret at start, retried while what it needs (the catalogue,
-/// credstore, Gitea) is not up yet.
-pub fn spawn(
-    connectors: std::sync::Arc<ConnectorService>,
-    git_spaces: std::sync::Arc<GitSpaceService>,
-) {
+/// Apply the Secret at start, retried while what it needs (studio-connector's
+/// catalogue, credstore, Gitea) is not up yet. The kit's gear starts before
+/// studio-connector does, so the catalogue is resolved from the ClientHub at
+/// each attempt.
+pub fn spawn(hub: std::sync::Arc<ClientHub>, git_spaces: std::sync::Arc<GitSpaceService>) {
     let cfg = match SeedConfig::from_env() {
         Ok(Some(cfg)) => cfg,
         Ok(None) => {
-            info!("studio-connector: no installation Git in this deployment's environment");
+            info!("gitea kit: no installation Git in this deployment's environment");
             return;
         }
         Err(e) => {
-            warn!("studio-connector: the installation Git is not seeded: {e:#}");
+            warn!("gitea kit: the installation Git is not seeded: {e:#}");
             return;
         }
     };
@@ -235,30 +235,31 @@ pub fn spawn(
         let http = match super::gitea_admin::http_client() {
             Ok(h) => h,
             Err(e) => {
-                warn!("studio-connector: no HTTP client for the installation Git: {e:#}");
+                warn!("gitea kit: no HTTP client for the installation Git: {e:#}");
                 return;
             }
         };
         const ATTEMPTS: u32 = 30;
         for attempt in 1..=ATTEMPTS {
-            match seed_once(&connectors, &git_spaces, &http, &cfg).await {
+            let attempt_result = match hub.get::<ConnectorService>() {
+                Ok(connectors) => seed_once(&connectors, &git_spaces, &http, &cfg).await,
+                Err(_) => Err(anyhow::anyhow!("studio-connector has not started")),
+            };
+            match attempt_result {
                 Ok(Seeded::Applied) => {
-                    info!(url = %cfg.url, "studio-connector: installation Git connected from the deployment's Secret");
+                    info!(url = %cfg.url, "gitea kit: installation Git connected from the deployment's Secret");
                     return;
                 }
                 Ok(_) => {
-                    info!("studio-connector: installation Git unchanged");
+                    info!("gitea kit: installation Git unchanged");
                     return;
                 }
                 Err(e) if attempt < ATTEMPTS => {
-                    warn!(
-                        attempt,
-                        "studio-connector: installation Git not seeded yet: {e:#}"
-                    );
+                    warn!(attempt, "gitea kit: installation Git not seeded yet: {e:#}");
                     tokio::time::sleep(Duration::from_secs(10)).await;
                 }
                 Err(e) => {
-                    warn!("studio-connector: installation Git not seeded: {e:#}");
+                    warn!("gitea kit: installation Git not seeded: {e:#}");
                 }
             }
         }

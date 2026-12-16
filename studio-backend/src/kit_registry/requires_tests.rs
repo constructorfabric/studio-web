@@ -150,11 +150,13 @@ fn the_built_in_kits_declare_what_they_require() {
         // The spec graph extends Project model: its decisions are Project
         // model's, and it reads the same documents and pull requests.
         ("spec-graph", s(&["project-domain-model", "project-git"])),
-        // Glasshouse's project type: the fork's Git, its specs and domain
-        // model, the IDE, and builds and deploys.
+        // Glasshouse's project type: the installation Git its snapshots land
+        // in (ADR-0090 §2), the fork's Git, its specs and domain model, the
+        // IDE, and builds and deploys.
         (
             "vendor-code",
             s(&[
+                "gitea",
                 "project-git",
                 "project-specs",
                 "project-domain-model",

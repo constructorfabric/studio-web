@@ -1022,6 +1022,11 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // a deal is a project of this type; its function is the crate in
     // `kits/mna/backend/` (mna-kit), on the kit-runtime port.
     include_str!("../../../kits/mna/kit.json"),
+    // The installation's own Git (ADR-0090 §1): the Gitea driver and the
+    // organizations' Git spaces; a base kit in both editions, which an
+    // organization may remove for itself. Vendor code requires it. Its folder
+    // is `kits/gitea/`, its gear a module of this crate from there.
+    include_str!("../../../kits/gitea/kit.json"),
     // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
     // work on its vendor's code, and the vendor's product shared with
     // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is

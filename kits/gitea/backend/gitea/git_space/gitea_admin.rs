@@ -13,7 +13,7 @@ use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::super::gitea::instance_root;
+use super::super::driver::instance_root;
 
 /// The scopes of the service user's token: what a project source, a session's
 /// clone and push and a vendor snapshot need in its own organization.

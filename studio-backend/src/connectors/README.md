@@ -40,14 +40,19 @@ before acting through one for an organization, and take the holder from
 
 ## Git spaces (ADR-0087)
 
-`git_space/`: an organization's own place in the installation Git (Gitea),
-asked for by its owner and made once a platform administrator approves. A
+`git_space/`: an organization's own place in the installation Git, asked
+for by its owner and made once a platform administrator approves. This gear
+keeps the routes, the MCP tools and the Inbox item; what a space is on the
+host and how it is made is the providing kit's, asked through
+`studio_kit_ports::git_space::GitSpaceProvider` (ADR-0090 §1). The Gitea kit
+provides it (`kits/gitea/backend/gitea/git_space/`), and with it the Gitea
+driver and its plugin gear (`kits/gitea/backend/gitea/`). A
 platform administrator may also create one for any organization, owned or
 not: their ask is approved at once (ADR-0087 Amendment 1). Admin › Git spaces
 is the administrator's tab.
 
 - **The installation Git** is one root connection, seeded at every start
-  from the deployment's Secret (`git_space/seed.rs`, env
+  from the deployment's Secret (the Gitea kit's `git_space/seed.rs`, env
   `STUDIO_INSTALLATION_GIT_{KIND,URL,TOKEN,USERNAME,PASSWORD,ADMIN_TOKEN,ORG}`,
   the chart's `backend.installationGit`), or picked in Admin where none is
   seeded. Provisioning calls Gitea's admin API with `studio-provisioner`, an
@@ -126,5 +131,5 @@ driver's rule is `Registry`: any public host, and over plain `http://` only
 the exact `host:port` a local stand lists in `STUDIO_PLAIN_HTTP_REGISTRIES`
 (its anonymous registry beside a kind cluster,
 [docs/glasshouse/run.md](../../../docs/glasshouse/run.md) "Local"); unset
-everywhere else. The Gitea driver's (`gitea.rs`) is `GitHost`: the same,
+everywhere else. The Gitea driver's (the Gitea kit's `driver.rs`) is `GitHost`: the same,
 with the stand's Gitea listed in `STUDIO_PLAIN_HTTP_GIT_HOSTS`.

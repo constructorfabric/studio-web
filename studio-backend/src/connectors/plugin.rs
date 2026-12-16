@@ -113,7 +113,7 @@ pub async fn register_drivers(
 /// (Research's dev stand from studio-dev, 2026-11-03) otherwise held a
 /// sign-in on "Finishing the sign-in..." for minutes. There is no overall
 /// timeout, because build logs and graph syncs stream for longer.
-fn http_client() -> anyhow::Result<reqwest::Client> {
+pub(crate) fn http_client() -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent("constructor-studio")
         .connect_timeout(CONNECT_TIMEOUT)
@@ -131,8 +131,8 @@ mod github_plugin;
 #[path = "plugins/bitbucket/mod.rs"]
 mod bitbucket_plugin;
 
-#[path = "plugins/gitea/mod.rs"]
-mod gitea_plugin;
+// Gitea's driver is the Gitea kit's (ADR-0090 §1): `crate::gitea`, from the
+// kit's folder, registered under the id it always had (`gts::GITEA_INSTANCE_ID`).
 
 // The model providers' drivers (Anthropic, OpenAI) are the assistant kit's:
 // `llm_proxy::connector_drivers`, through the connector-driver port

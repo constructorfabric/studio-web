@@ -134,6 +134,7 @@ async fn every_builtin_kit_is_a_base_kit_until_the_platform_removes_it() {
             "components",
             "delivery",
             "dependency-map",
+            "gitea",
             "ide",
             "org-costs",
             "org-reports",

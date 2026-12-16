@@ -21,6 +21,10 @@
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector;
+//! - [`git_space`]: an organization's Git space on the installation's Git,
+//!   as the core's Connections and Admin screens ask for it
+//!   ([`git_space::GitSpaceProvider`]), provided by a kit (Gitea's,
+//!   ADR-0090 §1);
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
@@ -29,8 +33,9 @@
 //!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
 //!   step ([`model::DomainModel::contribute`]), shaped for ADR-0070's
 //!   layers;
-//! - [`org`]: a caller acting in an organization, and whether an
-//!   organization is a vendor ([`org::OrganizationVendors`]);
+//! - [`org`]: a caller acting in an organization, whether an
+//!   organization is a vendor ([`org::OrganizationVendors`]), and the build
+//!   place its CI starts a project from ([`org::OrganizationCi`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
 //! - [`records`]: documents a gear keeps on a tenant, as itself
 //!   ([`records::KitRecords`]);
@@ -57,6 +62,7 @@ pub mod audit;
 pub mod claims;
 pub mod composition;
 pub mod git;
+pub mod git_space;
 pub mod mcp;
 pub mod model;
 pub mod org;

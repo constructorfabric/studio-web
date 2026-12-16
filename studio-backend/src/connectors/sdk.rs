@@ -58,6 +58,11 @@ pub mod research {
     pub use super::super::research_api::*;
 }
 pub use super::repository::{Repository, create_repository};
+/// What the Git space's provider (the Gitea kit, ADR-0090 §1) needs of the
+/// catalogue: a connection as stored, and this gear's own identity in a
+/// tenant, which writes an organization's connection after the provider's
+/// rules decided.
+pub(crate) use super::service::{Connection, gear_context};
 pub use super::service::{
     ConnectorService, GearRepositorySource, ModelKey, ModelKeyQuery, check_owned, connection_by_id,
     holder_of_row, own_connection,
@@ -81,6 +86,8 @@ pub mod drivers {
     /// a model gateway's asks for its API flavour and its model allow-list.
     #[allow(unused_imports)]
     pub use super::super::driver::{FieldKind, FormField, Holder};
+    /// The plain HTTPS client every driver that calls its provider shares.
+    pub(crate) use super::super::plugin::http_client;
     pub use super::super::plugin::{register_driver, register_drivers};
     pub(crate) use super::super::url_guard::HostRule;
 

@@ -1,0 +1,208 @@
+//! The Git space port (ADR-0087, ADR-0090 §1): an organization's own place in
+//! the installation's Git, provided by a kit.
+//!
+//! The core keeps the Git space's routes and MCP tools (`/studio-connector/v1/
+//! git-space*`, `git_space_*`), the Connections and Admin screens that call
+//! them, and the connections a space ends in. What a space *is* on a given Git
+//! host -- which organization, user, team and token it is made of, and how --
+//! is the providing kit's: the Gitea kit today, another host's kit behind the
+//! same port tomorrow. The kit's gear registers one [`GitSpaceProvider`] on the
+//! ClientHub (`hub.register::<dyn GitSpaceProvider>(..)`); the core resolves it
+//! per call, so an assembly without the kit answers "no installation Git" and
+//! its screens hide the Git space.
+//!
+//! The port is the screens' questions and nothing more: an organization's
+//! status and request, the platform administrator's list, decision and
+//! settings, and the ready space a kit writes into ([`GitSpaces`]). Every
+//! answer is in host-neutral words; the provider's own record of what it made
+//! is [`SpaceProgress`].
+//!
+//! [`GitSpaces`]: crate::git::GitSpaces
+
+use async_trait::async_trait;
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+use crate::git::GitSpace;
+
+/// A request waiting for a platform administrator.
+pub const STATUS_PENDING: &str = "pending";
+/// Approved; the space is being made.
+pub const STATUS_PROVISIONING: &str = "provisioning";
+/// The space is made: its connection exists.
+pub const STATUS_READY: &str = "ready";
+/// Making it stopped; approving it again continues.
+pub const STATUS_FAILED: &str = "failed";
+/// A platform administrator refused it, saying why.
+pub const STATUS_REJECTED: &str = "rejected";
+
+/// Every status a request is in, for a filter that names one.
+pub const STATUSES: [&str; 5] = [
+    STATUS_PENDING,
+    STATUS_PROVISIONING,
+    STATUS_READY,
+    STATUS_FAILED,
+    STATUS_REJECTED,
+];
+
+/// What making a space has done so far, in the Git host's own terms.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpaceProgress {
+    /// The host's organization (or group) the space's repositories go under.
+    pub owner: Option<String>,
+    /// The service account that acts in it.
+    pub account: Option<String>,
+    /// The team that gives the account write on the owner, on a host that
+    /// has teams.
+    pub team_id: Option<i64>,
+    /// The account was put in the team.
+    pub member_added: bool,
+    /// The organization's Studio connection to its space, the last step.
+    pub connection_id: Option<Uuid>,
+}
+
+/// One organization's request for a Git space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceRequest {
+    pub organization_id: Uuid,
+    /// The organization's name when it asked.
+    pub organization_name: String,
+    /// One of [`STATUSES`].
+    pub status: String,
+    pub requested_by: String,
+    /// RFC 3339.
+    pub requested_at: String,
+    pub note: Option<String>,
+    /// The platform administrator who decided, or `auto`.
+    pub decided_by: Option<String>,
+    pub decided_at: Option<String>,
+    /// Why it was rejected.
+    pub reason: Option<String>,
+    /// Why the last attempt to make it stopped.
+    pub last_error: Option<String>,
+    /// The background run making it, when one was queued.
+    pub run_id: Option<Uuid>,
+    pub progress: SpaceProgress,
+    pub updated_at: String,
+}
+
+/// An organization's Git space as it sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceStatus {
+    pub organization_id: Uuid,
+    /// The platform has an installation Git to make a space in.
+    pub available: bool,
+    /// The organization holds a connection to the installation Git already
+    /// (made by hand, or by its space).
+    pub connected: bool,
+    pub request: Option<SpaceRequest>,
+}
+
+/// The installation Git, as the platform administrator sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceInstallation {
+    /// The platform's connection spaces are made through.
+    pub connection_id: Uuid,
+    /// `deployment_secret` (seeded at start, read-only) or `platform_admin`.
+    pub source: String,
+    /// The connection's label and address, when it is in the catalogue.
+    pub label: Option<String>,
+    pub base_url: Option<String>,
+    /// The installation's own organization on the host, as the deployment
+    /// names it.
+    pub org: Option<String>,
+    /// Making a space has an administrator's token of its own.
+    pub provisioner: bool,
+    pub updated_at: Option<String>,
+}
+
+/// The platform's settings of Git spaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceSettings {
+    pub installation: Option<SpaceInstallation>,
+    /// A request is approved the moment it is made.
+    pub auto_approve: bool,
+}
+
+/// A platform administrator's decision on a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpaceDecision {
+    /// Make the space (a failed one: continue where it stopped).
+    Approve,
+    /// Refuse it, saying why.
+    Reject { reason: Option<String> },
+}
+
+/// Why a provider refused, for the core's route to answer with.
+#[derive(Debug)]
+pub enum SpaceRefusal {
+    /// 403 `PLATFORM_ADMIN_REQUIRED`.
+    PlatformAdminRequired,
+    /// 403 `ORGANIZATION_OWNER_REQUIRED`.
+    OwnerRequired,
+    /// 404: the caller does not reach the organization.
+    NotFound,
+    /// 404: the organization has not asked; the words say so.
+    RequestNotFound(String),
+    /// 400: a note or a reason the rules refuse; the words say why.
+    Invalid(String),
+    /// 400/409: the rules refuse it in this state, with a stable code
+    /// (`NO_INSTALLATION_GIT`, `GIT_SPACE_REQUEST_STATUS`, ...).
+    Precondition { code: String, message: String },
+    /// 500.
+    Failed(anyhow::Error),
+}
+
+/// The kit that provides organizations' Git spaces on the installation's Git.
+#[async_trait]
+pub trait GitSpaceProvider: Send + Sync + 'static {
+    /// The providing kit's slug: the core answers a space as unavailable to
+    /// an organization the kit does not apply to.
+    fn kit(&self) -> &str;
+
+    /// Organization `org`'s space, as anyone who reaches it reads it.
+    async fn status(&self, ctx: &SecurityContext, org: Uuid) -> Result<SpaceStatus, SpaceRefusal>;
+
+    /// Ask for `org`'s space: its owner, or a platform administrator for any
+    /// organization (approved at once). Asking again answers the request that
+    /// stands.
+    async fn request(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        note: Option<&str>,
+    ) -> Result<SpaceRequest, SpaceRefusal>;
+
+    /// Every request, newest first; those in `status` when one is named. A
+    /// platform administrator only.
+    async fn requests(
+        &self,
+        ctx: &SecurityContext,
+        status: Option<&str>,
+    ) -> Result<Vec<SpaceRequest>, SpaceRefusal>;
+
+    /// A platform administrator decides `org`'s request.
+    async fn decide(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        decision: SpaceDecision,
+    ) -> Result<SpaceRequest, SpaceRefusal>;
+
+    /// The platform's settings. A platform administrator only.
+    async fn settings(&self, ctx: &SecurityContext) -> Result<SpaceSettings, SpaceRefusal>;
+
+    /// Approve requests automatically or not and, unless the deployment
+    /// decides it, pick the platform connection that is the installation Git
+    /// (`None` keeps it). A platform administrator only.
+    async fn set_settings(
+        &self,
+        ctx: &SecurityContext,
+        installation_connection_id: Option<Uuid>,
+        auto_approve: bool,
+    ) -> Result<SpaceSettings, SpaceRefusal>;
+
+    /// Organization `org`'s space once it is ready, read as Studio: for the
+    /// core's [`GitSpaces`](crate::git::GitSpaces), which a kit writes into.
+    async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>>;
+}

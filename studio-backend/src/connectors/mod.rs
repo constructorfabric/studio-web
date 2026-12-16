@@ -35,10 +35,9 @@ pub(crate) mod assembly_service; // the service an assembly strategy runs on (AD
 mod bitbucket;
 pub(crate) mod clone;
 mod discord;
-mod driver;
+pub(crate) mod driver; // the driver contract, which a kit's driver implements too
 pub(crate) mod gear_repository; // a repository of gears a tier reads (ADR-0046)
 pub(crate) mod git_space; // an organization's own place in the installation Git (ADR-0087)
-mod gitea; // the installation's own Git (Glasshouse)
 mod github;
 mod github_write;
 mod gitlab;
@@ -263,7 +262,6 @@ fn default_vendor() -> String {
 #[derive(Default)]
 pub struct StudioConnectorGear {
     service: std::sync::OnceLock<Arc<ConnectorService>>,
-    git_spaces: std::sync::OnceLock<Arc<git_space::service::GitSpaceService>>,
 }
 
 #[async_trait]
@@ -377,16 +375,10 @@ impl Gear for StudioConnectorGear {
             ctx.client_hub(),
         )))?;
 
-        // Git spaces: the platform's installation Git and the organizations'
-        // requests for a place in it (ADR-0087); its provisioning is a task.
-        let git_spaces = git_space::build(&service, ctx.client_hub())?;
-        // And as a kit's crate sees them: a company's space, opened as Studio.
-        kit_git::publish_spaces(
-            &ctx.client_hub(),
-            Arc::clone(&service),
-            Arc::clone(&git_spaces),
-        );
-        let _ = self.git_spaces.set(git_spaces);
+        // And as a kit's crate sees the organizations' Git spaces (ADR-0087):
+        // a company's space, opened as Studio, from whichever kit provides
+        // them (`studio_kit_ports::git_space`, ADR-0090 §1).
+        kit_git::publish_spaces(&ctx.client_hub(), Arc::clone(&service));
 
         let sender: Arc<dyn NotificationSender> = service.clone();
         ctx.client_hub().register_scoped::<dyn NotificationSender>(
@@ -403,8 +395,6 @@ impl Gear for StudioConnectorGear {
 
 #[async_trait]
 impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
-    // `ctx` is read only to resolve the knowledge-graph client.
-    #[cfg_attr(not(feature = "graph"), allow(unused_variables))]
     fn register_rest(
         &self,
         ctx: &GearCtx,
@@ -471,14 +461,9 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
                 .ok(),
         );
 
-        // The installation Git from the deployment's Secret, at every start
-        // (ADR-0087): after every gear's `init`, retried until the catalogue
-        // and credstore answer.
-        let git_spaces = self.git_spaces.get().cloned();
-        if let (Some(service), Some(spaces)) = (self.service.get(), git_spaces.as_ref()) {
-            git_space::seed::spawn(Arc::clone(service), Arc::clone(spaces));
-        }
-        let router = git_space::rest::register_routes(router, openapi, git_spaces);
+        // Git spaces (ADR-0087): the routes are the core's, the spaces the
+        // providing kit's, asked per call through its port.
+        let router = git_space::rest::register_routes(router, openapi, ctx.client_hub());
 
         Ok(crate::studio_session::gate_api(rest::register_routes(
             router,

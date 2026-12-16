@@ -249,6 +249,15 @@ impl Gear for StudioOrganizationsGear {
                     .register::<dyn studio_kit_ports::org::OrganizationVendors>(Arc::new(
                         vendor::Vendors(Arc::clone(&am)),
                     ));
+                // The build place an organization's CI starts a project's
+                // build configuration from, for the delivery kit (ADR-0090 §4).
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::org::OrganizationCi>(Arc::new(
+                        ci::CiReader {
+                            am: Arc::clone(&am),
+                            hub: ctx.client_hub(),
+                        },
+                    ));
                 // What a kit's own crate keeps on an organization, and what it
                 // may know of one (ADR-0086's project shares).
                 ctx.client_hub()

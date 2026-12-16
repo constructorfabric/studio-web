@@ -33,6 +33,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-dependency-map", "dependency-map"),
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
+    ("gitea-connector-plugin", "gitea"),
     ("studio-product", "project-product"),
     ("studio-components-catalog", "components"),
     ("studio-reports", "org-reports"),
@@ -158,12 +159,14 @@ fn enabled_lists_the_only_kits_that_run() {
 /// The built-in kits that run in Glasshouse (`docs/glasshouse-plan.md`,
 /// "Editions"): the demo's -- a company's project on its vendor's code,
 /// its specs, domain model and spec graph, the IDE, builds and deploys.
-const GLASSHOUSE_KITS: [&str; 11] = [
+const GLASSHOUSE_KITS: [&str; 12] = [
     "assistant",
     "delivery",
     // A project's map from its own repositories (#1220): an existing
     // product's repositories, and the vendor's code a company works on.
     "dependency-map",
+    // The installation's own Git, where a vendor's snapshots land (ADR-0090).
+    "gitea",
     "ide",
     "org-costs",
     "project-domain-model",

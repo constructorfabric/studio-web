@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use studio_kit_ports::git::{GitConnection, GitConnections, GitSpace, GitSpaces};
+use studio_kit_ports::git_space::GitSpaceProvider;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -67,41 +68,44 @@ impl GitConnection for OpenGit {
     }
 }
 
-/// Publish the organizations' Git spaces as a kit's [`GitSpaces`].
-pub(super) fn publish_spaces(
-    hub: &ClientHub,
-    service: Arc<ConnectorService>,
-    spaces: Arc<super::git_space::service::GitSpaceService>,
-) {
-    hub.register::<dyn GitSpaces>(Arc::new(ServiceSpaces { service, spaces }));
+/// Publish the organizations' Git spaces as a kit's [`GitSpaces`], over
+/// whichever kit provides them ([`GitSpaceProvider`], resolved per call): none
+/// is ready where no kit does.
+pub(super) fn publish_spaces(hub: &Arc<ClientHub>, service: Arc<ConnectorService>) {
+    hub.register::<dyn GitSpaces>(Arc::new(ServiceSpaces {
+        service,
+        hub: Arc::clone(hub),
+    }));
 }
 
 struct ServiceSpaces {
     service: Arc<ConnectorService>,
-    spaces: Arc<super::git_space::service::GitSpaceService>,
+    hub: Arc<ClientHub>,
+}
+
+impl ServiceSpaces {
+    async fn ready(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>> {
+        match self.hub.get::<dyn GitSpaceProvider>() {
+            Ok(provider) => provider.space_of(org).await,
+            Err(_) => Ok(None),
+        }
+    }
 }
 
 #[async_trait]
 impl GitSpaces for ServiceSpaces {
     async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>> {
-        Ok(self
-            .spaces
-            .ready_space(org)
-            .await?
-            .map(|(connection_id, owner)| GitSpace {
-                connection_id,
-                owner,
-            }))
+        self.ready(org).await
     }
 
     async fn open_space(&self, org: Uuid) -> anyhow::Result<Box<dyn GitConnection>> {
-        let Some((connection_id, _)) = self.spaces.ready_space(org).await? else {
+        let Some(space) = self.ready(org).await? else {
             anyhow::bail!("the organization has no Git space");
         };
         let ctx = super::service::gear_context(org)?;
         let (driver, auth, _) = self
             .service
-            .driver_and_auth(&ctx, org, connection_id)
+            .driver_and_auth(&ctx, org, space.connection_id)
             .await?;
         Ok(Box::new(OpenGit { driver, auth }))
     }

@@ -11,8 +11,10 @@
 //! organization: the PDP refuses anybody else's write of the row
 //! (`studio_authz_plugin::GEAR_HELD_METADATA`).
 //!
-//! The core names the values and the kit slug each needs, never the kit's
-//! code: which kits apply comes through `KitPresence` (ADR-0079).
+//! The core names the values, never a kit: the kit a value needs is the
+//! kit's own word (`studio_kit_ports::org::CiKit`, submitted from the Gitea
+//! kit's module), and which kits apply comes through `KitPresence`
+//! (ADR-0079).
 
 use std::sync::Arc;
 
@@ -29,9 +31,6 @@ use super::logo::SERVICE_SUBJECT_ID;
 /// The metadata type the choice is kept under, on the organization's tenant.
 pub const CI_METADATA_TYPE: &str =
     "gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.ci.v1~";
-
-/// The kit that brings Gitea, its runners and Gitea Actions (ADR-0090 §1).
-pub const GITEA_KIT: &str = "gitea";
 
 /// The privilege that lets an organization's role choose its CI: the one
 /// that manages its environments and builds (`environments::MANAGE_PRIVILEGE`).
@@ -67,11 +66,13 @@ impl Ci {
             .find(|c| c.as_str().eq_ignore_ascii_case(raw))
     }
 
-    /// The kit that must apply to the organization for this choice.
+    /// The kit that must apply to the organization for this choice, as the
+    /// kit that brings it says (`studio_kit_ports::org::CiKit`). `None` for
+    /// Studio's own CI, which needs none.
     pub fn requires_kit(self) -> Option<&'static str> {
         match self {
             Ci::Studio => None,
-            Ci::GiteaActions => Some(GITEA_KIT),
+            other => studio_kit_ports::org::ci_kit(other.as_str()),
         }
     }
 
@@ -85,10 +86,14 @@ impl Ci {
         }
     }
 
-    /// Whether this choice may be made where `kits` apply.
+    /// Whether this choice may be made where `kits` apply. A CI no linked
+    /// kit brings is never available.
     pub fn available(self, kits: &[String]) -> bool {
-        self.requires_kit()
-            .is_none_or(|kit| kits.iter().any(|k| k == kit))
+        match (self, self.requires_kit()) {
+            (Ci::Studio, _) => true,
+            (_, Some(kit)) => kits.iter().any(|k| k == kit),
+            (_, None) => false,
+        }
     }
 }
 
@@ -144,13 +149,19 @@ pub fn view(stored: Ci, kits: &[String]) -> CiView {
 /// May `ci` be chosen where `kits` apply? The refusal says which kit is
 /// missing.
 pub fn check(ci: Ci, kits: &[String]) -> Result<(), String> {
-    match ci.requires_kit() {
-        Some(kit) if !ci.available(kits) => Err(format!(
+    if ci.available(kits) {
+        return Ok(());
+    }
+    Err(match ci.requires_kit() {
+        Some(kit) => format!(
             "`{}` needs the `{kit}` kit, which is not installed for this organization",
             ci.as_str()
-        )),
-        _ => Ok(()),
-    }
+        ),
+        None => format!(
+            "`{}` needs a kit this installation does not have",
+            ci.as_str()
+        ),
+    })
 }
 
 /// The stored row. The value is kept as written, so a value a newer Studio
@@ -224,6 +235,34 @@ pub async fn write(am: &Arc<dyn AccountManagementClient>, org: Uuid, ci: Ci) -> 
         .await
         .map(|_| ())
         .map_err(|e| anyhow!("cannot keep the organization's CI: {e}"))
+}
+
+/// [`studio_kit_ports::org::OrganizationCi`] over account-management and
+/// studio-kits: the build place a project's build configuration starts from,
+/// for the gear that keeps it (ADR-0090 §4).
+pub struct CiReader {
+    pub am: Arc<dyn AccountManagementClient>,
+    pub hub: Arc<toolkit::client_hub::ClientHub>,
+}
+
+#[async_trait::async_trait]
+impl studio_kit_ports::org::OrganizationCi for CiReader {
+    async fn build_on_default(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> anyhow::Result<Option<String>> {
+        let Some(org) = super::sdk::organization_of(self.am.as_ref(), ctx, tenant).await else {
+            return Ok(None);
+        };
+        let stored = read(&self.am, org).await?;
+        // Without studio-kits no kit applies: Studio's own CI is in force.
+        let kits = match self.hub.get::<dyn crate::kit_registry::port::KitPresence>() {
+            Ok(presence) => presence.effective(ctx, org).await.unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
+        Ok(Some(view(stored, &kits).effective.build_on().to_owned()))
+    }
 }
 
 #[cfg(test)]

@@ -13,6 +13,19 @@ kit pins too.
 
 ## [Unreleased]
 
+Additions for the Gitea kit (ADR-0090 phase 2):
+
+- `git_space`: the Git space port. `GitSpaceProvider` (an organization's
+  status and request, the platform administrator's requests, decision and
+  settings, and the ready space), registered on the ClientHub by the kit that
+  provides Git spaces and asked by the core's Git space routes and tools;
+  `SpaceStatus`, `SpaceRequest`, `SpaceProgress`, `SpaceSettings`,
+  `SpaceInstallation`, `SpaceDecision`, `SpaceRefusal` and the request
+  statuses.
+- `org::OrganizationCi`: the `build_on` kind a project's build configuration
+  starts from, read from its organization's CI (ADR-0090 §4); filled by the
+  core's studio-organizations.
+
 ## [0.2.0] - not yet tagged
 
 The next release, not tagged yet: it waits for the kits that need it to
