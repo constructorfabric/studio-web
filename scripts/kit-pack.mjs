@@ -33,7 +33,9 @@
 // packed `kit.json` and at the top of each packed `mfe-manifest.json`, which
 // the backend hands the shell as it is. The shell refuses a bundle built
 // outside the contract's range of a module it shares (`kitShared.ts`), and so
-// does this pack, earlier.
+// does this pack, earlier. The kit's `studio` range goes at the top of each
+// packed `mfe-manifest.json` as well (`kit_studio`), which the shell holds
+// against the Studio version it was built with (`kitStudio.ts`).
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -194,6 +196,11 @@ for (const { name, dir } of bundles) {
   packed.push(`mfe/${name}`);
   console.log(`kit-pack: mfe/${name}: ${files} files`);
 
+  /** What the shell reads at the top of the bundle's `mfe-manifest.json`. */
+  const stamped = {};
+  // The kit's `studio` range, so the shell holds the bundle against the
+  // Studio it runs in too (`kitStudio.ts`), not only the backend at install.
+  if (typeof manifest.studio === 'string') stamped.kit_studio = manifest.studio;
   if (modules) {
     const pkgDir = packageDirOf(dir, kitDir);
     const versions = pkgDir ? builtAgainst(pkgDir, modules) : {};
@@ -210,11 +217,14 @@ for (const { name, dir } of bundles) {
       }
       kitShared[module] = version;
     }
+    stamped.kit_shared = versions;
+    console.log(`kit-pack: mfe/${name}: built against ${Object.keys(versions).length} shared modules`);
+  }
+  if (Object.keys(stamped).length > 0) {
     const bundleManifest = join(target, 'mfe-manifest.json');
     const parsed = readJson(bundleManifest);
     if (!parsed) fail(`${name}/mfe-manifest.json is not JSON`);
-    writeFileSync(bundleManifest, `${JSON.stringify({ ...parsed, kit_shared: versions })}\n`);
-    console.log(`kit-pack: mfe/${name}: built against ${Object.keys(versions).length} shared modules`);
+    writeFileSync(bundleManifest, `${JSON.stringify({ ...parsed, ...stamped })}\n`);
   }
 }
 

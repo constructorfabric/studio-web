@@ -31,6 +31,10 @@ use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kit
 use project_lifecycle_kit as _; // the Project lifecycle kit's function, a project's phase, mounted on studio-kits (kit runtime)
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository
+// Every kit crate Cargo.toml depends on, the ones above and any taken as a git
+// dependency pinned to a tag (#1200): `build.rs` writes one `use` per crate
+// (`build/kit_crates.rs`), so adding a kit to the build is one Cargo.toml line.
+include!(concat!(env!("OUT_DIR"), "/linked_kits.rs"));
 
 // Dev auth plugins (static tokens; swap for OIDC plugins in production)
 use oidc_authn_plugin as _; // real login (config/oidc.yaml profile)
@@ -79,3 +83,8 @@ use graph_storage as _;
 
 #[cfg(feature = "github-mirror")]
 use github_mirror as _;
+
+// How `build.rs` finds the kit crates, tested here (it runs no tests itself).
+#[cfg(test)]
+#[path = "../build/kit_crates.rs"]
+mod kit_crates;

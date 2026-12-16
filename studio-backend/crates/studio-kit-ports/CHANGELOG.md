@@ -81,6 +81,11 @@ a project's phase and every project's phase in an organization:
   from the core (which re-exports it); the kit registers it on the
   ClientHub, studio-organizations' rollups read it.
 
+A kit crate taken by Studio as a git dependency pinned to a tag (#1200):
+
+- `composition::LinkedKit` and `composition::linked_kits`: a kit's crate
+  registers its own `kit.json`, which Studio reads as a built-in kit's.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

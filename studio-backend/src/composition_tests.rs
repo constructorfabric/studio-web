@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use super::{
     Composition, EDITION_GLASSHOUSE, EDITION_STUDIO, EDITIONS, KitGear, edition_from_vendor,
-    edition_kits, from_vendor, gear_on, gears_off, kit_available, kit_editions, kit_of, kit_on,
-    known_kits, with,
+    edition_kits, from_vendor, from_vendor_outside, gear_on, gears_off, kit_available,
+    kit_editions, kit_of, kit_on, known_kits, with,
 };
 
 /// Each kit gear and the kit it belongs to (ADR-0079 §7).
@@ -693,4 +693,23 @@ fn vendor_code_builds_without_project_product() {
         assert!(super::kits_of("studio-organizations").is_empty());
         assert!(gear_on("studio-organizations"));
     });
+}
+
+/// #1200: a linked kit whose `kit.json` `studio` range does not admit this
+/// Studio (a kit crate taken at a tag built for another) does not run, even
+/// where the setting names it; the others run as the setting says.
+#[test]
+fn a_linked_kit_built_for_another_studio_does_not_run() {
+    let outside = vec!["mna".to_owned()];
+    for section in [
+        None,
+        Some(json!({ "kits": { "enabled": ["mna", "project-git"] } })),
+    ] {
+        let composition = from_vendor_outside(section.as_ref(), &outside).unwrap();
+        assert!(!composition.kit_on("mna"), "{section:?}");
+        assert!(composition.off().contains(&"mna".to_owned()));
+        assert!(composition.kit_on("project-git"), "{section:?}");
+    }
+    // In this build every linked kit is built for this Studio.
+    assert!(crate::kit_registry::builtin_outside_studio_range().is_empty());
 }

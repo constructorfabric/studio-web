@@ -41,6 +41,31 @@ pub struct ApiDomain(pub &'static str);
 
 inventory::collect!(ApiDomain);
 
+/// A kit's `kit.json`, compiled into the kit's own crate and registered
+/// there, so Studio reads it as it reads a built-in kit's (#1200). This is
+/// how a kit crate taken as a git dependency, pinned to a tag, brings its
+/// manifest: Studio's tree has no `kits/<slug>/kit.json` for it.
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::composition::LinkedKit { kit_json: include_str!("../../kit.json") }
+/// }
+/// ```
+///
+/// A slug the core already compiles in is read from the core's copy; the
+/// registration then changes nothing.
+pub struct LinkedKit {
+    /// The `kit.json`, as written.
+    pub kit_json: &'static str,
+}
+
+inventory::collect!(LinkedKit);
+
+/// Every kit manifest this build links ([`LinkedKit`]), in no fixed order.
+pub fn linked_kits() -> impl Iterator<Item = &'static str> {
+    inventory::iter::<LinkedKit>.into_iter().map(|k| k.kit_json)
+}
+
 /// What the core answers for a gear, submitted once, by the core:
 /// `inventory::submit! { Composition { gear_on, stands_down } }`.
 pub struct Composition {
