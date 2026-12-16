@@ -267,7 +267,14 @@ const http = require("http");
 const net = require("net");
 const TOKEN = process.env.STUDIO_SESSION_TOKEN || "";
 const TARGET = { host: "127.0.0.1", port: 3004 };
-const COOKIE = "studio_session_token";
+// One cookie name per workspace. The cookie is `Path=/` on the portal's host
+// (the gate cannot see the `/studio/{id}/` mount it is served under), and a
+// cookie is keyed by name, host and path only, never by port: under one shared
+// name, opening a second project's IDE in the same browser replaced the first
+// one's cookie, and the first IDE's socket was refused from then on, retrying
+// forever. A session without a workspace id keeps the old name.
+const WORKSPACE_KEY = (process.env.STUDIO_WORKSPACE_ID || "").replace(/[^A-Za-z0-9]/g, "");
+const COOKIE = WORKSPACE_KEY ? `studio_session_token_${WORKSPACE_KEY}` : "studio_session_token";
 // The gate is the session's only way in. One broken connection must cost that
 // connection, not every connection after it: log it and keep serving.
 process.on("uncaughtException", (error) => {
