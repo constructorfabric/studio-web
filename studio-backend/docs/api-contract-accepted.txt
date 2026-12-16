@@ -2633,6 +2633,7 @@ response	GET /studio-connector/v1/sources/{}/sharing	share_mode	String	always
 response	GET /studio-connector/v1/sources/{}/sharing	source	String	always
 response	GET /studio-dependency-map/v1/map	edges	Vec<{}>	always
 response	GET /studio-dependency-map/v1/map	edges.from	String	always
+response	GET /studio-dependency-map/v1/map	edges.inferred	bool	always
 response	GET /studio-dependency-map/v1/map	edges.kind	String	always
 response	GET /studio-dependency-map/v1/map	edges.to	String	always
 response	GET /studio-dependency-map/v1/map	edges.via	String	always
@@ -2641,6 +2642,7 @@ response	GET /studio-dependency-map/v1/map	nodes.build	Vec<{}>	always
 response	GET /studio-dependency-map/v1/map	nodes.build.path	String	always
 response	GET /studio-dependency-map/v1/map	nodes.build.repo	String	always
 response	GET /studio-dependency-map/v1/map	nodes.build.role	String	always
+response	GET /studio-dependency-map/v1/map	nodes.built_as	String	optional
 response	GET /studio-dependency-map/v1/map	nodes.deploy	Vec<{}>	always
 response	GET /studio-dependency-map/v1/map	nodes.deploy.path	String	always
 response	GET /studio-dependency-map/v1/map	nodes.deploy.repo	String	always
@@ -2654,12 +2656,15 @@ response	GET /studio-dependency-map/v1/map	nodes.files	Vec<{}>	always
 response	GET /studio-dependency-map/v1/map	nodes.files.path	String	always
 response	GET /studio-dependency-map/v1/map	nodes.files.repo	String	always
 response	GET /studio-dependency-map/v1/map	nodes.files.role	String	always
+response	GET /studio-dependency-map/v1/map	nodes.how	Vec<String>	always
 response	GET /studio-dependency-map/v1/map	nodes.id	String	always
+response	GET /studio-dependency-map/v1/map	nodes.infrastructure	Vec<String>	always
 response	GET /studio-dependency-map/v1/map	nodes.kind	String	always
 response	GET /studio-dependency-map/v1/map	nodes.name	String	always
 response	GET /studio-dependency-map/v1/map	nodes.path	String	always
 response	GET /studio-dependency-map/v1/map	nodes.repo	String	always
 response	GET /studio-dependency-map/v1/map	nodes.stack	Vec<String>	always
+response	GET /studio-dependency-map/v1/map	overview	Vec<String>	always
 response	GET /studio-dependency-map/v1/map	project_id	String	always
 response	GET /studio-dependency-map/v1/map	repositories	Vec<{}>	always
 response	GET /studio-dependency-map/v1/map	repositories.commit	String	optional
@@ -2680,6 +2685,7 @@ response	GET /studio-dependency-map/v1/map	summary.text	String	optional
 response	GET /studio-dependency-map/v1/map	summary.title	String	optional
 response	GET /studio-dependency-map/v1/node	edges	Vec<{}>	always
 response	GET /studio-dependency-map/v1/node	edges.from	String	always
+response	GET /studio-dependency-map/v1/node	edges.inferred	bool	always
 response	GET /studio-dependency-map/v1/node	edges.kind	String	always
 response	GET /studio-dependency-map/v1/node	edges.to	String	always
 response	GET /studio-dependency-map/v1/node	edges.via	String	always
@@ -2688,6 +2694,7 @@ response	GET /studio-dependency-map/v1/node	neighbors.build	Vec<{}>	always
 response	GET /studio-dependency-map/v1/node	neighbors.build.path	String	always
 response	GET /studio-dependency-map/v1/node	neighbors.build.repo	String	always
 response	GET /studio-dependency-map/v1/node	neighbors.build.role	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.built_as	String	optional
 response	GET /studio-dependency-map/v1/node	neighbors.deploy	Vec<{}>	always
 response	GET /studio-dependency-map/v1/node	neighbors.deploy.path	String	always
 response	GET /studio-dependency-map/v1/node	neighbors.deploy.repo	String	always
@@ -2701,7 +2708,9 @@ response	GET /studio-dependency-map/v1/node	neighbors.files	Vec<{}>	always
 response	GET /studio-dependency-map/v1/node	neighbors.files.path	String	always
 response	GET /studio-dependency-map/v1/node	neighbors.files.repo	String	always
 response	GET /studio-dependency-map/v1/node	neighbors.files.role	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.how	Vec<String>	always
 response	GET /studio-dependency-map/v1/node	neighbors.id	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.infrastructure	Vec<String>	always
 response	GET /studio-dependency-map/v1/node	neighbors.kind	String	always
 response	GET /studio-dependency-map/v1/node	neighbors.name	String	always
 response	GET /studio-dependency-map/v1/node	neighbors.path	String	always
@@ -2712,6 +2721,7 @@ response	GET /studio-dependency-map/v1/node	node.build	Vec<{}>	always
 response	GET /studio-dependency-map/v1/node	node.build.path	String	always
 response	GET /studio-dependency-map/v1/node	node.build.repo	String	always
 response	GET /studio-dependency-map/v1/node	node.build.role	String	always
+response	GET /studio-dependency-map/v1/node	node.built_as	String	optional
 response	GET /studio-dependency-map/v1/node	node.deploy	Vec<{}>	always
 response	GET /studio-dependency-map/v1/node	node.deploy.path	String	always
 response	GET /studio-dependency-map/v1/node	node.deploy.repo	String	always
@@ -2725,7 +2735,9 @@ response	GET /studio-dependency-map/v1/node	node.files	Vec<{}>	always
 response	GET /studio-dependency-map/v1/node	node.files.path	String	always
 response	GET /studio-dependency-map/v1/node	node.files.repo	String	always
 response	GET /studio-dependency-map/v1/node	node.files.role	String	always
+response	GET /studio-dependency-map/v1/node	node.how	Vec<String>	always
 response	GET /studio-dependency-map/v1/node	node.id	String	always
+response	GET /studio-dependency-map/v1/node	node.infrastructure	Vec<String>	always
 response	GET /studio-dependency-map/v1/node	node.kind	String	always
 response	GET /studio-dependency-map/v1/node	node.name	String	always
 response	GET /studio-dependency-map/v1/node	node.path	String	always

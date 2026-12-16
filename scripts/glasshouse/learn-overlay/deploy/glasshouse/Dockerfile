@@ -113,8 +113,11 @@ ENV UPSTREAM_ORIGIN=https://dev-constructor.dev \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
 COPY --from=build --chown=101:101 /out /usr/share/nginx/html
-COPY --chmod=0644 deploy/glasshouse/nginx/default.conf.template deploy/glasshouse/nginx/learn-upstream.inc.template /etc/nginx/templates/
-COPY --chmod=0644 deploy/glasshouse/nginx/signin.html /usr/share/nginx/html/fragments-playground/_signin/index.html
+# 0755, not 0644: COPY --chmod gives the directories it creates the same mode,
+# and nginx (uid 101) cannot enter a 0644 directory: the templates were never
+# rendered and /_signin/ answered 403.
+COPY --chmod=0755 deploy/glasshouse/nginx/default.conf.template deploy/glasshouse/nginx/learn-upstream.inc.template /etc/nginx/templates/
+COPY --chmod=0755 deploy/glasshouse/nginx/signin.html /usr/share/nginx/html/fragments-playground/_signin/index.html
 COPY --chmod=0755 deploy/glasshouse/nginx/18-learn-preview.envsh /docker-entrypoint.d/18-learn-preview.envsh
 
 EXPOSE 8080
