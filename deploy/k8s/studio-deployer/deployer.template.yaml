@@ -1,0 +1,74 @@
+# The Role the Studio Delivery workflow deploys with, applied once per
+# namespace by a cluster administrator (studio-dev, studio-test, ...):
+#
+#   NAMESPACE=studio-test envsubst < deployer.template.yaml \
+#     | kubectl --kubeconfig /path/to/admin.kubeconfig apply -f -
+#
+# The ServiceAccount `studio-deployer` and its token are the namespace's
+# KUBE_CONFIG_B64 (deploy/README.md, "GitHub deployment"). This is the Role as
+# it stands in studio-test; it was applied by hand before it was written down
+# here.
+#
+# What it deliberately cannot do: administer RBAC, write a ResourceQuota or a
+# LimitRange, exec into a pod, or create a DaemonSet. The first two are opt-in
+# Roles of their own, granted where the environment's values need them:
+#   - sessions-rbac.template.yaml, where the chart renders the IDE session
+#     Role (backend.sessions.rbac.create: true);
+#   - studio-deployer-capacity (deploy/README.md), where capacity.enabled;
+#   - infra-cnpg.template.yaml, where "3. Deploy Infrastructure" runs as this
+#     account (its CloudNativePG Cluster, ImageCatalog and Database).
+# This Role alone deploys Services; Deploy Infrastructure also needs the last.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: studio-deployer
+  namespace: ${NAMESPACE}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: studio-deployer
+  namespace: ${NAMESPACE}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets", "services", "serviceaccounts", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: studio-deployer
+  namespace: ${NAMESPACE}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: studio-deployer
+subjects:
+  - kind: ServiceAccount
+    name: studio-deployer
+    namespace: ${NAMESPACE}

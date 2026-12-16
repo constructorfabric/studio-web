@@ -1,0 +1,37 @@
+# Lets `studio-deployer` run "3. Deploy Infrastructure": that job applies
+# deploy/k8s/cloudnative-pg/<env>-cluster.template.yaml (an ImageCatalog, the
+# CloudNativePG Cluster, a Database, a NetworkPolicy), waits for the Cluster
+# to be healthy and reads its managed-role status. Its access step refuses to
+# start without `get` and `patch` on clusters.postgresql.cnpg.io.
+#
+#   NAMESPACE=studio-test envsubst < infra-cnpg.template.yaml \
+#     | kubectl --kubeconfig /path/to/admin.kubeconfig apply -f -
+#
+# Opt-in, like the session and capacity Roles: a namespace whose PostgreSQL
+# and Keycloak are reconciled by hand needs none of it. NOT applied to
+# studio-dev or studio-test as of 2026-12-16; there an administrator runs the
+# infrastructure step. No `delete`: the workflow never removes a cluster, and
+# a deployer that could would hold every gear's data in one verb.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: studio-deployer-infra
+  namespace: ${NAMESPACE}
+rules:
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters", "imagecatalogs", "databases"]
+    verbs: ["get", "list", "watch", "create", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: studio-deployer-infra
+  namespace: ${NAMESPACE}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: studio-deployer-infra
+subjects:
+  - kind: ServiceAccount
+    name: studio-deployer
+    namespace: ${NAMESPACE}
