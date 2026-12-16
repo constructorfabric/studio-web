@@ -1223,7 +1223,8 @@ for a digest until #1159. Three additions make that usable:
   the Specs kit's detectors: studio-documents, still the core crate's, queues
   a batch and its runs record through `spec_quality`),
   `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21),
-  `kits/ide/backend` (studio-theia, the IDE kit);
+  `kits/ide/backend` (studio-theia, the IDE kit),
+  `kits/project-git/backend` (studio-git, the Project Git kit);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is

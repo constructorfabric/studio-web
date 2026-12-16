@@ -2716,6 +2716,7 @@ dependencies = [
  "mimalloc",
  "mna-kit",
  "org-costs-kit",
+ "project-git-kit",
  "project-lifecycle-kit",
  "project-specs-kit",
  "regex",
@@ -6552,6 +6553,36 @@ dependencies = [
  "syn 2.0.119",
  "version_check",
  "yansi",
+]
+
+[[package]]
+name = "project-git-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-authn-resolver",
+ "cf-gears-authn-resolver-sdk",
+ "cf-gears-credstore",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "futures-util",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

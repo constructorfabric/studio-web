@@ -23,6 +23,7 @@ mod frontx;
 mod gear_match;
 mod gear_roots;
 mod gearbox;
+mod git_relay; // the gear corpus's Git smart-HTTP relay (ADR-0027)
 mod infra_gdl;
 mod kind;
 mod mcp;

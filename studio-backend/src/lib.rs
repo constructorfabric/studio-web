@@ -31,7 +31,6 @@ mod domain_model; // store the Studio domain model as GTS types in the graph; cr
 mod environments;
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
-mod git_proxy; // studio-git: the Git remote a desktop session clones from (ADR-0027)
 // The Gitea kit's gear: the Gitea driver and Git spaces on Gitea, from the
 // kit's own folder (ADR-0090 §1, `kits_layout`).
 #[path = "../../kits/gitea/backend/gitea/mod.rs"]
@@ -510,7 +509,6 @@ mod operation_docs_tests {
         ),
         ("connectors", include_str!("connectors/rest.rs")),
         ("documents", include_str!("documents/rest.rs")),
-        ("git_proxy", include_str!("git_proxy/rest.rs")),
         ("domain_model", include_str!("domain_model/rest.rs")),
         (
             "identity_directory",
@@ -560,6 +558,10 @@ mod operation_docs_tests {
         ("studio_session", include_str!("studio_session/rest.rs")),
         ("tasks", include_str!("tasks/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
+        (
+            "project-git-kit",
+            include_str!("../../kits/project-git/backend/src/rest.rs"),
+        ),
         (
             "vendor-code-kit",
             include_str!("../../kits/vendor-code/backend/src/rest.rs"),

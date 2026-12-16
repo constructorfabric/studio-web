@@ -45,6 +45,40 @@ fn inventory_entries() -> Vec<serde_json::Value> {
     }
     out
 }
+// A push through Studio's Git remote that went through: the organization's
+// component registry reads the pushed project again (ADR-0041), through the
+// Git port's push listeners (`studio_kit_ports::git::PushListener`).
+inventory::submit! {
+    studio_kit_ports::git::PushListener {
+        gear: "studio-components-catalog",
+        pushed: refresh_registry_after_push,
+    }
+}
+
+/// Queue a `catalog.registry` walk of the pushed project, which reads only
+/// the repositories whose files moved. Best effort: the push has already
+/// succeeded.
+fn refresh_registry_after_push(
+    hub: std::sync::Arc<toolkit::client_hub::ClientHub>,
+    ctx: toolkit_security::SecurityContext,
+    pushed: studio_kit_ports::git::Pushed,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(async move {
+        let Ok(registry) = hub.get::<dyn port::Registry>() else {
+            return;
+        };
+        let (project_id, org) = (pushed.project, pushed.organization);
+        match registry.queue_refresh(&ctx, org, &[project_id]).await {
+            Ok(run_id) => {
+                tracing::info!(%project_id, %org, %run_id, "studio-components-catalog: a push refreshes the component registry");
+            }
+            Err(error) => {
+                tracing::warn!(%project_id, %org, error = %format!("{error:#}"), "studio-components-catalog: a push could not queue a registry refresh");
+            }
+        }
+    })
+}
+
 mod ownership;
 pub mod port;
 mod project_components; // a project's components, derived when its repositories sync

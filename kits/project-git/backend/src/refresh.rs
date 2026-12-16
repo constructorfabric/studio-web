@@ -6,41 +6,32 @@
 //! run its Re-sync button would queue, under the same partition key, so the two
 //! never race on one checkout.
 //!
-//! The run is built from the project's record of its repositories
-//! (`project_sources`), with the connection by id, exactly as the portal builds
-//! it. A push to a repository through a connection the member cannot see
-//! refreshes nothing. The push itself has already succeeded.
-
-use std::collections::HashMap;
+//! The run is built from the project's record of its repositories, with the
+//! connection by id, exactly as the portal builds it (the core reads both:
+//! `studio_kit_ports::git::ProjectRemotes`). A push to a repository through a
+//! connection the member cannot see refreshes nothing. The push itself has
+//! already succeeded.
 
 use uuid::Uuid;
 
-use crate::artifact_ingest::IngestPayload;
-use crate::project_sources::{ProjectSource, same_repository};
+use studio_kit_ports::git::PushedSource;
+pub use studio_kit_ports::git::SyncUpstream as Upstream;
 
-/// What a sync needs of a connection. Its token stays behind its reference.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Upstream {
-    pub provider: String,
-    pub base_url: String,
-    pub secret_ref: String,
-}
+use crate::ingest::IngestPayload;
 
-/// The syncs a push to `pushed_url` asks for: one per source of the project
-/// that names that repository through a connection the member can see — the
-/// same payload the portal's Re-sync sends for it.
+/// The syncs a push asks for: one per source of the project that names the
+/// pushed repository through a connection the member can see and the
+/// organization owns ([`studio_kit_ports::git::ProjectRemotes::pushed_sources`])
+/// -- the same payload the portal's Re-sync sends for it.
 pub fn runs_for_push(
     project_id: Uuid,
     workspace_id: Option<Uuid>,
-    sources: &[ProjectSource],
-    connections: &HashMap<Uuid, Upstream>,
-    pushed_url: &str,
+    pushed: &[PushedSource],
 ) -> Vec<IngestPayload> {
-    sources
+    pushed
         .iter()
-        .filter(|source| same_repository(&source.clone_url, pushed_url))
         .filter_map(|source| {
-            let upstream = connections.get(&source.connection_id?)?;
+            let upstream = source.upstream.as_ref()?;
             Some(run_for(
                 project_id,
                 workspace_id,
@@ -86,35 +77,20 @@ pub fn run_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project_sources::parse;
-    use serde_json::json;
 
-    const CONNECTION: &str = "7b0d4c4e-8a51-4f7e-9a53-2f3c1c1f5a10";
-
-    fn connections() -> HashMap<Uuid, Upstream> {
-        HashMap::from([(
-            Uuid::parse_str(CONNECTION).unwrap(),
-            Upstream {
-                provider: "github".into(),
-                base_url: String::new(),
-                secret_ref: "studio/github-token".into(),
-            },
-        )])
+    fn upstream() -> Upstream {
+        Upstream {
+            provider: "github".into(),
+            base_url: String::new(),
+            secret_ref: "studio/github-token".into(),
+        }
     }
 
-    fn config() -> serde_json::Value {
-        json!({
-            "mode": "modernize",
-            "sources": [
-                { "connection_id": CONNECTION, "full_path": "acme/api",
-                  "clone_url": "https://github.com/acme/api.git" },
-                { "connection_id": CONNECTION, "full_path": "acme/web",
-                  "clone_url": "https://github.com/acme/web.git" },
-                { "connection_id": "not-a-uuid", "full_path": "acme/x",
-                  "clone_url": "https://github.com/acme/x.git" },
-                { "connection_id": CONNECTION, "full_path": "acme/y" }
-            ]
-        })
+    fn pushed(full_path: &str, upstream: Option<Upstream>) -> PushedSource {
+        PushedSource {
+            full_path: full_path.into(),
+            upstream,
+        }
     }
 
     #[test]
@@ -133,9 +109,7 @@ mod tests {
         let runs = runs_for_push(
             project,
             Some(workspace),
-            &parse(&config()),
-            &connections(),
-            "https://github.com/acme/web",
+            &[pushed("acme/web", Some(upstream()))],
         );
         assert_eq!(runs.len(), 1);
         let run = &runs[0];
@@ -159,39 +133,9 @@ mod tests {
     }
 
     #[test]
-    fn a_push_nobody_seeded_from_or_through_an_unseen_connection_syncs_nothing() {
-        let sources = parse(&config());
+    fn a_source_without_a_connection_it_may_sync_through_syncs_nothing() {
         let project = Uuid::new_v4();
-        assert!(
-            runs_for_push(
-                project,
-                None,
-                &sources,
-                &connections(),
-                "https://github.com/acme/other"
-            )
-            .is_empty()
-        );
-        assert!(
-            runs_for_push(
-                project,
-                None,
-                &sources,
-                &HashMap::new(),
-                "https://github.com/acme/api"
-            )
-            .is_empty()
-        );
-        // A source whose connection id does not read names no connection.
-        assert!(
-            runs_for_push(
-                project,
-                None,
-                &sources,
-                &connections(),
-                "https://github.com/acme/x"
-            )
-            .is_empty()
-        );
+        assert!(runs_for_push(project, None, &[]).is_empty());
+        assert!(runs_for_push(project, None, &[pushed("acme/api", None)]).is_empty());
     }
 }

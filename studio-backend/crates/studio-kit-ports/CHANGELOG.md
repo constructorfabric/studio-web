@@ -207,6 +207,22 @@ For the IDE kit's crate (`ide-kit`, the studio-theia gear):
 - `project`: `ProjectKitParts` and `PathStage`, moved from the core's
   studio-organizations.
 
+For the Project Git kit's crate (`project-git-kit`, the studio-git gear):
+
+- `clones`: `CloneOutcomes` and its types (`CloneChannel`, `CloneAction`,
+  `CloneCause`, `CloneFailure`, `CloneOutcome`, `clone_order`), moved from
+  the core (`clone_outcomes`, which re-exports them), for the Project Git
+  kit's crate (`project-git-kit`).
+- `git`: `ProjectRemotes` (a project's Git sources as Studio's Git remote
+  serves them, the sources a push went to with the connection each syncs
+  through, the project's organization, the caller acting in it, a checkout's
+  branches brought up to the host, the "not owned" text; filled by the
+  core's studio-organizations), with `RemoteSource` and `NoToken` (moved
+  from the core's `project_sources`, which re-exports them), `PushedSource`,
+  `SyncUpstream` and `HeadsRefreshed`; `PushListener`, `Pushed` and
+  `push_listeners`, who looks again at a project after a push.
+- `gate`: the one above; its users name `gate::gate_api`.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

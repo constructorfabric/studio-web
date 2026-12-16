@@ -1048,7 +1048,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // Insight (ADR-0079 §7): studio-insight, the crate in
     // `kits/insight/backend/` (insight-kit).
     include_str!("../../../kits/insight/kit.json"),
-    include_str!("builtin/project-git.kit.json"),
+    // Its folder is `kits/project-git/` (the studio-git gear).
+    include_str!("../../../kits/project-git/kit.json"),
 ];
 
 /// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order,

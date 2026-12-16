@@ -1,11 +1,11 @@
 //! What the proxy decides without the network: where a request goes upstream,
 //! and what credential it came with. Kept apart from `rest` so each decision
-//! is a plain function with a test. Which sources a project has is
-//! `project_sources`.
+//! is a plain function with a test. Which sources a project has is the
+//! core's (`studio_kit_ports::git::ProjectRemotes`).
 
 use base64::Engine;
 
-pub use crate::project_sources::{NoToken, Source};
+pub use studio_kit_ports::git::{NoToken, RemoteSource as Source};
 
 /// The two Git services the smart-HTTP protocol names in `info/refs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,16 +62,6 @@ pub fn presented_token(authorization: Option<&str>) -> Option<String> {
     let decoded = String::from_utf8(decoded).ok()?;
     let (_, password) = decoded.split_once(':')?;
     (!password.is_empty()).then(|| password.to_owned())
-}
-
-/// What `git` prints for a source whose connection is held outside the
-/// project's organization ([`Source::held_outside`]).
-pub fn not_owned_text(holder: uuid::Uuid) -> String {
-    use crate::connectors::sdk::ownership::{CONNECTION_NOT_OWNED, NOT_OWNED_HINT, whose};
-    format!(
-        "{CONNECTION_NOT_OWNED}: this source's connection is held by {}, outside the project's organization. {NOT_OWNED_HINT}",
-        whose(holder)
-    )
 }
 
 /// Basic credentials for the source host: the token as the password, the way
@@ -133,14 +123,6 @@ mod tests {
         );
         assert_eq!(presented_token(Some(&empty)), None);
         assert_eq!(presented_token(Some("Digest abc")), None);
-    }
-
-    #[test]
-    fn a_source_held_outside_the_organization_says_whose_and_what_to_do() {
-        let text = not_owned_text(uuid::Uuid::from_u128(1));
-        assert!(text.starts_with("CONNECTION_NOT_OWNED"), "{text}");
-        assert!(text.contains("the platform's root"), "{text}");
-        assert!(text.contains("organization-scope connection of your own"));
     }
 
     #[test]

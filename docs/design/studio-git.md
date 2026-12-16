@@ -11,7 +11,8 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-git-proxy`. The product-level
 view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/git_proxy/`](../../studio-backend/src/git_proxy/).
+[`kits/project-git/backend/`](../../kits/project-git/backend/), the Project
+Git kit's crate `project-git-kit` (ADR-0079 §7).
 
 ## Table of Contents
 
@@ -51,7 +52,7 @@ built from is the pushed tree.
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-studio-nfr-credential-isolation` | No Git token on a member's machine or in a response | `cpt-studio-component-git-proxy` | The source host's URL and token never leave the backend: the listing returns a gateway path and whether a token is attached; the token is added upstream and the caller's `Authorization` is never forwarded | `git_proxy` unit tests (`sources.rs`, `refresh.rs`) in the `test-backend` job |
+| `cpt-studio-nfr-credential-isolation` | No Git token on a member's machine or in a response | `cpt-studio-component-git-proxy` | The source host's URL and token never leave the backend: the listing returns a gateway path and whether a token is attached; the token is added upstream and the caller's `Authorization` is never forwarded | `project-git-kit` unit tests (`sources.rs`, `refresh.rs`) in the `test-backend` job |
 | `cpt-studio-nfr-tenant-isolation` | Every allow stays in the caller's tenant subtree | `cpt-studio-component-git-proxy` | The sources are read under the caller's `SecurityContext`; account-management answers only for a tenant the caller reaches | Same |
 
 #### Key ADRs
@@ -147,7 +148,8 @@ and the push refresh never syncs through such a connection.
 
 A **source** is one Git source of a project as a session or a desktop clones
 it: name, clone URL, branch, checkout target and the credstore reference of its
-token (`git_proxy::sources::Source`, shared with `studio-session`). The clone
+token (`studio_kit_ports::git::RemoteSource`, the core's
+`project_sources::Source`, shared with `studio-session`). The clone
 URL and the reference are never returned to a client. A source whose
 connection is personal carries no token reference, because a session several
 people share must not carry it.
@@ -346,4 +348,4 @@ relay (`authenticate_member`, `send_upstream`, `stream_back`), fetch only.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/git_proxy/`](../../studio-backend/src/git_proxy/)
+- **Code**: [`kits/project-git/backend/`](../../kits/project-git/backend/)

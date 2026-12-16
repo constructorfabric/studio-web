@@ -14,6 +14,8 @@
 //!   ([`claims::KitGate`]);
 //! - [`cli`]: a `studio-backend` subcommand a kit brings
 //!   ([`cli::CliCommand`]), run before the configuration is read;
+//! - [`clones`]: how a clone or fetch of a project's source went
+//!   ([`clones::CloneOutcomes`]);
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),
 //!   the API domain it serves ([`composition::ApiDomain`]), and whether it
 //!   starts in this deployment ([`composition::gear_on`],
@@ -35,7 +37,9 @@
 //!   repositories, asked by a catalogue;
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
-//!   core's studio-connector;
+//!   core's studio-connector; a project's sources as Studio's Git remote
+//!   serves them ([`git::ProjectRemotes`]) and who hears a push
+//!   ([`git::PushListener`]);
 //! - [`git_space`]: an organization's Git space on the installation's Git,
 //!   as the core's Connections and Admin screens ask for it
 //!   ([`git_space::GitSpaceProvider`]), provided by a kit (Gitea's,
@@ -101,6 +105,7 @@ pub mod access;
 pub mod audit;
 pub mod claims;
 pub mod cli;
+pub mod clones;
 pub mod composition;
 pub mod connectors;
 pub mod delivery;

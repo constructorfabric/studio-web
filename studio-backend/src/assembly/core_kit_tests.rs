@@ -45,13 +45,13 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// `kits/project-lifecycle/backend/`, `kits/constructor-research/backend/`,
 /// `kits/assistant/backend/`, `kits/gears-matcher/backend/`,
 /// `kits/insight/backend/`, `kits/project-specs/backend/`,
-/// `kits/org-costs/backend/`, `kits/ide/backend/`, #1201).
+/// `kits/org-costs/backend/`, `kits/ide/backend/`, `kits/project-git/backend/`,
+/// #1201).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
     "documents",
     "environments",
-    "git_proxy",
     "gitea",
     "product",
     "quotas",
@@ -152,6 +152,7 @@ fn a_kit_crate_names_only_the_ports() {
         "project-specs",
         "org-costs",
         "ide",
+        "project-git",
     ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),

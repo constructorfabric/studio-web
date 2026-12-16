@@ -18,13 +18,14 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::outcome::{self, Upstream as HostAnswer};
-use super::refresh::{self, Upstream};
+use super::refresh;
 use super::sources::{self, Service, Source};
-use crate::artifact_ingest::port::{
+use studio_kit_ports::clones::{
     CloneCause, CloneChannel, CloneFailure, CloneOutcome, CloneOutcomes,
 };
-use crate::connectors::sdk::Connectors;
-use crate::pagination::{PageQuery, page_of};
+use studio_kit_ports::git::{ProjectRemotes, Pushed, push_listeners};
+use studio_kit_ports::pagination::{PageQuery, page_of};
+use studio_kit_ports::tasks::{NewRun, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 struct License;
 impl AsRef<str> for License {
@@ -62,21 +63,23 @@ pub struct GitProxy {
     pub authn: Arc<dyn AuthNResolverClient>,
     pub account_management: Arc<dyn AccountManagementClient>,
     pub credstore: Arc<dyn CredStoreClientV1>,
-    /// The connection catalogue, read (never written) to find what a pushed
-    /// repository syncs through.
-    pub connectors: Connectors,
-    /// Where the task queue is found when a push has a sync to queue — per
-    /// push, so this gear does not care whether `studio-tasks` booted first.
+    /// Where the core's ports are found (the project's sources, the task
+    /// queue, clone status) -- per use, so this gear does not care which gear
+    /// booted first.
     pub hub: Arc<ClientHub>,
 }
 
 impl GitProxy {
+    /// The core's reading of a project's sources and connections.
+    fn remotes(&self) -> Option<Arc<dyn ProjectRemotes>> {
+        self.hub.get::<dyn ProjectRemotes>().ok()
+    }
+
     /// The project's Git sources, read under the caller's identity. Reading
     /// its config IS the access decision: account-management answers only for
     /// a tenant the caller reaches.
     async fn sources(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Option<Vec<Source>> {
-        crate::project_sources::git_sources(self.account_management.as_ref(), ctx, workspace_id)
-            .await
+        self.remotes()?.git_sources(ctx, workspace_id).await
     }
 
     async fn token(&self, ctx: &SecurityContext, token_ref: &str) -> Result<String, String> {
@@ -113,26 +116,19 @@ impl GitProxy {
         });
     }
 
-    /// Ask the organization's component registry to read the pushed project
-    /// again (ADR-0041): a `catalog.registry` walk of that one project, which
-    /// reads only the repositories whose files moved. Best effort, like the
-    /// re-sync: the push has already succeeded.
-    async fn refresh_registry_after_push(
+    /// Tell whoever looks again at a project after a push (the component
+    /// registry reads it again, ADR-0041): the Git port's push listeners.
+    /// Best effort, like the re-sync: the push has already succeeded.
+    async fn tell_listeners(
         &self,
         ctx: &SecurityContext,
         project_id: Uuid,
         workspace_id: Option<Uuid>,
     ) {
-        let Ok(registry) = self
-            .hub
-            .get::<dyn crate::components_catalog::port::Registry>()
-        else {
-            return;
-        };
         let Some(workspace_id) = workspace_id else {
             return;
         };
-        let Some(org) = self
+        let Some(organization) = self
             .account_management
             .get_tenant(ctx, workspace_id)
             .await
@@ -140,16 +136,15 @@ impl GitProxy {
             .and_then(|t| t.parent_id)
             .map(|p| p.0)
         else {
-            tracing::info!(%project_id, "studio-git: the pushed project's organization is not visible; the registry is not refreshed");
+            tracing::info!(%project_id, "studio-git: the pushed project's organization is not visible; nobody is told of the push");
             return;
         };
-        match registry.queue_refresh(ctx, org, &[project_id]).await {
-            Ok(run_id) => {
-                tracing::info!(%project_id, %org, %run_id, "studio-git: a push refreshes the component registry");
-            }
-            Err(error) => {
-                tracing::warn!(%project_id, %org, error = %format!("{error:#}"), "studio-git: a push could not queue a registry refresh");
-            }
+        let pushed = Pushed {
+            organization,
+            project: project_id,
+        };
+        for listener in push_listeners() {
+            (listener.pushed)(Arc::clone(&self.hub), ctx.clone(), pushed).await;
         }
     }
 
@@ -161,35 +156,22 @@ impl GitProxy {
     /// a failure is logged.
     async fn refresh_checkout_heads(
         &self,
+        remotes: &dyn ProjectRemotes,
         ctx: &SecurityContext,
         project_id: Uuid,
         repo: &str,
         token: Option<&str>,
     ) {
-        let Ok(checkouts) = self
-            .hub
-            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
-        else {
-            return;
-        };
-        let Some(checkout) = checkouts.checkout_of(ctx, project_id, repo).await else {
-            return;
-        };
-        let (dir, token) = (checkout.dir, token.unwrap_or_default().to_owned());
-        let refreshed = tokio::task::spawn_blocking(move || {
-            // The user name the push went up with (`sources::upstream_authorization`).
-            crate::connectors::sdk::git_checkout::refresh_branch_heads(&dir, "oauth2", &token)
-        })
-        .await;
-        match refreshed {
-            Ok(Ok(done)) => {
+        match remotes
+            .refresh_heads(ctx, project_id, repo, token.unwrap_or_default())
+            .await
+        {
+            Ok(Some(done)) => {
                 tracing::info!(%project_id, repo, updated = done.updated, dropped = done.dropped, "studio-git: a push refreshed the checkout's branches");
             }
-            Ok(Err(error)) => {
-                tracing::warn!(%project_id, repo, error = %format!("{error:#}"), "studio-git: a push could not refresh the checkout's branches");
-            }
+            Ok(None) => {}
             Err(error) => {
-                tracing::warn!(%project_id, repo, %error, "studio-git: the branches refresh after a push did not finish");
+                tracing::warn!(%project_id, repo, error = %format!("{error:#}"), "studio-git: a push could not refresh the checkout's branches");
             }
         }
     }
@@ -214,69 +196,27 @@ impl GitProxy {
             .ok()
             .and_then(|t| t.parent_id)
             .map(|p| p.0);
-        self.refresh_registry_after_push(ctx, project_id, workspace_id)
-            .await;
-        let mut runs = Vec::new();
+        self.tell_listeners(ctx, project_id, workspace_id).await;
+        let Some(remotes) = self.remotes() else {
+            tracing::warn!(%project_id, "studio-git: the project's sources are not readable here; a push re-syncs nothing");
+            return;
+        };
 
         // The project's record of its repositories names each one's
         // connection by id; the pushed source is one of them.
-        if let Some(sources) =
-            crate::project_sources::read(self.account_management.as_ref(), ctx, project_id).await
-        {
-            for source in sources
-                .iter()
-                .filter(|s| crate::project_sources::same_repository(&s.clone_url, &pushed.url))
-            {
-                self.refresh_checkout_heads(ctx, project_id, &source.full_path, token)
-                    .await;
+        let mut runs = Vec::new();
+        if let Some(sources) = remotes.pushed_sources(ctx, project_id, &pushed.url).await {
+            for source in &sources {
+                self.refresh_checkout_heads(
+                    remotes.as_ref(),
+                    ctx,
+                    project_id,
+                    &source.full_path,
+                    token,
+                )
+                .await;
             }
-            let mut connections = std::collections::HashMap::new();
-            for source in sources
-                .iter()
-                .filter(|s| crate::project_sources::same_repository(&s.clone_url, &pushed.url))
-            {
-                let Some(connection_id) = source.connection_id else {
-                    continue;
-                };
-                let Some(connectors) = self.connectors.get() else {
-                    continue;
-                };
-                if let Some((at, c)) = connectors
-                    .nearest_by_id(ctx, project_id, connection_id)
-                    .await
-                {
-                    // The server's checkout is synced with this token: only
-                    // the organization's own (`connectors::sdk::ownership`).
-                    let holder = crate::connectors::sdk::holder_of_row(&c, at);
-                    if let Err(refused) = crate::connectors::sdk::check_owned(
-                        self.account_management.as_ref(),
-                        ctx,
-                        project_id,
-                        project_id,
-                        Some(holder),
-                    )
-                    .await
-                    {
-                        tracing::warn!(%project_id, holder = %refused.holder, "studio-git: a pushed source's connection is not the organization's; not re-synced through it");
-                        continue;
-                    }
-                    connections.insert(
-                        c.id,
-                        Upstream {
-                            provider: c.provider,
-                            base_url: c.base_url,
-                            secret_ref: c.secret_ref,
-                        },
-                    );
-                }
-            }
-            runs.extend(refresh::runs_for_push(
-                project_id,
-                workspace_id,
-                &sources,
-                &connections,
-                &pushed.url,
-            ));
+            runs.extend(refresh::runs_for_push(project_id, workspace_id, &sources));
         }
 
         // The same sync found both ways is one sync.
@@ -288,9 +228,7 @@ impl GitProxy {
         }
         let Ok(queue) = self
             .hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
-            ))
+            .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
         else {
             tracing::warn!(%project_id, "studio-git: no task queue, so a push cannot re-sync the server's checkout");
             return;
@@ -299,13 +237,10 @@ impl GitProxy {
         // the organization's Background work lists it -- not the pusher's
         // home, which for a platform administrator is the root. The pusher
         // stays the run's `requested_by` and decides the token check.
-        let org = crate::organizations::sdk::organization_of(
-            self.account_management.as_ref(),
-            ctx,
-            project_id,
-        )
-        .await
-        .unwrap_or_else(|| ctx.subject_tenant_id());
+        let org = remotes
+            .organization_of(ctx, project_id)
+            .await
+            .unwrap_or_else(|| ctx.subject_tenant_id());
         for mut run in runs {
             run.organization_id = Some(org);
             run.requested_in = Some(ctx.subject_tenant_id());
@@ -317,9 +252,9 @@ impl GitProxy {
             let queued = queue
                 .enqueue(
                     ctx,
-                    crate::tasks::sdk::NewRun {
+                    NewRun {
                         tenant: org,
-                        task_type: crate::artifact_ingest::INGEST_TASK_TYPE,
+                        task_type: crate::ingest::INGEST_TASK_TYPE,
                         payload,
                         partition_key: Some(&partition_key),
                         idempotency_key: None,
@@ -417,7 +352,7 @@ async fn list_sources(
 
 /// A plain-text protocol failure. `git` prints the body to the user, so it says
 /// what to do rather than what went wrong inside.
-pub(crate) fn refuse(status: StatusCode, message: &str) -> Response {
+pub fn refuse(status: StatusCode, message: &str) -> Response {
     let mut response = Response::new(Body::from(format!("{message}\n")));
     *response.status_mut() = status;
     response.headers_mut().insert(
@@ -441,7 +376,7 @@ async fn authenticate(proxy: &GitProxy, headers: &HeaderMap) -> Result<SecurityC
 /// The member a Git request comes from: the Studio token it carries (see
 /// [`sources::presented_token`]), resolved like any API token. A refusal is
 /// already the answer `git` needs, 401 with the Basic challenge.
-pub(crate) async fn authenticate_member(
+pub async fn authenticate_member(
     authn: &dyn AuthNResolverClient,
     headers: &HeaderMap,
 ) -> Result<SecurityContext, Response> {
@@ -506,7 +441,11 @@ async fn forward(
     if let Some(holder) = found.held_outside {
         tracing::warn!(%workspace_id, source, %holder, "studio-git: the source's connection is not the organization's; refused");
         note(Some(CloneFailure::new(CloneCause::HeldOutside)));
-        return refuse(StatusCode::FORBIDDEN, &sources::not_owned_text(holder));
+        let text = match proxy.remotes() {
+            Some(remotes) => remotes.not_owned_text(holder),
+            None => "CONNECTION_NOT_OWNED: this source's connection is held outside the project's organization.".to_owned(),
+        };
+        return refuse(StatusCode::FORBIDDEN, &text);
     }
     let Some(url) = sources::upstream_url(&found.url, protocol_path) else {
         note(Some(CloneFailure::new(CloneCause::NotHttp)));
@@ -522,8 +461,10 @@ async fn forward(
         // reaches it.
         Some(reference) => match proxy
             .token(
-                &crate::org_scope::in_org_of(proxy.account_management.as_ref(), &ctx, workspace_id)
-                    .await,
+                &match proxy.remotes() {
+                    Some(remotes) => remotes.in_org_of(&ctx, workspace_id).await,
+                    None => ctx.clone(),
+                },
                 reference,
             )
             .await
@@ -607,7 +548,7 @@ async fn forward(
 /// to stream. A source host that refuses the token is answered 403 with
 /// `refused`: passing its 401 through would make `git` ask for credentials to
 /// *this* host again, which cannot help.
-pub(crate) async fn send_upstream(
+pub async fn send_upstream(
     client: &reqwest::Client,
     url: &str,
     protocol_path: &str,
@@ -670,21 +611,6 @@ pub(crate) async fn send_upstream(
         }
     }
     Ok((status, response, answer))
-}
-
-/// The upstream answer streamed back as it arrives, nothing buffered.
-pub(crate) fn stream_back(
-    response: axum::http::response::Builder,
-    answer: reqwest::Response,
-) -> Response {
-    response
-        .body(Body::from_stream(answer.bytes_stream()))
-        .unwrap_or_else(|_| {
-            refuse(
-                StatusCode::BAD_GATEWAY,
-                "The source host sent an unreadable answer.",
-            )
-        })
 }
 
 /// GET …/info/refs?service= — the first request of every clone, fetch and push.
