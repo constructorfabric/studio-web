@@ -24,6 +24,7 @@ const child = spawn(process.execPath, [gatePath], {
     STUDIO_SESSION_TOKEN: token,
     STUDIO_GATEWAY_URL: '',
     STUDIO_IDE_CONTROL_PORT: '3005',
+    STUDIO_WORKSPACE_ID: '4f833466-15b5-5a9b-9091-7f93000e8c0f',
     THEIA_WEBVIEW_EXTERNAL_ENDPOINT: '{{hostname}}',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -73,9 +74,16 @@ try {
 
   assert.equal(response.statusCode, 302);
   assert.equal(response.headers.location, './');
-  assert.match(String(response.headers['set-cookie']), /studio_session_token=/);
+  // One cookie name per workspace, so a second project's IDE in the same
+  // browser does not replace this one's cookie.
+  assert.match(
+    String(response.headers['set-cookie']),
+    /^studio_session_token_4f83346615b55a9b90917f93000e8c0f=/,
+  );
 
   const cookie = String(response.headers['set-cookie']).split(';', 1)[0];
+  const shared = await request('/', { Cookie: `studio_session_token=${token}` });
+  assert.equal(shared.response.statusCode, 403, 'the shared cookie name no longer opens a workspace session');
   const readiness = await request('/__studio_session_ready__');
   assert.equal(readiness.response.statusCode, 204);
 
