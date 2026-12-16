@@ -215,6 +215,9 @@ function setUp({
     projectBuild: read('projectBuild', { kind: 'gears', images: [] }),
     saveProjectBuild: write('saveProjectBuild', { kind: 'gears', images: [] }),
     projectBuildFile: read('projectBuildFile', { kind: 'gears', images: [] }),
+    // The Build tab's plan: nothing found until a test says otherwise.
+    buildSetup: read('buildSetup', { parts: [], configuration: {}, stale_parts: [], open_questions: [], image_reference: '{registry}/{project}/{image}:sha-{commit12}', notes: [] }),
+    saveBuildConfiguration: write('saveBuildConfiguration', { parts: [], configuration: {}, stale_parts: [], open_questions: [], image_reference: '', notes: [] }),
     // A repository with no Dockerfile: the form opens with every setting.
     projectBuildDetected: read('projectBuildDetected', { build: null, required_args: [], dockerfiles: [], notes: [] }),
     buildRefs: read('buildRefs', {
@@ -1041,6 +1044,105 @@ describe('ReleasesScreen', () => {
       await waitFor(() => expect(document.querySelector('[data-releases-empty="builds"]')?.textContent).toContain('builds_empty'));
       await openStage('deploy');
       expect((await el('[data-releases-empty="history"]')).textContent).toContain('history_empty');
+    });
+  });
+
+  describe('Build plan (ADR-0089)', () => {
+    const shop = {
+      id: 'acme/storefront:apps/shop',
+      repository: 'acme/storefront',
+      dir: 'apps/shop',
+      recipe: 'static-web',
+      supported: true,
+      confidence: 'high',
+      included: true,
+      evidence: [{ path: 'apps/shop/vite.config.ts', says: 'a Vite app' }],
+      questions: [{ key: 'VITE_API_URL', kind: 'build_arg', prompt: 'VITE_API_URL, which the build reads', required: false }],
+      notes: [],
+      filter: '@acme/shop',
+      toolchain: [{ tool: 'Node', version: '24.22.2' }, { tool: 'pnpm', version: '10.30.2' }],
+      steps: ['Take Node 24.22.2 and pnpm 10.30.2 (corepack).', 'Build @acme/shop and what it depends on.'],
+      output: { kind: 'static-bundle-image', image: 'shop' },
+      consumers: [{ path: 'docker-compose.yml', says: 'a compose file builds or runs it' }],
+      dockerfile: 'apps/shop/Dockerfile',
+      context: '.',
+      generated: { recipe: 'static-web', dockerfile: 'FROM node:24.22.2-bookworm-slim AS build\n', edited: false },
+      build_args: {},
+      web: { port: 8080, health_path: '/healthz', run_as_user: 101 },
+    };
+    const worker = {
+      ...shop,
+      id: 'acme/tools:gateway',
+      repository: 'acme/tools',
+      dir: 'gateway',
+      recipe: 'go-service',
+      supported: false,
+      included: false,
+      reason: 'Studio does not generate a build for a Go service yet.',
+      questions: [],
+      toolchain: [],
+      steps: [],
+      output: { kind: 'none', image: null },
+      consumers: [],
+      generated: null,
+      dockerfile: null,
+    };
+    const view = {
+      parts: [shop, worker],
+      configuration: {},
+      stale_parts: [],
+      open_questions: [],
+      image_reference: '{registry}/{project}/{image}:sha-{commit12}',
+      notes: [],
+    };
+
+    it('shows what is built from each repository and where it goes, with no environment chosen', async () => {
+      service.buildSetup = read('buildSetup', view);
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const plan = await el('[data-build-plan-part="acme/storefront:apps/shop"]');
+      expect(calls.find((c) => c.name === 'buildSetup')?.args[0]).toEqual({ projectId: 'p1' });
+      expect(plan.getAttribute('data-build-plan-recipe')).toBe('static-web');
+      expect(plan.textContent).toContain('build_plan_recipe_static_web');
+      expect(plan.textContent).toContain('--filter @acme/shop');
+      expect(plan.textContent).toContain('Node 24.22.2, pnpm 10.30.2');
+      expect(plan.querySelector('[data-build-plan-output]')?.textContent).toContain('{registry}/{project}/shop:sha-{commit12}');
+      expect(plan.querySelector('[data-build-plan-consumers]')?.textContent).toContain('docker-compose.yml');
+      // The generated Dockerfile opens on demand.
+      expect(plan.querySelector('[data-build-plan-dockerfile]')).toBeNull();
+      fireEvent.click(plan.querySelector('[data-build-plan-dockerfile-toggle]') as HTMLElement);
+      expect((await el('[data-build-plan-dockerfile]') as HTMLTextAreaElement).value).toContain('FROM node:24.22.2');
+      // A part Studio cannot build says why and cannot be included.
+      const go = await el('[data-build-plan-part="acme/tools:gateway"]');
+      expect(go.querySelector('[data-build-plan-reason]')?.textContent).toContain('Go service');
+      // Where builds run and publish: not chosen yet.
+      const config = await el('[data-build-plan-configuration]');
+      expect((config.querySelector('[data-build-plan-build-on]') as HTMLSelectElement).value).toBe('');
+      expect((config.querySelector('[data-build-plan-publish-to]') as HTMLSelectElement).value).toBe('');
+      expect(document.querySelector('[data-build-plan-save]')).toBeNull();
+    });
+
+    it('saves the configuration apart from the plan: build on, publish to, an answer', async () => {
+      service.buildSetup = read('buildSetup', view);
+      service.saveBuildConfiguration = write('saveBuildConfiguration', {
+        ...view,
+        configuration: { build_on: { kind: 'ci' }, parts: [{ id: shop.id, build_args: { VITE_API_URL: 'https://api.acme.example' } }] },
+      });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const config = await el('[data-build-plan-configuration]');
+      fireEvent.change(config.querySelector('[data-build-plan-build-on]') as HTMLSelectElement, { target: { value: 'ci' } });
+      const question = await el('[data-build-plan-question="VITE_API_URL"] input');
+      fireEvent.change(question, { target: { value: 'https://api.acme.example' } });
+      fireEvent.click(await el('[data-build-plan-save]'));
+      await waitFor(() => expect(calls.find((c) => c.name === 'saveBuildConfiguration')).toBeTruthy());
+      const saved = calls.find((c) => c.name === 'saveBuildConfiguration')!;
+      expect(saved.args).toEqual(['p1']);
+      expect(saved.body).toEqual({
+        build_on: { kind: 'ci' },
+        parts: [{ id: shop.id, build_args: { VITE_API_URL: 'https://api.acme.example' } }],
+      });
+      await waitFor(() => expect(document.querySelector('[data-build-plan-save]')).toBeNull());
     });
   });
 

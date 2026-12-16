@@ -241,6 +241,39 @@ made and the `privileged` level to build namespaces; on a cluster at version
 2 the build goes on and its progress says the namespace could not be
 labelled.
 
+## A build derived from the repositories
+
+`build_recipe.rs`, [ADR-0089](../../../docs/adr/0089-a-projects-build-is-derived-from-its-repositories.md).
+`GET /build-setup?project_id=` (member) reads every source's checkout at its
+synced commit (`wanted`: manifests, Dockerfiles, charts, compose files, CI
+pipelines, at most 300 files a repository) and answers the **build plan**:
+each deployable part with its recipe (`dockerfile`, a Dockerfile target,
+`static-web` and `dotnet-service` with a Dockerfile Studio generates, or
+`node-`/`go-`/`rust-`/`python-service` unsupported with the reason), evidence,
+confidence, toolchain, steps, output (`container-image`,
+`static-bundle-image`; images named `{registry}/{project}/{image}:sha-{commit12}`)
+and consumers (the repository's chart whose values name it, a compose file,
+a CI pipeline). A Dockerfile the repository has wins over a generated one.
+Nothing of the plan is saved.
+
+The **build configuration** is: `build_on` (`environment` + id, or
+`ci`), `publish_to` (`environment` + id), each optional, and per-part
+overrides (`exclude`, `build_args`, `health_path`, an edited generated
+`dockerfile`). It is kept in the bindings row (`build_configuration`) and set
+whole with `PUT /build-setup/configuration?project_id=` (member who may write
+the project's settings): environments must be ones the project sees, parts
+ones the plan has now. The GET lays it on the plan; a choice about a part no
+longer found is `stale_parts`, a required question still open is
+`open_questions`. MCP: `build_setup`, `build_setup_configure`.
+
+A component of an own build may now share its repository with another one
+unless both deploy it with the same chart of its own (four apps of one
+workspace are four components on Studio's chart), and an image may carry
+`generated` (its Dockerfile, ignore file, recipe, `edited`): `prepare_own`
+writes it into `<work>/generated/<app>/` and lists that folder for BuildKit's
+`--local dockerfile`, the clone staying the context. Nothing yet turns the
+configuration into the saved own build or starts a build from it.
+
 ## A Studio build's record
 
 Each `studio` build node keeps, beside what every build keeps, where it ran

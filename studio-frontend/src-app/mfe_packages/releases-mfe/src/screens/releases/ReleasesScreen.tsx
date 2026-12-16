@@ -65,6 +65,7 @@ import { DeploymentDetail } from './DeploymentDetail';
 import { PathStepNote } from './ProjectPath';
 import { ProjectBindings } from './Bindings';
 import { ProjectBuilds } from './Builds';
+import { BuildPlan } from './BuildPlan';
 import { BuildSetup } from './BuildSetup';
 import { BuildRefPicker, useBuildRefs } from './BuildRef';
 import { EnvironmentConfig, EnvironmentPreviews } from './DeployActions';
@@ -634,6 +635,7 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                 )}
               </StageHead>
               {buildNote && <PathStepNote step={buildNote} onIntent={onIntent} />}
+              <BuildPlan round={round} environments={environments} onChanged={changed} />
               {targets && (
                 <BuildSetup round={round} bindings={targets.bindings} onChanged={changed} onEnvironment={() => show('environment')} />
               )}

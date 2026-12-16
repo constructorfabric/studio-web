@@ -713,6 +713,7 @@ pub fn propose(
         build_args: BTreeMap::new(),
         target: None,
         build_secrets: BTreeMap::new(),
+        generated: None,
     };
     let web = if chart.is_none() {
         let d = WebApp::default();

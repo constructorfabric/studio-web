@@ -3033,16 +3033,35 @@ pub fn prepare_own(
             " in the repository".to_owned()
         };
         for i in &c.images {
-            let dockerfile = repo.join(&i.dockerfile);
-            if !dockerfile.is_file() {
-                bail!("{} is not{in_repo} at {commit}", i.dockerfile);
-            }
-            let folder = dockerfile.parent().unwrap_or(repo).to_path_buf();
-            let filename = dockerfile
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("Dockerfile")
-                .to_owned();
+            let (folder, filename) = match &i.generated {
+                // A Dockerfile Studio generated (ADR-0089): written into the
+                // work folder, beside its ignore file, and read by BuildKit
+                // from there; the repository is only the context.
+                Some(g) => {
+                    let folder = generated_dockerfile_dir(work, &i.app);
+                    write_generated_dockerfile(&folder, g)?;
+                    println!(
+                        "{}: Studio's generated Dockerfile ({}{})",
+                        i.app,
+                        g.recipe,
+                        if g.edited { ", edited" } else { "" }
+                    );
+                    (folder, "Dockerfile".to_owned())
+                }
+                None => {
+                    let dockerfile = repo.join(&i.dockerfile);
+                    if !dockerfile.is_file() {
+                        bail!("{} is not{in_repo} at {commit}", i.dockerfile);
+                    }
+                    let folder = dockerfile.parent().unwrap_or(repo).to_path_buf();
+                    let filename = dockerfile
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Dockerfile")
+                        .to_owned();
+                    (folder, filename)
+                }
+            };
             let context = if i.context == "." {
                 repo.clone()
             } else {
@@ -3172,6 +3191,31 @@ pub fn repository_path(clone_url: &str) -> String {
 /// it: the repository's, or, when the component names none, Studio's
 /// default chart written into the work folder (beside the clone, never
 /// inside it), which `publish` then packages and pushes like any other.
+/// Where a generated Dockerfile of `app` is written in the build's work
+/// folder: outside every clone, so nothing is committed and the
+/// repository's own files stay as they are.
+pub fn generated_dockerfile_dir(work: &Path, app: &str) -> PathBuf {
+    work.join("generated").join(app)
+}
+
+/// Write a generated Dockerfile and its ignore file
+/// (`Dockerfile.dockerignore`, which BuildKit reads beside the Dockerfile
+/// over the context's `.dockerignore`) into `folder`.
+pub fn write_generated_dockerfile(
+    folder: &Path,
+    g: &super::model::GeneratedDockerfile,
+) -> anyhow::Result<()> {
+    std::fs::create_dir_all(folder)
+        .with_context(|| format!("{} could not be made", folder.display()))?;
+    std::fs::write(folder.join("Dockerfile"), &g.dockerfile)
+        .context("the generated Dockerfile could not be written")?;
+    if let Some(ignore) = &g.dockerignore {
+        std::fs::write(folder.join("Dockerfile.dockerignore"), ignore)
+            .context("the generated Dockerfile's ignore file could not be written")?;
+    }
+    Ok(())
+}
+
 fn own_chart_dir(
     work: &Path,
     repo: &Path,
@@ -4261,6 +4305,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 build_args: Default::default(),
                 target: None,
                 build_secrets: Default::default(),
+                generated: None,
             }],
             Some("chart/csharp-hello".into()),
             None,
@@ -4294,6 +4339,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 .into(),
                 target: None,
                 build_secrets: Default::default(),
+                generated: None,
             }],
             None,
             Some(super::super::default_chart::WebApp {
@@ -4425,6 +4471,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                     .into(),
                     target: None,
                     build_secrets: Default::default(),
+                    generated: None,
                 },
                 super::super::model::OwnImage {
                     app: "plain".into(),
@@ -4435,6 +4482,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                     build_args: Default::default(),
                     target: None,
                     build_secrets: Default::default(),
+                    generated: None,
                 },
             ],
             Some("deploy/glasshouse/chart".into()),
@@ -4926,6 +4974,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             build_args: Default::default(),
             target: None,
             build_secrets: Default::default(),
+            generated: None,
         }
     }
 
@@ -5101,6 +5150,94 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         assert!(prepared.charts.is_empty());
         assert!(prepared.sources.is_empty());
         assert_eq!(prepared.product, "shop");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Two parts of one repository without a Dockerfile (ADR-0089): each
+    /// image's generated Dockerfile is written into the work folder, outside
+    /// the clone, with its ignore file; the list names that folder for
+    /// BuildKit's `--local dockerfile` and the repository as the context, and
+    /// the clone is left as it was.
+    #[test]
+    fn a_generated_dockerfile_is_written_beside_the_clone_not_into_it() {
+        use super::super::model::{GeneratedDockerfile, OwnBuild, OwnComponent};
+        let root = std::env::temp_dir().join(format!("studio-own-gen-{}", Uuid::new_v4()));
+        let home = root.join("web");
+        repository(
+            &home,
+            &[
+                ("apps/admin/package.json", "{}\n"),
+                ("apps/shop/package.json", "{}\n"),
+            ],
+        );
+        let generated = |app: &str| {
+            let mut i = image(app, &format!("apps/{app}/Dockerfile"));
+            i.generated = Some(GeneratedDockerfile {
+                recipe: "static-web".into(),
+                dockerfile: format!("FROM scratch\n# {app}\n"),
+                dockerignore: Some(".git\n".into()),
+                edited: app == "shop",
+            });
+            i
+        };
+        let own = OwnBuild {
+            components: vec![
+                OwnComponent {
+                    source: None,
+                    images: vec![generated("admin")],
+                    chart: None,
+                    web: None,
+                },
+                OwnComponent {
+                    source: None,
+                    images: vec![generated("shop")],
+                    chart: None,
+                    web: None,
+                },
+            ],
+            cache: None,
+        };
+        let work = root.join("work");
+        prepare_own(
+            &work,
+            &format!("file://{}", home.display()),
+            ("", ""),
+            None,
+            &own,
+            &[],
+        )
+        .unwrap();
+        let apps = std::fs::read_to_string(work.join("apps")).unwrap();
+        let lines: Vec<&str> = apps.lines().collect();
+        assert_eq!(lines.len(), 2, "{apps}");
+        for (line, app) in lines.iter().zip(["admin", "shop"]) {
+            let folder = generated_dockerfile_dir(&work, app);
+            let words: Vec<&str> = line.split(' ').collect();
+            assert_eq!(words[0], app);
+            assert_eq!(words[2], folder.display().to_string(), "{apps}");
+            assert_eq!(words[3], work.join("repo").display().to_string(), "{apps}");
+            assert_eq!(words[4], "Dockerfile");
+            assert_eq!(
+                std::fs::read_to_string(folder.join("Dockerfile")).unwrap(),
+                format!("FROM scratch\n# {app}\n")
+            );
+            assert_eq!(
+                std::fs::read_to_string(folder.join("Dockerfile.dockerignore")).unwrap(),
+                ".git\n"
+            );
+            assert!(
+                !work
+                    .join("repo")
+                    .join("apps")
+                    .join(app)
+                    .join("Dockerfile")
+                    .exists()
+            );
+        }
+        // Each part is a release of its own, on Studio's default chart.
+        let prepared: Prepared =
+            serde_json::from_slice(&std::fs::read(work.join("build.json")).unwrap()).unwrap();
+        assert_eq!(prepared.charts.len(), 2);
         let _ = std::fs::remove_dir_all(&root);
     }
 
