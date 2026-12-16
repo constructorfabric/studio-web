@@ -394,7 +394,8 @@ the providers it links.
 `plugin.rs`, one gear per provider, each in a child module because two gears
 in one module that both depend on `types_registry` emit the same alias and
 fail to compile: `github-connector-plugin`, `gitlab-connector-plugin`,
-`bitbucket-connector-plugin`, `gitea-connector-plugin`, `slack-connector-plugin`,
+`bitbucket-connector-plugin`, `gitea-connector-plugin` (the Gitea kit's, from
+`kits/gitea/backend/gitea/plugin/`, ADR-0090 §1), `slack-connector-plugin`,
 `slack-webhook-connector-plugin`, `zulip-connector-plugin`,
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
 `discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,
@@ -619,6 +620,18 @@ progress), and the `studio-provisioner` admin token in credstore. An
 organization's owner asks for its space; a platform administrator may create
 one for any organization, owned or not, approved at once (ADR-0087
 Amendment 1), from Admin › Git spaces or `git_space_request`.
+
+Since ADR-0090 phase 2 the space itself is a kit's: this gear keeps the
+routes (`/studio-connector/v1/git-space*`), the `git_space_*` MCP tools, the
+Inbox item and the catalogue the space's connection is written to, and asks
+`studio_kit_ports::git_space::GitSpaceProvider` on the ClientHub for
+everything else. The Gitea kit (`kits/gitea/`) provides it: the ledger,
+provisioning through Gitea's admin API, and the seed of the installation Git
+from the deployment's Secret, all written through this gear's catalogue and
+identity, so the ledger row, the task type and the credstore keys are the
+ones ADR-0087 made. Without a provider (the kit switched off) the status
+answers `available: false`; where the kit does not apply to an organization
+the status says so too and a request is refused with `KIT_NOT_INSTALLED`.
 
 ### 3.8 Deployment Topology
 

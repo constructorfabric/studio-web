@@ -235,17 +235,59 @@ Gitea 28.4, so it could not be done through MCP.
   Connections and Admin screens ask a port, as ADR-0079 wants.
 - Until phase 2 lands, `gitea-actions` cannot be chosen anywhere: no
   installation has the Gitea kit yet. The setting, its validation and its
-  tools exist so the kit only has to be installed.
+  tools exist so the kit only has to be installed. Phase 2 makes it a base
+  kit everywhere, so `gitea-actions` can be chosen wherever the kit applies,
+  before runners exist (phase 3): a build on `ci` is still not started
+  (ADR-0089 §7), so choosing it changes only the default a project's build
+  configuration shows.
 - The Glasshouse plan's "Builds are Studio's" no longer holds as written:
   builds are Studio's by default (`ci: studio`), and an organization may
   choose its Git server's CI.
 
 ## Traceability
 
-- Code (phase 1): `studio-backend/src/connectors/gitea.rs` (the CI half),
-  `gitea_tests.rs` and `connectors/testdata/gitea/` (Gitea 28 replies);
+- Code (phase 1): the Gitea driver's CI half, now
+  `kits/gitea/backend/gitea/driver.rs` (was `connectors/gitea.rs`), its
+  `driver_tests.rs` and `testdata/` (Gitea 28 replies);
   `studio-backend/src/organizations/ci.rs` (the setting and its rules),
   `ci_tests.rs`, `rest.rs` (`/studio-organizations/v1/ci`), `mcp.rs`
   (`organization_ci`, `organization_ci_set`), `studio_authz_plugin`
   (`GearHeldMetadata`), `config/*.yaml` (the metadata type).
+- Code (phase 2, the kit):
+  - `kits/gitea/kit.json`: the kit `gitea`, a base kit in both editions at
+    organization level, `organization_removable` (§1); compiled in with the
+    built-in kits (`kit_registry::manifest::BUILTIN_MANIFESTS`).
+    `kits/vendor-code/kit.json` requires it (§2): the existing `requires`
+    rules refuse Vendor code where it does not apply (`KIT_REQUIRES_KIT`)
+    and its removal where Vendor code still applies (`KIT_REQUIRED_BY`).
+  - `kits/gitea/backend/gitea/`: the kit's gear module, declared by `#[path]`
+    in `lib.rs` (`kits_layout`). `plugin/` is the plugin gear
+    `gitea-connector-plugin` (a `KitGear` of `gitea`, the same GTS id, §9),
+    which registers the driver and starts Git spaces; `git_space/` is the
+    Git space on Gitea moved out of studio-connector (ledger, provisioning
+    task, Gitea admin calls, the seed from the deployment's Secret), its
+    ledger row, task type and credstore keys unchanged (§9);
+    `git_space/provider.rs` publishes it as the port. `mod.rs` submits
+    `CiKit { ci: "gitea-actions", kit: "gitea" }`, so `organizations::ci`
+    names no kit.
+  - `studio-backend/crates/studio-kit-ports/src/git_space.rs`: the port
+    `GitSpaceProvider` the core's Git space routes and tools ask
+    (`connectors/git_space/rest.rs`; `available: false` without a provider
+    or where its kit does not apply, `KIT_NOT_INSTALLED` on a request), and
+    `connectors/kit_git.rs` (`GitSpaces` over the same port).
+    `org.rs`: `OrganizationCi` (filled by `organizations::ci::CiReader`) and
+    `CiKit`.
+  - §4: `environments::service::build_on_default`, one function, read by
+    the Build tab's `build_setup` and its save; the route answers it as
+    `build_on_default` (`GET /studio-environments/v1/build-setup`).
+  - Organization › Settings: the CI row (`organization-mfe`,
+    `screens/settings/SettingsScreen.tsx` `CiControl`, `model.ts` `ciRow`),
+    offered only where a kit brings another CI or one was chosen; the same
+    as `organization_ci` and `organization_ci_set` (§8).
+  - Not in phase 2: the kit's own chart (`kits/gitea/deploy/`, §1), and a
+    crate of its own for the kit's backend, which waits for the driver
+    contract and the connection catalogue to be ports. The Connections and
+    Admin screens read the port through the core's unchanged routes; the
+    progress field the screens show keeps its ADR-0087 wire name,
+    `gitea_org`.
 - Plan: `docs/glasshouse-plan.md` ("Decision: Studio does not host Git").
