@@ -24,7 +24,7 @@ fn repo(source: Option<&str>, full_path: &str, files: &[(&str, &str)]) -> RepoFi
 /// when `STUDIO_UPDATE_GOLDEN=1`.
 fn golden(name: &str, actual: &str) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("src/environments/testdata/build_recipe")
+        .join("../kits/delivery/backend/environments/testdata/build_recipe")
         .join(name);
     if std::env::var("STUDIO_UPDATE_GOLDEN").as_deref() == Ok("1") {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

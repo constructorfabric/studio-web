@@ -25,7 +25,10 @@ mod database_bootstrap; // config-discovered PostgreSQL provisioning + migration
 mod derived_view; // what a gear computes from a project's synced repositories, kept until they move
 mod documents; // document management: types + templates + section-checklist validation
 mod domain_model; // store the Studio domain model as GTS types in the graph; create/extend objects
-mod environments; // studio-environments: an organization's deployment environments and deploys (ADR-0043)
+// studio-environments: an organization's deployment environments and deploys
+// (ADR-0043), the delivery kit's gear in its folder (kits/delivery/, #1201).
+#[path = "../../kits/delivery/backend/environments/mod.rs"]
+mod environments;
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
 mod gears_matcher; // the gears-matcher on the Studio side: the id mapping so far (ADR-0071)

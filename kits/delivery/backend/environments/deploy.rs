@@ -1849,7 +1849,7 @@ mod tests {
 
     #[test]
     fn the_bootstrap_lets_studio_label_only_its_own_build_namespaces_privileged() {
-        let text = include_str!("../../../deploy/k8s/studio-environments/bootstrap.yaml");
+        let text = include_str!("../../../../deploy/k8s/studio-environments/bootstrap.yaml");
         assert!(text.contains(r#"verbs: ["get", "list", "create", "patch", "delete"]"#));
         assert!(text.contains(r#"bootstrap-version: "3""#));
         assert!(text.contains("Studio changes only the namespaces it made"));
