@@ -159,6 +159,23 @@ describe('DomainModelScreen', () => {
     await waitFor(() => expect(dmApi.specModelBuildEstimate).toHaveBeenLastCalledWith('p1', undefined, true));
   });
 
+  it('starts one end-of-build read while it is pending, however many ticks come', async () => {
+    const running = { ...model().build, running: true, documents: 2, done: 1, finished_at: null };
+    dmApi.specModel.mockResolvedValue(model({ build: running }));
+    dmApi.specModelBuild = vi.fn().mockResolvedValue({ ...running, running: false, finished_at: '2026-11-10T09:05:00Z' });
+    renderScreen();
+    await waitFor(() => expect(poll.tick).not.toBeNull());
+    // The end read never answers: `running` stays true and the ticks go on.
+    dmApi.specModel.mockReturnValue(new Promise(() => {}));
+    poll.tick?.();
+    await waitFor(() => expect(dmApi.specModel).toHaveBeenLastCalledWith('p1', true));
+    poll.tick?.();
+    poll.tick?.();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dmApi.specModel.mock.calls.filter(([, fresh]) => fresh === true)).toHaveLength(1);
+    expect(dmApi.specModelBuild).toHaveBeenCalledTimes(1);
+  });
+
   it('builds on the viewer key with the estimate on the button', async () => {
     renderScreen();
     const button = await screen.findByRole('button', { name: /build_estimate/ });

@@ -59,12 +59,11 @@ function registryClient(): PresenceClient | null {
 
 /**
  * Report in every BEAT_MS, and at once when the place changes, so the list
- * follows the person rather than trailing half a minute behind. Not while
- * the tab is hidden — a portal left open in a background tab is nobody
- * looking — and once at once when it is shown again (with the notes left
- * meanwhile). Leaves on
- * `pagehide` and on unmount, best-effort: a killed tab never does, which is why
- * the server also has a timeout. Failures are silent — presence is a nicety, and
+ * follows the person rather than trailing half a minute behind. Rests while
+ * the tab is hidden (a portal left open in a background tab is nobody
+ * looking) and beats at once when it is shown again. Leaves on `pagehide`
+ * and on unmount, best-effort: a killed tab never does, which is why the
+ * server also has a timeout. Failures are silent — presence is a nicety, and
  * a backend without the gear must not put an error on a working screen.
  */
 export function usePresence(

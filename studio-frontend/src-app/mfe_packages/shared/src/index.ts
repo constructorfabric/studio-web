@@ -422,6 +422,7 @@ export {
   organizationVendor,
   organizationVendorPath,
 } from './data/organizationVendor';
+export { SHARED_FRESH_MS, freshness } from './data/freshness';
 // The project's builds (ADR-0045): one model for Releases, Product and Infrastructure.
 export * from './builds/builds';
 export type { ArtifactNode as BuildArtifactNode } from './builds/artifactNode';

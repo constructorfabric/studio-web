@@ -10,7 +10,7 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
-import { fetchAllPages, readOrgMembers } from '@constructor-studio/mfe-shared';
+import { fetchAllPages, freshness, readOrgMembers } from '@constructor-studio/mfe-shared';
 import type { SpecModelBuildEstimate } from '../model/build-eta';
 import type { SpecModelBuild } from '../model/spec-model';
 import type {
@@ -37,16 +37,10 @@ export const MAX_PAGE = 200;
 const FRESH = { staleTime: 0 };
 
 /**
- * The model and the build estimate are heavy reads (the model store and every
- * document behind it), asked by this screen and the Project domain model
- * screen alike: a read within this long of the last answer shares it (and a
- * read in flight is joined), unless the screen asks fresh — after a write or
- * once a build has ended.
+ * The model and the build estimate are shared with the Project domain model
+ * screen for mfe-shared's `SHARED_FRESH_MS`; `fresh` asks the server again.
  */
-export const SHARED_FRESH_MS = 15_000;
-
-/** How fresh a model or estimate read must be: `fresh` asks the server again. */
-export const freshness = (fresh?: boolean) => (fresh ? FRESH : { staleTime: SHARED_FRESH_MS });
+export { freshness };
 
 /** Every page of a list, with the first page's other fields (its counts) kept. */
 async function allRows<P extends { items: unknown[]; total: number }>(read: (offset: number) => Promise<P>): Promise<P> {

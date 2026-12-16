@@ -21,6 +21,7 @@ import {
   modelOf,
   modelTabs,
   parseHiddenTabs,
+  SHARED_FRESH_MS,
   withHiddenTabs,
   type DomainModel,
   type ModelTab,
@@ -87,7 +88,7 @@ const NOTHING_HIDDEN: string[] = [];
  * on mounting, three or four reads of one document per navigation. A save
  * here marks it stale at once.
  */
-export const HIDDEN_TABS_FRESH_MS = 15_000;
+export const HIDDEN_TABS_FRESH_MS = SHARED_FRESH_MS;
 
 // A save heard by every reader of the same level and tenant: the top bar's
 // row, the sidebar's list and the bar over the screen read the document each
@@ -137,11 +138,11 @@ export function useHiddenTabs(level: ScreenLevel, tenantId: string | null): Hidd
       const type = levelSettingsType(tabLevel);
       // Read, changed, written back whole, as every other writer of the
       // document does, so its other fields (icon, sources, stages…) stay.
-      const document = accounts.getTenantMetadata<unknown>({ tenantId, metadataType: type });
-      const current = await document.fetch({ staleTime: 0 });
+      const settingsRead = accounts.getTenantMetadata<unknown>({ tenantId, metadataType: type });
+      const current = await settingsRead.fetch({ staleTime: 0 });
       await accounts.putTenantMetadata<Record<string, unknown>>(tenantId, type).fetch(withHiddenTabs(current?.value, next));
       // A reader that mounts next reads the saved document, not the shared copy.
-      void cache.invalidate(document.key);
+      void cache.invalidate(settingsRead.key);
       setRead({ key, hidden: next });
       for (const listener of [...savedListeners]) listener(key, next);
     },

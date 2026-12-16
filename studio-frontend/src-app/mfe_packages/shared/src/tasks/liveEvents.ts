@@ -61,11 +61,20 @@ export function isRunTransition(event: StudioEvent): event is StudioEvent<Studio
 }
 
 /**
- * Studio's housekeeping: runs whose ending changes no organization's or
- * project's status — a notice delivered (queued after every run a person
- * asked for, so it would double each refresh), the retention sweep, the reap
- * of idle sessions, the image and preview sweeps, the components catalogue's
- * own refresh. A type not named here counts as work.
+ * Studio's housekeeping: runs whose successful ending changes no
+ * organization's or project's status — a notice delivered (queued after every
+ * run a person asked for, so it would double each refresh), the retention
+ * sweep, the reap of idle sessions, the image and preview sweeps, the
+ * components catalogue's registry refresh. A type not named here counts as
+ * work; a failed or cancelled housekeeping run counts too (the Overview
+ * counts failed runs of every type).
+ *
+ * The ids are the backend's task types, by constant: `notify::handler::
+ * TASK_TYPE`, `tasks::sweep::TASK_TYPE`, `studio_session::reap_task::
+ * TASK_TYPE`, `environments::image_tasks::SWEEP_TASK_TYPE`,
+ * `environments::preview::SWEEP_TASK_TYPE`, `components_catalog::
+ * registry_task::TASK_TYPE`. A rename there must be made here too.
+ * `catalog.sync` is not here: a person queues it for a project's catalogue.
  */
 const HOUSEKEEPING_TASK_TYPES: ReadonlySet<string> = new Set([
   'notify.deliver',
@@ -74,7 +83,6 @@ const HOUSEKEEPING_TASK_TYPES: ReadonlySet<string> = new Set([
   'environments.image_sweep',
   'environments.previews.sweep',
   'catalog.registry',
-  'catalog.sync',
 ]);
 
 /** The project a run event names, when it names one (`project_id`, on the event or in its result). */
@@ -88,14 +96,17 @@ export function runProjectId(event: StudioEvent): string | null {
 
 /**
  * Whether an event is the ending of a run that may have changed what an
- * organization's screens show: {@link isRunEnding}, less Studio's
- * housekeeping. The channel is the organization's own already (the shell
+ * organization's screens show: {@link isRunEnding}, less the successful
+ * endings of Studio's housekeeping. The channel is the organization's own already (the shell
  * holds one stream per organization on screen), so no other organization's
  * run arrives here.
  */
 export function isWorkRunEnding(event: StudioEvent): event is StudioEvent<StudioRunEvent> {
   if (!isRunEnding(event)) return false;
-  const type = (event.payload as Partial<StudioRunEvent> | null)?.task_type;
+  const payload = event.payload as Partial<StudioRunEvent> | null;
+  // A failure is always news: the Overview counts failed runs of every type.
+  if (payload?.state !== 'succeeded') return true;
+  const type = payload?.task_type;
   return !(type && HOUSEKEEPING_TASK_TYPES.has(type));
 }
 

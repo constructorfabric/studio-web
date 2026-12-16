@@ -62,6 +62,9 @@ describe('run matchers for screens', () => {
     expect(isWorkRunEnding(run({}))).toBe(true);
     expect(isWorkRunEnding(run({ task_type: 'notify.deliver' }))).toBe(false);
     expect(isWorkRunEnding(run({ task_type: 'tasks.retention_sweep' }))).toBe(false);
+    // A failure is always news; a catalogue sync is work a person asks for.
+    expect(isWorkRunEnding(run({ task_type: 'notify.deliver', state: 'failed' }, 'task.failed'))).toBe(true);
+    expect(isWorkRunEnding(run({ task_type: 'catalog.sync' }))).toBe(true);
     expect(isWorkRunEnding(run({ task_type: 'connector.graph_sync', state: 'running' }, 'task.running'))).toBe(false);
   });
 

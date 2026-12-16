@@ -258,19 +258,30 @@ export function DomainModelScreen() {
   // all again once, when it stops. A backend from before the build route
   // answers 404: the whole model is read, as before.
   const running = model?.build.running ?? false;
+  // One end-of-build read at a time: `running` stays true until it lands,
+  // and a tick meanwhile would start another.
+  const ending = useRef(false);
+  const readAfterBuild = useCallback(() => {
+    if (ending.current) return;
+    ending.current = true;
+    void load(true).finally(() => {
+      ending.current = false;
+    });
+  }, [load]);
   const pollBuild = useCallback(() => {
+    if (ending.current) return;
     dmApi.specModelBuild(projectId).then(
       (build) => {
         if (!build.running) {
-          void load(true);
+          readAfterBuild();
           return;
         }
         setModel((m) => (m ? { ...m, build } : m));
         setReadAt(Date.now());
       },
-      () => void load(true)
+      () => readAfterBuild()
     );
-  }, [projectId, load]);
+  }, [projectId, readAfterBuild]);
   // Not while the tab is hidden: shown again, it reads at once.
   usePollWhileVisible(pollBuild, POLL_MS, running);
 
@@ -278,11 +289,16 @@ export function DomainModelScreen() {
   // whenever a build stops — then fresh, the build having changed it. A
   // backend from before the estimate answers 404.
   const [estimate, setEstimate] = useState<SpecModelBuildEstimate | null>(null);
-  const estimateReads = useRef(0);
+  const wasRunning = useRef(false);
   useEffect(() => {
-    if (running) return;
+    if (running) {
+      wasRunning.current = true;
+      return;
+    }
     let live = true;
-    const fresh = estimateReads.current++ > 0;
+    // Fresh only right after a build stopped, not on a project switch.
+    const fresh = wasRunning.current;
+    wasRunning.current = false;
     dmApi
       .specModelBuildEstimate(projectId, undefined, fresh)
       .then((e) => live && setEstimate(e))

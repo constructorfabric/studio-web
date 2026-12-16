@@ -4,11 +4,12 @@
  * `authShared()`), over `DomainModelApiService`. Every read asks the server
  * again — the tab reads after each write, as the prototype's did — except
  * the model, its glossary and the build estimate, shared for a few seconds
- * unless asked `fresh` (`SHARED_FRESH_MS`).
+ * unless asked `fresh` (mfe-shared's `freshness`, shared with the Issues
+ * screen).
  */
 
 import { apiRegistry } from '@gears-frontx/react';
-import { fetchAllPages } from '@constructor-studio/mfe-shared';
+import { fetchAllPages, freshness } from '@constructor-studio/mfe-shared';
 import { DomainModelApiService, type ReviewItem } from './DomainModelApiService';
 import type { GlossaryDocRow, KitInstallation, SpecModelEntityEdit, SpecModelSentence } from './types';
 
@@ -18,17 +19,6 @@ export type { ReviewItem } from './DomainModelApiService';
 const svc = (): DomainModelApiService => apiRegistry.getService(DomainModelApiService);
 
 const FRESH = { staleTime: 0 };
-
-/**
- * The model, its glossary and the build estimate are heavy reads (the model
- * store and every document behind it), asked by this screen and the Issues
- * screen alike: a read within this long of the last answer shares it (and a
- * read in flight is joined), unless the caller asks `fresh` — after a write
- * or once a build has ended.
- */
-export const SHARED_FRESH_MS = 15_000;
-const SHARED = { staleTime: SHARED_FRESH_MS };
-const freshness = (fresh?: boolean) => (fresh ? FRESH : SHARED);
 
 /** A page of kit installations at most; the prototype walked every page. */
 const KIT_PAGE = 100;
