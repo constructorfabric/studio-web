@@ -100,6 +100,7 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0088](0088-a-projects-dependency-map-is-a-kit-read-from-its-own-repositories.md) | A project's dependency map is a kit of its own, read from the project's repositories and documents | proposed | 2026-12-15 |
 | [0089](0089-a-projects-build-is-derived-from-its-repositories.md) | A project's build is derived from its repositories: the plan is read, the build configuration is chosen | proposed | 2026-12-16 |
 | [0090](0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md) | Gitea is a kit, and an organization chooses its CI: Gitea Actions or Studio's own | proposed | 2026-12-16 |
+| [0091](0091-testing-is-a-kit-and-tests-run-on-ci-or-in-studios-pods.md) | Testing is a kit, and tests run on CI or in Studio's pods | proposed | 2026-12-16 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites
