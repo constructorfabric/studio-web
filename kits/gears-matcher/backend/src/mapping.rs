@@ -18,23 +18,23 @@ const GEAR_DIRECTORIES: &str = include_str!("fixtures/gear-directories.json");
 
 /// A component of Studio's catalogue, as far as the mapping needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Component {
+pub struct Component {
     /// The gear directory, e.g. `gears/bss/ledger`. The join key.
-    pub(crate) gear_dir: String,
+    pub gear_dir: String,
     /// For display, e.g. `cf-gears-bss-ledger`.
-    pub(crate) name: String,
+    pub name: String,
 }
 
 /// The outcome for one matcher Gear id.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Mapping {
+pub enum Mapping {
     Mapped { gear_dir: String, name: String },
     Unmapped,
 }
 
 /// Matcher Gear id to gear directory.
 #[derive(Debug, Clone)]
-pub(crate) struct GearDirectories(BTreeMap<String, String>);
+pub struct GearDirectories(BTreeMap<String, String>);
 
 #[derive(serde::Deserialize)]
 struct Snapshot {
@@ -43,19 +43,19 @@ struct Snapshot {
 
 impl GearDirectories {
     /// The snapshot at the matcher's catalogue pins.
-    pub(crate) fn pinned() -> Self {
+    pub fn pinned() -> Self {
         let snapshot: Snapshot = serde_json::from_str(GEAR_DIRECTORIES)
             .expect("fixtures/gear-directories.json is valid");
         Self(snapshot.gear_dirs)
     }
 
-    pub(crate) fn dir_of(&self, gear_id: &str) -> Option<&str> {
+    pub fn dir_of(&self, gear_id: &str) -> Option<&str> {
         self.0.get(gear_id).map(String::as_str)
     }
 
     /// The component for `gear_id` among Studio's `components`; `Unmapped` when either side lacks
     /// the directory.
-    pub(crate) fn map(&self, gear_id: &str, components: &[Component]) -> Mapping {
+    pub fn map(&self, gear_id: &str, components: &[Component]) -> Mapping {
         let Some(dir) = self.dir_of(gear_id) else {
             return Mapping::Unmapped;
         };

@@ -28,7 +28,6 @@ mod domain_model; // store the Studio domain model as GTS types in the graph; cr
 mod environments; // studio-environments: an organization's deployment environments and deploys (ADR-0043)
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
-mod gears_matcher; // the gears-matcher on the Studio side: the id mapping so far (ADR-0071)
 mod git_proxy; // studio-git: the Git remote a desktop session clones from (ADR-0027)
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
@@ -39,7 +38,6 @@ mod ide_theia; // the ide-theia kit's runtime: the Theia session image (ADR-0080
 mod ide_vscode; // the ide-vscode kit's runtime: openvscode-server with the studio-bridge extension (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
-mod insight; // integration seam to Constructor Insight (external decision-intelligence service)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
@@ -530,7 +528,10 @@ mod operation_docs_tests {
             "identity_directory",
             include_str!("identity_directory/rest.rs"),
         ),
-        ("insight", include_str!("insight/rest.rs")),
+        (
+            "insight-kit",
+            include_str!("../../kits/insight/backend/src/rest.rs"),
+        ),
         ("kit_registry", include_str!("kit_registry/rest.rs")),
         ("llm_proxy", include_str!("llm_proxy/rest.rs")),
         (

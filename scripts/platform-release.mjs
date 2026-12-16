@@ -99,9 +99,9 @@ export function pins(release) {
       /^(toolkit = \{ package = "cf-gears-toolkit", version = "=)([^"]*)/gm, toolkit.version),
     pin("studio-backend/Cargo.lock", "cf-gears-toolkit",
       /^(name = "cf-gears-toolkit"\r?\nversion = ")([^"]*)/gm, toolkit.version, { writable: false }),
-    pin("studio-backend/src/gears_matcher/fixtures/gear-directories.json", "gears_md_commit",
+    pin("kits/gears-matcher/backend/src/fixtures/gear-directories.json", "gears_md_commit",
       /("gears_md_commit": ")([^"]*)/g, matcher.gears_md_commit, { writable: false }),
-    pin("studio-backend/src/gears_matcher/fixtures/gear-directories.json", "gear_gdl_commit",
+    pin("kits/gears-matcher/backend/src/fixtures/gear-directories.json", "gear_gdl_commit",
       /("gear_gdl_commit": ")([^"]*)/g, matcher.gear_gdl_commit, { writable: false }),
   ];
 }

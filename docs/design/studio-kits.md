@@ -1187,7 +1187,12 @@ for a digest until #1159. Three additions make that usable:
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
   `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
-  `kits/dependency-map/backend`;
+  `kits/dependency-map/backend`, `kits/gears-matcher/backend` (the Studio
+  side of the gears-matcher service, the id mapping so far),
+  `kits/insight/backend` (studio-insight: it answers the core's repository
+  metrics port, `metrics`, and the component delivery port the components
+  catalogue reads, `delivery`, and puts the installation's API gate on its
+  router through `gate`);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is

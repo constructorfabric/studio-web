@@ -118,7 +118,7 @@ mod tests {
     //! concatenates `{base_url}{api_path}/{resource}`. Both halves of that join
     //! have to be normalised or the seam addresses `…//api//sql/query`.
     //!
-    //! Tests that write to the environment take [`crate::test_env::lock`]: the
+    //! Tests that write to the environment take the crate's one environment lock (`test_env`): the
     //! process has one environment, so the lock has to be one too.
 
     use super::InsightConfig;

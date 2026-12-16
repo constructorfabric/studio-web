@@ -39,21 +39,19 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
     ("aliases.rs", "project-product"),
 ];
 
-/// The folders under `src/` that are kits' gears (ADR-0079 §7), and the two
-/// kits' modules the ADR's list predates: `gears_matcher` (the gears-matcher
-/// kit's client of its service, ADR-0076) and `research_emulator` (the
+/// The folders under `src/` that are kits' gears (ADR-0079 §7), and the
+/// kit's module the ADR's list predates: `research_emulator` (the
 /// constructor-research kit's stand-in for Constructor Research, ADR-0049); and
 /// the built-in kit's function on the kit-runtime port still in this crate,
 /// `project_lifecycle` (Project lifecycle). M&A due diligence's is a crate of
-/// its own (`kits/mna/backend/`, #1201).
+/// its own (`kits/mna/backend/`, #1201), and so is the Gears matcher kit's
+/// Studio side (`kits/gears-matcher/backend/`).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
     "documents",
     "environments",
-    "gears_matcher",
     "git_proxy",
-    "insight",
     "llm_proxy",
     "product",
     "project_lifecycle",
@@ -146,7 +144,14 @@ fn a_kit_crate_names_only_the_ports() {
         .skip(1)
         .filter(|b| crate::kits_layout::is_kit_crate(b))
         .collect();
-    for kit in ["vendor-code", "spec-graph", "mna", "dependency-map"] {
+    for kit in [
+        "vendor-code",
+        "spec-graph",
+        "mna",
+        "dependency-map",
+        "gears-matcher",
+        "insight",
+    ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
             "kits/{kit}/backend is a crate of its own"

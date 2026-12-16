@@ -17,6 +17,12 @@
 //! wire contract and the shape of the warehouse, and [`components`] for the one
 //! question Insight's own dimensions cannot answer: delivery per *component*
 //! (a gear), which lives below the repository its metrics are keyed by.
+//!
+//! The Insight kit's crate (`kits/insight/`, #1201): it names the core only
+//! through `studio_kit_ports` -- its kit and API domain, whether it starts,
+//! the installation's API gate, the component delivery port it answers
+//! ([`port::ComponentDelivery`]) and the metrics board's repository half
+//! (`metrics_board`).
 
 mod activity;
 mod client;
@@ -26,12 +32,15 @@ mod delivery;
 mod metrics_board; // its half of the metrics board (ADR-0079)
 pub mod port;
 mod rest;
+#[cfg(test)]
+mod test_env;
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::Router;
+use studio_kit_ports::{composition, gate};
 use toolkit::api::OpenApiRegistry;
 use toolkit::client_hub::ClientScope;
 use toolkit::contracts::RestApiCapability;
@@ -56,7 +65,7 @@ pub struct StudioInsightGear {
 impl Gear for StudioInsightGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: InsightConfig = ctx.config_or_default()?;
@@ -131,27 +140,27 @@ impl RestApiCapability for StudioInsightGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Ok(gate::gate_api(router));
         }
         let client = self
             .client
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-insight not initialized"))?
             .clone();
-        Ok(crate::studio_session::gate_api(rest::register_routes(
+        Ok(gate::gate_api(rest::register_routes(
             router, openapi, client,
         )))
     }
 }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (ADR-0079 §5), and
+// the core lists no kit's domain.
 inventory::submit! {
-    crate::composition::KitGear {
+    composition::KitGear {
         gear: "studio-insight",
         kit: "insight",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-insight") }
+inventory::submit! { composition::ApiDomain("studio-insight") }

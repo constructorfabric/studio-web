@@ -27,6 +27,8 @@ use usage_collector as _;
 // until it is published from the kit's repository. The crate names the core
 // only through `studio_kit_ports`.
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
+use gears_matcher_kit as _; // the Gears matcher kit's Studio side: the id mapping so far
+use insight_kit as _; // studio-insight: the seam to Constructor Insight
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository

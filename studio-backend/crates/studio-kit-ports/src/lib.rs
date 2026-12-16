@@ -18,12 +18,20 @@
 //! - [`tasks`]: the background-work contract (a [`tasks::TaskHandler`] and
 //!   its process-wide registry) and the queue's client traits
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;
+//! - [`delivery`]: delivery figures per component of a repository
+//!   ([`delivery::ComponentDelivery`]), answered by the kit that analyses
+//!   repositories, asked by a catalogue;
+//! - [`gate`]: the installation's API gate a gear puts on its router
+//!   ([`gate::gate_api`]), answered by the core through a hook;
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector;
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
+//! - [`metrics`]: the repository half of an organization's metrics board
+//!   ([`metrics::RepositoryMetricsSource`]), said by the kit that analyses
+//!   repositories;
 //! - [`model`]: the domain-model port -- an organization's effective model
 //!   as a kit reads it, every piece marked with its layer
 //!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
@@ -56,8 +64,11 @@ pub mod access;
 pub mod audit;
 pub mod claims;
 pub mod composition;
+pub mod delivery;
+pub mod gate;
 pub mod git;
 pub mod mcp;
+pub mod metrics;
 pub mod model;
 pub mod org;
 pub mod pagination;

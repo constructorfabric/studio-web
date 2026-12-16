@@ -70,6 +70,21 @@ kit's own crate keeping its records and auditing as the core does:
 - `git::GitSpaces`, `git::GitSpace`: an organization's Git space, opened as
   Studio (filled by the core's studio-connector).
 
+For the Insight kit's crate (`insight-kit`, #1201), which analyses
+repositories for the core's metrics board and the components catalogue:
+
+- `metrics`: the repository metrics port, moved from the core's
+  studio-organizations: `RepositoryMetricsSource`, `RepositoryMetrics` (its
+  `board` now takes a `MetricsWindow` and answers a `RepositoryBoard`, which
+  the core turns into its API's shape), `MetricsBucket`, `MetricsMeasure`,
+  `MetricsCell`, `MetricsPoint`, `MetricsReviews`.
+- `delivery`: the component delivery port, moved from studio-insight:
+  `ComponentDelivery`, `DeliveryQuery`, `DeliveryPage`, `DeliveryTotals`,
+  `DeliveryPoint`, `PullRequestPage`, `PullRequestTotals` (published by the
+  Insight kit, read by the components catalogue).
+- `gate`: `gate_api`, the installation's API gate a kit gear puts on its
+  router as the core's gears do, and the core's `ApiGate` hook.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
