@@ -1,0 +1,52 @@
+{
+  "total_count": 2,
+  "workflow_runs": [
+    {
+      "id": 42,
+      "url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/runs/42",
+      "html_url": "http://gitea.acme.test/acme/storefront/actions/runs/7",
+      "display_title": "Add the checkout page",
+      "path": "build.yml@refs/heads/main",
+      "event": "push",
+      "run_attempt": 1,
+      "run_number": 7,
+      "repository_id": 11,
+      "head_sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "head_branch": "main",
+      "status": "completed",
+      "conclusion": "failure",
+      "actor": { "id": 3, "login": "acme-studio", "full_name": "", "avatar_url": "" },
+      "trigger_actor": { "id": 3, "login": "acme-studio", "full_name": "", "avatar_url": "" },
+      "pull_requests": [],
+      "jobs_url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/runs/42/jobs",
+      "logs_url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/runs/42/logs",
+      "artifacts_url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/runs/42/artifacts",
+      "previous_attempt_url": null,
+      "created_at": "2026-12-16T09:00:00Z",
+      "updated_at": "2026-12-16T09:04:10Z",
+      "started_at": "2026-12-16T09:00:05Z",
+      "completed_at": "2026-12-16T09:04:10Z"
+    },
+    {
+      "id": 43,
+      "url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/runs/43",
+      "html_url": "http://gitea.acme.test/acme/storefront/actions/runs/8",
+      "display_title": "studio-build",
+      "path": "studio-build-web.yml@refs/heads/feature/cart",
+      "event": "workflow_dispatch",
+      "run_attempt": 0,
+      "run_number": 8,
+      "repository_id": 11,
+      "head_sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+      "head_branch": "feature/cart",
+      "status": "queued",
+      "conclusion": "",
+      "pull_requests": [],
+      "previous_attempt_url": null,
+      "created_at": "2026-12-16T09:10:00Z",
+      "updated_at": "2026-12-16T09:10:00Z",
+      "started_at": "0001-01-01T00:00:00Z",
+      "completed_at": "0001-01-01T00:00:00Z"
+    }
+  ]
+}

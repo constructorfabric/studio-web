@@ -2,13 +2,28 @@
 //! snapshots land and the company works -- docs/glasshouse-plan.md "Decision:
 //! Studio does not host Git").
 //!
-//! What a project source and a vendor snapshot need, and no more: whose the
-//! token is, the repositories it reaches, a clone over http(s) with the token,
-//! an empty repository made in an organization, the tree, a file, branches and
-//! tags. Issues and pull requests are not read yet: a sync of a Gitea source
-//! lists none rather than failing (the files come from its clone), and
-//! comments, commits and CI runs are refused in the provider's words, which
-//! the sync logs and goes on past.
+//! What a project source and a vendor snapshot need: whose the token is, the
+//! repositories it reaches, a clone over http(s) with the token, an empty
+//! repository made in an organization, the tree, a file, branches and tags.
+//! Issues and pull requests are not read yet: a sync of a Gitea source lists
+//! none rather than failing (the files come from its clone), and comments and
+//! commits are refused in the provider's words, which the sync logs and goes
+//! on past.
+//!
+//! The CI half (ADR-0090 §4, phase 1): Gitea Actions' runs, a run's jobs, a
+//! job's log, the artifacts runs kept and their download, a workflow started
+//! by its file name, and a file written as one commit. Gitea 28's Actions API
+//! copies GitHub's paths and shapes, with three differences the code below
+//! keeps to:
+//!
+//! - a workflow's id is its file name (`build.yml`), not a number, so the
+//!   contract's numeric [`ConnectorDriver::list_workflows`] lists none and the
+//!   sync reads runs repository-wide, as for any driver that lists no
+//!   workflows; a run names its workflow as `build.yml@refs/heads/main`;
+//! - the artifacts list has no pages: it is all on page 1;
+//! - an artifact's download is a 302 to Gitea's own signed address, which no
+//!   person may reach in a Glasshouse instance, so there is no download link
+//!   for a browser ([`DownloadNeedsProxy`]) and Studio fetches the zip itself.
 //!
 //! The connection's address is the installation's root (`https://git.corp`,
 //! or `http://glasshouse-gitea:3000` on a local stand, where
@@ -26,10 +41,14 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+
 use super::driver::{
-    ConnectionAuth, ConnectorCategory, ConnectorDriver, CreatedRepository, DriverIdentity,
-    RemoteFile, RemoteFileList, RemoteFileText, RemoteIssue, RemotePullRequest, RemoteRepo,
-    RepoTree, RepoTreeEntry,
+    ConnectionAuth, ConnectorCategory, ConnectorDriver, CreatedRepository, DownloadNeedsProxy,
+    DownloadTarget, DriverIdentity, RemoteBuildArtifact, RemoteFile, RemoteFileList,
+    RemoteFileText, RemoteIssue, RemotePullRequest, RemoteRepo, RemoteWorkflowJob,
+    RemoteWorkflowRun, RepoTree, RepoTreeEntry, WrittenFile,
 };
 use super::url_guard::HostRule;
 
@@ -37,6 +56,8 @@ use super::url_guard::HostRule;
 const TREE_PAGE: u32 = 1000;
 /// Pages of one tree before the listing says it was cut short.
 const TREE_PAGES: u32 = 200;
+/// Gitea's own most entries per page of a list (`MAX_RESPONSE_ITEMS`).
+const LIST_PAGE: u32 = 50;
 
 pub struct GiteaDriver {
     http: reqwest::Client,
@@ -162,6 +183,230 @@ struct GtTag {
     name: String,
 }
 
+/// `GET /repos/{o}/{r}/actions/runs`.
+#[derive(Default, Deserialize)]
+struct GtRuns {
+    #[serde(default)]
+    workflow_runs: Vec<GtRun>,
+}
+
+/// One `ActionWorkflowRun` (Gitea 28).
+#[derive(Deserialize)]
+struct GtRun {
+    id: i64,
+    /// `<workflow file>@<ref>`: `build.yml@refs/heads/main`.
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    display_title: Option<String>,
+    #[serde(default)]
+    event: Option<String>,
+    #[serde(default)]
+    head_branch: Option<String>,
+    #[serde(default)]
+    head_sha: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
+    actor: Option<GtUser>,
+    #[serde(default)]
+    html_url: Option<String>,
+    #[serde(default)]
+    run_number: Option<i64>,
+    #[serde(default)]
+    run_attempt: Option<i64>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    started_at: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
+}
+
+impl From<GtRun> for RemoteWorkflowRun {
+    fn from(r: GtRun) -> Self {
+        // `build.yml@refs/heads/main`: the workflow is its file.
+        let file = r
+            .path
+            .as_deref()
+            .map(|p| p.split_once('@').map_or(p, |(file, _)| file).trim())
+            .filter(|f| !f.is_empty())
+            .map(str::to_owned);
+        RemoteWorkflowRun {
+            id: r.id,
+            workflow: file.clone().unwrap_or_default(),
+            workflow_path: file,
+            title: some(r.display_title),
+            event: some(r.event),
+            branch: some(r.head_branch),
+            sha: r.head_sha.unwrap_or_default(),
+            status: some(r.status),
+            conclusion: some(r.conclusion),
+            actor: r.actor.map(|u| u.login),
+            url: some(r.html_url),
+            run_number: r.run_number,
+            attempt: r.run_attempt.filter(|a| *a > 0),
+            created_at: time(r.created_at),
+            started_at: time(r.started_at),
+            updated_at: time(r.updated_at),
+        }
+    }
+}
+
+/// `GET /repos/{o}/{r}/actions/runs/{run}/jobs`.
+#[derive(Default, Deserialize)]
+struct GtJobs {
+    #[serde(default)]
+    jobs: Vec<GtJob>,
+}
+
+/// One `ActionWorkflowJob` (Gitea 28).
+#[derive(Deserialize)]
+struct GtJob {
+    id: i64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
+    html_url: Option<String>,
+    #[serde(default)]
+    started_at: Option<String>,
+    #[serde(default)]
+    completed_at: Option<String>,
+    #[serde(default)]
+    steps: Option<Vec<GtStep>>,
+}
+
+#[derive(Deserialize)]
+struct GtStep {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    number: i64,
+    #[serde(default)]
+    conclusion: Option<String>,
+}
+
+impl From<GtJob> for RemoteWorkflowJob {
+    fn from(j: GtJob) -> Self {
+        let mut steps = j.steps.unwrap_or_default();
+        steps.sort_by_key(|s| s.number);
+        let failed_step = steps
+            .into_iter()
+            .find(|s| s.conclusion.as_deref() == Some("failure"))
+            .and_then(|s| some(s.name));
+        RemoteWorkflowJob {
+            id: j.id,
+            name: j.name.unwrap_or_default(),
+            status: some(j.status),
+            conclusion: some(j.conclusion),
+            failed_step,
+            started_at: time(j.started_at),
+            completed_at: time(j.completed_at),
+            url: some(j.html_url),
+        }
+    }
+}
+
+/// `GET /repos/{o}/{r}/actions/artifacts`.
+#[derive(Default, Deserialize)]
+struct GtArtifacts {
+    #[serde(default)]
+    artifacts: Vec<GtArtifact>,
+}
+
+/// One `ActionArtifact` (Gitea 28). Its run carries only the id and commit.
+#[derive(Deserialize)]
+struct GtArtifact {
+    id: i64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    size_in_bytes: Option<i64>,
+    #[serde(default)]
+    expired: bool,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    expires_at: Option<String>,
+    #[serde(default)]
+    workflow_run: Option<GtArtifactRun>,
+}
+
+#[derive(Deserialize)]
+struct GtArtifactRun {
+    #[serde(default)]
+    id: Option<i64>,
+    #[serde(default)]
+    head_branch: Option<String>,
+    #[serde(default)]
+    head_sha: Option<String>,
+}
+
+impl From<GtArtifact> for RemoteBuildArtifact {
+    fn from(a: GtArtifact) -> Self {
+        let run = a.workflow_run;
+        RemoteBuildArtifact {
+            id: a.id,
+            name: a.name,
+            size_in_bytes: a.size_in_bytes,
+            expired: a.expired,
+            created_at: time(a.created_at),
+            expires_at: time(a.expires_at),
+            run_id: run.as_ref().and_then(|r| r.id).filter(|id| *id > 0),
+            branch: run.as_ref().and_then(|r| some(r.head_branch.clone())),
+            sha: run.and_then(|r| some(r.head_sha)),
+        }
+    }
+}
+
+/// `POST …/dispatches?return_run_details=true`: the run it started.
+#[derive(Deserialize)]
+struct GtRunDetails {
+    #[serde(default)]
+    workflow_run_id: Option<i64>,
+}
+
+/// A file's `ContentsResponse`, as much as a write needs.
+#[derive(Deserialize)]
+struct GtContent {
+    #[serde(default)]
+    sha: Option<String>,
+    #[serde(default)]
+    html_url: Option<String>,
+}
+
+/// `PUT`/`POST /repos/{o}/{r}/contents/{path}`.
+#[derive(Deserialize)]
+struct GtFileWrite {
+    #[serde(default)]
+    content: Option<GtContent>,
+    #[serde(default)]
+    commit: Option<GtCommitSha>,
+}
+
+#[derive(Deserialize)]
+struct GtCommitSha {
+    #[serde(default)]
+    sha: Option<String>,
+}
+
+/// A value Gitea sent, or none when it sent an empty one.
+fn some(v: Option<String>) -> Option<String> {
+    v.filter(|s| !s.trim().is_empty())
+}
+
+/// A time Gitea sent, or none for its zero time (`0001-01-01T00:00:00Z`, a
+/// run that has not started or stopped yet).
+fn time(v: Option<String>) -> Option<String> {
+    some(v).filter(|t| !t.starts_with("0001-01-01"))
+}
+
 impl GiteaDriver {
     fn api(auth: &ConnectionAuth, path: &str) -> String {
         format!("{}/api/v1{path}", instance_root(&auth.base_url))
@@ -285,6 +530,22 @@ impl GiteaDriver {
             "studio-connector: Gitea's tree is longer than the driver reads; the listing is cut short"
         );
         Ok((entries, true))
+    }
+
+    /// The body of a request that must succeed, as text; any refusal, 404
+    /// included, is an error that starts `Gitea {status}`.
+    async fn send_ok(
+        &self,
+        req: reqwest::RequestBuilder,
+        what: &str,
+    ) -> anyhow::Result<reqwest::Response> {
+        let res = req.send().await?;
+        let status = res.status();
+        if !status.is_success() {
+            let body = res.text().await.unwrap_or_default();
+            anyhow::bail!("Gitea {status} {what}: {}", refusal_text(status, &body));
+        }
+        Ok(res)
     }
 
     async fn raw(
@@ -689,6 +950,278 @@ impl ConnectorDriver for GiteaDriver {
     ) -> anyhow::Result<CreatedRepository> {
         self.make_repository(auth, owner, is_org, name, private, true)
             .await
+    }
+
+    async fn list_workflow_runs(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: Option<i64>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteWorkflowRun>> {
+        // A Gitea workflow's id is its file name, never a number: the sync
+        // asks repository-wide (`list_workflows` lists none), and a number
+        // asked anyway reads the same.
+        let _ = workflow;
+        let path = repo_path(repo_full_path)?;
+        let runs: Option<GtRuns> = self
+            .get_json(
+                auth,
+                &format!(
+                    "/repos/{path}/actions/runs?page={}&limit={}",
+                    page.max(1),
+                    per_page.clamp(1, LIST_PAGE)
+                ),
+            )
+            .await?;
+        Ok(runs
+            .unwrap_or_default()
+            .workflow_runs
+            .into_iter()
+            .map(RemoteWorkflowRun::from)
+            .collect())
+    }
+
+    async fn list_workflow_jobs(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        run_id: i64,
+    ) -> anyhow::Result<Vec<RemoteWorkflowJob>> {
+        // One page of Gitea's most: a run with more jobs is a matrix nobody
+        // reads job by job.
+        let path = repo_path(repo_full_path)?;
+        let jobs: Option<GtJobs> = self
+            .get_json(
+                auth,
+                &format!("/repos/{path}/actions/runs/{run_id}/jobs?page=1&limit={LIST_PAGE}"),
+            )
+            .await?;
+        Ok(jobs
+            .unwrap_or_default()
+            .jobs
+            .into_iter()
+            .map(RemoteWorkflowJob::from)
+            .collect())
+    }
+
+    async fn workflow_job_log(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        job_id: i64,
+    ) -> anyhow::Result<String> {
+        let path = repo_path(repo_full_path)?;
+        let url = Self::api(auth, &format!("/repos/{path}/actions/jobs/{job_id}/logs"));
+        let res = self
+            .send_ok(
+                self.request(reqwest::Method::GET, auth, &url),
+                &format!("reading the log of job {job_id} of {repo_full_path}"),
+            )
+            .await?;
+        let bytes = res.bytes().await?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    async fn list_build_artifacts(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<RemoteBuildArtifact>> {
+        // Gitea's list has no pages: all of it is page 1.
+        let _ = per_page;
+        if page > 1 {
+            return Ok(Vec::new());
+        }
+        let path = repo_path(repo_full_path)?;
+        let listed: Option<GtArtifacts> = self
+            .get_json(auth, &format!("/repos/{path}/actions/artifacts"))
+            .await?;
+        Ok(listed
+            .unwrap_or_default()
+            .artifacts
+            .into_iter()
+            .map(RemoteBuildArtifact::from)
+            .collect())
+    }
+
+    /// No link a browser could follow: Gitea's signed address is its own,
+    /// which nobody but Studio reaches in a Glasshouse instance.
+    async fn download_link(
+        &self,
+        _auth: &ConnectionAuth,
+        _repo_full_path: &str,
+        _target: DownloadTarget,
+    ) -> anyhow::Result<String> {
+        Err(DownloadNeedsProxy { provider: "Gitea" }.into())
+    }
+
+    /// An artifact's zip, fetched by Studio: `…/artifacts/{id}/zip` answers
+    /// a 302 to a signed address. One on the connection's own host gets the
+    /// token again; one elsewhere is fetched as anyone would, without it.
+    async fn download(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        target: DownloadTarget,
+    ) -> anyhow::Result<reqwest::Response> {
+        let DownloadTarget::BuildArtifact(id) = target else {
+            anyhow::bail!("Gitea releases are not read through this connection yet");
+        };
+        let path = repo_path(repo_full_path)?;
+        let url = Self::api(auth, &format!("/repos/{path}/actions/artifacts/{id}/zip"));
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let res = client
+            .get(&url)
+            .header("Authorization", format!("token {}", auth.token))
+            .send()
+            .await?;
+        let status = res.status();
+        if !status.is_redirection() {
+            if !status.is_success() {
+                let body = res.text().await.unwrap_or_default();
+                anyhow::bail!(
+                    "Gitea {status} downloading artifact {id} of {repo_full_path}: {}",
+                    refusal_text(status, &body)
+                );
+            }
+            return Ok(res);
+        }
+        let location = res
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| anyhow::anyhow!("Gitea redirected the download nowhere"))?;
+        let root = reqwest::Url::parse(&format!("{}/", instance_root(&auth.base_url)))?;
+        let target = root.join(location)?;
+        let mut get = self.http.get(target.clone());
+        if target.origin() == root.origin() {
+            get = get.header("Authorization", format!("token {}", auth.token));
+        }
+        Ok(get.send().await?.error_for_status()?)
+    }
+
+    async fn put_file(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        branch: Option<&str>,
+        path: &str,
+        content: &str,
+        message: &str,
+    ) -> anyhow::Result<WrittenFile> {
+        let repo = repo_path(repo_full_path)?;
+        let encoded = file_path(path)?;
+        let written_path = path.trim().trim_matches('/').to_owned();
+        let branch = branch.map(str::trim).filter(|b| !b.is_empty());
+        let url = Self::api(auth, &format!("/repos/{repo}/contents/{encoded}"));
+        // Gitea replaces a file only when told the blob it replaces, and
+        // creates one only with POST: read first.
+        let mut probe = url.clone();
+        if let Some(b) = branch {
+            probe.push_str("?ref=");
+            probe.push_str(&encode(b));
+        }
+        let prior: Option<String> = match self
+            .send(self.request(reqwest::Method::GET, auth, &probe))
+            .await?
+        {
+            None => None,
+            Some(res) => {
+                let found: serde_json::Value = res.json().await?;
+                if !found.is_object() {
+                    anyhow::bail!("{written_path} is a directory in {repo_full_path}");
+                }
+                Some(
+                    found
+                        .get("sha")
+                        .and_then(|s| s.as_str())
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| anyhow::anyhow!("Gitea named no blob for {written_path}"))?
+                        .to_owned(),
+                )
+            }
+        };
+        let mut body = serde_json::json!({
+            "message": message,
+            "content": BASE64.encode(content.as_bytes()),
+        });
+        if let Some(b) = branch {
+            body["branch"] = b.into();
+        }
+        let method = match &prior {
+            Some(sha) => {
+                body["sha"] = sha.as_str().into();
+                reqwest::Method::PUT
+            }
+            None => reqwest::Method::POST,
+        };
+        let res = self
+            .send_ok(
+                self.request(method, auth, &url).json(&body),
+                &format!("writing {written_path} in {repo_full_path}"),
+            )
+            .await?;
+        let written: GtFileWrite = res.json().await?;
+        let file = written
+            .content
+            .ok_or_else(|| anyhow::anyhow!("Gitea accepted the write but reported no file"))?;
+        Ok(WrittenFile {
+            path: written_path,
+            branch: branch.map(str::to_owned),
+            sha: file.sha.unwrap_or_default(),
+            commit: written.commit.and_then(|c| some(c.sha)),
+            url: some(file.html_url),
+            updated: prior.is_some(),
+        })
+    }
+
+    /// `workflow` is the workflow's file name (`build.yml`), which is what a
+    /// Gitea workflow's id is. Gitea answers the run it started; it is
+    /// logged, and arrives in the next sync like any other.
+    async fn dispatch_workflow(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: &str,
+        git_ref: &str,
+    ) -> anyhow::Result<()> {
+        let path = repo_path(repo_full_path)?;
+        let workflow = workflow.trim();
+        if workflow.is_empty() || workflow.contains('/') {
+            anyhow::bail!("a Gitea workflow is its file name (`build.yml`), not `{workflow}`");
+        }
+        let url = Self::api(
+            auth,
+            &format!(
+                "/repos/{path}/actions/workflows/{}/dispatches?return_run_details=true",
+                encode(workflow)
+            ),
+        );
+        let res = self
+            .send_ok(
+                self.request(reqwest::Method::POST, auth, &url)
+                    .json(&serde_json::json!({ "ref": git_ref })),
+                &format!("starting {workflow} on {repo_full_path}@{git_ref}"),
+            )
+            .await?;
+        if res.status() == StatusCode::OK
+            && let Ok(details) = res.json::<GtRunDetails>().await
+            && let Some(run) = details.workflow_run_id
+        {
+            tracing::info!(
+                repo = repo_full_path,
+                workflow,
+                run,
+                "studio-connector: Gitea started a workflow run"
+            );
+        }
+        Ok(())
     }
 
     async fn create_empty_repository(

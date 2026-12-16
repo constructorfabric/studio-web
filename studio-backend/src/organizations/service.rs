@@ -95,6 +95,17 @@ pub struct Deletion {
     pub sessions: usize,
 }
 
+/// What choosing an organization's CI came to (ADR-0090 §3).
+#[derive(Debug)]
+pub enum CiChange {
+    /// Kept; the organization's CI as it now reads.
+    Done(super::ci::CiView),
+    /// No organization of that id for this caller.
+    NotFound,
+    /// A kit the choice needs does not apply to the organization.
+    KitMissing(String),
+}
+
 pub struct OrganizationService {
     am: Arc<dyn AccountManagementClient>,
     memberships: Arc<dyn AssignmentRecorder>,
@@ -342,6 +353,71 @@ impl OrganizationService {
         }
         super::vendor::write(&self.am, org_id, vendor).await?;
         Ok(Some(vendor))
+    }
+
+    /// The kits that apply to `org`, through studio-kits' `KitPresence`. An
+    /// assembly without studio-kits, or one that cannot answer, has none:
+    /// the choices that need a kit are then not offered.
+    async fn effective_kits(&self, ctx: &SecurityContext, org_id: Uuid) -> Vec<String> {
+        use crate::kit_registry::port::KitPresence;
+        let Some(kits) = self
+            .hub
+            .as_ref()
+            .and_then(|hub| hub.get::<dyn KitPresence>().ok())
+        else {
+            return Vec::new();
+        };
+        match kits.effective(ctx, org_id).await {
+            Ok(kits) => kits,
+            Err(error) => {
+                tracing::warn!(%error, org = %org_id, "studio-organizations: the organization's kits could not be read");
+                Vec::new()
+            }
+        }
+    }
+
+    /// The organization's CI (ADR-0090 §3); `None` when the caller does not
+    /// reach an organization of that id.
+    pub async fn ci(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+    ) -> Result<Option<super::ci::CiView>> {
+        if !self.reaches_organization(ctx, org_id).await {
+            return Ok(None);
+        }
+        let stored = super::ci::read(&self.am, org_id).await?;
+        let kits = self.effective_kits(ctx, org_id).await;
+        Ok(Some(super::ci::view(stored, &kits)))
+    }
+
+    /// May the caller choose `org`'s CI? Whoever administers its builds
+    /// (its owner, a role with [`super::ci::CI_PRIVILEGE`]), or a platform
+    /// administrator.
+    pub async fn may_set_ci(&self, ctx: &SecurityContext, org_id: Uuid) -> bool {
+        self.authority
+            .may_administer(ctx, org_id, super::ci::CI_PRIVILEGE)
+            .await
+            || self.is_platform_admin(ctx).await
+    }
+
+    /// Keep `ci` as `org`'s CI, once every kit it needs applies to `org`.
+    /// The caller's right to it is checked before.
+    pub async fn set_ci(
+        &self,
+        ctx: &SecurityContext,
+        org_id: Uuid,
+        ci: super::ci::Ci,
+    ) -> Result<CiChange> {
+        if !self.reaches_organization(ctx, org_id).await {
+            return Ok(CiChange::NotFound);
+        }
+        let kits = self.effective_kits(ctx, org_id).await;
+        if let Err(why) = super::ci::check(ci, &kits) {
+            return Ok(CiChange::KitMissing(why));
+        }
+        super::ci::write(&self.am, org_id, ci).await?;
+        Ok(CiChange::Done(super::ci::view(ci, &kits)))
     }
 
     /// May the caller change who holds which role in `org`?

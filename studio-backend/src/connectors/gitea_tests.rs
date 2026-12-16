@@ -430,6 +430,370 @@ async fn issues_and_pull_requests_are_none_rather_than_a_failed_sync() {
     assert!(!d.supports_pull_requests());
 }
 
+/* ── The CI half: Gitea Actions (ADR-0090), on Gitea 28.4's replies ── */
+
+/// A recorded Gitea 28.4 reply (`testdata/gitea/`).
+fn recorded(name: &str) -> String {
+    match name {
+        "actions_runs" => include_str!("testdata/gitea/actions_runs.json"),
+        "actions_run_jobs" => include_str!("testdata/gitea/actions_run_jobs.json"),
+        "actions_artifacts" => include_str!("testdata/gitea/actions_artifacts.json"),
+        "dispatch_run_details" => include_str!("testdata/gitea/dispatch_run_details.json"),
+        "contents_file" => include_str!("testdata/gitea/contents_file.json"),
+        "file_write" => include_str!("testdata/gitea/file_write.json"),
+        "job_501.log" => include_str!("testdata/gitea/job_501.log"),
+        other => panic!("no recorded reply {other}"),
+    }
+    .to_owned()
+}
+
+fn replay(name: &str) -> Reply {
+    Some((200, Vec::new(), recorded(name)))
+}
+
+#[tokio::test]
+async fn runs_are_read_repository_wide_in_gitea_s_pages_and_name_their_workflow_file() {
+    let (base, seen) = fake(|c| match c.path.as_str() {
+        "/api/v1/repos/acme/storefront/actions/runs" => replay("actions_runs"),
+        _ => None,
+    })
+    .await;
+    let d = driver();
+    let a = auth(&base);
+    // A workflow's id is its file name in Gitea: none is listed, so the sync
+    // reads runs repository-wide.
+    assert!(
+        d.list_workflows(&a, "acme/storefront")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let runs = d
+        .list_workflow_runs(&a, "acme/storefront", None, 2, 100)
+        .await
+        .unwrap();
+    let seen = calls(&seen);
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].query, "page=2&limit=50", "Gitea's most per page");
+    assert_eq!(seen[0].authorization.as_deref(), Some("token gt-test"));
+
+    assert_eq!(runs.len(), 2);
+    let done = &runs[0];
+    assert_eq!(done.id, 42);
+    assert_eq!(done.workflow, "build.yml");
+    assert_eq!(done.workflow_path.as_deref(), Some("build.yml"));
+    assert_eq!(done.title.as_deref(), Some("Add the checkout page"));
+    assert_eq!(done.event.as_deref(), Some("push"));
+    assert_eq!(done.branch.as_deref(), Some("main"));
+    assert_eq!(done.sha, "4b825dc642cb6eb9a060e54bf8d69288fbee4904");
+    assert_eq!(done.status.as_deref(), Some("completed"));
+    assert_eq!(done.conclusion.as_deref(), Some("failure"));
+    assert_eq!(done.actor.as_deref(), Some("acme-studio"));
+    assert_eq!(
+        done.url.as_deref(),
+        Some("http://gitea.acme.test/acme/storefront/actions/runs/7")
+    );
+    assert_eq!(done.run_number, Some(7));
+    assert_eq!(done.attempt, Some(1));
+    assert_eq!(done.started_at.as_deref(), Some("2026-12-16T09:00:05Z"));
+
+    // Queued: no conclusion yet, and Gitea's zero time is no time.
+    let queued = &runs[1];
+    assert_eq!(queued.workflow, "studio-build-web.yml");
+    assert_eq!(queued.branch.as_deref(), Some("feature/cart"));
+    assert_eq!(queued.conclusion, None);
+    assert_eq!(queued.attempt, None);
+    assert_eq!(queued.started_at, None);
+    assert_eq!(queued.actor, None);
+
+    // A numeric workflow asked anyway reads the same, repository-wide.
+    let again = d
+        .list_workflow_runs(&a, "acme/storefront", Some(7), 1, 20)
+        .await
+        .unwrap();
+    assert_eq!(again.len(), 2);
+}
+
+#[tokio::test]
+async fn a_run_s_jobs_name_the_first_step_that_failed_and_a_job_s_log_is_its_text() {
+    let (base, seen) = fake(|c| match c.path.as_str() {
+        "/api/v1/repos/acme/storefront/actions/runs/42/jobs" => replay("actions_run_jobs"),
+        "/api/v1/repos/acme/storefront/actions/jobs/501/logs" => replay("job_501.log"),
+        _ => None,
+    })
+    .await;
+    let d = driver();
+    let a = auth(&base);
+    let jobs = d
+        .list_workflow_jobs(&a, "acme/storefront", 42)
+        .await
+        .unwrap();
+    assert_eq!(calls(&seen)[0].query, "page=1&limit=50");
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0].id, 501);
+    assert_eq!(jobs[0].name, "test");
+    assert_eq!(jobs[0].conclusion.as_deref(), Some("failure"));
+    assert_eq!(jobs[0].failed_step.as_deref(), Some("Run tests"));
+    assert_eq!(
+        jobs[0].url.as_deref(),
+        Some("http://gitea.acme.test/acme/storefront/actions/runs/7/jobs/501")
+    );
+    assert_eq!(jobs[1].conclusion.as_deref(), Some("skipped"));
+    assert_eq!(jobs[1].failed_step, None);
+    assert_eq!(jobs[1].started_at, None);
+
+    let log = d
+        .workflow_job_log(&a, "acme/storefront", 501)
+        .await
+        .unwrap();
+    assert!(log.contains("FAIL src/cart.test.ts"), "{log}");
+
+    // A job Gitea does not have is an error in Gitea's words, not an empty log.
+    let err = d
+        .workflow_job_log(&a, "acme/storefront", 999)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.starts_with("Gitea 404"), "{err}");
+}
+
+#[tokio::test]
+async fn artifacts_are_all_on_page_one_and_carry_their_run_and_commit() {
+    let (base, seen) = fake(|c| match c.path.as_str() {
+        "/api/v1/repos/acme/storefront/actions/artifacts" => replay("actions_artifacts"),
+        _ => None,
+    })
+    .await;
+    let d = driver();
+    let a = auth(&base);
+    let artifacts = d
+        .list_build_artifacts(&a, "acme/storefront", 1, 100)
+        .await
+        .unwrap();
+    assert_eq!(artifacts.len(), 2);
+    let build = &artifacts[0];
+    assert_eq!(build.id, 9);
+    assert_eq!(build.name, "studio-build");
+    assert_eq!(build.size_in_bytes, Some(1532));
+    assert!(!build.expired);
+    assert_eq!(build.run_id, Some(42));
+    assert_eq!(
+        build.sha.as_deref(),
+        Some("4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+    );
+    assert_eq!(build.branch, None, "Gitea's artifact names no branch");
+    assert_eq!(build.expires_at.as_deref(), Some("2027-03-16T09:04:00Z"));
+    assert!(artifacts[1].expired);
+
+    // Gitea's list has no pages: page 2 is empty, and not asked for.
+    assert!(
+        d.list_build_artifacts(&a, "acme/storefront", 2, 100)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(calls(&seen).len(), 1);
+}
+
+#[tokio::test]
+async fn an_artifact_has_no_browser_link_and_studio_follows_gitea_s_redirect_itself() {
+    use super::super::driver::{DownloadNeedsProxy, DownloadTarget};
+
+    // Somebody else's storage: fetched without the token.
+    let (elsewhere, elsewhere_seen) = fake(|c| match c.path.as_str() {
+        "/blob/5.zip" => Some((200, Vec::new(), "zip-5".into())),
+        _ => None,
+    })
+    .await;
+    let foreign = format!("{elsewhere}/blob/5.zip?sig=s2");
+    let (base, seen) = fake(move |c| match c.path.as_str() {
+        // Gitea's own signed address, on its own host.
+        "/api/v1/repos/acme/storefront/actions/artifacts/9/zip" => Some((
+            302,
+            vec![(
+                "location",
+                "/api/v1/repos/acme/storefront/actions/artifacts/9/zip/raw?sig=s1".to_owned(),
+            )],
+            String::new(),
+        )),
+        "/api/v1/repos/acme/storefront/actions/artifacts/9/zip/raw" => {
+            Some((200, Vec::new(), "zip-9".into()))
+        }
+        "/api/v1/repos/acme/storefront/actions/artifacts/5/zip" => {
+            Some((302, vec![("location", foreign.clone())], String::new()))
+        }
+        _ => None,
+    })
+    .await;
+    let d = driver();
+    let a = auth(&base);
+
+    let err = d
+        .download_link(&a, "acme/storefront", DownloadTarget::BuildArtifact(9))
+        .await
+        .unwrap_err();
+    assert!(err.downcast_ref::<DownloadNeedsProxy>().is_some(), "{err}");
+
+    let body = d
+        .download(&a, "acme/storefront", DownloadTarget::BuildArtifact(9))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(body, "zip-9");
+    let own = calls(&seen);
+    assert_eq!(own.len(), 2);
+    assert_eq!(own[1].query, "sig=s1");
+    assert_eq!(
+        own[1].authorization.as_deref(),
+        Some("token gt-test"),
+        "Gitea's own address gets the token again"
+    );
+
+    let body = d
+        .download(&a, "acme/storefront", DownloadTarget::BuildArtifact(5))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(body, "zip-5");
+    let away = calls(&elsewhere_seen);
+    assert_eq!(away.len(), 1);
+    assert_eq!(away[0].authorization, None, "no token leaves Gitea's host");
+
+    assert!(
+        d.download(&a, "acme/storefront", DownloadTarget::ReleaseAsset(1))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_file_is_created_with_post_and_replaced_with_put_naming_the_blob_it_replaces() {
+    let (base, seen) = fake(|c| {
+        let path = c.path.as_str();
+        let new_file = "/api/v1/repos/acme/storefront/contents/.gitea/workflows/new.yml";
+        let old_file =
+            "/api/v1/repos/acme/storefront/contents/.gitea/workflows/studio-build-web.yml";
+        match (c.method.as_str(), path) {
+            ("GET", p) if p == new_file => None,
+            ("POST", p) if p == new_file => Some((201, Vec::new(), recorded("file_write"))),
+            ("GET", p) if p == old_file => replay("contents_file"),
+            ("PUT", p) if p == old_file => replay("file_write"),
+            _ => None,
+        }
+    })
+    .await;
+    let d = driver();
+    let a = auth(&base);
+
+    let created = d
+        .put_file(
+            &a,
+            "acme/storefront",
+            None,
+            ".gitea/workflows/new.yml",
+            "name: studio-build\n",
+            "Studio: the build workflow",
+        )
+        .await
+        .unwrap();
+    assert!(!created.updated);
+    assert_eq!(created.path, ".gitea/workflows/new.yml");
+    assert_eq!(created.sha, "f00dfeedf00dfeedf00dfeedf00dfeedf00dfeed");
+    assert_eq!(
+        created.commit.as_deref(),
+        Some("c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00")
+    );
+    let first = calls(&seen);
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].query, "", "no branch named: the default");
+    assert_eq!(first[1].method, "POST");
+    assert_eq!(first[1].body["content"], "bmFtZTogc3R1ZGlvLWJ1aWxkCg==");
+    assert_eq!(first[1].body["message"], "Studio: the build workflow");
+    assert!(first[1].body.get("sha").is_none());
+    assert!(first[1].body.get("branch").is_none());
+
+    let replaced = d
+        .put_file(
+            &a,
+            "acme/storefront",
+            Some("main"),
+            "/.gitea/workflows/studio-build-web.yml",
+            "name: studio-build\n",
+            "Studio: the build workflow",
+        )
+        .await
+        .unwrap();
+    assert!(replaced.updated);
+    assert_eq!(replaced.branch.as_deref(), Some("main"));
+    assert_eq!(replaced.path, ".gitea/workflows/studio-build-web.yml");
+    let all = calls(&seen);
+    assert_eq!(all[2].query, "ref=main");
+    assert_eq!(all[3].method, "PUT");
+    assert_eq!(
+        all[3].body["sha"],
+        "a3c1f0e2b4d6c8e0f2a4b6c8d0e2f4a6b8c0d2e4"
+    );
+    assert_eq!(all[3].body["branch"], "main");
+
+    // No way out of the repository.
+    assert!(
+        d.put_file(&a, "acme/storefront", None, "../x", "", "m")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_workflow_is_started_by_its_file_name_on_a_ref() {
+    let (base, seen) = fake(|c| match (c.method.as_str(), c.path.as_str()) {
+        (
+            "POST",
+            "/api/v1/repos/acme/storefront/actions/workflows/studio-build-web.yml/dispatches",
+        ) => replay("dispatch_run_details"),
+        ("POST", "/api/v1/repos/acme/locked/actions/workflows/build.yml/dispatches") => Some((
+            403,
+            Vec::new(),
+            json!({ "message": "token does not have at least one of required scope(s)" })
+                .to_string(),
+        )),
+        _ => None,
+    })
+    .await;
+    let d = driver();
+    let a = auth(&base);
+    d.dispatch_workflow(
+        &a,
+        "acme/storefront",
+        "studio-build-web.yml",
+        "feature/cart",
+    )
+    .await
+    .unwrap();
+    let seen = calls(&seen);
+    assert_eq!(seen[0].query, "return_run_details=true");
+    assert_eq!(seen[0].body, json!({ "ref": "feature/cart" }));
+
+    let err = d
+        .dispatch_workflow(&a, "acme/locked", "build.yml", "main")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.starts_with("Gitea 403"), "{err}");
+    assert!(err.contains("write:repository"), "{err}");
+
+    // A path is not a Gitea workflow id.
+    assert!(
+        d.dispatch_workflow(&a, "acme/storefront", ".gitea/workflows/build.yml", "main")
+            .await
+            .is_err()
+    );
+}
+
 #[test]
 fn a_clone_is_on_the_connections_address_with_the_token_as_password() {
     let d = driver();

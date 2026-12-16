@@ -62,6 +62,8 @@ studio-organizations project_create
 studio-organizations project_create_status
 studio-organizations organization_vendor
 studio-organizations organization_vendor_set
+studio-organizations organization_ci
+studio-organizations organization_ci_set
 studio-user inbox
 studio-user me_inbox
 studio-user inbox_mark

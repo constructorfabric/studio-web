@@ -1,0 +1,16 @@
+{
+  "content": {
+    "name": "studio-build-web.yml",
+    "path": ".gitea/workflows/studio-build-web.yml",
+    "sha": "f00dfeedf00dfeedf00dfeedf00dfeedf00dfeed",
+    "type": "file",
+    "size": 30,
+    "html_url": "http://gitea.acme.test/acme/storefront/src/branch/main/.gitea/workflows/studio-build-web.yml"
+  },
+  "commit": {
+    "sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+    "html_url": "http://gitea.acme.test/acme/storefront/commit/c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+    "message": "Studio: the build workflow\n"
+  },
+  "verification": { "verified": false, "reason": "gpg.error.not_signed_commit" }
+}
