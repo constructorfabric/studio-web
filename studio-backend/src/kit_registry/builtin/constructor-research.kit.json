@@ -45,12 +45,25 @@
     {
       "name": "research_hardware",
       "description": "The hardware a Research project's services may run on"
+    },
+    {
+      "name": "research_environment_create",
+      "description": "Add a Research environment, for a project or the organization"
+    },
+    {
+      "name": "research_environment_update",
+      "description": "Change a Research environment"
+    },
+    {
+      "name": "research_environment_test",
+      "description": "Check that Research answers a Research environment's connection"
     }
   ],
   "permissions": {
     "reads": [
       "GET /studio-environments/v1/environments",
       "POST /studio-environments/v1/environments/{environment_id}/test",
+      "POST /studio-environments/v1/project-environments/{environment_id}/test",
       "GET /studio-environments/v1/research/projects",
       "GET /studio-environments/v1/research/projects/{project}/hardware",
       "GET /studio-environments/v1/research/my-projects",
@@ -68,6 +81,7 @@
       "POST /studio-environments/v1/environments",
       "PUT /studio-environments/v1/environments/{environment_id}",
       "POST /studio-environments/v1/project-environments",
+      "PUT /studio-environments/v1/project-environments/{environment_id}",
       "POST /studio-environments/v1/builds",
       "POST /studio-environments/v1/deployments"
     ]
@@ -118,7 +132,10 @@
       "gear": "studio-environments",
       "mcp_tools": [
         "research_projects",
-        "research_hardware"
+        "research_hardware",
+        "research_environment_create",
+        "research_environment_update",
+        "research_environment_test"
       ]
     }
   ]

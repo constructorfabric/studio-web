@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use crate::mcp::sdk::{
-    Api, Effect, Run, Tool, ToolError, ToolFuture, fill_path, object, optional_text, pause,
-    project_id, required_text,
+    Api, Effect, Method, Request, Run, Tool, ToolError, ToolFuture, fill_path, object,
+    optional_text, pause, project_id, required_text,
 };
 
 const ENVIRONMENTS: &str = "/studio-environments/v1";
@@ -735,7 +735,192 @@ pub fn tools() -> Vec<Tool> {
             experimental: false,
             run: Run::Get("/studio-environments/v1/research/projects/{project}/hardware"),
         },
+        Tool {
+            name: "research_environment_create",
+            description: "Add a Research environment (`kind: research`): the project's \
+                product is built and run in a Constructor Research project, as one of its \
+                applications (the Constructor Research kit, ADR-0049). Name `project_id` for \
+                an environment of that project's own (a member who may write its settings), \
+                or `organization_id` for the organization's (administrators only). \
+                `connection_id` is a `research` connection (`project_connections`, or make one \
+                with `connection_sign_in_start` or `connection_create`); `research_project` \
+                comes from `research_projects`, `research_hardware` from `research_hardware` \
+                (absent: the smallest without a GPU). Deployment must be on in that Research \
+                project, and only its owner may turn it on. Ask your person first.",
+            input_schema: || research_environment_input(false),
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Custom(research_environment_create),
+        },
+        Tool {
+            name: "research_environment_update",
+            description: "Change a Research environment: the WHOLE environment is sent, as \
+                `research_environment_create` takes it (read it from `project_environments` \
+                or `deploy_targets` first). A deploy already queued keeps what it was given. \
+                Name `project_id` or `organization_id` as it was made. Ask your person first.",
+            input_schema: || research_environment_input(true),
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Custom(research_environment_update),
+        },
+        Tool {
+            name: "research_environment_test",
+            description: "Check a Research environment: Studio calls Research with its \
+                connection and answers what Research said (the member signed in, the project \
+                reachable). Nothing is changed. A refusal says what to do: sign in again, the \
+                Research licence the account's organization needs, a project only its owner \
+                may set up. Name `project_id` or `organization_id` as it was made.",
+            input_schema: || {
+                object(
+                    json!({
+                        "environment_id": environment_id("The Research environment."),
+                        "project_id": project_id(),
+                        "organization_id": { "type": "string", "description": "For an environment of the organization's." }
+                    }),
+                    &["environment_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Custom(research_environment_test),
+        },
     ]
+}
+
+/// What `research_environment_create` and `_update` take: the Research
+/// fields of the environment's body, and where it is kept.
+fn research_environment_input(update: bool) -> Value {
+    let mut properties = json!({
+        "project_id": { "type": "string",
+            "description": "For an environment of this project's own: the id in the portal's address of the project." },
+        "organization_id": { "type": "string",
+            "description": "For an environment of the organization's (administrators only)." },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "connection_id": { "type": "string", "description": "The `research` connection Studio calls Research with." },
+        "research_project": { "type": "string", "description": "The Research project's id, from `research_projects`." },
+        "research_hardware": { "type": "string", "description": "A hardware configuration's id, from `research_hardware`; absent: the smallest without a GPU." },
+        "protected": { "type": "boolean", "description": "Organization environments only: a deploy waits for an administrator's approval." },
+        "projects": { "type": "array", "items": { "type": "string" },
+            "description": "Organization environments only: the projects that may deploy here; absent: every project." }
+    });
+    let mut required = vec!["name", "connection_id", "research_project"];
+    if update {
+        properties["environment_id"] = environment_id("The Research environment to change.");
+        required.insert(0, "environment_id");
+    }
+    object(properties, &required)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResearchEnvironmentCall {
+    Create,
+    Update,
+    Test,
+}
+
+/// The one request a Research environment tool sends: to the project's own
+/// environments for `project_id`, to the organization's for
+/// `organization_id`, with `kind: research` in the body.
+fn research_environment_request(
+    call: ResearchEnvironmentCall,
+    mut args: Map<String, Value>,
+) -> Result<Request, ToolError> {
+    let project = optional_text(&args, "project_id");
+    let organization = optional_text(&args, "organization_id");
+    args.remove("project_id");
+    args.remove("organization_id");
+    let (base, query) = match (project, organization) {
+        (Some(p), None) => {
+            for key in ["protected", "projects"] {
+                if args.contains_key(key) {
+                    return Err(ToolError::new(format!(
+                        "`{key}` is for an environment of the organization's, not of a project"
+                    )));
+                }
+            }
+            ("project-environments", vec![("project_id".to_owned(), p)])
+        }
+        (None, Some(o)) => ("environments", vec![("organization_id".to_owned(), o)]),
+        _ => {
+            return Err(ToolError::new(
+                "name exactly one of `project_id` (an environment of that project's own) and \
+                 `organization_id` (the organization's)",
+            ));
+        }
+    };
+    let collection = format!("{ENVIRONMENTS}/{base}");
+    let one = format!("{collection}/{{environment_id}}");
+    let body = |mut rest: Map<String, Value>| -> Result<Value, ToolError> {
+        for key in ["name", "connection_id", "research_project"] {
+            required_text(&rest, key)?;
+        }
+        rest.insert("kind".to_owned(), json!("research"));
+        Ok(Value::Object(rest))
+    };
+    Ok(match call {
+        ResearchEnvironmentCall::Create => Request {
+            method: Method::Post,
+            path: collection,
+            query,
+            body: body(args)?,
+        },
+        ResearchEnvironmentCall::Update => {
+            let (path, rest) = fill_path(&one, args)?;
+            Request {
+                method: Method::Put,
+                path,
+                query,
+                body: body(rest)?,
+            }
+        }
+        ResearchEnvironmentCall::Test => {
+            let (path, _) = fill_path(&format!("{one}/test"), args)?;
+            Request {
+                method: Method::Post,
+                path,
+                query,
+                body: Value::Null,
+            }
+        }
+    })
+}
+
+async fn send_research_environment(
+    api: Api,
+    call: ResearchEnvironmentCall,
+    args: Map<String, Value>,
+) -> Result<Value, ToolError> {
+    let r = research_environment_request(call, args)?;
+    match r.method {
+        Method::Put => api.put(&r.path, &r.query, &r.body).await,
+        Method::Post if r.body.is_null() => api.post(&r.path, &r.query, &json!({})).await,
+        _ => api.post(&r.path, &r.query, &r.body).await,
+    }
+}
+
+fn research_environment_create(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(send_research_environment(
+        api,
+        ResearchEnvironmentCall::Create,
+        args,
+    ))
+}
+
+fn research_environment_update(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(send_research_environment(
+        api,
+        ResearchEnvironmentCall::Update,
+        args,
+    ))
+}
+
+fn research_environment_test(api: Api, args: Map<String, Value>) -> ToolFuture {
+    Box::pin(send_research_environment(
+        api,
+        ResearchEnvironmentCall::Test,
+        args,
+    ))
 }
 
 fn config_secrets(api: Api, args: Map<String, Value>) -> ToolFuture {
@@ -1137,6 +1322,88 @@ mod tests {
             "/studio-environments/v1/research/projects/p-1/hardware"
         );
         assert_eq!(r.query, q(&[("connection_id", "c")]));
+    }
+
+    #[test]
+    fn a_research_environment_is_made_changed_and_tested_where_it_is_kept() {
+        use ResearchEnvironmentCall::{Create, Test, Update};
+        let args = |v: Value| v.as_object().cloned().unwrap();
+        let fields = json!({"name": "Research dev", "connection_id": "c-1",
+                            "research_project": "rp-1", "research_hardware": "hw-1"});
+        let mut own = fields.clone();
+        own["project_id"] = json!("p");
+        let r = research_environment_request(Create, args(own.clone())).unwrap();
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Post, "/studio-environments/v1/project-environments")
+        );
+        assert_eq!(r.query, q(&[("project_id", "p")]));
+        let mut body = fields.clone();
+        body["kind"] = json!("research");
+        assert_eq!(r.body, body);
+
+        let mut org = fields.clone();
+        org["organization_id"] = json!("o");
+        org["environment_id"] = json!("e 1");
+        org["protected"] = json!(true);
+        let r = research_environment_request(Update, args(org)).unwrap();
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Put, "/studio-environments/v1/environments/e%201")
+        );
+        assert_eq!(r.query, q(&[("organization_id", "o")]));
+        assert_eq!(r.body["kind"], "research");
+        assert_eq!(r.body["protected"], true);
+        assert!(r.body.get("environment_id").is_none());
+
+        let r = research_environment_request(
+            Test,
+            args(json!({"project_id": "p", "environment_id": "e"})),
+        )
+        .unwrap();
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (
+                Method::Post,
+                "/studio-environments/v1/project-environments/e/test"
+            )
+        );
+        assert_eq!(r.query, q(&[("project_id", "p")]));
+    }
+
+    #[test]
+    fn a_research_environment_names_one_place_and_what_it_runs_on() {
+        use ResearchEnvironmentCall::{Create, Test};
+        let args = |v: Value| v.as_object().cloned().unwrap();
+        let neither = research_environment_request(
+            Create,
+            args(json!({"name": "r", "connection_id": "c", "research_project": "rp"})),
+        )
+        .unwrap_err();
+        assert!(neither.0.contains("exactly one"), "{}", neither.0);
+        let both = research_environment_request(
+            Test,
+            args(json!({"project_id": "p", "organization_id": "o", "environment_id": "e"})),
+        )
+        .unwrap_err();
+        assert!(both.0.contains("exactly one"), "{}", both.0);
+        let no_project = research_environment_request(
+            Create,
+            args(json!({"project_id": "p", "name": "r", "connection_id": "c"})),
+        )
+        .unwrap_err();
+        assert!(
+            no_project.0.contains("research_project"),
+            "{}",
+            no_project.0
+        );
+        let approval = research_environment_request(
+            Create,
+            args(json!({"project_id": "p", "name": "r", "connection_id": "c",
+                        "research_project": "rp", "protected": true})),
+        )
+        .unwrap_err();
+        assert!(approval.0.contains("organization's"), "{}", approval.0);
     }
 
     #[test]

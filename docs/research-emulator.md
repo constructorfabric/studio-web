@@ -14,12 +14,27 @@ does:
 | `GET`, `POST /idp/connect/authorize` | the sign-in page: any email signs in; the first sign-in makes the member and a project of theirs |
 | `POST /idp/connect/token` | code exchange (PKCE S256, client secret) and refresh |
 | `POST /api/platform-account/access-keys` | a member's `rk-` access key, for the sign-in's token only |
-| `/api/platform-account/v1/…` | session, projects, hardware, desks, images, applications, services |
+| `/api/platform-account/v1/…` | session, projects (and turning their deployments on), hardware, desks, images, applications, services |
 | `MKCOL`, `PUT`, `GET`, `DELETE /api/platform-storage/desks/{d}/dav/project/…` | a desk's files, in memory |
 | `GET /api/platform-keeper/image-builds/{i}/logs` | the build log, `text/event-stream`, open until the build ends |
 
 Ids are 32 hex characters, refusals are `{"detail": {"msg", "error_code"}}`,
 and an access key goes in `X-Research-AccessKey: Bearer rk-…`, as on a stand.
+
+An access key is held to Research's own rules, so that a call Studio may not
+make fails here before it fails on a stand:
+
+- only the routes Research lets a key call (its `ALLOWED_REQUESTS`); any other
+  is refused `403 Insufficient permission` (`error_code` 20005) and listed in
+  red on the dashboard;
+- only while the member's tenant holds the Research licence (`licensed` on
+  the member, on unless a test takes it away); without it every key call is
+  refused 403;
+- a project's deployments are turned on with `POST /projects/{p}/deployment
+  {"enabled": true}`, by its owner only: a collaborator (`collaborators` on
+  the project) is refused `421 You are not owner of project` (40005);
+- with a `running_limit` set in the state, a start past that many running
+  services of the project's owner is refused (230006), as Research does.
 
 ## What it does not do
 

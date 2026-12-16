@@ -70,7 +70,8 @@ pub struct FailureCause {
     /// `RESEARCH_SIGN_IN_EXPIRED`, `IMAGE_PULL_FAILED`,
     /// `CLUSTER_UNREACHABLE`, `CONNECTION_UNREADABLE`, `APP_CRASHED`,
     /// `SOURCE_REF_MISSING`, `PRODUCT_NOT_COMPOSED`, `RESEARCH_UNAVAILABLE`,
-    /// `RESEARCH_DEPLOY_DISABLED`, `UNKNOWN`.
+    /// `RESEARCH_DEPLOY_DISABLED`, `RESEARCH_RUNNING_LIMIT`,
+    /// `RESEARCH_NOT_PROJECT_OWNER`, `RESEARCH_LICENCE_MISSING`, `UNKNOWN`.
     pub code: &'static str,
     /// One sentence: what went wrong.
     pub summary: String,
@@ -185,6 +186,67 @@ pub fn explain(of: Of, text: &str, step: Option<&str>, research: bool) -> Failur
                 "sign_in",
                 "Sign in to Constructor Research again",
             )],
+        );
+    }
+
+    // The Research project's owner runs as many services as Research lets
+    // them (HYP-3311): Research's own words say "running services limit",
+    // as `research_api::RUNNING_LIMIT` does. Before the owner's cause below:
+    // Research's words name "the project owner" too.
+    if research && has(text, &["running services limit"]) {
+        return cause(
+            "RESEARCH_RUNNING_LIMIT",
+            "The Research project's owner has reached their running services limit: stop one \
+             of their running services in Constructor Research, or ask a Research administrator \
+             to raise the limit."
+                .to_owned(),
+            vec![
+                FailureAction::new("retry", retry_label),
+                FailureAction::new("ask_organization", "Ask for a higher limit"),
+            ],
+        );
+    }
+
+    // Only the Research project's owner may turn its deployments on (and do
+    // a few more things): a collaborator asks the owner, or picks a project
+    // of their own (`research_api::DEPLOYMENT_OWNER_ONLY`, `OWNER_ONLY`).
+    if research && has(text, &["project owner", "not owner of project"]) {
+        return cause(
+            "RESEARCH_NOT_PROJECT_OWNER",
+            "Only the Research project's owner may do this, such as turning its deployments \
+             on: ask the project owner to turn deployments on, or pick a Research project you \
+             own."
+                .to_owned(),
+            vec![
+                FailureAction::new("check_environment", "Choose another Research project"),
+                FailureAction::new("retry", retry_label),
+            ],
+        );
+    }
+
+    // Every `rk-` key call needs the Research licence of the member's tenant
+    // (HYP-3154): without it Research refuses each one 403 "Insufficient
+    // permission", which the quota cause below would read as a limit.
+    if research
+        && has(
+            text,
+            &[
+                "research licence",
+                "insufficient permission",
+                "licensed feature",
+            ],
+        )
+    {
+        return cause(
+            "RESEARCH_LICENCE_MISSING",
+            "Your Research account's organization does not hold the Research licence \
+             (Research.Full or Research.API) an access key needs: ask your Research \
+             administrator to grant it, or connect a Research account that has it."
+                .to_owned(),
+            vec![
+                FailureAction::new("ask_organization", "Ask for the Research licence"),
+                FailureAction::new("sign_in", "Connect another Research account"),
+            ],
         );
     }
 
@@ -395,7 +457,9 @@ pub fn explain(of: Of, text: &str, step: Option<&str>, research: bool) -> Failur
     if research && has(text, &["deployment is not enabled"]) {
         return cause(
             "RESEARCH_DEPLOY_DISABLED",
-            "The Research project this build went to does not allow deployments: turn on              Deployment in that project's settings in Constructor Research, or build into              another Research project."
+            "The Research project this build went to does not allow deployments: turn on \
+             Deployment in that project's settings in Constructor Research, or build into \
+             another Research project."
                 .to_owned(),
             vec![
                 FailureAction::new("retry", retry_label),
@@ -822,6 +886,48 @@ mod tests {
         assert_eq!(
             public_url("shop runs in Constructor Research: no public address"),
             None
+        );
+    }
+
+    #[test]
+    fn research_refusals_a_person_acts_on_are_told_apart() {
+        use crate::connectors::sdk::research::{
+            DEPLOYMENT_OWNER_ONLY, NEEDS_LICENCE, OWNER_ONLY, RUNNING_LIMIT,
+        };
+        let deploy = |text: String| explain(Of::Deploy, &text, None, true);
+        // Research's own words for the running services limit name "the
+        // project owner" too: the limit is the cause.
+        let limit = deploy(format!(
+            "Constructor Research refused starting service web: Running services limit reached \
+             (3 of 3) for the project owner. Stop a running service or ask an administrator to \
+             raise the limit; {RUNNING_LIMIT}"
+        ));
+        assert_eq!(limit.code, "RESEARCH_RUNNING_LIMIT");
+        assert_eq!(limit.actions[0].kind, "retry");
+        for text in [
+            format!(
+                "Constructor Research refused turning on the project's deployments in ML team \
+                 (You are not owner of project): {DEPLOYMENT_OWNER_ONLY}"
+            ),
+            format!("Constructor Research refused removing the desk: x; {OWNER_ONLY}"),
+        ] {
+            let c = deploy(text);
+            assert_eq!(c.code, "RESEARCH_NOT_PROJECT_OWNER");
+            assert!(c.summary.contains("ask the project owner"), "{}", c.summary);
+            assert_eq!(c.actions[0].kind, "check_environment");
+        }
+        // Without the licence Research says "Insufficient permission": not a
+        // quota.
+        let licence = deploy(format!(
+            "Constructor Research refused the projects: Insufficient permission; {NEEDS_LICENCE}"
+        ));
+        assert_eq!(licence.code, "RESEARCH_LICENCE_MISSING");
+        assert!(licence.summary.contains("Research.API"));
+        assert_eq!(licence.actions[0].kind, "ask_organization");
+        // Out of Research, "insufficient" is still a cluster's quota.
+        assert_eq!(
+            explain(Of::Deploy, "insufficient cpu", None, false).code,
+            "QUOTA_OR_HARDWARE_LIMIT"
         );
     }
 }

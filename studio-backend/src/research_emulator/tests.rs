@@ -252,7 +252,7 @@ async fn a_request_the_gateway_would_refuse_is_refused_and_marked() {
     .send()
     .await
     .unwrap();
-    assert_eq!(other.status(), 404);
+    assert_eq!(other.status(), 403, "a route Research keeps from keys");
 
     let st = emu.lock();
     let off: Vec<String> = st
@@ -588,4 +588,18 @@ async fn signing_out_goes_back_only_under_a_registered_callback() {
         .await
         .unwrap();
     assert_eq!(elsewhere.status(), 200, "a page, not a redirect");
+}
+
+#[test]
+fn a_key_may_call_researchs_own_routes_only() {
+    assert!(key_may_call("POST", "/projects/p1/deployment"));
+    assert!(key_may_call("GET", "/projects/p1"));
+    assert!(key_may_call("GET", "/projects/p1/blob/a/b.txt"));
+    assert!(key_may_call("PATCH", "/applications/a1/services/s1"));
+    assert!(
+        !key_may_call("PATCH", "/projects/p1"),
+        "HYP-3135: not a key's"
+    );
+    assert!(!key_may_call("GET", "/users"));
+    assert!(!key_may_call("GET", "/projects/p1/desks/extra"));
 }

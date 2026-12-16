@@ -48,6 +48,12 @@ pub struct User {
     /// existed reads as verified.
     #[serde(default = "verified")]
     pub email_verified: bool,
+    /// Whether the member's tenant holds the Research licence
+    /// (`Research.Full` or `Research.API`) every `rk-` key call needs
+    /// (HYP-3154). Every member has it unless a test or the dashboard takes
+    /// it away; without it each key call is refused 403.
+    #[serde(default = "verified")]
+    pub licensed: bool,
 }
 
 fn verified() -> bool {
@@ -93,6 +99,17 @@ pub struct Project {
     /// every project the emulator makes; a test turns it off with a `PATCH`.
     #[serde(default = "on")]
     pub deployment_enabled: bool,
+    /// Members who collaborate on the project: they see it and work in it,
+    /// but only its owner may turn its deployments on.
+    #[serde(default)]
+    pub collaborators: Vec<String>,
+}
+
+impl Project {
+    /// Whether `user` owns the project or collaborates on it.
+    pub fn has_member(&self, user: &str) -> bool {
+        self.owner == user || self.collaborators.iter().any(|c| c == user)
+    }
 }
 
 fn on() -> bool {
@@ -239,6 +256,10 @@ pub struct State {
     /// `409 Checksum mismatch` whatever their X-CheckSum says.
     #[serde(default)]
     pub corrupt_next_parts: u32,
+    /// How many services one project owner may have running or starting at
+    /// once (HYP-3311); `None`: no limit.
+    #[serde(default)]
+    pub running_limit: Option<u32>,
 }
 
 impl State {
@@ -318,6 +339,9 @@ impl State {
             first_name: first_name.trim().to_owned(),
             last_name: last_name.trim().to_owned(),
             email_verified,
+            // Kept across sign-ins: the licence is the tenant's, not the
+            // sign-in's.
+            licensed: self.users.get(&id).is_none_or(|u| u.licensed),
         };
         self.users.insert(id.clone(), user);
         if !self.projects.values().any(|p| p.owner == id) {
@@ -334,6 +358,7 @@ impl State {
                     name: format!("{who}'s project"),
                     owner: id.clone(),
                     deployment_enabled: true,
+                    collaborators: Vec::new(),
                 },
             );
         }
