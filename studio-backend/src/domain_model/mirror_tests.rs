@@ -89,10 +89,9 @@ impl Pair {
         };
         // The objects below are risks, which kit project-lifecycle brings
         // (ADR-0070): the organization's model carries it, as a base kit.
-        let kit: Value = serde_json::from_str(include_str!(
-            "../kit_registry/builtin/project-lifecycle.kit.json"
-        ))
-        .expect("project-lifecycle kit.json");
+        let kit: Value =
+            serde_json::from_str(include_str!("../../../kits/project-lifecycle/kit.json"))
+                .expect("project-lifecycle kit.json");
         let overlay: super::super::kit_overlay::KitOverlay =
             serde_json::from_value(kit["model"].clone()).expect("its model");
         for service in [&pair.sql, &pair.graph] {
@@ -1611,7 +1610,11 @@ async fn every_project_s_phase_answers_the_same_from_postgres_and_finds_subtypes
     ]))
     .await;
     p.fill().await;
-    let mut body = crate::project_lifecycle::phase::phases_query();
+    // What a kit's function asks for every project's phase (#1201).
+    let phases: Vec<String> = ["idea", "discovery", "build", "run"]
+        .map(str::to_owned)
+        .to_vec();
+    let mut body = crate::kit_registry::runtime::projects_query("phase", &phases);
     let ty = body
         .as_object_mut()
         .and_then(|o| o.remove("type"))

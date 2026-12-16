@@ -59,6 +59,10 @@ COPY kits/dependency-map/backend/ /src/kits/dependency-map/backend/
 # manifest beside it comes along.
 COPY kits/mna/backend/ /src/kits/mna/backend/
 COPY kits/mna/kit.json /src/kits/mna/kit.json
+# Project lifecycle's crate compiles its kit.json in (its lifecycle), the same
+# way.
+COPY kits/project-lifecycle/backend/ /src/kits/project-lifecycle/backend/
+COPY kits/project-lifecycle/kit.json /src/kits/project-lifecycle/kit.json
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
 # The kits' own folders (kits/<slug>/): their gear folders are modules of this

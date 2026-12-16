@@ -104,7 +104,7 @@ kit's gear registers in its own module, so adding a kit changes no core file.
 | **API domains** | the first path segment of its REST API, for the API-contract lint | ported: kits register `ApiDomain` (inventory); `api_contract::DOMAINS` lists only the core's |
 | **Command line** | a `studio-backend` subcommand that runs before the configuration is read | ported: kits register `CliCommand` (inventory): the build Job's steps, `research-emulator` |
 | **Catalogue model types** | the model types its catalogue node types become | ported: `HeldNodeTypes.entities` (inventory, studio-product's two) |
-| **Kit runtime** | a built-in kit's function: its routes on studio-kits, what it registers on the hub | ported: `project_lifecycle` registers `KitFunction` (inventory, `kit_registry/runtime.rs`) and reads the kits and the project's object through `KitRuntime`; `mna`, a crate of its own, registers the port's `studio_kit_ports::runtime::KitFunction` and reads its kit's state in a project through `KitObjects` (#1201); studio-kits mounts a function's routes only where its `kit.json` claims them (a write in its `gears`, a read in `permissions.reads`) and refuses to start otherwise |
+| **Kit runtime** | a built-in kit's function: its routes on studio-kits, what it registers on the hub | ported: `mna` and `project-lifecycle`, each a crate of its own, register the port's `studio_kit_ports::runtime::KitFunction` and read their kit's state in a project (and, for a project's phase, an organization's projects) through `KitObjects` (#1201); the core's own `KitFunction` (`kit_registry/runtime.rs`) has no registration left; studio-kits mounts a function's routes only where its `kit.json` claims them (a write in its `gears`, a read in `permissions.reads`) and refuses to start otherwise |
 | **Domain model** | its layer of an organization's model (ADR-0070), and a read of the effective model | ported: `studio_kit_ports::model::DomainModel` on the ClientHub, filled by studio-kits (#1200): the effective model with every piece marked by its layer, and a kit's layer brought in only as its installed version's manifest records it |
 
 In process a port is a static registration (`inventory`); for a kit's gear
@@ -199,14 +199,14 @@ By folder under `studio-backend/src/`:
   `studio_theia` (ide), `gears_matcher` (gears-matcher: the Studio side of
   the gears-matcher service, ADR-0076; its routes and tools are claimed in
   studio-product), `research_emulator` (constructor-research: the stand-in
-  for Constructor Research, ADR-0049, contributed as a `CliCommand`), and
-  `project_lifecycle` (project-lifecycle), a built-in kit's function on the
-  kit-runtime port.
+  for Constructor Research, ADR-0049, contributed as a `CliCommand`).
 - **Kits in their own folder** (`kits/<slug>/`: `kit.json`, `backend/` a
   crate of its own on `studio-kit-ports`, `mfe/`): `vendor-code`
-  (studio-vendor-code), `spec-graph` (studio-spec-graph) and `mna` (the
+  (studio-vendor-code), `spec-graph` (studio-spec-graph), `mna` (the
   built-in kit's function on the kit-runtime port, the crate `mna-kit`,
-  #1201).
+  #1201) and `project-lifecycle` (the same, the crate
+  `project-lifecycle-kit`, #1201; no MFE of its own: its screens are the
+  shell's).
 
 Each kit is described by its built-in `kit.json` (`kit_registry/builtin/`, or
 `kits/<slug>/kit.json` for a kit in its own folder: screens, model, inbox,
@@ -252,6 +252,13 @@ MCP tools, claims), and reaches the core only through the ports of §4.
    (`project::ProjectConfigs`, a project's owner and sources;
    `project::SourceHistory`, a source's authors from this server's checkout),
    each taking a caller and ids, so ADR-0070's layers fit behind them.
+   Done for Project lifecycle too (#1201): `kits/project-lifecycle/backend/`
+   is the crate `project-lifecycle-kit`, and no built-in kit's function is
+   left in the core. The ports grew `runtime::KitObjects::projects_where`
+   (an organization's project objects whose kit field holds one of some
+   values, for every project's phase) and `project::ProjectPhases`, moved
+   from the core, which the kit registers and studio-organizations' rollups
+   read.
 
 ## Consequences
 

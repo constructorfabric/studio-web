@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::mcp::sdk::{Effect, Run, Tool, object};
+use studio_kit_ports::mcp::{Effect, Run, Tool, object};
 
 fn organization_id() -> Value {
     json!({ "type": "string",
@@ -74,22 +74,36 @@ pub fn tools() -> Vec<Tool> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use studio_kit_ports::mcp::Run;
 
     use super::tools;
-    use crate::mcp::sdk::{Method, request_of};
 
+    /// Each tool sends the route a person would. (The ports' `request_of`
+    /// is behind their `test-support` feature, which a kit's crate linked
+    /// by path does not get in its tests: the tool's `Run` is read instead.)
     #[test]
     fn each_tool_sends_the_route_a_person_would() {
         let all = tools();
-        let r = request_of(
-            &all,
-            "project_phase_set",
-            json!({"project_id": "p-1", "phase": "build"}),
-        );
-        assert_eq!(r.method, Method::Put);
-        assert_eq!(r.path, "/studio-kits/v1/project-phase");
-        assert_eq!(r.body, json!({"phase": "build"}));
-        assert_eq!(r.query, vec![("project_id".to_owned(), "p-1".to_owned())]);
+        let run = |name: &str| {
+            &all.iter()
+                .find(|t| t.name == name)
+                .unwrap_or_else(|| panic!("no tool {name}"))
+                .run
+        };
+        assert!(matches!(
+            run("project_phase_set"),
+            Run::Put {
+                path: "/studio-kits/v1/project-phase",
+                query: ["project_id"],
+            }
+        ));
+        assert!(matches!(
+            run("project_phase"),
+            Run::Get("/studio-kits/v1/project-phase")
+        ));
+        assert!(matches!(
+            run("project_phases"),
+            Run::Get("/studio-kits/v1/project-phases")
+        ));
     }
 }

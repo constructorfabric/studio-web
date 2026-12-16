@@ -37,8 +37,9 @@
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
-//!   ([`project::ProjectConfigs`]) and its sources' history
-//!   ([`project::SourceHistory`]);
+//!   ([`project::ProjectConfigs`]), its sources' history
+//!   ([`project::SourceHistory`]), and every project's phase in an
+//!   organization ([`project::ProjectPhases`]);
 //! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
 //!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
 //!   state in a project ([`runtime::KitObjects`]).

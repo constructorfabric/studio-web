@@ -575,8 +575,14 @@ organization's Workspaces tree, and moved on the project's Overview. The
 `phases` tab it once brought listed the `phase` type's objects, which nothing
 writes; an organization's model that still carries it loses it at its next
 reconciliation. Until kit functions run in Studio's function runtime
-(ADR-0068 §9), its function is compiled in (`src/project_lifecycle`, served
-on this gear through the kit-runtime port, `kit_registry/runtime.rs`):
+(ADR-0068 §9), its function is compiled in: the kit lives in
+`kits/project-lifecycle/` (#1201), its `kit.json` and its function as the
+crate `project-lifecycle-kit` (`kits/project-lifecycle/backend/`, on
+`studio-kit-ports` only), served on this gear through the kit-runtime port
+(`studio_kit_ports::runtime`, answered by `kit_registry/runtime.rs`). It
+reads a project's object through `KitObjects`, every project's phase in an
+organization through `KitObjects::projects_where`, and registers the
+`ProjectPhases` port (`studio_kit_ports::project`) the rollups read:
 
 | Method | Path | Who |
 | --- | --- | --- |
@@ -1185,7 +1191,7 @@ for a digest until #1159. Three additions make that usable:
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
   `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
-  `kits/dependency-map/backend`;
+  `kits/dependency-map/backend`, `kits/project-lifecycle/backend`;
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is

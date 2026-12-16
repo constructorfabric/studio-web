@@ -2683,6 +2683,7 @@ dependencies = [
  "libc",
  "mimalloc",
  "mna-kit",
+ "project-lifecycle-kit",
  "regex",
  "reqwest 0.12.28",
  "rust_decimal",
@@ -6408,6 +6409,27 @@ dependencies = [
  "syn 2.0.119",
  "version_check",
  "yansi",
+]
+
+[[package]]
+name = "project-lifecycle-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

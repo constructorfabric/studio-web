@@ -70,6 +70,17 @@ kit's own crate keeping its records and auditing as the core does:
 - `git::GitSpaces`, `git::GitSpace`: an organization's Git space, opened as
   Studio (filled by the core's studio-connector).
 
+For the Project lifecycle kit's crate (`project-lifecycle-kit`, #1201),
+a project's phase and every project's phase in an organization:
+
+- `runtime::KitObjects::projects_where`: an organization's project objects
+  whose kit field holds one of some values, `None` where the kit does not
+  apply to the organization. A provided method that refuses, so a host
+  written before it still builds.
+- `project::ProjectPhases`: every project's phase in an organization, moved
+  from the core (which re-exports it); the kit registers it on the
+  ClientHub, studio-organizations' rollups read it.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

@@ -1,7 +1,7 @@
 //! Project lifecycle's routes: a project's phase, a move along the
 //! lifecycle, and every project's phase in an organization. Served on
 //! studio-kits through the kit-runtime port; `PUT /project-phase` is claimed
-//! by the kit (`builtin/project-lifecycle.kit.json`), so it answers
+//! by the kit (`kits/project-lifecycle/kit.json`), so it answers
 //! `KIT_NOT_INSTALLED` where the kit does not apply.
 
 use std::sync::Arc;
@@ -13,10 +13,35 @@ use toolkit::api::{OpenApiRegistry, OperationBuilder};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use studio_kit_ports::pagination::{PageQuery, page_of};
+use studio_kit_ports::runtime::{ProjectAccess, ProjectKitQuery, Refusal};
+
 use super::phase::{Phase, ProjectLifecycle};
-use crate::kit_registry::runtime::{ProjectKitQuery, refused};
-use crate::org_scope::{OrgAccess, OrgCtx};
-use crate::pagination::{PageQuery, page_of};
+
+/// What the handlers read, put on the routes as an `Extension`: the
+/// function, whether the caller reaches a project or an organization, and
+/// how a refusal is answered.
+#[derive(Clone)]
+pub struct State {
+    pub lifecycle: Arc<ProjectLifecycle>,
+    pub access: Arc<dyn ProjectAccess>,
+    pub refused: fn(Refusal) -> CanonicalError,
+}
+
+/// The query parameter naming the organization a request is about, as the
+/// core's organization-scoped routes take it.
+const ORG_PARAM: &str = "organization_id";
+const ORG_PARAM_DOC: &str =
+    "The organization the request is about; the caller's home tenant when absent";
+
+/// The list's query: the organization and a page.
+#[derive(Debug, serde::Deserialize)]
+pub struct OrgPageQuery {
+    #[serde(default)]
+    pub organization_id: Option<Uuid>,
+    #[serde(flatten)]
+    pub page: PageQuery,
+}
 
 struct License;
 impl AsRef<str> for License {
@@ -101,42 +126,53 @@ fn phase_dto(project: Uuid, p: Phase) -> ProjectPhaseDto {
 
 async fn get_project_phase(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(lifecycle): Extension<Arc<ProjectLifecycle>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
 ) -> ApiResult<JsonBody<ProjectPhaseDto>> {
-    let ctx = crate::org_scope::resolve(access.0.as_ref(), &ctx, Some(project_id)).await?;
-    let phase = lifecycle
+    let ctx = s.access.reach(&ctx, project_id).await?;
+    let phase = s
+        .lifecycle
         .project_phase(&ctx, project_id)
         .await
-        .map_err(refused)?;
+        .map_err(s.refused)?;
     Ok(Json(phase_dto(project_id, phase)))
 }
 
 async fn put_project_phase(
     Extension(ctx): Extension<SecurityContext>,
-    Extension(access): Extension<OrgAccess>,
-    Extension(lifecycle): Extension<Arc<ProjectLifecycle>>,
+    Extension(s): Extension<State>,
     Query(ProjectKitQuery { project_id }): Query<ProjectKitQuery>,
     Json(body): Json<SetProjectPhaseDto>,
 ) -> ApiResult<JsonBody<ProjectPhaseDto>> {
-    let ctx = crate::org_scope::resolve(access.0.as_ref(), &ctx, Some(project_id)).await?;
-    let phase = lifecycle
+    let ctx = s.access.reach(&ctx, project_id).await?;
+    let phase = s
+        .lifecycle
         .set_project_phase(&ctx, project_id, &body.phase, body.owner.as_deref())
         .await
-        .map_err(refused)?;
+        .map_err(s.refused)?;
     Ok(Json(phase_dto(project_id, phase)))
 }
 
 async fn list_project_phases(
-    OrgCtx(ctx): OrgCtx,
-    Extension(lifecycle): Extension<Arc<ProjectLifecycle>>,
-    Query(page): Query<PageQuery>,
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(s): Extension<State>,
+    Query(OrgPageQuery {
+        organization_id,
+        page,
+    }): Query<OrgPageQuery>,
 ) -> ApiResult<JsonBody<ProjectPhaseListDto>> {
-    let (installed, rows) = lifecycle
+    // The caller's home organization, or the one named, once shown to reach
+    // it (a 404 otherwise), as the core's organization-scoped routes resolve
+    // it.
+    let ctx = match organization_id.filter(|o| *o != ctx.subject_tenant_id()) {
+        Some(org) => s.access.reach(&ctx, org).await?,
+        None => ctx,
+    };
+    let (installed, rows) = s
+        .lifecycle
         .project_phases(&ctx, ctx.subject_tenant_id())
         .await
-        .map_err(refused)?;
+        .map_err(s.refused)?;
     let items: Vec<ProjectPhaseRowDto> = rows
         .into_iter()
         .map(
@@ -157,12 +193,7 @@ async fn list_project_phases(
 }
 
 /// The kit's routes, with its function layered on.
-pub fn register_routes(
-    mut router: Router,
-    openapi: &dyn OpenApiRegistry,
-    lifecycle: Arc<ProjectLifecycle>,
-    access: OrgAccess,
-) -> Router {
+pub fn register_routes(mut router: Router, openapi: &dyn OpenApiRegistry, state: State) -> Router {
     router = OperationBuilder::get("/studio-kits/v1/project-phase")
         .operation_id("studio_kits.get_project_phase")
         .summary("A project's phase (Project lifecycle)")
@@ -220,12 +251,7 @@ pub fn register_routes(
         .tag("StudioKits")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param_typed(
-            crate::org_scope::PARAM,
-            false,
-            crate::org_scope::PARAM_DOC,
-            "string",
-        )
+        .query_param_typed(ORG_PARAM, false, ORG_PARAM_DOC, "string")
         .query_param_typed(
             "offset",
             false,
@@ -240,5 +266,5 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
-    router.layer(Extension(lifecycle)).layer(Extension(access))
+    router.layer(Extension(state))
 }
