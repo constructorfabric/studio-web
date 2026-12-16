@@ -89,7 +89,10 @@ A kit's `mfe/package.json` pins the shared modules to the versions in
 `kit-sdk.json` and names the Studio packages in one of two ways.
 
 **Published, by version (the default).** A tag `shell-sdk-v<version>` runs
-`.github/workflows/shell-sdk-publish.yml`: it packs both packages with
+`.github/workflows/shell-sdk-publish.yml`. CI cuts the tag: a merge to main
+that raises `version` in `mfe_packages/shell-sdk/package.json` to one with no
+tag yet is tagged by `.github/workflows/release-tags.yml`, which then runs
+the publish. The publish packs both packages with
 `kit-sdk-pack.mjs --publish-as <version>` and publishes them to GitHub
 Packages, and the release of the same name carries `kit-sdk.json` and the
 tarballs. GitHub Packages takes an npm package only under its repository
@@ -293,10 +296,13 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
   raises the minor (`0.1` to `0.2`), an addition or a fix the patch. What
   each release changed is the crate's `CHANGELOG.md`.
 - **Cutting one.** Raise `version` in the crate's `Cargo.toml` and move the
-  CHANGELOG's `Unreleased` entries under `## [<version>]` in a PR. After it
-  merges, push the tag on the merge commit:
-  `git tag studio-kit-ports-v<version> <commit> && git push origin studio-kit-ports-v<version>`.
-  `.github/workflows/studio-kit-ports-release.yml` checks that the tag names
+  CHANGELOG's `Unreleased` entries under `## [<version>]` in a PR. When it
+  merges, `.github/workflows/release-tags.yml` cuts the tag
+  `studio-kit-ports-v<version>` on the merge commit, unless it exists or the
+  section's heading says `not yet tagged` (a version raised ahead of its
+  release; dropping the mark in a later PR cuts it), and refuses a version
+  with no CHANGELOG section. It then runs
+  `.github/workflows/studio-kit-ports-release.yml`, which checks that the tag names
   the crate's version, tests the crate, builds a crate outside this
   repository against the tag, and makes a GitHub release with the
   CHANGELOG's section.

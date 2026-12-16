@@ -1,0 +1,110 @@
+# Cut the kit contract's release tags from main (#1200), so no one pushes
+# them by hand.
+#
+# On a push to main that touches a version, for each of
+#
+#   studio-kit-ports-v<version>  <- `version` in studio-backend/crates/studio-kit-ports/Cargo.toml
+#   shell-sdk-v<version>         <- `version` in studio-frontend/src-app/mfe_packages/shell-sdk/package.json
+#
+# it cuts the tag on the pushed commit when no such tag exists yet, then
+# runs that tag's release: studio-kit-ports-release.yml or
+# shell-sdk-publish.yml, called here because a tag made with the job's token
+# starts no workflow of its own. A version already tagged is left alone, so a
+# rerun or a later push cuts nothing.
+#
+# The ports' version must have a `## [<version>]` section in the crate's
+# CHANGELOG.md, or the run fails and cuts nothing; a section headed
+# `## [<version>] - not yet tagged` holds the release until the mark is gone.
+# The shell SDK keeps no CHANGELOG: its version must be semver.
+name: release-tags
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - studio-backend/crates/studio-kit-ports/Cargo.toml
+      - studio-backend/crates/studio-kit-ports/CHANGELOG.md
+      - studio-frontend/src-app/mfe_packages/shell-sdk/package.json
+      - .github/workflows/release-tags.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tags
+  cancel-in-progress: false
+
+jobs:
+  tags:
+    if: github.repository == 'constructorfabric/studio-web'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      ports-tag: ${{ steps.cut.outputs.ports-tag }}
+      sdk-tag: ${{ steps.cut.outputs.sdk-tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Cut the tags no release has yet
+        id: cut
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag_exists() { gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$1" --silent 2>/dev/null; }
+
+          crate=studio-backend/crates/studio-kit-ports
+          ports=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -1)
+          [ -n "$ports" ] || { echo "::error::no version in $crate/Cargo.toml"; exit 1; }
+          heading=$(grep -m1 "^## \[$ports\]" "$crate/CHANGELOG.md" || true)
+          [ -n "$heading" ] \
+            || { echo "::error::$crate/CHANGELOG.md has no '## [$ports]' section"; exit 1; }
+
+          sdk_pkg=studio-frontend/src-app/mfe_packages/shell-sdk/package.json
+          sdk=$(jq -r .version "$sdk_pkg")
+          if ! [[ "$sdk" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$sdk_pkg version $sdk is not semver"
+            exit 1
+          fi
+
+          cut_tag() {
+            local tag=$1 output=$2
+            if tag_exists "$tag"; then
+              echo "$tag exists: nothing to cut"
+              return
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent \
+              -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+            echo "::notice::cut $tag on $GITHUB_SHA"
+            echo "$output=$tag" >> "$GITHUB_OUTPUT"
+          }
+
+          if [[ "$heading" == *"not yet tagged"* ]]; then
+            echo "studio-kit-ports $ports is held: its CHANGELOG heading says 'not yet tagged'"
+          else
+            cut_tag "studio-kit-ports-v$ports" ports-tag
+          fi
+          cut_tag "shell-sdk-v$sdk" sdk-tag
+
+  ports-release:
+    needs: tags
+    if: needs.tags.outputs.ports-tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/studio-kit-ports-release.yml
+    with:
+      tag: ${{ needs.tags.outputs.ports-tag }}
+
+  sdk-publish:
+    needs: tags
+    if: needs.tags.outputs.sdk-tag != ''
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/shell-sdk-publish.yml
+    with:
+      tag: ${{ needs.tags.outputs.sdk-tag }}
