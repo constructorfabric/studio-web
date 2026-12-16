@@ -293,16 +293,90 @@ struct RawFact {
 pub fn read_answer(path: &str, chunk: &Chunk, answer: &str) -> Result<Extraction, String> {
     let start = answer.find('{').ok_or("the answer holds no JSON object")?;
     let end = answer.rfind('}').ok_or("the answer holds no JSON object")?;
-    let parsed: Answer = serde_json::from_str(&answer[start..=end])
-        .map_err(|e| format!("the answer is not the JSON asked for: {e}"))?;
+    let parsed: Answer = serde_json::from_str(&answer[start..=end]).map_err(|e| {
+        if e.is_eof() {
+            format!("{CUT_OFF}: {e}")
+        } else {
+            format!("the answer is not the JSON asked for: {e}")
+        }
+    })?;
+    Ok(keep_checked(path, chunk, parsed.facts))
+}
+
+/// How [`read_answer`]'s error begins when the answer stopped before its
+/// JSON closed: the model ran out of its budget on a piece with more facts
+/// than one answer holds. Asking the same question again ends the same
+/// way, so the caller asks about the two halves of the piece instead
+/// ([`halves`]).
+pub const CUT_OFF: &str = "the answer was cut off before its end";
+
+/// True when `error`, from [`read_answer`], says the answer was cut off.
+pub fn is_cut_off(error: &str) -> bool {
+    error.starts_with(CUT_OFF)
+}
+
+/// The facts a cut-off answer finished before it stopped: every whole
+/// object of its `facts` list, checked as [`read_answer`] checks them. What
+/// the model was still writing is lost. Used only when a piece cannot be
+/// halved any further.
+pub fn salvage(path: &str, chunk: &Chunk, answer: &str) -> Extraction {
+    let Some(list) = answer
+        .find("\"facts\"")
+        .and_then(|at| answer[at..].find('[').map(|open| at + open + 1))
+    else {
+        return Extraction::default();
+    };
+    let mut rest = &answer[list..];
+    let mut raws = Vec::new();
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        if !rest.starts_with('{') {
+            break;
+        }
+        let mut items = serde_json::Deserializer::from_str(rest).into_iter::<RawFact>();
+        match items.next() {
+            Some(Ok(raw)) => {
+                let used = items.byte_offset();
+                raws.push(raw);
+                rest = &rest[used..];
+            }
+            _ => break,
+        }
+    }
+    keep_checked(path, chunk, raws)
+}
+
+/// The two halves of a piece, cut between lines at its middle; `None` for a
+/// piece too short to halve.
+pub fn halves(chunk: &Chunk) -> Option<(Chunk, Chunk)> {
+    if chunk.lines.len() < MIN_HALVED_LINES {
+        return None;
+    }
+    let mid = chunk.lines.len() / 2;
+    Some((
+        Chunk {
+            first_line: chunk.first_line,
+            lines: chunk.lines[..mid].to_vec(),
+        },
+        Chunk {
+            first_line: chunk.first_line + mid,
+            lines: chunk.lines[mid..].to_vec(),
+        },
+    ))
+}
+
+/// A piece shorter than this is not halved again.
+const MIN_HALVED_LINES: usize = 4;
+
+fn keep_checked(path: &str, chunk: &Chunk, raws: Vec<RawFact>) -> Extraction {
     let mut out = Extraction::default();
-    for raw in parsed.facts {
+    for raw in raws {
         match checked(path, chunk, raw) {
             Some(fact) => out.facts.push(fact),
             None => out.dropped += 1,
         }
     }
-    Ok(out)
+    out
 }
 
 fn checked(path: &str, chunk: &Chunk, raw: RawFact) -> Option<Fact> {
