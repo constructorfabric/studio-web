@@ -30,6 +30,7 @@ use assistant_kit as _; // studio-llm-proxy and the model providers' connector d
 use constructor_research_kit as _; // `research-emulator`: a stand-in for Constructor Research (command-line port)
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
 use gears_matcher_kit as _; // the Gears matcher kit's Studio side: the id mapping so far
+use ide_kit as _; // studio-theia: the bridge to a session's IDE (its gear behind `theia-bridge`)
 use insight_kit as _; // studio-insight: the seam to Constructor Insight
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
 use org_costs_kit as _; // studio-usage: what model calls and IDE sessions use, and what it costs

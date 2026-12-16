@@ -57,8 +57,8 @@ pub trait TheiaEventSink: Send + Sync {
 /// together). A kind the bridge sends that is not here is traced and dropped:
 /// a consumer may rely only on what the catalogue lists, so a new one is added
 /// here and there in the same PR, not discovered on the stream.
-#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
-const REPUBLISHED_KINDS: &[&str] = &[
+#[cfg_attr(feature = "event-broker", allow(dead_code))]
+pub const REPUBLISHED_KINDS: &[&str] = &[
     "operation",
     "audit",
     "repositories-changed",
@@ -69,8 +69,8 @@ const REPUBLISHED_KINDS: &[&str] = &[
 /// The kinds it republishes from a v2 bridge, as `ide.<kind>`: the v1 kinds
 /// and `open-artifact`, an IDE asking the portal to open something
 /// (`ide-bridge/protocol.json`, `events.kinds`).
-#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
-const REPUBLISHED_KINDS_V2: &[&str] = &[
+#[cfg_attr(feature = "event-broker", allow(dead_code))]
+pub const REPUBLISHED_KINDS_V2: &[&str] = &[
     "operation",
     "audit",
     "repositories-changed",
@@ -81,7 +81,7 @@ const REPUBLISHED_KINDS_V2: &[&str] = &[
 
 /// The `studio-events` kind a forwarded event is republished as, or `None`
 /// when its protocol does not carry that kind.
-#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
+#[cfg_attr(feature = "event-broker", allow(dead_code))]
 fn republished_kind(protocol: u8, kind: &str) -> Option<String> {
     let (prefix, kinds) = if protocol >= 2 {
         ("ide.", REPUBLISHED_KINDS_V2)
@@ -105,12 +105,12 @@ fn republished_kind(protocol: u8, kind: &str) -> Option<String> {
 /// structured trace it has always emitted.
 // The broker sink replaces this one under `theia-event-broker`
 // (`gear.rs` picks by feature), which leaves it unconstructed there.
-#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
+#[cfg_attr(feature = "event-broker", allow(dead_code))]
 pub struct StudioEventsSink {
     hub: std::sync::Arc<toolkit::client_hub::ClientHub>,
 }
 
-#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
+#[cfg_attr(feature = "event-broker", allow(dead_code))]
 impl StudioEventsSink {
     pub fn new(hub: std::sync::Arc<toolkit::client_hub::ClientHub>) -> Self {
         Self { hub }
@@ -139,12 +139,12 @@ impl TheiaEventSink for StudioEventsSink {
         };
         let Ok(events) = self
             .hub
-            .get::<dyn crate::studio_events::StudioEventPublisher>()
+            .get::<dyn studio_kit_ports::events::StudioEventPublisher>()
         else {
             return; // no channel in this assembly — the trace above is the record
         };
         events.publish(
-            crate::studio_events::StudioEvent::new(
+            studio_kit_ports::events::StudioEvent::new(
                 event.tenant_id,
                 kind,
                 "workspace",
@@ -177,7 +177,7 @@ impl TheiaEventSink for StudioEventsSink {
 /// and (b) the topic + event-type schema below are registered in the broker's
 /// types-registry. The GTS ids are PLACEHOLDERS — confirm the final names with
 /// the platform team before registering.
-#[cfg(feature = "theia-event-broker")]
+#[cfg(feature = "event-broker")]
 mod broker {
     use std::borrow::Cow;
     use std::collections::HashMap;
@@ -327,27 +327,20 @@ mod broker {
     }
 }
 
-#[cfg(feature = "theia-event-broker")]
+#[cfg(feature = "event-broker")]
 pub use broker::EventBrokerEventSink;
 
 #[cfg(test)]
 mod tests {
-    use super::{REPUBLISHED_KINDS, REPUBLISHED_KINDS_V2, republished_kind};
+    use super::{REPUBLISHED_KINDS_V2, republished_kind};
 
-    /// The `ide.*` kinds are the catalogue's and the bridge protocol's.
+    /// The `ide.*` kinds are the bridge protocol's. That they are the events
+    /// catalogue's too is the core's test (`api_contract::events`), which
+    /// reads the catalogue.
     #[test]
-    fn the_v2_kinds_are_the_catalogues_and_the_protocols() {
-        let published: std::collections::BTreeSet<String> = REPUBLISHED_KINDS_V2
-            .iter()
-            .map(|kind| format!("ide.{kind}"))
-            .collect();
-        assert_eq!(
-            published,
-            crate::api_contract::events::documented_kinds("ide."),
-            "docs/events-catalog.md and the IDE sink disagree on the `ide.*` kinds"
-        );
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ide-bridge/protocol.json");
+    fn the_v2_kinds_are_the_protocols() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../ide-bridge/protocol.json");
         let protocol: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let kinds: Vec<&str> = protocol["events"]["kinds"]
@@ -377,20 +370,5 @@ mod tests {
         );
         assert_eq!(republished_kind(1, "open-artifact"), None);
         assert_eq!(republished_kind(2, "made-up"), None);
-    }
-
-    /// The `theia.*` kinds the sink republishes are the ones the events
-    /// catalogue lists, no more and no fewer.
-    #[test]
-    fn the_republished_kinds_are_the_ones_the_catalogue_lists() {
-        let published: std::collections::BTreeSet<String> = REPUBLISHED_KINDS
-            .iter()
-            .map(|kind| format!("theia.{kind}"))
-            .collect();
-        assert_eq!(
-            published,
-            crate::api_contract::events::documented_kinds("theia."),
-            "docs/events-catalog.md and the Theia sink disagree on the `theia.*` kinds"
-        );
     }
 }

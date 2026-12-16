@@ -8,36 +8,43 @@
 //! unless `studio-theia.enabled = true`. See
 //! `docs/adr/0022-theia-backend-bridge.md` and
 //! `docs/theia-bridge-contract-v1.md`.
+//!
+//! The IDE kit's crate (`kits/ide/backend/`, ADR-0079 §7, #1201): it names
+//! the core only through `studio_kit_ports`. The gear's code is compiled with
+//! the `bridge` feature (the core's `theia-bridge`); the kit's registrations
+//! below always are.
 
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
+pub mod audit;
+#[cfg(feature = "bridge")]
 pub mod commands;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod config;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod control_client;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod discovery;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod gear;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod ide_bridge;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod mcp;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod rest;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod sdk;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod service;
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 pub mod sink;
 
 // The coding agent in a project's IDE session, for an agent outside Studio
 // (ADR-0082). Only where the bridge is linked: there is no agent to reach
 // without it.
-#[cfg(feature = "theia-bridge")]
+#[cfg(feature = "bridge")]
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
+    studio_kit_ports::mcp::ToolSet {
         gear: "studio-theia",
         order: 150,
         tools: mcp::tools,
@@ -45,20 +52,20 @@ inventory::submit! {
 }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (`studio_kit_ports::composition`, ADR-0079
+// §5), and the core lists no kit's domain.
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "studio-theia",
         kit: "ide",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-theia") }
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-theia") }
 
 // Comment threads waiting on someone are answered in the IDE, on the text each
 // is about: the status signal opens the IDE's tab while this kit runs.
 inventory::submit! {
-    crate::organizations::port::ProjectKitParts {
+    studio_kit_ports::project::ProjectKitParts {
         kit: "ide",
         steps: &[],
         signals: &[],

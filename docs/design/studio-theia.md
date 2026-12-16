@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-theia-bridge`. The
 product-level view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/studio_theia/`](../../studio-backend/src/studio_theia/).
+[`kits/ide/backend/`](../../kits/ide/backend/) (the IDE kit's crate `ide-kit`, on `studio-kit-ports`, #1201).
 
 ## Table of Contents
 
@@ -49,7 +49,7 @@ the trusted side.
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-studio-nfr-tenant-isolation` | Every allow stays in the caller's tenant subtree | `cpt-studio-component-theia-bridge` | A control call resolves its endpoint under the caller's `SecurityContext`, so the workspace check runs before anything leaves the backend; an event's tenant and workspace come from its token, never from its body | `studio_theia` unit tests in the `test-backend` job |
+| `cpt-studio-nfr-tenant-isolation` | Every allow stays in the caller's tenant subtree | `cpt-studio-component-theia-bridge` | A control call resolves its endpoint under the caller's `SecurityContext`, so the workspace check runs before anything leaves the backend; an event's tenant and workspace come from its token, never from its body | `ide-kit` unit tests in the `test-backend` job |
 
 #### Key ADRs
 
@@ -288,4 +288,4 @@ tokens; it is kept for config compatibility and checked nowhere.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/studio_theia/`](../../studio-backend/src/studio_theia/)
+- **Code**: [`kits/ide/backend/`](../../kits/ide/backend/) (the IDE kit's crate `ide-kit`, on `studio-kit-ports`, #1201)

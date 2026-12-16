@@ -355,7 +355,7 @@ The portal needs a session's repositories, operations and status from outside th
 
 ##### Responsibility scope
 
-`studio-backend/src/studio_theia/`: `TheiaControlClientV1` on the ClientHub, portal REST under `/studio-theia/v1/workspaces/{workspace_id}/…`, the event ingress at `/studio-theia/v1/events`, and session discovery through `StudioSessionResolver`. Built with the `theia-bridge` feature; the default event sink, `StudioEventsSink`, republishes what the IDE posts onto `studio-events` as `theia.<kind>`; `theia-event-broker` swaps it for the event-broker sink.
+`kits/ide/backend/` (the IDE kit's crate `ide-kit`): `TheiaControlClientV1` on the ClientHub, portal REST under `/studio-theia/v1/workspaces/{workspace_id}/…`, the event ingress at `/studio-theia/v1/events`, and session discovery through `StudioSessionResolver`. Built with the `theia-bridge` feature; the default event sink, `StudioEventsSink`, republishes what the IDE posts onto `studio-events` as `theia.<kind>`; `theia-event-broker` swaps it for the event-broker sink.
 
 ##### Responsibility boundaries
 

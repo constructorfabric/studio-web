@@ -2661,7 +2661,6 @@ dependencies = [
  "cf-gears-authz-resolver-sdk",
  "cf-gears-credstore",
  "cf-gears-credstore-sdk",
- "cf-gears-event-broker-sdk",
  "cf-gears-file-storage",
  "cf-gears-github-mirror",
  "cf-gears-graph-storage",
@@ -2707,6 +2706,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "ide-kit",
  "insight-kit",
  "inventory",
  "json-patch",
@@ -4539,6 +4539,30 @@ dependencies = [
  "zerofrom",
  "zerotrie",
  "zerovec",
+]
+
+[[package]]
+name = "ide-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-event-broker-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

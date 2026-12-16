@@ -77,9 +77,6 @@ mod spec_mapping; // studio-spec-mapping: from a project's specification to the 
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
 mod studio_events; // studio-events: the assembly's one push channel to the portal (SSE + replay)
 mod studio_session; // Studio's own gear: per-workspace Theia IDE containers
-// The IDE kit's gear is behind `theia-bridge`; the module always is, for the
-// kit's registrations (`studio_theia/mod.rs`).
-mod studio_theia; // ADR-0022: backend-to-backend bridge to the Theia node backend (opt-in)
 mod tasks; // studio-tasks: durable background runs (queue + history + cancel)
 #[cfg(test)]
 mod test_env; // one lock for the process environment, shared by every test that sets a variable
@@ -556,8 +553,11 @@ mod operation_docs_tests {
             "project-specs-kit",
             include_str!("../../kits/project-specs/backend/src/rest.rs"),
         ),
+        (
+            "ide-kit",
+            include_str!("../../kits/ide/backend/src/rest.rs"),
+        ),
         ("studio_session", include_str!("studio_session/rest.rs")),
-        ("studio_theia", include_str!("studio_theia/rest.rs")),
         ("tasks", include_str!("tasks/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
         (

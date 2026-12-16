@@ -1,4 +1,4 @@
-//! The core's IDE port (`crate::ide_bridge`, ADR-0079), filled by this gear:
+//! The core's IDE port (`studio_kit_ports::ide::IdeBridge`, ADR-0079), filled by this gear:
 //! what studio-notify and studio-kits ask of a workspace's IDE, over the
 //! control client. A bridge error becomes its own sentence.
 
@@ -8,11 +8,11 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::ide_bridge::{
+use crate::sdk::models::KitSourceFile;
+use crate::sdk::{InstallKit, NotifyEditor, SessionTarget, TheiaControlClientV1};
+use studio_kit_ports::ide::{
     EditorNote, IdeBridge, IdeKitInstall, IdeKitInstalled, IdeRepository, IdeStatus,
 };
-use crate::studio_theia::sdk::models::KitSourceFile;
-use crate::studio_theia::sdk::{InstallKit, NotifyEditor, SessionTarget, TheiaControlClientV1};
 
 pub struct TheiaIdeBridge(pub Arc<dyn TheiaControlClientV1>);
 

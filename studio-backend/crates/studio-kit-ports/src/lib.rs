@@ -27,6 +27,9 @@
 //!   ([`connectors::ModelKeys`]);
 //! - [`gate`]: the installation's trusted-device check on a gear's API
 //!   ([`gate::gate_api`]);
+//! - [`events`]: a studio event ([`events::StudioEvent`]) and the
+//!   `studio-events` channel it is published on
+//!   ([`events::StudioEventPublisher`]);
 //! - [`delivery`]: delivery figures per component of a repository
 //!   ([`delivery::ComponentDelivery`]), answered by the kit that analyses
 //!   repositories, asked by a catalogue;
@@ -37,6 +40,9 @@
 //!   as the core's Connections and Admin screens ask for it
 //!   ([`git_space::GitSpaceProvider`]), provided by a kit (Gitea's,
 //!   ADR-0090 §1);
+//! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
+//!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
+//!   ([`ide::StudioSessionDiscoveryClientV1`]);
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
@@ -71,8 +77,9 @@
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
 //!   ([`project::ProjectConfigs`]), its sources' history
-//!   ([`project::SourceHistory`]), and every project's phase in an
-//!   organization ([`project::ProjectPhases`]);
+//!   ([`project::SourceHistory`]), every project's phase in an
+//!   organization ([`project::ProjectPhases`]), and which kit owns which
+//!   part of its status and path ([`project::ProjectKitParts`]);
 //! - [`spec_quality`]: the spec-quality port -- the batch analysis a Specs
 //!   gear queues and what it records ([`spec_quality::RecordSpec`]), and the
 //!   seams the run records through ([`spec_quality::AnalysisRecorder`],
@@ -97,9 +104,11 @@ pub mod cli;
 pub mod composition;
 pub mod connectors;
 pub mod delivery;
+pub mod events;
 pub mod gate;
 pub mod git;
 pub mod git_space;
+pub mod ide;
 pub mod mcp;
 pub mod metering;
 pub mod metrics;

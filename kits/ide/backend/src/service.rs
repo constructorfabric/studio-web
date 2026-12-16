@@ -8,13 +8,11 @@ use serde::de::DeserializeOwned;
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 
-use crate::studio_theia::commands::DesktopCommandRelay;
-use crate::studio_theia::config::StudioTheiaConfig;
-use crate::studio_theia::discovery::{
-    ControlTokenResolver, DesktopSessionResolver, TheiaEndpointResolver,
-};
-use crate::studio_theia::sdk::{SessionTarget, TheiaControlError};
-use crate::studio_theia::sink::TheiaEventSink;
+use crate::commands::DesktopCommandRelay;
+use crate::config::StudioTheiaConfig;
+use crate::discovery::{ControlTokenResolver, DesktopSessionResolver, TheiaEndpointResolver};
+use crate::sdk::{SessionTarget, TheiaControlError};
+use crate::sink::TheiaEventSink;
 
 /// Owns the HTTP client + endpoint resolver and performs the raw control calls.
 pub struct TheiaService {
@@ -95,7 +93,7 @@ impl TheiaService {
         Resp: DeserializeOwned,
     {
         let endpoint = self.resolver.resolve(ctx, target).await?;
-        if let Some(needed) = crate::ide_runtime::method_capability(method)
+        if let Some(needed) = studio_kit_ports::ide::method_capability(method)
             && !endpoint.runtime.can(needed)
         {
             return Err(cannot(endpoint.runtime, needed));
@@ -138,8 +136,8 @@ impl TheiaService {
 /// do it. Said as the bridge says every other refusal, so it reaches the
 /// caller as that sentence and never as a 404 from inside the IDE.
 fn cannot(
-    runtime: &crate::ide_runtime::IdeRuntime,
-    capability: crate::ide_runtime::Capability,
+    runtime: &studio_kit_ports::ide::IdeRuntime,
+    capability: studio_kit_ports::ide::Capability,
 ) -> TheiaControlError {
     CanonicalError::service_unavailable()
         .with_detail(runtime.cannot(capability))

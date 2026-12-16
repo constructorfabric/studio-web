@@ -12164,8 +12164,8 @@ route	POST /studio-vendor-code/v1/shares/{}/decline
 route	POST /studio-vendor-code/v1/shares/{}/revoke
 route	POST /studio-vendor-code/v1/shares/{}/versions
 route	POST /studio-vendor-code/v1/snapshots
+route	POST <dynamic@../kits/ide/backend/src/rest.rs>
 route	POST <dynamic@src/studio_session/rest.rs>
-route	POST <dynamic@src/studio_theia/rest.rs>
 route	PUT /studio-components-catalog/v1/field-schemas/{}
 route	PUT /studio-components-catalog/v1/platform/curators
 route	PUT /studio-components-catalog/v1/platform/pins

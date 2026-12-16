@@ -952,7 +952,7 @@ Criticality follows `README.md`: without PostgreSQL, gears-rust or an identity p
 | `cpt-studio-fr-spec-domain-model` | planned: `studio-backend/src/documents/spec_model/` (index, extraction per revision, assembly); `/studio-documents/v1/project-domain-model`; prototype project tab `model`; [project-domain-model.md](../project-domain-model.md) |
 | `cpt-studio-fr-spec-contradictions` | `studio-backend/src/documents/spec_model/index.rs` (references, built); planned: `rules.rs`, `judge.rs`; `/studio-documents/v1/project-domain-model/findings`; recorded as `spec_finding` nodes with `detector: model`; prototype project tab `model` |
 | `cpt-studio-fr-ide-session` | `studio-backend/src/studio_session/`; `/studio-session/v1`; `theia/Dockerfile`, `theia/browser-app/`; prototype "Open Studio" launcher and `home` (live sessions) |
-| `cpt-studio-fr-theia-bridge` | `studio-backend/src/studio_theia/`; `/studio-theia/v1`; `theia/studio/src/node/studio-control-api.ts` |
+| `cpt-studio-fr-theia-bridge` | `kits/ide/backend/`; `/studio-theia/v1`; `theia/studio/src/node/studio-control-api.ts` |
 | `cpt-studio-fr-ide-product-surface` | `theia/studio/`, `theia/product-ext/`, `theia/drawio-editor/` |
 | `cpt-studio-fr-ide-llm-proxy` | `studio-backend/src/llm_proxy/`; `/studio-llm/v1` |
 | `cpt-studio-fr-workspace-ai-chat` | platform `mini_chat`, `api_egress`; prototype `chats` (hidden) |

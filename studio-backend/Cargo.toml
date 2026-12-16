@@ -27,13 +27,13 @@ path = "src/main.rs"
 # and OFF by default while the control path + studio-session endpoint
 # discovery are still being wired, so the default build and CI are
 # unaffected until it is compile-verified. Build with `--features theia-bridge`.
-theia-bridge = []
+theia-bridge = ["ide-kit/bridge"]
 # `theia-event-broker` swaps the studio-theia ingress's default StudioEventsSink
 # (republishes forwarded Theia events onto studio-events as `theia.<kind>`) for
 # the EventBrokerEventSink (republishes them onto the event-broker gear). Implies `theia-bridge` and pulls the SDK. Still opt-in: it
 # cannot publish until the broker is linked (cluster + storage backend) and the
 # topic/event-type schema are registered. Build with `--features theia-event-broker`.
-theia-event-broker = ["theia-bridge", "dep:event-broker-sdk"]
+theia-event-broker = ["theia-bridge", "ide-kit/event-broker"]
 # `llm` pulls in the platform's AI chain: mini-chat and oagw (api_egress).
 # The in-crate studio-llm-proxy is NOT behind it any more: it is Studio's one
 # way out to a model provider (ADR-0039), so it is linked into every build,
@@ -136,9 +136,6 @@ account-management-sdk = { package = "cf-gears-account-management-sdk", version 
 toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 types-registry-sdk = { package = "cf-gears-types-registry-sdk", version = "=0.7.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
-# Optional: only pulled in by the `theia-event-broker` feature (ADR-0022
-# phase 3). Same gears-rust source as the toolkit crates above.
-event-broker-sdk = { package = "cf-gears-event-broker-sdk", version = "=0.7.2", optional = true }
 # `utoipa` is on for graph-storage: it renders its Problem responses into the
 # OpenAPI document.
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
@@ -243,6 +240,11 @@ gears-matcher-kit = { path = "../kits/gears-matcher/backend" }
 insight-kit = { path = "../kits/insight/backend" }
 # The Specs kit's studio-spec-quality (#1201), the same way.
 project-specs-kit = { path = "../kits/project-specs/backend" }
+# The Costs kit's gear, studio-usage (#1201), the same way.
+org-costs-kit = { path = "../kits/org-costs/backend" }
+# The IDE kit's studio-theia gear (#1201), the same way; its code behind the
+# `theia-bridge` feature above, its registrations always.
+ide-kit = { path = "../kits/ide/backend", default-features = false }
 # A kit in its own repository is a git dependency pinned to a tag (#1200):
 #   partner-kit = { git = "https://github.com/<owner>/<repo>", tag = "partner-kit-v1.2.0" }
 # A dependency named `*-kit` is linked by build.rs (build/kit_crates.rs); the
@@ -254,8 +256,6 @@ project-specs-kit = { path = "../kits/project-specs/backend" }
 #   [patch."https://github.com/constructorfabric/studio-web"]
 #   studio-kit-ports = { path = "crates/studio-kit-ports" }
 # Then `cargo update -p partner-kit` records it in Cargo.lock.
-# The Costs kit's gear, studio-usage (#1201), the same way.
-org-costs-kit = { path = "../kits/org-costs/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

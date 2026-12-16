@@ -71,7 +71,7 @@ organization's registry and per-organization budgets.
 
 | Kit (gear) | What it gains |
 |---|---|
-| `ide` (`studio_theia`) | A locked profile: terminal, file export, extension marketplace and SSH off; a watermark with name and time. The agent runs in a separate sandbox pod. |
+| `ide` (studio-theia, `kits/ide/backend`) | A locked profile: terminal, file export, extension marketplace and SSH off; a watermark with name and time. The agent runs in a separate sandbox pod. |
 | `project-git` (`git_proxy`) | The Git broker becomes the only way to the code: no token in the session, rights down to the feature branch. The companies' copies live in the Glasshouse Git, reached through the `gitlab` connection (see "Studio does not host Git"). |
 | `assistant` (`llm_proxy`) | A guardrail that recognises the vendor's code in prompts; every conversation recorded into `audit`. |
 | `delivery` (`environments`) | A staging per company, asleep nights and weekends. Release signing, vendor approval, publishing to the CT installer as a channel. |
