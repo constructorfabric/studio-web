@@ -1233,7 +1233,10 @@ Product page's Gears composition overview stays `project-product`'s.
   filters; libraries, one-off utilities and compose files each collapsed
   into one box a repository; names without their package scope; links
   routed square through the gutters, never across a box; dependencies
-  inside a repository drawn for the selected part only; a large map drawing
+  inside a repository drawn for the selected part only; in the shared CI
+  lane the definitions that build, release or deploy alone and the checks
+  in one box; each part badged with how much infrastructure it uses and
+  each infrastructure box saying how many parts use it; a large map drawing
   calls and dependencies only until a part is selected) or, as the second view, the lists: per
   repository what runs, its libraries and what builds and deploys them, then
   what is shared. A node's detail says what building it makes and how it is

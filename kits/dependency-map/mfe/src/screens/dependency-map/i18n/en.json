@@ -30,7 +30,7 @@
   "deployed_with": "Deployed with",
   "environments": "Environments",
   "depends_on": "Depends on",
-  "used_by": "Used by",
+  "used_by": "Used by {count} parts",
   "deployed_by": "Deployed by",
   "deploys": "Deploys",
   "facts": "What the files say",
@@ -87,5 +87,9 @@
   "kind_utilities": "Utilities, collapsed",
   "kind_composes": "Compose files, collapsed",
   "collapse_utilities": "Collapse utilities",
-  "collapse_composes": "Collapse compose files"
+  "collapse_composes": "Collapse compose files",
+  "checks_count": "{count} checks",
+  "kind_checks": "Checks, collapsed",
+  "collapse_checks": "Collapse checks",
+  "uses_infra": "Uses {names}"
 }

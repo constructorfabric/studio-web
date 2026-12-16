@@ -30,7 +30,7 @@
   "deployed_with": "Разворачивается",
   "environments": "Окружения",
   "depends_on": "Зависит от",
-  "used_by": "Используется в",
+  "used_by": "Используют частей: {count}",
   "deployed_by": "Кем разворачивается",
   "deploys": "Разворачивает",
   "facts": "Что говорят файлы",
@@ -87,5 +87,9 @@
   "kind_utilities": "Утилиты, свёрнуты",
   "kind_composes": "Compose-файлы, свёрнуты",
   "collapse_utilities": "Свернуть утилиты",
-  "collapse_composes": "Свернуть compose-файлы"
+  "collapse_composes": "Свернуть compose-файлы",
+  "checks_count": "Проверок: {count}",
+  "kind_checks": "Проверки, свёрнуты",
+  "collapse_checks": "Свернуть проверки",
+  "uses_infra": "Использует: {names}"
 }

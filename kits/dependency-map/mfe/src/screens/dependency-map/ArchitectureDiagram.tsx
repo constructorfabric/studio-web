@@ -47,6 +47,7 @@ const KIND_CLASS: Record<DiagramNodeKind, string | undefined> = {
   compose: styles.kindCompose,
   composes: styles.kindComposes,
   'ci-definition': styles.kindCi,
+  checks: styles.kindChecks,
   infrastructure: styles.kindInfrastructure,
 };
 
@@ -86,6 +87,15 @@ export const Shape: React.FC<{ kind: DiagramNodeKind; w: number; h: number }> = 
       const c = Math.min(10, w / 6);
       return <polygon points={`${c},0 ${w},0 ${w - c},${h} 0,${h}`} />;
     }
+    case 'checks': {
+      const c = Math.min(10, w / 6);
+      return (
+        <>
+          <polygon className={styles.behind} points={`${c + 4},-4 ${w + 4},-4 ${w - c + 4},${h - 4} 4,${h - 4}`} />
+          <polygon points={`${c},0 ${w},0 ${w - c},${h} 0,${h}`} />
+        </>
+      );
+    }
     case 'compose':
       return (
         <>
@@ -116,10 +126,36 @@ const laneTitle = (lane: DiagramLane, t: Text) =>
         ? (lane.title ?? '')
         : `${lane.title ?? ''} · ${t('not_synced_short')}`;
 
-const isGroup = (n: DiagramNode) => n.kind === 'libraries' || n.kind === 'utilities' || n.kind === 'composes';
+const isGroup = (n: DiagramNode) =>
+  n.kind === 'libraries' || n.kind === 'utilities' || n.kind === 'composes' || n.kind === 'checks';
 const nodeLabel = (n: DiagramNode, t: Text) => (isGroup(n) ? t(`${n.kind}_count`, { count: n.label }) : n.label);
-const nodeSub = (n: DiagramNode, t: Text) => (isGroup(n) ? t('group_open') : (n.sub ?? t(`kind_${n.kind}`)));
-const nodeTitle = (n: DiagramNode, t: Text) => (isGroup(n) ? `${nodeLabel(n, t)}: ${n.title}` : n.title);
+const nodeSub = (n: DiagramNode, t: Text) =>
+  isGroup(n)
+    ? t('group_open')
+    : n.kind === 'infrastructure'
+      ? t('used_by', { count: String(n.usedBy) })
+      : (n.sub ?? t(`kind_${n.kind}`));
+const nodeTitle = (n: DiagramNode, t: Text) => {
+  const title = isGroup(n) ? `${nodeLabel(n, t)}: ${n.title}` : n.title;
+  return n.uses.length > 0 ? `${title}\n${t('uses_infra', { names: n.uses.join(', ') })}` : title;
+};
+
+/** A small cylinder with how many pieces of infrastructure a box uses, at its top right. */
+const UsesBadge: React.FC<{ n: DiagramNode; t: Text }> = ({ n, t }) => {
+  if (n.uses.length === 0 || n.kind === 'infrastructure') return null;
+  const w = 30;
+  const x = n.w - w - 6;
+  return (
+    <g className={styles.badge} transform={`translate(${x} ${n.h - 15})`} data-uses-badge={n.uses.length}>
+      <title>{t('uses_infra', { names: n.uses.join(', ') })}</title>
+      <rect width={w} height={11} rx={5.5} />
+      <path className={styles.badgeIcon} d="M5 3.5 a3 1.2 0 0 1 6 0 v4 a3 1.2 0 0 1 -6 0 z" />
+      <text x={14} y={8.5}>
+        {n.uses.length}
+      </text>
+    </g>
+  );
+};
 
 export const ArchitectureDiagram: React.FC<{
   map: DependencyMap;
@@ -196,6 +232,10 @@ export const ArchitectureDiagram: React.FC<{
       setFilters((f) => ({ ...f, collapseComposes: false }));
       return;
     }
+    if (n.kind === 'checks') {
+      setFilters((f) => ({ ...f, collapseChecks: false }));
+      return;
+    }
     onSelect(n.id === selected ? null : n.id);
   };
   const onKey = (event: React.KeyboardEvent, n: DiagramNode) => {
@@ -205,7 +245,7 @@ export const ArchitectureDiagram: React.FC<{
     }
   };
   const setLibraries = (libraries: LibrariesMode) => setFilters((f) => ({ ...f, libraries }));
-  const toggle = (key: 'deployers' | 'ci' | 'infrastructure' | 'collapseUtilities' | 'collapseComposes') =>
+  const toggle = (key: 'deployers' | 'ci' | 'infrastructure' | 'collapseUtilities' | 'collapseComposes' | 'collapseChecks') =>
     setFilters((f) => ({ ...f, [key]: !f[key] }));
   const toggleEdge = (kind: EdgeKind) => setFilters((f) => ({ ...f, edges: { ...f.edges, [kind]: !f.edges[kind] } }));
 
@@ -233,10 +273,16 @@ export const ArchitectureDiagram: React.FC<{
               {t(`show_${key}`)}
             </label>
           ))}
-          {(['collapseUtilities', 'collapseComposes'] as const).map((key) => (
+          {(
+            [
+              ['collapseUtilities', 'collapse_utilities'],
+              ['collapseComposes', 'collapse_composes'],
+              ['collapseChecks', 'collapse_checks'],
+            ] as const
+          ).map(([key, label]) => (
             <label key={key} className={styles.check}>
               <input type="checkbox" checked={filters[key]} onChange={() => toggle(key)} data-filter={key} />
-              {t(key === 'collapseUtilities' ? 'collapse_utilities' : 'collapse_composes')}
+              {t(label)}
             </label>
           ))}
         </div>
@@ -351,8 +397,9 @@ export const ArchitectureDiagram: React.FC<{
                     {ellipsize(nodeLabel(n, t), 25)}
                   </text>
                   <text className={styles.nodeSub} x={16} y={n.h / 2 + 11}>
-                    {ellipsize(nodeSub(n, t), 31)}
+                    {ellipsize(nodeSub(n, t), n.uses.length > 0 ? 25 : 31)}
                   </text>
+                  <UsesBadge n={n} t={t} />
                 </g>
               ))}
             </g>

@@ -3,7 +3,11 @@
  * then a lane for the shared CI definitions and one for the infrastructure;
  * in a repository's lane what runs (services and apps), its utilities and
  * libraries (each collapsed into one box by default) and what builds and
- * deploys them (its compose files collapsed too). Links are routed square
+ * deploys them (its compose files collapsed too). In the shared CI lane the
+ * definitions that build, release or deploy stand alone and the checks
+ * (scanners, linters, tests, review bots) share one box. A part shows how
+ * much infrastructure it uses, an infrastructure box how many parts use
+ * it, so neither floats when the `uses` links are not drawn. Links are routed square
  * through the gutters between boxes, never across one. Pure: the filters in,
  * boxes with their places and links with their paths out, so the layout is
  * tested without a browser.
@@ -26,11 +30,12 @@ export const DIAGRAM_NODE_KINDS: readonly DiagramNodeKind[] = [
   'compose',
   'composes',
   'ci-definition',
+  'checks',
   'infrastructure',
 ];
 
 /** The boxes that stand for several parts of a repository. */
-export type GroupKind = 'libraries' | 'utilities' | 'composes';
+export type GroupKind = 'libraries' | 'utilities' | 'composes' | 'checks';
 
 /** A box: one of the map's nodes, or several of a repository's parts collapsed into one. */
 export type DiagramNodeKind = Exclude<NodeKind, 'repository'> | GroupKind;
@@ -43,6 +48,8 @@ export interface DiagramFilters {
   collapseUtilities: boolean;
   /** A repository's compose files in one box. */
   collapseComposes: boolean;
+  /** The shared CI definitions that only check (scan, lint, test, review) in one box. */
+  collapseChecks: boolean;
   /** Charts, pipelines and compose files. */
   deployers: boolean;
   ci: boolean;
@@ -65,6 +72,7 @@ export function defaultFilters(map: DependencyMap): DiagramFilters {
     libraries: 'collapsed',
     collapseUtilities: true,
     collapseComposes: true,
+    collapseChecks: true,
     deployers: true,
     ci: true,
     infrastructure: true,
@@ -86,6 +94,10 @@ export interface DiagramNode {
   node: MapNode | null;
   /** The ids a collapsed box stands for. */
   members: string[];
+  /** The infrastructure what it stands for uses, by name. */
+  uses: string[];
+  /** For an infrastructure box: how many parts use it. */
+  usedBy: number;
   x: number;
   y: number;
   w: number;
@@ -173,6 +185,21 @@ export function isUtility(map: DependencyMap, n: MapNode): boolean {
   return !map.edges.some((e) => (e.from === n.id && e.kind === 'deployed-by') || (e.to === n.id && e.kind === 'calls'));
 }
 
+const CHECK_WORDS = /scan|lint|sbom|test|review|check|validat|analy|coverage|policy|gate|audit|secret|sonar|semgrep|trivy|syft|trufflehog|mr[-_]|cache/i;
+const DELIVERY_WORDS = /deploy|publish|release|promot|deliver|build|push|rollout/i;
+
+/**
+ * A shared CI definition that builds, releases or deploys something: a part
+ * or chart is deployed by it, or failing that its name says so (and does not
+ * say it only checks). The rest are checks.
+ */
+export function delivers(map: DependencyMap, n: MapNode): boolean {
+  if (n.kind !== 'ci-definition') return false;
+  if (map.edges.some((e) => e.to === n.id && e.kind === 'deployed-by')) return true;
+  const name = n.name.split(/[/:]/).pop() ?? n.name;
+  return DELIVERY_WORDS.test(name) && !CHECK_WORDS.test(name);
+}
+
 /** The boxes and links the filters leave, laid out in lanes and routed. */
 export function diagram(map: DependencyMap, filters: DiagramFilters, focus: string | null = null): Diagram {
   const width = PAD * 2 + COLUMNS * NODE_W + (COLUMNS - 1) * GAP_X;
@@ -203,6 +230,8 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
     title: n.built_as ? `${n.name} · ${n.built_as}` : n.name,
     node: n,
     members: [],
+    uses: [],
+    usedBy: 0,
     x: 0,
     y: 0,
     w: NODE_W,
@@ -219,6 +248,8 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
       title: members.map((n) => n.name).join(', '),
       node: null,
       members: members.map((n) => n.id),
+      uses: [],
+      usedBy: 0,
       x: 0,
       y: 0,
       w: NODE_W,
@@ -259,9 +290,12 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
   }
   const shared = (kind: 'ci-definition' | 'infrastructure', laneKind: LaneKind, on: boolean) => {
     if (!on) return;
-    const nodes = map.nodes.filter((n) => n.kind === kind).map(box);
-    if (nodes.length === 0) return;
+    const all = map.nodes.filter((n) => n.kind === kind);
+    if (all.length === 0) return;
+    const checks = kind === 'ci-definition' && filters.collapseChecks ? all.filter((n) => !delivers(map, n)) : [];
+    const nodes = (checks.length >= 2 ? all.filter((n) => !checks.includes(n)) : all).map(box);
     nodes.forEach((n) => drawnAs.set(n.id, n.id));
+    if (checks.length >= 2) nodes.push(group('checks', laneKind, checks));
     const rows = place([nodes], y);
     const h = laneHeight(rows);
     lanes.push({ id: `lane:${laneKind}`, kind: laneKind, title: null, synced: true, y, h, nodes });
@@ -272,6 +306,20 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
 
   const nodes = lanes.flatMap((l) => l.nodes);
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  // What each box uses, and how many parts use each piece of infrastructure, links drawn or not.
+  const infraName = new Map(map.nodes.filter((n) => n.kind === 'infrastructure').map((n) => [n.id, n.name]));
+  const users = new Map<string, Set<string>>();
+  for (const e of map.edges) {
+    const name = e.kind === 'uses' ? infraName.get(e.to) : undefined;
+    if (!name) continue;
+    const at = byId.get(drawnAs.get(e.from) ?? '');
+    if (at && !at.uses.includes(name)) at.uses.push(name);
+    users.set(e.to, (users.get(e.to) ?? new Set()).add(e.from));
+  }
+  for (const n of nodes) {
+    n.uses.sort();
+    if (n.kind === 'infrastructure') n.usedBy = users.get(n.id)?.size ?? 0;
+  }
   const repoOf = new Map(map.nodes.map((n) => [n.id, n.repo]));
   const focusBox = focus ? (drawnAs.get(focus) ?? null) : null;
   const joined = new Map<string, DiagramEdge>();

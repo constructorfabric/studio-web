@@ -172,6 +172,30 @@
   stroke-dasharray: 5 3;
 }
 
+.kindChecks polygon {
+  fill: var(--muted);
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+
+.badge rect {
+  fill: var(--secondary, var(--muted));
+  stroke: var(--chart-5, var(--border-strong));
+  stroke-width: 0.75;
+}
+
+.badge .badgeIcon {
+  fill: none;
+  stroke: var(--chart-5, var(--muted-foreground));
+  stroke-width: 1;
+}
+
+.badge text {
+  font-size: 9px;
+  font-weight: 600;
+  fill: var(--muted-foreground);
+}
+
 .kindInfrastructure path {
   fill: var(--secondary, var(--muted));
   stroke: var(--chart-5, var(--border-strong));

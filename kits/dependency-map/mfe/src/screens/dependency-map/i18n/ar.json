@@ -30,7 +30,7 @@
   "deployed_with": "يُنشر بـ",
   "environments": "البيئات",
   "depends_on": "يعتمد على",
-  "used_by": "يستخدمه",
+  "used_by": "تستخدمه أجزاء: {count}",
   "deployed_by": "يُنشر بواسطة",
   "deploys": "ينشر",
   "facts": "ما تقوله الملفات",
@@ -87,5 +87,9 @@
   "kind_utilities": "أدوات مطويّة",
   "kind_composes": "ملفات Compose مطويّة",
   "collapse_utilities": "طيّ الأدوات",
-  "collapse_composes": "طيّ ملفات Compose"
+  "collapse_composes": "طيّ ملفات Compose",
+  "checks_count": "الفحوص: {count}",
+  "kind_checks": "فحوص مطويّة",
+  "collapse_checks": "طيّ الفحوص",
+  "uses_infra": "يستخدم: {names}"
 }

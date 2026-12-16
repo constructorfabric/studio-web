@@ -9,6 +9,7 @@ import {
   boxOf,
   defaultFilters,
   diagram,
+  delivers,
   ellipsize,
   groupId,
   isUtility,
@@ -335,5 +336,57 @@ describe('the diagram, polished', () => {
       expect(tx).toBeLessThanOrEqual(b.x + b.w);
       expect([b.y, b.y + b.h]).toContain(ty);
     }
+  });
+});
+
+describe('the shared lanes', () => {
+  const ci = (id: string, name: string) => node(id, 'ci-definition', '', { name });
+  const withCi: DependencyMap = {
+    ...map,
+    nodes: [
+      ...map.nodes,
+      ci('ci:scan', 'acme/ci/trivy-scan'),
+      ci('ci:lint', 'acme/ci/mr-lint'),
+      ci('ci:sbom', 'acme/ci:security/sbom.yml'),
+      ci('ci:publish', 'acme/ci/helm-publish'),
+      ci('ci:build-tests', 'acme/ci/build-tests'),
+    ],
+    edges: [
+      ...map.edges,
+      ...['ci:scan', 'ci:lint', 'ci:sbom', 'ci:publish', 'ci:build-tests'].map((id) => edge('pipeline:web:.gitlab-ci.yml', id, 'includes')),
+      edge('unit:api:billing', 'infra:postgresql', 'uses'),
+      edge('unit:web:kit', 'infra:postgresql', 'uses'),
+    ],
+  };
+  const of = (id: string) => withCi.nodes.find((n) => n.id === id) as MapNode;
+
+  it('tells the CI definitions that deliver from the checks, by their links first', () => {
+    // Deployed by: delivers, whatever its name.
+    expect(delivers(withCi, of('ci:acme/ci/deploy-web@2'))).toBe(true);
+    expect(delivers(withCi, of('ci:publish'))).toBe(true);
+    for (const id of ['ci:scan', 'ci:lint', 'ci:sbom', 'ci:build-tests']) expect(delivers(withCi, of(id))).toBe(false);
+    // A part is never a CI definition.
+    expect(delivers(withCi, of('unit:api:orders'))).toBe(false);
+  });
+
+  it('collapses the checks into one box, and opens it', () => {
+    const lane = diagram(withCi, filters()).lanes.find((l) => l.kind === 'ci');
+    expect(lane?.nodes.map((n) => n.id)).toEqual(['ci:acme/ci/deploy-web@2', 'ci:publish', groupId('checks', 'ci')]);
+    expect(lane?.nodes[2].members).toEqual(['ci:scan', 'ci:lint', 'ci:sbom', 'ci:build-tests']);
+    // A pipeline's includes join on the box.
+    const d = diagram(withCi, filters());
+    expect(d.edges.find((e) => e.to === groupId('checks', 'ci'))?.count).toBe(4);
+    const open = diagram(withCi, filters({ collapseChecks: false })).lanes.find((l) => l.kind === 'ci');
+    expect(open?.nodes).toHaveLength(6);
+  });
+
+  it('says what a part uses and how many parts use the infrastructure, links drawn or not', () => {
+    const d = diagram(withCi, filters({ edges: { ...filters().edges, uses: false } }));
+    expect(d.edges.some((e) => e.kind === 'uses')).toBe(false);
+    expect(d.nodes.find((n) => n.id === 'unit:api:orders')?.uses).toEqual(['PostgreSQL']);
+    // A collapsed box carries what its members use.
+    expect(d.nodes.find((n) => n.id === librariesId('web'))?.uses).toEqual(['PostgreSQL']);
+    expect(d.nodes.find((n) => n.id === 'infra:postgresql')?.usedBy).toBe(3);
+    expect(d.nodes.find((n) => n.id === 'unit:web:portal')?.uses).toEqual([]);
   });
 });
