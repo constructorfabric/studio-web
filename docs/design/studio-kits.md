@@ -1203,7 +1203,7 @@ for a digest until #1159. Three additions make that usable:
   layer of the version the kit is installed at, exactly as that version's
   manifest records it, is brought in (`KIT_LAYER_MISMATCH` otherwise), so a
   kit cannot change what an administrator installed. Today the layers are
-  read from the marks of the one stored model (ง3.10); when ADR-0070 stores
+  read from the marks of the one stored model (ยง3.10); when ADR-0070 stores
   them apart, only the core's side of the port changes. Its MCP tools a kit
   registers through the MCP port (`mcp::ToolSet`, `mcp::Instruction`).
 
