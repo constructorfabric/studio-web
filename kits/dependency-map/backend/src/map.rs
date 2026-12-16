@@ -51,6 +51,10 @@ pub const MAX_UNITS_PER_REPO: usize = 80;
 pub const MAX_DEPLOYERS_PER_REPO: usize = 40;
 /// External dependency names kept per unit.
 pub const MAX_EXTERNAL: usize = 30;
+/// Source files read per front end for the APIs it calls.
+pub const MAX_CALL_SOURCES_PER_UNIT: usize = 80;
+/// Source files read per repository for the APIs its front ends call.
+pub const MAX_CALL_SOURCES_PER_REPO: usize = 240;
 
 // ── The map as the API answers it ───────────────────────────────────────────
 
@@ -64,7 +68,7 @@ pub struct DependencyMapFileDto {
     pub path: String,
     /// `manifest` | `dockerfile` | `chart` | `values` | `pipeline` |
     /// `compose` | `readme` | `doc` | `gear` | `workspace` | `solution` |
-    /// `settings` | `env`.
+    /// `settings` | `env` | `launch-settings` | `openapi` | `source`.
     pub role: String,
 }
 
@@ -122,10 +126,14 @@ pub struct DependencyMapNodeDto {
 pub struct DependencyMapEdgeDto {
     pub from: String,
     pub to: String,
-    /// `contains` | `depends-on` | `deployed-by` | `includes` | `uses`.
+    /// `contains` | `depends-on` | `deployed-by` | `includes` | `uses` |
+    /// `calls`.
     pub kind: String,
     /// What it was read from, in a few words.
     pub via: String,
+    /// Guessed rather than read: a `calls` edge matched by the service's name
+    /// alone, nothing in the repositories saying it serves that path.
+    pub inferred: bool,
 }
 
 /// What the project is, from its first README (and the documents beside).
@@ -263,9 +271,14 @@ pub fn to_read(files: &[String]) -> Vec<String> {
                 0
             }
             // A test project's files say nothing the map shows.
-            Some(Role::Manifest(_) | Role::Dockerfile | Role::Settings | Role::Readme)
-                if scan::is_test_dir(dir) =>
-            {
+            Some(
+                Role::Manifest(_)
+                | Role::Dockerfile
+                | Role::Settings
+                | Role::Readme
+                | Role::LaunchSettings
+                | Role::OpenApi,
+            ) if scan::is_test_dir(dir) => {
                 continue;
             }
             Some(Role::Readme) if depth(f) > 3 => continue,
@@ -281,7 +294,7 @@ pub fn to_read(files: &[String]) -> Vec<String> {
             }
             Some(Role::Env) if compose_dirs.contains(dir) => 4,
             Some(Role::Pipeline(_)) => 5,
-            Some(Role::Settings | Role::Solution) => 5,
+            Some(Role::Settings | Role::Solution | Role::LaunchSettings | Role::OpenApi) => 5,
             _ => continue,
         };
         wanted.push((rank, depth(f), f));
@@ -326,6 +339,60 @@ pub fn included(files: &[String], texts: &BTreeMap<String, String>) -> Vec<Strin
     out
 }
 
+/// What to read next, once [`to_read`]'s files are read: the files the
+/// pipelines include ([`included`]), and the source files of each web front
+/// end that may say which APIs it calls (endpoint, URL, API and client
+/// files, its `.env`), at most [`MAX_CALL_SOURCES_PER_UNIT`] a front end.
+/// The gear reads them and asks again, a few times.
+pub fn read_next(files: &[String], texts: &BTreeMap<String, String>) -> Vec<String> {
+    let mut out = included(files, texts);
+    // The front ends, from the manifests already read.
+    let web: Vec<&str> = texts
+        .iter()
+        .filter(|(p, _)| scan::base_of(p) == "package.json" && !scan::is_test_dir(scan::dir_of(p)))
+        .filter_map(|(p, t)| {
+            let pkg = scan::package_json(t)?;
+            let front = scan::stack_of(&pkg.deps)
+                .iter()
+                .any(|s| scan::FRONTEND.contains(s));
+            (front && pkg.build_script.is_some()).then(|| scan::dir_of(p))
+        })
+        .collect();
+    let mut per_unit: BTreeMap<&str, Vec<(u8, &str)>> = BTreeMap::new();
+    for f in files {
+        if texts.contains_key(f) || out.contains(f) {
+            continue;
+        }
+        let Some(owner) = web
+            .iter()
+            .filter(|d| d.is_empty() || f.starts_with(&format!("{d}/")))
+            .max_by_key(|d| d.len())
+        else {
+            continue;
+        };
+        let rank = if scan::classify(f) == Some(Role::Env) && scan::dir_of(f) == *owner {
+            Some(0)
+        } else {
+            scan::call_source_rank(f)
+        };
+        if let Some(r) = rank {
+            per_unit.entry(owner).or_default().push((r, f));
+        }
+    }
+    let mut sources: Vec<String> = Vec::new();
+    for (_, mut v) in per_unit {
+        v.sort();
+        sources.extend(
+            v.into_iter()
+                .take(MAX_CALL_SOURCES_PER_UNIT)
+                .map(|(_, f)| f.to_owned()),
+        );
+    }
+    sources.truncate(MAX_CALL_SOURCES_PER_REPO);
+    out.extend(sources);
+    out
+}
+
 // ── Putting it together ─────────────────────────────────────────────────────
 
 /// A unit as it is found, before the project-wide links.
@@ -362,6 +429,10 @@ struct Unit {
     settings: Vec<String>,
     env: Option<String>,
     readme: Option<String>,
+    /// The APIs it calls: `(prefix, file it is named in)`.
+    calls: Vec<(String, String)>,
+    /// The APIs it says it serves: `(prefix, what says so)`.
+    serves: Vec<(String, String)>,
 }
 
 impl Unit {
@@ -553,7 +624,12 @@ fn read_manifest(
     if let Some(name) = &pkg.name {
         unit.package_names.insert(norm(name));
         if unit.name.is_empty() {
-            unit.name.clone_from(name);
+            // A Go module goes by its path; a person names it by its last part.
+            unit.name = if eco == Eco::Go {
+                name.rsplit('/').next().unwrap_or(name).to_owned()
+            } else {
+                name.clone()
+            };
         }
     }
     if let Some(members) = &pkg.workspace {
@@ -871,6 +947,60 @@ fn built_unit(units: &[Unit], c: &ComposeDraft, s: &scan::ComposeService) -> Opt
 }
 
 /// A pipeline system's shared definitions, as a person names their kind.
+/// Whether repository `repo` has file `path` read.
+fn all_files_of(
+    texts_of: &BTreeMap<String, &BTreeMap<String, String>>,
+    repo: &str,
+    path: &str,
+) -> bool {
+    texts_of.get(repo).is_some_and(|t| t.contains_key(path))
+}
+
+/// The services (other than `caller`) whose name is the API's: `(score,
+/// units)` of the best score -- 3 for the same name (`orders` and
+/// `orders-api`), 2 for the API's last word (`shop-orders` and `orders`).
+fn by_api_name(units: &[Unit], caller: usize, api: &str) -> (u8, Vec<usize>) {
+    let api_stem = scan::name_stem(api);
+    let last = api
+        .rsplit(|c: char| !c.is_ascii_alphanumeric())
+        .find(|t| !t.is_empty())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mut top = 0u8;
+    let mut best: Vec<usize> = Vec::new();
+    for (j, u) in units.iter().enumerate() {
+        if j == caller || !(u.imaged() || u.runnable_server()) || u.is_web_front_end() {
+            continue;
+        }
+        let mut names: Vec<String> = vec![u.name.clone(), scan::base_of(&u.dir).to_owned()];
+        names.extend(u.explicit_images.iter().cloned());
+        names.extend(u.image_names.iter().cloned());
+        names.extend(u.package_names.iter().cloned());
+        let score = names
+            .iter()
+            .map(|n| scan::name_stem(n))
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                if s == api_stem {
+                    3
+                } else if last.len() >= 2 && s == last {
+                    2
+                } else {
+                    0
+                }
+            })
+            .max()
+            .unwrap_or(0);
+        if score > top {
+            top = score;
+            best = vec![j];
+        } else if score == top && score > 0 {
+            best.push(j);
+        }
+    }
+    (top, best)
+}
+
 fn ci_kind(kind: &str) -> &'static str {
     match kind {
         "component" => "GitLab CI component",
@@ -963,12 +1093,27 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         let mut workspace_files: Vec<String> = Vec::new();
         let mut solutions: Vec<String> = Vec::new();
         let mut test_dirs: BTreeSet<String> = BTreeSet::new();
+        let mut dev_dockerfiles: Vec<String> = Vec::new();
+        let mut launch_files: Vec<String> = Vec::new();
+        let mut openapi_files: Vec<String> = Vec::new();
         for f in &synced.files {
             let dir = scan::dir_of(f).to_owned();
             match scan::classify(f) {
                 Some(Role::Manifest(_) | Role::Dockerfile) if scan::is_test_dir(&dir) => {
                     test_dirs.insert(dir);
                 }
+                // A Dockerfile in a hidden directory (`.devcontainer`,
+                // `.docker-compose`) builds a developer's environment, not a part.
+                Some(Role::Dockerfile)
+                    if dir
+                        .split('/')
+                        .any(|seg| seg.starts_with('.') && seg.len() > 1) =>
+                {
+                    dev_dockerfiles.push(f.clone());
+                }
+                Some(Role::LaunchSettings | Role::OpenApi) if scan::is_test_dir(&dir) => {}
+                Some(Role::LaunchSettings) => launch_files.push(f.clone()),
+                Some(Role::OpenApi) => openapi_files.push(f.clone()),
                 Some(Role::Manifest(eco)) => {
                     unit_at(&mut unit_dirs, &repo.dir, &dir)
                         .manifests
@@ -1210,6 +1355,73 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
                 "{} not on the map",
                 count(test_dirs.len(), "test project", "test projects")
             ));
+        }
+        if !dev_dockerfiles.is_empty() {
+            repo_node.facts.push(format!(
+                "Developer environment, not a part: {}",
+                list(&dev_dockerfiles, 4)
+            ));
+        }
+        // What each unit says it serves, and what its front end or its
+        // settings call.
+        let owner = |path: &str, units: &[Unit]| -> Option<usize> {
+            let d = scan::dir_of(path);
+            units
+                .iter()
+                .enumerate()
+                .filter(|(_, u)| {
+                    u.dir.is_empty() || d == u.dir || d.starts_with(&format!("{}/", u.dir))
+                })
+                .max_by_key(|(_, u)| u.dir.len())
+                .map(|(i, _)| i)
+        };
+        for f in &launch_files {
+            let d = scan::dir_of(f);
+            let unit_dir = if scan::base_of(d) == "Properties" {
+                scan::dir_of(d)
+            } else {
+                d
+            };
+            if let Some(u) = repo_units.iter_mut().find(|u| u.dir == unit_dir) {
+                for p in scan::launch_prefixes(text(f).unwrap_or_default()) {
+                    push_unique(&mut u.serves, (p, f.clone()));
+                }
+            }
+        }
+        for f in &openapi_files {
+            if let Some(i) = owner(f, &repo_units) {
+                for p in scan::openapi_prefixes(text(f).unwrap_or_default()) {
+                    push_unique(&mut repo_units[i].serves, (p, f.clone()));
+                }
+            }
+        }
+        for (path, body) in &synced.texts {
+            let env_file = scan::classify(path) == Some(Role::Env);
+            let settings_file = scan::classify(path) == Some(Role::Settings);
+            if !env_file && !settings_file && scan::call_source_rank(path).is_none() {
+                continue;
+            }
+            let Some(i) = owner(path, &repo_units) else {
+                continue;
+            };
+            let u = &repo_units[i];
+            let calls = if settings_file {
+                scan::called_prefixes(body)
+            } else if !u.is_web_front_end() {
+                continue;
+            } else if env_file {
+                if scan::dir_of(path) != u.dir {
+                    continue;
+                }
+                scan::env_called_prefixes(body)
+            } else {
+                scan::called_prefixes(body)
+            };
+            for p in calls {
+                if !repo_units[i].calls.iter().any(|(x, _)| *x == p) {
+                    repo_units[i].calls.push((p, path.clone()));
+                }
+            }
         }
         // Names said twice in a repository (`Api`, `Handlers`) say their parent.
         let mut seen: BTreeMap<String, usize> = BTreeMap::new();
@@ -1551,6 +1763,127 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         }
     }
 
+    // Routes a chart's values give an ingress: served by the unit of the
+    // section's image, else by the chart's only unit.
+    let mut routed: Vec<(usize, String, String)> = Vec::new();
+    for (ci, c) in charts.iter().enumerate() {
+        let deployed: Vec<usize> = (0..units.len())
+            .filter(|&u| {
+                edges.contains_key(&(
+                    ids[u].clone(),
+                    chart_ids[ci].clone(),
+                    "deployed-by".to_owned(),
+                ))
+            })
+            .collect();
+        for v in &c.values {
+            if scan::values_environment(scan::base_of(v)).is_some() {
+                continue;
+            }
+            for (img, path) in scan::values_routes(text_in(&c.repo, v)) {
+                let Some(prefix) = scan::api_prefix(&path) else {
+                    continue;
+                };
+                let target = match img {
+                    Some(img) => {
+                        let short = scan::image_name(&img);
+                        deployed
+                            .iter()
+                            .copied()
+                            .find(|&u| units[u].has_image(&short))
+                    }
+                    None if deployed.len() == 1 => Some(deployed[0]),
+                    None => None,
+                };
+                if let Some(u) = target {
+                    routed.push((u, prefix, format!("{} ingress", scan::base_of(v))));
+                }
+            }
+        }
+    }
+    for (u, prefix, via) in routed {
+        push_unique(&mut units[u].serves, (prefix, via));
+    }
+
+    // Calls: an API a part names is served by the unit that says it serves
+    // it; failing that, by the one service whose name is the API's.
+    let mut unserved: Vec<Vec<String>> = vec![Vec::new(); units.len()];
+    // A unit named for an API nobody says they serve serves that one: when
+    // it also says it serves another one with others (a launch URL copied
+    // from a sibling), the others serve that.
+    let declared_anywhere = |prefix: &str| {
+        units
+            .iter()
+            .any(|u| u.serves.iter().any(|(p, _)| p == prefix))
+    };
+    let mut named_for_other: BTreeSet<usize> = BTreeSet::new();
+    for (i, u) in units.iter().enumerate() {
+        for (prefix, _) in &u.calls {
+            if declared_anywhere(prefix) {
+                continue;
+            }
+            let (top, best) = by_api_name(&units, i, scan::api_name(prefix));
+            if top == 3 && best.len() == 1 {
+                named_for_other.insert(best[0]);
+            }
+        }
+    }
+    for i in 0..units.len() {
+        for (prefix, named_in) in &units[i].calls {
+            if units[i].serves.iter().any(|(p, _)| p == prefix) {
+                continue;
+            }
+            let mut declared: Vec<(usize, &String)> = units
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != i)
+                .filter_map(|(j, u)| {
+                    u.serves
+                        .iter()
+                        .find(|(p, _)| p == prefix)
+                        .map(|(_, src)| (j, src))
+                })
+                .collect();
+            if declared.len() > 1 && declared.iter().any(|(j, _)| !named_for_other.contains(j)) {
+                declared.retain(|(j, _)| !named_for_other.contains(j));
+            }
+            let named = scan::base_of(named_in);
+            if !declared.is_empty() {
+                if declared.len() <= 3 {
+                    for (j, src) in declared {
+                        add_edge(
+                            &mut edges,
+                            &ids[i],
+                            &ids[j],
+                            "calls",
+                            format!(
+                                "{prefix} ({named}); served there per {}",
+                                scan::base_of(src)
+                            ),
+                        );
+                    }
+                } else {
+                    unserved[i].push(prefix.clone());
+                }
+                continue;
+            }
+            let (top, best) = by_api_name(&units, i, scan::api_name(prefix));
+            if top > 0 && best.len() <= 2 {
+                for j in best {
+                    add_edge(
+                        &mut edges,
+                        &ids[i],
+                        &ids[j],
+                        "calls",
+                        format!("inferred: {prefix} ({named}) by the name {}", units[j].name),
+                    );
+                }
+            } else {
+                unserved[i].push(prefix.clone());
+            }
+        }
+    }
+
     // Pipelines: what they name by its directory or Dockerfile, and the
     // shared definitions they include.
     let pipeline_ids: Vec<String> = pipelines
@@ -1886,6 +2219,29 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         for b in &u.bases {
             facts.push(format!("Image built from {b}"));
         }
+        for (p, src) in &u.serves {
+            facts.push(format!("Serves {p} ({})", scan::base_of(src)));
+            let role = match scan::classify(src) {
+                Some(Role::OpenApi) => "openapi",
+                Some(Role::LaunchSettings) => "launch-settings",
+                _ => continue,
+            };
+            if all_files_of(&texts_of, &u.repo, src) {
+                push_unique(&mut files, file(&u.repo, src, role));
+            }
+        }
+        for (_, named_in) in &u.calls {
+            if scan::classify(named_in) != Some(Role::Settings) {
+                push_unique(&mut files, file(&u.repo, named_in, "source"));
+            }
+        }
+        if !unserved[i].is_empty() {
+            facts.push(format!(
+                "Calls {}: nothing in the project says it serves {}",
+                list(&unserved[i], 6),
+                if unserved[i].len() == 1 { "it" } else { "them" }
+            ));
+        }
         let infrastructure = infra_labels(&unit_infra[i]);
         let built = built_as(u);
         let mut how: Vec<String> = Vec::new();
@@ -1903,6 +2259,24 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         }
         if !infrastructure.is_empty() {
             how.push(format!("Needs {}", infrastructure.join(", ")));
+        }
+        let called: Vec<String> = edges
+            .keys()
+            .filter(|(f, _, k)| f == &ids[i] && k == "calls")
+            .filter_map(|(_, t, _)| ids.iter().position(|x| x == t))
+            .map(|j| units[j].name.clone())
+            .collect();
+        if !called.is_empty() {
+            how.push(format!("Calls {}", list(&called, 6)));
+        }
+        let callers: Vec<String> = edges
+            .keys()
+            .filter(|(_, t, k)| t == &ids[i] && k == "calls")
+            .filter_map(|(f, _, _)| ids.iter().position(|x| x == f))
+            .map(|j| units[j].name.clone())
+            .collect();
+        if !callers.is_empty() {
+            how.push(format!("Called by {}", list(&callers, 6)));
         }
         let external: Vec<String> = externals[i].iter().take(MAX_EXTERNAL).cloned().collect();
         nodes.push(DependencyMapNodeDto {
@@ -2256,6 +2630,7 @@ pub fn build(project_id: &str, repos: &[RepoInput]) -> DependencyMapDto {
         edges: edges
             .into_iter()
             .map(|((from, to, kind), via)| DependencyMapEdgeDto {
+                inferred: kind == "calls" && via.starts_with("inferred"),
                 from,
                 to,
                 kind,
@@ -2369,33 +2744,63 @@ fn overview(
     if !deploy.is_empty() {
         out.push(format!("Built and deployed by {}", deploy.join("; ")));
     }
-    let mut envs: Vec<String> = Vec::new();
-    let mut manual: Vec<String> = Vec::new();
-    for p in pipelines {
-        p.parsed
-            .environments
+    // Environments per pipeline (each its own gates), then what a chart's
+    // values name that no pipeline of its repository does.
+    let repo_label = |dir: &str| {
+        repo_nodes
             .iter()
-            .for_each(|e| push_unique(&mut envs, e.clone()));
-        p.parsed
-            .manual
+            .find(|r| r.repo == dir)
+            .map_or_else(|| dir.to_owned(), |r| r.name.clone())
+    };
+    for r in repo_nodes {
+        let mine: Vec<&PipelineDraft> = pipelines
             .iter()
-            .for_each(|e| push_unique(&mut manual, e.clone()));
-    }
-    for n in nodes.iter().filter(|n| n.kind == "chart") {
-        n.environments
+            .filter(|p| p.repo == r.repo && !p.parsed.environments.is_empty())
+            .collect();
+        let mut covered: Vec<String> = Vec::new();
+        for p in &mine {
+            let envs = &p.parsed.environments;
+            envs.iter()
+                .for_each(|e| push_unique(&mut covered, e.clone()));
+            let who = if mine.len() > 1 {
+                format!("{} ({})", repo_label(&p.repo), p.file)
+            } else {
+                repo_label(&p.repo)
+            };
+            let gated: Vec<String> = envs
+                .iter()
+                .filter(|e| p.parsed.manual.contains(e))
+                .cloned()
+                .collect();
+            out.push(if gated.is_empty() {
+                format!("Environments of {who}: {}", envs.join(", "))
+            } else {
+                format!(
+                    "Environments of {who}: {}; by hand only: {}",
+                    envs.join(", "),
+                    gated.join(", ")
+                )
+            });
+        }
+        for n in nodes
             .iter()
-            .for_each(|e| push_unique(&mut envs, e.clone()));
-    }
-    if !envs.is_empty() {
-        out.push(if manual.is_empty() {
-            format!("Environments: {}", envs.join(", "))
-        } else {
-            format!(
-                "Environments: {}; by hand only: {}",
-                envs.join(", "),
-                manual.join(", ")
-            )
-        });
+            .filter(|n| n.kind == "chart" && n.repo == r.repo)
+        {
+            let rest: Vec<String> = n
+                .environments
+                .iter()
+                .filter(|e| !covered.contains(e))
+                .cloned()
+                .collect();
+            if !rest.is_empty() {
+                out.push(format!(
+                    "Environments of {} (chart {}): {}",
+                    repo_label(&r.repo),
+                    n.name,
+                    rest.join(", ")
+                ));
+            }
+        }
     }
     let infra: Vec<String> = nodes
         .iter()
@@ -2418,7 +2823,7 @@ fn overview(
         .collect();
     let mut across: BTreeMap<(String, String, String), usize> = BTreeMap::new();
     for (f, t, k) in edges.keys() {
-        if k != "depends-on" && k != "deployed-by" {
+        if k != "depends-on" && k != "deployed-by" && k != "calls" {
             continue;
         }
         let (Some(a), Some(b)) = (repo_of.get(f.as_str()), repo_of.get(t.as_str())) else {
@@ -2434,10 +2839,10 @@ fn overview(
         let lines: Vec<String> = across
             .iter()
             .map(|((a, b, k), n)| {
-                let what = if k == "deployed-by" {
-                    "deployed by"
-                } else {
-                    "depends on"
+                let what = match k.as_str() {
+                    "deployed-by" => "deployed by",
+                    "calls" => "calls",
+                    _ => "depends on",
                 };
                 format!("{a} {what} {b} ({})", count(*n, "link", "links"))
             })

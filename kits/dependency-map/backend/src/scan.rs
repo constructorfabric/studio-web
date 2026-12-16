@@ -101,6 +101,11 @@ pub enum Role {
     Settings,
     /// An `.env` / `.env.example` file: what a compose file's `${VARS}` are.
     Env,
+    /// A .NET `Properties/launchSettings.json`: the path a service is served
+    /// at (its `launchUrl`).
+    LaunchSettings,
+    /// An OpenAPI or Swagger document: the base path a service serves.
+    OpenApi,
 }
 
 /// `apps/web` of `apps/web/package.json`; `""` at the root.
@@ -211,6 +216,9 @@ pub fn classify(path: &str) -> Option<Role> {
             Role::Workspace
         }
         "appsettings.json" => Role::Settings,
+        "launchsettings.json" => Role::LaunchSettings,
+        "openapi.yaml" | "openapi.yml" | "openapi.json" | "swagger.yaml" | "swagger.yml"
+        | "swagger.json" => Role::OpenApi,
         ".env" | ".env.example" | ".env.sample" => Role::Env,
         _ if lower.ends_with(".sln") || lower.ends_with(".slnx") => Role::Solution,
         _ if lower.ends_with(".csproj") || lower.ends_with(".fsproj") => {
@@ -1956,4 +1964,332 @@ pub fn cut(text: &str, max: usize) -> String {
         end.truncate(sp);
     }
     format!("{}…", end.trim_end_matches([',', ';', ':', ' ']))
+}
+
+// ── Calls and routes ────────────────────────────────────────────────────────
+
+/// The path segments that mark an API: `/api/<name>`, `/<name>/api`.
+const API_MARKERS: &[&str] = &["api", "apis", "rest", "gateway"];
+
+fn is_version(seg: &str) -> bool {
+    seg.strip_prefix('v')
+        .is_some_and(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// A segment that names something: not a version, a marker or a placeholder.
+fn names_something(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg.len() <= 40
+        && !is_version(seg)
+        && !API_MARKERS.contains(&seg)
+        && seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && seg.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// The API a path or URL is under: `/api/orders` of `/api/orders/v1/items`
+/// or of `https://host/api/orders/`, `/orders/api` of `/orders/api/v1`;
+/// `None` when it names no API (`/api/v1`, `/static/app.js`). A path without
+/// a leading slash (`api/orders/swagger`) is read as one.
+pub fn api_prefix(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    let path = if let Some(i) = s.find("://") {
+        let rest = &s[i + 3..];
+        rest.find('/').map_or("", |j| &rest[j..])
+    } else {
+        let i = s.find('/')?;
+        let head = &s[..i];
+        // `${BASE}/api/orders`, `{Host}/api/orders`: what follows the placeholder.
+        if head.contains('$') || head.contains('{') {
+            &s[i..]
+        } else {
+            s
+        }
+    };
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let segs: Vec<String> = path
+        .split('/')
+        .filter(|x| !x.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    match segs.as_slice() {
+        [m, n, ..] if API_MARKERS.contains(&m.as_str()) && names_something(n) => {
+            Some(format!("/{m}/{n}"))
+        }
+        [n, m, ..] if API_MARKERS.contains(&m.as_str()) && names_something(n) => {
+            Some(format!("/{n}/{m}"))
+        }
+        _ => None,
+    }
+}
+
+/// What an API prefix names: `orders` of `/api/orders` and of `/orders/api`.
+pub fn api_name(prefix: &str) -> &str {
+    let mut segs = prefix.split('/').filter(|s| !s.is_empty());
+    match (segs.next(), segs.next()) {
+        (Some(a), Some(b)) if API_MARKERS.contains(&a) => b,
+        (Some(a), _) => a,
+        _ => "",
+    }
+}
+
+/// The API a string literal of code or config names, when it reads as a
+/// path or URL (`/api/...`, `https://...`, `${BASE}/api/...`).
+fn literal_prefix(lit: &str) -> Option<String> {
+    let t = lit.trim();
+    if t.starts_with('/') || t.contains("://") || t.starts_with("${") || t.starts_with('{') {
+        api_prefix(t)
+    } else {
+        None
+    }
+}
+
+/// The APIs a source file's string literals call (`'/api/orders/v1'`,
+/// `` `${base}/api/orders/${id}` ``, `"https://host/api/orders"`), each once,
+/// in the order they come.
+pub fn called_prefixes(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let q = b[i];
+        if matches!(q, b'\'' | b'"' | b'`') {
+            let start = i + 1;
+            let mut j = start;
+            while j < b.len() && j - start < 300 && b[j] != q && (q == b'`' || b[j] != b'\n') {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            if j < b.len() && b[j] == q {
+                if let Some(p) = text.get(start..j).and_then(literal_prefix)
+                    && !out.contains(&p)
+                {
+                    out.push(p);
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The APIs an `.env` file's values call (`VITE_API_URL=https://host/api/orders`).
+pub fn env_called_prefixes(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in env_file(text).values() {
+        if let Some(p) = literal_prefix(v)
+            && !out.contains(&p)
+        {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The paths a .NET `launchSettings.json` says its service is served at:
+/// each profile's `launchUrl` (`api/orders/swagger`).
+pub fn launch_prefixes(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let Ok(v) = serde_json::from_str::<Json>(text) else {
+        return out;
+    };
+    if let Some(profiles) = v.get("profiles").and_then(Json::as_object) {
+        for p in profiles.values() {
+            if let Some(url) = p.get("launchUrl").and_then(Json::as_str)
+                && let Some(prefix) = api_prefix(url)
+                && !out.contains(&prefix)
+            {
+                out.push(prefix);
+            }
+        }
+    }
+    out
+}
+
+/// The base paths an OpenAPI or Swagger document serves: its `servers`'
+/// URLs, its `basePath`. Read line by line, so a document cut at the read
+/// limit still answers.
+pub fn openapi_prefixes(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |v: &str| {
+        let v = v.trim().trim_matches(|c| c == '"' || c == '\'' || c == ',');
+        if let Some(p) = api_prefix(v)
+            && !out.contains(&p)
+        {
+            out.push(p);
+        }
+    };
+    let mut in_servers = false;
+    for line in text.lines().take(2000) {
+        let t = line.trim();
+        let key = |k: &str| {
+            t.strip_prefix(k)
+                .or_else(|| t.strip_prefix(&format!("\"{k}\"")))
+                .and_then(|r| r.trim_start().strip_prefix(':'))
+        };
+        if let Some(v) = key("basePath") {
+            push(v);
+        }
+        if key("servers").is_some() {
+            in_servers = true;
+            continue;
+        }
+        if in_servers {
+            let item = t
+                .strip_prefix("- ")
+                .unwrap_or(t)
+                .trim_start_matches('{')
+                .trim();
+            let url = item
+                .strip_prefix("url")
+                .or_else(|| item.strip_prefix("\"url\""))
+                .and_then(|r| r.trim_start().strip_prefix(':'));
+            if let Some(v) = url {
+                push(v);
+            } else if !line.starts_with(' ')
+                && !line.starts_with('\t')
+                && !t.is_empty()
+                && !t.starts_with('-')
+            {
+                in_servers = false;
+            }
+        }
+    }
+    out
+}
+
+/// The paths a chart's values route to through an ingress, by the image of
+/// the section that names them: `(image, path)`, the image `None` in a
+/// section with none. Health and metrics paths are not routes.
+pub fn values_routes(text: &str) -> Vec<(Option<String>, String)> {
+    fn image_of(m: &serde_yaml::Mapping) -> Option<String> {
+        match m.get("image")? {
+            Yaml::String(s) => Some(s.clone()),
+            Yaml::Mapping(i) => i
+                .get("repository")
+                .and_then(Yaml::as_str)
+                .map(str::to_owned),
+            _ => None,
+        }
+    }
+    fn walk(
+        v: &Yaml,
+        image: Option<&String>,
+        ingress: bool,
+        out: &mut Vec<(Option<String>, String)>,
+    ) {
+        match v {
+            Yaml::Mapping(m) => {
+                let own = image_of(m);
+                let scope = own.as_ref().or(image);
+                for (k, val) in m {
+                    let k = k.as_str().unwrap_or_default();
+                    if ingress
+                        && k == "path"
+                        && let Some(p) = val.as_str()
+                    {
+                        let l = p.to_ascii_lowercase();
+                        if p.starts_with('/')
+                            && !["live", "ready", "health", "metrics"]
+                                .iter()
+                                .any(|w| l.contains(w))
+                        {
+                            out.push((scope.cloned(), p.to_owned()));
+                        }
+                        continue;
+                    }
+                    walk(val, scope, ingress || k == "ingress", out);
+                }
+            }
+            Yaml::Sequence(s) => s.iter().for_each(|x| walk(x, image, ingress, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for doc in yaml_docs(text) {
+        walk(&doc, None, false, &mut out);
+    }
+    out
+}
+
+/// The words every service's name has, that say nothing of what it serves.
+const GENERIC_NAMES: &[&str] = &[
+    "api", "apis", "service", "services", "svc", "server", "backend", "app", "web", "http", "rest",
+];
+
+/// What a name says a service serves, without the words every service's
+/// name has: `orders` of `orders-api`, `OrdersApi`, `acme/orders-service`.
+pub fn name_stem(name: &str) -> String {
+    let last = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    let mut s: String = last
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty() && !GENERIC_NAMES.contains(t))
+        .collect();
+    for suffix in ["api", "service", "svc", "server"] {
+        if s.len() > suffix.len() + 1 && s.ends_with(suffix) {
+            s.truncate(s.len() - suffix.len());
+            break;
+        }
+    }
+    s
+}
+
+/// A source file that may say which APIs its front end calls, ranked: an
+/// endpoints or URL file first, then an API file, then clients and config,
+/// then routes and services. `None` for the rest, tests and stories included.
+pub fn call_source_rank(path: &str) -> Option<u8> {
+    let lower = path.to_ascii_lowercase();
+    let (stem, ext) = base_of(&lower).rsplit_once('.')?;
+    if !matches!(ext, "ts" | "js" | "tsx" | "jsx" | "mjs" | "cjs" | "vue") {
+        return None;
+    }
+    let dir = dir_of(&lower);
+    if dir.split('/').any(|seg| {
+        SKIP_DIRS.contains(&seg)
+            || matches!(
+                seg,
+                "__tests__"
+                    | "__mocks__"
+                    | "test"
+                    | "tests"
+                    | "e2e"
+                    | "cypress"
+                    | "playwright"
+                    | "stories"
+                    | "fixtures"
+                    | "mocks"
+                    | "playground"
+            )
+    }) {
+        return None;
+    }
+    if [
+        ".test",
+        ".spec",
+        ".d",
+        ".stories",
+        ".fixture",
+        ".fixtures",
+        ".mock",
+        ".mocks",
+    ]
+    .iter()
+    .any(|x| stem.ends_with(x) || stem.contains(&format!("{x}.")))
+    {
+        return None;
+    }
+    let has = |words: &[&str]| words.iter().any(|w| stem.contains(w));
+    if has(&["endpoint", "url"]) {
+        Some(0)
+    } else if has(&["api"]) {
+        Some(1)
+    } else if has(&["client", "http", "env", "config", "constant"]) {
+        Some(2)
+    } else if has(&["route", "service"]) {
+        Some(3)
+    } else {
+        None
+    }
 }

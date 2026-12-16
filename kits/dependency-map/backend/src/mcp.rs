@@ -39,7 +39,8 @@ pub fn tools() -> Vec<Tool> {
                 the infrastructure it needs (PostgreSQL, Kafka, Redis, ...); and the edges: \
                 contains, depends-on (package, path, FROM image, compose depends_on), \
                 deployed-by, includes (pipeline to shared CI definition), uses (part to \
-                infrastructure). Deterministic, read at the synced commits. Open one node with \
+                infrastructure), calls (a front end or service to the service serving an API \
+                it calls; inferred when matched by name only). Deterministic, read at the synced commits. Open one node with \
                 dependency_map_node.",
             input_schema: project_only,
             effect: Effect::Read,

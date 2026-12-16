@@ -212,9 +212,33 @@ more reads of the local files the pipelines include
 (`map::included`). Truncation keeps the units that are built into an image
 or run first; test directories are not read.
 
-Not read yet: what a front end calls at run time (an API base URL, a
-gateway route) -- the links between a front end and the services it calls
-stay out of the map until something in the repositories says them.
+**Calls** (2026-12-16). What a front end calls at run time is read too:
+the string literals of its endpoint, URL, API and client files and the
+URLs of its `.env` (at most 80 files a front end, 240 a repository, read
+after the rest), and the URLs in a service's `appsettings.json`, give the
+APIs it calls by prefix (`/api/<name>`, `/<name>/api`). A unit serves the
+prefixes its `Properties/launchSettings.json` launch URL, its OpenAPI
+document's `servers` / `basePath` or its chart's ingress paths say. A
+`calls` edge goes to the unit that says it serves the prefix (when several
+do, not the one named for another API nobody serves -- a launch URL copied
+from a sibling); failing that, to the one service whose name is the API's,
+marked `inferred: true`. A prefix nothing in the project serves is a fact
+on the caller. The overview's links between repositories count calls; its
+environments are now per pipeline (each with its own manual gates) and per
+chart, not merged across the project. A Dockerfile in a hidden directory
+(`.devcontainer`, `.docker-compose`) builds a developer's environment and
+is a fact on the repository, not a unit; a Go module is named by its last
+path segment.
+
+**The screen** shows the map as an architecture diagram first, the lists
+second: a lane per repository (what runs, its libraries collapsed into one
+box, what builds and deploys), a lane for the shared CI definitions and one
+for the infrastructure; boxes shaped and coloured by kind and links drawn by
+kind (an inferred call dashed), with a legend; pan, zoom and fit; filters
+for the libraries, the deployers, the shared lanes and each kind of link. A
+map of more than 250 links starts with only calls and dependencies drawn;
+a selected part shows all of its links. Drawn by the MFE itself (SVG, a
+lane-and-grid layout in `model/graph.ts`): no graph library is added.
 
 ## Consequences
 

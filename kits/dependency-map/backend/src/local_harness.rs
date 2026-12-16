@@ -13,8 +13,9 @@
 //!   cargo test -p dependency-map-kit print_local_map -- --ignored --nocapture
 //! ```
 //!
-//! The texts are narrowed with [`to_read`] and [`included`], as the gear
-//! reads them.
+//! The texts are narrowed with [`to_read`] and [`read_next`], as the gear
+//! reads them. With `DEPENDENCY_MAP_JSON=<file>` the map is also written as
+//! the gear answers it.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -44,7 +45,7 @@ fn input(path: &str) -> RepoInput {
         .collect();
     // As the gear does: the files the pipelines include, a few levels down.
     for _ in 0..3 {
-        let more = included(&s.files, &texts);
+        let more = read_next(&s.files, &texts);
         if more.is_empty() {
             break;
         }
@@ -145,4 +146,12 @@ fn print_local_map() {
     let repos: Vec<RepoInput> = paths.split(',').map(str::trim).map(input).collect();
     let map = build("local", &repos);
     println!("{}", render(&map));
+    // The map as the gear answers it, for a look at the screen with it.
+    if let Ok(path) = std::env::var("DEPENDENCY_MAP_JSON") {
+        std::fs::write(
+            path,
+            serde_json::to_string(&map).expect("the map serializes"),
+        )
+        .expect("the map is written");
+    }
 }

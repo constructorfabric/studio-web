@@ -44,7 +44,7 @@ fn repo(dir: &str, full_path: &str, commit: &str, files: &[(&str, &str)]) -> Rep
         .collect();
     let mut synced = synced(commit, files).read(&texts);
     loop {
-        let more = included(&synced.files, &synced.texts);
+        let more = read_next(&synced.files, &synced.texts);
         let found: Vec<(&str, &str)> = files
             .iter()
             .filter(|(p, _)| more.iter().any(|m| m == p))
@@ -275,7 +275,7 @@ fn units_are_services_apps_and_libraries_and_a_workspace_root_is_its_repository(
     );
     assert_eq!(node(&map, ORDERS).stack, ["Rust", "axum", "Docker"]);
     assert_eq!(node(&map, "unit:billing:").stack, ["Go", "Gin", "Docker"]);
-    assert_eq!(node(&map, "unit:billing:").name, "github.com/acme/billing");
+    assert_eq!(node(&map, "unit:billing:").name, "billing");
 }
 
 #[test]
@@ -465,6 +465,18 @@ fn product() -> Vec<RepoInput> {
                 r#"{"name":"@acme/portal","private":true,"scripts":{"build":"vite build","serve":"vite"},"dependencies":{"react":"19","@acme/kit":"workspace:*","vite":"7"}}"#,
             ),
             (
+                "apps/portal/src/api/shop.endpoints.ts",
+                "export const orders = '/api/orders/v1/items';\n\
+                 export const billing = (base: string) => `${base}/api/billing/v1/invoices`;\n\
+                 // don't call it from here: '/api/search/v2'\n\
+                 export const search = \"/api/search/v2\";\n\
+                 import { x } from '@/api/orders/client';\n",
+            ),
+            (
+                "apps/portal/src/api/shop.endpoints.test.ts",
+                "export const x = '/api/tested/v1';\n",
+            ),
+            (
                 "apps/portal/README.md",
                 "# portal\n\nThe portal micro-frontend, served under /portal.\n",
             ),
@@ -506,7 +518,16 @@ fn product() -> Vec<RepoInput> {
             ),
             (
                 "services/Billing/Api/appsettings.json",
-                r#"{"ConnectionStrings":{"Main":"Host=db;Database=billing"}}"#,
+                r#"{"ConnectionStrings":{"Main":"Host=db;Database=billing"},"Accounts":{"BaseUrl":"http://accounts:8080/api/accounts/"}}"#,
+            ),
+            (
+                "services/Orders/Api/Properties/launchSettings.json",
+                r#"{"profiles":{"http":{"launchUrl":"api/orders/swagger"},"docker":{"launchUrl":"{Scheme}://{ServiceHost}:{ServicePort}/api/orders/swagger"}}}"#,
+            ),
+            // Copied from Orders: Billing is named for the API it serves.
+            (
+                "services/Billing/Api/Properties/launchSettings.json",
+                r#"{"profiles":{"http":{"launchUrl":"api/orders/swagger"}}}"#,
             ),
             (
                 "libs/Common/Common.csproj",
@@ -566,6 +587,11 @@ fn product() -> Vec<RepoInput> {
             ),
             ("main.go", ""),
             ("Dockerfile", "FROM golang:1.25\n"),
+            (".devcontainer/Dockerfile", "FROM golang:1.25\n"),
+            (
+                "api/openapi.yaml",
+                "openapi: 3.0.0\ninfo:\n  title: Accounts\nservers:\n  - url: https://example.test/api/accounts/v1\n    description: dev\npaths: {}\n",
+            ),
         ],
     );
     vec![web, backend, accounts]
@@ -819,7 +845,7 @@ fn a_compose_file_runs_another_repositorys_image_and_the_overview_says_it_all() 
     assert!(o.iter().any(|l| l.contains("shared CI definitions that build or deploy parts: acme/ci/build-deploy-web@2, acme/ci/helm-publish@1.4")), "{o:?}");
     assert!(
         o.iter()
-            .any(|l| l == "Environments: dev, prod; by hand only: prod"),
+            .any(|l| l == "Environments of acme/backend: dev, prod; by hand only: prod"),
         "{o:?}"
     );
     assert!(
@@ -828,7 +854,7 @@ fn a_compose_file_runs_another_repositorys_image_and_the_overview_says_it_all() 
         "{o:?}"
     );
     assert!(
-        o.iter().any(|l| l == "Across repositories: accounts deployed by backend (1 link), backend depends on accounts (1 link)"),
+        o.iter().any(|l| l == "Across repositories: accounts deployed by backend (1 link), backend calls accounts (1 link), backend depends on accounts (1 link), web calls backend (2 links)"),
         "{o:?}"
     );
 }
@@ -849,4 +875,135 @@ fn the_files_a_pipeline_includes_are_read_next() {
         "build: {}\n".to_owned(),
     );
     assert!(included(&files, &texts).is_empty());
+}
+
+#[test]
+fn a_front_end_calls_the_services_that_serve_its_apis() {
+    let map = product_map();
+    let call = |from: &str, to: &str| {
+        map.edges
+            .iter()
+            .find(|e| e.from == from && e.to == to && e.kind == "calls")
+            .map(|e| (e.via.clone(), e.inferred))
+    };
+    // Served there, as its launch settings say; not by the sibling that
+    // copied them.
+    assert_eq!(
+        call(PORTAL, ORDERS_API),
+        Some((
+            "/api/orders (shop.endpoints.ts); served there per launchSettings.json".to_owned(),
+            false
+        ))
+    );
+    // Nothing says who serves it: the one service named for it, inferred.
+    assert_eq!(
+        call(PORTAL, BILLING_API),
+        Some((
+            "inferred: /api/billing (shop.endpoints.ts) by the name Billing/Api".to_owned(),
+            true
+        ))
+    );
+    // A service's settings call another repository's, as its OpenAPI says.
+    assert_eq!(
+        call(BILLING_API, ACCOUNTS),
+        Some((
+            "/api/accounts (appsettings.json); served there per openapi.yaml".to_owned(),
+            false
+        ))
+    );
+    let portal = node(&map, PORTAL);
+    assert!(
+        portal
+            .facts
+            .iter()
+            .any(|f| f == "Calls /api/search: nothing in the project says it serves it"),
+        "{:?}",
+        portal.facts
+    );
+    assert!(
+        portal
+            .how
+            .iter()
+            .any(|h| h == "Calls Billing/Api, Orders/Api"),
+        "{:?}",
+        portal.how
+    );
+    assert!(
+        portal
+            .files
+            .iter()
+            .any(|f| f.path == "apps/portal/src/api/shop.endpoints.ts" && f.role == "source")
+    );
+    // A test's literals are no calls.
+    assert!(!portal.facts.iter().any(|f| f.contains("/api/tested")));
+    let orders = node(&map, ORDERS_API);
+    assert!(
+        orders
+            .facts
+            .iter()
+            .any(|f| f == "Serves /api/orders (launchSettings.json)")
+    );
+    assert!(
+        orders.how.iter().any(|h| h == "Called by @acme/portal"),
+        "{:?}",
+        orders.how
+    );
+    let accounts = node(&map, ACCOUNTS);
+    assert_eq!(accounts.name, "accounts");
+    assert!(
+        accounts
+            .files
+            .iter()
+            .any(|f| f.path == "api/openapi.yaml" && f.role == "openapi")
+    );
+}
+
+#[test]
+fn a_dockerfile_in_a_hidden_directory_is_a_developers_environment() {
+    let map = product_map();
+    assert!(
+        map.nodes
+            .iter()
+            .all(|n| n.id != "unit:accounts:.devcontainer")
+    );
+    assert!(
+        node(&map, "repo:accounts")
+            .facts
+            .iter()
+            .any(|f| f == "Developer environment, not a part: .devcontainer/Dockerfile")
+    );
+}
+
+#[test]
+fn a_front_ends_endpoint_files_are_read_next_and_tests_are_not() {
+    let files: Vec<String> = [
+        "apps/portal/package.json",
+        "apps/portal/.env",
+        "apps/portal/src/api/shop.endpoints.ts",
+        "apps/portal/src/api/shop.endpoints.test.ts",
+        "apps/portal/src/components/Cart.vue",
+        "apps/portal/src/http/client.ts",
+        "packages/kit/package.json",
+        "packages/kit/src/api.ts",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let mut texts = BTreeMap::new();
+    texts.insert(
+        "apps/portal/package.json".to_owned(),
+        r#"{"name":"portal","scripts":{"build":"vite build"},"dependencies":{"vue":"3"}}"#
+            .to_owned(),
+    );
+    texts.insert(
+        "packages/kit/package.json".to_owned(),
+        r#"{"name":"kit","dependencies":{"vue":"3"}}"#.to_owned(),
+    );
+    assert_eq!(
+        read_next(&files, &texts),
+        [
+            "apps/portal/.env",
+            "apps/portal/src/api/shop.endpoints.ts",
+            "apps/portal/src/http/client.ts"
+        ]
+    );
 }

@@ -501,3 +501,82 @@ fn a_document_gives_its_first_paragraph_of_prose() {
     );
     assert_eq!(prose("# Title\n\nShort.\n"), None);
 }
+
+#[test]
+fn an_api_is_named_by_its_prefix_in_paths_urls_and_literals() {
+    assert_eq!(
+        api_prefix("/api/orders/v1/items").as_deref(),
+        Some("/api/orders")
+    );
+    assert_eq!(
+        api_prefix("https://host:8080/api/orders/").as_deref(),
+        Some("/api/orders")
+    );
+    assert_eq!(
+        api_prefix("${BASE}/api/orders/${id}").as_deref(),
+        Some("/api/orders")
+    );
+    assert_eq!(
+        api_prefix("api/orders/swagger").as_deref(),
+        Some("/api/orders")
+    );
+    assert_eq!(api_prefix("/orders/api/v1").as_deref(), Some("/orders/api"));
+    assert_eq!(api_prefix("/api/v1/items"), None);
+    assert_eq!(api_prefix("/static/app.js"), None);
+    assert_eq!(api_name("/api/orders"), "orders");
+    assert_eq!(api_name("/orders/api"), "orders");
+    assert_eq!(
+        called_prefixes(
+            "const a = '/api/orders/v1';\nconst b = `${base}/api/billing/${id}`;\nimport x from '@/api/orders/x';\nconst c = \"text/plain\";\nconst d = 'https://cdn.example/api/orders/v2';\n"
+        ),
+        ["/api/orders", "/api/billing"]
+    );
+    assert_eq!(
+        env_called_prefixes("VITE_API_URL=https://host/api/search\nVITE_TITLE=Shop\n"),
+        ["/api/search"]
+    );
+    assert_eq!(
+        launch_prefixes(
+            r#"{"profiles":{"a":{"launchUrl":"api/orders/swagger"},"b":{"launchUrl":"swagger"}}}"#
+        ),
+        ["/api/orders"]
+    );
+    assert_eq!(
+        openapi_prefixes(
+            "openapi: 3.0.0\nservers:\n  - url: https://x.test/api/accounts/v1\n    description: dev\n  - url: '/api/accounts-admin'\npaths:\n  /users: {}\n"
+        ),
+        ["/api/accounts", "/api/accounts-admin"]
+    );
+    assert_eq!(
+        openapi_prefixes("swagger: '2.0'\nbasePath: /api/legacy\n"),
+        ["/api/legacy"]
+    );
+    assert_eq!(
+        values_routes(
+            "orders:\n  image:\n    repository: registry.example/orders-api\n  ingress:\n    hosts:\n      - paths:\n          - path: /api/orders\n          - path: /api/orders/health\nprobe:\n  path: /api/ready\n"
+        ),
+        [(
+            Some("registry.example/orders-api".to_owned()),
+            "/api/orders".to_owned()
+        )]
+    );
+    assert_eq!(name_stem("OrdersApi"), "orders");
+    assert_eq!(name_stem("orders-api"), "orders");
+    assert_eq!(name_stem("example.com/acme/orders-service"), "orders");
+    assert_eq!(name_stem("km-handlers"), "kmhandlers");
+    assert_eq!(
+        classify("services/Orders/Api/Properties/launchSettings.json"),
+        Some(Role::LaunchSettings)
+    );
+    assert_eq!(classify("api/openapi.yaml"), Some(Role::OpenApi));
+    assert_eq!(
+        call_source_rank("apps/web/src/api/orders.endpoints.ts"),
+        Some(0)
+    );
+    assert_eq!(
+        call_source_rank("apps/web/src/api/orders.endpoints.test.ts"),
+        None
+    );
+    assert_eq!(call_source_rank("apps/web/src/__mocks__/api.ts"), None);
+    assert_eq!(call_source_rank("apps/web/src/components/Cart.vue"), None);
+}

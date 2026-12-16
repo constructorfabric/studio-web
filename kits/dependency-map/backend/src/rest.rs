@@ -168,9 +168,10 @@ pub async fn project_map(
                     })
                     .into_iter()
                     .collect();
-                // The files the pipelines include, a few levels down.
+                // What else to read: the files the pipelines include (a few levels
+                // down), the front ends' endpoint and API files.
                 for _ in 0..3 {
-                    let more = map::included(&tree.files, &texts);
+                    let more = map::read_next(&tree.files, &texts);
                     if more.is_empty() {
                         break;
                     }
@@ -181,7 +182,7 @@ pub async fn project_map(
                         Ok(read) if !read.is_empty() => texts.extend(read),
                         Ok(_) => break,
                         Err(error) => {
-                            tracing::warn!(%project_id, source = %source.dir, error = %format!("{error:#}"), "dependency map: a pipeline's included files could not be read");
+                            tracing::warn!(%project_id, source = %source.dir, error = %format!("{error:#}"), "dependency map: a source's further files could not be read");
                             break;
                         }
                     }
@@ -252,7 +253,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
              image, the compose file that builds or runs it, the pipeline that names its \
              directory or Dockerfile, the shared CI definition whose inputs name it; a chart \
              to the pipeline that names it), `includes` (pipeline to shared CI definition), \
-             `uses` (a unit, chart or compose file to the infrastructure it needs). Each node \
+             `uses` (a unit, chart or compose file to the infrastructure it needs), `calls` (a \
+             unit to the unit serving an API it calls, `inferred` when only the name says \
+             so). Each node \
              says what building it makes (`built_as`) and how it is built and deployed \
              (`how`), with its files, environments and infrastructure. Read at the commits the \
              last sync marked; a source not synced yet is listed with `synced: false`. \
