@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -8,7 +8,7 @@ date: 2026-11-12
 
 **ID**: `cpt-studio-adr-kit-claims`
 
-Status: **proposed** · Date: 2026-11-12 · Builds on ADR-0067 §6 (a kit brings the rest, a gear holds), ADR-0068 (Studio is a shell; kits), ADR-0069 §4 (base kits), ADR-0070 (the core model, the gear layer, installed / dormant / absent) · **Amends** ADR-0070 §1 (the owner of `work-item`, `finding`, `comment` and `assignment`, and the kits that bring tabs only), §2 (a section's `needs`, and declared dependencies between kits), §3 (who sets `meta.kit` on a gear's type), §5 (the equality check ignores a slug rename), §6 (`KIT_NOT_INSTALLED` covers a gear's tools and write routes) and §7 decisions 1, 2, 5 and 7 · **Supersedes** ADR-0068 §7's table of built-in kits · **Extends** ADR-0068 §3 (the manifest gains `gears` and `requires`) and **answers** ADR-0068 open question 2 (declared kit dependencies) · Part of #998
+Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-12 · Builds on ADR-0067 §6 (a kit brings the rest, a gear holds), ADR-0068 (Studio is a shell; kits), ADR-0069 §4 (base kits), ADR-0070 (the core model, the gear layer, installed / dormant / absent) · **Amends** ADR-0070 §1 (the owner of `work-item`, `finding`, `comment` and `assignment`, and the kits that bring tabs only), §2 (a section's `needs`, and declared dependencies between kits), §3 (who sets `meta.kit` on a gear's type), §5 (the equality check ignores a slug rename), §6 (`KIT_NOT_INSTALLED` covers a gear's tools and write routes) and §7 decisions 1, 2, 5 and 7 · **Supersedes** ADR-0068 §7's table of built-in kits · **Extends** ADR-0068 §3 (the manifest gains `gears` and `requires`) and **answers** ADR-0068 open question 2 (declared kit dependencies) · Part of #998
 
 ## Table of Contents
 
@@ -30,6 +30,7 @@ Status: **proposed** · Date: 2026-11-12 · Builds on ADR-0067 §6 (a kit brings
   - [8. Renamed and merged kits: slug aliases for one release](#8-renamed-and-merged-kits-slug-aliases-for-one-release)
   - [9. What this changes in ADR-0070 and ADR-0068](#9-what-this-changes-in-adr-0070-and-adr-0068)
 - [Migration order](#migration-order)
+- [Amendment 1: accepted, with the kit decisions of 2026-12-15](#amendment-1-accepted-with-the-kit-decisions-of-2026-12-15)
 - [Consequences](#consequences)
 - [Risks](#risks)
 - [Confirmation](#confirmation)
@@ -496,6 +497,31 @@ types, fields, relations and tabs, except where the step says otherwise.
 
 Moving `phase.rs` out of `studio-kits` into a kit function (ADR-0068 §9) is not part of
 this order.
+
+## Amendment 1: accepted, with the kit decisions of 2026-12-15
+
+Date: 2026-12-16 · Epic #1197 (wave 0) · Accepts this record. Extends §2's manifest with
+the `studio` range.
+
+The decisions of 2026-12-15 leave the claims as they are and place them:
+
+- **Claims are part of the published contract.** `gears`, `requires` and `needs` sit in
+  `kit.json` beside a new field, `studio`: the semver range of Studio the kit works
+  with, held against the running Studio (decision 2). A kit outside its range is
+  not added or installed (`KIT_STUDIO_INCOMPATIBLE`).
+- **Claims are on Studio's own gears.** The routes and tools of a kit's own gear beside
+  Studio come under `run_gears` (ADR-0077 §3), which only a platform kit may carry
+  (decision 1, ADR-0077 Amendment 1).
+- **Two halves of "not installed".** §4's `KIT_NOT_INSTALLED` for claimed tools and write
+  routes is the claims' half; dormant enforcement in the model is ADR-0070 Amendment 1's
+  (decision 3, #1203).
+
+**Implemented** (2026-12-16): migration steps 1–6 (#1083–#1088). Built-in kit metadata
+comes only from `kit.json`, and a guard test holds that the kit registry names no kit
+slug (#1198, `assembly::core_kit_tests::the_kit_registry_names_no_kit`).
+
+**Pending:** step 7, removing the slug aliases (#1089), one Studio release after step 5.
+The open questions below are unchanged.
 
 ## Consequences
 
