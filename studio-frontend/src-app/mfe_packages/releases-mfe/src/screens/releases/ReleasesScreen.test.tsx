@@ -1145,6 +1145,31 @@ describe('ReleasesScreen', () => {
       await waitFor(() => expect(document.querySelector('[data-build-plan-save]')).toBeNull());
     });
 
+    it('keeps a change made while a save is under way', async () => {
+      service.buildSetup = read('buildSetup', view);
+      let answer: (v: unknown) => void = () => {};
+      service.saveBuildConfiguration = (...args: unknown[]) => ({
+        fetch: (body?: unknown) => {
+          calls.push({ name: 'saveBuildConfiguration', args, body });
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        },
+      });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const buildOn = (await el('[data-build-plan-build-on]')) as HTMLSelectElement;
+      fireEvent.change(buildOn, { target: { value: 'ci' } });
+      fireEvent.click(await el('[data-build-plan-save]'));
+      await waitFor(() => expect(calls.find((c) => c.name === 'saveBuildConfiguration')).toBeTruthy());
+      const question = (await el('[data-build-plan-question="VITE_API_URL"] input')) as HTMLInputElement;
+      fireEvent.change(question, { target: { value: 'https://api.acme.example' } });
+      answer({ ...view, configuration: { build_on: { kind: 'ci' } } });
+      await waitFor(() => expect((document.querySelector('[data-build-plan-save]') as HTMLButtonElement | null)?.disabled).toBe(false));
+      expect(question.value).toBe('https://api.acme.example');
+      expect(buildOn.value).toBe('ci');
+    });
+
     it('says the plan could not be read', async () => {
       service.buildSetup = read('buildSetup', new Error('the checkout is not synced'));
       render(<ReleasesScreen bridge={null} />);

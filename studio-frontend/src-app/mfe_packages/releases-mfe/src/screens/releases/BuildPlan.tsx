@@ -90,10 +90,14 @@ export function BuildPlan({
     setBusy(true);
     setError(null);
     try {
-      const next = await api.saveBuildConfiguration(projectId).fetch(draft);
-      saved.current = next.configuration ?? {};
+      // A change made while the save is under way is kept: the answer is
+      // laid only on a draft still as it was sent.
+      const sent = draft;
+      const next = await api.saveBuildConfiguration(projectId).fetch(sent);
+      const now = next.configuration ?? {};
+      saved.current = now;
       setView(next);
-      setDraft(saved.current);
+      setDraft((d) => draftAfterRead(d, sent, now));
       onChanged(t('build_plan_saved'));
     } catch (e) {
       setError(errText(e));
