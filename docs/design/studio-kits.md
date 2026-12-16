@@ -1114,10 +1114,12 @@ thesis, `deal_phase`, IC date, recommendation, conditions, sign-off), with
 findings, risks and open questions as the kit's own types
 (`gts.cf.studio.kit.mna.*`). It creates a project in `modernize` mode taking
 `sources` only; its next steps connect the target's repositories, fill in the
-thesis (`done_when: field:thesis`) and review the evidence. Its function is
-compiled in (`src/mna`, a kit gear on the kit-runtime port; routes under
-`/studio-kits/v1/mna/`, MCP `mna_*`), its screen is `mna-mfe`'s Project ›
-Deal; the deal lead who signs off is the project's owner. The design, the
+thesis (`done_when: field:thesis`) and review the evidence. The kit lives in
+`kits/mna/` (#1201): its `kit.json`, its function as the crate `mna-kit`
+(`kits/mna/backend/`, a kit function on the kit-runtime port,
+`studio_kit_ports::runtime`; routes under `/studio-kits/v1/mna/`, MCP
+`mna_*`) and its screen, `mna-mfe` (`kits/mna/mfe/`), Project › Deal; the
+deal lead who signs off is the project's owner. The design, the
 evidence summary and the follow-ups: [`mna-kit.md`](mna-kit.md)
 (`cpt-studio-design-kits-mna`).
 
@@ -1137,6 +1139,27 @@ for a digest until #1159. Three additions make that usable:
   installations elsewhere. A deployment may name its sources in
   `STUDIO_KIT_PLATFORM_SOURCES`; the gear adds the missing ones at start, as
   itself, and installs those marked `base` as base kits.
+  - *Grants.* A platform shelf kit is one source for every organization, so
+    its bundle grant names the platform root, not the organization that
+    asked (`KitBundles::platform_grant`, `BundleSource::holder`): one URL per
+    kit and version, cached once, and the anonymous file route reads the
+    platform's shelf. An organization's own kit keeps a grant naming the
+    organization (§3.12). A grant issued earlier, naming an organization,
+    still reads a platform kit through that organization's view.
+  - *One slug, one kit.* A slug is a kit across both shelves, so neither
+    shadows the other. An organization adding a slug the platform shelf has
+    is refused (`KIT_SLUG_TAKEN`, "the platform shelf offers it"). A platform
+    administrator adding a slug that organizations' own shelves have is
+    refused too (`KIT_SLUG_TAKEN`, one violation per such organization, its
+    id the subject): the organization takes its kit off its shelf first, or
+    the platform kit takes another slug. The check lists every organization
+    and reads its shelf, once per addition (preview and add, not refresh: a
+    kit on the shelf holds its slug already). An organization that cannot be
+    read stops the addition. A clash left from before this rule is still
+    resolved for the organization's own kit (`installed::kit_for`).
+  - *Platform › Kits* (kits-mfe) adds a kit from a repository through a
+    connection the platform root holds, and refreshes or removes a platform
+    shelf kit on its row; removal is not offered while it is a base kit.
 - **Editions** (#1157): a shelf kit's `editions` are held against the
   deployment's (ADR-0079 §5). A kit that names none runs everywhere.
   Otherwise it is refused (`KIT_NOT_IN_EDITION`), not listed and not loaded.
@@ -1153,7 +1176,11 @@ for a digest until #1159. Three additions make that usable:
   no screens (`KIT_STUDIO_INCOMPATIBLE`); none named runs in every Studio.
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
-  `kits/vendor-code/backend`, `kits/spec-graph/backend`). The ports crate is
+  `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
+  `kits/dependency-map/backend`;
+  a built-in kit's function, mounted on studio-kits, registers the port's
+  `runtime::KitFunction` and reads its kit's state in a project through
+  `runtime::KitObjects`). The ports crate is
   released as a tag of this repository, `studio-kit-ports-v<version>`
   (`.github/workflows/studio-kit-ports-release.yml`, the crate's
   `CHANGELOG.md`), and a kit's repository names it by that tag. A kit's
@@ -1162,6 +1189,53 @@ for a digest until #1159. Three additions make that usable:
   project, not a layer, so a layered kit model (ADR-0070) fits them.
 
 The guide is `docs/kits-in-their-own-repository.md`.
+
+### 3.18 The Dependency map kit
+
+Issue #1220, ADR-0088. `kits/dependency-map/`: `kit.json`, the
+`studio-dependency-map` gear (`backend/`, the crate `dependency-map-kit`) and
+`dependency-map-mfe` (`mfe/`). A base kit in both editions, at project level,
+requiring `project-git` (the synced checkouts it reads) and `project-specs`
+(`ProjectReach`), never `components`. `project-product` requires it; the
+Product page's Gears composition overview stays `project-product`'s.
+
+- **What it reads**: each project source at the commit the last sync marked,
+  through `ProjectSources::synced_tree` and `synced_texts`
+  (`studio-kit-ports` 0.2.0): the file list, then at most 400 files per
+  repository -- the README, workspace files, charts and compose files (with
+  the `.env` beside), manifests, solutions, Dockerfiles, chart values,
+  `appsettings.json`, launch settings, OpenAPI documents, pipelines,
+  documents, units' READMEs -- then the local files the pipelines include
+  and each front end's endpoint, URL and API files (`map::read_next`). The map is kept per project while the synced
+  commits are unchanged.
+- **What it answers**: `GET /studio-dependency-map/v1/map?project_id=` --
+  a summary from the first README (and a design document's overview), an
+  `overview` of the project in a few lines, the repositories (synced or not,
+  truncated or not), nodes (`repository`, `service`, `app`, `library`,
+  `chart`, `pipeline`, `compose`, and project-wide `ci-definition` and
+  `infrastructure`, each with its stack, what building it makes, how it is
+  built and deployed, build and deploy files, environments, infrastructure,
+  facts and external dependencies) and edges (`contains`, `depends-on`,
+  `deployed-by`, `includes`, `uses`, `calls`, each with its `via`, a call
+  guessed from a name `inferred`);
+  `GET /studio-dependency-map/v1/node?project_id=&id=` -- one node, its edges
+  and neighbours. Both are reads in `permissions.reads`: ADR-0086's share
+  copies the map through the first (#1214). MCP: `dependency_map`,
+  `dependency_map_node`.
+- **How**: pure and deterministic (`scan.rs` parses each kind of file,
+  `map.rs` links them); no model is asked. The rules are ADR-0088 §2 and its
+  Amendment 1. A developer's harness (`local_harness.rs`, an ignored test)
+  prints the map of local checkouts from JSON snapshots.
+- **The screen**: Project › Dependency map (order 22): the summary and the
+  overview, then the architecture diagram (`ArchitectureDiagram.tsx`,
+  `model/graph.ts`: a lane per repository and for the shared CI and the
+  infrastructure, boxes and links by kind with a legend, pan/zoom/fit,
+  filters; libraries collapsed, a large map drawing calls and dependencies
+  only until a part is selected) or, as the second view, the lists: per
+  repository what runs, its libraries and what builds and deploys them, then
+  what is shared. A node's detail says what building it makes and how it is
+  built and deployed, and lists its files, environments, infrastructure and
+  relations (calls and called by included).
 
 ## 4. Additional context
 

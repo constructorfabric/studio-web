@@ -73,6 +73,8 @@ const ReviewCell: React.FC<CellProps> = ({ item: { review } }) => {
       return <span className={styles.findings}>{t.count('review_findings', review.count)}</span>;
     case 'clean':
       return <span className={styles.clean}>{t.count('review_findings', 0)}</span>;
+    // History is a record nobody reviews: nothing to say, as with an unknown verdict.
+    case 'history':
     case 'unknown':
       return <span className={styles.muted}>—</span>;
   }

@@ -1183,6 +1183,7 @@ mod tests {
                 "ide",
                 "components",
                 "delivery",
+                "dependency-map",
                 "project-product",
                 "project-domain-model",
                 "gears-project",

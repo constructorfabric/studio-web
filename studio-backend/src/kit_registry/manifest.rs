@@ -989,6 +989,10 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // From a build to a running environment (ADR-0071 §6): org-infrastructure
     // and product-releases' Releases, merged.
     include_str!("builtin/delivery.kit.json"),
+    // A project's dependency map, read from its own repositories and
+    // documents (#1220): out of project-product, which requires it; in both
+    // editions, a base kit. Its folder is `kits/dependency-map/`.
+    include_str!("../../../kits/dependency-map/kit.json"),
     // What the product is made of (ADR-0071 §6): product-releases' Product
     // and the project's Components.
     include_str!("builtin/project-product.kit.json"),
@@ -1015,8 +1019,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // boundary in the tree).
     include_str!("../../../kits/spec-graph/kit.json"),
     // Technical due diligence of an acquisition target (studio-web#1024):
-    // a deal is a project of this type; its function is `src/mna`.
-    include_str!("builtin/mna.kit.json"),
+    // a deal is a project of this type; its function is the crate in
+    // `kits/mna/backend/` (mna-kit), on the kit-runtime port.
+    include_str!("../../../kits/mna/kit.json"),
     // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
     // work on its vendor's code, and the vendor's product shared with
     // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is

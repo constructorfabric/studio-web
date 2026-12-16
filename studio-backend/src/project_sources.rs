@@ -743,6 +743,275 @@ impl studio_kit_ports::project::ProjectSources for HubProjectSources {
         }
         Ok(None)
     }
+
+    async fn synced_tree(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: &str,
+    ) -> anyhow::Result<Option<studio_kit_ports::project::SyncedTree>> {
+        let Some(checkout) = self.synced_checkout(ctx, project_id, source).await else {
+            return Ok(None);
+        };
+        // Only what a sync marked, as `first_synced_file` reads.
+        let Some(commit) = checkout
+            .resolve(crate::connectors::sdk::git_checkout::SYNCED_REF)
+            .await
+        else {
+            return Ok(None);
+        };
+        let (dir, rev) = (checkout.dir.clone(), commit.clone());
+        let files = tokio::task::spawn_blocking(move || {
+            crate::connectors::sdk::git_checkout::ls_tree_at(&dir, &rev)
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("the tree read did not finish: {e}"))?
+        .ok_or_else(|| anyhow::anyhow!("{}'s files could not be listed", checkout.full_path))?;
+        Ok(Some(studio_kit_ports::project::SyncedTree {
+            commit,
+            files: files.into_iter().map(|(path, _, _)| path).collect(),
+        }))
+    }
+
+    async fn synced_texts(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: &str,
+        commit: &str,
+        paths: &[String],
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        let Some(checkout) = self.synced_checkout(ctx, project_id, source).await else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::with_capacity(paths.len());
+        for path in paths {
+            if let Some(text) = checkout.read_file_at(commit, path).await? {
+                out.push((path.clone(), text));
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl HubProjectSources {
+    /// Source `source`'s checkout of `project_id`, read as `ctx` reads the
+    /// project's config; `None` when it is no source the caller sees or it
+    /// was never synced here.
+    async fn synced_checkout(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: &str,
+    ) -> Option<crate::project_checkout::SourceCheckout> {
+        let checkouts = self
+            .0
+            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .ok()?;
+        checkouts
+            .project_checkouts(ctx, project_id)
+            .await
+            .into_iter()
+            .find(|(s, _)| s.dir == source)
+            .and_then(|(_, checkout)| checkout)
+    }
+}
+
+/// The repository a write or a read goes to, through which connection, and
+/// its base branch: a project's home repository as [`ProjectRepository`]
+/// answers it (studio-product's writers take the same target).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepositoryTarget {
+    /// The tenant whose connection reaches the repository.
+    pub tenant: Uuid,
+    pub connection_id: Option<Uuid>,
+    /// `owner/name`.
+    pub repo: String,
+    pub base_branch: String,
+}
+
+/// A project's home repository and its files, as a gear that builds or reads
+/// the project's code needs them (the delivery kit's own build, ADR-0054
+/// §7): the core's port (ADR-0079), filled by studio-organizations over the
+/// project's config, the connections and the checkout port. No kit's gear
+/// has to run for it -- a Vendor code project in Glasshouse, where Project
+/// product does not run, builds from its repository through it (#1199).
+#[async_trait::async_trait]
+pub trait ProjectRepository: Send + Sync {
+    /// The project's home repository (the source its description travels
+    /// with, [`description_home`]), through a connection the project's
+    /// organization holds.
+    async fn repository(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<RepositoryTarget>;
+
+    /// `path`'s text in the home repository, at the commit its last sync read,
+    /// from the server's checkout (never the provider); `None` when absent.
+    async fn read(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        path: &str,
+    ) -> anyhow::Result<Option<String>>;
+}
+
+/// The core's [`ProjectRepository`]: resolved per call from the hub, so the
+/// gear that publishes it does not wait for the connectors' or the syncing
+/// kit's.
+pub struct HubProjectRepository(pub std::sync::Arc<toolkit::client_hub::ClientHub>);
+
+impl HubProjectRepository {
+    fn connectors(
+        &self,
+    ) -> anyhow::Result<std::sync::Arc<crate::connectors::sdk::ConnectorService>> {
+        crate::connectors::sdk::Connectors::new(std::sync::Arc::clone(&self.0))
+            .get()
+            .ok_or_else(|| anyhow::anyhow!("connectors service unavailable"))
+    }
+}
+
+/// What a read says when a project has no repository to read.
+fn no_home_repository() -> anyhow::Error {
+    anyhow::anyhow!("this project has no repository connected — add one on its Sources tab")
+}
+
+#[async_trait::async_trait]
+impl ProjectRepository for HubProjectRepository {
+    async fn repository(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<RepositoryTarget> {
+        let project = Uuid::parse_str(project_id.trim())
+            .map_err(|_| anyhow::anyhow!("`{project_id}` is not a project id"))?;
+        let am = self
+            .0
+            .get::<dyn AccountManagementClient>()
+            .map_err(|_| anyhow::anyhow!("account-management is not available here"))?;
+        let sources = read(am.as_ref(), ctx, project).await.unwrap_or_default();
+        let source = description_home(&sources)
+            .cloned()
+            .ok_or_else(no_home_repository)?;
+        let connection_id = source.connection_id.ok_or_else(no_home_repository)?;
+        let connectors = self.connectors()?;
+        let tenant = connectors
+            .locate(ctx, project, connection_id)
+            .await
+            .ok_or_else(no_home_repository)?;
+        let target = RepositoryTarget {
+            tenant,
+            connection_id: Some(connection_id),
+            repo: source.full_path,
+            base_branch: source
+                .branch
+                .filter(|b| !b.trim().is_empty())
+                .unwrap_or_else(|| "main".to_owned()),
+        };
+        // The same rule studio-product's writers hold: a connection the
+        // project's organization does not own is not read through.
+        crate::connectors::sdk::ownership::Ownership::ensure_owned(
+            connectors.as_ref(),
+            ctx,
+            project,
+            target.tenant,
+            target.connection_id,
+            "github",
+        )
+        .await?;
+        Ok(target)
+    }
+
+    async fn read(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        path: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let target = self.repository(ctx, project_id).await?;
+        let project = Uuid::parse_str(project_id.trim())
+            .map_err(|_| anyhow::anyhow!("`{project_id}` is not a project id"))?;
+        let checkouts = self
+            .0
+            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .map_err(|_| anyhow::anyhow!("the project checkouts are not kept on this server"))?;
+        checkouts
+            .checkout_of(ctx, project, &target.repo)
+            .await
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{} has not been synced to the server yet: Re-sync the project",
+                    target.repo
+                )
+            })?
+            .read_file(path)
+            .await
+    }
+}
+
+/// A project's configuration as the kits' port has it
+/// (`studio_kit_ports::project::ProjectConfigs`, #1201): its owner and its
+/// sources with their branches, read from account-management as the caller.
+#[async_trait::async_trait]
+impl studio_kit_ports::project::ProjectConfigs for HubProjectSources {
+    async fn config(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Option<studio_kit_ports::project::ProjectConfig>, String> {
+        let am = self.0.get::<dyn AccountManagementClient>().map_err(|_| {
+            "the project's config could not be read: account-management is not running here"
+                .to_owned()
+        })?;
+        let config = match am
+            .get_metadata(ctx, project_id, GtsTypeId::new(PROJECT_CONFIG_TYPE))
+            .await
+        {
+            Ok(entry) => entry.value,
+            Err(toolkit_canonical_errors::CanonicalError::NotFound { .. }) => return Ok(None),
+            Err(e) => return Err(format!("the project's config could not be read: {e}")),
+        };
+        Ok(Some(studio_kit_ports::project::ProjectConfig {
+            owner_id: text(&config, "owner_id").map(str::to_owned),
+            sources: parse(&config)
+                .into_iter()
+                .map(|s| studio_kit_ports::project::ConfiguredSource {
+                    full_path: s.full_path,
+                    branch: s.branch,
+                })
+                .collect(),
+        }))
+    }
+}
+
+/// A source's history as the kits' port has it
+/// (`studio_kit_ports::project::SourceHistory`, #1201): from this server's
+/// checkout of it (`crate::project_checkout`), never the provider.
+#[async_trait::async_trait]
+impl studio_kit_ports::project::SourceHistory for HubProjectSources {
+    async fn authors(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        full_path: &str,
+        max_commits: usize,
+    ) -> Result<Vec<(String, u64)>, String> {
+        let checkouts = self
+            .0
+            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .map_err(|_| "the project checkouts are not kept on this server".to_owned())?;
+        let checkout = checkouts
+            .checkout_of(ctx, project_id, full_path)
+            .await
+            .ok_or_else(|| {
+                format!("{full_path} has not been synced to the server yet: Re-sync the project")
+            })?;
+        checkout
+            .authors(max_commits)
+            .await
+            .map_err(|e| format!("{e:#}"))
+    }
 }
 
 #[cfg(test)]

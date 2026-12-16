@@ -496,6 +496,10 @@ describe('generated MFE manifest', () => {
         // what to decide comes before the work.
         'Open questions',
         'Artifacts',
+        // The Dependency map kit's screen (dependency-map-mfe, order 22,
+        // #1220): right after the artifacts the sync read, the map read from
+        // the same repositories.
+        'Dependency map',
         // The editor (space-mfe, order 25): the project's IDE, right after the
         // artifacts it opens (#1074).
         'IDE',
@@ -546,6 +550,8 @@ describe('generated MFE manifest', () => {
         'All identities',
         // Workspaces, not projects: the list is of workspace tenants (walk 2026-11-16).
         'Workspace tenants',
+        // Every organization's Git space (ADR-0087 Amendment 1), platform administrators only.
+        'Git spaces',
         // The prototype's System (who is here, a test notification, raw types and JSON).
         'System',
       ]);

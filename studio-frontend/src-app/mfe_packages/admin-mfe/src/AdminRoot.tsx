@@ -25,6 +25,7 @@ import { ObjectsSection } from './screens/admin/ObjectsSection';
 import { ViewsSection } from './screens/admin/views/ViewsSection';
 import { IdentitiesSection } from './screens/admin/IdentitiesSection';
 import { TenantsSection } from './screens/admin/TenantsSection';
+import { GitSpacesSection } from './screens/admin/GitSpacesSection';
 import { ModelScreen, modelLevelOf } from './screens/model/ModelScreen';
 
 /** The section of a level's Attributes tab (the generic screens, ADR-0066). */
@@ -39,6 +40,8 @@ export const ADMIN_SECTIONS = [
   'integrations',
   'identities',
   'tenants',
+  // Every organization's Git space in the installation Git (ADR-0087 Amendment 1).
+  'git-spaces',
   // The prototype's System: who is here, a test notification, the platform's raw state.
   'system',
 ] as const;
@@ -147,6 +150,8 @@ function Section({ section }: { section: AdminSection }) {
       return <IdentitiesSection />;
     case 'tenants':
       return <TenantsSection />;
+    case 'git-spaces':
+      return <GitSpacesSection />;
     case 'system':
       return <SystemSection />;
     case 'profile':

@@ -81,7 +81,8 @@ pub trait Backing: Send + Sync {
 #[async_trait]
 pub trait Authority: Send + Sync {
     async fn is_platform_admin(&self, ctx: &SecurityContext) -> bool;
-    /// The organization's owner (or a platform administrator).
+    /// The organization's owner (a platform administrator may answer yes
+    /// too; `request` does not ask it of one).
     async fn owns(&self, ctx: &SecurityContext, org: Uuid) -> bool;
     /// The caller reaches the organization at all.
     async fn reaches(&self, ctx: &SecurityContext, org: Uuid) -> bool;
@@ -259,17 +260,24 @@ impl GitSpaceService {
     /// The organization's owner asks for a Git space. Asking again answers
     /// the request that stands; asking after a rejection files a new one.
     /// With `auto_approve` set the request is approved and provisioning starts.
+    ///
+    /// A platform administrator may create one for any organization, owned
+    /// or not (Amendment 1): the request is recorded as theirs and approved
+    /// at once, and one already pending (or failed) is approved (retried).
     pub async fn request(
         &self,
         ctx: &SecurityContext,
         org: Uuid,
         note: Option<&str>,
     ) -> Result<GitSpaceRequest, Denied> {
-        if !self.authority.reaches(ctx, org).await {
-            return Err(Denied::NotFound);
-        }
-        if !self.authority.owns(ctx, org).await {
-            return Err(Denied::OwnerRequired);
+        let admin = self.authority.is_platform_admin(ctx).await;
+        if !admin {
+            if !self.authority.reaches(ctx, org).await {
+                return Err(Denied::NotFound);
+            }
+            if !self.authority.owns(ctx, org).await {
+                return Err(Denied::OwnerRequired);
+            }
         }
         let note = model::checked_text(note)?;
         let name = self
@@ -288,16 +296,35 @@ impl GitSpaceService {
         let (request, start) = self
             .mutate(|ledger| {
                 let auto = ledger.settings.auto_approve;
-                if let Some(existing) = ledger.request(org)
+                let at = now();
+                if let Some(existing) = ledger.request_mut(org)
                     && !model::may_file_over(Some(existing))
                 {
+                    // A platform administrator's ask decides one waiting
+                    // (or failed): the same as Approve (or Retry).
+                    if admin && matches!(existing.status.as_str(), STATUS_PENDING | STATUS_FAILED) {
+                        if existing.status == STATUS_PENDING {
+                            existing.decided_by = Some(who.clone());
+                            existing.decided_at = Some(at.clone());
+                        }
+                        existing.status = STATUS_PROVISIONING.to_owned();
+                        existing.updated_at = at;
+                        return Ok((existing.clone(), true));
+                    }
                     return Ok((existing.clone(), false));
                 }
-                let at = now();
+                // Approved at once: by the administrator who asked, or by the
+                // platform's `auto_approve`.
+                let decided_by = if admin {
+                    Some(who.clone())
+                } else {
+                    auto.then(|| AUTO_APPROVED_BY.to_owned())
+                };
+                let approved = decided_by.is_some();
                 let request = GitSpaceRequest {
                     organization_id: org,
                     organization_name: name.clone(),
-                    status: if auto {
+                    status: if approved {
                         STATUS_PROVISIONING
                     } else {
                         STATUS_PENDING
@@ -306,8 +333,8 @@ impl GitSpaceService {
                     requested_by: who.clone(),
                     requested_at: at.clone(),
                     note: note.clone(),
-                    decided_by: auto.then(|| AUTO_APPROVED_BY.to_owned()),
-                    decided_at: auto.then(|| at.clone()),
+                    decided_by,
+                    decided_at: approved.then(|| at.clone()),
                     reason: None,
                     // A space made earlier and rejected since keeps what was
                     // made: provisioning claims it again.
@@ -321,7 +348,7 @@ impl GitSpaceService {
                 };
                 ledger.requests.retain(|r| r.organization_id != org);
                 ledger.requests.push(request.clone());
-                Ok((request, auto))
+                Ok((request, approved))
             })
             .await?;
         if start {
@@ -510,6 +537,17 @@ impl GitSpaceService {
         })
         .await?;
         self.settings(ctx).await
+    }
+
+    /// Organization `org`'s Git space once it is ready: its connection and
+    /// the Gitea organization its repositories go under. Read as this gear,
+    /// for a kit that writes into the space after its own rules decided.
+    pub async fn ready_space(&self, org: Uuid) -> anyhow::Result<Option<(Uuid, String)>> {
+        let (ledger, _) = self.backing.load().await?;
+        Ok(ledger
+            .request(org)
+            .filter(|r| r.status == super::model::STATUS_READY)
+            .and_then(|r| Some((r.progress.connection_id?, r.progress.gitea_org.clone()?))))
     }
 
     /// The installation Git as the ledger names it (for the deployment's seed).

@@ -1026,6 +1026,37 @@ pub fn refused(refusal: Refusal) -> CanonicalError {
                 KIT_SLUG_TAKEN,
             )
             .create(),
+        Refusal::SlugOnPlatformShelf(slug) => KitRegistryError::failed_precondition()
+            .with_precondition_violation(
+                "kit",
+                format!(
+                    "`{slug}` is a kit the platform shelf offers to every organization; an \
+                     organization's kit takes another slug"
+                ),
+                KIT_SLUG_TAKEN,
+            )
+            .create(),
+        // One violation per organization, its id as the subject, so a client
+        // can name each one whose own kit holds the slug.
+        Refusal::SlugOnOrganizationShelves {
+            slug,
+            organizations,
+        } => violations(
+            organizations
+                .iter()
+                .map(|org| {
+                    (
+                        org.to_string(),
+                        format!(
+                            "`{slug}` is on the shelf of the organization {org}, where its own \
+                             kit would shadow the platform's: that organization takes it off \
+                             its shelf first, or the platform kit takes another slug"
+                        ),
+                    )
+                })
+                .collect(),
+            KIT_SLUG_TAKEN,
+        ),
         Refusal::KitInstalled(slug) => KitRegistryError::failed_precondition()
             .with_precondition_violation(
                 "kit",
@@ -2133,9 +2164,11 @@ fn register_platform_shelf_routes(mut router: Router, openapi: &dyn OpenApiRegis
         .description(
             "Platform administrators only (403 `PLATFORM_ADMIN_REQUIRED`). As \
                  `POST /organization-shelf/preview`, through a connection the platform root \
-                 holds. A slug a built-in or official kit has is 400 `failed_precondition` \
-                 (`KIT_SLUG_TAKEN`); a kit whose `editions` do not name this Studio's edition \
-                 is 400 `failed_precondition` (`KIT_NOT_IN_EDITION`).",
+                 holds. A slug a built-in or official kit has, or one on an organization's own \
+                 shelf, is 400 `failed_precondition` (`KIT_SLUG_TAKEN`; for organizations, one \
+                 violation per organization, its id as the subject); a kit whose `editions` do \
+                 not name this Studio's edition is 400 `failed_precondition` \
+                 (`KIT_NOT_IN_EDITION`).",
         )
         .tag("StudioKits")
         .authenticated()
@@ -2257,7 +2290,8 @@ fn register_shelf_routes(mut router: Router, openapi: &dyn OpenApiRegistry) -> R
                  organization (403 `KIT_ADMIN_REQUIRED`). A connection that is not the \
                  organization's own, a repository it cannot read, a directory with no \
                  manifest or a manifest that does not check is 400; a slug a built-in or \
-                 official kit has is 400 `failed_precondition` (`KIT_SLUG_TAKEN`).",
+                 official kit has, or one the platform shelf offers, is 400 \
+                 `failed_precondition` (`KIT_SLUG_TAKEN`).",
         )
         .tag("StudioKits")
         .authenticated()
@@ -2965,6 +2999,10 @@ pub fn register_routes(
         .layer(Extension(installer))
         .layer(Extension(access))
 }
+
+#[cfg(test)]
+#[path = "rest_tests.rs"]
+mod platform_shelf_tests;
 
 #[cfg(test)]
 mod icon_tests {

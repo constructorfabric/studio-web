@@ -56,6 +56,19 @@ impl InstalledStore for Memory {
     async fn is_project(&self, _: &SecurityContext, tenant: Uuid) -> bool {
         tenant == PROJECT
     }
+
+    async fn organizations(&self) -> anyhow::Result<Vec<Uuid>> {
+        let mut orgs: Vec<Uuid> = self
+            .docs
+            .lock()
+            .unwrap()
+            .keys()
+            .copied()
+            .filter(|t| *t != PLATFORM_TENANT && *t != PROJECT)
+            .collect();
+        orgs.sort();
+        Ok(orgs)
+    }
 }
 
 struct Admins;
@@ -448,7 +461,7 @@ async fn the_platform_shelf_offers_a_kit_to_every_organization() {
         installer
             .add_shelf_kit(&caller(ADMIN, OTHER_ORG), OTHER_ORG, source())
             .await,
-        Err(Refusal::SlugTaken(_))
+        Err(Refusal::SlugOnPlatformShelf(slug)) if slug == "ops"
     ));
 
     // A base kit applies to every organization.
@@ -613,5 +626,84 @@ async fn a_studio_range_that_does_not_read_is_refused() {
     assert!(matches!(
         installer.preview_shelf_kit(&admin, ORG, source()).await,
         Err(Refusal::Invalid(why)) if why.contains("`studio`")
+    ));
+}
+
+/// #1156: one slug is one kit across both shelves. A platform shelf kit may
+/// not take a slug organizations' own shelves have; the refusal names each
+/// of them. A refresh is not an addition.
+#[tokio::test]
+async fn the_platform_shelf_may_not_take_an_organizations_slug() {
+    let (installer, repo) = setup("ops");
+    let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    for org in [ORG, OTHER_ORG] {
+        installer
+            .add_shelf_kit(&caller(ADMIN, org), org, source())
+            .await
+            .unwrap();
+    }
+    for refused in [
+        installer
+            .preview_platform_shelf_kit(&platform_admin, source())
+            .await,
+        installer
+            .add_platform_shelf_kit(&platform_admin, source())
+            .await,
+        installer.add_platform_shelf_kit_as_gear(source()).await,
+    ] {
+        match refused {
+            Err(Refusal::SlugOnOrganizationShelves {
+                slug,
+                organizations,
+            }) => {
+                assert_eq!(slug, "ops");
+                assert_eq!(organizations, vec![ORG, OTHER_ORG]);
+            }
+            other => panic!("expected the organizations' slug clash, got {other:?}"),
+        }
+    }
+    assert!(installer.platform_shelf().await.unwrap().is_empty());
+
+    // Another slug is free.
+    *repo.body.lock().unwrap() = manifest("runbooks");
+    installer
+        .add_platform_shelf_kit(&platform_admin, source())
+        .await
+        .unwrap();
+    // A built-in or official kit's slug is refused as before.
+    for taken in ["project-tests", "sdlc"] {
+        *repo.body.lock().unwrap() = manifest(taken);
+        assert!(matches!(
+            installer.add_platform_shelf_kit(&platform_admin, source()).await,
+            Err(Refusal::SlugTaken(slug)) if slug == taken
+        ));
+    }
+}
+
+/// #1156: a refresh is not an addition on an organization's shelf either. A
+/// clash with the platform shelf that predates the rule does not stop the
+/// organization's kit re-pinning; a new addition is still refused.
+#[tokio::test]
+async fn an_organization_kit_refreshes_past_an_older_platform_clash() {
+    let (installer, repo) = setup("ops");
+    let admin = caller(ADMIN, ORG);
+    let kit = installer
+        .add_shelf_kit(&admin, ORG, source())
+        .await
+        .unwrap();
+    // The platform shelf took the same slug before the rule held.
+    installer.put_on_shelf(PLATFORM_TENANT, kit).await.unwrap();
+
+    *repo.commit.lock().unwrap() = C2.into();
+    let fresh = installer
+        .refresh_shelf_kit(&admin, ORG, "ops")
+        .await
+        .unwrap();
+    assert_eq!(fresh.kit.default_version, C2);
+    assert!(matches!(
+        installer
+            .add_shelf_kit(&caller(ADMIN, OTHER_ORG), OTHER_ORG, source())
+            .await,
+        Err(Refusal::SlugOnPlatformShelf(slug)) if slug == "ops"
     ));
 }

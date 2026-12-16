@@ -188,11 +188,31 @@ today:
 
 | Path under `openspec/` | Verdict |
 |---|---|
-| `changes/archive/**` | not a spec (history) |
+| `changes/archive/<id>/specs/**/spec.md` | `feature`, history |
+| `changes/archive/<id>/proposal.md` | `prd`, history |
+| `changes/archive/<id>/design.md` | `design`, history |
+| `changes/archive/**` (its `tasks.md`, anything else) | not a spec (history) |
 | `specs/**/spec.md` | `feature` (a living spec) |
 | `changes/<id>/proposal.md` | `prd` (the catalogue has no change-proposal type) |
 | `changes/<id>/design.md` | `design` |
 | `changes/<id>/tasks.md` | not a spec (a plan) |
+
+**History.** A rule may mark its place as history (`ConventionRule::history`):
+OpenSpec's archive holds changes already applied, in the same shape as a
+change in flight, so it is read by the same layout. Its proposals, designs
+and specs are bound `confirmed` by `convention` like live ones and shown,
+marked as history; they are a record, not the project's current specs. The
+mark is read from the path (`classify::is_history_path`), never stored, and
+travels on the binding and the Specs row (`history: true`). History is not
+counted among a source's specs (`/specs-per-source` counts it apart, as
+`history`), is not analysed by a sync, keeps no template check (`conforms`
+stays empty, so an old proposal never reads as failing), does not satisfy a
+journey stage's required type, and is not read into the spec model or a
+capability's sources. A history type the catalogue lacks is "not a spec"
+rather than a guess. Until 2026-12 the whole archive was "not a spec", which
+hid most of the writing of a repository that had used OpenSpec for long;
+those bindings are the scan's own `not_a_document`, so the next sync reads
+them again by the rule as it is now, with nobody asked.
 
 A front-matter declaration still outranks the layout, and a layout type the
 workspace's catalogue lacks falls through to scoring. A re-scan re-reads
@@ -200,7 +220,7 @@ workspace's catalogue lacks falls through to scoring. A re-scan re-reads
 names, a `not_a_document` the scan wrote itself, a layout's own confirmation
 (`convention`, so a changed rule or a moved file does not keep its type) and a
 pipeline confirmation (`auto`) on a path a layout names, which is how an
-archive file an earlier pipeline run confirmed becomes "not a spec". A
+archive file an earlier pipeline run confirmed comes under the layout's rule. A
 person's ruling (`manual`, a rejection, a confirmation by `person`, or a
 confirmation from before `confirmed_by` existed) is never re-guessed. Asking the
 `purpose` detector about the leftover set is the caller's step, recorded with

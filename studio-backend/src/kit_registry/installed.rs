@@ -174,6 +174,16 @@ pub enum Refusal {
     /// 400 `failed_precondition`: an organization's kit would shadow a
     /// built-in or official kit of the same slug.
     SlugTaken(String),
+    /// 400 `failed_precondition` (`KIT_SLUG_TAKEN`): an organization's kit
+    /// would take the slug of a kit the platform shelf offers (#1156).
+    SlugOnPlatformShelf(String),
+    /// 400 `failed_precondition` (`KIT_SLUG_TAKEN`): a platform shelf kit
+    /// would take the slug of a kit on these organizations' own shelves,
+    /// which would go on shadowing it there (#1156).
+    SlugOnOrganizationShelves {
+        slug: String,
+        organizations: Vec<Uuid>,
+    },
     /// 400 `failed_precondition`: the organization has the kit installed, so
     /// it stays on its shelf.
     KitInstalled(String),
@@ -233,6 +243,21 @@ impl std::fmt::Display for Refusal {
                 write!(f, "`{slug}` does not name `project` among its levels")
             }
             Self::SlugTaken(slug) => write!(f, "`{slug}` is a kit of Studio's own library"),
+            Self::SlugOnPlatformShelf(slug) => {
+                write!(f, "`{slug}` is a kit the platform shelf offers")
+            }
+            Self::SlugOnOrganizationShelves {
+                slug,
+                organizations,
+            } => write!(
+                f,
+                "`{slug}` is on the shelf of the organizations {}",
+                organizations
+                    .iter()
+                    .map(Uuid::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Self::KitInstalled(slug) => {
                 write!(f, "`{slug}` is installed for the organization")
             }
@@ -297,6 +322,13 @@ pub trait InstalledStore: Send + Sync {
 
     /// Is `tenant` a project (account-management's tenant type), read as `ctx`?
     async fn is_project(&self, ctx: &SecurityContext, tenant: Uuid) -> bool;
+
+    /// Every organization under the platform root, read as the service: whose
+    /// shelves a kit added to the platform shelf may clash with (#1156). A
+    /// store that keeps no organizations answers none.
+    async fn organizations(&self) -> anyhow::Result<Vec<Uuid>> {
+        Ok(Vec::new())
+    }
 }
 
 /// Who may change installations.
@@ -1144,6 +1176,10 @@ impl InstalledStore for MigratingStore {
     async fn is_project(&self, ctx: &SecurityContext, tenant: Uuid) -> bool {
         self.inner.is_project(ctx, tenant).await
     }
+
+    async fn organizations(&self) -> anyhow::Result<Vec<Uuid>> {
+        self.inner.organizations().await
+    }
 }
 
 impl KitInstaller {
@@ -1593,6 +1629,17 @@ impl InstalledStore for AmInstalledStore {
         self.am.get_tenant(ctx, tenant).await.is_ok_and(|t| {
             t.tenant_type.as_deref() == Some(crate::organizations::sdk::PROJECT_TENANT_TYPE)
         })
+    }
+
+    /// The platform root's children, as the model sweep walks them, but
+    /// every one or none: a list cut short would let a slug clash through.
+    async fn organizations(&self) -> anyhow::Result<Vec<Uuid>> {
+        crate::model_sweep::every_child(
+            self.am.as_ref(),
+            &service_context(PLATFORM_TENANT)?,
+            PLATFORM_TENANT,
+        )
+        .await
     }
 }
 

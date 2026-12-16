@@ -27,6 +27,17 @@ pub trait ProjectReach: Send + Sync + 'static {
     ) -> anyhow::Result<Option<Uuid>>;
 }
 
+/// A source's files at the commit the last sync marked, as
+/// [`ProjectSources::synced_tree`] lists them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncedTree {
+    /// The full SHA the last sync marked: every path is of this commit, and
+    /// [`ProjectSources::synced_texts`] reads at it.
+    pub commit: String,
+    /// Every file's path from the repository's root, `/`-separated.
+    pub files: Vec<String>,
+}
+
 /// One of a project's Git sources, as [`ProjectSources::sources`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
@@ -62,6 +73,36 @@ pub trait ProjectSources: Send + Sync + 'static {
         paths: &[&str],
     ) -> anyhow::Result<Option<(usize, String)>>;
 
+    /// Every file of source `source`'s checkout at the commit the last sync
+    /// marked (`git ls-tree` of it), and that commit. `Ok(None)` when the
+    /// source is not the project's, or no sync has marked a commit in it yet.
+    /// A port that predates it answers `Ok(None)` (0.1.1).
+    async fn synced_tree(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+        _source: &str,
+    ) -> anyhow::Result<Option<SyncedTree>> {
+        Ok(None)
+    }
+
+    /// The text of each of `paths` in source `source`'s checkout at `commit`
+    /// (a [`SyncedTree::commit`]), in the order asked: one look-up of the
+    /// checkout for many files, so a kit that reads a repository's manifests
+    /// does not resolve the project's config once per file. A path the commit
+    /// does not hold, or that is not text, is left out. A port that predates
+    /// it answers nothing (0.1.1).
+    async fn synced_texts(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+        _source: &str,
+        _commit: &str,
+        _paths: &[String],
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        Ok(Vec::new())
+    }
+
     /// `path`'s text in source `source`'s checkout, at the commit the last
     /// sync marked: [`Self::first_synced_file`] of one path.
     async fn synced_file(
@@ -76,4 +117,57 @@ pub trait ProjectSources: Send + Sync + 'static {
             .await?
             .map(|(_, text)| text))
     }
+}
+
+/// One of a project's Git sources as its configuration names it, with the
+/// branch it is checked out at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfiguredSource {
+    /// `owner/repo` (or a GitLab group path) on the provider.
+    pub full_path: String,
+    /// The branch it is checked out at; the repository's default when `None`.
+    pub branch: Option<String>,
+}
+
+/// What a project's configuration says, as a kit reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectConfig {
+    /// Who owns the project, a subject id, set when it was created; `None`
+    /// when the configuration names nobody.
+    pub owner_id: Option<String>,
+    /// Its Git sources, in the project's order.
+    pub sources: Vec<ConfiguredSource>,
+}
+
+/// A project's configuration (#1201). Filled by the core
+/// (studio-organizations), which reads it from account-management as the
+/// caller.
+#[async_trait]
+pub trait ProjectConfigs: Send + Sync + 'static {
+    /// The project's configuration, read with `ctx`: `Ok(None)` when it has
+    /// none, `Err` with the reason, in words, when it could not be read.
+    async fn config(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Option<ProjectConfig>, String>;
+}
+
+/// The history of a project's sources, from this server's checkout of each
+/// (never the provider) (#1201). Filled by the core over the checkout port
+/// the syncing kit fills.
+#[async_trait]
+pub trait SourceHistory: Send + Sync + 'static {
+    /// Commit authors of source `full_path` (`owner/repo`, any case) by their
+    /// number of commits, most first, over its newest `max_commits` commits:
+    /// `(author, commits)`, an author being the commit's name, not a host
+    /// login. `Err` with the reason, in words, when the source was never
+    /// synced to this server or its history could not be read.
+    async fn authors(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        full_path: &str,
+        max_commits: usize,
+    ) -> Result<Vec<(String, u64)>, String>;
 }

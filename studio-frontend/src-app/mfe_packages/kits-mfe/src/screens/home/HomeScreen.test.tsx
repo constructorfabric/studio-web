@@ -13,21 +13,32 @@ import { createMfeBridgeFixture } from '@frontx-test-utils/createMfeBridgeFixtur
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { useScreenTranslationsMock, useApiQueryMock } = vi.hoisted(() => ({
-  useScreenTranslationsMock: vi.fn(),
-  useApiQueryMock: vi.fn(),
-}));
+const { useScreenTranslationsMock, useApiQueryMock, platformShelfMock, installedMock, refreshShelfKitMock, removeShelfKitMock } =
+  vi.hoisted(() => ({
+    useScreenTranslationsMock: vi.fn(),
+    useApiQueryMock: vi.fn(),
+    platformShelfMock: vi.fn(),
+    installedMock: vi.fn(),
+    refreshShelfKitMock: vi.fn(),
+    removeShelfKitMock: vi.fn(),
+  }));
+
+/** Nothing installed yet, wherever it is asked. */
+const NOTHING_INSTALLED = { organization_id: 'org-1', base: [], organization: [], project: [], effective: [] };
 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: {
     getService: () => ({
       catalog: {},
-      // Platform › Kits reads the platform's shelf (#1156): empty.
-      platformShelf: { fetch: () => Promise.resolve({ items: [], total: 0 }) },
-      // Nothing installed yet, wherever it is asked.
-      installed: () => ({
-        fetch: () => Promise.resolve({ organization_id: 'org-1', base: [], organization: [], project: [], effective: [] }),
+      // Platform › Kits reads the platform's shelf (#1156); empty unless a test says.
+      platformShelf: { fetch: () => platformShelfMock() },
+      installed: () => ({ fetch: () => installedMock() }),
+      refreshShelfKit: (slug: string, organizationId: string | null) => ({
+        fetch: () => refreshShelfKitMock(slug, organizationId),
+      }),
+      removeShelfKit: (slug: string, organizationId: string | null) => ({
+        fetch: () => removeShelfKitMock(slug, organizationId),
       }),
     }),
   },
@@ -93,6 +104,10 @@ describe('HomeScreen', () => {
       isError: false,
       data: { total: 1, items: [SDLC], details: [SDLC_DETAIL] },
     });
+    platformShelfMock.mockResolvedValue({ items: [], total: 0 });
+    installedMock.mockResolvedValue(NOTHING_INSTALLED);
+    refreshShelfKitMock.mockResolvedValue({});
+    removeShelfKitMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -440,6 +455,109 @@ describe('HomeScreen', () => {
     expect(screen.getByText('.cf-studio-kit.toml')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /back/ }));
     expect(await screen.findByRole('button', { name: 'SDLC' })).toBeTruthy();
+  });
+});
+
+/** A kit a platform administrator added to the platform's shelf (#1156). */
+const OPS = {
+  ...SDLC,
+  slug: 'ops',
+  name: 'Ops',
+  source: 'github',
+  repository_url: 'https://github.com/acme/kits',
+  default_version: '1111111111111111111111111111111111111111',
+  manifest_path: 'kits/ops/kit.json',
+  shelf: 'platform',
+  levels: ['organization', 'project'],
+};
+const OPS_DETAIL = { ...SDLC_DETAIL, kit: OPS, manifest: 'kit.json' };
+
+describe('Platform › Kits: the platform shelf (#1156)', () => {
+  const catalogRefetch = vi.fn();
+  beforeEach(() => {
+    useScreenTranslationsMock.mockReturnValue({ t: Object.assign((key: string) => key, { count: (key: string) => key }), loading: false });
+    catalogRefetch.mockResolvedValue(undefined);
+    useApiQueryMock.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { total: 2, items: [SDLC, OPS], details: [SDLC_DETAIL, OPS_DETAIL] },
+      refetch: catalogRefetch,
+    });
+    platformShelfMock.mockResolvedValue({ items: [OPS_DETAIL], total: 1 });
+    installedMock.mockResolvedValue(NOTHING_INSTALLED);
+    refreshShelfKitMock.mockResolvedValue(OPS_DETAIL);
+    removeShelfKitMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const renderPlatform = (withOrganization = true) => {
+    const { bridge } = createMfeBridgeFixture({
+      domainId: TEST_DOMAIN_ID,
+      instanceId: TEST_INSTANCE_ID,
+      initialProperties: withOrganization
+        ? { [STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION]: { id: 'root', name: 'Platform' } as never }
+        : {},
+    });
+    render(<HomeScreen bridge={bridge} />);
+  };
+
+  const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!;
+
+  it('refreshes a platform shelf kit through the platform shelf, then reads the shelf again', async () => {
+    renderPlatform();
+    const ops = await rowOf('Ops');
+    await waitFor(() => expect(ops.querySelector('[data-shelf-refresh]')).toBeTruthy());
+    // A kit of the library is not on the shelf: nothing to refresh there.
+    // Checked once the shelf has loaded, so the absence means something.
+    const sdlc = await rowOf('SDLC');
+    expect(sdlc.querySelector('[data-shelf-refresh]')).toBeNull();
+    const reads = platformShelfMock.mock.calls.length;
+    fireEvent.click(ops.querySelector('[data-shelf-refresh]') as HTMLElement);
+    // `null`: the platform's shelf, not an organization's.
+    await waitFor(() => expect(refreshShelfKitMock).toHaveBeenCalledWith('ops', null));
+    await waitFor(() => expect(platformShelfMock.mock.calls.length).toBeGreaterThan(reads));
+    // The catalogue lists the kit too: it is read again.
+    await waitFor(() => expect(catalogRefetch).toHaveBeenCalled());
+  });
+
+  it('offers the shelf controls to a platform administrator in no organization', async () => {
+    renderPlatform(false);
+    const ops = await rowOf('Ops');
+    await waitFor(() => expect(ops.querySelector('[data-shelf-refresh]')).toBeTruthy());
+    expect(ops.querySelector('[data-shelf-remove]')).toBeTruthy();
+  });
+
+  it('removes a platform shelf kit that is not a base kit', async () => {
+    renderPlatform();
+    const ops = await rowOf('Ops');
+    await waitFor(() => expect(ops.querySelector('[data-shelf-remove]')).toBeTruthy());
+    fireEvent.click(ops.querySelector('[data-shelf-remove]') as HTMLElement);
+    await waitFor(() => expect(removeShelfKitMock).toHaveBeenCalledWith('ops', null));
+    await waitFor(() => expect(catalogRefetch).toHaveBeenCalled());
+  });
+
+  it('keeps a base kit on the shelf: refresh is offered, removal is not', async () => {
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [{ kit_slug: 'ops', version: OPS.default_version, shelf: 'platform', kind: 'base', by_default: false }],
+    });
+    renderPlatform();
+    const ops = await rowOf('Ops');
+    await waitFor(() => expect(within(ops).getByRole('button', { name: 'remove_base' })).toBeTruthy());
+    expect(ops.querySelector('[data-shelf-refresh]')).toBeTruthy();
+    expect(ops.querySelector('[data-shelf-remove]')).toBeNull();
+  });
+
+  it('shows the refusal the gear answers', async () => {
+    refreshShelfKitMock.mockRejectedValue(new Error('the repository cannot be read'));
+    renderPlatform();
+    const ops = await rowOf('Ops');
+    await waitFor(() => expect(ops.querySelector('[data-shelf-refresh]')).toBeTruthy());
+    fireEvent.click(ops.querySelector('[data-shelf-refresh]') as HTMLElement);
+    expect(await within(ops).findByText('the repository cannot be read')).toBeTruthy();
   });
 });
 

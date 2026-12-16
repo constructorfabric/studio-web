@@ -58,7 +58,7 @@ From #1024's decision (2026-11-19) and its correction:
 
 ## 2. The model
 
-The kit's overlay (`studio-backend/src/kit_registry/builtin/mna.kit.json`,
+The kit's overlay (`kits/mna/kit.json`,
 ADR-0070) brings four types. The kit's own types are catalogued under the
 kit's namespace, `gts.cf.studio.kit.mna.*` as #1024 asks; the subtype of
 Project is chained onto Project's GTS id, as every kit's type that `extends`
@@ -122,10 +122,11 @@ only.
 ## 4. The function and its routes
 
 Until kit functions run in Studio's function runtime (ADR-0068 §9), the kit's
-function is compiled in (`src/mna`) and served on **studio-kits** through the
-kit-runtime port (`kit_registry/runtime.rs`, ADR-0079), as Project
-lifecycle's phase is (`src/project_lifecycle`): the gear that installs a kit's model writes
-a built-in kit's types through the domain model's port. Every write is the
+function is compiled in (the crate `mna-kit`, `kits/mna/backend/`, #1201) and
+served on **studio-kits** through the kit-runtime port (ADR-0079;
+`studio_kit_ports::runtime`, answered by `kit_registry/runtime.rs`), as
+Project lifecycle's phase is (`src/project_lifecycle`): the gear that installs
+a kit's model writes a built-in kit's types through the domain model's port. Every write is the
 domain model's, **as the caller**: the PDP's `domain.edit` decides (403
 `DOMAIN_EDIT_REQUIRED`). The kit claims its write routes and tools (ADR-0071),
 so where it does not apply they answer `KIT_NOT_INSTALLED` before the handler;
@@ -142,7 +143,7 @@ the reads answer an empty deal (`installed: false`) or empty lists.
 | `GET`, `POST`, `PUT`, `DELETE` | `/studio-kits/v1/mna/risks…` | the same for risks; `finding_id` names one of the deal's findings |
 | `GET`, `POST`, `PUT`, `DELETE` | `/studio-kits/v1/mna/open-questions…` | the same for open questions |
 
-MCP (`src/mna/mcp.rs`, claimed by the kit): `mna_deal` (the deal and
+MCP (`kits/mna/backend/src/mcp.rs`, claimed by the kit): `mna_deal` (the deal and
 its evidence), `mna_deal_update` (fields, and `sign_off: true`), `mna_findings`,
 `mna_finding_upsert`, `mna_risks`, `mna_risk_upsert`. #1024 named three tools,
 `mna_deal`, `mna_findings` and `mna_risks`; each is a read with a write
@@ -169,7 +170,7 @@ reason in `detail`. **Never a number made up**: unknown is not zero.
 
 ## 6. The Deal tab
 
-`mna-mfe` (`studio-frontend/src-app/mfe_packages/mna-mfe`), Project ›
+`mna-mfe` (`kits/mna/mfe`), Project ›
 Deal (`/deal`), shown only where the kit applies (`presentation.kit: "mna"`):
 
 - a header with the target, the phase and the IC date;

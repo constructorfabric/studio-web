@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::mcp::sdk::{
+use studio_kit_ports::mcp::{
     Api, Effect, Run, Tool, ToolError, ToolFuture, object, project_id, required_text,
 };
 

@@ -13,6 +13,52 @@ kit pins too.
 
 ## [Unreleased]
 
+## [0.2.0] - not yet tagged
+
+The next release, not tagged yet: it waits for the kits that need it to
+merge. A kit has to adapt to it, so the minor rises: the crate now pins
+`cf-gears-toolkit =0.16.0` (without default features) and
+`cf-gears-toolkit-canonical-errors =0.11.0`, the pins a kit gear has already.
+
+New ports for the M&A due diligence kit's crate (`mna-kit`, #1201):
+
+- `runtime`: the kit-runtime port (ADR-0079 §4) for a kit's own crate.
+  `KitFunction` (collected by studio-kits, which mounts its routes held to
+  the kit's `kit.json` claims), `KitRoutes`, `KitHost`, `KitObjects` (a kit's
+  state in a project: `applies` answers a `KitScope`, through which the
+  project's own object and the kit's types, by their overlay names, are read
+  and written), `ProjectAccess` (whether a caller reaches a project),
+  `Refusal` with `DOMAIN_EDIT_REQUIRED`, `ProjectKitQuery`, `GEAR` and
+  `functions`. Every call takes the caller and ids; no store or model type
+  is named, so the layers of ADR-0070 fit behind it later.
+- `project`: `ProjectConfigs` (a project's owner and its sources with their
+  branches, `ProjectConfig` and `ConfiguredSource`) and `SourceHistory` (a
+  source's commit authors from this server's checkout), both filled by the
+  core on the ClientHub.
+
+For the Dependency map kit (#1220), which reads a project's repositories
+whole, not one file at a time:
+
+- `project`: `SyncedTree`; `ProjectSources::synced_tree` (a source's files at
+  the commit the last sync marked, and that commit) and
+  `ProjectSources::synced_texts` (many files' text at that commit in one
+  call). Both are provided methods that answer nothing, so a port written
+  for 0.1.0 still builds.
+
+For a vendor sharing a project with a company organization (#1213), a
+kit's own crate keeping its records and auditing as the core does:
+
+- `access::GearHeldMetadata`: the metadata types only one gear writes, moved
+  from the core so a kit's own crate registers its own.
+- `audit`: `AuditEvent` and `AuditRecorder`, moved from the core (which
+  re-exports them).
+- `records`: `KitRecords`, `KeptRecord`, `RecordConflict`: documents a gear
+  keeps on a tenant, as itself (filled by the core's studio-organizations).
+- `org::OrganizationDirectory`: an organization's name, read as Studio, and
+  whether the caller owns it.
+- `git::GitSpaces`, `git::GitSpace`: an organization's Git space, opened as
+  Studio (filled by the core's studio-connector).
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
@@ -39,4 +85,5 @@ The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
 - `VERSION`: this crate's version.
 
 [Unreleased]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
+[0.2.0]: https://github.com/constructorfabric/studio-web/compare/studio-kit-ports-v0.1.0...HEAD
 [0.1.0]: https://github.com/constructorfabric/studio-web/releases/tag/studio-kit-ports-v0.1.0

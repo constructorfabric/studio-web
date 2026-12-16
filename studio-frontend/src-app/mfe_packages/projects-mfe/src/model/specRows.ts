@@ -24,6 +24,8 @@ export interface SpecType {
   confidence: number | null;
   /** Confirmed by the project's spec pipeline, not a person. */
   auto: boolean;
+  /** A change already applied, kept in an OpenSpec archive: shown, never counted or reviewed. */
+  history: boolean;
 }
 
 export type SpecReview =
@@ -32,7 +34,9 @@ export type SpecReview =
   | { kind: 'unknown' }
   | { kind: 'findings'; count: number }
   | { kind: 'check_needed' }
-  | { kind: 'clean' };
+  | { kind: 'clean' }
+  /** History (an OpenSpec archive) is a record, not a document anybody reviews. */
+  | { kind: 'history' };
 
 export type SpecSource =
   | { kind: 'repository'; fullPath: string; folder: string }
@@ -78,6 +82,8 @@ function reviewOf(row: SpecRowDto, reviewsKnown: boolean): SpecReview {
   if (!row.type_key) return { kind: 'needs_type' };
   if (!reviewsKnown) return { kind: 'unknown' };
   if (row.findings > 0) return { kind: 'findings', count: row.findings };
+  // Never "check needed": a sync does not analyse history, and nobody has to.
+  if (row.history === true) return { kind: 'history' };
   if (row.checked_at === null) return { kind: 'check_needed' };
   return { kind: 'clean' };
 }
@@ -113,6 +119,7 @@ export function buildSpecRows(
           proposed,
           confidence: proposed ? row.confidence : null,
           auto: row.state === 'confirmed' && row.auto_confirmed === true,
+          history: row.history === true,
         }
       : null;
     const typeEditable = row.origin === 'repository' && !row.id.startsWith('candidate:');
@@ -188,6 +195,7 @@ export interface SpecsOrder {
 }
 
 const REVIEW_WEIGHT: Record<SpecReview['kind'], number> = {
+  history: 0,
   clean: 0,
   unknown: 1,
   needs_type: 2,

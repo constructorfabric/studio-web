@@ -1,0 +1,887 @@
+//! The project share's routes (ADR-0086), under
+//! `/studio-vendor-code/v1/shares…`: the vendor starts a share, changes its
+//! selection, publishes versions and revokes; an owner of the company
+//! organization reads its invitations and accepts or declines. Every route
+//! has its MCP tool (`mcp`), which calls it as the caller, so the checks are
+//! the same.
+//!
+//! A share is found by its id from the caller's organization (or the one
+//! `organization_id` names): the vendor's side when that organization gives
+//! it, the company's when it received it. The company's answer names the
+//! vendor, the project's name, the parts' kinds and what each published
+//! version copied -- nothing else of the vendor's project.
+
+use std::sync::Arc;
+
+use axum::extract::{Path, Query};
+use axum::http::HeaderMap;
+use axum::{Extension, Router};
+use serde::Deserialize;
+use toolkit::api::canonical_prelude::*;
+use toolkit::api::{OpenApiRegistry, OperationBuilder};
+use toolkit::client_hub::ClientScope;
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+use studio_kit_ports::audit::AuditRecorder;
+use studio_kit_ports::git::GitSpaces;
+use studio_kit_ports::mcp::api_as;
+use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
+use studio_kit_ports::pagination::PageQuery;
+use studio_kit_ports::project::ProjectSources;
+use studio_kit_ports::records::KitRecords;
+use studio_kit_ports::tasks::{TASK_QUEUE_INSTANCE_ID, TaskQueue};
+
+use super::artifacts::CallerArtifacts;
+use super::rest::{License, State, VendorCodeError};
+use super::service::{Denied, NOT_A_VENDOR, NOT_AN_OWNER, Ports, Seen};
+use super::share::{
+    CopiedPart, PartKind, ProjectShare, RepositoryPart, RepositoryTarget, SharePart, ShareVersion,
+};
+
+fn unavailable(why: impl Into<String>) -> CanonicalError {
+    CanonicalError::service_unavailable()
+        .with_detail(why.into())
+        .create()
+}
+
+fn refusal(d: Denied) -> CanonicalError {
+    match d {
+        Denied::NotFound(what) => VendorCodeError::not_found(what.clone())
+            .with_resource(what)
+            .create(),
+        Denied::NotAVendor => VendorCodeError::permission_denied()
+            .with_reason(NOT_A_VENDOR)
+            .create(),
+        Denied::NotAnOwner => VendorCodeError::permission_denied()
+            .with_reason(NOT_AN_OWNER)
+            .create(),
+        Denied::Invalid { field, why } => VendorCodeError::invalid_argument()
+            .with_field_violation(field, why, "INVALID")
+            .create(),
+        Denied::State { reason, why } => VendorCodeError::failed_precondition()
+            .with_precondition_violation("share", why, reason)
+            .create(),
+        Denied::Unavailable(why) => unavailable(why),
+    }
+}
+
+/// The steps' ports, resolved for this request: the caller's own header
+/// reads the artifacts.
+fn ports(st: &State, headers: &HeaderMap) -> Result<Ports, CanonicalError> {
+    let hub = &st.hub;
+    Ok(Ports {
+        records: hub
+            .get::<dyn KitRecords>()
+            .map_err(|_| unavailable("the kits' records are not available in this deployment"))?,
+        vendors: hub
+            .get::<dyn OrganizationVendors>()
+            .map_err(|_| unavailable("organizations are not available in this deployment"))?,
+        directory: hub
+            .get::<dyn OrganizationDirectory>()
+            .map_err(|_| unavailable("organizations are not available in this deployment"))?,
+        audit: hub.get::<dyn AuditRecorder>().ok(),
+        artifacts: Arc::new(CallerArtifacts {
+            api: api_as(headers.get(axum::http::header::AUTHORIZATION).cloned()),
+            sources: hub.get::<dyn ProjectSources>().ok(),
+        }),
+        spaces: hub.get::<dyn GitSpaces>().ok(),
+        queue: hub
+            .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
+            .ok(),
+    })
+}
+
+/// A repository's copy target while the company has no Git space.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareTargetRequest {
+    /// The tenant the connection is looked up from.
+    pub tenant: Uuid,
+    pub connection_id: Uuid,
+    /// `owner/name` or `group/subgroup/name`.
+    pub repository: String,
+}
+
+/// A repository of the vendor's project, as a part.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareRepositoryRequest {
+    /// The vendor's connection that reaches it (one of the project's
+    /// sources' connections).
+    pub connection_id: Uuid,
+    /// `owner/name` or `group/subgroup/name`.
+    pub full_path: String,
+    /// The branch, tag or commit each version copies; `main` when absent.
+    pub git_ref: Option<String>,
+    /// Its name in the company's Git space; the path's last segment when
+    /// absent.
+    pub name: Option<String>,
+    /// Where it goes while the company organization has no Git space.
+    pub target: Option<ProjectShareTargetRequest>,
+}
+
+/// One part of a selection.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectSharePartRequest {
+    /// `repository`, `specifications` or `dependency-map` (offered only where
+    /// the dependency-map kit answers for the project).
+    pub kind: String,
+    /// For a `repository` part.
+    pub repository: Option<ProjectShareRepositoryRequest>,
+}
+
+/// Start sharing a project with a company organization.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareStartRequest {
+    /// The vendor's project; its organization must be a vendor.
+    pub project_id: Uuid,
+    /// The company: another organization of this installation.
+    pub company_organization_id: Uuid,
+    /// What the share's versions copy.
+    pub parts: Vec<ProjectSharePartRequest>,
+}
+
+/// A new selection: what the next version copies.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareSelectRequest {
+    pub parts: Vec<ProjectSharePartRequest>,
+}
+
+fn parts_of(parts: Vec<ProjectSharePartRequest>) -> Result<Vec<SharePart>, CanonicalError> {
+    parts
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let kind = PartKind::parse(&p.kind).ok_or_else(|| {
+                refusal(Denied::Invalid {
+                    field: format!("parts[{i}].kind"),
+                    why: "repository, specifications or dependency-map".to_owned(),
+                })
+            })?;
+            Ok(SharePart {
+                kind,
+                repository: p.repository.map(|r| RepositoryPart {
+                    connection_id: r.connection_id,
+                    full_path: r.full_path,
+                    git_ref: r
+                        .git_ref
+                        .map(|g| g.trim().to_owned())
+                        .filter(|g| !g.is_empty())
+                        .unwrap_or_else(|| "main".to_owned()),
+                    name: r
+                        .name
+                        .map(|n| n.trim().to_owned())
+                        .filter(|n| !n.is_empty()),
+                    target: r.target.map(|t| RepositoryTarget {
+                        tenant: t.tenant,
+                        connection_id: t.connection_id,
+                        repository: t.repository,
+                    }),
+                }),
+            })
+        })
+        .collect()
+}
+
+/// One part of a share's selection. The company reads its kind only.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectSharePartDto {
+    pub kind: String,
+    /// The vendor's repository (vendor side only).
+    pub repository: Option<String>,
+    pub git_ref: Option<String>,
+    /// Its name in the company's Git space, when set.
+    pub name: Option<String>,
+}
+
+/// A project share.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareDto {
+    pub id: String,
+    /// `vendor` or `company`: the side the caller reads the share from.
+    pub side: String,
+    pub vendor_organization_id: String,
+    pub vendor_name: Option<String>,
+    /// The vendor's project (vendor side only).
+    pub project_id: Option<String>,
+    pub project_name: Option<String>,
+    pub company_organization_id: String,
+    pub company_name: Option<String>,
+    /// `invited` | `accepted` | `declined` | `revoked`.
+    pub state: String,
+    /// What the next version copies.
+    pub parts: Vec<ProjectSharePartDto>,
+    /// The newest published version's number.
+    pub latest_version: Option<u32>,
+    pub invited_by: String,
+    pub invited_at: String,
+    pub answered_by: Option<String>,
+    pub answered_at: Option<String>,
+    pub revoked_by: Option<String>,
+    pub revoked_at: Option<String>,
+    /// The company's linked project, once made.
+    pub linked_project_id: Option<String>,
+    pub updated_at: String,
+}
+
+/// Shares, newest first.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareListDto {
+    pub items: Vec<ProjectShareDto>,
+    pub total: u32,
+}
+
+/// What a version copied of one part.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareCopiedPartDto {
+    pub kind: String,
+    /// `copying` | `copied` | `failed`.
+    pub state: String,
+    /// The vendor's repository and ref (vendor side only).
+    pub source_repository: Option<String>,
+    pub git_ref: Option<String>,
+    /// The vendor's commit whose tree was copied.
+    pub source_commit: Option<String>,
+    /// The company's repository, branch and the snapshot's commit.
+    pub target_repository: Option<String>,
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    /// The snapshot run (vendor side only).
+    pub run_id: Option<String>,
+    /// A frozen artifact's id and content hash.
+    pub artifact_id: Option<String>,
+    pub content_hash: Option<String>,
+    pub files: Option<u32>,
+    /// Why it was not copied (vendor side only).
+    pub error: Option<String>,
+}
+
+/// One version of a share.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareVersionDto {
+    pub number: u32,
+    /// `publishing` | `published` | `failed`.
+    pub state: String,
+    pub created_at: String,
+    pub finished_at: Option<String>,
+    pub parts: Vec<ProjectShareCopiedPartDto>,
+    /// Why it failed (vendor side only).
+    pub error: Option<String>,
+}
+
+/// A share's versions, newest first. The company reads the published ones.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareVersionListDto {
+    pub items: Vec<ProjectShareVersionDto>,
+    pub total: u32,
+}
+
+/// One Inbox item: an invitation waiting on an owner of the company.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareInboxItemDto {
+    pub id: String,
+    pub title: String,
+    pub share_id: String,
+    pub vendor_organization_id: String,
+    pub vendor_name: Option<String>,
+    pub project_name: Option<String>,
+    /// The kinds of the parts selected.
+    pub parts: Vec<String>,
+    pub at: String,
+}
+
+/// The caller's share invitations, as the Inbox reads them.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareInboxDto {
+    pub items: Vec<ProjectShareInboxItemDto>,
+    /// Every waiting invitation: the list is never paged.
+    pub total: u32,
+}
+
+fn part_dto(p: &SharePart, seen: Seen) -> ProjectSharePartDto {
+    let vendor = seen == Seen::Vendor;
+    ProjectSharePartDto {
+        kind: p.kind.as_str().to_owned(),
+        repository: p
+            .repository
+            .as_ref()
+            .filter(|_| vendor)
+            .map(|r| r.full_path.clone()),
+        git_ref: p
+            .repository
+            .as_ref()
+            .filter(|_| vendor)
+            .map(|r| r.git_ref.clone()),
+        name: p
+            .repository
+            .as_ref()
+            .filter(|_| vendor)
+            .and_then(|r| r.name.clone()),
+    }
+}
+
+pub fn share_dto(s: &ProjectShare, seen: Seen) -> ProjectShareDto {
+    let id = |u: Uuid| u.to_string();
+    ProjectShareDto {
+        id: id(s.id),
+        side: match seen {
+            Seen::Vendor => "vendor",
+            Seen::Company => "company",
+        }
+        .to_owned(),
+        vendor_organization_id: id(s.vendor_organization_id),
+        vendor_name: s.vendor_name.clone(),
+        project_id: (seen == Seen::Vendor).then(|| id(s.project_id)),
+        project_name: s.project_name.clone(),
+        company_organization_id: id(s.company_organization_id),
+        company_name: s.company_name.clone(),
+        state: s.state.as_str().to_owned(),
+        parts: s.selection.iter().map(|p| part_dto(p, seen)).collect(),
+        latest_version: s.latest_published(),
+        invited_by: id(s.invited_by),
+        invited_at: s.invited_at.clone(),
+        answered_by: s.answered_by.map(id),
+        answered_at: s.answered_at.clone(),
+        revoked_by: s.revoked_by.map(id),
+        revoked_at: s.revoked_at.clone(),
+        linked_project_id: s.linked_project_id.map(id),
+        updated_at: s.updated_at.clone(),
+    }
+}
+
+fn copied_dto(p: &CopiedPart, seen: Seen) -> ProjectShareCopiedPartDto {
+    let vendor = seen == Seen::Vendor;
+    ProjectShareCopiedPartDto {
+        kind: p.kind.map(|k| k.as_str()).unwrap_or_default().to_owned(),
+        state: p.state.map(|s| s.as_str()).unwrap_or_default().to_owned(),
+        source_repository: p.source_repository.clone().filter(|_| vendor),
+        git_ref: p.git_ref.clone().filter(|_| vendor),
+        source_commit: p.source_commit.clone(),
+        target_repository: p.target_repository.clone(),
+        branch: p.branch.clone(),
+        commit: p.commit.clone(),
+        run_id: p.run_id.filter(|_| vendor).map(|r| r.to_string()),
+        artifact_id: p.artifact_id.clone(),
+        content_hash: p.content_hash.clone(),
+        files: p.files,
+        error: p.error.clone().filter(|_| vendor),
+    }
+}
+
+pub fn version_dto(v: &ShareVersion, seen: Seen) -> ProjectShareVersionDto {
+    ProjectShareVersionDto {
+        number: v.number,
+        state: v.state.as_str().to_owned(),
+        created_at: v.created_at.clone(),
+        finished_at: v.finished_at.clone(),
+        parts: v.parts.iter().map(|p| copied_dto(p, seen)).collect(),
+        error: v.error.clone().filter(|_| seen == Seen::Vendor),
+    }
+}
+
+/// The Inbox's title of an invitation.
+pub fn inbox_title(s: &ProjectShare) -> String {
+    format!(
+        "{} shares {} with your organization: accept or decline",
+        s.vendor_name.as_deref().unwrap_or("A vendor"),
+        s.project_name.as_deref().unwrap_or("a project")
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SharesQuery {
+    /// The vendor's project: its shares.
+    #[serde(default)]
+    project_id: Option<Uuid>,
+    /// The organization the caller acts in; its home when absent.
+    #[serde(default)]
+    organization_id: Option<Uuid>,
+    #[serde(flatten)]
+    page: PageQuery,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OrgQuery {
+    #[serde(default)]
+    organization_id: Option<Uuid>,
+    #[serde(flatten)]
+    page: PageQuery,
+}
+
+fn page<T>(items: Vec<T>, q: &PageQuery) -> (Vec<T>, u32) {
+    let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
+    let items = items
+        .into_iter()
+        .skip(q.offset() as usize)
+        .take(q.limit() as usize)
+        .collect();
+    (items, total)
+}
+
+async fn start_share(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Json(req): Json<ProjectShareStartRequest>,
+) -> ApiResult<(StatusCode, JsonBody<ProjectShareDto>)> {
+    let parts = parts_of(req.parts)?;
+    let share = ports(&st, &headers)?
+        .start(&ctx, req.project_id, req.company_organization_id, parts)
+        .await
+        .map_err(refusal)?;
+    Ok((StatusCode::CREATED, Json(share_dto(&share, Seen::Vendor))))
+}
+
+async fn list_shares(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Query(q): Query<SharesQuery>,
+) -> ApiResult<JsonBody<ProjectShareListDto>> {
+    let shares = ports(&st, &headers)?
+        .given(&ctx, q.organization_id, q.project_id)
+        .await
+        .map_err(refusal)?;
+    let (items, total) = page(shares, &q.page);
+    Ok(Json(ProjectShareListDto {
+        items: items.iter().map(|s| share_dto(s, Seen::Vendor)).collect(),
+        total,
+    }))
+}
+
+async fn get_share(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let (share, seen) = ports(&st, &headers)?
+        .find(&ctx, id, q.organization_id)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, seen)))
+}
+
+async fn select_parts(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+    Json(req): Json<ProjectShareSelectRequest>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let parts = parts_of(req.parts)?;
+    let share = ports(&st, &headers)?
+        .select(&ctx, id, q.organization_id, parts)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, Seen::Vendor)))
+}
+
+async fn publish_version(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<(StatusCode, JsonBody<ProjectShareVersionDto>)> {
+    let version = ports(&st, &headers)?
+        .publish(&ctx, id, q.organization_id)
+        .await
+        .map_err(refusal)?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(version_dto(&version, Seen::Vendor)),
+    ))
+}
+
+async fn list_versions(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<ProjectShareVersionListDto>> {
+    let (_, seen, versions) = ports(&st, &headers)?
+        .versions(&ctx, id, q.organization_id)
+        .await
+        .map_err(refusal)?;
+    let (items, total) = page(versions, &q.page);
+    Ok(Json(ProjectShareVersionListDto {
+        items: items.iter().map(|v| version_dto(v, seen)).collect(),
+        total,
+    }))
+}
+
+async fn revoke_share(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let share = ports(&st, &headers)?
+        .revoke(&ctx, id, q.organization_id)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, Seen::Vendor)))
+}
+
+async fn accept_share(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let share = ports(&st, &headers)?
+        .answer(&ctx, id, q.organization_id, true)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, Seen::Company)))
+}
+
+async fn decline_share(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<ProjectShareDto>> {
+    let share = ports(&st, &headers)?
+        .answer(&ctx, id, q.organization_id, false)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(share_dto(&share, Seen::Company)))
+}
+
+async fn list_invitations(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<ProjectShareListDto>> {
+    let shares = ports(&st, &headers)?
+        .received(&ctx, q.organization_id)
+        .await
+        .map_err(refusal)?;
+    let (items, total) = page(shares, &q.page);
+    Ok(Json(ProjectShareListDto {
+        items: items.iter().map(|s| share_dto(s, Seen::Company)).collect(),
+        total,
+    }))
+}
+
+async fn share_inbox(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+) -> ApiResult<JsonBody<ProjectShareInboxDto>> {
+    let shares = ports(&st, &headers)?.inbox(&ctx).await.map_err(refusal)?;
+    Ok(Json(ProjectShareInboxDto {
+        total: u32::try_from(shares.len()).unwrap_or(u32::MAX),
+        items: shares
+            .iter()
+            .map(|s| ProjectShareInboxItemDto {
+                id: format!("share-invitation:{}", s.id),
+                title: inbox_title(s),
+                share_id: s.id.to_string(),
+                vendor_organization_id: s.vendor_organization_id.to_string(),
+                vendor_name: s.vendor_name.clone(),
+                project_name: s.project_name.clone(),
+                parts: s
+                    .selection
+                    .iter()
+                    .map(|p| p.kind.as_str().to_owned())
+                    .collect(),
+                at: s.invited_at.clone(),
+            })
+            .collect(),
+    }))
+}
+
+const ORG_PARAM: &str = "The organization the caller acts in, when it is not its home";
+
+pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router {
+    let router = OperationBuilder::post("/studio-vendor-code/v1/shares")
+        .operation_id("studio_vendor_code.start_share")
+        .summary("Start sharing a vendor's project with a company organization")
+        .description(
+            "Starts a project share (ADR-0086): the project's organization must be a vendor (403 \
+             `NOT_A_VENDOR` otherwise) and the caller must reach the project; the company is \
+             another organization of this installation. The share starts `invited`, with the \
+             parts given (repositories, `specifications`, and `dependency-map` where the \
+             dependency-map kit answers for the project, 400 `PART_NOT_OFFERED` otherwise). The \
+             invitation reaches the company's owners' Inbox. Nothing is copied until a version is \
+             published.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(start_share)
+        .json_request::<ProjectShareStartRequest>(openapi, "The project, the company and the parts")
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::CREATED, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-vendor-code/v1/shares")
+        .operation_id("studio_vendor_code.list_shares")
+        .summary("The shares a vendor organization gives, or one project's")
+        .description(
+            "The project shares `organization_id` (the caller's home when absent) gives, newest \
+             first, or those of `project_id`: each with its state, its selection and its newest \
+             published version. Answered to whoever reaches the organization or the project.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", false, "The vendor's project")
+        .query_param("organization_id", false, ORG_PARAM)
+        .query_param_typed(
+            "offset",
+            false,
+            "Zero-based index of the first item",
+            "integer",
+        )
+        .query_param_typed("limit", false, "1..=200 (default 50)", "integer")
+        .handler(list_shares)
+        .json_response_with_schema::<ProjectShareListDto>(openapi, StatusCode::OK, "The shares")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-vendor-code/v1/shares/{share_id}")
+        .operation_id("studio_vendor_code.get_share")
+        .summary("One project share, from the vendor's side or the company's")
+        .description(
+            "The share as the caller's organization (or `organization_id`) sees it: the vendor's \
+             side when it gives the share (the caller reaches the project), the company's when it \
+             received it (the caller owns the company organization). The company's side names \
+             the vendor, the project's name and the parts' kinds, nothing else of the project.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(get_share)
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-vendor-code/v1/shares/{share_id}/parts")
+        .operation_id("studio_vendor_code.update_share_parts")
+        .summary("Change what a share's next version copies")
+        .description(
+            "Replaces the share's selection. The change is the share's at once and reaches the \
+             company only with the next published version; versions already published keep what \
+             they copied. Vendor side only; refused for a declined or revoked share (400 `SHARE_DECLINED`, `SHARE_REVOKED`).",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(select_parts)
+        .json_request::<ProjectShareSelectRequest>(openapi, "The new selection")
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/versions")
+        .operation_id("studio_vendor_code.create_share_version")
+        .summary("Publish a share's next version")
+        .description(
+            "Numbers the next version and copies the selection into it at this moment: each \
+             artifact part frozen now (read as the caller), each repository by a \
+             `vendor_code.snapshot` run into the company organization's Git space (or the \
+             repository the part names while the company has none). Answers 202 with the version \
+             `publishing`; it becomes `published` when every part is copied, `failed` when one is \
+             not, and does not change after. One version at a time (400 `VERSION_PUBLISHING`); refused after revoke (400 `SHARE_REVOKED`).",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(publish_version)
+        .json_response_with_schema::<ProjectShareVersionDto>(
+            openapi,
+            StatusCode::ACCEPTED,
+            "The version, publishing",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-vendor-code/v1/shares/{share_id}/versions")
+        .operation_id("studio_vendor_code.list_share_versions")
+        .summary("A share's versions, newest first")
+        .description(
+            "Each version's number, state and what it copied of each part: for a repository the \
+             vendor's commit and the company's snapshot commit, for an artifact the frozen copy's \
+             id and hash. The company reads the published versions only.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .query_param_typed(
+            "offset",
+            false,
+            "Zero-based index of the first item",
+            "integer",
+        )
+        .query_param_typed("limit", false, "1..=200 (default 50)", "integer")
+        .handler(list_versions)
+        .json_response_with_schema::<ProjectShareVersionListDto>(
+            openapi,
+            StatusCode::OK,
+            "The versions",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/revoke")
+        .operation_id("studio_vendor_code.revoke_share")
+        .summary("Revoke a project share")
+        .description(
+            "No version is published after; a pending invitation leaves the company's Inbox. \
+             What the company already received stays with it (ADR-0086 §7). Vendor side only.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(revoke_share)
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/accept")
+        .operation_id("studio_vendor_code.accept_share")
+        .summary("Accept a project share, as an owner of the company organization")
+        .description(
+            "An owner of the company organization accepts an invited share (403 `NOT_AN_OWNER` \
+             for anybody else; 400 `SHARE_ANSWERED` or `SHARE_REVOKED` once it was answered or revoked). The linked \"Work on vendor \
+             code\" project is made by the company side's step (#1216).",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(accept_share)
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/decline")
+        .operation_id("studio_vendor_code.decline_share")
+        .summary("Decline a project share, as an owner of the company organization")
+        .description(
+            "An owner of the company organization declines an invited share (403 `NOT_AN_OWNER` \
+             for anybody else). A declined share stays declined; the vendor may start a new one.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(decline_share)
+        .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-vendor-code/v1/share-invitations")
+        .operation_id("studio_vendor_code.list_share_invitations")
+        .summary("The shares a company organization received")
+        .description(
+            "The project shares `organization_id` (the caller's home when absent) received, \
+             newest first: invitations waiting for an answer and the shares it answered. Its \
+             owners' (403 `NOT_AN_OWNER` for anybody else).",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("organization_id", false, ORG_PARAM)
+        .query_param_typed(
+            "offset",
+            false,
+            "Zero-based index of the first item",
+            "integer",
+        )
+        .query_param_typed("limit", false, "1..=200 (default 50)", "integer")
+        .handler(list_invitations)
+        .json_response_with_schema::<ProjectShareListDto>(openapi, StatusCode::OK, "The shares")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    OperationBuilder::get("/studio-vendor-code/v1/share-inbox")
+        .operation_id("studio_vendor_code.list_inbox_share_invitations")
+        .summary("The caller's share invitations, as Inbox items")
+        .description(
+            "The Vendor code kit's Inbox source (`kit.json` `inbox`, kind `endpoint`): the \
+             invitations waiting on an owner of the caller's organization, one item each. Empty \
+             for anybody who is not its owner; a revoked or answered share has no item.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(share_inbox)
+        .json_response_with_schema::<ProjectShareInboxDto>(openapi, StatusCode::OK, "The items")
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi)
+}

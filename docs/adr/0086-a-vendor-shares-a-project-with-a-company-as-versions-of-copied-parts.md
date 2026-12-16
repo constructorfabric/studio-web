@@ -1,0 +1,362 @@
+---
+type: adr
+status: proposed
+date: 2026-12-15
+---
+
+# ADR-0086: A vendor shares a project with a company, as versions of the parts it chose, each copied when published
+
+**ID**: `cpt-studio-adr-project-share`
+
+Status: **proposed** · Date: 2026-12-15 · Builds on ADR-0073 Amendment 4 (a vendor is an organization; any of its projects shares from Shared with) · Lives in the `vendor-code` kit under ADR-0079 (the core knows no kit) · Uses the Inbox and MCP tools ports of ADR-0079 §4 · **Replaces** Shared with's "publish a snapshot of one repository" (ADR-0073 Amendment 4, second bullet) · Plan: [`docs/glasshouse-plan.md`](../glasshouse-plan.md)
+
+## Table of Contents
+
+<!-- toc -->
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Considered Options](#considered-options)
+- [Decision Outcome](#decision-outcome)
+  - [1. A project is shared, not a repository](#1-a-project-is-shared-not-a-repository)
+  - [2. The parts are chosen when sharing starts](#2-the-parts-are-chosen-when-sharing-starts)
+  - [3. Each publication is a version, and a version is a copy](#3-each-publication-is-a-version-and-a-version-is-a-copy)
+  - [4. Which parts, in which step](#4-which-parts-in-which-step)
+  - [5. The company accepts, and Studio makes its project](#5-the-company-accepts-and-studio-makes-its-project)
+  - [6. The company takes a new version when it chooses](#6-the-company-takes-a-new-version-when-it-chooses)
+  - [7. Revoking](#7-revoking)
+- [Consequences](#consequences)
+  - [The model](#the-model)
+  - [Who may do what](#who-may-do-what)
+  - [Inbox](#inbox)
+  - [Every step through MCP](#every-step-through-mcp)
+  - [Audit](#audit)
+  - [The kit boundary](#the-kit-boundary)
+  - [Migration from today's Shared with](#migration-from-todays-shared-with)
+  - [What this costs](#what-this-costs)
+- [Open questions](#open-questions)
+- [More Information](#more-information)
+- [Traceability](#traceability)
+
+<!-- /toc -->
+
+## Context and Problem Statement
+
+Glasshouse lets a vendor open its product to partner companies without its code or its
+history ever leaving the installation. Since ADR-0073 Amendment 4 a vendor is an
+organization a platform administrator marked with the `vendor` flag, and any project of a
+vendor organization has a **Shared with** tab (vendor-code-mfe, `presentation.vendorOnly`).
+
+What that tab shares today is one repository at a time. Share with a company publishes a
+**snapshot**: the `vendor_code.snapshot` run of the `studio-vendor-code` gear
+(`POST /studio-vendor-code/v1/snapshots` with `project_id`) takes the tree of one of the
+project's repositories at a ref, `--depth 1`, and pushes it as one commit with no vendor
+history into a repository the vendor names on the installation's Git (made empty and
+private when missing; `main` first, later snapshots on `vendor` over the previous one). The
+run is filed under the vendor's organization; the tab reads the vendor organization's
+snapshot runs (`GET /studio-vendor-code/v1/snapshots?tenant=`) and groups them per company
+repository. The company then creates a "Work on vendor code" project by hand on that
+repository, typing `vendor_repository` and `base_ref`.
+
+That shape has run out:
+
+- **A product is not one repository.** A vendor's product is several repositories, and the
+  company needs more than code to work on it: the specifications, the map of components
+  and their dependencies, later the domain model and the documents. None of that travels;
+  the company reads the code cold.
+- **Nothing ties the snapshots together.** Each repository is its own snapshot at its own
+  ref. Nothing says "these three commits are release 4", so the company cannot tell which
+  snapshots belong together, and the tab can only guess which runs are the project's
+  (`isProductSnapshot` matches by `project_id`, else by connection and path).
+- **The company is not asked.** The vendor pushes into a repository it names on the
+  installation's Git; the company finds it there. There is no invitation, no acceptance,
+  and no record on the company's side of where its project came from.
+- **The vendor picks the company's repository.** The target connection and path are typed by
+  whoever shares, so the vendor decides where the company's code lives.
+- **No MCP.** Publishing is a REST call, a script (`scripts/glasshouse/publish-snapshot`)
+  or the tab; no MCP tool does it, against the project rule that every step of the pipeline
+  can be done by an agent through studio-mcp.
+
+## Considered Options
+
+- **Live read-only view.** The company reads the vendor's project as it is, with Studio
+  filtering what it may see. No copies, always current. Rejected: the company's picture
+  moves under it (a spec changes while its code is last month's), the vendor's drafts leak
+  the moment they are saved, and every read becomes a cross-organization authorization
+  decision on the vendor's live data. It also breaks the Glasshouse rule that the vendor's
+  history never reaches a company.
+- **Keep sharing repositories, add the other parts beside them.** Smallest change: more
+  snapshot kinds, each published on its own. Rejected: it keeps the problem of parts that
+  belong together arriving separately, and the vendor would have to keep the company's
+  picture consistent by hand.
+- **Create the company's project without asking.** The vendor shares and the project
+  appears in the company's organization. Rejected: an organization decides what lives in
+  it; an unsolicited project (and repositories in its Git space) is the vendor writing
+  into another organization.
+- **Share a project, as versions of copied parts, accepted by the company** (chosen).
+
+## Decision Outcome
+
+Decided on 2026-12-15.
+
+### 1. A project is shared, not a repository
+
+A vendor organization (its `vendor` flag set, ADR-0073 Amendment 4) shares a **project**
+with a **company** (another organization of the installation). The project carries its
+repositories, its dependency and component map, its specifications and its other context;
+sharing is of the project as a whole, through a choice of its parts (§2). This is a
+[project share](../glossary.md#project-share): one vendor project, one company
+organization. A project may be shared with several companies, each its own share; a
+company may hold shares of several vendor projects.
+
+### 2. The parts are chosen when sharing starts
+
+Starting a share is choosing what it holds: a selection of the project's
+[share parts](../glossary.md#share-part) (§4), for example two of its four repositories
+and its specifications, without the component map. Anything not selected stays invisible to
+the company: it is neither listed nor counted on the company's side.
+
+The selection can change later. A change does not reach the company on its own: it arrives
+with the next version (§3), so what the company sees is always one published version.
+Sharing can be revoked (§7).
+
+### 3. Each publication is a version, and a version is a copy
+
+Each publication of a share is a [share version](../glossary.md#share-version), numbered
+1, 2, 3… per share. Publishing copies the selected parts **into** the version at one
+moment:
+
+- **Code**: each selected repository as a one-commit snapshot without the vendor's
+  history, as today's `vendor_code.snapshot` run makes it, at the ref the vendor names
+  for that repository in this version.
+- **Artifacts** (specifications, the component map, later the domain model and documents):
+  a frozen copy taken at the same moment, kept with the version.
+
+There are no live views into the vendor's project. The company sees one stable picture
+whose artifacts match its code snapshot, and nothing the vendor saves after publishing (or
+never published) reaches it. A version is immutable once published; a failed copy fails the
+version, which is not offered.
+
+### 4. Which parts, in which step
+
+- **Step 1**: repositories (each its own part), the specifications, and the dependency and
+  component map.
+- **Step 2**: the project's domain model and its documents (those that are not
+  specifications).
+
+A part kind the project does not have (a project with no component map) is not offered.
+
+### 5. The company accepts, and Studio makes its project
+
+Accepting is the company's choice:
+
+1. Starting a share (§2) sends an **invitation** to the company. It lands in the
+   [Inbox](#inbox) of the company organization's owners; it names the vendor organization,
+   the project's name and description and the kinds of parts selected, and nothing of
+   their content.
+2. An owner **accepts** or **declines**. A declined invitation stays declined; the vendor
+   may start a new share.
+3. On accept Studio creates a **linked "Work on vendor code" project** in the company's
+   organization (the Vendor code kit's type, ADR-0073 Amendment 3) and attaches the parts
+   of the share's newest published version:
+   - repositories as copies in the **company's Git space** on the installation's Git,
+     made by the snapshot run in the company's space (not in a repository the vendor
+     names). A company organization gets its Git space through the Git space requests work
+     (in flight: a company organization requests a Git space on the installation's Git,
+     and a platform administrator approves it); a company without an approved Git space can
+     accept only once it has one, and the invitation says so;
+   - artifacts read-only, each labelled **"from \<vendor\>, version N"**.
+
+   The project records the share and the version it holds ([The model](#the-model)).
+
+The company then works in branches, as today.
+
+### 6. The company takes a new version when it chooses
+
+Publishing version N+1 **offers** it to every company whose share is accepted: an offer in
+the linked project's Inbox and on its Overview. The company decides when to take it.
+Taking it:
+
+- for code: the new snapshot arrives on the `vendor` branch of each company repository over
+  the previous snapshot, as today, so merging `vendor` into `main` brings exactly what the
+  vendor changed; a repository newly selected in N+1 is created in the company's Git space,
+  and one dropped from the selection stays where it is with its last snapshot, no longer
+  updated;
+- for artifacts: the linked project's read-only copies switch to N+1 (the label says so);
+  an artifact dropped from the selection is removed from the project.
+
+Until the company takes it, the linked project keeps version N. Versions the company skips
+are not taken in between: taking N+3 from N is one step.
+
+### 7. Revoking
+
+The vendor may revoke a share at any time. From then on: no new version is published or
+offered; a pending invitation is withdrawn from the Inbox; a pending offer is withdrawn.
+What happens to what the company already received is an [open question](#open-questions)
+with a recommendation: **copies already delivered stay with the company**, and only new
+versions stop.
+
+## Consequences
+
+### The model
+
+The share is the Vendor code kit's, declared in its model overlay (ADR-0070) as kit-own
+types, and stored in the Studio domain model under the **vendor's** organization. A sketch,
+not a schema:
+
+```text
+project-share                         (vendor organization's)
+  id
+  vendor_organization_id, project_id  the shared project
+  company_organization_id
+  state       invited | accepted | declined | revoked
+  selection   [share part]            what the next version will copy
+  invited_by, invited_at
+  answered_by, answered_at            the company owner's accept or decline
+  revoked_by, revoked_at
+  linked_project_id                   the company's project, once accepted
+
+share part                            (one entry of a selection)
+  kind        repository | specifications | component-map   (step 2: domain-model | documents)
+  repository: connection_id, full_path, ref       (kind repository only)
+
+share-version                         (immutable once published)
+  share_id, number                    1, 2, 3… per share
+  state       publishing | published | failed
+  parts       [ part as copied ]
+     repository:   source commit, the snapshot run, its commit per company repository
+     artifacts:    the frozen copy's id and content hash
+  published_by, published_at
+```
+
+The company's linked project (the "Work on vendor code" subtype) gains fields: `share`
+(the share's id), `vendor_organization`, `share_version` (the number it holds) and
+`offered_version` (the newest published, when newer). Its existing `vendor_repository`
+and `base_ref` stay for a project created by hand and for migrated ones.
+
+A frozen artifact copy is the vendor-code gear's to keep: content addressed by hash, held
+under the share. The company's project reads it through the gear, never the vendor's
+project.
+
+### Who may do what
+
+- **Vendor side.** Starting, publishing, changing the selection and revoking need both the
+  vendor flag on the project's organization (`OrganizationVendors`, refused
+  `NOT_A_VENDOR` as today) and the caller's access to the project (the project's owner, or
+  a member the PDP lets manage it). Every part is read with the caller's identity at
+  publication, so a member cannot share what they cannot read.
+- **Company side.** Accepting and declining need an **owner** of the company organization.
+  Taking a version needs a member who may manage the linked project. Every member of the
+  company who reaches the linked project reads its copies.
+- **Across organizations.** The company reads the share's invitation and its versions'
+  copies, never the vendor's project: the vendor-code kit registers access rules
+  (`ServiceRule`, ADR-0079 §4) for `project-share` and `share-version` that admit the
+  share's company organization to the share's invitation and to the versions it took or
+  is offered, and nothing else. The vendor reads its shares, not the company's linked
+  project or its work.
+- **Choosing the company.** The vendor picks a company from the installation's
+  organizations by name. This exposes organization names to a vendor organization; see
+  [Open questions](#open-questions).
+
+### Inbox
+
+The Vendor code kit contributes through the Inbox port (ADR-0079 §4, as the delivery kit's
+`InboxToolSource` does): **share invitations** waiting on an owner of the company
+organization, and **version offers** waiting on whoever manages the linked project. Each
+item opens the screen that answers it. A revoked share removes its items.
+
+### Every step through MCP
+
+Every step is an MCP tool registered by the vendor-code gear through the MCP tools port,
+beside its REST route. Indicative names: `project_share_start` (with its selection),
+`project_share_list`, `project_share_get`, `project_share_select`,
+`project_share_publish`, `project_share_versions`, `project_share_revoke` on the vendor's
+side; `project_share_invitations`, `project_share_accept`, `project_share_decline`,
+`project_share_take_version` on the company's. None of today's snapshot calls has a tool;
+the share's tools close that gap.
+
+### Audit
+
+Each start, selection change, publication (with its version's parts), acceptance, decline,
+taken version and revocation is an audit event naming the person, the share, both
+organizations and the version, written through Studio's audit (`studio-backend/src/audit.rs`).
+The vendor sees its shares' events; the company's owners see the events of shares with
+their organization.
+
+### The kit boundary
+
+All of it lives in the `vendor-code` kit (ADR-0079): its gear `studio-vendor-code` holds the
+share, its versions and its runs; vendor-code-mfe holds Shared with (start, versions,
+publish, change selection, revoke) and the company's invitation, offers and the linked
+project's "from \<vendor\>, version N" marks. The core learns no word of it: the routes are
+the gear's (`/studio-vendor-code/v1/shares…`), the Inbox items and MCP tools come through
+their ports, the linked project is created through the project creation port, and the
+artifacts are read through the owning kits' public reads (`permissions.reads` in
+`kit.json`): project-specs for specifications, the dependency-map kit for the map,
+project-domain-model in step 2.
+
+The dependency and component map is its own kit (decided 2026-12-15, #1220): it moves out of
+project-product, which is Studio-only today, into a dependency-map kit that runs in the
+Glasshouse edition too and does not need the components catalogue to draw a project's own
+repositories. The map part reads the map through that kit's public read and is offered only
+in projects where the kit is installed.
+
+### Migration from today's Shared with
+
+- Existing snapshot runs that name a project (`project_id`) are grouped per project and
+  company organization (`target_tenant`). Each group becomes a share in state `accepted`
+  (the company already holds the repositories) whose selection is the repositories the
+  runs went from, and whose **version 1** records, per repository, the newest snapshot that
+  succeeded. Earlier runs stay as history.
+- Snapshot runs that name no project (published from Organization › Vendor snapshots or the
+  script) are not attached automatically: the matching that guessed them a project today is
+  shown to the vendor as a suggestion to attach.
+- A company's existing "Work on vendor code" project is linked to the migrated share when its
+  sources include the share's company repositories; otherwise its owner is offered the link.
+- `POST /studio-vendor-code/v1/snapshots` and Organization › Vendor snapshots stay for one
+  release, read-only for history after the share UI ships, then the publishing route is
+  removed; `scripts/glasshouse/publish-snapshot` moves to the share's MCP tool.
+
+### What this costs
+
+- A cross-organization read that the PDP did not have: a company reaching objects held under
+  a vendor's organization through a share. It is narrow (the share and the versions it
+  took or is offered) and the kit's own rule, but it is new.
+- Storage for frozen artifacts per version. Content addressing keeps unchanged artifacts
+  stored once across versions.
+- The company's repositories wait on the Git space requests work; until that lands, accept
+  cannot create the company's repositories in its own space.
+- Shared with's UI and its tests are rewritten; the snapshot run is reused as the code part.
+
+## Open questions
+
+1. **What stays with the company after revocation.** Recommendation: copies already
+   delivered stay (the repositories in the company's Git space with their snapshots and the
+   company's work, the read-only artifacts of the version it holds), and the linked project
+   is marked "sharing ended"; only new versions stop. The alternative, removing the copies,
+   takes back the company's own work in its branches and cannot take back what was cloned.
+   Decide before the revoke issue is built.
+2. **How the vendor finds the company.** Listing the installation's organization names to
+   a vendor organization is the simplest; an invitation by an organization's id or slug
+   reveals less. Recommendation: names to vendor organizations only.
+3. **A company that declines and is invited again**: allowed, as a new share, unless the
+   company's owner blocks the vendor. Whether a block exists is left for when it is asked
+   for.
+
+## More Information
+
+- Decisions of 2026-12-15 (the user's): a project is shared, not a repository (§1); the
+  parts are chosen when sharing starts, change with the next version, and the share can be
+  revoked (§2, §7); each publication is a version of copies, no live views (§3); step 1
+  repositories, specifications and the component map, step 2 the domain model and documents
+  (§4); the company accepts from its owner's Inbox, Studio creates the linked project, the
+  company takes new versions when it chooses (§5, §6).
+- Not in scope: changes going back from the company to the vendor (the `contributions` kit
+  of the plan), release descriptions and a code owner's approval of a version.
+- Work: epic #1212 "Glasshouse: a vendor shares a project with a company", with #1213 (model, versions, MCP), #1214 (step-1 parts), #1215 (vendor UI), #1216 (company side), #1217 (step 2), #1218 (migration).
+
+## Traceability
+
+- Code (today): `kits/vendor-code/backend/src/rest.rs`, `task.rs`, `snapshot.rs`;
+  `kits/vendor-code/mfe/src/model/sharedWith.ts`; `kits/vendor-code/kit.json`
+- Builds on: ADR-0073 (Amendments 3 and 4), ADR-0079, ADR-0070
+- Plan: [`docs/glasshouse-plan.md`](../glasshouse-plan.md), [`docs/glasshouse/learn-demo.md`](../glasshouse/learn-demo.md) ("Vendor snapshot")

@@ -41,7 +41,10 @@ before acting through one for an organization, and take the holder from
 ## Git spaces (ADR-0087)
 
 `git_space/`: an organization's own place in the installation Git (Gitea),
-asked for by its owner and made once a platform administrator approves.
+asked for by its owner and made once a platform administrator approves. A
+platform administrator may also create one for any organization, owned or
+not: their ask is approved at once (ADR-0087 Amendment 1). Admin › Git spaces
+is the administrator's tab.
 
 - **The installation Git** is one root connection, seeded at every start
   from the deployment's Secret (`git_space/seed.rs`, env
@@ -61,7 +64,7 @@ asked for by its owner and made once a platform administrator approves.
 | Method + path | Does | Who |
 |---|---|---|
 | `GET /git-space?organization_id=` | the organization's status and request | who reaches it |
-| `POST /git-space-requests` | ask for a Git space | its owner |
+| `POST /git-space-requests` | ask for a Git space | its owner; a platform administrator for any organization (approved at once) |
 | `GET /git-space-requests?status=` | every request | platform administrator |
 | `POST /git-space-requests/decide` | `approve` (or retry) or `reject` with a reason | platform administrator |
 | `GET`/`PUT /git-space-settings` | installation Git, approve automatically | platform administrator |

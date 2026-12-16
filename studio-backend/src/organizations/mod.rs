@@ -24,6 +24,7 @@ mod creation_port;
 mod events;
 /// Which kit owns which part of a project's status and path (ADR-0079).
 pub(crate) mod kit_parts;
+pub(crate) mod kit_records; // the kits' records and organization directory (studio_kit_ports)
 pub mod logo;
 mod mcp;
 /// The cost metering port: what kits meter of an organization's spend (ADR-0079).
@@ -57,6 +58,7 @@ mod rest;
 /// The rollup counts port: what kits count per project for its row (ADR-0079).
 mod rollup_port;
 pub mod rollups;
+pub mod sandbox;
 pub mod sdk;
 mod service;
 pub(crate) mod status;
@@ -116,6 +118,18 @@ pub struct StudioOrganizationsConfig {
     /// appointment never counts against it (ADR-0051 §2).
     #[serde(default)]
     pub max_owned: Option<usize>,
+
+    /// The sandbox tenant (`sandbox.rs`): the home the realm's brokers give a
+    /// person they admit, seeded at start. The same id as the brokers'
+    /// `tenantId` (chart value `sandboxTenantId`). Blank: none is seeded. A
+    /// value that does not parse seeds none and leaves the rest of this
+    /// configuration as it is.
+    #[serde(default = "default_sandbox_tenant_id")]
+    pub sandbox_tenant_id: String,
+}
+
+fn default_sandbox_tenant_id() -> String {
+    sandbox::DEFAULT_SANDBOX_TENANT_ID.to_string()
 }
 
 impl Default for StudioOrganizationsConfig {
@@ -123,6 +137,7 @@ impl Default for StudioOrganizationsConfig {
         Self {
             self_service: Creation::Open,
             max_owned: None,
+            sandbox_tenant_id: default_sandbox_tenant_id(),
         }
     }
 }
@@ -158,6 +173,7 @@ impl Gear for StudioOrganizationsGear {
                 StudioOrganizationsConfig {
                     self_service: Creation::Off,
                     max_owned: None,
+                    sandbox_tenant_id: default_sandbox_tenant_id(),
                 }
             }
         };
@@ -179,15 +195,40 @@ impl Gear for StudioOrganizationsGear {
         // A project's sources and their synced files, for a kit whose backend
         // is a crate of its own (studio_kit_ports::project): published at
         // init, read per call.
+        let sources = Arc::new(crate::project_sources::HubProjectSources(ctx.client_hub()));
         ctx.client_hub()
-            .register::<dyn studio_kit_ports::project::ProjectSources>(Arc::new(
-                crate::project_sources::HubProjectSources(ctx.client_hub()),
+            .register::<dyn studio_kit_ports::project::ProjectSources>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::ProjectSources>
+            );
+        // Its configuration (owner, sources and branches) and its sources'
+        // history, for the same (#1201: M&A due diligence's evidence).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::project::ProjectConfigs>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::ProjectConfigs>
+            );
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::project::SourceHistory>(sources);
+        // A project's home repository and its files, for a gear that builds
+        // or reads the project's code (the delivery kit's own build): the
+        // core's, so no kit's gear has to run for it (#1199).
+        ctx.client_hub()
+            .register::<dyn crate::project_sources::ProjectRepository>(Arc::new(
+                crate::project_sources::HubProjectRepository(ctx.client_hub()),
             ));
         // An organization's projects, for a gear that needs every one of them
         // (the components registry): published at init so it is there for
         // every gear's REST phase, whatever the order.
+        let sandbox = sandbox::configured(&cfg.sandbox_tenant_id, PLATFORM_ROOT_TENANT_ID)
+            .unwrap_or_else(|error| {
+                warn!("studio-organizations: no sandbox tenant is seeded: {error:#}");
+                None
+            });
         match ctx.client_hub().get::<dyn AccountManagementClient>() {
             Ok(am) => {
+                // The home a broker's sign-in carries, made to exist.
+                if let Some(id) = sandbox {
+                    sandbox::spawn(Arc::clone(&am), PLATFORM_ROOT_TENANT_ID, id);
+                }
                 // A project's creation, as one background run (studio-tasks'
                 // registry is process-global, so the order of init does not
                 // matter).
@@ -202,6 +243,19 @@ impl Gear for StudioOrganizationsGear {
                 ctx.client_hub()
                     .register::<dyn studio_kit_ports::org::OrganizationVendors>(Arc::new(
                         vendor::Vendors(Arc::clone(&am)),
+                    ));
+                // What a kit's own crate keeps on an organization, and what it
+                // may know of one (ADR-0086's project shares).
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::records::KitRecords>(Arc::new(
+                        kit_records::AmKitRecords(Arc::clone(&am)),
+                    ));
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::org::OrganizationDirectory>(Arc::new(
+                        kit_records::Directory {
+                            am: Arc::clone(&am),
+                            hub: ctx.client_hub(),
+                        },
                     ));
                 ctx.client_hub()
                     .register::<dyn port::ProjectsOf>(Arc::new(port::TenantTreeProjects::new(am)));

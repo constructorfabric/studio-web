@@ -152,11 +152,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
     shelf.find((d) => d.kit.slug === slug) ?? details[slug] ?? null;
   const onShelf = (slug: string) => shelf.some((d) => d.kit.slug === slug);
 
+  // Platform › Kits reads what is installed without an organization too: a
+  // platform administrator who belongs to none still manages the base kits
+  // and the platform shelf.
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId && scope !== 'platform') return;
     let alive = true;
     api
-      .installed(projectId ? { projectId } : { organizationId: orgId })
+      .installed(projectId ? { projectId } : orgId ? { organizationId: orgId } : {})
       .fetch({ staleTime: 0 })
       .then(
         (r) => alive && setInstalled(r),
@@ -165,7 +168,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
     return () => {
       alive = false;
     };
-  }, [api, orgId, projectId, tick]);
+  }, [api, orgId, projectId, scope, tick]);
 
   // The shelf this level manages: the organization's own kits on an
   // organization's or a project's Kits tab, the platform's (#1156) on
@@ -257,11 +260,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
         projectId && void act(kit.slug, () => api.removeFromProject(kit.slug, projectId).fetch(undefined))
       }
       shelfKit={onShelf(kit.slug)}
+      // The catalogue lists a shelf kit too: read it again, so the grid shows
+      // the refreshed kit, or no longer the removed one.
       onRefreshShelf={() =>
-        (shelfOwner !== undefined) && void act(kit.slug, () => api.refreshShelfKit(kit.slug, shelfOwner).fetch({}))
+        (shelfOwner !== undefined) &&
+        void act(kit.slug, async () => {
+          await api.refreshShelfKit(kit.slug, shelfOwner).fetch({});
+          await catalog.refetch();
+        })
       }
       onRemoveShelf={() =>
-        (shelfOwner !== undefined) && void act(kit.slug, () => api.removeShelfKit(kit.slug, shelfOwner).fetch(undefined))
+        (shelfOwner !== undefined) &&
+        void act(kit.slug, async () => {
+          await api.removeShelfKit(kit.slug, shelfOwner).fetch(undefined);
+          await catalog.refetch();
+        })
       }
     />
   );
@@ -449,13 +462,17 @@ function KitControls({
   onRemove: (organizationId: string) => void;
   onInstallProject: () => void;
   onRemoveProject: () => void;
-  /** The kit is on the organization's own shelf. */
+  /** The kit is on the shelf this level manages: the organization's own, or
+   *  the platform's on Platform › Kits (#1156). */
   shelfKit: boolean;
   onRefreshShelf: () => void;
   onRemoveShelf: () => void;
 }) {
   const base = installed?.base.find((k) => k.kit_slug === kit.slug);
   const own = installed?.organization.find((k) => k.kit_slug === kit.slug);
+  // Installed where this level installs it: a base kit on the platform's
+  // level, the organization's own installation on an organization's.
+  const installedHere = scope === 'platform' ? base : own;
   const mine = installed?.project?.find((k) => k.kit_slug === kit.slug);
   const name = organization?.name ?? '';
   // A kit the deployment's composition switched off (ADR-0079 §5): its gears start nothing here,
@@ -514,12 +531,14 @@ function KitControls({
                 {t('install_for', { organization: name })}
               </Button>
             ))}
-          {scope === 'organization' && shelfKit && (
+          {scope !== 'project' && shelfKit && (
             <>
               <Button variant="ghost" size="sm" disabled={busy} data-shelf-refresh onClick={onRefreshShelf}>
                 {t('shelf_refresh')}
               </Button>
-              {!own && (
+              {/* Installed where this level installs it, it stays on the shelf: the
+                  organization's own installation, or a base kit on the platform's. */}
+              {!installedHere && (
                 <Button variant="ghost" size="sm" disabled={busy} data-shelf-remove onClick={onRemoveShelf}>
                   {t('shelf_remove')}
                 </Button>

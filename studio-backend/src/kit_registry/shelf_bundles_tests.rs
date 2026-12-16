@@ -36,12 +36,15 @@ struct Fake {
 impl ShelfLookup for Fake {
     async fn pinned(&self, org: Uuid, slug: &str, version: &str) -> Result<Option<PinnedBundles>> {
         self.lookups.fetch_add(1, Ordering::SeqCst);
+        // The holder's own shelf has it too: a platform shelf kit is found
+        // by the platform root's grant as well as through an organization.
         Ok(
-            (org == self.org && slug == "hello-kit" && version == COMMIT).then(|| PinnedBundles {
-                holder: self.holder,
-                origin: origin("kits/hello"),
-                packages: vec!["hello".into()],
-            }),
+            ((org == self.org || org == self.holder) && slug == "hello-kit" && version == COMMIT)
+                .then(|| PinnedBundles {
+                    holder: self.holder,
+                    origin: origin("kits/hello"),
+                    packages: vec!["hello".into()],
+                }),
         )
     }
 
@@ -304,8 +307,8 @@ fn the_cache_lets_the_oldest_go_first() {
     assert_eq!(c.get("b"), Some(2));
 }
 
-/// A platform shelf kit (#1156) is served under the organization that asked,
-/// and its files are read through the platform root's connection.
+/// A platform shelf kit's (#1156) files are read through the platform root's
+/// connection.
 #[tokio::test]
 async fn a_platform_shelf_kit_is_read_through_the_platform() {
     let org = Uuid::from_u128(42);
@@ -324,4 +327,65 @@ async fn a_platform_shelf_kit_is_read_through_the_platform() {
         .unwrap();
     assert_eq!(bytes.as_deref(), Some(&b"export const x = 1;"[..]));
     assert_eq!(source.reads.load(Ordering::SeqCst), 1);
+}
+
+/// #1156: a platform shelf kit is one source for every organization, so its
+/// grant names the platform root: two organizations are shown the same
+/// URL, and the file route reads it through the platform's shelf.
+#[tokio::test]
+async fn a_platform_shelf_kit_has_one_grant_for_every_organization() {
+    let org = Uuid::from_u128(42);
+    let platform = super::super::installed::PLATFORM_TENANT;
+    let mut source = fake(org);
+    Arc::get_mut(&mut source).expect("one owner").holder = platform;
+    let b = bundles(source.clone());
+    let grant = b.platform_grant("hello-kit", COMMIT);
+    assert_eq!(grant, b.org_grant(platform, "hello-kit", COMMIT));
+    assert_ne!(grant, b.org_grant(org, "hello-kit", COMMIT));
+
+    let listed = b
+        .manifests(org, &[("hello-kit".into(), COMMIT.into())])
+        .await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        listed[0].base_path,
+        format!("/cf/studio-kits/v1/kits/hello-kit/{COMMIT}/mfe/{grant}/hello/")
+    );
+    assert_eq!(listed[0].config.as_ref().unwrap()["manifest"]["id"], "m");
+
+    // The file route, given the platform's grant.
+    let (_, bytes) = b
+        .file("hello-kit", COMMIT, &grant, "hello", "remoteEntry.js")
+        .await
+        .unwrap()
+        .expect("served through the platform's shelf");
+    assert_eq!(bytes, b"export const x = 1;");
+    // A grant naming the organization, issued before, still reads it.
+    let earlier = b.org_grant(org, "hello-kit", COMMIT);
+    assert!(
+        b.file("hello-kit", COMMIT, &earlier, "hello", "remoteEntry.js")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    // A forged grant reads nothing.
+    let forged = format!("{}{}", platform.simple(), "0".repeat(32));
+    assert!(
+        b.file("hello-kit", COMMIT, &forged, "hello", "remoteEntry.js")
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Its icon needs no organization: the grant names the platform root.
+    let mut kit = shelf_entry("mfe/hello/icons/kit.svg");
+    kit.shelf = super::super::service::SHELF_PLATFORM.into();
+    let url = b
+        .icon_url(&kit, None)
+        .expect("a platform kit's icon has a URL");
+    assert_eq!(
+        url,
+        format!("/cf/studio-kits/v1/kits/hello-kit/{COMMIT}/mfe/{grant}/hello/icons/kit.svg")
+    );
+    assert_eq!(b.icon_url(&kit, Some(org)), Some(url));
 }

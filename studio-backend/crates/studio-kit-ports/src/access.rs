@@ -36,3 +36,18 @@ pub struct ServiceRule {
 }
 
 inventory::collect!(ServiceRule);
+
+/// Tenant-metadata documents only one gear writes (ADR-0043, ADR-0079 §4):
+/// the gear checks who may change them, then writes as the service, and the
+/// core's PDP refuses anybody's own write of them. A kit's gear registers its
+/// own in its module; the core's records port
+/// ([`crate::records::KitRecords`]) answers a gear only for the types it
+/// registered here.
+pub struct GearHeldMetadata {
+    /// The gear that registered it.
+    pub gear: &'static str,
+    /// Full GTS ids of the tenant-metadata types only that gear writes.
+    pub type_ids: &'static [&'static str],
+}
+
+inventory::collect!(GearHeldMetadata);

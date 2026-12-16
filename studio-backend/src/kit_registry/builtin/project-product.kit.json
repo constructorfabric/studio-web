@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:package",
   "name": "Product",
-  "description": "What a project's product is made of: its map, configurator, description and frontend, and the project's Components.",
+  "description": "What a project's product is made of in Gears: its composition overview, configurator, description and frontend, and the project's Components. The project's dependency map, read from its repositories, is the Dependency map kit's, which this kit requires.",
   "publisher": "Constructor Fabric",
   "levels": [
     "project"
@@ -27,6 +27,7 @@
   ],
   "requires": [
     "components",
+    "dependency-map",
     "project-git",
     "project-specs"
   ],

@@ -1,0 +1,94 @@
+//! studio-dependency-map: a project's dependency map, read from the
+//! project's own repositories and documents (issue #1220).
+//!
+//! What lets a reader understand what a project is, what it is made of --
+//! its repositories, services, apps and libraries, and how they depend on
+//! each other -- and how each part is built and deployed (Dockerfiles, Helm
+//! charts, pipelines, compose files, environments). It reads only the
+//! project's sources as the last sync left them, so it needs no components
+//! catalogue and no Gears composition: it works on any project, in Studio
+//! and in Glasshouse, for instance a vendor's product made of several
+//! existing repositories.
+//!
+//! - [`scan`]: what each kind of file says (manifests, Dockerfiles, charts,
+//!   values, pipelines, compose files, READMEs), pure;
+//! - [`map`]: the map put together from them, pure and deterministic;
+//! - `rest`: `GET /studio-dependency-map/v1/map` and `.../node`, each for one
+//!   project the caller reaches;
+//! - `mcp`: the same as MCP tools, `dependency_map` and `dependency_map_node`.
+//!
+//! The map is computed on read from the synced commits, and kept while they
+//! are unchanged, so a second look costs one tree listing per repository.
+//!
+//! A crate of its own (issue #1158): it names the core only through
+//! `studio_kit_ports` -- its kit and API domain, whether it starts, its MCP
+//! tools, and a project as a kit reads it.
+
+pub mod map;
+mod mcp;
+mod rest;
+pub mod scan;
+
+#[cfg(test)]
+mod local_harness;
+#[cfg(test)]
+mod map_tests;
+#[cfg(test)]
+mod scan_tests;
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use axum::Router;
+use studio_kit_ports::composition;
+use studio_kit_ports::mcp as mcp_port;
+use toolkit::api::OpenApiRegistry;
+use toolkit::contracts::RestApiCapability;
+use toolkit::{Gear, GearCtx};
+
+// This gear's MCP tools, collected by studio-mcp (ADR-0079).
+inventory::submit! {
+    mcp_port::ToolSet {
+        gear: "studio-dependency-map",
+        order: 45,
+        tools: mcp::tools,
+    }
+}
+
+#[toolkit::gear(name = "studio-dependency-map", capabilities = [rest])]
+#[derive(Default)]
+pub struct DependencyMapGear {}
+
+#[async_trait]
+impl Gear for DependencyMapGear {
+    async fn init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RestApiCapability for DependencyMapGear {
+    fn register_rest(
+        &self,
+        ctx: &GearCtx,
+        router: Router,
+        openapi: &dyn OpenApiRegistry,
+    ) -> anyhow::Result<Router> {
+        // Its kit is switched off in this deployment: no routes.
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Ok(router);
+        }
+        let state = Arc::new(rest::State::new(ctx.client_hub()));
+        // Only reads: nothing for the kit registry's claimed-route check.
+        Ok(rest::register_routes(router, openapi, state))
+    }
+}
+
+// The kit this gear belongs to, and the API domain it serves (ADR-0079 §5).
+inventory::submit! {
+    composition::KitGear {
+        gear: "studio-dependency-map",
+        kit: "dependency-map",
+    }
+}
+inventory::submit! { composition::ApiDomain("studio-dependency-map") }

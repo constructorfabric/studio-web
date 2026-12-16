@@ -77,6 +77,21 @@ describe('Review', () => {
     expect(one(dto({ checked_at: null })).review).toEqual({ kind: 'check_needed' });
     expect(one(dto()).review).toEqual({ kind: 'clean' });
   });
+
+  it('never asks to check history, and keeps it out of "Check needed"', () => {
+    const archived = dto({ history: true, checked_at: null, conforms: null });
+    expect(one(archived).review).toEqual({ kind: 'history' });
+    expect(one(archived).type?.history).toBe(true);
+    expect(one(dto()).type?.history).toBe(false);
+    expect(filterSpecRows(rowsOf(archived), { ...ALL, filter: 'check_needed' })).toEqual([]);
+    expect(filterSpecRows(rowsOf(archived), { ...ALL, filter: 'failing' })).toEqual([]);
+    // Shown in the default view all the same.
+    expect(filterSpecRows(rowsOf(archived), ALL)).toHaveLength(1);
+  });
+
+  it('still shows the findings history has, should a person check it', () => {
+    expect(one(dto({ history: true, findings: 2 })).review).toEqual({ kind: 'findings', count: 2 });
+  });
 });
 
 describe('Type', () => {

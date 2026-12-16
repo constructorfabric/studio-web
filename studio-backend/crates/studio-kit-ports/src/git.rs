@@ -49,3 +49,26 @@ pub trait GitConnection: Send + Sync {
         private: bool,
     ) -> anyhow::Result<String>;
 }
+
+/// An organization's Git space on the installation's Git (ADR-0087), once it
+/// is provisioned: its own connection and the owner its repositories go
+/// under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSpace {
+    pub connection_id: Uuid,
+    /// The Git organization the space's repositories are made under.
+    pub owner: String,
+}
+
+/// The organizations' Git spaces, published by the core's studio-connector.
+/// A kit writes into another organization's space only as Studio, after its
+/// own rules decided (a vendor's share version copied into the company's
+/// space, ADR-0086).
+#[async_trait]
+pub trait GitSpaces: Send + Sync + 'static {
+    /// Organization `org`'s Git space; `None` while it has none ready.
+    async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>>;
+
+    /// The space's connection, opened as Studio.
+    async fn open_space(&self, org: Uuid) -> anyhow::Result<Box<dyn GitConnection>>;
+}

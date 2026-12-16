@@ -24,6 +24,17 @@ GitLab, [`keycloak/GITLAB_SSO.md`](../../keycloak/GITLAB_SSO.md)) is held to
 only. Unlike `github` it has no admission check, so any account of the
 configured GitLab gets an identity and nothing else.
 
+Amendment 2026-12-15: the sandbox tenant the mappers name now exists.
+`studio-organizations` seeds it at start, idempotently, as a child of the
+platform root of its own type `cf.studio.tenant.sandbox.v1` (id from
+`global.sandboxTenantId`, which the brokers' `tenantId` default to). It is not
+an organization and no tenant type admits it as a parent, so naming it reaches
+the sandbox and nothing else; what a person keeps there is credstore
+`private`. Without it, every credstore read in a brokered person's home failed
+(`TenantNotFound`): their own model key, a connection's sign-in state. A
+connection's token is kept in the tenant that holds the connection, not in its
+creator's home.
+
 ## Table of Contents
 
 <!-- toc -->

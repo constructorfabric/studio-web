@@ -24,7 +24,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use account_management_sdk::{AccountManagementClient, UpsertMetadataRequest};
 use anyhow::{Context, anyhow};
-use credstore_sdk::{CredStoreClientV1, SecretRef, SecretValue, SharingMode, WritePrecondition};
+use credstore_sdk::{
+    CredStoreClientV1, GetSecretResponse, SecretRef, SecretValue, SharingMode, WritePrecondition,
+};
 use gts::GtsTypeId;
 use serde::{Deserialize, Serialize};
 use toolkit_security::SecurityContext;
@@ -467,6 +469,36 @@ pub(crate) fn unreadable_token(c: &Connection) -> String {
         "the token for connection '{}' is not readable — {who}, or it has been removed",
         c.label
     )
+}
+
+/// The context a connection's token is kept and read in.
+///
+/// A connection's token belongs to the tenant that holds the connection
+/// (`owner`, the organization the portal creates it on), so it is kept and
+/// read there, as the caller acting in it -- whoever made it: a member at home
+/// in the organization, a platform administrator whose home is the root (whose
+/// `shared` token, kept at home, every organization inherited), or a person
+/// signed in through a broker, whose home is the sandbox tenant. Keyed on the
+/// caller's home, the token was out of reach of the connection's other users
+/// and, for the last, kept nowhere at all: credstore could not resolve the
+/// sandbox (`TenantNotFound`).
+///
+/// A personal connection too: its sharing (`private`) keeps it the person's
+/// alone wherever it is kept, and the organization is where the readers that
+/// take a connection's reference look (the Git proxy, a session's project
+/// sources and a repository sync read in the project's organization) -- and
+/// where a member's personal token always was, their home being the
+/// organization. A row without an owner (written before the field) stays
+/// with the caller.
+///
+/// Only for a connection read from its catalogue as the caller:
+/// [`crate::org_scope::acting_in`] wants the caller shown to reach `owner`
+/// first, and that read is account-management's check that it does.
+fn secret_context(ctx: &SecurityContext, owner: Uuid) -> SecurityContext {
+    if owner.is_nil() {
+        return ctx.clone();
+    }
+    crate::org_scope::acting_in_org(ctx, owner).unwrap_or_else(|_| ctx.clone())
 }
 
 /// Two gear repositories of one tenant may not share a source id: the engine
@@ -940,6 +972,54 @@ impl ConnectorService {
             .ok_or_else(|| anyhow!("connection {id} not found"))
     }
 
+    /// Connection `c`'s token, with the context that holds it: the
+    /// connection's own tenant ([`secret_context`]), then, for a token kept
+    /// before that rule, the caller's home -- where every token used to go,
+    /// so an organization connection a member at home in it made is there
+    /// already, and one in a workspace was kept in its creator's home. That
+    /// second read is the one this service always made, so it reaches nothing
+    /// it did not; it fails quietly (a caller whose home credstore cannot
+    /// resolve, the sandbox before it existed) and the token reads as absent.
+    /// `None` when neither holds it.
+    async fn read_secret(
+        &self,
+        ctx: &SecurityContext,
+        c: &Connection,
+        key: &SecretRef,
+    ) -> anyhow::Result<Option<(SecurityContext, GetSecretResponse)>> {
+        let home = secret_context(ctx, c.owner_tenant_id);
+        let found = self
+            .credstore
+            .get(&home, key)
+            .await
+            .map_err(|e| anyhow!("credstore: {e}"))?;
+        if let Some(secret) = found {
+            // Inherited from the caller's home -- a platform administrator's
+            // `shared` token, kept in the root before -- it is rewritten there.
+            let holder =
+                if secret.is_inherited && secret.owner_tenant_id.0 == ctx.subject_tenant_id() {
+                    ctx.clone()
+                } else {
+                    home
+                };
+            return Ok(Some((holder, secret)));
+        }
+        if home.subject_tenant_id() == ctx.subject_tenant_id() {
+            return Ok(None);
+        }
+        match self.credstore.get(ctx, key).await {
+            Ok(found) => Ok(found.map(|secret| (ctx.clone(), secret))),
+            Err(error) => {
+                tracing::debug!(
+                    connection = %c.id,
+                    "studio-connector: no token in the connection's tenant, and the caller's \
+                     home could not be read for an older one ({error})"
+                );
+                Ok(None)
+            }
+        }
+    }
+
     /// Assemble driver credentials for a stored connection.
     async fn auth(&self, ctx: &SecurityContext, c: &Connection) -> anyhow::Result<ConnectionAuth> {
         let base_url = direct_base_url(self.driver(&c.provider)?.as_ref(), &c.base_url, &c.options);
@@ -952,11 +1032,9 @@ impl ConnectorService {
         }
         let key = SecretRef::new(&c.secret_ref)
             .map_err(|e| anyhow!("bad secret reference '{}': {e}", c.secret_ref))?;
-        let secret = self
-            .credstore
-            .get(ctx, &key)
-            .await
-            .map_err(|e| anyhow!("credstore: {e}"))?
+        let (holder, secret) = self
+            .read_secret(ctx, c, &key)
+            .await?
             .ok_or_else(|| anyhow!(unreadable_token(c)))?;
         let stored = String::from_utf8(secret.value.as_bytes().to_vec())
             .context("stored token is not valid UTF-8")?;
@@ -966,10 +1044,11 @@ impl ConnectorService {
         if let Some(rotated) = access.rotated {
             // The provider made the stored token unusable when it handed out
             // this one, so a failed write here loses the connection: say so
-            // rather than carry on with a call that works only once.
+            // rather than carry on with a call that works only once. Kept
+            // where it was read from.
             self.credstore
                 .put(
-                    ctx,
+                    &holder,
                     &key,
                     SecretValue::new(rotated.into_bytes()),
                     ConnectionScope::parse(&c.scope)?.sharing(),
@@ -1097,9 +1176,11 @@ impl ConnectorService {
         if !token.is_empty() {
             let key =
                 SecretRef::new(&secret_ref).map_err(|e| anyhow!("bad secret reference: {e}"))?;
+            // In the owner's tenant ([`secret_context`]), whose catalogue was
+            // just read as the caller.
             self.credstore
                 .create(
-                    ctx,
+                    &secret_context(ctx, owner_tenant),
                     &key,
                     SecretValue::new(token.as_bytes().to_vec()),
                     scope.sharing(),
@@ -1333,17 +1414,27 @@ impl ConnectorService {
         let removed = catalogue.items.remove(pos);
         self.store(ctx, owner, &catalogue).await?;
         // Best-effort: an orphaned secret is harmless, a failed delete of the
-        // catalogue entry would not be.
-        if let Ok(key) = SecretRef::new(&removed.secret_ref)
-            && let Err(e) = self
+        // catalogue entry would not be. Where `read_secret` would find it: the
+        // connection's tenant, else (a token kept before that) the caller's
+        // home.
+        if let Ok(key) = SecretRef::new(&removed.secret_ref) {
+            let home = secret_context(ctx, owner);
+            let mut deleted = self
                 .credstore
-                .delete(ctx, &key, WritePrecondition::Exists)
-                .await
-        {
-            tracing::warn!(
-                reference = %removed.secret_ref,
-                "studio-connector: connection removed but its token could not be deleted ({e})"
-            );
+                .delete(&home, &key, WritePrecondition::Exists)
+                .await;
+            if deleted.is_err() && home.subject_tenant_id() != ctx.subject_tenant_id() {
+                deleted = self
+                    .credstore
+                    .delete(ctx, &key, WritePrecondition::Exists)
+                    .await;
+            }
+            if let Err(e) = deleted {
+                tracing::warn!(
+                    reference = %removed.secret_ref,
+                    "studio-connector: connection removed but its token could not be deleted ({e})"
+                );
+            }
         }
         Ok(true)
     }
@@ -1487,9 +1578,15 @@ impl ConnectorService {
             // If-Match:* overwrites whichever generation holds the reference —
             // the SDK's documented rewrite path — so the reference itself, and
             // therefore every source pointing at it, survives the rotation.
+            // Rewritten where it is kept: the connection's tenant, or the
+            // caller's home for a token kept there before (`read_secret`).
+            let holder = match self.read_secret(ctx, &existing, &key).await? {
+                Some((holder, _)) => holder,
+                None => secret_context(ctx, existing.owner_tenant_id),
+            };
             self.credstore
                 .put(
-                    ctx,
+                    &holder,
                     &key,
                     SecretValue::new(token.into_bytes()),
                     scope.sharing(),
@@ -3939,3 +4036,7 @@ mod connections_list_tests;
 #[cfg(test)]
 #[path = "platform_auth_tests.rs"]
 mod platform_auth_tests;
+
+#[cfg(test)]
+#[path = "secret_tenant_tests.rs"]
+mod secret_tenant_tests;

@@ -1188,6 +1188,19 @@ request	POST /studio-user/v1/resolve	subject	String	required
 request	POST /studio-user/v1/users/{}/aliases	confidence	String	optional
 request	POST /studio-user/v1/users/{}/aliases	external_id	String	required
 request	POST /studio-user/v1/users/{}/aliases	kind	String	required
+request	POST /studio-vendor-code/v1/shares	company_organization_id	Uuid	required
+request	POST /studio-vendor-code/v1/shares	parts	Vec<{}>	required
+request	POST /studio-vendor-code/v1/shares	parts.kind	String	required
+request	POST /studio-vendor-code/v1/shares	parts.repository	{}	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.connection_id	Uuid	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.full_path	String	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.git_ref	String	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.name	String	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.target	{}	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.target.connection_id	Uuid	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.target.repository	String	optional
+request	POST /studio-vendor-code/v1/shares	parts.repository.target.tenant	Uuid	optional
+request	POST /studio-vendor-code/v1/shares	project_id	Uuid	required
 request	POST /studio-vendor-code/v1/snapshots	company	String	optional
 request	POST /studio-vendor-code/v1/snapshots	git_ref	String	required
 request	POST /studio-vendor-code/v1/snapshots	label	String	optional
@@ -1587,6 +1600,17 @@ request	PUT /studio-user/v1/users/{}/memberships/{}	directory.title	String	optio
 request	PUT /studio-user/v1/users/{}/memberships/{}	role	String	required
 request	PUT /studio-user/v1/users/{}/memberships/{}	source	String	optional
 request	PUT /studio-user/v1/users/{}/memberships/{}	status	String	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts	Vec<{}>	required
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.kind	String	required
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository	{}	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.connection_id	Uuid	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.full_path	String	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.git_ref	String	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.name	String	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.target	{}	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.target.connection_id	Uuid	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.target.repository	String	optional
+request	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository.target.tenant	Uuid	optional
 response	DELETE /studio-components-catalog/v1/registry/gear-repository	gear_repository	{}	optional
 response	DELETE /studio-components-catalog/v1/registry/gear-repository	gear_repository.branch	String	optional
 response	DELETE /studio-components-catalog/v1/registry/gear-repository	gear_repository.connection_id	Uuid	optional
@@ -2607,6 +2631,106 @@ response	GET /studio-connector/v1/sources/{}/sharing	open_pull_request.url	Strin
 response	GET /studio-connector/v1/sources/{}/sharing	pull_requests	bool	always
 response	GET /studio-connector/v1/sources/{}/sharing	share_mode	String	always
 response	GET /studio-connector/v1/sources/{}/sharing	source	String	always
+response	GET /studio-dependency-map/v1/map	edges	Vec<{}>	always
+response	GET /studio-dependency-map/v1/map	edges.from	String	always
+response	GET /studio-dependency-map/v1/map	edges.kind	String	always
+response	GET /studio-dependency-map/v1/map	edges.to	String	always
+response	GET /studio-dependency-map/v1/map	edges.via	String	always
+response	GET /studio-dependency-map/v1/map	nodes	Vec<{}>	always
+response	GET /studio-dependency-map/v1/map	nodes.build	Vec<{}>	always
+response	GET /studio-dependency-map/v1/map	nodes.build.path	String	always
+response	GET /studio-dependency-map/v1/map	nodes.build.repo	String	always
+response	GET /studio-dependency-map/v1/map	nodes.build.role	String	always
+response	GET /studio-dependency-map/v1/map	nodes.deploy	Vec<{}>	always
+response	GET /studio-dependency-map/v1/map	nodes.deploy.path	String	always
+response	GET /studio-dependency-map/v1/map	nodes.deploy.repo	String	always
+response	GET /studio-dependency-map/v1/map	nodes.deploy.role	String	always
+response	GET /studio-dependency-map/v1/map	nodes.description	String	optional
+response	GET /studio-dependency-map/v1/map	nodes.environments	Vec<String>	always
+response	GET /studio-dependency-map/v1/map	nodes.external	Vec<String>	always
+response	GET /studio-dependency-map/v1/map	nodes.external_count	u32	always
+response	GET /studio-dependency-map/v1/map	nodes.facts	Vec<String>	always
+response	GET /studio-dependency-map/v1/map	nodes.files	Vec<{}>	always
+response	GET /studio-dependency-map/v1/map	nodes.files.path	String	always
+response	GET /studio-dependency-map/v1/map	nodes.files.repo	String	always
+response	GET /studio-dependency-map/v1/map	nodes.files.role	String	always
+response	GET /studio-dependency-map/v1/map	nodes.id	String	always
+response	GET /studio-dependency-map/v1/map	nodes.kind	String	always
+response	GET /studio-dependency-map/v1/map	nodes.name	String	always
+response	GET /studio-dependency-map/v1/map	nodes.path	String	always
+response	GET /studio-dependency-map/v1/map	nodes.repo	String	always
+response	GET /studio-dependency-map/v1/map	nodes.stack	Vec<String>	always
+response	GET /studio-dependency-map/v1/map	project_id	String	always
+response	GET /studio-dependency-map/v1/map	repositories	Vec<{}>	always
+response	GET /studio-dependency-map/v1/map	repositories.commit	String	optional
+response	GET /studio-dependency-map/v1/map	repositories.dir	String	always
+response	GET /studio-dependency-map/v1/map	repositories.full_path	String	always
+response	GET /studio-dependency-map/v1/map	repositories.synced	bool	always
+response	GET /studio-dependency-map/v1/map	repositories.truncated	bool	always
+response	GET /studio-dependency-map/v1/map	summary	{}	optional
+response	GET /studio-dependency-map/v1/map	summary.docs	Vec<{}>	optional
+response	GET /studio-dependency-map/v1/map	summary.docs.path	String	optional
+response	GET /studio-dependency-map/v1/map	summary.docs.repo	String	optional
+response	GET /studio-dependency-map/v1/map	summary.docs.role	String	optional
+response	GET /studio-dependency-map/v1/map	summary.source	{}	optional
+response	GET /studio-dependency-map/v1/map	summary.source.path	String	optional
+response	GET /studio-dependency-map/v1/map	summary.source.repo	String	optional
+response	GET /studio-dependency-map/v1/map	summary.source.role	String	optional
+response	GET /studio-dependency-map/v1/map	summary.text	String	optional
+response	GET /studio-dependency-map/v1/map	summary.title	String	optional
+response	GET /studio-dependency-map/v1/node	edges	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	edges.from	String	always
+response	GET /studio-dependency-map/v1/node	edges.kind	String	always
+response	GET /studio-dependency-map/v1/node	edges.to	String	always
+response	GET /studio-dependency-map/v1/node	edges.via	String	always
+response	GET /studio-dependency-map/v1/node	neighbors	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	neighbors.build	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	neighbors.build.path	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.build.repo	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.build.role	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.deploy	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	neighbors.deploy.path	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.deploy.repo	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.deploy.role	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.description	String	optional
+response	GET /studio-dependency-map/v1/node	neighbors.environments	Vec<String>	always
+response	GET /studio-dependency-map/v1/node	neighbors.external	Vec<String>	always
+response	GET /studio-dependency-map/v1/node	neighbors.external_count	u32	always
+response	GET /studio-dependency-map/v1/node	neighbors.facts	Vec<String>	always
+response	GET /studio-dependency-map/v1/node	neighbors.files	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	neighbors.files.path	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.files.repo	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.files.role	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.id	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.kind	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.name	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.path	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.repo	String	always
+response	GET /studio-dependency-map/v1/node	neighbors.stack	Vec<String>	always
+response	GET /studio-dependency-map/v1/node	node	{}	always
+response	GET /studio-dependency-map/v1/node	node.build	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	node.build.path	String	always
+response	GET /studio-dependency-map/v1/node	node.build.repo	String	always
+response	GET /studio-dependency-map/v1/node	node.build.role	String	always
+response	GET /studio-dependency-map/v1/node	node.deploy	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	node.deploy.path	String	always
+response	GET /studio-dependency-map/v1/node	node.deploy.repo	String	always
+response	GET /studio-dependency-map/v1/node	node.deploy.role	String	always
+response	GET /studio-dependency-map/v1/node	node.description	String	optional
+response	GET /studio-dependency-map/v1/node	node.environments	Vec<String>	always
+response	GET /studio-dependency-map/v1/node	node.external	Vec<String>	always
+response	GET /studio-dependency-map/v1/node	node.external_count	u32	always
+response	GET /studio-dependency-map/v1/node	node.facts	Vec<String>	always
+response	GET /studio-dependency-map/v1/node	node.files	Vec<{}>	always
+response	GET /studio-dependency-map/v1/node	node.files.path	String	always
+response	GET /studio-dependency-map/v1/node	node.files.repo	String	always
+response	GET /studio-dependency-map/v1/node	node.files.role	String	always
+response	GET /studio-dependency-map/v1/node	node.id	String	always
+response	GET /studio-dependency-map/v1/node	node.kind	String	always
+response	GET /studio-dependency-map/v1/node	node.name	String	always
+response	GET /studio-dependency-map/v1/node	node.path	String	always
+response	GET /studio-dependency-map/v1/node	node.repo	String	always
+response	GET /studio-dependency-map/v1/node	node.stack	Vec<String>	always
 response	GET /studio-documents/v1/application-parts	items	Vec<{}>	always
 response	GET /studio-documents/v1/application-parts	items.boundary	String	optional
 response	GET /studio-documents/v1/application-parts	items.description_path	String	optional
@@ -3573,6 +3697,7 @@ response	GET /studio-documents/v1/spec-rows	items.checked_at	String	optional
 response	GET /studio-documents/v1/spec-rows	items.confidence	f64	optional
 response	GET /studio-documents/v1/spec-rows	items.conforms	bool	optional
 response	GET /studio-documents/v1/spec-rows	items.findings	u32	always
+response	GET /studio-documents/v1/spec-rows	items.history	bool	always
 response	GET /studio-documents/v1/spec-rows	items.id	String	always
 response	GET /studio-documents/v1/spec-rows	items.name	String	always
 response	GET /studio-documents/v1/spec-rows	items.node_id	String	optional
@@ -3596,6 +3721,7 @@ response	GET /studio-documents/v1/spec-rows	total	u32	always
 response	GET /studio-documents/v1/specs-per-source	files_known	bool	always
 response	GET /studio-documents/v1/specs-per-source	items	Vec<{}>	always
 response	GET /studio-documents/v1/specs-per-source	items.doc_files	u32	always
+response	GET /studio-documents/v1/specs-per-source	items.history	u32	always
 response	GET /studio-documents/v1/specs-per-source	items.repo	String	always
 response	GET /studio-documents/v1/specs-per-source	items.specs	u32	always
 response	GET /studio-documents/v1/specs-per-source	total	u32	always
@@ -3619,6 +3745,7 @@ response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.confiden
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.conforms	bool	optional
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.content_sha	String	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.created_at	String	always
+response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.history	bool	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.id	Uuid	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.inherited	bool	always
 response	GET /studio-documents/v1/workspaces/{}/document-bindings	items.node_id	String	always
@@ -3690,6 +3817,7 @@ response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	it
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.conforms	bool	optional
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.content_sha	String	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.created_at	String	always
+response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.history	bool	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.id	Uuid	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.inherited	bool	always
 response	GET /studio-documents/v1/workspaces/{}/projects/{}/document-bindings	items.node_id	String	always
@@ -7191,6 +7319,110 @@ response	GET /studio-user/v1/users/{}/memberships	items.source	String	always
 response	GET /studio-user/v1/users/{}/memberships	items.status	String	always
 response	GET /studio-user/v1/users/{}/memberships	items.updated_at_epoch_ms	i64	always
 response	GET /studio-user/v1/users/{}/memberships	items.user_id	String	always
+response	GET /studio-vendor-code/v1/share-inbox	items	Vec<{}>	always
+response	GET /studio-vendor-code/v1/share-inbox	items.at	String	always
+response	GET /studio-vendor-code/v1/share-inbox	items.id	String	always
+response	GET /studio-vendor-code/v1/share-inbox	items.parts	Vec<String>	always
+response	GET /studio-vendor-code/v1/share-inbox	items.project_name	String	optional
+response	GET /studio-vendor-code/v1/share-inbox	items.share_id	String	always
+response	GET /studio-vendor-code/v1/share-inbox	items.title	String	always
+response	GET /studio-vendor-code/v1/share-inbox	items.vendor_name	String	optional
+response	GET /studio-vendor-code/v1/share-inbox	items.vendor_organization_id	String	always
+response	GET /studio-vendor-code/v1/share-inbox	total	u32	always
+response	GET /studio-vendor-code/v1/share-invitations	items	Vec<{}>	always
+response	GET /studio-vendor-code/v1/share-invitations	items.answered_at	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.answered_by	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.company_name	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.company_organization_id	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.id	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.invited_at	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.invited_by	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.latest_version	u32	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.linked_project_id	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.parts	Vec<{}>	always
+response	GET /studio-vendor-code/v1/share-invitations	items.parts.git_ref	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.parts.kind	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.parts.name	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.parts.repository	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.project_id	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.project_name	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.revoked_at	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.revoked_by	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.side	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.state	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.updated_at	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.vendor_name	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.vendor_organization_id	String	always
+response	GET /studio-vendor-code/v1/share-invitations	total	u32	always
+response	GET /studio-vendor-code/v1/shares	items	Vec<{}>	always
+response	GET /studio-vendor-code/v1/shares	items.answered_at	String	optional
+response	GET /studio-vendor-code/v1/shares	items.answered_by	String	optional
+response	GET /studio-vendor-code/v1/shares	items.company_name	String	optional
+response	GET /studio-vendor-code/v1/shares	items.company_organization_id	String	always
+response	GET /studio-vendor-code/v1/shares	items.id	String	always
+response	GET /studio-vendor-code/v1/shares	items.invited_at	String	always
+response	GET /studio-vendor-code/v1/shares	items.invited_by	String	always
+response	GET /studio-vendor-code/v1/shares	items.latest_version	u32	optional
+response	GET /studio-vendor-code/v1/shares	items.linked_project_id	String	optional
+response	GET /studio-vendor-code/v1/shares	items.parts	Vec<{}>	always
+response	GET /studio-vendor-code/v1/shares	items.parts.git_ref	String	optional
+response	GET /studio-vendor-code/v1/shares	items.parts.kind	String	always
+response	GET /studio-vendor-code/v1/shares	items.parts.name	String	optional
+response	GET /studio-vendor-code/v1/shares	items.parts.repository	String	optional
+response	GET /studio-vendor-code/v1/shares	items.project_id	String	optional
+response	GET /studio-vendor-code/v1/shares	items.project_name	String	optional
+response	GET /studio-vendor-code/v1/shares	items.revoked_at	String	optional
+response	GET /studio-vendor-code/v1/shares	items.revoked_by	String	optional
+response	GET /studio-vendor-code/v1/shares	items.side	String	always
+response	GET /studio-vendor-code/v1/shares	items.state	String	always
+response	GET /studio-vendor-code/v1/shares	items.updated_at	String	always
+response	GET /studio-vendor-code/v1/shares	items.vendor_name	String	optional
+response	GET /studio-vendor-code/v1/shares	items.vendor_organization_id	String	always
+response	GET /studio-vendor-code/v1/shares	total	u32	always
+response	GET /studio-vendor-code/v1/shares/{}	answered_at	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	answered_by	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	company_name	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	company_organization_id	String	always
+response	GET /studio-vendor-code/v1/shares/{}	id	String	always
+response	GET /studio-vendor-code/v1/shares/{}	invited_at	String	always
+response	GET /studio-vendor-code/v1/shares/{}	invited_by	String	always
+response	GET /studio-vendor-code/v1/shares/{}	latest_version	u32	optional
+response	GET /studio-vendor-code/v1/shares/{}	linked_project_id	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	parts	Vec<{}>	always
+response	GET /studio-vendor-code/v1/shares/{}	parts.git_ref	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	parts.kind	String	always
+response	GET /studio-vendor-code/v1/shares/{}	parts.name	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	parts.repository	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	project_id	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	project_name	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	revoked_at	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	revoked_by	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	side	String	always
+response	GET /studio-vendor-code/v1/shares/{}	state	String	always
+response	GET /studio-vendor-code/v1/shares/{}	updated_at	String	always
+response	GET /studio-vendor-code/v1/shares/{}	vendor_name	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	vendor_organization_id	String	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	items	Vec<{}>	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.created_at	String	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.error	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.finished_at	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.number	u32	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts	Vec<{}>	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.artifact_id	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.branch	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.commit	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.content_hash	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.error	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.files	u32	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.git_ref	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.kind	String	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.run_id	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.source_commit	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.source_repository	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.state	String	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.target_repository	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/versions	items.state	String	always
+response	GET /studio-vendor-code/v1/shares/{}/versions	total	u32	always
 response	GET /studio-vendor-code/v1/snapshots	items	Vec<{}>	always
 response	GET /studio-vendor-code/v1/snapshots	items.already_published	bool	optional
 response	GET /studio-vendor-code/v1/snapshots	items.branch	String	optional
@@ -7833,6 +8065,7 @@ response	POST /studio-documents/v1/document-bindings/confirm	confirmed.confidenc
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.conforms	bool	optional
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.content_sha	String	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.created_at	String	always
+response	POST /studio-documents/v1/document-bindings/confirm	confirmed.history	bool	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.id	Uuid	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.inherited	bool	always
 response	POST /studio-documents/v1/document-bindings/confirm	confirmed.node_id	String	always
@@ -8217,6 +8450,7 @@ response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	item
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.conforms	bool	optional
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.content_sha	String	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.created_at	String	always
+response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.history	bool	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.id	Uuid	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.inherited	bool	always
 response	POST /studio-documents/v1/workspaces/{}/document-bindings/classify	items.node_id	String	always
@@ -8273,6 +8507,7 @@ response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/c
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.conforms	bool	optional
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.content_sha	String	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.created_at	String	always
+response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.history	bool	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.id	Uuid	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.inherited	bool	always
 response	POST /studio-documents/v1/workspaces/{}/projects/{}/document-bindings/classify	items.node_id	String	always
@@ -10049,6 +10284,117 @@ response	POST /studio-user/v1/users/{}/aliases	aliases.external_id	String	always
 response	POST /studio-user/v1/users/{}/aliases	aliases.kind	String	always
 response	POST /studio-user/v1/users/{}/aliases	outcome	String	always
 response	POST /studio-user/v1/users/{}/aliases	reason	String	optional
+response	POST /studio-vendor-code/v1/shares	answered_at	String	optional
+response	POST /studio-vendor-code/v1/shares	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares	company_name	String	optional
+response	POST /studio-vendor-code/v1/shares	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares	id	String	always
+response	POST /studio-vendor-code/v1/shares	invited_at	String	always
+response	POST /studio-vendor-code/v1/shares	invited_by	String	always
+response	POST /studio-vendor-code/v1/shares	latest_version	u32	optional
+response	POST /studio-vendor-code/v1/shares	linked_project_id	String	optional
+response	POST /studio-vendor-code/v1/shares	parts	Vec<{}>	always
+response	POST /studio-vendor-code/v1/shares	parts.git_ref	String	optional
+response	POST /studio-vendor-code/v1/shares	parts.kind	String	always
+response	POST /studio-vendor-code/v1/shares	parts.name	String	optional
+response	POST /studio-vendor-code/v1/shares	parts.repository	String	optional
+response	POST /studio-vendor-code/v1/shares	project_id	String	optional
+response	POST /studio-vendor-code/v1/shares	project_name	String	optional
+response	POST /studio-vendor-code/v1/shares	revoked_at	String	optional
+response	POST /studio-vendor-code/v1/shares	revoked_by	String	optional
+response	POST /studio-vendor-code/v1/shares	side	String	always
+response	POST /studio-vendor-code/v1/shares	state	String	always
+response	POST /studio-vendor-code/v1/shares	updated_at	String	always
+response	POST /studio-vendor-code/v1/shares	vendor_name	String	optional
+response	POST /studio-vendor-code/v1/shares	vendor_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	answered_at	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	company_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	invited_at	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	invited_by	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	latest_version	u32	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	linked_project_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	parts	Vec<{}>	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	parts.git_ref	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	parts.kind	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	parts.name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	parts.repository	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	project_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	project_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	revoked_at	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	revoked_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	side	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	state	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	updated_at	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	vendor_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	vendor_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	answered_at	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	company_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	invited_at	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	invited_by	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	latest_version	u32	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	linked_project_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	parts	Vec<{}>	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	parts.git_ref	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	parts.kind	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	parts.name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	parts.repository	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	project_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	project_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	revoked_at	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	revoked_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	side	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	state	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	updated_at	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	vendor_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	vendor_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	answered_at	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	answered_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	company_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	invited_at	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	invited_by	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	latest_version	u32	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	linked_project_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	parts	Vec<{}>	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	parts.git_ref	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	parts.kind	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	parts.name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	parts.repository	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	project_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	project_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	revoked_at	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	revoked_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	side	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	state	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	updated_at	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	vendor_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	vendor_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/versions	created_at	String	always
+response	POST /studio-vendor-code/v1/shares/{}/versions	error	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	finished_at	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	number	u32	always
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts	Vec<{}>	always
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.artifact_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.branch	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.commit	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.content_hash	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.error	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.files	u32	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.git_ref	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.kind	String	always
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.run_id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.source_commit	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.source_repository	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.state	String	always
+response	POST /studio-vendor-code/v1/shares/{}/versions	parts.target_repository	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/versions	state	String	always
 response	POST /studio-vendor-code/v1/snapshots	run_id	String	always
 response	POST /studio-vendor-code/v1/snapshots	status	String	always
 response	PUT /studio-components-catalog/v1/field-schemas/{}	instance_id	String	always
@@ -10149,6 +10495,7 @@ response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	confidence	
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	conforms	bool	optional
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	content_sha	String	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	created_at	String	always
+response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	history	bool	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	id	Uuid	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	inherited	bool	always
 response	PUT /studio-documents/v1/workspaces/{}/document-bindings/{}	node_id	String	always
@@ -10915,6 +11262,29 @@ response	PUT /studio-user/v1/users/{}/memberships/{}	source	String	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	status	String	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	updated_at_epoch_ms	i64	always
 response	PUT /studio-user/v1/users/{}/memberships/{}	user_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	answered_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	answered_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	company_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	company_organization_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	invited_at	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	invited_by	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	latest_version	u32	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	linked_project_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	parts	Vec<{}>	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	parts.git_ref	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	parts.kind	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	parts.name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	project_id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	project_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	revoked_at	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	revoked_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	side	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	state	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	updated_at	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	vendor_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	vendor_organization_id	String	always
 route	DELETE /studio-components-catalog/v1/field-schemas/{}
 route	DELETE /studio-components-catalog/v1/registry/gear-repository
 route	DELETE /studio-connector/v1/connections/{}
@@ -11009,6 +11379,8 @@ route	GET /studio-connector/v1/git-space-requests
 route	GET /studio-connector/v1/git-space-settings
 route	GET /studio-connector/v1/providers
 route	GET /studio-connector/v1/sources/{}/sharing
+route	GET /studio-dependency-map/v1/map
+route	GET /studio-dependency-map/v1/node
 route	GET /studio-documents/v1/application-parts
 route	GET /studio-documents/v1/decisions
 route	GET /studio-documents/v1/delivery-scopes
@@ -11258,6 +11630,11 @@ route	GET /studio-user/v1/platform/roles
 route	GET /studio-user/v1/platform/terms
 route	GET /studio-user/v1/users/{}
 route	GET /studio-user/v1/users/{}/memberships
+route	GET /studio-vendor-code/v1/share-inbox
+route	GET /studio-vendor-code/v1/share-invitations
+route	GET /studio-vendor-code/v1/shares
+route	GET /studio-vendor-code/v1/shares/{}
+route	GET /studio-vendor-code/v1/shares/{}/versions
 route	GET /studio-vendor-code/v1/snapshots
 route	GET <dynamic@src/studio_session/rest.rs>
 route	PATCH /studio-connector/v1/connections/{}
@@ -11468,6 +11845,11 @@ route	POST /studio-user/v1/platform/grants
 route	POST /studio-user/v1/platform/terms
 route	POST /studio-user/v1/resolve
 route	POST /studio-user/v1/users/{}/aliases
+route	POST /studio-vendor-code/v1/shares
+route	POST /studio-vendor-code/v1/shares/{}/accept
+route	POST /studio-vendor-code/v1/shares/{}/decline
+route	POST /studio-vendor-code/v1/shares/{}/revoke
+route	POST /studio-vendor-code/v1/shares/{}/versions
 route	POST /studio-vendor-code/v1/snapshots
 route	POST <dynamic@src/studio_session/rest.rs>
 route	POST <dynamic@src/studio_theia/rest.rs>
@@ -11537,3 +11919,4 @@ route	PUT /studio-user/v1/me/inbox-marks
 route	PUT /studio-user/v1/me/ui-preferences
 route	PUT /studio-user/v1/platform/roles/{}
 route	PUT /studio-user/v1/users/{}/memberships/{}
+route	PUT /studio-vendor-code/v1/shares/{}/parts

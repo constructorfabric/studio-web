@@ -40,7 +40,7 @@ pub async fn pending(api: &Api) -> Result<Vec<Value>, ToolError> {
 /// The Inbox's title of one request.
 pub fn title(request: &Value) -> String {
     format!(
-        "Approve a Git space for {} (Admin › Organizations)",
+        "Approve a Git space for {} (Admin › Git spaces)",
         text(request, "organization_name")
     )
 }
@@ -90,7 +90,7 @@ mod tests {
         assert_eq!(items[0]["key"], "git-space:o1@2026-12-15T10:00:00Z");
         assert_eq!(
             items[0]["title"],
-            "Approve a Git space for Acme (Admin › Organizations)"
+            "Approve a Git space for Acme (Admin › Git spaces)"
         );
         assert_eq!(items[0]["act"]["tool"], "git_space_decide");
         assert_eq!(items[0]["act"]["arguments"]["decision"], "approve");

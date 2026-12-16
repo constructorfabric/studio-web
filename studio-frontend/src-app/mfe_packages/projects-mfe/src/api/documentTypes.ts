@@ -161,6 +161,11 @@ export interface SpecRowDto {
    */
   auto_confirmed?: boolean;
   /**
+   * A repository file a spec layout keeps as history (an OpenSpec archive): a change already
+   * applied, shown and marked, never counted among the specs. Absent from a server before it.
+   */
+  history?: boolean;
+  /**
    * RFC 3339 time of the newest verdict from ANY detector, `bloat` and
    * `traceability` included. Null with `findings > 0` means checked before
    * verdicts were dated: read `findings` first.
@@ -201,8 +206,13 @@ export interface SpecRowListDto {
 export interface SpecsPerSourceDto {
   /** The repo node's instance id. */
   repo: string;
-  /** Files somebody decided are documents. */
+  /** Files somebody decided are documents, history not among them. */
   specs: number;
+  /**
+   * Decided documents a spec layout keeps as history (an OpenSpec archive): shown, never counted
+   * among `specs`. Absent from a server before it.
+   */
+  history?: number;
   /**
    * Its doc files, whatever they turned out to be: a documentation extension, outside tool
    * configuration and a kit's templates. Absent from a server that does not count them.

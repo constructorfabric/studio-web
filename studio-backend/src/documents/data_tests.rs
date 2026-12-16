@@ -601,12 +601,19 @@ fn spec_layout(ws: Uuid, p: Uuid, other: Uuid) -> Vec<document_binding::Model> {
         bound("adr", "docs/adr/0001-pg.md", Some(p), "manual"),
         // A guess is writing, not a spec.
         bound("guess", "docs/guide.md", Some(p), "detected"),
-        // The archive is history: writing, never a spec.
+        // The archive is history: bound by the layout, counted as history
+        // and never as a spec. Its task list is writing, and neither.
         bound(
             "archived",
-            "openspec/changes/archive/2025-01-01-add-2fa/proposal.md",
+            "openspec/changes/archive/2025-01-01-add-2fa/tasks.md",
             Some(p),
             "not_a_document",
+        ),
+        bound(
+            "archived-spec",
+            "openspec/changes/archive/2025-01-01-add-2fa/specs/auth/spec.md",
+            Some(p),
+            "confirmed",
         ),
         // Tool configuration and a kit's scaffolding are neither.
         bound(
@@ -638,7 +645,12 @@ fn counted_whole(rows: &[document_binding::Model]) -> super::service::SourceCoun
             out.doc_files.insert(b.node_id.clone());
         }
         if matches!(b.state.as_str(), "confirmed" | "manual") {
-            *out.decided.entry(b.node_id.clone()).or_default() += 1;
+            let into = if super::classify::is_history_path(&b.path) {
+                &mut out.history
+            } else {
+                &mut out.decided
+            };
+            *into.entry(b.node_id.clone()).or_default() += 1;
         }
     }
     out
@@ -668,7 +680,7 @@ async fn keys_count_as_rows_did(data: &DocumentsData, ws: Uuid, p: Uuid) {
     let counting = super::service::SourceCounting::of(&keys);
     assert_eq!(
         counting.files(),
-        ["adr", "archived", "guess", "spec"],
+        ["adr", "archived", "archived-spec", "guess", "spec"],
         "decided files and prose files, each once"
     );
     let repo_of: std::collections::HashMap<String, String> = [
@@ -676,22 +688,35 @@ async fn keys_count_as_rows_did(data: &DocumentsData, ws: Uuid, p: Uuid) {
         ("adr", "repo-a"),
         ("guess", "repo-b"),
         ("archived", "repo-b"),
+        ("archived-spec", "repo-b"),
         ("tool", "repo-b"),
     ]
     .into_iter()
     .map(|(n, r)| (n.to_string(), r.to_string()))
     .collect();
     let per = counting.per_repository(&repo_of);
+    let counts = |specs, history, doc_files| super::service::RepositoryCounts {
+        specs,
+        history,
+        doc_files,
+    };
     assert_eq!(
         per.get("repo-a"),
-        Some(&(3, 2)),
+        Some(&counts(3, 0, 2)),
         "a convention-confirmed spec counts, once per decision; a manual one too"
     );
     assert_eq!(
         per.get("repo-b"),
-        Some(&(0, 2)),
-        "a guess and the archive are writing, not specs; tooling is neither"
+        Some(&counts(0, 1, 3)),
+        "a guess and the archive's task list are writing, not specs; an archived \
+         spec is history, not a spec; tooling is neither"
     );
+    assert_eq!(
+        counting.history.get("archived-spec"),
+        Some(&1),
+        "an archived spec is history"
+    );
+    assert_eq!(counting.decided.get("archived-spec"), None);
     assert_eq!(per.len(), 2);
 
     let everything = data

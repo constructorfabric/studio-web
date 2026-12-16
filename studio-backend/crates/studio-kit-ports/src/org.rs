@@ -50,3 +50,22 @@ pub trait OrganizationVendors: Send + Sync {
         tenant: Uuid,
     ) -> anyhow::Result<Option<(Uuid, bool)>>;
 }
+
+/// What a kit's gear may know of an organization, read as Studio rather than
+/// as the caller (a vendor shares a project with a company it does not
+/// reach, ADR-0086), and whether the caller owns one. Filled by the core's
+/// studio-organizations.
+#[async_trait::async_trait]
+pub trait OrganizationDirectory: Send + Sync {
+    /// Organization `org`'s name; `None` when `org` is no organization of
+    /// this installation (a workspace, a project, nothing).
+    async fn organization(&self, org: Uuid) -> anyhow::Result<Option<String>>;
+
+    /// Tenant `tenant`'s name (an organization, a workspace, a project);
+    /// `None` when there is none.
+    async fn name_of(&self, tenant: Uuid) -> anyhow::Result<Option<String>>;
+
+    /// Whether the caller is an owner of organization `org` (or a platform
+    /// administrator).
+    async fn is_owner(&self, ctx: &SecurityContext, org: Uuid) -> bool;
+}

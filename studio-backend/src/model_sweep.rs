@@ -91,11 +91,41 @@ pub fn start(am: Arc<dyn AccountManagementClient>, root: Uuid, after: Duration) 
     });
 }
 
-async fn children(
+/// The children of `parent`, every page (up to 50), read as `ctx`. Past
+/// the bound the list is cut short and still answered: the sweep is a
+/// best-effort walk.
+pub(crate) async fn children(
     am: &dyn AccountManagementClient,
     ctx: &SecurityContext,
     parent: Uuid,
 ) -> anyhow::Result<Vec<Uuid>> {
+    Ok(children_paged(am, ctx, parent).await?.0)
+}
+
+/// The children of `parent`, read as `ctx`, refused when they run past the
+/// same bound: for a check that must see every child (a platform shelf
+/// kit's slug against every organization's shelf, #1156), a partial list
+/// is no answer.
+pub(crate) async fn every_child(
+    am: &dyn AccountManagementClient,
+    ctx: &SecurityContext,
+    parent: Uuid,
+) -> anyhow::Result<Vec<Uuid>> {
+    let (out, complete) = children_paged(am, ctx, parent).await?;
+    anyhow::ensure!(
+        complete,
+        "{parent} has more children than one walk reads ({} so far)",
+        out.len()
+    );
+    Ok(out)
+}
+
+/// The children of `parent` up to the bound, and whether that was all.
+async fn children_paged(
+    am: &dyn AccountManagementClient,
+    ctx: &SecurityContext,
+    parent: Uuid,
+) -> anyhow::Result<(Vec<Uuid>, bool)> {
     const MAX_PAGES: usize = 50;
     let mut out = Vec::new();
     let mut query = ODataQuery::default();
@@ -106,13 +136,13 @@ async fn children(
             .map_err(|e| anyhow::anyhow!("listing the children of {parent}: {e}"))?;
         out.extend(page.items.into_iter().map(|t| t.id.0));
         let Some(next) = page.page_info.next_cursor else {
-            return Ok(out);
+            return Ok((out, true));
         };
         query = ODataQuery::default().with_cursor(
             CursorV1::decode(&next).map_err(|e| anyhow::anyhow!("undecodable cursor: {e}"))?,
         );
     }
-    Ok(out)
+    Ok((out, false))
 }
 
 /// Walk the tree: every organization under `root` (and the root itself, the

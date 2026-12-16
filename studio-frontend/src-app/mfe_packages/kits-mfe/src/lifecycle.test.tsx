@@ -69,6 +69,10 @@ describe('blank-mfe lifecycle', () => {
     getServiceMock.mockReturnValue({
       getStatus: { type: 'status' },
       platformShelf: { fetch: () => Promise.resolve({ items: [], total: 0 }) },
+      // Platform › Kits reads what is installed without an organization too.
+      installed: () => ({
+        fetch: () => Promise.resolve({ organization_id: 'root', base: [], organization: [], project: [], effective: [] }),
+      }),
     });
     useScreenTranslationsMock.mockReturnValue({ t: Object.assign((key: string) => key, { count: (key: string) => key }), loading: false });
     useApiQueryMock.mockReturnValue({
