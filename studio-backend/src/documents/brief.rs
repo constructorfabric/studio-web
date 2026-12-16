@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::spec_model::index::SourceDoc;
 use super::spec_model::requirements::requirements;
-use crate::llm_proxy::port::CompletionRequest;
+use studio_kit_ports::models::CompletionRequest;
 
 /// One requirement that differs between two versions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

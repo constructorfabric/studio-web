@@ -1393,6 +1393,6 @@ gears:
   # Every call goes out on the CALLER's key: their profile key, else an AI
   # connection they reach (personal, workspace, organization). No key lives
   # here and none is seeded from the environment. `providers` (defaults in
-  # src/llm_proxy/providers.rs) may override a provider's chat_model.
+  # kits/assistant/backend/src/providers.rs) may override a provider's chat_model.
   studio-llm-proxy:
     config: {}

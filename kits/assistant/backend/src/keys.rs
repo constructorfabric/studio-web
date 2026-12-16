@@ -32,7 +32,7 @@
 //! it owns the catalogue and reads each token as the caller, so a connection
 //! the caller may not read is skipped.
 //!
-//! [`ConnectorService::model_key_for`]: crate::connectors::sdk::ConnectorService::model_key_for
+//! [`ConnectorService::model_key_for`]: studio_kit_ports::connectors::ModelKeys::model_key_for
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -48,8 +48,8 @@ use super::port::profile_key_id;
 use super::providers::{
     KeySource, OPTION_MODEL, OfferedKey, ProviderConfig, ProviderKey, scope_of_payer,
 };
-use crate::connectors::sdk::{Connectors, ModelKey, ModelKeyQuery};
-use crate::usage::port::Payer;
+use studio_kit_ports::connectors::{ModelKey, ModelKeyQuery, ModelKeys};
+use studio_kit_ports::metering::Payer;
 
 /// The connector providers whose organization connection the platform's root
 /// holds answers for every organization that keeps none of its own (step 5):
@@ -144,6 +144,23 @@ impl ProfileKeys for CredstoreProfile {
             .await
             .map_err(|e| anyhow::anyhow!("credstore: {e}"))?;
         Ok(secret.and_then(|s| own_value(s.sharing, s.value.as_bytes())))
+    }
+}
+
+/// The core's AI connections, through the connector-driver port's
+/// [`ModelKeys`], resolved from the ClientHub when used: an assembly without
+/// studio-connector simply has no connection keys.
+#[derive(Clone)]
+pub struct Connectors(Arc<toolkit::client_hub::ClientHub>);
+
+impl Connectors {
+    pub fn new(hub: Arc<toolkit::client_hub::ClientHub>) -> Self {
+        Self(hub)
+    }
+
+    /// The keys studio-connector published, or `None` before it has.
+    pub fn get(&self) -> Option<Arc<dyn ModelKeys>> {
+        self.0.get::<dyn ModelKeys>().ok()
     }
 }
 
@@ -334,7 +351,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::llm_proxy::providers::default_providers;
+    use crate::providers::default_providers;
 
     fn person() -> SecurityContext {
         SecurityContext::builder()
@@ -467,7 +484,7 @@ mod tests {
         assert!(gateway::accepts("token-factory", "token-factory", &none));
         assert!(!gateway::accepts("openai", "token-factory", &none));
         assert!(!gateway::accepts("anthropic", "token-factory", &none));
-        let gateways = crate::llm_proxy::gateways::parse(
+        let gateways = crate::gateways::parse(
             r#"[{"id": "token-factory", "baseUrl": "https://tf.example.com/v1"},
                 {"id": "acme-llm", "baseUrl": "https://llm.acme.example/v1"}]"#,
         );

@@ -1930,9 +1930,9 @@ impl Quality {
 
     /// The model client, for reading documents into the project domain model on the
     /// caller's key.
-    fn models(&self) -> ApiResult<Arc<dyn crate::llm_proxy::port::ModelProviders>> {
+    fn models(&self) -> ApiResult<Arc<dyn studio_kit_ports::models::ModelProviders>> {
         self.hub
-            .get::<dyn crate::llm_proxy::port::ModelProviders>()
+            .get::<dyn studio_kit_ports::models::ModelProviders>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
@@ -3417,7 +3417,7 @@ async fn start_spec_model_build(
             .any(|k| k.id == key)
     {
         return Err(DocumentsError::invalid_argument()
-            .with_constraint(crate::llm_proxy::port::not_offered(key))
+            .with_constraint(studio_kit_ports::models::not_offered(key))
             .create());
     }
     let (sources, _, coverage) =
@@ -3479,8 +3479,8 @@ pub(super) async fn run_spec_model_build(
         Ok(models) => {
             // The key the person chose for this build, every call of it.
             let models = match build::state(project_id).key {
-                Some(key) => Arc::new(crate::llm_proxy::port::OnKey { inner: models, key })
-                    as Arc<dyn crate::llm_proxy::port::ModelProviders>,
+                Some(key) => Arc::new(studio_kit_ports::models::OnKey { inner: models, key })
+                    as Arc<dyn studio_kit_ports::models::ModelProviders>,
                 None => models,
             };
             read_judge_record(
@@ -3506,7 +3506,7 @@ pub(super) async fn run_spec_model_build(
 async fn read_judge_record(
     service: &Arc<DocumentsService>,
     quality: &Quality,
-    models: &Arc<dyn crate::llm_proxy::port::ModelProviders>,
+    models: &Arc<dyn studio_kit_ports::models::ModelProviders>,
     ctx: &SecurityContext,
     workspace_id: Uuid,
     project_id: Uuid,
@@ -3969,7 +3969,7 @@ async fn judged_candidates(
 /// revisions is asked about once. `Err` is why the build stopped.
 async fn judge_new_candidates(
     service: &DocumentsService,
-    models: &Arc<dyn crate::llm_proxy::port::ModelProviders>,
+    models: &Arc<dyn studio_kit_ports::models::ModelProviders>,
     ctx: &SecurityContext,
     workspace_id: Uuid,
     project_id: Uuid,
@@ -6477,12 +6477,12 @@ async fn analyze_review_brief(
     let request = super::brief::request(&doc.path, doc.doc_type.as_deref(), &doc.text, &changes);
     let answer = match models.complete(&ctx, &request).await {
         Ok(a) => a,
-        Err(crate::llm_proxy::port::CompletionError::NoKey(message)) => {
+        Err(studio_kit_ports::models::CompletionError::NoKey(message)) => {
             return Err(DocumentsError::failed_precondition()
                 .with_precondition_violation("provider_key", message, "PROVIDER_KEY_REQUIRED")
                 .create());
         }
-        Err(crate::llm_proxy::port::CompletionError::Failed(e)) => {
+        Err(studio_kit_ports::models::CompletionError::Failed(e)) => {
             return Err(CanonicalError::service_unavailable()
                 .with_detail(format!("the model could not be asked: {e:#}"))
                 .create());

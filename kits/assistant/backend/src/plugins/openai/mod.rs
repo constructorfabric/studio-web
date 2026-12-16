@@ -6,7 +6,7 @@ use toolkit::Gear;
 use toolkit::context::GearCtx;
 
 use super::connector_drivers::{OPENAI_INSTANCE_ID, OpenAiDriver, hub_link};
-use crate::connectors::sdk::drivers::{ConnectorDriver, register_driver};
+use studio_kit_ports::connectors::{ProviderDriver, register_driver};
 
 /// This driver's section: the vendor studio-connector selects drivers by, and
 /// its priority among them. Each driver keeps its own, because Gearbox reads a
@@ -43,11 +43,11 @@ pub struct OpenAiConnectorPlugin {}
 impl Gear for OpenAiConnectorPlugin {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: Config = ctx.config_or_default()?;
-        let driver: Arc<dyn ConnectorDriver> =
+        let driver: Arc<dyn ProviderDriver> =
             Arc::new(OpenAiDriver::new(hub_link(ctx.client_hub())));
         register_driver(ctx, OPENAI_INSTANCE_ID, &cfg.vendor, cfg.priority, driver).await
     }

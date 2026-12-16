@@ -44,7 +44,7 @@ This README is what you need to work in the directory.
   `cf.studio.product.gear_explanations.v1~`, declared in every
   `config/*.yaml` and written only by this gear, as the service
   (`studio_authz_plugin::GEAR_HELD_METADATA`). A generated one comes from
-  `llm_proxy::port::ModelProviders::complete` on the caller's key.
+  `studio_kit_ports::models::ModelProviders::complete` on the caller's key.
 - Repository writes go through a `connectors::sdk::Repository` opened on a
   connection from [`../connectors`](../connectors); the corpus checkout is
   `connectors::sdk::git_checkout`; the corpus relay reuses

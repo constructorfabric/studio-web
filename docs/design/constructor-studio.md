@@ -381,7 +381,7 @@ Theia AI speaks the OpenAI protocol to any base URL; pointing it at a provider d
 
 ##### Responsibility scope
 
-`studio-backend/src/llm_proxy/`: `/studio-llm/v1/chat/completions`, `/studio-llm/v1/models` and `/studio-llm/v1/client-config` forward verbatim to the configured OpenAI-compatible upstream with the key from config, streaming through; `/studio-llm/v1/providers/{provider}/{*rest}` carries the agents' calls (Anthropic, OpenAI) on the caller's own credstore key, private first and shared second (ADR-0030). It is the only Studio code that calls a model provider: other gears use its `ModelProviders` port (ADR-0039). Linked into every build.
+`kits/assistant/backend/`: `/studio-llm/v1/chat/completions`, `/studio-llm/v1/models` and `/studio-llm/v1/client-config` forward verbatim to the configured OpenAI-compatible upstream with the key from config, streaming through; `/studio-llm/v1/providers/{provider}/{*rest}` carries the agents' calls (Anthropic, OpenAI) on the caller's own credstore key, private first and shared second (ADR-0030). It is the only Studio code that calls a model provider: other gears use its `ModelProviders` port (ADR-0039). Linked into every build.
 
 ##### Responsibility boundaries
 
@@ -1618,7 +1618,7 @@ All inter-gear communication goes through SDK clients on the ClientHub or plugin
 | `studio-session` | `StudioSessionDiscoveryClientV1` | Endpoint and token discovery for the Theia bridge |
 | `studio-theia` | `TheiaControlClientV1` | Control calls into a session, including kit installs |
 | `event-broker` | `event-broker-sdk` | Forwarded Theia events, only with the `theia-event-broker` feature |
-| `studio-llm-proxy` | `llm_proxy::port::ModelProviders` | The Anthropic and OpenAI connector drivers' key test (ADR-0039) |
+| `studio-llm-proxy` | `studio_kit_ports::models::ModelProviders` | The Anthropic and OpenAI connector drivers' key test (ADR-0039) |
 
 **Dependency Rules** (per project conventions):
 - No circular dependencies

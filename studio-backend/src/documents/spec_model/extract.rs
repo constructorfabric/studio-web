@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::llm_proxy::port::CompletionRequest;
+use studio_kit_ports::models::CompletionRequest;
 
 /// Bumped whenever the prompt or the reading changes, so a document is
 /// extracted again rather than served an answer to a different question.

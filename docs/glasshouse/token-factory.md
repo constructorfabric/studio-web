@@ -7,7 +7,7 @@ gateway (OP-2 in [`../glasshouse-plan.md`](../glasshouse-plan.md), WP1).
 
 Studio already has a provider that does not depend on Token Factory's details:
 a **model gateway** connection (`llm-gateway`). How it works is in
-[`studio-backend/src/llm_proxy/README.md`](../../studio-backend/src/llm_proxy/README.md#a-model-gateway-llm-gateway).
+[`kits/assistant/backend/README.md`](../../kits/assistant/backend/README.md#a-model-gateway-llm-gateway).
 In short:
 
 - the installation names the gateway's hosts (`STUDIO_LLM_GATEWAY_HOSTS`, Helm
@@ -37,7 +37,7 @@ configured host, holding only the key and optionally a model. An organization
 owner adds it once (Connections › Add connection › AI › Token Factory), and the
 organization's background pipeline (domain model, mapping) then runs on Token
 Factory's OpenAI-compatible chat with that model. See
-[`studio-backend/src/llm_proxy/README.md`](../../studio-backend/src/llm_proxy/README.md#the-installations-openai-compatible-gateways-studio_llm_gateways).
+[`kits/assistant/backend/README.md`](../../kits/assistant/backend/README.md#the-installations-openai-compatible-gateways-studio_llm_gateways).
 The old `backend.tokenFactory` values (`STUDIO_TOKEN_FACTORY_*`) still work as
 that one entry, and are deprecated.
 

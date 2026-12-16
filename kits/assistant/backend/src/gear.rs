@@ -12,13 +12,16 @@ use uuid::Uuid;
 
 use super::config::LlmProxyConfig;
 use super::gateways;
-use super::keys::{ConnectorKeys, CredstoreProfile, PeopleKeys, ProfileKeys, platform_providers};
+use super::keys::{
+    ConnectorKeys, Connectors, CredstoreProfile, PeopleKeys, ProfileKeys, platform_providers,
+};
 use super::port::ModelProviders;
+use super::providers::WorkspaceAccess;
 use super::providers::{ProviderConfig, Providers, with_gateways};
 use super::rest;
-use crate::connectors::sdk::Connectors;
-use crate::studio_session::sdk::{TenantMembership, WorkspaceAccess};
-use crate::usage::sdk::Usage;
+use studio_kit_ports::composition;
+use studio_kit_ports::gate::gate_api;
+use studio_kit_ports::metering::Usage;
 
 /// Workspace membership, asked of account-management when a request names a
 /// workspace. Resolved per use: Studio gears share one crate, so `deps` cannot
@@ -33,7 +36,18 @@ impl WorkspaceAccess for HubMembership {
             .0
             .get::<dyn account_management_sdk::AccountManagementClient>()
         {
-            Ok(am) => TenantMembership::new(am).may_reach(ctx, workspace_id).await,
+            // Membership, as account-management understands it: it answers
+            // only for a tenant the caller reaches.
+            Ok(am) => match am.get_tenant(ctx, workspace_id).await {
+                Ok(_) => true,
+                Err(e) => {
+                    tracing::debug!(
+                        workspace_id = %workspace_id,
+                        "studio-llm-proxy: workspace not reachable by this caller ({e})"
+                    );
+                    false
+                }
+            },
             Err(_) => {
                 warn!(
                     "studio-llm-proxy: no account-management client — a request naming a workspace is refused"
@@ -72,7 +86,7 @@ impl Default for LlmProxyGear {
 impl Gear for LlmProxyGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: LlmProxyConfig = ctx.config_or_default()?;
@@ -131,7 +145,7 @@ impl Gear for LlmProxyGear {
         // allow-list, an installation's gateway): studio-session asks
         // through its port.
         ctx.client_hub()
-            .register::<dyn crate::studio_session::sdk::SessionModelNames>(Arc::new(
+            .register::<dyn studio_kit_ports::models::SessionModelNames>(Arc::new(
                 super::session_models::ProxySessionModels {
                     keys: keys.clone(),
                     providers: list.clone(),
@@ -166,16 +180,14 @@ impl toolkit::contracts::RestApiCapability for LlmProxyGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Ok(gate_api(router));
         }
         let providers = self
             .providers
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-llm-proxy not initialized"))?
             .clone();
-        Ok(crate::studio_session::gate_api(rest::register_routes(
-            router, openapi, providers,
-        )))
+        Ok(gate_api(rest::register_routes(router, openapi, providers)))
     }
 }

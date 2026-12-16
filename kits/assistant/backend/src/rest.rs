@@ -75,8 +75,8 @@ pub struct LlmKeyDto {
     pub model: Option<String>,
 }
 
-impl From<crate::llm_proxy::port::KeyOption> for LlmKeyDto {
-    fn from(k: crate::llm_proxy::port::KeyOption) -> Self {
+impl From<crate::port::KeyOption> for LlmKeyDto {
+    fn from(k: crate::port::KeyOption) -> Self {
         Self {
             id: k.id,
             provider: k.provider,
@@ -147,7 +147,7 @@ async fn list_keys(
     Extension(ctx): Extension<SecurityContext>,
     Extension(providers): Extension<Arc<Providers>>,
 ) -> ApiResult<JsonBody<LlmKeyListDto>> {
-    use crate::llm_proxy::port::ModelProviders as _;
+    use crate::port::ModelProviders as _;
     let items: Vec<LlmKeyDto> = providers
         .available_keys(&ctx)
         .await

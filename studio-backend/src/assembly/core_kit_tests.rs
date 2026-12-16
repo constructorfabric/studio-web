@@ -54,7 +54,6 @@ const KIT_GEARS: &[&str] = &[
     "gears_matcher",
     "git_proxy",
     "insight",
-    "llm_proxy",
     "product",
     "project_lifecycle",
     "quotas",
@@ -151,6 +150,7 @@ fn a_kit_crate_names_only_the_ports() {
         "mna",
         "dependency-map",
         "constructor-research",
+        "assistant",
     ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),

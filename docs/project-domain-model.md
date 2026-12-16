@@ -101,7 +101,7 @@ it has been calibrated on at least two unrelated projects.
 ## Constraints
 
 **A person's key or the organization's, never Studio's.** Extraction and
-judging call a model through `llm_proxy::port::ModelProviders::complete`
+judging call a model through `studio_kit_ports::models::ModelProviders::complete`
 (ADR-0039): on the key of the member who started the build, or -- when the
 project's automatic spec pipeline starts it after a sync -- on the
 organization's (or workspace's) AI connection, which is all the pipeline's

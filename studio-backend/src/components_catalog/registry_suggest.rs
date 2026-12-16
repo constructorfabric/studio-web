@@ -3,7 +3,7 @@
 //! holds -- the name, the evidence, where it was found and its README.
 //!
 //! `POST /registry/{name}/suggest` asks studio-llm-proxy for one completion
-//! on the caller's own key (`llm_proxy::port::ModelProviders::complete`,
+//! on the caller's own key (`studio_kit_ports::models::ModelProviders::complete`,
 //! ADR-0039: Studio's one way out to a provider, never a key Studio holds).
 //! The answer is parsed deterministically: one JSON object, capability keys
 //! kept only when they are in the organization's vocabulary, the category
@@ -18,7 +18,7 @@ use toolkit_security::SecurityContext;
 
 use super::registry::{self, EntryRecord, RegistryEntry, Suggestion};
 use super::service::CatalogService;
-use crate::llm_proxy::port::{CompletionError, CompletionRequest, ModelProviders};
+use studio_kit_ports::models::{CompletionError, CompletionRequest, ModelProviders};
 
 /// The most README text a question carries.
 pub const MAX_DOC_BYTES: usize = 8 * 1024;
