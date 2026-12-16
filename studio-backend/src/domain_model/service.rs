@@ -2825,6 +2825,12 @@ impl DomainModelService {
         ))
     }
 
+    /// The caller's organization's model as it stands (checked against the
+    /// graph), whole: the document every type and property is read from.
+    pub async fn model_document(&self, ctx: &SecurityContext) -> anyhow::Result<Value> {
+        Ok(self.model_current(ctx).await?.document().clone())
+    }
+
     /// The kits the caller's organization's model carries, with the version
     /// each overlay was applied at; a kit that only claims gear types the
     /// model marks with it (ADR-0071 §3) is carried at no version, so the

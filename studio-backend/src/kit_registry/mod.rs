@@ -21,6 +21,7 @@ mod manifest;
 mod mcp;
 #[cfg(test)]
 mod mna_kit_tests;
+mod model_port; // the domain-model kit port (studio_kit_ports::model), published on the ClientHub
 mod models;
 mod owners;
 mod platform_sources;
@@ -130,6 +131,15 @@ impl Gear for StudioKitsGear {
             .register::<dyn port::KitPresence>(Arc::new(port::InstalledKits::new(Arc::clone(
                 &installer,
             ))) as Arc<dyn port::KitPresence>);
+        // An organization's effective model and a kit's layer of it, for a
+        // kit whose backend is a crate of its own (studio_kit_ports::model,
+        // ADR-0070): published at init, beside the other kit ports.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::model::DomainModel>(Arc::new(model_port::PortModel {
+                installer: Arc::clone(&installer),
+                access: access.clone(),
+            })
+                as Arc<dyn studio_kit_ports::model::DomainModel>);
         // The claimed write routes' check, for a kit whose backend is a crate
         // of its own (studio_kit_ports::claims): published at init, so it is
         // there for every gear's REST phase.

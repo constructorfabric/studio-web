@@ -36,6 +36,17 @@ New ports for the M&A due diligence kit's crate (`mna-kit`, #1201):
   source's commit authors from this server's checkout), both filled by the
   core on the ClientHub.
 
+The domain-model port (#1200), shaped for ADR-0070's layered model:
+
+- `model`: `DomainModel` (on the ClientHub, filled by the core's
+  studio-kits): `effective` reads an organization's model as it stands,
+  every type and property marked with its `Layer` (the core's, or a kit's at
+  a version), with `ModelType`, `ModelProperty` and `EffectiveModel`;
+  `contribute` brings the organization's model in step with a kit's
+  `KitLayer` (its `kit.json` `model`) and answers a `LayerChange`. Only the
+  layer of the installed version, exactly as its manifest records it, is
+  brought in; anything else is refused with `KIT_LAYER_MISMATCH`.
+
 For the Dependency map kit (#1220), which reads a project's repositories
 whole, not one file at a time:
 

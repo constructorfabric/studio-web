@@ -1187,6 +1187,17 @@ for a digest until #1159. Three additions make that usable:
   backend still runs only at platform level, linked into Studio's build
   (ADR-0077 is the gear beside Studio); the ports take a caller and a
   project, not a layer, so a layered kit model (ADR-0070) fits them.
+- **The domain-model port** (#1200, `studio_kit_ports::model`, on the
+  ClientHub, filled by studio-kits in `kit_registry/model_port.rs`): a kit
+  reads an organization's effective model with every type and property
+  marked by its layer (the core's, or a kit's at a version), and
+  contributes its own layer (`KitLayer`, its `kit.json` `model`). Only the
+  layer of the version the kit is installed at, exactly as that version's
+  manifest records it, is brought in (`KIT_LAYER_MISMATCH` otherwise), so a
+  kit cannot change what an administrator installed. Today the layers are
+  read from the marks of the one stored model (§3.10); when ADR-0070 stores
+  them apart, only the core's side of the port changes. Its MCP tools a kit
+  registers through the MCP port (`mcp::ToolSet`, `mcp::Instruction`).
 
 The guide is `docs/kits-in-their-own-repository.md`.
 

@@ -105,6 +105,7 @@ kit's gear registers in its own module, so adding a kit changes no core file.
 | **Command line** | a `studio-backend` subcommand that runs before the configuration is read | ported: kits register `CliCommand` (inventory): the build Job's steps, `research-emulator` |
 | **Catalogue model types** | the model types its catalogue node types become | ported: `HeldNodeTypes.entities` (inventory, studio-product's two) |
 | **Kit runtime** | a built-in kit's function: its routes on studio-kits, what it registers on the hub | ported: `project_lifecycle` registers `KitFunction` (inventory, `kit_registry/runtime.rs`) and reads the kits and the project's object through `KitRuntime`; `mna`, a crate of its own, registers the port's `studio_kit_ports::runtime::KitFunction` and reads its kit's state in a project through `KitObjects` (#1201); studio-kits mounts a function's routes only where its `kit.json` claims them (a write in its `gears`, a read in `permissions.reads`) and refuses to start otherwise |
+| **Domain model** | its layer of an organization's model (ADR-0070), and a read of the effective model | ported: `studio_kit_ports::model::DomainModel` on the ClientHub, filled by studio-kits (#1200): the effective model with every piece marked by its layer, and a kit's layer brought in only as its installed version's manifest records it |
 
 In process a port is a static registration (`inventory`); for a kit's gear
 beside Studio it is the directory (ADR-0077 §6).

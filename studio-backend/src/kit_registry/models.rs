@@ -32,7 +32,8 @@ use uuid::Uuid;
 use super::installed::{InstalledKit, KitInstaller, PLATFORM_TENANT, Refusal, service_context};
 use super::manifest::{builtin_manifest, overlay_of};
 use super::service::{KitDescriptor, SHELF_BUILTIN, is_shelf_kit};
-use crate::domain_model::port::{DomainObjects, KitModelError, KitOverlay};
+use crate::domain_model::port::{DomainObjects, KitModelChange, KitModelError, KitOverlay};
+use studio_kit_ports::model::KIT_LAYER_MISMATCH;
 
 /// The `failed_precondition` kind for an overlay the organization's model
 /// already has parts of from somebody else.
@@ -196,6 +197,47 @@ impl KitInstaller {
                 .map_err(refusal)?;
         }
         Ok(())
+    }
+
+    /// Bring `org`'s model in step with `kit`'s layer, `overlay` at
+    /// `version`, contributed through the domain-model port
+    /// (`studio_kit_ports::model::DomainModel::contribute`). Only the layer
+    /// of the version the kit is installed at, exactly as that version's
+    /// manifest records it, is applied: a kit cannot change what an
+    /// administrator installed by contributing something else.
+    pub(super) async fn contribute_layer(
+        &self,
+        org: Uuid,
+        kit: &str,
+        version: &str,
+        overlay: &KitOverlay,
+    ) -> Result<KitModelChange, Refusal> {
+        let port = self
+            .models()
+            .ok_or_else(|| Refusal::Internal(anyhow::anyhow!("the domain model is not running")))?;
+        let ctx = service_context(org)?;
+        let installed = self.installed(&ctx, org).await?;
+        let Some(at) = installed.effective.iter().find(|k| k.kit_slug == kit) else {
+            return Err(Refusal::KitNotInstalled(kit.to_owned()));
+        };
+        let descriptor = self.kit_for(org, kit).await?;
+        let recorded = match self.model_of(org, &descriptor, &at.version).await? {
+            KitModel::Overlay(recorded) => Some(recorded),
+            KitModel::Nothing | KitModel::Unknown => None,
+        };
+        if at.version != version || recorded.as_ref() != Some(overlay) {
+            return Err(Refusal::Precondition(
+                "kit",
+                format!(
+                    "the layer of kit `{kit}` {version} is not the one its installed version                      ({}) records: only that layer is brought in",
+                    at.version
+                ),
+                KIT_LAYER_MISMATCH,
+            ));
+        }
+        port.sync_kit_model(&ctx, kit, version, Some(overlay))
+            .await
+            .map_err(refusal)
     }
 
     /// Make `org`'s model carry the overlays of the kits that apply to the
