@@ -50,6 +50,7 @@ module.exports = {
         pathNot: [
           '^src-app/mfe_packages/$1/',
           '^src-app/mfe_packages/shared/',
+          '^src-app/mfe_packages/shell-sdk/',
         ],
       },
       comment: 'MFE packages must not import from other MFE packages (vertical slice isolation).',
@@ -72,12 +73,11 @@ module.exports = {
         pathNot: [
           '^\\.\\./kits/$1/',
           '^src-app/mfe_packages/shared/',
-          '^src-app/__test-utils__/',
-          '^src-app/vitest\\.mfe\\.base\\.ts$',
+          '^src-app/mfe_packages/shell-sdk/',
         ],
       },
       comment:
-        "A kit's MFE imports only itself, mfe-shared, the portal's test utilities and its MFE test base.",
+        "A kit's MFE imports only itself and the shell SDK's packages (mfe-shared, shell-sdk), as it would from its own repository.",
     },
     {
       name: 'no-circular-screenset-deps',

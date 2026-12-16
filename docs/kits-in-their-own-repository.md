@@ -54,21 +54,39 @@ What `kit.json` says beyond a built-in kit's:
 ## 2. The SDK
 
 The shell gives a kit's bundle its shared modules at run time: React, the
-`@gears-frontx/*` runtime, react-query and redux. A kit leaves them external
-and pins them to the shell's versions. Everything else travels inside the
-bundle, including `@constructor-studio/mfe-shared` and the ui-kit.
+`@gears-frontx/*` runtime, react-query and redux. One instance of each, so
+they are Module Federation singletons. The shell SDK's shared-dependency
+contract lists them, with the versions the shell admits of each
+(`studio-frontend/src-app/mfe_packages/shell-sdk/README.md`). A kit leaves
+them external (`sharedExternals()` from `@constructor-studio/shell-sdk/vite`)
+and pins them to the shell's versions. A bundle built outside a range is
+refused when packed and when the shell loads it, with a message. Everything
+else travels inside the bundle, including `@constructor-studio/mfe-shared`
+and the ui-kit.
 
 `node scripts/kit-sdk-pack.mjs --out <dir>` writes the SDK one Studio commit
-offers. Run it after `npm ci` in `studio-frontend/`. It writes three files:
+offers. Run it after `npm ci` in `studio-frontend/`. It writes four files:
 
-- `constructor-studio-mfe-shared-<v>.tgz`: hooks, page frames, grids;
+- `constructor-studio-mfe-shared-<v>.tgz`: hooks, page frames, grids, the
+  host's shared properties and actions;
+- `constructor-studio-shell-sdk-<v>.tgz`: the shared-dependency contract,
+  the `studio` range, `sharedExternals()` for the build,
+  `defineKitMfeProject()` for Vitest, and test helpers
+  (`@constructor-studio/shell-sdk/testing`);
 - `gears-frontx-frontx-template-shell-<v>.tgz`: the `frontxMfGts` build
   plugin, which writes `mfe-manifest.json`;
-- `kit-sdk.json`: `kit_api`, plus the exact versions of the shared modules
-  and build packages.
+- `kit-sdk.json`: `kit_api`, `studio_version` and `studio_range` (the
+  Studio it was packed from, and the range a kit built now names), the exact
+  versions of the shared modules (`shared`) and their ranges
+  (`shared_ranges`), and the build packages.
+
+The kits in this repository (`kits/<slug>/mfe`) import only these packages,
+by name. Nothing reaches into the portal's folder, so they build and test
+the same way in a repository of their own. `scripts/shared-contract.test.mjs`
+holds this.
 
 A kit's `mfe/package.json` pins the shared modules to the versions in
-`kit-sdk.json` and names the two Studio packages in one of two ways.
+`kit-sdk.json` and names the Studio packages in one of two ways.
 
 **Published, by version (the default).** A tag `shell-sdk-v<version>` runs
 `.github/workflows/shell-sdk-publish.yml`: it packs both packages with
@@ -80,6 +98,7 @@ owner's scope, so the packages are published as
 | Published | Imported as |
 |---|---|
 | `@constructorfabric/studio-mfe-shared` | `@constructor-studio/mfe-shared` |
+| `@constructorfabric/studio-shell-sdk` (from 0.2.0) | `@constructor-studio/shell-sdk` |
 | `@constructorfabric/studio-frontx-template-shell` | `@gears-frontx/frontx-template-shell` |
 
 and a kit names them by npm alias, so its sources import what the portal's
@@ -89,8 +108,11 @@ MFEs import:
 "@constructor-studio/mfe-shared": "npm:@constructorfabric/studio-mfe-shared@<version>"
 ```
 
-Both are published at the SDK's version, whatever the workspace packages'
-own versions; a version is published once, so a fix is a new tag. A
+All are published at the SDK's version, whatever the workspace packages'
+own versions; a version is published once, so a fix is a new tag. Which
+part to raise is the shell SDK's versioning policy (its README, "Versions"):
+a major when a kit built against the previous one may break (a singleton on
+a new line, an export removed), a minor for additions, a patch for fixes. A
 pre-release version goes to the `next` dist-tag. GitHub Packages asks for a
 token even for a public package, so the kit's `mfe/.npmrc` reads one from
 the environment:
@@ -227,16 +249,19 @@ Built-in kits keep their own rule: none named means `studio` only.
 
 | When | What |
 |---|---|
-| pack | `kit.json` reads; bundle names, files and sizes; records `kit_shared`, the shared module versions each bundle was built against |
+| pack | `kit.json` reads, and so does its `studio` range; bundle names, files and sizes; records `kit_shared`, the shared module versions each bundle was built against, and refuses one outside the shell SDK's contract |
 | add / refresh | the manifest checks; the slug is not one the library or the platform shelf has (`KIT_SLUG_TAKEN`); the edition; `kit_api` ≤ Studio's `KIT_API`; `studio` reads as a range and admits this Studio's version (`KIT_STUDIO_INCOMPATIBLE`); claims (`KIT_MODEL_CONFLICT`) |
 | install | levels, `requires`, the model overlay, the edition, the `studio` range |
-| load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell's own versions: another major (for 0.x, another minor) is refused |
+| load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell SDK's contract: a version outside a module's range is refused, and the tile names the module, the range and what the shell runs |
 
 ## 7. Open
 
-- The rest of #1155: the shell's GTS schemas and context property ids as a
-  package of their own. The ui-kit is on npmjs already and travels inside a
-  kit's bundle. (The `studio` range in `kit.json` is done: §1, §6.)
+- The rest of #1155: a template repository (or `create-studio-kit`) that
+  builds from the published packages only. The shell's context property ids
+  and host actions travel in `mfe-shared` (`host/`); its GTS schemas are
+  still read from the portal's package. The ui-kit is on npmjs already and
+  travels inside a kit's bundle. The `studio` range in `kit.json` is done
+  (§1, §6); the kit library does not show it yet.
 - A kit whose backend runs beside Studio (#1158). Step 1 is done for
   Vendor code and Spec graph: each backend is a crate of its own
   (`kits/vendor-code/backend/`, `vendor-code-kit`;

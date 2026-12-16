@@ -9,7 +9,11 @@ import react from '@vitejs/plugin-react';
 import { federation } from '@module-federation/vite';
 import { frontxMfGts } from '@gears-frontx/frontx-template-shell/build/mf-gts';
 
-/** kit-sdk.json's `shared`: what the shell provides. Keep the two lists alike. */
+/**
+ * kit-sdk.json's `shared`: what the shell provides (the shell SDK's contract).
+ * Keep the two lists alike. From SDK 0.2.0, `sharedExternals()` from
+ * `@constructor-studio/shell-sdk/vite` replaces this list.
+ */
 const sharedDeps = [
   'react',
   'react-dom',

@@ -404,6 +404,11 @@ jobs:
       # The shell SDK as packages: the manifest each is published with and
       # how a kit's package.json names a published SDK (#1155).
       - run: node --test scripts/kit-sdk.test.mjs
+      # The shell SDK's shared-dependency contract, held at build: the shell
+      # and every MFE package stay inside its ranges, every Module Federation
+      # build leaves exactly its singletons external, and a kit's MFE reaches
+      # nothing in the portal's folder (#1155).
+      - run: node --test scripts/shared-contract.test.mjs
       # Glasshouse demo B: push, build in Studio, deploy that build, through
       # the session's delegation helper only (docs/glasshouse/demo-b.md).
       - run: node --test scripts/glasshouse/gear-demo-ship.test.mjs

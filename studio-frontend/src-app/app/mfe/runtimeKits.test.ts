@@ -251,8 +251,8 @@ describe('RuntimeKits: the shared modules a kit was built against (#1155)', () =
     expect(ids()).toEqual([]);
     const [failure] = checked.failures();
     expect(failure).toMatchObject({ key: 'alpha/main', kit: 'alpha', version: '1.0.0' });
-    expect(failure.reason).toContain('react 18.3.1 (this Studio runs 19.2.4)');
-    expect(failure.reason).toContain('kit SDK');
+    expect(failure.reason).toContain('react 18.3.1 (this Studio takes >=19.0.0 <20.0.0, runs 19.2.4)');
+    expect(failure.reason).toContain('shell SDK');
   });
 
   it('refuses a 0.x module at another minor', async () => {
