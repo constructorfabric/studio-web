@@ -26,6 +26,8 @@ mod models;
 mod owners;
 mod platform_sources;
 pub mod port;
+#[cfg(test)]
+mod project_lifecycle_kit_tests; // Project lifecycle's crate over this registry's kit-runtime port (#1201)
 mod project_types;
 mod requires;
 mod rest;

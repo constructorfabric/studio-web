@@ -165,6 +165,29 @@ pub trait KitObjects: Send + Sync + 'static {
     /// Delete the object `instance_id` ([`KitObject::instance_id`]). A PDP
     /// refusal is [`Refusal::Forbidden`] with [`DOMAIN_EDIT_REQUIRED`].
     async fn delete(&self, scope: &KitScope, instance_id: &str) -> Result<(), Refusal>;
+
+    /// The project objects of the organization `org` whose field `field` (one
+    /// `kit` brings to the project) holds one of `any_of`, each whole, its
+    /// project's id in `tenant_id`, in no particular order (#1201: every
+    /// project's phase). `None` where `kit` does not apply to `org` (a base
+    /// kit or the organization's own); the model is brought in step with the
+    /// kit first. The caller acts in `org` and has been shown to reach it.
+    ///
+    /// A provided method that refuses, so a host written before it still
+    /// builds; studio-kits answers it.
+    async fn projects_where(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        kit: &str,
+        field: &str,
+        any_of: &[String],
+    ) -> Result<Option<Vec<Value>>, Refusal> {
+        let _ = (ctx, org, kit, field, any_of);
+        Err(Refusal::Internal(anyhow::anyhow!(
+            "this host does not list an organization's projects"
+        )))
+    }
 }
 
 /// Whether a caller reaches a project, as a kit function's route checks it

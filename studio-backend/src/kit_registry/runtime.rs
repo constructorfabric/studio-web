@@ -10,7 +10,7 @@
 //!   (whether the kit applies, the organization's model in step with its
 //!   kits, the project's own object), the ClientHub and the organization
 //!   access check. What the function registers on the hub for other gears
-//!   (Project lifecycle's [`super::port::ProjectPhases`]) it registers there.
+//!   (a project's phase, [`super::port::ProjectPhases`]) it registers there.
 //! - **in `register_rest`** it mounts the routes each started function serves
 //!   on its own router ([`mount`]), in [`KitFunction::order`], under the same
 //!   `KIT_NOT_INSTALLED` layer as studio-kits' other claimed writes.
@@ -25,11 +25,13 @@
 //! (`crate::mcp::sdk::ToolSet`), registered beside its [`KitFunction`].
 //!
 //! **A kit whose backend is a crate of its own** (`kits/<slug>/backend/`,
-//! issue #1201: M&A due diligence's) registers the port's own
+//! issue #1201: M&A due diligence's and Project lifecycle's; no built-in
+//! kit's function is left in this crate) registers the port's own
 //! [`studio_kit_ports::runtime::KitFunction`] instead, and is started with
 //! the port's host: its kit's state in a project through
 //! [`studio_kit_ports::runtime::KitObjects`] (answered here over the
-//! [`KitRuntime`], [`PortObjects`]), whether a caller reaches a project
+//! [`KitRuntime`], [`PortObjects`], an organization's projects too),
+//! whether a caller reaches a project
 //! ([`PortAccess`]), and its refusals answered as studio-kits' own
 //! ([`port_refused`]). Both kinds are started, ordered and mounted alike.
 
@@ -47,11 +49,10 @@ use uuid::Uuid;
 
 use super::installed::KitInstaller;
 pub use super::installed::Refusal;
-use super::manifest::{builtin_manifest, overlay_of};
 /// The REST answer to a [`Refusal`], with the codes a client branches on:
 /// the one a kit's routes give, as studio-kits' own do.
-pub use super::rest::{ProjectKitQuery, refused};
-use crate::domain_model::port::{DomainObjects, KitOverlay, is_refusal, kit_entity_id};
+pub use super::rest::refused;
+use crate::domain_model::port::{DomainObjects, is_refusal, kit_entity_id};
 use crate::org_scope::OrgAccess;
 use studio_kit_ports::runtime as port;
 /// A started kit function's routes: the port's, so a function in the core
@@ -120,13 +121,12 @@ pub trait KitRuntime: Send + Sync + 'static {
 
 /// The model a built-in kit's compiled-in `kit.json` brings: what its
 /// function reads its own vocabulary and lifecycles from.
-pub fn builtin_overlay(kit: &str) -> Option<KitOverlay> {
+/// Read by tests only since the built-in kits' functions left the core
+/// (#1201): a kit's crate reads its own `kit.json`.
+#[cfg(test)]
+pub fn builtin_overlay(kit: &str) -> Option<crate::domain_model::port::KitOverlay> {
+    use super::manifest::{builtin_manifest, overlay_of};
     builtin_manifest(kit).and_then(|m| overlay_of(&m).ok().flatten())
-}
-
-/// Now, RFC 3339: what a kit's function stamps a write with.
-pub fn now_rfc3339() -> anyhow::Result<String> {
-    super::service::now_rfc3339()
 }
 
 /// What a kit's function is started with.
@@ -532,6 +532,43 @@ impl port::KitObjects for PortObjects {
             .await
             .map_err(write_refusal)
     }
+
+    async fn projects_where(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        kit: &str,
+        field: &str,
+        any_of: &[String],
+    ) -> Result<Option<Vec<Value>>, port::Refusal> {
+        if !self
+            .0
+            .applies_to_organization(ctx, org, kit)
+            .await
+            .map_err(to_port)?
+        {
+            return Ok(None);
+        }
+        // The model may not carry the kit's fields yet: make it.
+        self.0.models_in_step(org).await.map_err(to_port)?;
+        let Some(models) = self.0.models() else {
+            return Ok(Some(Vec::new()));
+        };
+        let (rows, _) = models
+            .query(ctx, projects_query(field, any_of))
+            .await
+            .map_err(port::Refusal::Internal)?;
+        Ok(Some(rows.into_iter().map(|r| r.payload).collect()))
+    }
+}
+
+/// The query [`PortObjects::projects_where`] asks the organization's model:
+/// every project object (a kit's subtype of Project too, studio-web#1118)
+/// whose `field` holds one of `any_of`.
+pub(crate) fn projects_query(field: &str, any_of: &[String]) -> Value {
+    let mut filter = serde_json::Map::new();
+    filter.insert(field.to_owned(), json!({ "_in": any_of }));
+    json!({ "type": "project", "where": filter })
 }
 
 /// The port's [`port::ProjectAccess`] over the organization access check: a

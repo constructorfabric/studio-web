@@ -972,8 +972,10 @@ pub use crate::domain_model::port::kit_type_gts;
 /// (`project_type_kits`). A kit's slug is in its `kit.json` alone: the
 /// registry names no built-in kit (`assembly::core_kit_tests`).
 const BUILTIN_MANIFESTS: &[&str] = &[
-    // Phases, milestones, risks and the project's Timeline.
-    include_str!("builtin/project-lifecycle.kit.json"),
+    // Phases, milestones, risks and the project's Timeline. Its folder is
+    // `kits/project-lifecycle/`; its function is the crate in `backend/`
+    // there (project-lifecycle-kit), on the kit-runtime port.
+    include_str!("../../../kits/project-lifecycle/kit.json"),
     include_str!("builtin/project-tests.kit.json"),
     include_str!("builtin/org-costs.kit.json"),
     // `report` and the organization's Reports tab, moved out of the core

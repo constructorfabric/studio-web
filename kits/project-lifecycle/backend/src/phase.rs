@@ -2,35 +2,38 @@
 //! built-in kit that brings a model).
 //!
 //! The kit's overlay adds `phase`, `phase_owner` and `phase_since` to the
-//! organization's `project` type and declares the phase lifecycle
-//! (`builtin/project-lifecycle.kit.json`). Until kit functions run in
-//! Studio's function runtime (ADR-0068 §9), the built-in kit's function is
-//! compiled in here: it reads the project's object, and moves it only along a
-//! declared transition (ADR-0067 §4) — a write the domain model makes as the
-//! caller, so the PDP's `domain.edit` decides as for any object write. What
-//! it reads of the kits and the model it reads through the kit-runtime port
-//! (`crate::kit_registry::runtime`).
+//! organization's `project` type and declares the phase lifecycle (the kit's
+//! `kit.json`, compiled in here as the core compiles it in). Until kit
+//! functions run in Studio's function runtime (ADR-0068 §9), the built-in
+//! kit's function is compiled in: it reads the project's object, and moves it
+//! only along a declared transition (ADR-0067 §4) -- a write the domain model
+//! makes as the caller, so the PDP's `domain.edit` decides as for any object
+//! write. What it reads of the kits and the model it reads through the
+//! kit-runtime port (`studio_kit_ports::runtime::KitObjects`).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
+use serde::Deserialize;
 use serde_json::{Value, json};
+use studio_kit_ports::project::ProjectPhases;
+use studio_kit_ports::runtime::{KitObjects, KitScope, Refusal};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
-
-use crate::domain_model::port::{KitOverlay, is_refusal};
-use crate::kit_registry::port::ProjectPhases;
-use crate::kit_registry::runtime::{KitRuntime, Refusal, builtin_overlay, now_rfc3339};
 
 /// The kit this is the function of.
 pub const SLUG: &str = "project-lifecycle";
 /// The `failed_precondition` kind for a move the lifecycle does not declare.
 pub const NO_SUCH_TRANSITION: &str = "NO_SUCH_TRANSITION";
 /// The `permission_denied` reason when the PDP refuses the project's write.
-pub const DOMAIN_EDIT_REQUIRED: &str = "DOMAIN_EDIT_REQUIRED";
+pub use studio_kit_ports::runtime::DOMAIN_EDIT_REQUIRED;
+/// The kit's manifest: the one place its lifecycle is written (its overlay,
+/// `model.lifecycles`), compiled in as the core compiles it in.
+const KIT_JSON: &str = include_str!("../../kit.json");
 
-const FIELDS: [&str; 3] = ["phase", "phase_owner", "phase_since"];
+/// The field of the project the kit's lifecycle moves.
+const FIELD: &str = "phase";
 
 /// The phase lifecycle the kit declares.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,23 +44,50 @@ pub struct Lifecycle {
     pub transitions: Vec<(String, Vec<String>, String)>,
 }
 
-/// The lifecycle of `project.phase` in the compiled-in overlay.
+/// A lifecycle as the kit's overlay writes it (`model.lifecycles[]`).
+#[derive(Deserialize)]
+struct OverlayLifecycle {
+    on: String,
+    field: String,
+    states: Vec<String>,
+    #[serde(default)]
+    initial: Option<String>,
+    #[serde(default)]
+    transitions: Vec<OverlayTransition>,
+}
+
+#[derive(Deserialize)]
+struct OverlayTransition {
+    name: String,
+    from: Vec<String>,
+    to: String,
+}
+
+/// The lifecycle of `project.phase` in the compiled-in overlay, read once.
 pub fn lifecycle() -> Lifecycle {
-    let overlay: KitOverlay = builtin_overlay(SLUG).expect("project-lifecycle brings a model");
-    let l = overlay
-        .lifecycles
-        .into_iter()
-        .find(|l| l.on == "project" && l.field == "phase")
-        .expect("project-lifecycle declares the phase lifecycle");
-    Lifecycle {
-        states: l.states,
-        initial: l.initial,
-        transitions: l
-            .transitions
-            .into_iter()
-            .map(|t| (t.name, t.from, t.to))
-            .collect(),
-    }
+    static LIFECYCLE: OnceLock<Lifecycle> = OnceLock::new();
+    LIFECYCLE
+        .get_or_init(|| {
+            let manifest: Value =
+                serde_json::from_str(KIT_JSON).expect("project-lifecycle's kit.json reads");
+            let lifecycles: Vec<OverlayLifecycle> =
+                serde_json::from_value(manifest["model"]["lifecycles"].clone())
+                    .expect("project-lifecycle brings a model with lifecycles");
+            let l = lifecycles
+                .into_iter()
+                .find(|l| l.on == "project" && l.field == FIELD)
+                .expect("project-lifecycle declares the phase lifecycle");
+            Lifecycle {
+                states: l.states,
+                initial: l.initial,
+                transitions: l
+                    .transitions
+                    .into_iter()
+                    .map(|t| (t.name, t.from, t.to))
+                    .collect(),
+            }
+        })
+        .clone()
 }
 
 impl Lifecycle {
@@ -106,27 +136,48 @@ fn text(v: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The query [`ProjectLifecycle::project_phases`] asks the organization's model:
-/// every project object (a kit's subtype of Project too, studio-web#1118)
-/// with a phase of the lifecycle, its tenant and the kit's fields.
-pub(crate) fn phases_query() -> Value {
-    let mut fields = vec!["tenant_id"];
-    fields.extend(FIELDS);
-    json!({
-        "type": "project",
-        "where": { "phase": { "_in": lifecycle().states } },
-        "fields": fields,
-    })
-}
-
 /// Project lifecycle's function, over the kit-runtime port.
 pub struct ProjectLifecycle {
-    runtime: Arc<dyn KitRuntime>,
+    objects: Arc<dyn KitObjects>,
 }
 
 impl ProjectLifecycle {
-    pub fn new(runtime: Arc<dyn KitRuntime>) -> Self {
-        Self { runtime }
+    pub fn new(objects: Arc<dyn KitObjects>) -> Self {
+        Self { objects }
+    }
+
+    /// `project`'s phase, and where the kit applies to it. The caller has
+    /// been shown to reach it.
+    async fn phase_at(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<(Option<KitScope>, Option<Value>, Phase), Refusal> {
+        let lifecycle = lifecycle();
+        // The port brings the model in step with the kit first (a base kit
+        // is applied when an organization is first read).
+        let Some(scope) = self.objects.applies(ctx, project, SLUG).await? else {
+            return Ok((
+                None,
+                None,
+                Phase {
+                    states: lifecycle.states,
+                    ..Phase::default()
+                },
+            ));
+        };
+        let object = self.objects.project_object(&scope).await?;
+        let payload = object.clone().unwrap_or(Value::Null);
+        let phase = text(&payload, FIELD);
+        let current = Phase {
+            installed: true,
+            next: lifecycle.next(phase.as_deref()),
+            owner: text(&payload, "phase_owner"),
+            since: text(&payload, "phase_since"),
+            phase,
+            states: lifecycle.states,
+        };
+        Ok((Some(scope), object, current))
     }
 
     /// `project`'s phase. The caller has been shown to reach it.
@@ -135,28 +186,7 @@ impl ProjectLifecycle {
         ctx: &SecurityContext,
         project: Uuid,
     ) -> Result<Phase, Refusal> {
-        let lifecycle = lifecycle();
-        if !self.runtime.applies_to_project(ctx, project, SLUG).await? {
-            return Ok(Phase {
-                states: lifecycle.states,
-                ..Phase::default()
-            });
-        }
-        let (org, at) = self.runtime.org_ctx(ctx, project).await?;
-        // The model may not carry the kit's fields yet (a base kit is applied
-        // when an organization is first read): make it.
-        self.runtime.models_in_step(org).await?;
-        let object = self.runtime.project_object(&at, project).await?;
-        let payload = object.map(|(_, p)| p).unwrap_or(Value::Null);
-        let phase = text(&payload, "phase");
-        Ok(Phase {
-            installed: true,
-            next: lifecycle.next(phase.as_deref()),
-            owner: text(&payload, "phase_owner"),
-            since: text(&payload, "phase_since"),
-            phase,
-            states: lifecycle.states,
-        })
+        Ok(self.phase_at(ctx, project).await?.2)
     }
 
     /// Move `project` to `phase`, along a declared transition, its owner
@@ -176,10 +206,10 @@ impl ProjectLifecycle {
                 lifecycle.states.join(", ")
             )));
         }
-        let current = self.project_phase(ctx, project).await?;
-        if !current.installed {
+        let (scope, object, current) = self.phase_at(ctx, project).await?;
+        let Some(scope) = scope else {
             return Err(Refusal::KitNotInstalled(SLUG.to_owned()));
-        }
+        };
         if !lifecycle.allows(current.phase.as_deref(), phase) {
             return Err(Refusal::Precondition(
                 "phase",
@@ -196,17 +226,12 @@ impl ProjectLifecycle {
                 NO_SUCH_TRANSITION,
             ));
         }
-        let (_, at) = self.runtime.org_ctx(ctx, project).await?;
-        let mut payload = self
-            .runtime
-            .project_object(&at, project)
-            .await?
-            .map(|(_, p)| p)
+        let mut payload = object
             .filter(Value::is_object)
             .unwrap_or_else(|| json!({ "tenant_id": project.to_string() }));
         let obj = payload.as_object_mut().expect("an object, checked above");
         let moved = current.phase.as_deref() != Some(phase);
-        obj.insert("phase".into(), json!(phase));
+        obj.insert(FIELD.into(), json!(phase));
         let owner = owner
             .map(str::trim)
             .filter(|o| !o.is_empty())
@@ -220,16 +245,8 @@ impl ProjectLifecycle {
         for key in ["_scope", "id"] {
             obj.remove(key);
         }
-        self.runtime
-            .put_project_object(&at, project, payload)
-            .await
-            .map_err(|e| {
-                if is_refusal(&e) {
-                    Refusal::Forbidden(DOMAIN_EDIT_REQUIRED)
-                } else {
-                    Refusal::Internal(e)
-                }
-            })?;
+        // A PDP refusal is the port's 403 with DOMAIN_EDIT_REQUIRED.
+        self.objects.put_project_object(&scope, payload).await?;
         self.project_phase(ctx, project).await
     }
 
@@ -241,31 +258,32 @@ impl ProjectLifecycle {
         ctx: &SecurityContext,
         org: Uuid,
     ) -> Result<(bool, Vec<(String, String, Option<String>, Option<String>)>), Refusal> {
-        if !self.runtime.applies_to_organization(ctx, org, SLUG).await? {
+        let Some(rows) = self
+            .objects
+            .projects_where(ctx, org, SLUG, FIELD, &lifecycle().states)
+            .await?
+        else {
             return Ok((false, Vec::new()));
-        }
-        self.runtime.models_in_step(org).await?;
-        let Some(port) = self.runtime.models() else {
-            return Ok((true, Vec::new()));
         };
-        let (rows, _) = port
-            .query(ctx, phases_query())
-            .await
-            .map_err(Refusal::Internal)?;
         let mut out: Vec<_> = rows
             .into_iter()
             .filter_map(|r| {
                 Some((
-                    text(&r.payload, "tenant_id")?,
-                    text(&r.payload, "phase")?,
-                    text(&r.payload, "phase_owner"),
-                    text(&r.payload, "phase_since"),
+                    text(&r, "tenant_id")?,
+                    text(&r, FIELD)?,
+                    text(&r, "phase_owner"),
+                    text(&r, "phase_since"),
                 ))
             })
             .collect();
         out.sort();
         Ok((true, out))
     }
+}
+
+/// Now, RFC 3339: what a move stamps `phase_since` with.
+fn now_rfc3339() -> anyhow::Result<String> {
+    Ok(time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?)
 }
 
 /// Every project's phase, for the rows of studio-organizations' rollups.
@@ -279,7 +297,7 @@ impl ProjectPhases for ProjectLifecycle {
         let (installed, rows) = self
             .project_phases(ctx, org)
             .await
-            .map_err(|refusal| anyhow::anyhow!("the phases could not be read: {refusal}"))?;
+            .map_err(|refusal| anyhow::anyhow!("the phases could not be read: {refusal:?}"))?;
         Ok(installed.then(|| {
             rows.into_iter()
                 .filter_map(|(project, phase, _, _)| Some((project.parse().ok()?, phase)))

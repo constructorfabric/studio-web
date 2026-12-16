@@ -171,3 +171,20 @@ pub trait SourceHistory: Send + Sync + 'static {
         max_commits: usize,
     ) -> Result<Vec<(String, u64)>, String>;
 }
+
+/// Every project's phase in an organization (#1201): what studio-organizations'
+/// rollups carry on a project's row, so the projects list shows it without a
+/// request per row. Registered on the ClientHub by the kit that keeps a
+/// project's phase (Project lifecycle's function, ADR-0068 §7); read by the
+/// core, which names no kit.
+#[async_trait]
+pub trait ProjectPhases: Send + Sync + 'static {
+    /// The phase of each project of `org` that has one, by project id; `None`
+    /// where the kit that keeps the phase does not apply to `org`. The caller
+    /// acts in `org` and has been shown to reach it.
+    async fn phases_in(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+    ) -> anyhow::Result<Option<std::collections::HashMap<Uuid, String>>>;
+}

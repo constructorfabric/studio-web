@@ -308,8 +308,9 @@ This README is what you need to work in the directory.
   answer `KIT_NOT_INSTALLED` through the shared check.
 - `project-lifecycle` is the first built-in kit with a model: the type
   `project-lifecycle-phase`, `project.phase` / `phase_owner` / `phase_since`,
-  the tab `project.phases` and the phase lifecycle. Its function is
-  `src/project_lifecycle` (a kit gear on the kit-runtime port, `runtime.rs`):
+  the tab `project.phases` and the phase lifecycle. Its function is the
+  crate `project-lifecycle-kit` (`kits/project-lifecycle/backend/`, #1201,
+  on the kit-runtime port, `runtime.rs`):
   `GET`/`PUT /project-phase?project_id=` (moves only along a
   declared transition, `NO_SUCH_TRANSITION`; `KIT_NOT_INSTALLED` where it
   does not apply; written as the caller, `DOMAIN_EDIT_REQUIRED` when the PDP
