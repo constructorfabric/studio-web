@@ -55,11 +55,7 @@ const ADR_CITATION = /\bADR[- ]0*(\d{1,4})\b/g;
  * Records cited on purpose though they are not in docs/adr/, each with where
  * the reason is written down.
  */
-const ADRS_NOT_ON_MAIN = new Map([
-  [17, 'docs/adr/README.md: "ADR-0017 is not on `main`"'],
-  // Cited by ADR-0091 while pull request #1246 is open; drop once it is merged.
-  [90, 'docs/adr/0091-testing-is-a-kit-and-tests-run-on-ci-or-in-studios-pods.md: "ADR-0090, still in pull request #1246"'],
-]);
+const ADRS_NOT_ON_MAIN = new Map([[17, 'docs/adr/README.md: "ADR-0017 is not on `main`"']]);
 
 /** Markdown outside docs/ that Studio reads as documentation: links and ADR citations only. */
 const OTHER_DOCS = ['.', 'deploy', 'keycloak'];

@@ -113,6 +113,8 @@ Gitea returns, watches its jobs, streams its job logs into `build_log` and
 ingests `studio-build.json` from the run's artifact, as `artifact_ingest`
 does for GitHub today.
 
+Tests follow the same pattern: [ADR-0091](0091-testing-is-a-kit-and-tests-run-on-ci-or-in-studios-pods.md) maps the organization's `ci` to a project's `run_on` as this section maps it to `build_on`.
+
 ### 5. Runners: per organization, job pods by default
 
 - **One runner set per organization**, registered on the organization's Gitea

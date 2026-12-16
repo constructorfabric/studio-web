@@ -8,7 +8,7 @@ date: 2026-12-16
 
 **ID**: `cpt-studio-adr-testing-kit-runs-on-ci-or-pods`
 
-Status: **proposed** · Date: 2026-12-16 · Builds on ADR-0089 (a build plan derived from the repositories, a build configuration chosen, `build_on`), ADR-0090 (Gitea is a kit; an organization chooses its CI, `ci`), ADR-0071 (a kit claims its gear types; `project-tests`), ADR-0077 (a kit gear runs beside Studio), ADR-0079 (the core knows no kit), ADR-0062 (a project's build namespace), ADR-0055 (previews) and ADR-0085 (limits) · Same pattern as ADR-0089 and ADR-0090: ADR-0089 points here; ADR-0090, still in pull request #1246, gets the same one-line cross-reference once merged
+Status: **proposed** · Date: 2026-12-16 · Builds on ADR-0089 (a build plan derived from the repositories, a build configuration chosen, `build_on`), ADR-0090 (Gitea is a kit; an organization chooses its CI, `ci`), ADR-0071 (a kit claims its gear types; `project-tests`), ADR-0077 (a kit gear runs beside Studio), ADR-0079 (the core knows no kit), ADR-0062 (a project's build namespace), ADR-0055 (previews) and ADR-0085 (limits) · Same pattern as ADR-0089 and ADR-0090, which both point here
 
 ## Context and Problem Statement
 
