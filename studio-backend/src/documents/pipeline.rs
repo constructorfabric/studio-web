@@ -488,12 +488,15 @@ impl SpecPipeline {
             "; Spec Quality is not set up on this server, so nothing is checked"
         });
         if bound.is_empty() {
+            let why = if counts.history > 0 && counts.proposed == 0 {
+                "only history (an OpenSpec archive) has a settled type: the pipeline needs a current document, synced or written"
+            } else {
+                "no document has a settled type yet: confirm the proposed types in Specs"
+            };
             out.push(
                 Step::new("specs", StepState::Waiting)
                     .summary(summary)
-                    .reason(
-                        "no document has a settled type yet: confirm the proposed types in Specs",
-                    ),
+                    .reason(why),
             );
             out.extend(waiting_from(1, "waits for bound documents"));
             return Ok(out);

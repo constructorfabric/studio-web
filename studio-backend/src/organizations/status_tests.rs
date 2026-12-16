@@ -133,6 +133,21 @@ fn the_steps_word_what_is_left() {
         )
     );
 
+    // Only history: nothing current to type, and the history is still named.
+    let mut f = finished();
+    f.specs = Some(SpecQueues {
+        bound: 0,
+        needs_review: 0,
+        not_scanned: 0,
+        history: 3,
+    });
+    let s = &project_path(&f)[1];
+    assert_eq!(
+        s.status.as_str(),
+        "No current documents yet, only 3 kept as history. Sync a repository or write one."
+    );
+    assert_ne!(s.state, StepState::Done);
+
     let mut f = finished();
     f.findings = Some(FindingFacts { open: 2, high: 1 });
     let s = &project_path(&f)[3];

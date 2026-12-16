@@ -1512,7 +1512,9 @@ impl DocumentsService {
     /// over the threshold of `settings`, marking each as the pipeline's. For
     /// the proposals a sync made before the setting was on, or before the
     /// threshold was lowered; a sync confirms its own as it classifies.
-    /// Answers how many it confirmed.
+    /// Answers how many it confirmed outside history: an OpenSpec archive
+    /// file is confirmed the same way, but it is no spec, so the Specs step
+    /// (`SpecCounts`) never counts it among the confirmed.
     pub async fn auto_confirm_proposals(
         &self,
         ctx: &SecurityContext,
@@ -1548,7 +1550,10 @@ impl DocumentsService {
         }
         self.data.upsert_bindings(ctx, &confirmed).await?;
         self.sources_changed(workspace_id);
-        Ok(confirmed.len())
+        Ok(confirmed
+            .iter()
+            .filter(|row| !is_history_path(&row.path))
+            .count())
     }
 
     /// `(node_id, path, state)` of the bindings a scope counts, with how many
@@ -2180,25 +2185,27 @@ pub(super) fn project_documents_of(
     };
     // A state nobody knows fails the whole read, as reading the rows does.
     let known = bindings.iter().all(|(k, _)| state_of(k).is_some());
-    // The specs are read off the decided groups, which carry the path that
-    // tells history apart (`classify::is_history_path`).
+    // The specs are read off the decided groups, keyed `[project_id,
+    // conforms, path]`: the path tells history apart
+    // (`classify::is_history_path`), and every row there is decided
+    // (`confirmed` or `manual`, which count the same).
     type Decided = (super::spec_rows::BindingState, Option<bool>, bool, u64);
     let states: Option<Vec<Decided>> = known.then(|| {
         groups
             .decided
             .iter()
             .filter(|(k, _)| sees(k.as_slice()))
-            .filter_map(|(k, n)| {
+            .map(|(k, n)| {
                 let history = k
-                    .get(3)
+                    .get(2)
                     .and_then(serde_json::Value::as_str)
                     .is_some_and(is_history_path);
-                Some((
-                    state_of(k.as_slice())?,
-                    k.get(2).and_then(serde_json::Value::as_bool),
+                (
+                    super::spec_rows::BindingState::Confirmed,
+                    k.get(1).and_then(serde_json::Value::as_bool),
                     history,
                     *n,
-                ))
+                )
             })
             .collect()
     });

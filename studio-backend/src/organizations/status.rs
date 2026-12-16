@@ -275,7 +275,14 @@ fn types(f: &PathFacts) -> Draft {
     if total == 0 {
         return d(
             Some(false),
-            "No documents found yet. Sync a repository or write one.".into(),
+            if s.history > 0 {
+                format!(
+                    "No current documents yet, only {} kept as history. Sync a repository or write one.",
+                    s.history
+                )
+            } else {
+                "No documents found yet. Sync a repository or write one.".into()
+            },
         );
     }
     let left: Vec<String> = [

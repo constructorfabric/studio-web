@@ -341,10 +341,12 @@ pub struct ProjectGroups {
     /// Keyed `[project_id, state, conforms]`.
     pub bindings: Vec<(Vec<Value>, u64)>,
     /// The decided bindings alone (`confirmed`, `manual`), keyed `[project_id,
-    /// state, conforms, path]`: history is read from the path
+    /// conforms, path]`: history is read from the path
     /// (`classify::is_history_path`), and only decided bindings are counted
     /// as specs, so only they need it. Grouping every binding by path would
-    /// be one group per file, rejected ones included.
+    /// be one group per file, rejected ones included. The state is left out
+    /// of the key: both decided states count the same, and a domain query
+    /// groups by at most `domain_model::query::MAX_GROUP_BY` (3) fields.
     pub decided: Vec<(Vec<Value>, u64)>,
     /// Keyed `[project_id, conforms]`.
     pub documents: Vec<(Vec<Value>, u64)>,
@@ -1495,7 +1497,7 @@ impl DocumentsData {
                 ctx,
                 body(
                     <document_binding::Model as TableRow>::ENTITY,
-                    &["project_id", "state", "conforms", "path"],
+                    &["project_id", "conforms", "path"],
                     &decided_where
                 )
             ),
