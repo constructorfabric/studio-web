@@ -1,6 +1,7 @@
 # TEST (studio-test, release `studio`) as a Glasshouse installation: what
 # only TEST needs on top of editions/glasshouse.yaml
-# (docs/glasshouse/test-rollout.md). Rollback: helm rollback studio <rev>.
+# (docs/glasshouse/test-rollout.md). Undo by rolling forward, never by
+# `helm rollback` across a backend migration (that file, section 5).
 backend:
   # Virtuozzo Token Factory staging (LiteLLM), an OpenAI-compatible gateway
   # (src/llm_proxy/README.md). The id stays token-factory: existing

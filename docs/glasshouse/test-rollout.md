@@ -159,16 +159,83 @@ Glasshouse; `GET /cf/studio-vendor-code/...` answers instead of
    project's runtime namespace.
 5. Open the app: needs the admin request items 1 and 2 below.
 
-## 5. Rollback
+## 5. Undo, and a failed Services deploy
+
+**Roll forward. Never `helm rollback` across a backend migration.** Every
+backend start, and the chart's pre-upgrade Job before it, migrates the gear
+databases forward, and an older backend does not start on the newer schema:
+it fails with `resource-group unreachable` and crash-loops. A rollback is
+safe only to a revision whose backend image is the one running now (a
+frontend-only or values-only change).
+
+To leave the glasshouse edition, deploy edition `studio` with the **same or
+a newer** backend image (Studio Delivery, `Deploy existing images`, edition
+`studio`), and stop Gitea:
 
 ```sh
-helm --kube-context webstudio -n studio-test rollback studio <rev before step 2> --wait
 bash scripts/glasshouse/test-gitea.sh down          # keeps Gitea's data and Secret
 ```
 
 Edition back to `studio` turns the vendor-code kit off; its runs and the
 Gitea repositories stay. Organization connections made in step 3 stay in the
 database and answer `KIT_NOT_INSTALLED`/driver errors until removed.
+
+### Failed Services deploy
+
+"3. Deploy Services" rolls back automatically (`--rollback-on-failure`) only
+when the backend keeps its running image. When the backend image changes, a
+failure leaves the release `failed` with whatever pods came up, and the job
+summary ("Deploy failed in `studio-test`") lists `helm history`, the pods and
+the recent events. Then:
+
+1. Find the cause: `kubectl --context webstudio -n studio-test logs` of the
+   failing backend pod or of the migration Job
+   (`studio-studio-web-database-bootstrap`), and the events.
+2. Fix it and roll forward: deploy a newer image with the fix (`Build,
+   publish and deploy`), or the same tag again when the cause was outside the
+   image (a Secret, the quota, a node). A `failed` revision does not block
+   the next `helm upgrade`.
+3. Do not `helm rollback` to the revision before. If one already ran and the
+   old backend crash-loops on `resource-group unreachable`, deploy the newer
+   backend image again: the databases are already at its schema.
+
+**The manual path used today.** TEST was upgraded by hand (step 2's `helm
+upgrade ... --wait`, no `--atomic`), with an administrator's kubeconfig. Keep
+it that way: no `--atomic` and no `--rollback-on-failure` on a hand upgrade
+that changes the backend image, and recover by upgrading again, as above.
+
+Keycloak is upgraded by "3. Deploy Infrastructure" only, which keeps
+`--rollback-on-failure`: its upgrade changes the Keycloak image, not the
+backend's. A Keycloak release that migrates its own database is not
+downgradable either; read its release notes before a Keycloak version bump.
+
+### Keycloak and the infra-v* image
+
+Keycloak starts `--optimized`, so the build-time options the chart sets
+(`KC_DB`, `KC_METRICS_ENABLED`, `KC_EVENT_METRICS_USER_ENABLED`,
+`KC_HTTP_RELATIVE_PATH`, ...) must be the ones `keycloak/Dockerfile` built
+the image with. A Services deploy keeps the running Keycloak image
+(`cf-studio-keycloak:infra-v*`) and applies the new chart; when the chart
+moved past the image, Keycloak crash-loops (exit 2, "build time options have
+values that differ from what is persisted"). The deploy now checks this
+before it changes anything (`scripts/check-keycloak-build-options.sh image`)
+and names the infra tag needed: run "3. Deploy Infrastructure" with that tag
+first, then the Services deploy. CI holds the chart to the Dockerfile
+(`static`, test-deployment-config) and to the image it builds (test-infra).
+
+### The deployer's RBAC
+
+The Glasshouse edition runs IDE sessions with
+`backend.sessions.rbac.create: true`, so the chart renders the Role and
+RoleBinding `studio-studio-web-sessions`, and `studio-deployer` must be able
+to read and update them. An administrator applies, once per namespace,
+[deploy/k8s/studio-deployer/sessions-rbac.template.yaml](../../deploy/k8s/studio-deployer/sessions-rbac.template.yaml)
+(applied to `studio-test` on 2026-12-16). It names those two objects only,
+and grants `create`/`delete` on pods so the deployer holds every rule the
+session Role grants: Kubernetes then lets it write that Role without
+`escalate` or `bind`. The file says why that is the narrower choice. The
+deployer's base Role is
+[deployer.template.yaml](../../deploy/k8s/studio-deployer/deployer.template.yaml).
 
 ## Admin request (cluster-admin only)
 

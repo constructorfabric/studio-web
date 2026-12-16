@@ -205,7 +205,11 @@ One image, any environment:
   ```
 
   Repeat with the target namespace for test/prod. Do not grant the application
-  deployer general access to Roles or RoleBindings.
+  deployer general access to Roles or RoleBindings. Where the values keep
+  `backend.sessions.rbac.create: true` under the restricted deployer (the
+  Glasshouse edition on TEST), grant it the two session objects by name
+  instead: `deploy/k8s/studio-deployer/sessions-rbac.template.yaml`, which
+  explains why that needs no `escalate` or `bind`.
 - **Namespace capacity is off until an administrator opens it**
   (`capacity.enabled`). The chart renders the namespace's `ResourceQuota` and
   `LimitRange` so the ceiling is reviewed like any other number, but the
@@ -357,6 +361,10 @@ values exist. The workflows:
 1. enforce the snapshot-to-dev and release-to-environment promotion policy and reject cluster-admin credentials;
 2. verify the selected images and required namespace Secrets;
 3. lint and server-side dry-run the rendered changes;
-4. perform a Helm upgrade with automatic rollback and wait for readiness;
+4. perform a Helm upgrade and wait for readiness; Services roll back
+   automatically only when the backend keeps its image (a new backend may have
+   migrated the databases, and an older one does not start on them: roll
+   forward, docs/glasshouse/test-rollout.md "Failed Services deploy"),
+   Infrastructure always does;
 5. verify deployed image tags, PostgreSQL health where applicable, HTTPS health
    and the environment OIDC issuer.

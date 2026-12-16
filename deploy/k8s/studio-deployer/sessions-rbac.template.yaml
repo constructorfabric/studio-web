@@ -1,0 +1,74 @@
+# Lets `studio-deployer` manage the chart's IDE session Role and RoleBinding
+# (templates/backend/sessions-rbac.yaml) and nothing else in RBAC. Apply it,
+# once, in a namespace whose values render them -- backend.sessions.enabled
+# with backend.sessions.rbac.create left true, as the Glasshouse edition on
+# TEST does:
+#
+#   NAMESPACE=studio-test RELEASE_FULLNAME=studio-studio-web \
+#     envsubst < sessions-rbac.template.yaml \
+#     | kubectl --kubeconfig /path/to/admin.kubeconfig apply -f -
+#
+# Without it, "3. Deploy Services" stops at the server-side dry run:
+#   roles.rbac.authorization.k8s.io "studio-studio-web-sessions" is forbidden:
+#   User "system:serviceaccount:studio-test:studio-deployer" cannot get
+#   resource "roles" in API group "rbac.authorization.k8s.io"
+# Where the values set backend.sessions.rbac.create: false (studio-dev), an
+# administrator owns the session Role instead and this file is not applied.
+#
+# WHY IT IS THIS SHAPE
+#
+# Kubernetes refuses privilege escalation through RBAC: a user may create or
+# update a Role only with rules it holds itself, and bind a Role only if it
+# holds every rule in it -- unless it has `escalate` (on roles) or `bind` (on
+# roles/clusterroles). Two ways to satisfy that:
+#
+#   1. `escalate` + `bind`. Rejected: with them the deployer may write any
+#      rule into the session Role, and the backend's ServiceAccount, which the
+#      deployer can already run any pod as, then holds it. That is namespace
+#      admin by two steps.
+#   2. Hold the rules the session Role grants. Chosen. The session Role grants
+#      create/get/list/watch/delete on pods, services and
+#      persistentvolumeclaims; studio-deployer already holds all of them except
+#      `create` and `delete` on pods. Those two add no power it lacks: it
+#      creates pods today, through every Deployment and Job it applies, under
+#      any ServiceAccount in the namespace. So the escalation check passes with
+#      no `escalate` or `bind`, and whatever the deployer writes into a Role is
+#      capped at what it already has.
+#
+# Every verb on the two objects is held to their names, except `create`, which
+# Kubernetes cannot restrict by name (the object has none until it exists).
+# A Role or binding the deployer creates under another name is still capped
+# by the escalation check above, and it can grant only what the deployer
+# already holds. No `list` or `watch`: helm reads its objects by name.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: studio-deployer-sessions-rbac
+  namespace: ${NAMESPACE}
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    resourceNames: ["${RELEASE_FULLNAME}-sessions"]
+    verbs: ["get", "update", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["create"]
+  # Holding what the session Role grants is what lets the deployer write it
+  # (see above). Services and claims it holds already through studio-deployer.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: studio-deployer-sessions-rbac
+  namespace: ${NAMESPACE}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: studio-deployer-sessions-rbac
+subjects:
+  - kind: ServiceAccount
+    name: studio-deployer
+    namespace: ${NAMESPACE}

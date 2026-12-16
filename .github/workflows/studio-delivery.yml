@@ -206,10 +206,15 @@ jobs:
             infra:
               - 'studio-backend/docker/graph-postgres/**'
               - 'keycloak/**'
+              # The chart's Keycloak env is checked against the image.
+              - 'deploy/helm/studio-web/templates/keycloak/deployment.yaml'
+              - 'scripts/check-keycloak-build-options.sh'
               # Workflow syntax is checked by test-deployment-config. Run the
               # PG19/pgvector integration test when its actual operand changes.
             deployment:
               - 'deploy/**'
+              - 'keycloak/Dockerfile'
+              - 'scripts/check-keycloak-build-options.sh'
               - '.github/workflows/studio-delivery.yml'
             # Narrower than `deployment` on purpose: a Grafana board is the
             # one thing under deploy/ that can be shipped on its own, to a
@@ -456,6 +461,21 @@ jobs:
       - name: Verify optimized Keycloak runtime
         run: docker run --rm cf-studio-keycloak:test show-config >/dev/null
 
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.2.3
+
+      # The chart's Keycloak env against the image this commit builds: any
+      # build-time option they disagree on crash-loops Keycloak (exit 2).
+      - name: Chart Keycloak env matches the image's build-time options
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm template guard deploy/helm/studio-web -f deploy/helm/values-test.example.yaml \
+            --set-string backend.image.tag=t --set-string frontend.image.tag=t --set-string keycloak.image.tag=t \
+            --show-only templates/keycloak/deployment.yaml > "$RUNNER_TEMP/keycloak.yaml"
+          bash scripts/check-keycloak-build-options.sh image "$RUNNER_TEMP/keycloak.yaml" cf-studio-keycloak:test
+
   test-deployment-config:
     needs: test-changes
     if: needs.test-changes.outputs.deployment == 'true'
@@ -506,6 +526,17 @@ jobs:
 
       - name: Lint test chart
         run: helm lint deploy/helm/studio-web -f deploy/helm/values-test.example.yaml
+
+      # Keycloak starts --optimized: every build-time KC_* of
+      # keycloak/Dockerfile's builder stage must be what the chart sets, or
+      # it crash-loops (exit 2). test-infra asks the built image as well.
+      - name: Chart Keycloak env matches keycloak/Dockerfile
+        run: |
+          set -euo pipefail
+          helm template guard deploy/helm/studio-web -f deploy/helm/values-test.example.yaml \
+            --set-string backend.image.tag=t --set-string frontend.image.tag=t --set-string keycloak.image.tag=t \
+            --show-only templates/keycloak/deployment.yaml > "$RUNNER_TEMP/keycloak.yaml"
+          bash scripts/check-keycloak-build-options.sh static "$RUNNER_TEMP/keycloak.yaml"
 
       # Every environment x edition the deploy offers renders, names its
       # edition, and holds no DaemonSet (the deployer cannot create one).
@@ -1795,6 +1826,9 @@ jobs:
           }
 
           backend_tag="$(current_tag backend)"
+          # What runs now, before this deploy picks its tags: the deploy
+          # step rolls back automatically only when the backend stays on it.
+          running_backend_tag="$backend_tag"
           frontend_tag="$(current_tag frontend)"
           keycloak_tag="$(current_tag keycloak)"
           current_theia_image="$(kubectl get deployment studio-studio-web-backend \
@@ -1913,6 +1947,7 @@ jobs:
           fi
           echo "builder_image=$builder_image" >> "$GITHUB_OUTPUT"
           echo "backend_tag=$backend_tag" >> "$GITHUB_OUTPUT"
+          echo "running_backend_tag=$running_backend_tag" >> "$GITHUB_OUTPUT"
           echo "frontend_tag=$frontend_tag" >> "$GITHUB_OUTPUT"
           echo "theia_tag=$theia_tag" >> "$GITHUB_OUTPUT"
           echo "keycloak_tag=$keycloak_tag" >> "$GITHUB_OUTPUT"
@@ -2026,6 +2061,16 @@ jobs:
           fi
           echo "session_image=$session_image" >> "$GITHUB_OUTPUT"
 
+          # A Services deploy keeps the running Keycloak image and applies
+          # this chart to it. Keycloak starts --optimized, so a build-time
+          # option the chart sets differently from what the image was built
+          # with crash-loops it (exit 2). Ask the image before deploying.
+          helm template studio deploy/helm/studio-web -n "$NAMESPACE" "${common_args[@]}" \
+            --show-only templates/keycloak/deployment.yaml > "$RUNNER_TEMP/keycloak.yaml" 2>/dev/null || true
+          if [ -s "$RUNNER_TEMP/keycloak.yaml" ]; then
+            bash scripts/check-keycloak-build-options.sh image "$RUNNER_TEMP/keycloak.yaml"
+          fi
+
           # The session image only where the release runs sessions: TEST's
           # studio edition has them off, and its image need not exist.
           if [ "$sessions" = true ]; then
@@ -2053,20 +2098,78 @@ jobs:
                 --field-manager=helm \
                 -n "$NAMESPACE" -f - >/dev/null
 
-      - name: Deploy with automatic rollback
+      # ROLL FORWARD, NOT BACK, ONCE THE BACKEND CHANGES. The pre-upgrade
+      # hook Job and the backend's boot migrate every gear database forward,
+      # and an older backend does not start on a newer schema (it fails with
+      # `resource-group unreachable`). So an automatic rollback after a new
+      # backend has started migrating turns one failed deploy into an outage
+      # that only a roll forward ends. --rollback-on-failure stays only when
+      # the backend keeps the image it runs now (a frontend-only deploy, or a
+      # chart change): then the previous revision is still a valid state.
+      # docs/glasshouse/test-rollout.md, "Failed Services deploy".
+      - name: Deploy (roll forward on a backend change)
+        id: deploy
         shell: bash
+        env:
+          BACKEND_TAG: ${{ steps.versions.outputs.backend_tag }}
+          RUNNING_BACKEND_TAG: ${{ steps.versions.outputs.running_backend_tag }}
         run: |
           set -euo pipefail
           mapfile -t common_args < "$HELM_ARGS_FILE"
+          rollback=()
+          if [ "$BACKEND_TAG" = "$RUNNING_BACKEND_TAG" ]; then
+            echo "The backend stays on $BACKEND_TAG: a failure rolls the release back."
+            rollback=(--rollback-on-failure)
+            echo "backend_changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "The backend moves $RUNNING_BACKEND_TAG -> $BACKEND_TAG and may migrate: a failure leaves the release failed, to be rolled forward."
+            echo "backend_changed=true" >> "$GITHUB_OUTPUT"
+          fi
           helm upgrade --install studio deploy/helm/studio-web \
             -n "$NAMESPACE" \
             "${common_args[@]}" \
             --server-side=true \
             --force-conflicts \
-            --rollback-on-failure \
+            "${rollback[@]}" \
             --wait \
             --timeout 10m \
             --history-max 10
+
+      - name: Explain a failed deploy
+        if: failure() && steps.deploy.outcome == 'failure'
+        shell: bash
+        env:
+          BACKEND_TAG: ${{ steps.versions.outputs.backend_tag }}
+          RUNNING_BACKEND_TAG: ${{ steps.versions.outputs.running_backend_tag }}
+          BACKEND_CHANGED: ${{ steps.deploy.outputs.backend_changed }}
+        run: |
+          set -uo pipefail
+          {
+            echo "### Deploy failed in \`$NAMESPACE\`"
+            echo
+            if [ "$BACKEND_CHANGED" = true ]; then
+              echo "The backend was moving \`$RUNNING_BACKEND_TAG\` to \`$BACKEND_TAG\`, so the release was **not** rolled back: the new backend may already have migrated the databases, and \`$RUNNING_BACKEND_TAG\` does not start on a newer schema."
+              echo
+              echo "**Roll forward. Do not run \`helm rollback\`.**"
+              echo
+              echo "1. Read why it failed: the pods and events below, and \`kubectl logs\` of the failing pod or the migration Job."
+              echo "2. Fix it on a new commit and deploy that image (Build, publish and deploy), or deploy \`$BACKEND_TAG\` again when the cause was outside the image (a Secret, a quota, a node)."
+              echo "3. The failed revision does not block the next \`helm upgrade\`."
+            else
+              echo "The backend stayed on \`$BACKEND_TAG\`, so Helm rolled the release back to its previous revision."
+            fi
+            echo
+            echo "See docs/glasshouse/test-rollout.md, \"Failed Services deploy\"."
+            echo
+            echo '```text'
+            helm history studio -n "$NAMESPACE" --max 5 2>&1
+            echo
+            kubectl get pods -n "$NAMESPACE" -o wide 2>&1
+            echo
+            kubectl get events -n "$NAMESPACE" --sort-by=.lastTimestamp 2>&1 | tail -n 25
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Deploy failed; the job summary says whether the release was rolled back and how to recover."
 
       - name: Verify rollout and public endpoints
         shell: bash
@@ -2429,6 +2532,13 @@ jobs:
 
           mapfile -t common_args < "$HELM_ARGS_FILE"
           helm lint deploy/helm/studio-web "${common_args[@]}"
+          # The chart comes from the dispatch ref, the image from INFRA_TAG:
+          # a Keycloak built with other build-time options crash-loops.
+          helm template studio deploy/helm/studio-web -n "$NAMESPACE" "${common_args[@]}" \
+            --show-only templates/keycloak/deployment.yaml > "$RUNNER_TEMP/keycloak.yaml" 2>/dev/null || true
+          if [ -s "$RUNNER_TEMP/keycloak.yaml" ]; then
+            bash scripts/check-keycloak-build-options.sh image "$RUNNER_TEMP/keycloak.yaml"
+          fi
           # --dry-run=server: the chart's `lookup` sees the cluster (#1040).
           helm template studio deploy/helm/studio-web \
             -n "$NAMESPACE" --no-hooks --dry-run=server "${common_args[@]}" \
