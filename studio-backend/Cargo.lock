@@ -2632,7 +2632,6 @@ dependencies = [
  "cf-gears-authz-resolver-sdk",
  "cf-gears-credstore",
  "cf-gears-credstore-sdk",
- "cf-gears-event-broker-sdk",
  "cf-gears-file-storage",
  "cf-gears-github-mirror",
  "cf-gears-graph-storage",
@@ -2667,6 +2666,7 @@ dependencies = [
  "cf-gears-usage-collector-sdk",
  "chrono",
  "clap",
+ "constructor-research-kit",
  "crc32fast",
  "dependency-map-kit",
  "flate2",
@@ -2676,6 +2676,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "ide-kit",
  "inventory",
  "json-patch",
  "k8s-openapi",
@@ -2917,6 +2918,29 @@ dependencies = [
  "getrandom 0.2.17",
  "once_cell",
  "tiny-keccak",
+]
+
+[[package]]
+name = "constructor-research-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "futures-util",
+ "hex",
+ "inventory",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -4472,6 +4496,30 @@ dependencies = [
  "zerofrom",
  "zerotrie",
  "zerovec",
+]
+
+[[package]]
+name = "ide-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-event-broker-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -8180,6 +8228,7 @@ dependencies = [
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-security",
+ "clap",
  "inventory",
  "reqwest 0.12.28",
  "serde",
