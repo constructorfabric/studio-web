@@ -256,10 +256,11 @@ mod tests {
         };
         let own: Vec<&str> = model.types_of("lifecycle").map(|t| t.id.as_str()).collect();
         assert_eq!(own, ["lifecycle-phase"]);
+        let lifecycle = kit("lifecycle");
         let fields: Vec<&str> = model
             .get("project")
             .unwrap()
-            .properties_of(&kit("lifecycle"))
+            .properties_of(&lifecycle)
             .map(|p| p.name.as_str())
             .collect();
         assert_eq!(fields, ["phase"]);
