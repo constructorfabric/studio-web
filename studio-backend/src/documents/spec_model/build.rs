@@ -292,6 +292,11 @@ fn failure_reason(error: &str) -> String {
 /// Read one document piece by piece. A piece whose answer is unreadable is
 /// asked once more and then given up, with the reason kept; the caller having
 /// no key stops the build, since every other document would fail the same way.
+///
+/// An answer cut off before its end (the piece held more facts than one
+/// answer's budget) is not asked again as it is, since it would be cut off
+/// again: the piece is read as its two halves instead, down to a few lines.
+/// A piece too short to halve keeps the facts its cut-off answer finished.
 pub async fn read_document(
     models: &dyn ModelProviders,
     ctx: &SecurityContext,
@@ -307,19 +312,41 @@ pub async fn read_document(
         provider: String::new(),
         model: String::new(),
     };
-    for (i, piece) in pieces.iter().enumerate() {
-        let request = extract::request(path, doc_type, piece, (i + 1, total));
+    // Pieces still to read, with the part of the document each stands for;
+    // a halved piece's halves go first, so the facts keep the text's order.
+    let mut queue: std::collections::VecDeque<(extract::Chunk, usize)> = pieces
+        .into_iter()
+        .enumerate()
+        .map(|(i, piece)| (piece, i + 1))
+        .collect();
+    while let Some((piece, part)) = queue.pop_front() {
+        let request = extract::request(path, doc_type, &piece, (part, total));
         let mut last_error = None;
+        let mut halved = false;
         for _attempt in 0..2 {
             match models.complete(ctx, &request).await {
                 Ok(answer) => {
                     read.provider = answer.provider;
                     read.model = answer.model;
-                    match extract::read_answer(path, piece, &answer.text) {
+                    match extract::read_answer(path, &piece, &answer.text) {
                         Ok(got) => {
                             read.extraction.facts.extend(got.facts);
                             read.extraction.dropped += got.dropped;
                             last_error = None;
+                            break;
+                        }
+                        Err(e) if extract::is_cut_off(&e) => {
+                            if let Some((first, second)) = extract::halves(&piece) {
+                                queue.push_front((second, part));
+                                queue.push_front((first, part));
+                                halved = true;
+                                last_error = None;
+                            } else {
+                                let got = extract::salvage(path, &piece, &answer.text);
+                                read.extraction.facts.extend(got.facts);
+                                read.extraction.dropped += got.dropped;
+                                last_error = None;
+                            }
                             break;
                         }
                         Err(e) => last_error = Some(e),
@@ -328,6 +355,9 @@ pub async fn read_document(
                 Err(CompletionError::NoKey(message)) => return Err(Stop(message)),
                 Err(CompletionError::Failed(e)) => last_error = Some(format!("{e:#}")),
             }
+        }
+        if halved {
+            continue;
         }
         if let Some(e) = last_error {
             read.error = Some(format!(
@@ -450,6 +480,51 @@ mod tests {
             .unwrap();
         assert!(read.extraction.facts.is_empty());
         assert!(read.error.unwrap().contains("503"));
+    }
+
+    /// Four lines, each with a fact the answers below quote.
+    const LONG: &str = "# T\nThe gateway rejects a request without a tenant header.\nA tenant has one owner.\nA project belongs to one tenant.\n";
+    /// An answer stopped mid-list, as a model out of its budget leaves it.
+    const CUT: &str = r#"{"facts":[{"kind":"constraint","subject":"gateway","text":"t","status":"active","line_start":2,"line_end":2,"quote":"rejects a request without a tenant header"},{"kind":"constraint","subject":"tenant","te"#;
+    const FIRST_HALF: &str = r#"{"facts":[{"kind":"constraint","subject":"gateway","text":"t","status":"active","line_start":2,"line_end":2,"quote":"rejects a request without a tenant header"}]}"#;
+    const SECOND_HALF: &str = r#"{"facts":[{"kind":"constraint","subject":"tenant","text":"t","status":"active","line_start":3,"line_end":3,"quote":"A tenant has one owner."},{"kind":"relation","subject":"project","text":"t","status":"active","line_start":4,"line_end":4,"quote":"A project belongs to one tenant."}]}"#;
+
+    #[tokio::test]
+    async fn a_cut_off_answer_reads_the_piece_as_its_two_halves() {
+        let models = Scripted {
+            answers: vec![Ok(CUT), Ok(FIRST_HALF), Ok(SECOND_HALF)],
+            calls: AtomicUsize::new(0),
+        };
+        let read = read_document(&models, &ctx(), "d.md", None, LONG)
+            .await
+            .ok()
+            .unwrap();
+        assert!(read.error.is_none(), "{:?}", read.error);
+        let lines: Vec<usize> = read.extraction.facts.iter().map(|f| f.line_start).collect();
+        assert_eq!(lines, vec![2, 3, 4], "every fact, in the text's order");
+        assert_eq!(
+            models.calls.load(Ordering::SeqCst),
+            3,
+            "not asked again whole"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_piece_too_short_to_halve_keeps_what_its_cut_off_answer_finished() {
+        let models = Scripted {
+            answers: vec![Ok(CUT)],
+            calls: AtomicUsize::new(0),
+        };
+        let read = read_document(&models, &ctx(), "d.md", None, TEXT)
+            .await
+            .ok()
+            .unwrap();
+        assert!(read.error.is_none(), "{:?}", read.error);
+        // CUT quotes line 2 of LONG, which TEXT does not hold: it is dropped,
+        // and nothing fails.
+        assert_eq!(read.extraction.facts.len(), 0);
+        assert_eq!(read.extraction.dropped, 1);
+        assert_eq!(models.calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
