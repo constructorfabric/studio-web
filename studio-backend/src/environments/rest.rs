@@ -522,6 +522,10 @@ pub struct BuildSetupDto {
     pub build: Option<ProjectBuildDto>,
     /// How a published image is named: `{registry}/{project}/{image}:sha-{commit12}`.
     pub image_reference: String,
+    /// The `build_on` kind the configuration starts from while `build_on` is
+    /// not chosen: the organization's CI's (ADR-0090 §4) -- `environment`
+    /// (Studio's own CI) or `ci` (the repository's CI, under Gitea Actions).
+    pub build_on_default: String,
     /// What could not be read, in words.
     pub notes: Vec<String>,
 }
@@ -809,6 +813,7 @@ fn build_setup_dto(s: super::service::BuildSetup) -> BuildSetupDto {
         build: s.build.map(|b| build_dto(Some(b))),
         image_reference: super::build_recipe::IMAGE_REFERENCE.to_owned(),
         notes: s.notes,
+        build_on_default: s.build_on_default,
     }
 }
 

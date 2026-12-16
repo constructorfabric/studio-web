@@ -82,6 +82,9 @@ pub struct BuildSetup {
     /// The own build the included parts add up to.
     pub build: Option<model::OwnBuild>,
     pub notes: Vec<String>,
+    /// The `build_on` kind the configuration starts from while its members
+    /// chose none: the organization's CI's (ADR-0090 §4).
+    pub build_on_default: String,
 }
 
 impl BuildSetup {
@@ -100,6 +103,7 @@ impl BuildSetup {
             open_questions,
             build,
             notes: proposal.notes,
+            build_on_default: model::BUILD_ON_KINDS[0].to_owned(),
         }
     }
 }
@@ -1557,7 +1561,28 @@ impl EnvironmentService {
             .await?
             .0
             .build_configuration;
-        Ok(BuildSetup::of(proposal, configuration))
+        let mut setup = BuildSetup::of(proposal, configuration);
+        setup.build_on_default = self.build_on_default(ctx, project).await;
+        Ok(setup)
+    }
+
+    /// The `build_on` kind a project's build configuration starts from while
+    /// its members chose none (ADR-0090 §4): its organization's CI's, read
+    /// through the organization port; `environment` (Studio's own CI) where
+    /// it cannot be read.
+    pub async fn build_on_default(&self, ctx: &SecurityContext, project: Uuid) -> String {
+        let fallback = model::BUILD_ON_KINDS[0].to_owned();
+        let Ok(ci) = self.hub.get::<dyn studio_kit_ports::org::OrganizationCi>() else {
+            return fallback;
+        };
+        match ci.build_on_default(ctx, project).await {
+            Ok(Some(kind)) => kind,
+            Ok(None) => fallback,
+            Err(error) => {
+                tracing::warn!(%error, %project, "studio-environments: the organization's CI could not be read");
+                fallback
+            }
+        }
     }
 
     /// Set the chosen half of the project's build (ADR-0089), as a member
@@ -1630,7 +1655,9 @@ impl EnvironmentService {
             )
             .await?
             .map(|(_, c)| c)?;
-        Ok(BuildSetup::of(proposal, saved))
+        let mut setup = BuildSetup::of(proposal, saved);
+        setup.build_on_default = self.build_on_default(ctx, project).await;
+        Ok(setup)
     }
 
     /// The refs a build of the project can take: its repository's branches
