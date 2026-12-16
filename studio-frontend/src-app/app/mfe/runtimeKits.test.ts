@@ -7,6 +7,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MfeRegistry } from '@gears-frontx/react';
+import { SHARED_SINGLETONS } from '@constructor-studio/shell-sdk';
 import type { KitMfeManifest } from '@/app/api/InstalledKitsApiService';
 
 const { forgetLoadedRemote } = vi.hoisted(() => ({ forgetLoadedRemote: vi.fn(() => true) }));
@@ -251,7 +252,7 @@ describe('RuntimeKits: the shared modules a kit was built against (#1155)', () =
     expect(ids()).toEqual([]);
     const [failure] = checked.failures();
     expect(failure).toMatchObject({ key: 'alpha/main', kit: 'alpha', version: '1.0.0' });
-    expect(failure.reason).toContain('react 18.3.1 (this Studio takes >=19.0.0 <20.0.0, runs 19.2.4)');
+    expect(failure.reason).toContain(`react 18.3.1 (this Studio takes ${SHARED_SINGLETONS.react}, runs 19.2.4)`);
     expect(failure.reason).toContain('shell SDK');
   });
 

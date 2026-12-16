@@ -57,15 +57,15 @@ describe('run matchers for screens', () => {
     expect(isRunTransition({ ...run({}), subject_type: 'workspace' })).toBe(false);
   });
 
-  it("leaves Studio's housekeeping out of the work that ended", () => {
-    expect(isWorkRunEnding(run({ task_type: 'connector.graph_sync' }))).toBe(true);
-    expect(isWorkRunEnding(run({}))).toBe(true);
-    expect(isWorkRunEnding(run({ task_type: 'notify.deliver' }))).toBe(false);
-    expect(isWorkRunEnding(run({ task_type: 'tasks.retention_sweep' }))).toBe(false);
-    // A failure is always news; a catalogue sync is work a person asks for.
-    expect(isWorkRunEnding(run({ task_type: 'notify.deliver', state: 'failed' }, 'task.failed'))).toBe(true);
-    expect(isWorkRunEnding(run({ task_type: 'catalog.sync' }))).toBe(true);
-    expect(isWorkRunEnding(run({ task_type: 'connector.graph_sync', state: 'running' }, 'task.running'))).toBe(false);
+  it.each([
+    ['a run somebody asked for', { task_type: 'connector.graph_sync', asked_by_person: true }, true],
+    ['a backend that does not say who asked', { task_type: 'catalog.sync' }, true],
+    ["Studio's own run that succeeded", { task_type: 'notify.deliver', asked_by_person: false }, false],
+    ["Studio's own run that failed", { task_type: 'notify.deliver', asked_by_person: false, state: 'failed' }, true],
+    ["Studio's own run that was cancelled", { task_type: 'session.reap', asked_by_person: false, state: 'cancelled' }, true],
+    ['a run that has not ended', { task_type: 'connector.graph_sync', state: 'running' }, false],
+  ] as const)('counts as work that ended: %s', (_case, payload, expected) => {
+    expect(isWorkRunEnding(run(payload))).toBe(expected);
   });
 
   it('reads the project a run names, on the event or in its result', () => {
@@ -75,13 +75,13 @@ describe('run matchers for screens', () => {
     expect(runProjectId(run({ project_id: 7 }))).toBeNull();
   });
 
-  it("matches a project's endings, and those that name no project", () => {
+  it("matches a project's endings, and those that name no project (today almost every run)", () => {
     const mine = isRunEndingFor('p1');
     expect(mine(run({ task_type: 'artifact.ingest', project_id: 'p1' }))).toBe(true);
     expect(mine(run({ task_type: 'artifact.ingest', result: { project_id: 'p1' } }))).toBe(true);
     expect(mine(run({ task_type: 'artifact.ingest', project_id: 'p2' }))).toBe(false);
     expect(mine(run({ task_type: 'artifact.ingest' }))).toBe(true);
-    expect(mine(run({ task_type: 'notify.deliver' }))).toBe(false);
+    expect(mine(run({ task_type: 'notify.deliver', asked_by_person: false }))).toBe(false);
     expect(mine(run({ state: 'running', project_id: 'p1' }, 'task.progress'))).toBe(false);
   });
 });

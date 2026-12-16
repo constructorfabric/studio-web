@@ -115,10 +115,14 @@ event, never starved by a run that keeps reporting, and the event that was
 already there when the screen mounted ignored:
 
 ```tsx
-import { isRunEvent, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
+import { isRunTransition, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
 
-useStudioEventRefresh(isRunEvent, refresh); // Organization › Background work
+useStudioEventRefresh(isRunTransition, refresh); // Organization › Background work
 ```
+
+`isRunTransition` skips a run's progress reports (`task.progress`): they move
+only a phase line, and a run that reports several times a second would make
+the list read again every few hundred milliseconds.
 
 Why a property and not a stream per screen: the prototype learned that a
 stream per widget took all six of the browser's HTTP/1.1 connections to the

@@ -15,11 +15,12 @@
  * beside `config` (`KitMfeManifest.kit_shared`), which wins.
  *
  * A package that says nothing (packed before the field existed) is not
- * checked. Neither is a module the contract does not list, nor a version that
- * does not read as semver.
+ * checked. Neither is a module the contract does not list (it travels inside
+ * the bundle, not the shell's to judge), nor a version that does not read as
+ * semver: the check is the SDK's `sharedMismatches`, this module only words it.
  */
 
-import { compatibleLine, parseVersion, SHARED_SINGLETONS, satisfies } from '@constructor-studio/shell-sdk';
+import { sharedMismatches } from '@constructor-studio/shell-sdk';
 import type { KitMfeManifest } from '@/app/api/InstalledKitsApiService';
 
 declare const __STUDIO_SHARED_VERSIONS__: Record<string, string> | undefined;
@@ -31,8 +32,6 @@ export const SHELL_SHARED_VERSIONS: Readonly<Record<string, string>> =
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-export { compatibleLine };
 
 /** The `kit_shared` a listed package carries: beside its config, else inside it; null when neither. */
 export function kitSharedOf(item: Pick<KitMfeManifest, 'config' | 'kit_shared'>): Record<string, string> | null {
@@ -47,42 +46,26 @@ export function kitSharedOf(item: Pick<KitMfeManifest, 'config' | 'kit_shared'>)
 
 /**
  * Each shared module the kit was built against outside the contract's range,
- * as `<module> <kit's> (this Studio takes <range>, runs <shell's>)`. A module
- * the contract does not list is held against the line the shell runs, if the
- * shell knows its version.
+ * as `<module> <kit's> (this Studio takes <range>, runs <shell's>)`.
  */
-export function sharedMismatches(
+export function describeSharedMismatches(
   kit: Readonly<Record<string, string>>,
   shell: Readonly<Record<string, string>>,
-  contract: Readonly<Record<string, string>> = SHARED_SINGLETONS,
 ): string[] {
-  const out: string[] = [];
-  for (const [module, built] of Object.entries(kit)) {
+  return sharedMismatches(kit).map(({ module, version, range }) => {
     const runs = shell[module];
-    const range = contract[module];
-    if (range !== undefined) {
-      if (parseVersion(built) === null || satisfies(built, range)) continue;
-      out.push(`${module} ${built} (this Studio takes ${range}${runs === undefined ? '' : `, runs ${runs}`})`);
-      continue;
-    }
-    if (runs === undefined) continue;
-    const kitLine = compatibleLine(built);
-    const shellLine = compatibleLine(runs);
-    if (kitLine === null || shellLine === null || kitLine === shellLine) continue;
-    out.push(`${module} ${built} (this Studio runs ${runs})`);
-  }
-  return out;
+    return `${module} ${version} (this Studio takes ${range}${runs === undefined ? '' : `, runs ${runs}`})`;
+  });
 }
 
 /** Throws why the package cannot share the shell's modules; nothing when it can or says nothing. */
 export function checkKitShared(
   item: Pick<KitMfeManifest, 'config' | 'kit_shared'>,
   shell: Readonly<Record<string, string>>,
-  contract: Readonly<Record<string, string>> = SHARED_SINGLETONS,
 ): void {
   const kit = kitSharedOf(item);
   if (!kit) return;
-  const mismatches = sharedMismatches(kit, shell, contract);
+  const mismatches = describeSharedMismatches(kit, shell);
   if (mismatches.length === 0) return;
   throw new Error(
     `the kit was built against ${mismatches.join(', ')}; rebuild it with this Studio's shell SDK (kit-sdk.json)`,

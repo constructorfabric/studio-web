@@ -25,6 +25,7 @@ import {
 } from '@gears-frontx/react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import {
+  freshness,
   isNoKeyRefusal,
   keyToSend,
   kitAbsent,
@@ -41,7 +42,7 @@ import {
 } from '@constructor-studio/mfe-shared';
 import { GridFailed } from '@constructor-studio/mfe-shared/grid';
 import { KitAbsentState, PageEmpty, PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
-import { freshness, IssuesApiService } from '../../api/IssuesApiService';
+import { IssuesApiService } from '../../api/IssuesApiService';
 import type {
   DocQualityRow,
   NewIssue,

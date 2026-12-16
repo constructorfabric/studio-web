@@ -100,9 +100,9 @@ export const OverviewSection: React.FC<{
   // A run that ended — a sync, a build, a deploy — may have moved the verdict
   // or the path: read the status again (the shell's live channel, scoped to
   // the organization on screen), keeping the old answer on screen meanwhile.
-  // Only this project's runs (or those that name no project) and not Studio's
-  // housekeeping: every ending in the organization read the status of every
-  // project on screen again, a read of every gear behind it.
+  // Not Studio's own work (a sweep, a delivered notice), and not a run that
+  // names another project. A run event names no project today, so any work
+  // run ending in the organization still reads this status again.
   useStudioEventRefresh(isRunEndingFor(projectId), () => void read.refetch());
   const open = (route: string | null) => {
     if (route) openScreen(bridge, route);

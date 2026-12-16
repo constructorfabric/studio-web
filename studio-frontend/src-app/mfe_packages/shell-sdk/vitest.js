@@ -9,7 +9,14 @@
 //   export default defineKitMfeProject(path.dirname(fileURLToPath(import.meta.url)));
 //
 // Needs `vitest`, `@vitejs/plugin-react`, `jsdom` and `@testing-library/react`
-// in the kit's devDependencies.
+// in the kit's devDependencies (the package's optional peers).
+//
+// The portal's own MFEs run under `src-app/vitest.mfe.base.ts` instead: that
+// file is also rendered into the FrontX scaffold, which has no shell SDK, so it
+// cannot build on this one, and this one is published, so it cannot import the
+// portal's `vitest.shared.ts`. The values both must agree on (environment,
+// timeout, worker flags, includes, excludes, the inlined ui-kit) are pinned to
+// the portal's by `studio-frontend/__tests__/kit-mfe-vitest.test.ts`.
 
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -21,7 +28,7 @@ import { defineConfig, mergeConfig } from 'vitest/config';
 const sdkDir = path.dirname(fileURLToPath(import.meta.url));
 
 /** Node 25+ warns on its own Web Storage in workers; jsdom's is the one used. */
-function workerExecArgv() {
+export function workerExecArgv() {
   const major = Number.parseInt(process.versions.node.split('.')[0] ?? '0', 10);
   return major < 25 ? [] : ['--no-experimental-webstorage'];
 }
@@ -34,7 +41,7 @@ function workerExecArgv() {
  * `?inline` stylesheets are read from there.
  * @param {string} rootDir
  */
-function readableRoots(rootDir) {
+export function readableRoots(rootDir) {
   const roots = new Set([rootDir, sdkDir]);
   for (let dir = rootDir; ; dir = path.dirname(dir)) {
     const modules = path.join(dir, 'node_modules');
@@ -66,7 +73,12 @@ export function defineKitMfeProject(rootDir, overrides = {}) {
         // and the whole MFE.
         testTimeout: 30000,
         setupFiles: [path.join(sdkDir, 'vitest-setup.js')],
-        include: ['__tests__/**/*.{test,spec}.{ts,tsx}', 'src/**/*.{test,spec}.{ts,tsx}'],
+        include: [
+          '__tests__/**/*.test.{ts,tsx}',
+          '__tests__/**/*.spec.{ts,tsx}',
+          'src/**/*.test.{ts,tsx}',
+          'src/**/*.spec.{ts,tsx}',
+        ],
         exclude: ['**/__test-utils__/**', '**/node_modules/**', '**/dist/**'],
       },
     }),
