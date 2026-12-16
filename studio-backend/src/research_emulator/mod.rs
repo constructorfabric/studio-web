@@ -18,7 +18,10 @@
 //! A request the restricted gateway in front of the real Research would
 //! refuse (another method, another path) is answered 404/405 and marked on the
 //! dashboard (`/_emulator`), so a change in what Studio calls shows up here
-//! first.
+//! first. An access key is held to Research's own rules besides: only the
+//! routes Research lets a key call ([`KEY_ROUTES`], else 403), only with the
+//! member's tenant holding the Research licence (else 403), and turning a
+//! project's deployments on only by its owner.
 //!
 //! The identity provider is also an OpenID Connect provider (discovery, JWKS,
 //! ID tokens, userinfo; `oidc`), so Studio's Keycloak can broker it for
@@ -305,6 +308,152 @@ fn refusal(status: StatusCode, msg: &str) -> Response {
         axum::Json(json!({ "detail": { "msg": msg, "error_code": code } })),
     )
         .into_response()
+}
+
+/// A refusal with Research's own error code, in the body and the
+/// `X-RP-Error-Code` header, as Research answers one.
+fn refusal_coded(status: StatusCode, msg: &str, code: u32) -> Response {
+    (
+        status,
+        [("x-rp-error-code", code.to_string())],
+        axum::Json(json!({ "detail": { "msg": msg, "error_code": code } })),
+    )
+        .into_response()
+}
+
+/// Research's 403 to a key: a route a key may not call, or a tenant without
+/// the licence (`AuthErrors.FORBIDDEN`).
+fn forbidden() -> Response {
+    refusal_coded(StatusCode::FORBIDDEN, "Insufficient permission", 20_005)
+}
+
+/// The routes of the account API an `rk-` access key may call, under `/v1`:
+/// Research's own list (`ALLOWED_REQUESTS`, account service,
+/// `core/security/access_key.py`, 2026-12). Any other is refused 403, as
+/// Research refuses it. `{name}` is one segment, `{name:path}` the rest.
+pub const KEY_ROUTES: &[(&str, &str)] = &[
+    ("GET", "/applications/{application_external_id}"),
+    ("DELETE", "/applications/{application_external_id}"),
+    ("POST", "/applications/{application_external_id}/services"),
+    ("PATCH", "/applications/{application_external_id}/services"),
+    (
+        "PATCH",
+        "/applications/{application_external_id}/services/{service_external_id}",
+    ),
+    ("GET", "/auth/session"),
+    ("GET", "/desks/{desk_external_id}"),
+    ("PATCH", "/desks/{desk_external_id}"),
+    ("DELETE", "/desks/{desk_external_id}"),
+    ("POST", "/desks/{desk_external_id}/custom-templates"),
+    ("GET", "/desks/{desk_external_id}/drafts"),
+    ("POST", "/desks/{desk_external_id}/drafts"),
+    ("POST", "/desks/{desk_external_id}/duplicate"),
+    ("POST", "/desks/{desk_external_id}/filesystem"),
+    ("DELETE", "/desks/{desk_external_id}/filesystem"),
+    ("POST", "/desks/{desk_external_id}/git-pull"),
+    ("POST", "/desks/{desk_external_id}/images"),
+    ("POST", "/desks/{desk_external_id}/revert-environment"),
+    ("GET", "/desks/{desk_external_id}/vscode-url"),
+    ("GET", "/desks/{desk_external_id}/workflow-runs"),
+    ("GET", "/desks/{desk_external_id}/workflows"),
+    ("POST", "/desks/{desk_external_id}/workflows"),
+    ("GET", "/drafts/{draft_external_id}"),
+    ("PATCH", "/drafts/{draft_external_id}"),
+    ("DELETE", "/drafts/{draft_external_id}"),
+    ("GET", "/drafts/{draft_external_id}/attachments"),
+    ("POST", "/drafts/{draft_external_id}/attachments"),
+    ("PUT", "/drafts/{draft_external_id}/source"),
+    ("GET", "/environments/{env_external_id}"),
+    ("DELETE", "/environments/{env_external_id}"),
+    ("GET", "/environments/{env_external_id}/resources-usages"),
+    ("GET", "/images/{desk_image_external_id}"),
+    ("DELETE", "/images/{desk_image_external_id}"),
+    ("GET", "/projects"),
+    ("POST", "/projects"),
+    ("GET", "/projects/repo-settings"),
+    ("GET", "/projects/{project_external_id}"),
+    ("GET", "/projects/{project_external_id}/applications"),
+    ("POST", "/projects/{project_external_id}/applications"),
+    ("GET", "/projects/{project_external_id}/blob{file_id:path}"),
+    ("GET", "/projects/{project_external_id}/collaborators"),
+    ("GET", "/projects/{project_external_id}/cover"),
+    ("POST", "/projects/{project_external_id}/cover"),
+    ("GET", "/projects/{project_external_id}/custom-templates"),
+    ("POST", "/projects/{project_external_id}/deployment"),
+    ("GET", "/projects/{project_external_id}/desks"),
+    ("POST", "/projects/{project_external_id}/desks"),
+    ("GET", "/projects/{project_external_id}/drafts"),
+    ("POST", "/projects/{project_external_id}/duplicate"),
+    (
+        "GET",
+        "/projects/{project_external_id}/environment-templates",
+    ),
+    ("GET", "/projects/{project_external_id}/external-git"),
+    ("POST", "/projects/{project_external_id}/external-git-check"),
+    (
+        "GET",
+        "/projects/{project_external_id}/hardware-configurations",
+    ),
+    ("GET", "/projects/{project_external_id}/images"),
+    ("POST", "/projects/{project_external_id}/images/external"),
+    ("GET", "/projects/{project_external_id}/tree{folder:path}"),
+    ("GET", "/publications/{publication_slug}"),
+    ("GET", "/publications/{publication_external_id}/attachments"),
+    ("GET", "/services/{service_external_id}"),
+    ("DELETE", "/services/{service_external_id}"),
+    ("POST", "/services/{service_external_id}/start"),
+    ("POST", "/services/{service_external_id}/stop"),
+    ("POST", "/services/{service_external_id}/restart"),
+    ("GET", "/workflows/{workflow_external_id}"),
+    ("PATCH", "/workflows/{workflow_external_id}"),
+    ("DELETE", "/workflows/{workflow_external_id}"),
+    ("POST", "/workflows/{workflow_external_id}/cancel"),
+    (
+        "GET",
+        "/workflows/{workflow_external_id}/code-samples/create",
+    ),
+    ("GET", "/workflows/{workflow_external_id}/edges"),
+    ("POST", "/workflows/{workflow_external_id}/edges"),
+    ("GET", "/workflows/{workflow_external_id}/nodes"),
+    ("POST", "/workflows/{workflow_external_id}/nodes"),
+    ("POST", "/workflows/{workflow_external_id}/run"),
+    ("PATCH", "/workflows/edges/{edge_external_id}"),
+    ("DELETE", "/workflows/edges/{edge_external_id}"),
+    ("GET", "/workflows/nodes/{node_external_id}"),
+    ("PATCH", "/workflows/nodes/{node_external_id}"),
+    ("DELETE", "/workflows/nodes/{node_external_id}"),
+];
+
+/// [`KEY_ROUTES`] as patterns, the way Research compiles its list.
+static KEY_ROUTE_PATTERNS: std::sync::LazyLock<Vec<(&'static str, regex::Regex)>> =
+    std::sync::LazyLock::new(|| {
+        let part = regex::Regex::new(r"\{[^}]+\}").expect("a valid pattern");
+        KEY_ROUTES
+            .iter()
+            .map(|(method, template)| {
+                let mut pattern = String::from("^");
+                let mut at = 0;
+                for m in part.find_iter(template) {
+                    pattern.push_str(&regex::escape(&template[at..m.start()]));
+                    pattern.push_str(if m.as_str().ends_with(":path}") {
+                        ".*"
+                    } else {
+                        "[^/]+"
+                    });
+                    at = m.end();
+                }
+                pattern.push_str(&regex::escape(&template[at..]));
+                pattern.push('$');
+                (*method, regex::Regex::new(&pattern).expect("a valid route"))
+            })
+            .collect()
+    });
+
+/// Whether an access key may call `method path` (`path` under `/v1`).
+pub fn key_may_call(method: &str, path: &str) -> bool {
+    KEY_ROUTE_PATTERNS
+        .iter()
+        .any(|(m, p)| *m == method && p.is_match(path))
 }
 
 fn not_found(what: &str) -> Response {
@@ -894,13 +1043,28 @@ fn account(emu: &Shared, m: &str, rest: &[&str], headers: &HeaderMap, body: &Byt
     let t = emu.cfg.timings;
     let mut st = emu.lock();
     st.advance(now, t);
-    let user = match caller(&st, headers) {
-        Caller::Member { user, .. } => user,
+    let (user, by_key) = match caller(&st, headers) {
+        Caller::Member { user, by_key } => (user, by_key),
         Caller::None(r) => return r,
     };
+    // Research's own checks of a key: the route first (one a key may not
+    // call is something Studio must never send: marked, as the gateway's
+    // are), then the tenant's licence.
+    if by_key {
+        let path = format!("/{}", rest.join("/"));
+        if !key_may_call(m, &path) {
+            return forbidden().into_response_marked();
+        }
+        if !st.users.get(&user).is_some_and(|u| u.licensed) {
+            return forbidden();
+        }
+    }
     let b: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-    let owns =
-        |st: &State, project: &str| st.projects.get(project).is_some_and(|p| p.owner == user);
+    let owns = |st: &State, project: &str| {
+        st.projects
+            .get(project)
+            .is_some_and(|p| p.has_member(&user))
+    };
     let rest: Vec<String> = rest.iter().map(|s| unescape(s)).collect();
     let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
 
@@ -918,7 +1082,7 @@ fn account(emu: &Shared, m: &str, rest: &[&str], headers: &HeaderMap, body: &Byt
         ("GET", ["projects"]) => results(
             st.projects
                 .values()
-                .filter(|p| p.owner == user)
+                .filter(|p| p.has_member(&user))
                 .map(|p| {
                     json!({
                         "id": p.id, "name": p.name, "archived": false, "multi_desk": true,
@@ -928,19 +1092,36 @@ fn account(emu: &Shared, m: &str, rest: &[&str], headers: &HeaderMap, body: &Byt
                 .collect(),
         ),
         // Studio reads a project before changing its applications, to turn its
-        // deployments on (`enable_deployment`), and a `PATCH` sets the flag.
-        ("GET" | "PATCH", ["projects", p]) => {
+        // deployments on (`enable_deployment`).
+        ("GET", ["projects", p]) => {
             if !owns(&st, p) {
                 return not_found("Project");
             }
-            let Some(project) = st.projects.get_mut(*p) else {
+            let project = &st.projects[*p];
+            axum::Json(json!({
+                "id": project.id, "name": project.name, "archived": false, "multi_desk": true,
+                "deployment_enabled": project.deployment_enabled
+            }))
+            .into_response()
+        }
+        // How a key turns deployments on or off (HYP-3135): the owner only,
+        // a collaborator is refused `ProjectNotOwned` (421, 40005).
+        ("POST", ["projects", p, "deployment"]) => {
+            if !owns(&st, p) {
                 return not_found("Project");
-            };
-            if m == "PATCH"
-                && let Some(on) = b["deployment_enabled"].as_bool()
-            {
-                project.deployment_enabled = on;
             }
+            let Some(on) = b["enabled"].as_bool() else {
+                return refusal(StatusCode::UNPROCESSABLE_ENTITY, "enabled is required");
+            };
+            let project = st.projects.get_mut(*p).unwrap();
+            if project.owner != user {
+                return refusal_coded(
+                    StatusCode::MISDIRECTED_REQUEST,
+                    "You are not owner of project",
+                    40_005,
+                );
+            }
+            project.deployment_enabled = on;
             axum::Json(json!({
                 "id": project.id, "name": project.name, "archived": false, "multi_desk": true,
                 "deployment_enabled": project.deployment_enabled
@@ -1201,6 +1382,33 @@ fn account(emu: &Shared, m: &str, rest: &[&str], headers: &HeaderMap, body: &Byt
             StatusCode::NO_CONTENT.into_response()
         }
         ("POST", ["services", s, verb]) if *verb == "start" || *verb == "restart" => {
+            // The project owner's running services limit (HYP-3311).
+            if let Some(limit) = st.running_limit {
+                let owner_of = |app: &str| {
+                    st.apps
+                        .get(app)
+                        .and_then(|a| st.projects.get(&a.project_id))
+                        .map(|p| p.owner.clone())
+                };
+                let owner = owner_of(&st.services[*s].app_id);
+                let running = st
+                    .services
+                    .values()
+                    .filter(|x| x.id != *s && matches!(x.status.as_str(), "starting" | "running"))
+                    .filter(|x| owner_of(&x.app_id) == owner)
+                    .count() as u32;
+                if running >= limit {
+                    return refusal_coded(
+                        StatusCode::MISDIRECTED_REQUEST,
+                        &format!(
+                            "Running services limit reached ({running} of {limit}) for the \
+                             project owner. Stop a running service or ask an administrator to \
+                             raise the limit."
+                        ),
+                        230_006,
+                    );
+                }
+            }
             let svc = st.services.get_mut(*s).unwrap();
             if !matches!(svc.status.as_str(), "stopped" | "running" | "failed") {
                 return refusal(
@@ -1311,7 +1519,7 @@ fn dav(emu: &Shared, m: &str, desk: &str, rel: &str, headers: &HeaderMap, body: 
     if !st
         .projects
         .get(&d.project_id)
-        .is_some_and(|p| p.owner == user)
+        .is_some_and(|p| p.has_member(&user))
     {
         return not_found("Desk");
     }

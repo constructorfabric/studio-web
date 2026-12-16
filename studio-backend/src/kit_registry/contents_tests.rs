@@ -214,7 +214,16 @@ fn the_builtin_screens_are_today_s_tabs() {
         .iter()
         .map(|t| t.name.as_str())
         .collect();
-    assert_eq!(tools, ["research_projects", "research_hardware"]);
+    assert_eq!(
+        tools,
+        [
+            "research_projects",
+            "research_hardware",
+            "research_environment_create",
+            "research_environment_update",
+            "research_environment_test"
+        ]
+    );
     let mcp: Vec<&str> = crate::mcp::tools().iter().map(|t| t.name).collect();
     assert!(tools.iter().all(|t| mcp.contains(t)), "{tools:?}");
     // Gears matcher (ADR-0072): the project's Gear match, out of Product,

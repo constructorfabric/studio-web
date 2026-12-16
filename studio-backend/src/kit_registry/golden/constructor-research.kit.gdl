@@ -25,17 +25,21 @@ kit(
     mcp_tools = [
         "research_projects",
         "research_hardware",
+        "research_environment_create",
+        "research_environment_update",
+        "research_environment_test",
     ],
     requires = [
         "delivery",
     ],
     gears = [
-        kit_gear_claim(gear = "studio-environments", mcp_tools = ["research_projects", "research_hardware"]),
+        kit_gear_claim(gear = "studio-environments", mcp_tools = ["research_projects", "research_hardware", "research_environment_create", "research_environment_update", "research_environment_test"]),
     ],
     permissions = permissions(
         reads = [
             "GET /studio-environments/v1/environments",
             "POST /studio-environments/v1/environments/{environment_id}/test",
+            "POST /studio-environments/v1/project-environments/{environment_id}/test",
             "GET /studio-environments/v1/research/projects",
             "GET /studio-environments/v1/research/projects/{project}/hardware",
             "GET /studio-environments/v1/research/my-projects",
@@ -53,6 +57,7 @@ kit(
             "POST /studio-environments/v1/environments",
             "PUT /studio-environments/v1/environments/{environment_id}",
             "POST /studio-environments/v1/project-environments",
+            "PUT /studio-environments/v1/project-environments/{environment_id}",
             "POST /studio-environments/v1/builds",
             "POST /studio-environments/v1/deployments",
         ],

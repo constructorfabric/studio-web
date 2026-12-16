@@ -10,7 +10,12 @@
 //!
 //! Research answers JSON. An error is `{"detail": {"msg", "error_code"}}`
 //! (status 421 for most refusals), or FastAPI's `{"detail": [{"msg", "loc"}]}`
-//! for a body it does not accept; the message is what the person sees.
+//! for a body it does not accept; the message is what the person sees. The
+//! gateway in front of it answers a refusal of its own (a 401, a 403) as
+//! `{"code", "message"}`. The refusals a person can act on -- a project only
+//! its owner may change, a tenant without the Research licence a key needs,
+//! the owner's limit of running services -- get what to do beside Research's
+//! words ([`advice`]).
 //! Research has no upload, no single "put the application" call and no event
 //! stream: a build is a desk's files and an image per Dockerfile, a deploy is
 //! one call per service, and both are polled.
@@ -71,6 +76,42 @@ const ACCESS_KEY_HEADER: &str = "X-Research-AccessKey";
 
 pub const SIGN_IN_AGAIN: &str =
     "Constructor Research did not accept the sign-in: sign in to it again";
+
+/// Research's error codes Studio acts on: a class's prefix plus its member
+/// (`rolos.base.api.responses.error_codes`), in `detail.error_code` and in
+/// the `X-RP-Error-Code` header.
+const FORBIDDEN_CODE: i64 = 20_005; // AuthErrors.FORBIDDEN
+const NOT_OWNER_CODE: i64 = 40_005; // ProjectErrors.NOT_OWNER
+const RUNNING_LIMIT_CODE: i64 = 230_006; // ServiceErrors.RUNNING_LIMIT_EXCEEDED
+
+/// What to do when Research refuses a key with 403: Studio calls only the
+/// routes a key may call, so what is left is the licence every `rk-` key
+/// call needs. `failure.rs` knows "research licence".
+pub const NEEDS_LICENCE: &str = "an access key works only for a Research account whose \
+    organization holds the Research licence (Research.Full or Research.API): ask your Research \
+    administrator to grant it, or connect a Research account that has it";
+
+/// What to do when only the project's owner may do what was asked.
+/// `failure.rs` knows "project owner".
+pub const OWNER_ONLY: &str = "only the Research project's owner may do this: ask the project \
+    owner to do it, or pick a Research project you own";
+
+/// What to do when the project's owner runs as many services as Research
+/// lets them. `failure.rs` knows "running services limit".
+pub const RUNNING_LIMIT: &str = "the Research project's owner has reached their running \
+    services limit: stop one of their running services in Constructor Research, or ask a \
+    Research administrator to raise the limit";
+
+/// What to do when a service's run duration is not one the owner may pick.
+pub const RUN_DURATION: &str = "the Research project's owner has a trial account, whose \
+    services run for 2, 6 or 12 hours at most: pick a project of a full account, or ask a \
+    Research administrator";
+
+/// The turned-off Deployment setting, refused to a member who is not the
+/// project's owner. `failure.rs` knows "project owner".
+pub const DEPLOYMENT_OWNER_ONLY: &str = "Deployment is off in this Research project, and only \
+    the project owner may turn it on: ask the project owner to turn deployments on, or pick a \
+    Research project you own";
 
 /// The desk Studio builds in when the project may have one of its own.
 pub const STUDIO_DESK: &str = "studio";
@@ -756,6 +797,56 @@ fn problem(status: reqwest::StatusCode, body: &str) -> String {
     })
 }
 
+/// Research's error code for a refusal: its `X-RP-Error-Code` header, else
+/// `detail.error_code` of its body, else the gateway's `code` (a number, or
+/// a number in a string).
+fn error_code(header: Option<&str>, body: &str) -> Option<i64> {
+    let number = |v: &serde_json::Value| {
+        v.as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    };
+    header.and_then(|h| h.trim().parse().ok()).or_else(|| {
+        let v: serde_json::Value = serde_json::from_str(body).ok()?;
+        v.get("detail")
+            .and_then(|d| d.get("error_code"))
+            .and_then(number)
+            .or_else(|| v.get("code").and_then(number))
+    })
+}
+
+/// What a person does about a refusal, when it is one they can act on.
+fn advice(status: reqwest::StatusCode, code: Option<i64>, said: &str) -> Option<&'static str> {
+    let lower = said.to_lowercase();
+    if code == Some(NOT_OWNER_CODE) || lower.contains("not owner of project") {
+        return Some(OWNER_ONLY);
+    }
+    if code == Some(RUNNING_LIMIT_CODE) || lower.contains("running services limit") {
+        return Some(RUNNING_LIMIT);
+    }
+    if lower.contains("run duration") {
+        return Some(RUN_DURATION);
+    }
+    if status == reqwest::StatusCode::FORBIDDEN
+        || code == Some(FORBIDDEN_CODE)
+        || lower.contains("licensed feature")
+    {
+        return Some(NEEDS_LICENCE);
+    }
+    None
+}
+
+/// Research's words for a refusal, and what to do about it.
+fn refusal_text(what: &str, status: reqwest::StatusCode, code: Option<i64>, body: &str) -> String {
+    let said = problem(status, body);
+    match advice(status, code, &said) {
+        Some(advice) => {
+            let said = said.trim_end_matches('.');
+            format!("Constructor Research refused {what}: {said}; {advice}")
+        }
+        None => format!("Constructor Research refused {what}: {said}"),
+    }
+}
+
 /// `body` without markup, its whitespace folded, at most 200 characters.
 fn plain_text(body: &str) -> String {
     let mut out = String::new();
@@ -1001,19 +1092,42 @@ impl ResearchApi {
                     }
                     renewed = true;
                 }
-                _ => bail!(SIGN_IN_AGAIN),
+                _ => {
+                    // The gateway's words (`{"code", "message"}`), or
+                    // Research's own, say why: a key that expired, one
+                    // withdrawn.
+                    let body = res.text().await.unwrap_or_default();
+                    let said = serde_json::from_str::<serde_json::Value>(&body)
+                        .ok()
+                        .filter(|v| v.get("message").is_some() || v.get("detail").is_some())
+                        .map(|_| problem(reqwest::StatusCode::UNAUTHORIZED, &body))
+                        .filter(|s| !s.trim().is_empty());
+                    match said {
+                        Some(said) => bail!("{SIGN_IN_AGAIN} (Constructor Research said: {said})"),
+                        None => bail!(SIGN_IN_AGAIN),
+                    }
+                }
             }
         }
     }
 
     /// Research's own words for a refusal.
     async fn refused(res: reqwest::Response, what: &str) -> anyhow::Error {
+        let (status, code, body) = Self::read_refusal(res).await;
+        anyhow!(refusal_text(what, status, code, &body))
+    }
+
+    /// A refusal's status, error code and body.
+    async fn read_refusal(res: reqwest::Response) -> (reqwest::StatusCode, Option<i64>, String) {
         let status = res.status();
+        let header = res
+            .headers()
+            .get("x-rp-error-code")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let body = res.text().await.unwrap_or_default();
-        anyhow!(
-            "Constructor Research refused {what}: {}",
-            problem(status, &body)
-        )
+        let code = error_code(header.as_deref(), &body);
+        (status, code, body)
     }
 
     async fn call<T: serde::de::DeserializeOwned>(
@@ -1108,27 +1222,43 @@ impl ResearchApi {
 
     /// Turn on the project's deployments, off in a new project, before its
     /// applications are changed: Research's UI shows a project's applications
-    /// only with them on.
+    /// only with them on. A key turns them on with
+    /// `POST /projects/{p}/deployment {"enabled": true}` (not a `PATCH` of
+    /// the project, which no key may call), and only the project's owner may
+    /// (HYP-3135): a collaborator is told to ask the owner.
     pub async fn enable_deployment(&self, project: &str) -> anyhow::Result<()> {
-        #[derive(Deserialize)]
-        struct Flag {
-            #[serde(default)]
-            deployment_enabled: Option<bool>,
-        }
         let path = format!("/projects/{}", seg(project));
-        let flag: Flag = self
+        let found: Project = self
             .call(reqwest::Method::GET, &path, Body::Empty, "the project")
             .await?;
-        if flag.deployment_enabled != Some(false) {
+        if found.deployment_enabled != Some(false) {
             return Ok(());
         }
-        self.act(
-            reqwest::Method::PATCH,
-            &path,
-            Body::Json(&serde_json::json!({ "deployment_enabled": true })),
-            "turning on the project's deployments",
-        )
-        .await
+        let what = "turning on the project's deployments";
+        let res = self
+            .send(
+                reqwest::Method::POST,
+                &self.url(&format!("{path}/deployment")),
+                Body::Json(&serde_json::json!({ "enabled": true })),
+                what,
+            )
+            .await?;
+        if res.status().is_success() {
+            return Ok(());
+        }
+        let (status, code, body) = Self::read_refusal(res).await;
+        if status == reqwest::StatusCode::FORBIDDEN || code == Some(NOT_OWNER_CODE) {
+            let name = if found.name.trim().is_empty() {
+                project.to_owned()
+            } else {
+                found.name.trim().to_owned()
+            };
+            bail!(
+                "Constructor Research refused {what} in {name} ({}): {DEPLOYMENT_OWNER_ONLY}",
+                problem(status, &body)
+            );
+        }
+        bail!(refusal_text(what, status, code, &body))
     }
 
     /// The caller's projects, each with whether its Deployment is on: read
