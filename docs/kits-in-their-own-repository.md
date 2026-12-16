@@ -252,7 +252,7 @@ Built-in kits keep their own rule: none named means `studio` only.
 | pack | `kit.json` reads, and so does its `studio` range; bundle names, files and sizes; records `kit_shared`, the shared module versions each bundle was built against, and refuses one outside the shell SDK's contract |
 | add / refresh | the manifest checks; the slug is not one the library or the platform shelf has (`KIT_SLUG_TAKEN`); the edition; `kit_api` ≤ Studio's `KIT_API`; `studio` reads as a range and admits this Studio's version (`KIT_STUDIO_INCOMPATIBLE`); claims (`KIT_MODEL_CONFLICT`) |
 | install | levels, `requires`, the model overlay, the edition, the `studio` range |
-| load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell SDK's contract: a version outside a module's range is refused, and the tile names the module, the range and what the shell runs |
+| load | the shell's checks on a runtime package (docs/design/studio-kits.md §3.12), including `kit_shared` against the shell SDK's contract: a version outside a module's range is refused, and the tile names the module, the range and what the shell runs; and the `studio` range again: an installed kit it no longer admits (Studio was upgraded) stays installed, is not served, and its tile says which Studio it is built for (the backend at `mfe-manifests`, the shell from `kit_studio` in the bundle's `mfe-manifest.json`) |
 
 ## 7. Open
 
@@ -267,10 +267,11 @@ Built-in kits keep their own rule: none named means `studio` only.
   (`kits/vendor-code/backend/`, `vendor-code-kit`;
   `kits/spec-graph/backend/`, `spec-graph-kit`) that names the core only
   through `studio-kit-ports` (ADR-0079, migration step 6). The ports are
-  released by git tag (§8). Still open: a kit crate taken by studio-backend
-  as a versioned dependency from the kit's repository, and step 2, a kit
-  gear running beside Studio (ADR-0077). Until then a kit's backend runs
-  only at platform level, linked into Studio's own build.
+  released by git tag, and studio-backend takes a kit crate from the kit's
+  repository at a tag (§8). Still open: step 2, a kit gear running beside
+  Studio (ADR-0077), and the screens of a kit linked that way (its MFE is
+  not in the portal's build). Until then a kit's backend runs only at
+  platform level, linked into Studio's own build.
 - Signatures and install by digest (#1159).
 
 ## 8. A kit's backend: the ports by git tag
@@ -304,3 +305,33 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
   Studio versions it runs in with `studio` in its `kit.json` (§1): the
   Studio releases whose backend links the ports release it was built
   against.
+
+### Linking a kit's backend into Studio
+
+A kit's crate registers its `kit.json` beside its gears, so Studio needs
+nothing of the kit but the crate:
+
+```rust
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit { kit_json: include_str!("../../kit.json") }
+}
+```
+
+A Studio build takes it with one dependency in `studio-backend/Cargo.toml`,
+named `*-kit` and pinned to the kit's release tag, and the patch that makes
+the kit's `studio-kit-ports` Studio's own:
+
+```toml
+[dependencies]
+partner-kit = { git = "https://github.com/<owner>/<repo>", tag = "partner-kit-v1.2.0" }
+
+[patch."https://github.com/constructorfabric/studio-web"]
+studio-kit-ports = { path = "crates/studio-kit-ports" }
+```
+
+then `cargo update -p partner-kit` records the commit in `Cargo.lock`.
+`build.rs` links every `*-kit` dependency (`build/kit_crates.rs`); the kit
+is then a built-in kit, and `vendor.studio.kits` (`edition`, `enabled`,
+`disabled`) decides at start whether it runs. A kit whose `studio` range
+does not admit the Studio it is built into does not run. The build fetches
+the kit's repository, so CI and the docker build need access to it.

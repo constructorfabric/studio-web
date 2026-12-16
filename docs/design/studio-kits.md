@@ -1182,6 +1182,18 @@ for a digest until #1159. Three additions make that usable:
   against the backend's version (`manifest::STUDIO_VERSION`). A shelf kit
   outside it is not added, not installed, offers no project type and shows
   no screens (`KIT_STUDIO_INCOMPATIBLE`); none named runs in every Studio.
+  It is held again at load, so a kit installed while its range admitted
+  Studio, and that no longer does after an upgrade, stays installed but
+  dormant: `GET /studio-kits/v1/mfe-manifests` lists each of its packages
+  with no `config` and the refusal as its `error`, its files are not
+  served, and the shell shows that reason as the package's tile in place of
+  its screen (§3.12). The shell checks too: `kit-pack.mjs` writes the range
+  at the top of each bundle's `mfe-manifest.json` (`kit_studio`), and
+  `src-app/app/mfe/kitStudio.ts` holds it against the Studio version the
+  shell was built with (studio-backend's `Cargo.toml`), with the same
+  message. A linked kit crate (below) whose range does not admit the
+  Studio it is built into does not run, whatever `vendor.studio.kits` says,
+  and the start says so in the log.
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
   `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
@@ -1195,6 +1207,31 @@ for a digest until #1159. Three additions make that usable:
   backend still runs only at platform level, linked into Studio's build
   (ADR-0077 is the gear beside Studio); the ports take a caller and a
   project, not a layer, so a layered kit model (ADR-0070) fits them.
+- **A kit crate by git tag** (#1200): studio-backend links every dependency
+  named `*-kit` in its `Cargo.toml`, a path under `kits/` or a kit in its
+  own repository pinned to a tag
+  (`partner-kit = { git = "…", tag = "partner-kit-v1.2.0" }`): `build.rs`
+  reads them (`build/kit_crates.rs`) and writes one `use` each, which
+  `src/registered_gears.rs` includes. The crate registers its own
+  `kit.json` (`studio_kit_ports::composition::LinkedKit`, as `mna-kit`
+  does), which the registry reads as a built-in kit's after the ones it
+  compiles in (`manifest::with_linked`), and its gears (`KitGear`). From
+  then on it is a built-in kit: listed, installed by default unless
+  `opt_in`, and switched by `vendor.studio.kits` (edition, `enabled`,
+  `disabled`) at start, with no rebuild. Which kits are compiled in is the
+  build's (`Cargo.toml` and `Cargo.lock`); which of them run is the
+  deployment's. The kit names `studio-kit-ports` by this repository's tag;
+  studio-backend patches that source to its own copy
+  (`[patch."https://github.com/constructorfabric/studio-web"]`, added with
+  the first such kit), so both register into the same tables, and a kit
+  built against an incompatible ports release fails the build. A git
+  dependency is fetched by cargo, so the CI runner and the docker build
+  (`Dockerfile.src`'s cargo-chef cook) need network access to the kit's
+  repository, and a credential for a private one
+  (`CARGO_NET_GIT_FETCH_WITH_CLI=true` with a token). Open: such a kit's
+  screens. Its MFE is not in the portal's build, so it comes from the
+  kit's `kit-dist` branch, which today means a shelf kit of the same slug,
+  which the one-slug rule refuses.
 - **The domain-model port** (#1200, `studio_kit_ports::model`, on the
   ClientHub, filled by studio-kits in `kit_registry/model_port.rs`): a kit
   reads an organization's effective model with every type and property

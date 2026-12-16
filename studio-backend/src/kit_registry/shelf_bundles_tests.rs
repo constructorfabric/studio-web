@@ -44,6 +44,7 @@ impl ShelfLookup for Fake {
                     holder: self.holder,
                     origin: origin("kits/hello"),
                     packages: vec!["hello".into()],
+                    refused: None,
                 }),
         )
     }
@@ -388,4 +389,76 @@ async fn a_platform_shelf_kit_has_one_grant_for_every_organization() {
         format!("/cf/studio-kits/v1/kits/hello-kit/{COMMIT}/mfe/{grant}/hello/icons/kit.svg")
     );
     assert_eq!(b.icon_url(&kit, Some(org)), Some(url));
+}
+
+/// `hello-kit` on a shelf with one bundle, built for Studio `range`.
+fn shelf_kit(range: Option<&str>) -> super::super::shelf::ShelfKit {
+    super::super::shelf::ShelfKit {
+        kit: shelf_entry("lucide:package"),
+        origin: origin("kits/hello"),
+        manifest: super::super::manifest::KitManifest {
+            slug: "hello-kit".into(),
+            name: "Hello".into(),
+            mfe: vec!["mfe/hello".into()],
+            studio: range.map(str::to_owned),
+            ..Default::default()
+        },
+    }
+}
+
+/// #1200: a kit installed while its `studio` range admitted this Studio, and
+/// that no longer does, is not served: its package is listed with no config
+/// and the reason, which the shell shows as a tile in the screen's place.
+#[tokio::test]
+async fn an_installed_kit_built_for_another_studio_is_listed_with_why_and_not_served() {
+    let org = Uuid::new_v4();
+    let admitted = pinned_bundles(org, shelf_kit(Some(">=0.0.1")));
+    assert_eq!(admitted.packages, vec!["hello".to_owned()]);
+    assert_eq!(admitted.refused, None);
+
+    let pinned = pinned_bundles(org, shelf_kit(Some(">=999.0.0")));
+    assert!(pinned.packages.is_empty(), "nothing is served");
+    let refused = pinned.refused.clone().expect("it says why");
+    assert_eq!(refused.packages, vec!["hello".to_owned()]);
+    assert!(
+        refused.reason.contains(">=999.0.0")
+            && refused
+                .reason
+                .contains(super::super::manifest::STUDIO_VERSION),
+        "{}",
+        refused.reason
+    );
+
+    /// A shelf whose `hello-kit` is that one.
+    struct Outdated(PinnedBundles);
+    #[async_trait]
+    impl ShelfLookup for Outdated {
+        async fn pinned(
+            &self,
+            _: Uuid,
+            slug: &str,
+            version: &str,
+        ) -> Result<Option<PinnedBundles>> {
+            Ok((slug == "hello-kit" && version == COMMIT).then(|| self.0.clone()))
+        }
+        async fn read(&self, _: Uuid, _: &KitOrigin, _: &str) -> Result<Option<Vec<u8>>> {
+            panic!("a refused kit's files are not read")
+        }
+    }
+    let b = KitBundles::new(Vec::new(), b"a key of sixteen bytes or more".to_vec());
+    b.add_source(Arc::new(ShelfBundles::new(Arc::new(Outdated(pinned)))));
+    let listed = b
+        .manifests(org, &[("hello-kit".into(), COMMIT.into())])
+        .await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].package, "hello");
+    assert_eq!(listed[0].config, None);
+    assert_eq!(listed[0].error.as_deref(), Some(refused.reason.as_str()));
+    let grant = b.org_grant(org, "hello-kit", COMMIT);
+    assert!(
+        b.org_file(org, "hello-kit", COMMIT, &grant, "hello", "remoteEntry.js")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

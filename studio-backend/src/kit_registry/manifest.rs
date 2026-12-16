@@ -561,9 +561,9 @@ fn builtin_strategies() -> &'static [(String, String, bool)] {
     static STRATEGIES: std::sync::OnceLock<Vec<(String, String, bool)>> =
         std::sync::OnceLock::new();
     STRATEGIES.get_or_init(|| {
-        BUILTIN_MANIFESTS
+        builtin_index()
             .iter()
-            .filter_map(|body| {
+            .filter_map(|(_, body)| {
                 let raw: KitManifest =
                     serde_json::from_str(body).expect("a built-in kit.json reads");
                 let s = raw.assembly_strategy?;
@@ -1031,21 +1031,45 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("builtin/project-git.kit.json"),
 ];
 
-/// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order.
-/// The slug is read without the manifest's checks, which themselves read
-/// the built-in kits ([`builtin_strategies`]).
+/// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order,
+/// then each kit crate's own (`studio_kit_ports::composition::LinkedKit`)
+/// that the list does not have ([`with_linked`]). The slug is read without
+/// the manifest's checks, which themselves read the built-in kits
+/// ([`builtin_strategies`]).
 fn builtin_index() -> &'static [(String, &'static str)] {
     static INDEX: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
     INDEX.get_or_init(|| {
-        BUILTIN_MANIFESTS
-            .iter()
-            .map(|body| {
-                let raw: KitManifest =
-                    serde_json::from_str(body).expect("a built-in kit.json reads");
-                (raw.slug, *body)
-            })
-            .collect()
+        with_linked(
+            BUILTIN_MANIFESTS,
+            studio_kit_ports::composition::linked_kits(),
+        )
     })
+}
+
+/// `listed` with each slug, then every `linked` manifest whose slug is not
+/// listed, by slug (#1200). A kit crate linked as a git dependency pinned to
+/// a tag brings its `kit.json` this way, and is a built-in kit from then on:
+/// `vendor.studio.kits` switches it like any other (`crate::composition`).
+/// A linked manifest of a listed slug is the same kit, compiled in twice.
+pub(crate) fn with_linked(
+    listed: &[&'static str],
+    linked: impl IntoIterator<Item = &'static str>,
+) -> Vec<(String, &'static str)> {
+    let slug_of = |body: &str| -> String {
+        let raw: KitManifest = serde_json::from_str(body).expect("a built-in kit.json reads");
+        raw.slug
+    };
+    let mut out: Vec<(String, &'static str)> =
+        listed.iter().map(|body| (slug_of(*body), *body)).collect();
+    let mut extra: Vec<(String, &'static str)> = linked
+        .into_iter()
+        .map(|body| (slug_of(body), body))
+        .filter(|(slug, _)| !out.iter().any(|(s, _)| s == slug))
+        .collect();
+    extra.sort_by(|a, b| a.0.cmp(&b.0));
+    extra.dedup_by(|a, b| a.0 == b.0);
+    out.extend(extra);
+    out
 }
 
 /// Every built-in kit's `kit.json`, read and checked once, in the order the
@@ -1077,6 +1101,20 @@ pub(crate) fn builtin_manifest_ref(slug: &str) -> Option<&'static KitManifest> {
 /// a caller that only looks at them.
 pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
     builtin_read()
+}
+
+/// The built-in kits whose `studio` range does not admit this Studio, sorted.
+/// Only a kit crate taken at a tag built for another Studio can be one (#1200):
+/// the kits in this repository are built with it
+/// (`every_builtin_kit_runs_in_this_studio`).
+pub(crate) fn builtin_outside_studio_range() -> Vec<String> {
+    let mut out: Vec<String> = builtin_read()
+        .iter()
+        .filter(|m| !studio_admits(m.studio.as_deref()))
+        .map(|m| m.slug.clone())
+        .collect();
+    out.sort();
+    out
 }
 
 /// The editions built-in kit `slug` runs in. A kit with no compiled-in

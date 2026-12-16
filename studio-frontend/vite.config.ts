@@ -26,6 +26,22 @@ function sharedVersions(): Record<string, string> {
 }
 
 /**
+ * The Studio version this shell is built with: studio-backend's own (its
+ * `Cargo.toml`), which a kit's `studio` range is held against at load
+ * (`src-app/app/mfe/kitStudio.ts`). Null when the backend's manifest is not
+ * beside this folder; the shell then does not check the range.
+ */
+function studioVersion(): string | null {
+  try {
+    const source = readFileSync(path.resolve(__dirname, '..', 'studio-backend', 'Cargo.toml'), 'utf8');
+    const found = /^\[package\][^[]*?^version\s*=\s*"([^"]+)"/ms.exec(source);
+    return found ? found[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The dev server stands in for the container (ADR-0031): what nginx and
  * `docker/10-runtime-env.sh` do for a deployed portal — carry the backend
  * paths to a backend, and tell the bundle which IdP to sign in against — Vite
@@ -72,6 +88,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     define: {
       __STUDIO_SHARED_VERSIONS__: JSON.stringify(sharedVersions()),
+      __STUDIO_VERSION__: JSON.stringify(studioVersion()),
     },
     server: {
       port: 5173,

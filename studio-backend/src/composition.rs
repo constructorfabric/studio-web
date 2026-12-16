@@ -40,6 +40,12 @@
 //! variable can carry them (`${STUDIO_KITS_DISABLED:-}`). A slug no kit has
 //! fails the start: a typo must not leave a kit running that was meant off.
 //! Switching a kit on or off needs a restart, not a rebuild.
+//!
+//! Which kits are linked is the build's: each kit crate studio-backend's
+//! `Cargo.toml` depends on (a path under `kits/`, or a git dependency pinned
+//! to a tag, #1200), registered by `build.rs`. A linked kit whose `kit.json`
+//! `studio` range does not admit this Studio does not run, whatever the
+//! setting says.
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -193,6 +199,15 @@ pub fn edition_from_vendor(section: Option<&Value>) -> Result<String> {
 
 /// The composition `vendor.studio` (the section, if any) asks for.
 pub fn from_vendor(section: Option<&Value>) -> Result<Composition> {
+    from_vendor_outside(
+        section,
+        &crate::kit_registry::builtin_outside_studio_range(),
+    )
+}
+
+/// [`from_vendor`], with `outside` the linked kits built for other Studio
+/// versions: they do not run.
+fn from_vendor_outside(section: Option<&Value>, outside: &[String]) -> Result<Composition> {
     let setting = setting_of(section)?;
     let edition = edition_in(&setting)?;
     let known = known_kits();
@@ -221,9 +236,11 @@ pub fn from_vendor(section: Option<&Value>) -> Result<Composition> {
         .map(Slugs::items)
         .unwrap_or_default();
     check("disabled", &disabled)?;
+    // A linked kit built for other Studio versions (its `kit.json` `studio`,
+    // #1200) does not run, whatever the setting names: it stays dormant.
     let on: BTreeSet<String> = enabled
         .into_iter()
-        .filter(|k| !disabled.contains(k))
+        .filter(|k| !disabled.contains(k) && !outside.contains(k))
         .collect();
     Ok(if on == known {
         Composition::All
@@ -242,6 +259,15 @@ pub fn configure(config: &toolkit::bootstrap::AppConfig) -> Result<()> {
     let edition = edition_from_vendor(section)?;
     let composition = from_vendor(section)?;
     let off = composition.off();
+    let outside = crate::kit_registry::builtin_outside_studio_range();
+    if !outside.is_empty() {
+        tracing::warn!(
+            kits = ?outside,
+            studio = crate::kit_registry::STUDIO_VERSION,
+            "kits: built for other Studio versions (`studio` in their kit.json); they do not run \
+             until a version built for this Studio is linked"
+        );
+    }
     if off.is_empty() {
         tracing::info!(edition, "kits: every kit is switched on");
     } else {

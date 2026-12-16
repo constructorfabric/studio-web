@@ -70,6 +70,11 @@ kit's own crate keeping its records and auditing as the core does:
 - `git::GitSpaces`, `git::GitSpace`: an organization's Git space, opened as
   Studio (filled by the core's studio-connector).
 
+A kit crate taken by Studio as a git dependency pinned to a tag (#1200):
+
+- `composition::LinkedKit` and `composition::linked_kits`: a kit's crate
+  registers its own `kit.json`, which Studio reads as a built-in kit's.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`
