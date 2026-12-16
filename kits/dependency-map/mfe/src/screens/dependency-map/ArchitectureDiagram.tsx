@@ -174,7 +174,13 @@ export const ArchitectureDiagram: React.FC<{
   const links = map.edges.filter((e) => e.kind !== 'contains').length;
 
   // The drawing is as tall as its lanes: when they change, show the whole of it again.
-  useEffect(() => setView({ x: 0, y: 0, k: 1 }), [d.width, d.height]);
+  // Adjusted while rendering, as React advises for state derived from props.
+  const size = `${d.width}x${d.height}`;
+  const [drawnSize, setDrawnSize] = useState(size);
+  if (drawnSize !== size) {
+    setDrawnSize(size);
+    setView({ x: 0, y: 0, k: 1 });
+  }
 
   // Diagram units per screen pixel: the drawing is scaled to the viewport's width.
   const unit = () => {
