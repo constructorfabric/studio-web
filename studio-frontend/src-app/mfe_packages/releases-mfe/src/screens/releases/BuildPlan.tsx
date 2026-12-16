@@ -11,23 +11,31 @@
  * checks the configuration again and its refusal is shown as it says it.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, Checkbox, Input, NativeSelect, NativeSelectOption, Textarea } from '@gears-frontx/ui-kit';
-import type { BuildConfiguration, BuildPart, BuildSetupView } from '../../api/types';
+import type { BuildConfiguration, BuildPart, BuildPlace, BuildSetupView } from '../../api/types';
 import {
   byRepository,
   counts,
+  dockerfileShown,
+  draftAfterRead,
+  editDockerfile,
   imageReference,
+  isDirty,
+  isDockerfileEdited,
+  isIncluded,
   openFor,
   overrideOf,
   placeOf,
   placeValue,
   recipeKey,
+  resetDockerfile,
   sourceLine,
+  unknownPlace,
   withArg,
-  withDockerfile,
   withHealthPath,
   withIncluded,
+  withoutParts,
   withPlace,
 } from '../../model/build-plan';
 import { ErrorLine, errText, useApi, useReleases } from './parts';
@@ -51,6 +59,10 @@ export function BuildPlan({
   const [readError, setReadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What was saved when the draft was last laid on it: a read again (the
+  // screen's round, bumped by polling and by other cards) keeps unsaved
+  // changes and takes the saved configuration only into a clean draft.
+  const saved = useRef<BuildConfiguration | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -59,8 +71,11 @@ export function BuildPlan({
       .fetch({ staleTime: 0 })
       .then((v) => {
         if (!live) return;
+        const before = saved.current;
+        const now = v.configuration ?? {};
+        saved.current = now;
         setView(v);
-        setDraft(v.configuration ?? {});
+        setDraft((d) => draftAfterRead(d, before, now));
         setReadError(null);
       })
       .catch((e: unknown) => live && setReadError(errText(e)));
@@ -69,15 +84,16 @@ export function BuildPlan({
     };
   }, [api, projectId, round]);
 
-  const dirty = useMemo(() => !!view && JSON.stringify(draft) !== JSON.stringify(view.configuration ?? {}), [draft, view]);
+  const dirty = isDirty(view, draft);
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
       const next = await api.saveBuildConfiguration(projectId).fetch(draft);
+      saved.current = next.configuration ?? {};
       setView(next);
-      setDraft(next.configuration ?? {});
+      setDraft(saved.current);
       onChanged(t('build_plan_saved'));
     } catch (e) {
       setError(errText(e));
@@ -102,13 +118,15 @@ export function BuildPlan({
       </section>
     );
   }
-  const n = counts(view.parts);
+  const n = counts(view.parts, draft);
   return (
     <section className={`${styles.card} ${styles.buildSetupCard}`} data-build-plan>
       <div className={styles.sectionHead}>
         <span className={styles.groupText}>
           <h3 className={styles.subTitle}>{t('build_plan')}</h3>
-          <Badge variant="secondary">{t('build_plan_counts', { included: n.included, found: n.found })}</Badge>
+          <Badge variant="secondary" data-build-plan-counts>
+            {t('build_plan_counts', { included: n.included, found: n.found })}
+          </Badge>
         </span>
       </div>
       <p className={styles.muted}>{t('build_plan_about')}</p>
@@ -142,7 +160,16 @@ export function BuildPlan({
           <Button size="sm" disabled={busy} onClick={() => void save()} data-build-plan-save>
             {t('save')}
           </Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setDraft(view.configuration ?? {})}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setDraft(view.configuration ?? {});
+              setError(null);
+            }}
+            data-build-plan-cancel
+          >
             {t('cancel')}
           </Button>
         </div>
@@ -166,13 +193,11 @@ function PartCard({
   const { t } = useReleases();
   const [showDockerfile, setShowDockerfile] = useState(false);
   const o = overrideOf(draft, p.id);
-  const included = p.supported && !o.exclude;
+  const included = isIncluded(draft, p);
   const open = openFor(view, p.id);
-  const generatedText = p.generated?.dockerfile ?? '';
-  // The server's answer carries a saved edit already laid on; without one,
-  // typing back Studio's own text drops the edit.
-  const savedEdit = !!overrideOf(view.configuration ?? {}, p.id).dockerfile;
-  const shown = o.dockerfile ?? generatedText;
+  const shown = dockerfileShown(draft, p);
+  const edited = isDockerfileEdited(draft, p);
+  const name = p.output.image ?? p.dir;
   return (
     <div className={styles.buildGroup} data-build-plan-part={p.id} data-build-plan-recipe={p.recipe}>
       <div className={styles.wrapRow}>
@@ -181,10 +206,10 @@ function PartCard({
             checked={included}
             disabled={!p.supported}
             onCheckedChange={(v) => onDraft(withIncluded(draft, p.id, v === true))}
-            aria-label={t('build_plan_include')}
+            aria-label={t('build_plan_include_part', { part: name })}
             data-build-plan-include={p.id}
           />
-          <b>{p.output.image ?? p.dir}</b>
+          <b>{name}</b>
         </label>
         <Badge variant={p.supported ? 'info' : 'secondary'}>{t(recipeKey(p), { target: p.target ?? '' })}</Badge>
         {p.supported && <Badge variant="secondary">{t(`build_plan_confidence_${p.confidence}`)}</Badge>}
@@ -234,7 +259,7 @@ function PartCard({
       </dl>
       {p.evidence.length > 0 && (
         <details>
-          <summary className={styles.muted}>{t('build_plan_evidence', { count: p.evidence.length })}</summary>
+          <summary className={styles.muted}>{t.count('build_plan_evidence', p.evidence.length)}</summary>
           <ul className={styles.list} data-build-plan-evidence>
             {p.evidence.map((e) => (
               <li key={`${e.path}:${e.says}`}>
@@ -290,17 +315,26 @@ function PartCard({
             data-build-plan-dockerfile-toggle={p.id}
           >
             {showDockerfile ? '▾ ' : '▸ '}
-            {t(p.generated.edited || o.dockerfile ? 'build_plan_dockerfile_edited' : 'build_plan_dockerfile')}
+            {t(edited ? 'build_plan_dockerfile_edited' : 'build_plan_dockerfile')}
           </button>
           {showDockerfile && (
-            <Textarea
-              className={styles.mono}
-              rows={Math.min(30, shown.split('\n').length + 1)}
-              value={shown}
-              onChange={(e) => onDraft(withDockerfile(draft, p.id, e.target.value, savedEdit ? null : generatedText))}
-              aria-label={t('build_plan_dockerfile')}
-              data-build-plan-dockerfile={p.id}
-            />
+            <>
+              <Textarea
+                className={styles.mono}
+                rows={Math.min(30, shown.split('\n').length + 1)}
+                value={shown}
+                onChange={(e) => onDraft(editDockerfile(draft, p, e.target.value))}
+                aria-label={t('build_plan_dockerfile_of', { part: name })}
+                data-build-plan-dockerfile={p.id}
+              />
+              {edited && (
+                <div className={styles.row}>
+                  <Button size="sm" variant="outline" onClick={() => onDraft(resetDockerfile(draft, p.id))} data-build-plan-dockerfile-reset={p.id}>
+                    {t('build_plan_dockerfile_reset')}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -335,6 +369,7 @@ function ConfigurationCard({
             data-build-plan-build-on
           >
             <NativeSelectOption value="">{t('build_plan_not_chosen')}</NativeSelectOption>
+            <UnknownOption place={draft.build_on} environments={environments} />
             {environments.map((e) => (
               <NativeSelectOption key={e.id} value={`environment:${e.id}`}>
                 {t('build_plan_on_environment', { environment: e.name })}
@@ -352,6 +387,7 @@ function ConfigurationCard({
             data-build-plan-publish-to
           >
             <NativeSelectOption value="">{t('build_plan_not_chosen')}</NativeSelectOption>
+            <UnknownOption place={draft.publish_to} environments={environments} />
             {environments.map((e) => (
               <NativeSelectOption key={e.id} value={`environment:${e.id}`}>
                 {t('build_plan_to_registry', { environment: e.name })}
@@ -361,10 +397,24 @@ function ConfigurationCard({
         </label>
       </div>
       {view.stale_parts.length > 0 && (
-        <p className={styles.muted} data-build-plan-stale>
-          {t('build_plan_stale', { parts: view.stale_parts.join(', ') })}
-        </p>
+        <div className={styles.row} data-build-plan-stale>
+          <span className={styles.muted}>{t('build_plan_stale', { parts: view.stale_parts.join(', ') })}</span>
+          {(draft.parts ?? []).some((o) => view.stale_parts.includes(o.id)) && (
+            <Button size="sm" variant="outline" onClick={() => onDraft(withoutParts(draft, view.stale_parts))} data-build-plan-stale-drop>
+              {t('build_plan_stale_drop')}
+            </Button>
+          )}
+        </div>
       )}
     </fieldset>
+  );
+}
+
+/** A saved environment the project no longer sees: kept as chosen and named by its id, not shown as "not chosen yet". */
+function UnknownOption({ place, environments }: { place: BuildPlace | null | undefined; environments: { id: string }[] }) {
+  const { t } = useReleases();
+  if (!unknownPlace(place, environments)) return null;
+  return (
+    <NativeSelectOption value={placeValue(place)}>{t('build_plan_unknown_environment', { id: place?.environment_id ?? '' })}</NativeSelectOption>
   );
 }

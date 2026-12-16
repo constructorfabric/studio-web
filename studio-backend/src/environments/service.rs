@@ -1572,11 +1572,24 @@ impl EnvironmentService {
     ) -> Result<BuildSetup> {
         let org = self.organization_of_project(ctx, project).await?;
         let configuration = model::checked_build_configuration(configuration)?;
-        let named: Vec<Uuid> = [&configuration.build_on, &configuration.publish_to]
-            .into_iter()
-            .flatten()
-            .filter_map(|p| p.environment_id)
-            .collect();
+        let stored = self
+            .store
+            .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
+            .await?
+            .0
+            .build_configuration;
+        // A choice kept as it was saved goes back unchanged, though its
+        // environment is gone or no longer seen: a save of something else
+        // is not refused for it (the Build tab shows it as unknown).
+        let named: Vec<Uuid> = [
+            (&configuration.build_on, &stored.build_on),
+            (&configuration.publish_to, &stored.publish_to),
+        ]
+        .into_iter()
+        .filter(|(given, kept)| given != kept)
+        .filter_map(|(given, _)| given.as_ref())
+        .filter_map(|p| p.environment_id)
+        .collect();
         if !named.is_empty() {
             let (admitted, own) = self.visible(ctx, org, project).await?;
             for id in named {
@@ -1587,6 +1600,12 @@ impl EnvironmentService {
                     .ok_or_else(|| {
                         Refusal::Invalid(format!("the project sees no environment {id}"))
                     })?;
+                if env.kind != model::EnvironmentKind::Kubernetes {
+                    return Err(Refusal::Invalid(format!(
+                        "environment '{}' is not a cluster's: builds run on and publish to a Kubernetes environment",
+                        env.name
+                    )));
+                }
                 if !env.admits(project) {
                     return Err(Refusal::Invalid(format!(
                         "environment '{}' does not take this project's builds",
@@ -1596,7 +1615,7 @@ impl EnvironmentService {
             }
         }
         let proposal = self.propose_project_build(ctx, project).await?;
-        super::build_recipe::check_overrides(&proposal, &configuration.parts)
+        super::build_recipe::check_overrides(&proposal, &configuration.parts, &stored.parts)
             .map_err(Refusal::Invalid)?;
         let saved = self
             .store

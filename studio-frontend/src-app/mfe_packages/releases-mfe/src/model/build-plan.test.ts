@@ -3,16 +3,26 @@ import type { BuildPart, BuildSetupView } from '../api/types';
 import {
   byRepository,
   counts,
+  dockerfileShown,
+  draftAfterRead,
+  editDockerfile,
   imageReference,
+  isDirty,
+  isDockerfileEdited,
   openFor,
+  overrideOf,
   placeOf,
   placeValue,
   recipeKey,
+  resetDockerfile,
+  sameConfiguration,
   sourceLine,
+  unknownPlace,
   withArg,
   withDockerfile,
   withHealthPath,
   withIncluded,
+  withoutParts,
   withPlace,
 } from './build-plan';
 
@@ -101,5 +111,62 @@ describe('build plan', () => {
     expect(counts(view.parts)).toEqual({ included: 1, supported: 2, found: 3 });
     expect(openFor(view, 'a')).toEqual(['health_path']);
     expect(openFor(view, 'b')).toEqual([]);
+  });
+
+  it('counts the parts built as the draft has them', () => {
+    const parts = [part({ id: 'a' }), part({ id: 'b' }), part({ id: 'c', supported: false, included: false })];
+    expect(counts(parts, withIncluded({}, 'a', false)).included).toBe(1);
+    expect(counts(parts, {}).included).toBe(2);
+  });
+
+  it('keeps an override where it stood, and compares configurations by what they choose', () => {
+    const saved = { parts: [{ id: 'A', build_args: { k: '1' } }, { id: 'B', exclude: true }] };
+    const back = withArg(withArg(saved, 'A', 'k', '2'), 'A', 'k', '1');
+    expect(back).toEqual(saved);
+    expect(sameConfiguration({ parts: [saved.parts[1]!, saved.parts[0]!] }, saved)).toBe(true);
+    expect(sameConfiguration({ build_on: null, parts: [] }, {})).toBe(true);
+    expect(sameConfiguration({ build_on: { kind: 'ci' } }, {})).toBe(false);
+    const view: BuildSetupView = { parts: [], configuration: saved, stale_parts: [], open_questions: [], image_reference: '', notes: [] };
+    expect(isDirty(view, back)).toBe(false);
+    expect(isDirty(view, withArg(saved, 'A', 'k', '2'))).toBe(true);
+    expect(isDirty(null, {})).toBe(false);
+  });
+
+  it('keeps unsaved changes when the plan is read again', () => {
+    const before = { build_on: { kind: 'ci' as const } };
+    const now = { build_on: { kind: 'environment' as const, environment_id: 'e1' } };
+    // A clean draft takes what is saved now.
+    expect(draftAfterRead(before, before, now)).toBe(now);
+    // A draft with changes stays.
+    const typed = withArg(before, 'a', 'K', 'v');
+    expect(draftAfterRead(typed, before, now)).toBe(typed);
+    // The first read takes what is saved.
+    expect(draftAfterRead({}, null, now)).toBe(now);
+  });
+
+  it('edits a generated Dockerfile, an emptied one stays empty, and resets to Studio\'s', () => {
+    const p = part({ generated: { recipe: 'static-web', dockerfile: 'FROM studio', edited: false } });
+    let d = editDockerfile({}, p, '');
+    expect(overrideOf(d, p.id).dockerfile).toBe('');
+    expect(dockerfileShown(d, p)).toBe('');
+    expect(isDockerfileEdited(d, p)).toBe(true);
+    d = editDockerfile(d, p, 'FROM studio');
+    expect(d.parts).toEqual([]);
+    // A saved edit: the server lays it on and names Studio's text apart.
+    const saved = part({ generated: { recipe: 'static-web', dockerfile: 'FROM mine', edited: true, studio_dockerfile: 'FROM studio' } });
+    const draft = { parts: [{ id: p.id, dockerfile: 'FROM mine' }] };
+    expect(dockerfileShown(draft, saved)).toBe('FROM mine');
+    const reset = resetDockerfile(draft, p.id);
+    expect(reset.parts).toEqual([]);
+    expect(dockerfileShown(reset, saved)).toBe('FROM studio');
+    expect(editDockerfile(draft, saved, 'FROM studio').parts).toEqual([]);
+  });
+
+  it('drops stale choices and knows a saved environment it no longer sees', () => {
+    expect(withoutParts({ parts: [{ id: 'gone', exclude: true }, { id: 'a', exclude: true }] }, ['gone']).parts).toEqual([{ id: 'a', exclude: true }]);
+    expect(unknownPlace({ kind: 'environment', environment_id: 'gone' }, [{ id: 'e1' }])).toBe(true);
+    expect(unknownPlace({ kind: 'environment', environment_id: 'e1' }, [{ id: 'e1' }])).toBe(false);
+    expect(unknownPlace({ kind: 'ci' }, [])).toBe(false);
+    expect(unknownPlace(null, [])).toBe(false);
   });
 });

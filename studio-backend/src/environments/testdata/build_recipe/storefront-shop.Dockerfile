@@ -9,7 +9,8 @@ ENV CI=true \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@10.30.2 --activate
+RUN command -v corepack >/dev/null || npm install -g corepack@0.34.0; \
+    corepack enable && corepack prepare pnpm@10.30.2 --activate
 WORKDIR /src
 COPY . .
 ARG VITE_API_URL

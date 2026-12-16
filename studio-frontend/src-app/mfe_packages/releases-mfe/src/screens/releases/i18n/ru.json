@@ -571,7 +571,7 @@
   "build_plan_unavailable": "Не удалось прочитать план сборки: {error}",
   "build_plan_counts": "Собирается частей: {included} из {found}",
   "build_plan_repository": "Репозиторий {repository}",
-  "build_plan_include": "Собирать эту часть",
+  "build_plan_include_part": "Собирать {part}",
   "build_plan_recipe_dockerfile": "Dockerfile репозитория",
   "build_plan_recipe_target": "Цель Dockerfile {target}",
   "build_plan_recipe_static_web": "Статическое веб-приложение, Dockerfile от Studio",
@@ -593,7 +593,9 @@
   "build_plan_output_none": "Пока ничего",
   "build_plan_deployed_by": "Разворачивается",
   "build_plan_studio_chart": "Чартом Studio (своего у репозитория нет)",
-  "build_plan_evidence": "Прочитано из фактов: {count}",
+  "build_plan_evidence_one": "Прочитано из {count} факта",
+  "build_plan_evidence_few": "Прочитано из {count} фактов",
+  "build_plan_evidence_many": "Прочитано из {count} фактов",
   "build_plan_ask": "Этого Studio не смогла понять из файлов:",
   "build_plan_open": "нужен ответ",
   "build_plan_dockerfile": "Сгенерированный Dockerfile",
@@ -607,5 +609,9 @@
   "build_plan_on_ci": "CI репозитория",
   "build_plan_to_registry": "{environment}: его реестр",
   "build_plan_stale": "Сохранённые выборы для частей, которых больше нет: {parts}",
-  "build_plan_saved": "Конфигурация сборки сохранена"
+  "build_plan_saved": "Конфигурация сборки сохранена",
+  "build_plan_dockerfile_of": "Сгенерированный Dockerfile для {part}",
+  "build_plan_dockerfile_reset": "Вернуть сгенерированный",
+  "build_plan_unknown_environment": "Окружение {id} (не найдено)",
+  "build_plan_stale_drop": "Убрать эти выборы"
 }

@@ -978,6 +978,8 @@ export interface GeneratedDockerfile {
   dockerfile: string;
   dockerignore?: string | null;
   edited: boolean;
+  /** The text Studio generated, when `dockerfile` is a saved edit: what a reset goes back to. */
+  studio_dockerfile?: string | null;
 }
 
 /** One deployable part of the project's repositories (ADR-0089). */

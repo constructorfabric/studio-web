@@ -217,6 +217,9 @@ pub struct Part {
     pub consumers: Vec<Evidence>,
     /// Built unless the person left it out (supported parts only).
     pub included: bool,
+    /// The Dockerfile Studio generated, when the configuration edited it
+    /// (the image then carries the edit): what "reset" goes back to.
+    pub studio_dockerfile: Option<String>,
 }
 
 /// What building a part makes.
@@ -327,7 +330,12 @@ fn is_consumer_file(path: &str) -> bool {
 }
 
 fn is_dockerfile(name: &str) -> bool {
-    name == "Dockerfile" || name.starts_with("Dockerfile.") || name.ends_with(".Dockerfile")
+    // `Dockerfile.dockerignore` is the ignore file of `Dockerfile`, not a
+    // Dockerfile of its own.
+    !name.ends_with(".dockerignore")
+        && (name == "Dockerfile"
+            || name.starts_with("Dockerfile.")
+            || name.ends_with(".Dockerfile"))
 }
 
 const VITE_CONFIGS: &[&str] = &[
@@ -522,22 +530,38 @@ const NOT_DEPLOYED_STAGES: &[&str] = &[
     "check",
 ];
 
+fn not_deployed(name: &str) -> bool {
+    NOT_DEPLOYED_STAGES.contains(&name.to_ascii_lowercase().as_str())
+}
+
 /// The targets of a Dockerfile worth an image each: the named stages no
-/// other stage builds on, but a test or development stage. Empty for a
-/// Dockerfile whose only final stage is its last (one image, no target).
+/// deployed stage builds on, but a test or development stage (a test
+/// stage built on `app` does not hide `app`). Empty for a Dockerfile whose
+/// only final stage is its last (one image, no target); one target when
+/// the last stage is one not deployed (a trailing `test`), which BuildKit
+/// would otherwise build.
 pub fn final_targets(text: &str) -> Vec<String> {
     let (_, all) = stages(text);
     let used: BTreeSet<String> = all
         .iter()
+        .filter(|s| !s.name.as_deref().is_some_and(not_deployed))
         .flat_map(|s| s.uses.iter().map(|u| u.to_ascii_lowercase()))
         .collect();
     let finals: Vec<String> = all
         .iter()
         .filter_map(|s| s.name.clone())
         .filter(|n| !used.contains(&n.to_ascii_lowercase()))
-        .filter(|n| !NOT_DEPLOYED_STAGES.contains(&n.to_ascii_lowercase().as_str()))
+        .filter(|n| !not_deployed(n))
         .collect();
-    if finals.len() > 1 { finals } else { Vec::new() }
+    let last_not_deployed = all
+        .last()
+        .and_then(|s| s.name.as_deref())
+        .is_some_and(not_deployed);
+    if finals.len() > 1 || (finals.len() == 1 && last_not_deployed) {
+        finals
+    } else {
+        Vec::new()
+    }
 }
 
 /// One target's stage as a Dockerfile of its own (the global `ARG`s and
@@ -623,8 +647,14 @@ impl Pm {
 
 /// The package manager and its version: `packageManager` first, else the
 /// lockfile.
-fn package_manager(repo: &RepoFiles, root: Option<&Json>) -> (Pm, Option<String>, Evidence) {
-    if let Some(pm) = root
+/// The package manager of the build whose context is `dir`: its
+/// `package.json`'s `packageManager` (`manifest`), else the lockfile there.
+fn package_manager(
+    repo: &RepoFiles,
+    dir: &str,
+    manifest: Option<&Json>,
+) -> (Pm, Option<String>, Evidence) {
+    if let Some(pm) = manifest
         .and_then(|r| r.get("packageManager"))
         .and_then(Json::as_str)
     {
@@ -639,13 +669,21 @@ fn package_manager(repo: &RepoFiles, root: Option<&Json>) -> (Pm, Option<String>
             _ => None,
         };
         if let Some(p) = pm_of {
-            return (p, v, ev("package.json", format!("packageManager {pm}")));
+            return (
+                p,
+                v,
+                ev(join(dir, "package.json"), format!("packageManager {pm}")),
+            );
         }
     }
-    if repo.has("pnpm-lock.yaml") {
-        (Pm::Pnpm, None, ev("pnpm-lock.yaml", "a pnpm lockfile"))
-    } else if repo.has("yarn.lock") {
-        let berry = repo.has(".yarnrc.yml");
+    if repo.has(&join(dir, "pnpm-lock.yaml")) {
+        (
+            Pm::Pnpm,
+            None,
+            ev(join(dir, "pnpm-lock.yaml"), "a pnpm lockfile"),
+        )
+    } else if repo.has(&join(dir, "yarn.lock")) {
+        let berry = repo.has(&join(dir, ".yarnrc.yml"));
         (
             if berry {
                 Pm::YarnBerry
@@ -653,15 +691,19 @@ fn package_manager(repo: &RepoFiles, root: Option<&Json>) -> (Pm, Option<String>
                 Pm::YarnClassic
             },
             None,
-            ev("yarn.lock", "a yarn lockfile"),
+            ev(join(dir, "yarn.lock"), "a yarn lockfile"),
         )
-    } else if repo.has("package-lock.json") {
-        (Pm::Npm, None, ev("package-lock.json", "an npm lockfile"))
+    } else if repo.has(&join(dir, "package-lock.json")) {
+        (
+            Pm::Npm,
+            None,
+            ev(join(dir, "package-lock.json"), "an npm lockfile"),
+        )
     } else {
         (
             Pm::Npm,
             None,
-            ev("package.json", "no lockfile: npm assumed"),
+            ev(join(dir, "package.json"), "no lockfile: npm assumed"),
         )
     }
 }
@@ -804,17 +846,38 @@ fn is_arg_name(k: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// The private registries an `.npmrc` names.
+/// The hosts of the private registries an `.npmrc` names: the host
+/// alone, never a URL's user, password, path or query, which may hold a
+/// token.
 fn npm_registries(text: &str) -> Vec<String> {
-    text.lines()
+    let mut out: Vec<String> = text
+        .lines()
         .filter_map(|l| {
             let (k, v) = l.split_once('=')?;
             let k = k.trim();
-            (k == "registry" || k.ends_with(":registry")).then(|| v.trim().to_owned())
+            (k == "registry" || k.ends_with(":registry")).then(|| registry_host(v.trim()))?
         })
-        .filter(|v| !v.contains("registry.npmjs.org") && !v.is_empty())
-        .collect()
+        .filter(|h| h != "registry.npmjs.org")
+        .collect();
+    out.dedup();
+    out
 }
+
+/// `https://user:pw@npm.acme.dev:4873/repo/?t=1` → `npm.acme.dev`.
+fn registry_host(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+    (!host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-'))
+    .then_some(host)
+}
+
+/// The corepack a Node image without one (Node 25 and later) is given.
+const COREPACK_VERSION: &str = "0.34.0";
 
 /// What a static web app's generated Dockerfile is made of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -863,8 +926,10 @@ pub fn static_web_dockerfile(p: &StaticWebPlan) -> String {
                 "stable".to_owned()
             }
         });
+        // Node 25 and later no longer bundle corepack: a pinned one is
+        // installed where the image has none.
         f.push_str(&format!(
-            "RUN corepack enable && corepack prepare {}@{v} --activate\n",
+            "RUN command -v corepack >/dev/null || npm install -g corepack@{COREPACK_VERSION}; \\\n    corepack enable && corepack prepare {}@{v} --activate\n",
             p.pm
         ));
     }
@@ -1042,7 +1107,15 @@ fn node_parts(repo: &RepoFiles, dockerfiles: &[(String, String)]) -> Vec<Part> {
             continue;
         }
         let in_workspace = workspace_root && dir != ".";
-        let (pm, pm_version, pm_ev) = package_manager(repo, root.as_ref());
+        // A workspace app builds from the root, a standalone one from its
+        // own folder: the package manager is the one of that context.
+        let pm_dir = if in_workspace { "." } else { dir.as_str() };
+        let pm_manifest = if in_workspace {
+            root.as_ref()
+        } else {
+            Some(&pkg)
+        };
+        let (pm, pm_version, pm_ev) = package_manager(repo, pm_dir, pm_manifest);
         evidence.push(pm_ev);
         let mut assumed = 0;
         let mut notes = Vec::new();
@@ -1071,11 +1144,14 @@ fn node_parts(repo: &RepoFiles, dockerfiles: &[(String, String)]) -> Vec<Part> {
             .and_then(Json::as_str)
             .unwrap_or(&name)
             .to_owned();
-        let lock = match pm {
-            Pm::Pnpm => repo.has("pnpm-lock.yaml"),
-            Pm::Npm => repo.has("package-lock.json"),
-            _ => repo.has("yarn.lock"),
-        };
+        let lock = repo.has(&join(
+            pm_dir,
+            match pm {
+                Pm::Pnpm => "pnpm-lock.yaml",
+                Pm::Npm => "package-lock.json",
+                _ => "yarn.lock",
+            },
+        ));
         let install = match (&pm, lock) {
             (Pm::Pnpm, true) => "pnpm install --frozen-lockfile",
             (Pm::Pnpm, false) => "pnpm install",
@@ -1265,6 +1341,7 @@ fn node_parts(repo: &RepoFiles, dockerfiles: &[(String, String)]) -> Vec<Part> {
             },
             consumers: Vec::new(),
             included: true,
+            studio_dockerfile: None,
             id: format!("{}:{dir}", repo.full_path),
             source: repo.source.clone(),
             repository: repo.full_path.clone(),
@@ -1331,6 +1408,9 @@ pub struct DotnetPlan {
     pub project: String,
     /// The assembly the runtime starts: `Acme.Api`.
     pub assembly: String,
+    /// The framework to publish, for a project of several
+    /// (`TargetFrameworks`): `net8.0`. None for a project of one.
+    pub framework: Option<String>,
 }
 
 /// The generated Dockerfile of an ASP.NET service.
@@ -1345,7 +1425,7 @@ pub fn dotnet_dockerfile(p: &DotnetPlan) -> String {
          RUN --mount=type=cache,id=studio-nuget,target=/root/.nuget/packages \\\n\
          \x20   set -eu; \\\n\
          \x20   dotnet restore \"{project}\"; \\\n\
-         \x20   dotnet publish \"{project}\" -c Release -o /app/publish --no-restore /p:UseAppHost=false\n\
+         \x20   dotnet publish \"{project}\"{framework} -c Release -o /app/publish --no-restore /p:UseAppHost=false\n\
          \n\
          FROM mcr.microsoft.com/dotnet/aspnet:{v}\n\
          WORKDIR /app\n\
@@ -1357,6 +1437,11 @@ pub fn dotnet_dockerfile(p: &DotnetPlan) -> String {
         origin = p.origin,
         v = p.version,
         project = p.project,
+        framework = p
+            .framework
+            .as_ref()
+            .map(|f| format!(" -f {f}"))
+            .unwrap_or_default(),
         assembly = p.assembly,
         uid = DOTNET_UID,
     )
@@ -1419,6 +1504,13 @@ fn dotnet_parts(repo: &RepoFiles, dockerfiles: &[(String, String)]) -> Vec<Part>
         )];
         let mut notes = Vec::new();
         let mut assumed = 0;
+        // A project of several frameworks publishes the first one, named.
+        let framework = xml_value(text, "TargetFramework")
+            .is_none()
+            .then(|| xml_value(text, "TargetFrameworks"))
+            .flatten()
+            .and_then(|t| t.split(';').map(str::trim).find(|f| !f.is_empty()))
+            .map(str::to_owned);
         let tfm = xml_value(text, "TargetFramework")
             .or_else(|| {
                 xml_value(text, "TargetFrameworks").map(|t| t.split(';').next().unwrap_or(t))
@@ -1470,6 +1562,7 @@ fn dotnet_parts(repo: &RepoFiles, dockerfiles: &[(String, String)]) -> Vec<Part>
             version,
             project: path.clone(),
             assembly,
+            framework,
         };
         let steps = vec![
             format!("Take the .NET SDK {}.", plan.version),
@@ -1489,6 +1582,7 @@ fn dotnet_parts(repo: &RepoFiles, dockerfiles: &[(String, String)]) -> Vec<Part>
             },
             consumers: Vec::new(),
             included: true,
+            studio_dockerfile: None,
             id: format!("{}:{dir}", repo.full_path),
             source: repo.source.clone(),
             repository: repo.full_path.clone(),
@@ -1574,6 +1668,7 @@ fn unsupported(repo: &RepoFiles, dir: &str, recipe: Recipe, evidence: Vec<Eviden
         },
         consumers: Vec::new(),
         included: false,
+        studio_dockerfile: None,
     }
 }
 
@@ -1695,7 +1790,9 @@ fn dockerfile_parts(
                 None => build_detect::parse_dockerfile(text),
             };
             let name = match (&target, &file_suffix) {
-                (Some(t), _) => dns_name(t),
+                (Some(t), _) if targets.len() > 1 => dns_name(t),
+                (Some(_), Some(s)) => format!("{base}-{s}"),
+                (Some(_), None) => base.clone(),
                 (None, Some(s)) => format!("{base}-{s}"),
                 (None, None) => base.clone(),
             };
@@ -1707,7 +1804,9 @@ fn dockerfile_parts(
                 },
             )];
             let mut notes = Vec::new();
-            let context = dockerfile_context(path, &parsed);
+            // The context is what every stage copies from it, the stages a
+            // target builds on included, not only the target's own.
+            let context = dockerfile_context(path, &build_detect::parse_dockerfile(text));
             let (chart, app) = match chart_for(repo, charts, &name, target.as_deref()) {
                 Some((c, key)) => {
                     evidence.push(ev(
@@ -1824,6 +1923,7 @@ fn dockerfile_parts(
                 },
                 consumers: Vec::new(),
                 included: true,
+                studio_dockerfile: None,
             });
         }
     }
@@ -1930,12 +2030,13 @@ pub fn propose(repos: &[RepoFiles]) -> Proposal {
     let mut notes = Vec::new();
     // An image name (and application) is the project's: a second part of
     // the same name takes its repository's as a prefix.
+    // A name still taken then is numbered (`web-admin-2`).
     let mut taken: BTreeSet<String> = BTreeSet::new();
     for p in parts.iter_mut() {
         let repo_name = image_name(&p.repository);
         let Some(i) = p.image.as_mut() else { continue };
         if !taken.insert(i.name.clone()) {
-            let renamed = dns_name(&format!("{repo_name}-{}", i.name));
+            let renamed = unused(&taken, &dns_name(&format!("{repo_name}-{}", i.name)));
             if i.app == i.name {
                 i.app = renamed.clone();
             }
@@ -1947,9 +2048,30 @@ pub fn propose(repos: &[RepoFiles]) -> Proposal {
     for p in parts.iter_mut() {
         let Some(i) = p.image.as_mut() else { continue };
         if !apps.insert(i.app.clone()) {
-            i.app = i.name.clone();
+            i.app = unused(&apps, &i.name);
             apps.insert(i.app.clone());
         }
+    }
+    // A part's id is what its choices are kept by: two parts of one
+    // folder (two projects beside each other) are told apart by their
+    // image, then by a number.
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for p in &parts {
+        *counts.entry(p.id.clone()).or_default() += 1;
+    }
+    let mut ids: BTreeSet<String> = parts
+        .iter()
+        .filter(|p| counts[&p.id] == 1)
+        .map(|p| p.id.clone())
+        .collect();
+    for p in parts.iter_mut().filter(|p| counts[&p.id] > 1) {
+        let tag = p
+            .image
+            .as_ref()
+            .map(|i| i.name.clone())
+            .unwrap_or_else(|| p.recipe.as_str().to_owned());
+        p.id = unused(&ids, &format!("{}#{tag}", p.id));
+        ids.insert(p.id.clone());
     }
     if parts.is_empty() {
         notes.push(
@@ -1964,6 +2086,23 @@ pub fn propose(repos: &[RepoFiles]) -> Proposal {
         build,
         notes,
     }
+}
+
+/// `name`, or the first of `name-2`, `name-3`, ... not in `taken`, each a
+/// DNS label when `name` is one.
+fn unused(taken: &BTreeSet<String>, name: &str) -> String {
+    if !taken.contains(name) {
+        return name.to_owned();
+    }
+    (2..)
+        .map(|n| {
+            let suffix = format!("-{n}");
+            let mut stem = name.to_owned();
+            stem.truncate(50 - suffix.len().min(50));
+            format!("{}{suffix}", stem.trim_end_matches('-'))
+        })
+        .find(|c| !taken.contains(c))
+        .unwrap_or_else(|| name.to_owned())
 }
 
 /// The own build of `parts`: one component per repository chart (with
@@ -2023,7 +2162,7 @@ pub fn configured(
             if let (Some(text), Some(g)) = (&o.dockerfile, i.generated.as_mut())
                 && *text != g.dockerfile
             {
-                g.dockerfile = text.clone();
+                p.studio_dockerfile = Some(std::mem::replace(&mut g.dockerfile, text.clone()));
                 g.edited = true;
             }
         }
@@ -2077,13 +2216,20 @@ pub fn build_of(parts: &[Part]) -> Option<OwnBuild> {
 pub fn check_overrides(
     proposal: &Proposal,
     overrides: &BTreeMap<String, PartOverride>,
+    stored: &BTreeMap<String, PartOverride>,
 ) -> Result<(), String> {
     for (id, o) in overrides {
-        let p = proposal
-            .parts
-            .iter()
-            .find(|p| &p.id == id)
-            .ok_or_else(|| format!("'{id}' is not a part of the plan: read the plan again"))?;
+        let Some(p) = proposal.parts.iter().find(|p| &p.id == id) else {
+            // A choice about a part no longer found goes back as it was
+            // kept (it is stale, and the Build tab offers to drop it); a
+            // new or changed one about an unknown part is refused.
+            if stored.get(id) == Some(o) {
+                continue;
+            }
+            return Err(format!(
+                "'{id}' is not a part of the plan: read the plan again"
+            ));
+        };
         if !p.supported
             && (o.dockerfile.is_some() || o.health_path.is_some() || !o.build_args.is_empty())
         {

@@ -629,6 +629,9 @@ pub struct GeneratedDockerfileDto {
     pub dockerignore: Option<String>,
     /// The person changed it.
     pub edited: bool,
+    /// The text Studio generated, when `dockerfile` is the person's edit:
+    /// what resetting the edit goes back to.
+    pub studio_dockerfile: Option<String>,
 }
 
 /// The chosen half of a project's build (ADR-0089).
@@ -740,6 +743,7 @@ fn build_setup_dto(s: super::service::BuildSetup) -> BuildSetupDto {
         .into_iter()
         .map(|p| {
             let image = p.image;
+            let studio_dockerfile = p.studio_dockerfile;
             BuildPartDto {
                 id: p.id,
                 repository: p.repository,
@@ -784,6 +788,7 @@ fn build_setup_dto(s: super::service::BuildSetup) -> BuildSetupDto {
                         dockerfile: g.dockerfile,
                         dockerignore: g.dockerignore,
                         edited: g.edited,
+                        studio_dockerfile: studio_dockerfile.clone(),
                     }
                 }),
                 build_args: image.map(|i| i.build_args).unwrap_or_default(),

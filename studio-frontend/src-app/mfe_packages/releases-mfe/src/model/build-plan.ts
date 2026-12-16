@@ -51,15 +51,57 @@ export function overrideOf(c: BuildConfiguration, id: string): PartOverride {
   return c.parts?.find((o) => o.id === id) ?? { id };
 }
 
-/** Whether an override changes nothing. */
+/** Whether an override changes nothing. An emptied Dockerfile ('') is a change: the server refuses it, as it says. */
 function isEmpty(o: PartOverride): boolean {
-  return !o.exclude && Object.keys(o.build_args ?? {}).length === 0 && !o.health_path && !o.dockerfile;
+  return !o.exclude && Object.keys(o.build_args ?? {}).length === 0 && !o.health_path && o.dockerfile == null;
 }
 
-/** `c` with the override of `o.id` replaced by `o` (dropped when it changes nothing). */
+/** `c` with the override of `o.id` replaced by `o` where it stood (dropped when it changes nothing). */
 export function withOverride(c: BuildConfiguration, o: PartOverride): BuildConfiguration {
-  const rest = (c.parts ?? []).filter((x) => x.id !== o.id);
-  return { ...c, parts: isEmpty(o) ? rest : [...rest, o] };
+  const list = c.parts ?? [];
+  if (isEmpty(o)) return { ...c, parts: list.filter((x) => x.id !== o.id) };
+  const at = list.findIndex((x) => x.id === o.id);
+  if (at < 0) return { ...c, parts: [...list, o] };
+  return { ...c, parts: list.map((x, i) => (i === at ? o : x)) };
+}
+
+/** A configuration as what it means: no order, no empty values. */
+function canonical(c: BuildConfiguration): string {
+  const parts = (c.parts ?? [])
+    .map((o) => ({
+      id: o.id,
+      exclude: o.exclude ? true : null,
+      build_args: Object.entries(o.build_args ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      health_path: o.health_path || null,
+      dockerfile: o.dockerfile ?? null,
+    }))
+    .filter((o) => o.exclude || o.build_args.length > 0 || o.health_path || o.dockerfile !== null)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return JSON.stringify({ build_on: c.build_on ?? null, publish_to: c.publish_to ?? null, parts });
+}
+
+/** Whether two configurations choose the same, whatever their order. */
+export function sameConfiguration(a: BuildConfiguration, b: BuildConfiguration): boolean {
+  return canonical(a) === canonical(b);
+}
+
+/** Whether the draft changes what is saved. */
+export function isDirty(view: BuildSetupView | null, draft: BuildConfiguration): boolean {
+  return !!view && !sameConfiguration(draft, view.configuration ?? {});
+}
+
+/**
+ * The draft after the server answered again: a draft with unsaved changes
+ * (it differs from what was saved before, `before`) is kept; else it
+ * becomes what is saved now.
+ */
+export function draftAfterRead(draft: BuildConfiguration, before: BuildConfiguration | null, saved: BuildConfiguration): BuildConfiguration {
+  return before === null || sameConfiguration(draft, before) ? saved : draft;
+}
+
+/** Whether the draft builds the part: a part Studio can build that is not left out. */
+export function isIncluded(draft: BuildConfiguration, p: BuildPart): boolean {
+  return p.supported && !overrideOf(draft, p.id).exclude;
 }
 
 /** `c` with the part included or left out. */
@@ -86,6 +128,41 @@ export function withDockerfile(c: BuildConfiguration, id: string, text: string, 
   return withOverride(c, { ...overrideOf(c, id), dockerfile: text === generated ? null : text });
 }
 
+/** The Dockerfile Studio generated for a part, also when a saved edit is laid on it. */
+export function studioDockerfile(p: BuildPart): string {
+  return p.generated?.studio_dockerfile ?? p.generated?.dockerfile ?? '';
+}
+
+/** The Dockerfile the draft builds the part with: the draft's edit (an emptied one stays empty), else Studio's. */
+export function dockerfileShown(draft: BuildConfiguration, p: BuildPart): string {
+  return overrideOf(draft, p.id).dockerfile ?? studioDockerfile(p);
+}
+
+/** Whether the draft edits the part's generated Dockerfile. */
+export function isDockerfileEdited(draft: BuildConfiguration, p: BuildPart): boolean {
+  return overrideOf(draft, p.id).dockerfile != null;
+}
+
+/** The draft with the part's Dockerfile typed as `text`; typing back Studio's own text drops the edit. */
+export function editDockerfile(draft: BuildConfiguration, p: BuildPart, text: string): BuildConfiguration {
+  return withDockerfile(draft, p.id, text, studioDockerfile(p));
+}
+
+/** The draft with the part's Dockerfile back to the one Studio generated. */
+export function resetDockerfile(draft: BuildConfiguration, id: string): BuildConfiguration {
+  return withOverride(draft, { ...overrideOf(draft, id), dockerfile: null });
+}
+
+/** The draft without the choices about `ids` (parts no longer found). */
+export function withoutParts(draft: BuildConfiguration, ids: string[]): BuildConfiguration {
+  return { ...draft, parts: (draft.parts ?? []).filter((o) => !ids.includes(o.id)) };
+}
+
+/** Whether a place names an environment not among `environments` (gone, or not seen): shown as unknown, not as not chosen. */
+export function unknownPlace(p: BuildPlace | null | undefined, environments: { id: string }[]): boolean {
+  return !!p && p.kind === 'environment' && !environments.some((e) => e.id === p.environment_id);
+}
+
 /** `c` with where builds run, or where they publish, chosen (null: not chosen yet). */
 export function withPlace(c: BuildConfiguration, slot: 'build_on' | 'publish_to', place: BuildPlace | null): BuildConfiguration {
   return { ...c, [slot]: place };
@@ -110,10 +187,10 @@ export function openFor(view: BuildSetupView, id: string): string[] {
   return view.open_questions.filter((q) => q.part === id).map((q) => q.key);
 }
 
-/** How many parts are built, and how many were found. */
-export function counts(parts: BuildPart[]): { included: number; supported: number; found: number } {
+/** How many parts are built (as the draft has it, when given), and how many were found. */
+export function counts(parts: BuildPart[], draft?: BuildConfiguration): { included: number; supported: number; found: number } {
   return {
-    included: parts.filter((p) => p.included).length,
+    included: parts.filter((p) => (draft ? isIncluded(draft, p) : p.included)).length,
     supported: parts.filter((p) => p.supported).length,
     found: parts.length,
   };

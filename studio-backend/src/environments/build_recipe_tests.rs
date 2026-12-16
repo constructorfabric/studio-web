@@ -292,7 +292,7 @@ fn a_dotnet_service_without_a_health_check_asks_for_its_path() {
         },
     )]
     .into();
-    check_overrides(&proposal, &o).unwrap();
+    check_overrides(&proposal, &o, &BTreeMap::new()).unwrap();
     let (parts, stale) = configured(&proposal, &o);
     assert!(stale.is_empty());
     assert!(open_questions(&parts, &o).is_empty());
@@ -432,7 +432,7 @@ fn services_studio_does_not_generate_yet_are_shown_with_the_reason() {
     )]
     .into();
     assert!(
-        check_overrides(&proposal, &o)
+        check_overrides(&proposal, &o, &BTreeMap::new())
             .unwrap_err()
             .contains("does not generate")
     );
@@ -445,7 +445,7 @@ fn services_studio_does_not_generate_yet_are_shown_with_the_reason() {
         },
     )]
     .into();
-    check_overrides(&proposal, &out).unwrap();
+    check_overrides(&proposal, &out, &BTreeMap::new()).unwrap();
     assert!(proposal.parts.iter().all(|p| p.output.kind == "none"));
 }
 
@@ -495,7 +495,7 @@ fn the_configuration_leaves_parts_out_answers_and_edits_and_keeps_stale_choices(
             ..PartOverride::default()
         },
     );
-    check_overrides(&proposal, &o).unwrap();
+    check_overrides(&proposal, &o, &BTreeMap::new()).unwrap();
     // A choice about a part a later reading no longer finds is kept, not applied.
     o.insert(
         "acme/gone:apps/old".into(),
@@ -505,7 +505,7 @@ fn the_configuration_leaves_parts_out_answers_and_edits_and_keeps_stale_choices(
         },
     );
     assert!(
-        check_overrides(&proposal, &o)
+        check_overrides(&proposal, &o, &BTreeMap::new())
             .unwrap_err()
             .contains("not a part")
     );
@@ -536,7 +536,7 @@ fn the_configuration_leaves_parts_out_answers_and_edits_and_keeps_stale_choices(
     )]
     .into();
     assert!(
-        check_overrides(&site, &edit)
+        check_overrides(&site, &edit, &BTreeMap::new())
             .unwrap_err()
             .contains("repository's own Dockerfile")
     );
@@ -627,4 +627,290 @@ fn versions_and_output_folders_are_read_as_written() {
         vite_out_dir("outDir: './public/'").as_deref(),
         Some("public")
     );
+}
+
+#[test]
+fn a_dockerfiles_ignore_file_is_no_dockerfile_of_its_own() {
+    assert!(is_dockerfile("Dockerfile.production"));
+    assert!(!is_dockerfile("Dockerfile.dockerignore"));
+    let p = propose(&[repo(
+        None,
+        "acme/site",
+        &[
+            ("Dockerfile", "FROM nginx\n"),
+            ("Dockerfile.dockerignore", "node_modules\n"),
+        ],
+    )]);
+    assert_eq!(p.parts.len(), 1);
+    assert_eq!(p.parts[0].image.as_ref().unwrap().dockerfile, "Dockerfile");
+}
+
+#[test]
+fn a_trailing_test_stage_does_not_hide_the_image_to_deploy() {
+    // A test stage after the one to deploy: that one is named as the
+    // target, or BuildKit would build the test stage, the last.
+    let after = "FROM alpine AS app\nCMD [\"app\"]\n\nFROM alpine AS test\nRUN true\n";
+    assert_eq!(final_targets(after), ["app"]);
+    // A test stage built on it hides it no more.
+    let on = "FROM alpine AS app\nCMD [\"app\"]\n\nFROM app AS test\nRUN true\n";
+    assert_eq!(final_targets(on), ["app"]);
+    // The last stage is the one to deploy: no target.
+    let last = "FROM alpine AS build\nRUN true\nFROM alpine AS app\nCOPY --from=build /x /x\n";
+    assert!(final_targets(last).is_empty());
+    let p = propose(&[repo(None, "acme/tool", &[("Dockerfile", on)])]);
+    let i = p.parts[0].image.as_ref().unwrap();
+    assert_eq!(
+        (i.name.as_str(), i.target.as_deref()),
+        ("tool", Some("app"))
+    );
+}
+
+#[test]
+fn the_context_of_a_target_counts_what_its_build_stage_copies() {
+    let text = "FROM node:24 AS build\nCOPY apps/api/package.json ./\nRUN npm ci\n\
+                FROM node:24-slim AS api\nCOPY --from=build /app /app\nCMD [\"node\"]\n\
+                FROM node:24-slim AS jobs\nCOPY --from=build /app /app\nCMD [\"node\", \"jobs\"]\n";
+    let p = propose(&[repo(None, "acme/svc", &[("apps/api/Dockerfile", text)])]);
+    assert_eq!(p.parts.len(), 2);
+    for part in &p.parts {
+        assert_eq!(part.image.as_ref().unwrap().context, ".", "{}", part.id);
+    }
+}
+
+#[test]
+fn a_node_image_without_corepack_is_given_a_pinned_one() {
+    let p = propose(&[storefront()]);
+    let g = p.parts[0]
+        .image
+        .as_ref()
+        .unwrap()
+        .generated
+        .as_ref()
+        .unwrap();
+    assert!(
+        g.dockerfile.contains(&format!(
+            "command -v corepack >/dev/null || npm install -g corepack@{COREPACK_VERSION}"
+        )),
+        "{}",
+        g.dockerfile
+    );
+}
+
+#[test]
+fn a_standalone_app_takes_the_package_manager_of_its_own_folder() {
+    let pkg = r#"{ "name": "shop", "packageManager": "pnpm@10.30.2",
+      "scripts": { "build": "vite build" }, "devDependencies": { "vite": "^6" } }"#;
+    let p = propose(&[repo(
+        None,
+        "acme/sites",
+        &[
+            ("apps/shop/package.json", pkg),
+            ("apps/shop/pnpm-lock.yaml", "lockfileVersion: '9.0'\n"),
+            ("apps/shop/index.html", ""),
+            ("apps/shop/vite.config.ts", VITE_APP),
+        ],
+    )]);
+    assert_eq!(p.parts.len(), 1);
+    let part = &p.parts[0];
+    let g = part.image.as_ref().unwrap().generated.as_ref().unwrap();
+    assert!(
+        g.dockerfile.contains("corepack prepare pnpm@10.30.2"),
+        "{}",
+        g.dockerfile
+    );
+    assert!(
+        g.dockerfile.contains("pnpm install --frozen-lockfile"),
+        "{}",
+        g.dockerfile
+    );
+    assert!(
+        part.evidence
+            .iter()
+            .any(|e| e.path == "apps/shop/package.json" && e.says.contains("pnpm@10.30.2"))
+    );
+}
+
+#[test]
+fn a_private_registry_is_named_by_its_host_alone() {
+    assert_eq!(
+        npm_registries(
+            "registry=https://user:s3cret@npm.acme.example:4873/repo/?token=x\n\
+             @acme:registry=https://npm.acme.example/other\n\
+             //npm.acme.example/:_authToken=abc\n\
+             @pub:registry=https://registry.npmjs.org/\n"
+        ),
+        ["npm.acme.example"]
+    );
+    let p = propose(&[storefront()]);
+    let e = p.parts[0]
+        .evidence
+        .iter()
+        .find(|e| e.path == ".npmrc")
+        .unwrap();
+    assert_eq!(e.says, "packages from npm.acme.example");
+}
+
+#[test]
+fn a_project_of_several_frameworks_publishes_the_one_it_is_built_on() {
+    let p = propose(&[repo(
+        None,
+        "acme/api",
+        &[
+            (
+                "src/Api/Api.csproj",
+                r#"<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFrameworks>net8.0;net7.0</TargetFrameworks></PropertyGroup></Project>"#,
+            ),
+            ("src/Api/Program.cs", "app.MapHealthChecks(\"/health\");\n"),
+        ],
+    )]);
+    let g = p.parts[0]
+        .image
+        .as_ref()
+        .unwrap()
+        .generated
+        .as_ref()
+        .unwrap();
+    assert!(g.dockerfile.contains("sdk:8.0"));
+    assert!(
+        g.dockerfile
+            .contains("dotnet publish \"src/Api/Api.csproj\" -f net8.0 -c Release"),
+        "{}",
+        g.dockerfile
+    );
+    // A project of one framework names none.
+    let one = propose(&[orders()]);
+    let g = one.parts[0]
+        .image
+        .as_ref()
+        .unwrap()
+        .generated
+        .as_ref()
+        .unwrap();
+    assert!(!g.dockerfile.contains(" -f "));
+}
+
+#[test]
+fn two_projects_of_one_folder_are_two_parts_with_ids_of_their_own() {
+    let web = |name: &str| {
+        format!(
+            r#"<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework><AssemblyName>{name}</AssemblyName></PropertyGroup></Project>"#
+        )
+    };
+    let (api, admin) = (web("Api"), web("Admin"));
+    let p = propose(&[repo(
+        None,
+        "acme/backoffice",
+        &[
+            ("src/Api.csproj", &api),
+            ("src/Admin.csproj", &admin),
+            ("src/Program.cs", "app.MapHealthChecks(\"/health\");\n"),
+        ],
+    )]);
+    let ids: BTreeSet<&str> = p.parts.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["acme/backoffice:src#admin", "acme/backoffice:src#api"].into()
+    );
+    // A choice about one leaves the other out of it.
+    let o: BTreeMap<String, PartOverride> = [(
+        "acme/backoffice:src#api".to_owned(),
+        PartOverride {
+            exclude: true,
+            ..PartOverride::default()
+        },
+    )]
+    .into();
+    let (parts, _) = configured(&p, &o);
+    assert_eq!(parts.iter().filter(|p| p.included).count(), 1);
+}
+
+#[test]
+fn a_name_still_taken_after_the_repository_prefix_is_numbered() {
+    let app = |scope: &str| {
+        format!(
+            r#"{{ "name": "@{scope}/admin", "scripts": {{ "build": "vite build" }}, "devDependencies": {{ "vite": "^6" }} }}"#
+        )
+    };
+    let (a, b, c) = (app("a"), app("b"), app("c"));
+    let p = propose(&[repo(
+        None,
+        "acme/web",
+        &[
+            ("package.json", r#"{ "name": "web", "private": true }"#),
+            ("pnpm-workspace.yaml", "packages:\n  - apps/*\n"),
+            ("pnpm-lock.yaml", ""),
+            ("apps/a/package.json", &a),
+            ("apps/a/vite.config.ts", VITE_APP),
+            ("apps/b/package.json", &b),
+            ("apps/b/vite.config.ts", VITE_APP),
+            ("apps/c/package.json", &c),
+            ("apps/c/vite.config.ts", VITE_APP),
+        ],
+    )]);
+    let names: Vec<&str> = p
+        .parts
+        .iter()
+        .map(|p| p.image.as_ref().unwrap().name.as_str())
+        .collect();
+    assert_eq!(names, ["admin", "web-admin", "web-admin-2"]);
+    super::super::model::checked_own_build(p.build.unwrap()).unwrap();
+    assert_eq!(
+        unused(&["x".repeat(50)].into(), &"x".repeat(50)),
+        format!("{}-2", "x".repeat(48))
+    );
+}
+
+#[test]
+fn a_kept_choice_about_a_part_no_longer_found_goes_back_unchanged() {
+    let proposal = propose(&[storefront()]);
+    let gone = PartOverride {
+        exclude: true,
+        ..PartOverride::default()
+    };
+    let stored: BTreeMap<String, PartOverride> =
+        [("acme/gone:apps/old".to_owned(), gone.clone())].into();
+    check_overrides(&proposal, &stored, &stored).unwrap();
+    // Changed, it is a new choice about an unknown part.
+    let changed: BTreeMap<String, PartOverride> = [(
+        "acme/gone:apps/old".to_owned(),
+        PartOverride {
+            health_path: Some("/up".into()),
+            ..gone
+        },
+    )]
+    .into();
+    assert!(
+        check_overrides(&proposal, &changed, &stored)
+            .unwrap_err()
+            .contains("not a part")
+    );
+}
+
+#[test]
+fn an_edited_dockerfile_keeps_studios_text_to_go_back_to() {
+    let proposal = propose(&[orders()]);
+    let api = &proposal.parts[0];
+    let studio = api
+        .image
+        .as_ref()
+        .unwrap()
+        .generated
+        .as_ref()
+        .unwrap()
+        .dockerfile
+        .clone();
+    let o: BTreeMap<String, PartOverride> = [(
+        api.id.clone(),
+        PartOverride {
+            dockerfile: Some("FROM scratch\n".into()),
+            ..PartOverride::default()
+        },
+    )]
+    .into();
+    let (parts, _) = configured(&proposal, &o);
+    let g = parts[0].image.as_ref().unwrap().generated.as_ref().unwrap();
+    assert_eq!(g.dockerfile, "FROM scratch\n");
+    assert_eq!(parts[0].studio_dockerfile.as_deref(), Some(studio.as_str()));
+    let (parts, _) = configured(&proposal, &BTreeMap::new());
+    assert_eq!(parts[0].studio_dockerfile, None);
 }

@@ -4131,6 +4131,7 @@ response	GET /studio-environments/v1/build-setup	parts.generated.dockerfile	Stri
 response	GET /studio-environments/v1/build-setup	parts.generated.dockerignore	String	optional
 response	GET /studio-environments/v1/build-setup	parts.generated.edited	bool	optional
 response	GET /studio-environments/v1/build-setup	parts.generated.recipe	String	optional
+response	GET /studio-environments/v1/build-setup	parts.generated.studio_dockerfile	String	optional
 response	GET /studio-environments/v1/build-setup	parts.id	String	always
 response	GET /studio-environments/v1/build-setup	parts.included	bool	always
 response	GET /studio-environments/v1/build-setup	parts.notes	Vec<String>	always
@@ -10800,6 +10801,7 @@ response	PUT /studio-environments/v1/build-setup/configuration	parts.generated.d
 response	PUT /studio-environments/v1/build-setup/configuration	parts.generated.dockerignore	String	optional
 response	PUT /studio-environments/v1/build-setup/configuration	parts.generated.edited	bool	optional
 response	PUT /studio-environments/v1/build-setup/configuration	parts.generated.recipe	String	optional
+response	PUT /studio-environments/v1/build-setup/configuration	parts.generated.studio_dockerfile	String	optional
 response	PUT /studio-environments/v1/build-setup/configuration	parts.id	String	always
 response	PUT /studio-environments/v1/build-setup/configuration	parts.included	bool	always
 response	PUT /studio-environments/v1/build-setup/configuration	parts.notes	Vec<String>	always

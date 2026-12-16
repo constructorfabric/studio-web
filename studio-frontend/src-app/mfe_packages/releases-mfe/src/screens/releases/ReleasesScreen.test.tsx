@@ -1144,6 +1144,107 @@ describe('ReleasesScreen', () => {
       });
       await waitFor(() => expect(document.querySelector('[data-build-plan-save]')).toBeNull());
     });
+
+    it('says the plan could not be read', async () => {
+      service.buildSetup = read('buildSetup', new Error('the checkout is not synced'));
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const card = await el('[data-build-plan]');
+      await waitFor(() => expect(card.textContent).toContain('build_plan_unavailable'));
+      expect(document.querySelector('[data-build-plan-part]')).toBeNull();
+    });
+
+    it('shows a refused save as the server says it and keeps the draft; Cancel goes back to what is saved', async () => {
+      service.buildSetup = read('buildSetup', view);
+      service.saveBuildConfiguration = write('saveBuildConfiguration', new Error('environment dev does not take this project'));
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const select = (await el('[data-build-plan-build-on]')) as HTMLSelectElement;
+      fireEvent.change(select, { target: { value: 'ci' } });
+      fireEvent.click(await el('[data-build-plan-save]'));
+      await waitFor(() => expect((document.querySelector('[data-build-plan]') as HTMLElement).textContent).toContain('does not take this project'));
+      expect(select.value).toBe('ci');
+      expect((document.querySelector('[data-build-plan-save]') as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(await el('[data-build-plan-cancel]'));
+      expect(select.value).toBe('');
+      expect(document.querySelector('[data-build-plan-save]')).toBeNull();
+      expect((document.querySelector('[data-build-plan]') as HTMLElement).textContent).not.toContain('does not take this project');
+    });
+
+    it('leaves a part out and counts it so before saving; a part Studio cannot build cannot be ticked', async () => {
+      service.buildSetup = read('buildSetup', view);
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const counts = await el('[data-build-plan-counts]');
+      expect(counts.textContent).toContain('"included":1');
+      const shopBox = await el(`[data-build-plan-include="${shop.id}"]`);
+      const goBox = await el(`[data-build-plan-include="${worker.id}"]`);
+      expect(goBox.getAttribute('aria-disabled')).toBe('true');
+      expect(goBox.getAttribute('aria-checked')).toBe('false');
+      // Each checkbox is named after its part.
+      expect(shopBox.getAttribute('aria-label')).not.toBe(goBox.getAttribute('aria-label'));
+      fireEvent.click(shopBox.closest('label')!.querySelector('b')!);
+      await waitFor(() => expect(shopBox.getAttribute('aria-checked')).toBe('false'));
+      expect(await el('[data-build-plan-save]')).toBeTruthy();
+      // The badge counts as the draft has it, before saving.
+      expect(counts.textContent).toContain('"included":0');
+    });
+
+    it('offers only cluster environments, and shows a saved environment it no longer sees as such', async () => {
+      setUp({
+        extraEnvironments: [
+          { environment: env({ id: 'e-research', name: 'research-ml', kind: 'research', research_project: 'rp', project_id: 'p1' }), namespace: 'shop' },
+        ],
+      });
+      service.buildSetup = read('buildSetup', { ...view, configuration: { build_on: { kind: 'environment', environment_id: 'gone' } } });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const buildOn = (await el('[data-build-plan-build-on]')) as HTMLSelectElement;
+      await waitFor(() => expect(buildOn.value).toBe('environment:gone'));
+      const values = Array.from(buildOn.options).map((o) => o.value);
+      expect(values).toContain('environment:e-dev');
+      expect(values).not.toContain('environment:e-research');
+      const publish = (await el('[data-build-plan-publish-to]')) as HTMLSelectElement;
+      expect(Array.from(publish.options).map((o) => o.value)).not.toContain('environment:e-research');
+      expect(document.querySelector('[data-build-plan-save]')).toBeNull();
+    });
+
+    it('lists stale choices and drops them', async () => {
+      service.buildSetup = read('buildSetup', {
+        ...view,
+        configuration: { parts: [{ id: 'acme/gone:apps/old', exclude: true }] },
+        stale_parts: ['acme/gone:apps/old'],
+      });
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      const stale = await el('[data-build-plan-stale]');
+      expect(stale.textContent).toContain('build_plan_stale');
+      fireEvent.click(await el('[data-build-plan-stale-drop]'));
+      expect(await el('[data-build-plan-save]')).toBeTruthy();
+      expect(document.querySelector('[data-build-plan-stale-drop]')).toBeNull();
+    });
+
+    it('shows a saved Dockerfile edit and resets it to the one Studio generated', async () => {
+      const edited = {
+        ...shop,
+        generated: { recipe: 'static-web', dockerfile: 'FROM mine\n', edited: true, studio_dockerfile: 'FROM node:24.22.2-bookworm-slim AS build\n' },
+      };
+      service.buildSetup = read('buildSetup', { ...view, parts: [edited, worker], configuration: { parts: [{ id: shop.id, dockerfile: 'FROM mine\n' }] } });
+      service.saveBuildConfiguration = write('saveBuildConfiguration', view);
+      render(<ReleasesScreen bridge={null} />);
+      await openStage('build');
+      fireEvent.click(await el(`[data-build-plan-dockerfile-toggle="${shop.id}"]`));
+      const area = (await el('[data-build-plan-dockerfile]')) as HTMLTextAreaElement;
+      expect(area.value).toBe('FROM mine\n');
+      // An emptied field stays empty: the server's refusal says why.
+      fireEvent.change(area, { target: { value: '' } });
+      expect(area.value).toBe('');
+      fireEvent.click(await el(`[data-build-plan-dockerfile-reset="${shop.id}"]`));
+      await waitFor(() => expect(area.value).toContain('FROM node:24.22.2'));
+      fireEvent.click(await el('[data-build-plan-save]'));
+      await waitFor(() => expect(calls.find((c) => c.name === 'saveBuildConfiguration')).toBeTruthy());
+      expect(calls.find((c) => c.name === 'saveBuildConfiguration')!.body).toEqual({ parts: [] });
+    });
   });
 
   describe('Build setup', () => {

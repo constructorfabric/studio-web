@@ -293,6 +293,8 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
 
   const environments = useMemo(() => targets?.environments.map((x) => x.environment) ?? [], [targets]);
   const names = useTargetNames(environments, path);
+  // Builds run on and publish to a cluster's environment, never a Research one (ADR-0089).
+  const clusterEnvironments = useMemo(() => environments.filter((e) => targetKindOf(e) === 'kubernetes'), [environments]);
   // No product yet: nothing to build or deploy, and the screen says so.
   const productMissing = noProduct(path);
   const blocked = productMissing ? t('no_product_short') : null;
@@ -635,7 +637,7 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                 )}
               </StageHead>
               {buildNote && <PathStepNote step={buildNote} onIntent={onIntent} />}
-              <BuildPlan round={round} environments={environments} onChanged={changed} />
+              <BuildPlan round={round} environments={clusterEnvironments} onChanged={changed} />
               {targets && (
                 <BuildSetup round={round} bindings={targets.bindings} onChanged={changed} onEnvironment={() => show('environment')} />
               )}
