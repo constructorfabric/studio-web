@@ -1,5 +1,6 @@
-//! The task contract, the registry that binds a task type to code, and the
-//! queue's client traits as the ClientHub publishes them (`studio-tasks`).
+//! The task contract, the registry that binds a task type to code, the
+//! queue's client traits as the ClientHub publishes them (`studio-tasks`), and
+//! the schedules a gear keeps ([`Schedules`], `studio-scheduler`).
 //!
 //! ## Why the registry is a process-global
 //!
@@ -606,5 +607,59 @@ impl RunState {
     /// whether cancel and retry are allowed.
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Succeeded | Self::Failed | Self::Cancelled)
+    }
+}
+
+/* ── schedules (studio-scheduler) ── */
+
+// What a gear may do with schedules, in-process: find the one it keeps, and
+// make sure it exists at the expression and enabled state it wants.
+// Schedules are platform-level: a gear that keeps one for an organization
+// names the organization in the payload, and that gear writes it. Published
+// on the ClientHub by the core's studio-scheduler.
+
+/// A schedule, as the gear that keeps it sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScheduleView {
+    pub id: Uuid,
+    pub expression: String,
+    pub enabled: bool,
+    /// RFC 3339.
+    pub next_run_at: String,
+    pub last_run_id: Option<Uuid>,
+}
+
+/// The schedule a gear wants: a cron expression in UTC, at most one run at a
+/// time, missed firings skipped.
+#[derive(Clone, Debug)]
+pub struct ScheduleSpec {
+    pub name: String,
+    pub task_type: &'static str,
+    pub payload: Value,
+    pub cron: String,
+    pub enabled: bool,
+}
+
+#[async_trait]
+pub trait Schedules: Send + Sync {
+    /// The schedule of this task type whose payload holds every field of
+    /// `matching` with the same value.
+    async fn find(&self, task_type: &str, matching: &Value)
+    -> anyhow::Result<Option<ScheduleView>>;
+
+    /// Create it, or bring the one `find` answers to this expression and
+    /// enabled state.
+    async fn ensure(
+        &self,
+        ctx: &SecurityContext,
+        spec: ScheduleSpec,
+    ) -> anyhow::Result<ScheduleView>;
+}
+
+/// Whether `payload` holds every field of `matching`.
+pub fn payload_matches(payload: &Value, matching: &Value) -> bool {
+    match (payload, matching) {
+        (Value::Object(p), Value::Object(m)) => m.iter().all(|(k, v)| p.get(k) == Some(v)),
+        _ => payload == matching,
     }
 }

@@ -914,10 +914,10 @@ and routes, is still studio-environments'.
 
 | Part | What | Where |
 |---|---|---|
-| tab | Organization › Constructor Research (`/constructor-research`): the member's own sign-in, the steps sign in → connect a Research project → build and deploy from Releases, and each Research environment with its project and hardware, Test, Change and what each project runs there (status, logs, address) | `infrastructure-mfe`, second entry `./researchLifecycle` |
-| function | the gate: studio-environments asks studio-kits (`KitPresence`) before it adds or changes a Research environment, lists a connection's Research projects or hardware, or starts a build, deploy or rollback to Research; without the kit, 400 `failed_precondition` `KIT_NOT_INSTALLED` naming the kit, studio-kits' one shared answer (ADR-0071 §4) | `environments/service.rs` `require_research_kit` → `kit_registry::port::require_kit` |
+| tab | Organization › Constructor Research (`/constructor-research`): the member's own sign-in, the steps sign in → connect a Research project → build and deploy from Releases, and each Research environment with its project and hardware, Test, Change and what each project runs there (status, logs, address) | `infrastructure-mfe` (the delivery kit's package, `kits/delivery/mfe`), second entry `./researchLifecycle` |
+| function | the gate: studio-environments asks studio-kits (`KitGate`, `studio_kit_ports::claims`) before it adds or changes a Research environment, lists a connection's Research projects or hardware, or starts a build, deploy or rollback to Research; without the kit, 400 `failed_precondition` `KIT_NOT_INSTALLED` naming the kit, studio-kits' one shared answer (ADR-0071 §4) | `kits/delivery/backend/environments/service.rs` `require_research_kit` → `KitGate::require`, which studio-kits answers with `kit_registry::port::require_kit` |
 | inbox-source | `deploy-failed` and `sign-in-expires`, both of kind `endpoint` (§3.11) | `GET /studio-environments/v1/research/inbox/deploys`, `…/research/inbox/sign-in` |
-| mcp-tool | `research_projects`, `research_hardware`, `research_environment_create`, `research_environment_update`, `research_environment_test`; the build and deploy themselves are `build_start` and `deploy_request` on a Research environment | `environments/mcp.rs` |
+| mcp-tool | `research_projects`, `research_hardware`, `research_environment_create`, `research_environment_update`, `research_environment_test`; the build and deploy themselves are `build_start` and `deploy_request` on a Research environment | `kits/delivery/backend/environments/mcp.rs` |
 | permissions | the routes its screen and its Inbox sources call (`kit.json`) | |
 
 **Where the gate looks.** A request about a project -- a build, a deploy, a
@@ -1360,6 +1360,34 @@ with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
   no linked kit brings is never available.
 - **What the core still names**: the plugin's GTS id and the source-host
   driver ids (`connectors::source_driver_ids`), as for every source host.
+
+### 3.20 The delivery kit's folder
+
+Builds, releases and environments (slug `delivery`, #1201) lives in
+`kits/delivery/`: its `kit.json` (compiled in by path), its gear
+studio-environments with the Kubernetes connector plugin
+(`backend/environments/`) and the Infrastructure screen, `infrastructure-mfe`
+(`mfe/`, built and tested with the shell SDK). The same gear and package also
+serve the `constructor-research` kit (its Research environments, routes and
+the package's second entry, `./researchLifecycle`) and `project-product`
+(it reads the infra plans); both name them in their own `kit.json`, and the
+gate on Research work is `studio_kit_ports::claims::KitGate`.
+
+The backend is still a module of `cf-studio-backend`, declared from `lib.rs`
+by `#[path]` (`kits_layout`), as `spec-graph` and `vendor-code` were before
+their crates. It already reaches the core's composition, tasks, schedules,
+MCP, metadata types, pagination, organization scope and kit gate through
+`studio_kit_ports`. What it still names of the core, and so what keeps it
+from being a crate of its own, is the next step's list: the build records and
+product checkout (`artifact_ingest::port`), the connectors (`Connectors`,
+driver holders, `git_checkout`, the Research API), the product's
+description and gear configurations (`product::port`, `product::sdk`), a
+project's sources and path (`project_sources`, `project_path`), metadata
+documents and the tenant sweep (`model_metadata`, `model_sweep`), the
+organization scope extractor and membership (`org_scope::OrgCtx`,
+`studio_session`), the organization and user ports (`organizations`,
+`user_profile`), the catalogue's variables (`components_catalog::port`), and
+small helpers (`plural`, `ttl_cache`, `idempotency`).
 
 ## 4. Additional context
 

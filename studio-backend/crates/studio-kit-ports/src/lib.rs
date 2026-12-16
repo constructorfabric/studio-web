@@ -10,7 +10,8 @@
 //! - [`audit`]: who did what ([`audit::AuditEvent`]), kept by the audit
 //!   kit's [`audit::AuditRecorder`];
 //! - [`claims`]: the core's check of a kit's claimed write routes
-//!   ([`claims::RouteClaims`]);
+//!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
+//!   ([`claims::KitGate`]);
 //! - [`cli`]: a `studio-backend` subcommand a kit brings
 //!   ([`cli::CliCommand`]), run before the configuration is read;
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),

@@ -150,6 +150,12 @@ impl Gear for StudioKitsGear {
                 ctx.client_hub(),
             ))
                 as Arc<dyn studio_kit_ports::claims::RouteClaims>);
+        // Whether a kit applies where a call acts, for the same crates.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::claims::KitGate>(Arc::new(gate::HubKitGate(
+                ctx.client_hub(),
+            ))
+                as Arc<dyn studio_kit_ports::claims::KitGate>);
         // The built-in kits' functions (ADR-0068 §9), each registered in its
         // own module through the kit-runtime port (ADR-0079): started here,
         // their routes mounted in `register_rest`. This gear names none.

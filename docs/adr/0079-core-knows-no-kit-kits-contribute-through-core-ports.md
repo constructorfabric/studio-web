@@ -208,6 +208,10 @@ By folder under `studio-backend/src/`:
   #1201) and `project-lifecycle` (the same, the crate
   `project-lifecycle-kit`, #1201; no MFE of its own: its screens are the
   shell's).
+  `delivery` (#1201) is in its folder too (`kits/delivery/`: `kit.json`,
+  `mfe/` with `infrastructure-mfe`), its gear studio-environments still a
+  module of this crate under `backend/environments/` (declared by `#[path]`)
+  until the ports it still lacks exist (studio-kits.md §3.20).
 
 Each kit is described by its built-in `kit.json` (`kit_registry/builtin/`, or
 `kits/<slug>/kit.json` for a kit in its own folder: screens, model, inbox,
@@ -260,6 +264,14 @@ MCP tools, claims), and reaches the core only through the ports of §4.
    values, for every project's phase) and `project::ProjectPhases`, moved
    from the core, which the kit registers and studio-organizations' rollups
    read.
+
+   Under way for the delivery kit (#1201): `kits/delivery/` holds its
+   `kit.json`, its MFE and studio-environments, still a module of the core
+   crate. The ports grew `composition::kit_on`, `claims::KitGate` (whether a
+   kit applies where a call acts, and the one `KIT_NOT_INSTALLED` answer) and
+   the schedules port (`tasks::Schedules`); the gear names the core's
+   composition, tasks, schedules, MCP and kit gate only through them. The
+   rest it still names is listed in studio-kits.md §3.20.
 
 ## Amendment 1: accepted, with the kit decisions of 2026-12-15
 

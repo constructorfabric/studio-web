@@ -991,8 +991,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("builtin/ide.kit.json"),
     include_str!("builtin/components.kit.json"),
     // From a build to a running environment (ADR-0071 §6): org-infrastructure
-    // and product-releases' Releases, merged.
-    include_str!("builtin/delivery.kit.json"),
+    // and product-releases' Releases, merged. Its folder is `kits/delivery/`.
+    include_str!("../../../kits/delivery/kit.json"),
     // A project's dependency map, read from its own repositories and
     // documents (#1220): out of project-product, which requires it; in both
     // editions, a base kit. Its folder is `kits/dependency-map/`.

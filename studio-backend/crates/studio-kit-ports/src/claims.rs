@@ -16,6 +16,10 @@
 //!
 //! A gear whose kit claims write routes refuses to start without it: a write
 //! the kit claims is never left unchecked.
+//!
+//! What a route does not claim but a handler needs, it asks of [`KitGate`]
+//! (also published by studio-kits): whether a kit applies where the call
+//! acts, and the same `KIT_NOT_INSTALLED` answer when it does not.
 
 /// The core's check of the claimed write routes.
 pub trait RouteClaims: Send + Sync + 'static {
@@ -23,4 +27,48 @@ pub trait RouteClaims: Send + Sync + 'static {
     /// Only `gear`'s claims are looked at, so a layer that also wraps another
     /// gear's routes leaves them alone.
     fn with_claimed_routes(&self, router: axum::Router, gear: &'static str) -> axum::Router;
+}
+
+/// The `failed_precondition` reason a call answers where a kit it needs does
+/// not apply (ADR-0071 §4): studio-kits' one shared answer.
+pub const KIT_NOT_INSTALLED: &str = "KIT_NOT_INSTALLED";
+
+/// Why a call is refused for a kit, as the core answers it.
+#[derive(Debug)]
+pub struct KitRefused {
+    /// [`KIT_NOT_INSTALLED`], or `UNAVAILABLE` when whether the kit applies
+    /// could not be read.
+    pub code: &'static str,
+    /// The sentence a person reads: which kit, and where it is installed or
+    /// switched on.
+    pub detail: String,
+    /// The REST answer: 400 `failed_precondition` with [`KIT_NOT_INSTALLED`]
+    /// and the kit's slug as the violation's subject, or 503.
+    pub problem: toolkit_canonical_errors::CanonicalError,
+}
+
+/// Whether a kit applies where a call acts: what a kit's gear asks before it
+/// does what only another kit (or its own) brings. Published on the
+/// ClientHub by the core's studio-kits, which answers it from the
+/// deployment's composition and the effective kits of the organization or
+/// project.
+#[async_trait::async_trait]
+pub trait KitGate: Send + Sync + 'static {
+    /// Whether `kit` applies where `tenant` (a project or an organization)
+    /// is, by its effective kits.
+    async fn applies(
+        &self,
+        ctx: &toolkit_security::SecurityContext,
+        tenant: uuid::Uuid,
+        kit: &str,
+    ) -> anyhow::Result<bool>;
+
+    /// `Ok` where `kit` runs in this deployment and applies where `tenant`
+    /// is; otherwise the core's refusal.
+    async fn require(
+        &self,
+        ctx: &toolkit_security::SecurityContext,
+        tenant: uuid::Uuid,
+        kit: &str,
+    ) -> Result<(), KitRefused>;
 }

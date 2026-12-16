@@ -2,10 +2,10 @@
 
 One runbook for both places. The demo flow and Studio's code path are the
 same in both: Studio builds the project in a Kubernetes Job
-(`studio-backend/src/environments/build.rs`: prepare, rootless BuildKit,
+(`kits/delivery/backend/environments/build.rs`: prepare, rootless BuildKit,
 publish; an optional BuildKit cache claim) and deploys the build with helm
 into an environment of kind `kubernetes`, reached through an organization
-connection (`studio-backend/src/environments/README.md`). There is no Docker
+connection (`kits/delivery/backend/environments/README.md`). There is no Docker
 environment kind. What differs is only where the cluster, the registry and
 Studio itself run:
 

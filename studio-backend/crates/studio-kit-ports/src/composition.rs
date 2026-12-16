@@ -10,7 +10,8 @@
 //! inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-vendor-code") }
 //! ```
 //!
-//! and asks [`gear_on`] / [`stands_down`] at `init` and `register_rest`. The
+//! and asks [`gear_on`] / [`stands_down`] at `init` and `register_rest`, and
+//! [`kit_on`] where what it offers depends on another kit running. The
 //! answer is the deployment's configuration, which only the core reads: the
 //! core submits it here ([`Composition`]), at link time, so there is no start
 //! order to get wrong. A build with no core submission has every gear on, as
@@ -67,13 +68,16 @@ pub fn linked_kits() -> impl Iterator<Item = &'static str> {
 }
 
 /// What the core answers for a gear, submitted once, by the core:
-/// `inventory::submit! { Composition { gear_on, stands_down } }`.
+/// `inventory::submit! { Composition { gear_on, stands_down, kit_on } }`.
 pub struct Composition {
     /// Whether gear `gear` starts: a core gear always, a kit's gear while any
     /// kit that brings it is switched on.
     pub gear_on: fn(&str) -> bool,
     /// [`Self::gear_on`]'s negation, said in the log when it is `true`.
     pub stands_down: fn(&str) -> bool,
+    /// Whether kit `slug` (a built-in kit this build links) runs in this
+    /// deployment.
+    pub kit_on: fn(&str) -> bool,
 }
 
 inventory::collect!(Composition);
@@ -94,4 +98,11 @@ pub fn gear_on(gear: &str) -> bool {
 /// answer.
 pub fn stands_down(gear: &str) -> bool {
     core().is_some_and(|c| (c.stands_down)(gear))
+}
+
+/// Whether kit `slug` runs in this deployment: what a kit's gear asks before
+/// it offers something another kit serves. `true` in a build that links no
+/// core answer.
+pub fn kit_on(slug: &str) -> bool {
+    core().is_none_or(|c| (c.kit_on)(slug))
 }
