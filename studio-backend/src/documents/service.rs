@@ -2171,7 +2171,7 @@ pub(super) fn project_documents_of(
             .and_then(super::spec_rows::BindingState::parse)
     };
     // A state nobody knows fails the whole read, as reading the rows does.
-    let known = bindings.iter().all(|(k, _)| state_of(*k).is_some());
+    let known = bindings.iter().all(|(k, _)| state_of(k).is_some());
     // The specs are read off the decided groups, which carry the path that
     // tells history apart (`classify::is_history_path`).
     type Decided = (super::spec_rows::BindingState, Option<bool>, bool, u64);
