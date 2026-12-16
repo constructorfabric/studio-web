@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use super::finding::{Edit, Finding};
 use super::rules::Candidate;
-use crate::llm_proxy::port::CompletionRequest;
+use studio_kit_ports::models::CompletionRequest;
 
 /// Bumped whenever the question or the reading changes.
 pub const JUDGE_VERSION: &str = "2";

@@ -28,7 +28,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::extract::{self, Extraction};
-use crate::llm_proxy::port::{CompletionError, ModelProviders};
+use studio_kit_ports::models::{CompletionError, ModelProviders};
 
 /// Where a project's build is, as this process knows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -398,9 +398,9 @@ pub async fn judge_candidate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm_proxy::port::{Completion, CompletionRequest, ModelInfo};
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use studio_kit_ports::models::{Completion, CompletionRequest, ModelInfo};
 
     struct Scripted {
         answers: Vec<Result<&'static str, &'static str>>,
@@ -647,7 +647,7 @@ mod tests {
     async fn a_build_reads_on_the_chosen_key_and_keeps_who_answered() {
         let project = Uuid::new_v4();
         let keyed = std::sync::Arc::new(Keyed(Mutex::new(Vec::new())));
-        let models = crate::llm_proxy::port::OnKey {
+        let models = studio_kit_ports::models::OnKey {
             inner: keyed.clone(),
             key: "conn-1".into(),
         };

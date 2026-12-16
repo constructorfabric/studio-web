@@ -47,6 +47,8 @@ async-trait = "0.1"
 # A claimed route's check wraps a gear's router; an MCP tool reaches Studio
 # over HTTP with the caller's own header.
 axum = "0.8"
+# The command-line port: a kit's subcommand as clap reads it.
+clap = "4"
 inventory = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }

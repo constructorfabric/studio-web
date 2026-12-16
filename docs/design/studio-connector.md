@@ -411,7 +411,10 @@ ADR-0079): it implements `ConnectorDriver`, registers it with
 `register_driver` and submits its instance id as a `DriverSlot`, which this
 gear looks for beside its own. The model providers' drivers
 (`anthropic-connector-plugin`, `openai-connector-plugin`) are the assistant
-kit's, in `llm_proxy/`; they have no account endpoint, so their `test()` lists
+kit's, in its own crate (`kits/assistant/backend/`): it reaches this gear
+through `studio_kit_ports::connectors` (a `ProviderDriver`, registered with
+`register_drivers`, which `plugin.rs` answers as one of its own drivers; a
+member's AI connection keys through `ModelKeys`). They have no account endpoint, so their `test()` lists
 models and reports what the key can reach. Every driver also describes the
 form a connection is made with (`form_fields`, `holder`, `holder_fixed`),
 which `GET /providers` returns as `fields`, `holder` and `holder_fixed`, so a
@@ -547,7 +550,7 @@ implements these today.
 | `cpt-studio-component-tasks` | `TaskQueue`, `sdk::register` | The `connector.graph_sync` run |
 | `graph_storage` | `GraphStorageClientV1`, resolved in the REST phase | The import's destination |
 | `cpt-studio-component-user` | `PersonResolver`, `AliasResolver` (scope `IDENTITY_INSTANCE_ID`) | The personal-connection edit guard; contributor aliases |
-| `cpt-studio-component-llm-proxy` | `llm_proxy::port::ModelProviders`, resolved when a key is tested | The Anthropic and OpenAI drivers' key test (ADR-0039) |
+| `cpt-studio-component-llm-proxy` | `studio_kit_ports::models::ModelProviders`, resolved when a key is tested | The Anthropic and OpenAI drivers' key test (ADR-0039) |
 | `cpt-studio-component-organizations` | `organizations::sdk::organization_of` | The organization a use of a connection is for (`cpt-studio-constraint-connector-own-connections`) |
 
 There is one `ConnectorService` in the process: this gear builds it at `init`

@@ -64,8 +64,8 @@ pub use super::repository::{Repository, create_repository};
 /// rules decided.
 pub(crate) use super::service::{Connection, gear_context};
 pub use super::service::{
-    ConnectorService, GearRepositorySource, ModelKey, ModelKeyQuery, check_owned, connection_by_id,
-    holder_of_row, own_connection,
+    ConnectorService, GearRepositorySource, check_owned, connection_by_id, holder_of_row,
+    own_connection,
 };
 
 /// The connector-driver port (ADR-0079 §4): what a kit's gear needs to bring
@@ -77,7 +77,9 @@ pub use super::service::{
 /// registers it in its `init` with [`drivers::register_driver`], and names
 /// its instance id once with
 /// `inventory::submit! { crate::connectors::sdk::drivers::DriverSlot { instance_id: … } }`,
-/// so studio-connector looks for it without the core naming the kit.
+/// so studio-connector looks for it without the core naming the kit. A kit's
+/// own crate does the same through `studio_kit_ports::connectors`
+/// (`ProviderDriver`, `register_drivers`), which `plugin` answers.
 pub mod drivers {
     pub use super::super::driver::{
         ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity,
@@ -91,37 +93,10 @@ pub mod drivers {
     pub use super::super::plugin::{register_driver, register_drivers};
     pub(crate) use super::super::url_guard::HostRule;
 
-    /// A driver instance id a kit's plugin gear registers its driver under.
-    /// studio-connector resolves every submitted slot beside its own
-    /// drivers'; one whose plugin is not linked yields no driver.
-    pub struct DriverSlot {
-        /// Derived from the connector plugin contract
-        /// (`cf.studio.connector.plugin.v1~`).
-        pub instance_id: &'static str,
-    }
-
-    inventory::collect!(DriverSlot);
-
-    /// The submitted slots' instance ids, sorted.
-    pub fn slots() -> Vec<&'static str> {
-        let mut ids: Vec<&'static str> = inventory::iter::<DriverSlot>
-            .into_iter()
-            .map(|s| s.instance_id)
-            .collect();
-        ids.sort_unstable();
-        ids
-    }
-
-    /// Where a connection of `driver` would point when `supplied` is typed
-    /// (`None`: the driver's default), or why it may not: the guard every
-    /// address passes, for a kit's driver to test its rule against.
-    #[cfg(test)]
-    pub fn resolve_base_url(
-        driver: &dyn ConnectorDriver,
-        supplied: Option<&str>,
-    ) -> anyhow::Result<String> {
-        super::super::service::resolve_base_url(driver, supplied)
-    }
+    /// A driver instance id a kit's plugin gear registers its driver under,
+    /// and the submitted ones: the connector-driver port's
+    /// (`studio_kit_ports::connectors`), where a kit's own crate names them.
+    pub use studio_kit_ports::connectors::{DriverSlot, slots};
 }
 
 /// Whose connection a tenant may use: an organization, and anything under

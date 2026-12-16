@@ -1,0 +1,21 @@
+# Studio LLM Proxy: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/gear.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the assistant
+# kit's own crate, assistant-kit, beside this file (#1201); `attr` names the
+# file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio LLM Proxy",
+    description = "Studio's one way out to a model provider, on a person's key.",
+    category = "gen-ai",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "assistant-kit",
+        lib = "assistant_kit",
+        path = ".",
+        attr = "src/gear.rs",
+    ),
+    docs = docs(design = "../../../docs/design/studio-llm-proxy.md"),
+)

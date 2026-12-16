@@ -11,7 +11,14 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-llm-proxy`. The product-level
 view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/llm_proxy/`](../../studio-backend/src/llm_proxy/).
+[`kits/assistant/backend/`](../../kits/assistant/backend/): the assistant
+kit's own crate, `assistant-kit` (ADR-0079 §7, #1201), which names the core
+only through `studio-kit-ports`. It fills the model-provider port
+(`studio_kit_ports::models`: `ModelProviders`, `SessionModelNames`), brings
+its drivers and reads a member's AI connection keys through the
+connector-driver port (`studio_kit_ports::connectors`), records what a call
+used through the cost-metering port (`studio_kit_ports::metering`), and puts
+the installation's device gate on its routes (`studio_kit_ports::gate`).
 
 ## Table of Contents
 
@@ -60,7 +67,7 @@ call goes out through the same provider table and HTTP client as an agent's.
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-studio-nfr-credential-isolation` | No provider key in a session, a browser or a response | `cpt-studio-component-llm-proxy` | The key is attached server-side; `client-config` returns no secret; the caller's `Authorization` and `x-api-key` are never forwarded, and only listed headers come back; a workspace's key answers only a caller who reaches the workspace | `llm_proxy` unit tests (`keys.rs`, `providers.rs`, `config.rs`) and `connectors::service` tests in the `test-backend` job |
+| `cpt-studio-nfr-credential-isolation` | No provider key in a session, a browser or a response | `cpt-studio-component-llm-proxy` | The key is attached server-side; `client-config` returns no secret; the caller's `Authorization` and `x-api-key` are never forwarded, and only listed headers come back; a workspace's key answers only a caller who reaches the workspace | `assistant-kit` unit tests (`keys.rs`, `providers.rs`, `config.rs`) and `connectors::service` tests in the `test-backend` job |
 
 #### Key ADRs
 
@@ -391,4 +398,4 @@ shape: an authenticated passthrough with the credential on the server.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/llm_proxy/`](../../studio-backend/src/llm_proxy/)
+- **Code**: [`kits/assistant/backend/`](../../kits/assistant/backend/)

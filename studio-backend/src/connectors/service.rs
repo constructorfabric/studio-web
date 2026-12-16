@@ -2477,33 +2477,31 @@ impl ConnectorService {
     }
 }
 
-/// Whether an AI connection answers for a model key: its provider, then its
-/// options.
-pub type ModelKeyAccepts<'a> = dyn Fn(&str, &BTreeMap<String, String>) -> bool + Send + Sync + 'a;
+/// Which AI connections a model key may come from, and the key read from
+/// one: the connector-driver port's (`studio_kit_ports::connectors`).
+pub use studio_kit_ports::connectors::{ModelKey, ModelKeyAccepts, ModelKeyQuery};
 
-/// Which AI connections a model key may come from
-/// ([`ConnectorService::model_key_for`]).
-pub struct ModelKeyQuery<'a> {
-    pub accepts: &'a ModelKeyAccepts<'a>,
-    /// Providers whose organization connection held by the platform's root
-    /// answers for every organization when nothing nearer does.
-    pub platform_providers: &'a [&'a str],
-}
+/// The model-provider keys of the connector-driver port, answered by this
+/// service: what a kit's gear reads a member's key through.
+#[async_trait::async_trait]
+impl studio_kit_ports::connectors::ModelKeys for ConnectorService {
+    async fn model_key_for(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        wanted: &ModelKeyQuery<'_>,
+    ) -> Option<ModelKey> {
+        ConnectorService::model_key_for(self, ctx, workspace, wanted).await
+    }
 
-/// A model-provider key read from an AI connection, that connection's scope
-/// (`personal` | `workspace` | `organization`, or `platform` for the
-/// platform's own in [`ConnectorService::model_keys_for`]), which connection
-/// it is (`connection_id`, `label` -- never the secret), and where it points:
-/// its provider, address and options.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModelKey {
-    pub token: String,
-    pub scope: String,
-    pub connection_id: Uuid,
-    pub label: String,
-    pub provider: String,
-    pub base_url: String,
-    pub options: BTreeMap<String, String>,
+    async fn model_keys_for(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        wanted: &ModelKeyQuery<'_>,
+    ) -> Vec<ModelKey> {
+        ConnectorService::model_keys_for(self, ctx, workspace, wanted).await
+    }
 }
 
 /// The first candidate whose token `read` returns, non-blank. A candidate

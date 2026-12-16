@@ -903,7 +903,12 @@ no model, so `MODEL_KIT_NOT_FOR_PROJECT` does not apply); a platform
 administrator may make it a base kit for everyone, and removing that record
 leaves nothing marked removed. It needs no other kit; its screen's links into
 Infrastructure and Releases lead nowhere when those base kits are removed.
-Its compiled-in `kit.json` is `kit_registry/builtin/constructor-research.kit.json`.
+Its folder is `kits/constructor-research/` (#1201): its compiled-in
+`kit.json`, and its backend, the crate `constructor-research-kit`
+(`backend/`), which is the Research emulator (`studio-backend
+research-emulator`, brought through the command-line port
+`studio_kit_ports::cli::CliCommand`). Its Studio side, the Research client
+and routes, is still studio-environments'.
 
 **What it brings** (`GET /studio-kits/v1/catalog/constructor-research`):
 
@@ -1205,7 +1210,10 @@ for a digest until #1159. Three additions make that usable:
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
   `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
-  `kits/dependency-map/backend`, `kits/project-lifecycle/backend`;
+  `kits/dependency-map/backend`, `kits/project-lifecycle/backend`,
+  `kits/constructor-research/backend`,
+  `kits/assistant/backend` (studio-llm-proxy and the model providers' drivers,
+  through the model-provider, connector-driver and cost-metering ports);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is

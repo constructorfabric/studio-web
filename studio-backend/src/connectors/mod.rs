@@ -339,6 +339,10 @@ impl Gear for StudioConnectorGear {
                 let service = ConnectorService::new(am, credstore, drivers);
                 ctx.client_hub()
                     .register::<ConnectorService>(Arc::clone(&service));
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::connectors::ModelKeys>(
+                        Arc::clone(&service) as _
+                    );
                 kit_git::publish(&ctx.client_hub(), service);
             }
             return Ok(());
@@ -357,7 +361,10 @@ impl Gear for StudioConnectorGear {
         // rather than each building its own from the same parts.
         ctx.client_hub()
             .register::<ConnectorService>(Arc::clone(&service));
-        // And as a kit's crate sees it: the Git connections, through its port.
+        // And as a kit's crate sees it: the Git connections and the model
+        // keys, through their ports.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::connectors::ModelKeys>(Arc::clone(&service) as _);
         kit_git::publish(&ctx.client_hub(), Arc::clone(&service));
 
         // Published in `init` so a consumer resolving it in its own `init` or

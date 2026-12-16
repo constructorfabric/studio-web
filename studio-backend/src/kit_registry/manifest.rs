@@ -1002,7 +1002,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // The project types come in the wizard's order: Gears, Constructor
     // Research, M&A due diligence, Vendor code.
     include_str!("builtin/gears-project.kit.json"),
-    include_str!("builtin/constructor-research.kit.json"),
+    // Its folder is `kits/constructor-research/` (the Research emulator).
+    include_str!("../../../kits/constructor-research/kit.json"),
     // An organization within the platform's limits (ADR-0085): fills the
     // core's admission port; opt-in, extends Costs.
     include_str!("builtin/quotas.kit.json"),
@@ -1034,7 +1035,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is
     // `granted`, offered where a platform administrator granted it).
     include_str!("../../../kits/vendor-code/kit.json"),
-    include_str!("builtin/assistant.kit.json"),
+    // Its folder is `kits/assistant/` (studio-llm-proxy and the model
+    // providers' drivers).
+    include_str!("../../../kits/assistant/kit.json"),
     include_str!("builtin/project-git.kit.json"),
 ];
 

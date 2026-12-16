@@ -332,13 +332,13 @@ pub fn due(prior: Option<&Step>, digest: &str) -> bool {
 /// the providers this installation offers (its own gateways among them when
 /// it configures any), as the model layer listed them.
 pub fn stopped_reason(error: &str) -> String {
-    if let Some(providers) = crate::llm_proxy::port::no_key_providers(error) {
+    if let Some(providers) = studio_kit_ports::models::no_key_providers(error) {
         return format!(
             "No AI connection of the organization answers for {}. The pipeline runs as the \
              organization and reads no person's profile key: add an AI connection in the \
              organization's settings (Connections, Add connection, AI: {}), then run the \
              pipeline again.",
-            crate::llm_proxy::port::either_of(&providers),
+            studio_kit_ports::models::either_of(&providers),
             providers.join(", ")
         );
     }

@@ -1,0 +1,520 @@
+//! The connector-driver port (ADR-0079 §4): what a kit brings to stand
+//! behind a kind of connection, and what it reads of connections.
+//!
+//! The core's studio-connector stores connections and their secrets, does
+//! the sign-in and the test, and draws the form. A kit says how one provider
+//! is reached and what its form asks for: it implements [`ProviderDriver`]
+//! and registers it in its plugin gear's `init` with [`register_drivers`],
+//! naming its instance id once with
+//! `inventory::submit! { studio_kit_ports::connectors::DriverSlot { instance_id } }`
+//! so studio-connector looks for it without the core naming the kit.
+//!
+//! [`ProviderDriver`] is the part of a driver a provider that only has a key
+//! needs (a model provider): its name, its hosts, its form and its test. The
+//! core reads it as one of its own drivers.
+//!
+//! A model provider's key is read through [`ModelKeys`], which the core's
+//! studio-connector publishes on the ClientHub.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use toolkit::context::GearCtx;
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+/* ── What a driver is told and answers ── */
+
+/// Everything a driver needs to reach an installation. Assembled per call by
+/// the service from the stored connection plus the credstore secret; drivers
+/// never see the catalogue and never cache credentials.
+#[derive(Debug, Clone)]
+pub struct ConnectionAuth {
+    /// Installation root, e.g. `https://gitlab.constr.dev` or
+    /// `https://api.github.com`. Trailing slashes are tolerated.
+    pub base_url: String,
+    /// Personal access token.
+    pub token: String,
+}
+
+impl ConnectionAuth {
+    /// `base_url` without trailing slashes, for safe path concatenation.
+    pub fn root(&self) -> &str {
+        self.base_url.trim_end_matches('/')
+    }
+}
+
+/// What a provider is for. Decides which affordances the UI offers: only a
+/// source host can be browsed for repositories, only a notification target
+/// can be posted to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectorCategory {
+    /// Git hosting — repositories can be listed and attached to a workspace.
+    SourceCode,
+    /// Model provider — the credential is handed to agents, nothing to browse.
+    Ai,
+    /// Chat platform — Studio posts messages into it. Nothing is read back:
+    /// the credential is an egress, not a source.
+    Notification,
+    /// A Kubernetes cluster products are deployed into (ADR-0043). Nothing to
+    /// browse: an organization's environments name it, and only the server
+    /// uses its credential.
+    Cluster,
+    /// A repository of gears a tier's corpus is read from (ADR-0046). The
+    /// connection is the repository itself; the server clones it for the
+    /// Gearbox engine.
+    Gears,
+    /// An OCI registry a product's images and chart are pushed to and its
+    /// clusters pull from (ADR-0048). Nothing to browse: an environment names
+    /// it, and only the server uses its credential.
+    Registry,
+    /// A platform that builds and runs products on hardware it allocates
+    /// (Constructor Research, ADR-0049). Signed in to, or its own key pasted.
+    Compute,
+    /// A service an assembly strategy runs on (ADR-0074, amendment): an
+    /// organization's kit names the strategy, the connection holds the
+    /// service's address and secret. Nothing to browse; only the server uses
+    /// it.
+    Service,
+}
+
+impl ConnectorCategory {
+    /// What a connection's credential is called in its form: source hosts
+    /// say "Personal Access Token", model providers say "API Key".
+    pub fn credential_label(self) -> &'static str {
+        match self {
+            Self::SourceCode => "Personal Access Token (PAT)",
+            Self::Ai => "API Key",
+            Self::Notification => "Bot Token",
+            Self::Cluster => "Service-account token",
+            Self::Registry => "username:token",
+            Self::Gears => "Read token",
+            Self::Compute => "Signed in",
+            Self::Service => "Shared secret",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SourceCode => "source_code",
+            Self::Ai => "ai",
+            Self::Notification => "notification",
+            Self::Cluster => "cluster",
+            Self::Registry => "registry",
+            Self::Gears => "gears",
+            Self::Compute => "compute",
+            Self::Service => "service",
+        }
+    }
+}
+
+/// What a credential resolves to, shown after a successful test so a human can
+/// confirm they pasted the one they meant to.
+///
+/// Source hosts answer with a username. Model providers have no account
+/// endpoint at all, so their drivers put a short capability summary here
+/// instead (e.g. how many models the key can see) — the honest maximum the
+/// provider is willing to tell us.
+#[derive(Debug, Clone)]
+pub struct DriverIdentity {
+    pub account: String,
+    pub display_name: Option<String>,
+    /// The account's picture, when the provider serves one with the
+    /// identity (GitLab's `/user` does). Shown beside the account so a
+    /// person recognises it; never fetched by Studio itself.
+    pub avatar_url: Option<String>,
+    /// What else the test looked at, beside the credential working: a
+    /// cluster's rights the bootstrap manifest gives (ADR-0043). Reported,
+    /// never a failed test. Empty for most providers.
+    pub checks: Vec<DriverCheck>,
+}
+
+/// One thing a connection test looked at, and what it found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriverCheck {
+    /// What was asked, in a sentence's words: `create namespaces`.
+    pub name: String,
+    /// Whether it holds.
+    pub ok: bool,
+    /// Why it does not, or what to do; empty when it holds.
+    pub detail: String,
+}
+
+/// What a URL is allowed to point at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostRule {
+    /// Exactly these hosts, or a subdomain of one. For a provider with no
+    /// self-hosted form, anything else is a typo at best.
+    OneOf(&'static [&'static str]),
+    /// Any public host: the provider can be self-hosted, so the deployment's
+    /// own installation is the normal case.
+    AnyPublic,
+    /// A container registry: [`HostRule::AnyPublic`], and over `http://`
+    /// exactly the `host:port` a local stand lists in
+    /// `STUDIO_PLAIN_HTTP_REGISTRIES` (its anonymous registry, no TLS).
+    Registry,
+    /// A self-hostable git host: [`HostRule::AnyPublic`], and over `http://`
+    /// exactly the `host:port` a local stand lists in
+    /// `STUDIO_PLAIN_HTTP_GIT_HOSTS` (its Gitea, no TLS).
+    GitHost,
+}
+
+/// What kind of input a form field is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// One line of text.
+    Text,
+    /// A credential: hidden while typed, never shown back.
+    Secret,
+    /// An address.
+    Url,
+    /// One of [`FormField::choices`] (a model gateway's API flavour).
+    Select,
+}
+
+impl FieldKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Secret => "secret",
+            Self::Url => "url",
+            Self::Select => "select",
+        }
+    }
+}
+
+/// One field of the form a connection is made with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormField {
+    /// Where the value goes: [`FormField::BASE_URL`], [`FormField::TOKEN`],
+    /// or else the name of one of the connection's options.
+    pub name: String,
+    /// What the field is called above it.
+    pub label: String,
+    pub kind: FieldKind,
+    /// Whether the connection cannot be saved without it.
+    pub required: bool,
+    /// A sentence beside the field; empty when there is none.
+    pub hint: String,
+    /// What the empty field shows.
+    pub placeholder: String,
+    /// A shape the value comes in that a client may help with: `kubeconfig`
+    /// (a file or pasted YAML whose cluster server is the address).
+    pub format: Option<&'static str>,
+    /// A regular expression the whole value matches.
+    pub pattern: Option<&'static str>,
+    pub max_length: Option<u32>,
+    /// A [`FieldKind::Select`]'s choices: value, then label.
+    pub choices: Vec<(String, String)>,
+}
+
+impl FormField {
+    /// The field whose value is the connection's address.
+    pub const BASE_URL: &'static str = "base_url";
+    /// The field whose value is the connection's credential.
+    pub const TOKEN: &'static str = "token";
+
+    fn new(name: &str, label: &str, kind: FieldKind) -> Self {
+        Self {
+            name: name.to_owned(),
+            label: label.to_owned(),
+            kind,
+            required: false,
+            hint: String::new(),
+            placeholder: String::new(),
+            format: None,
+            pattern: None,
+            max_length: None,
+            choices: Vec::new(),
+        }
+    }
+
+    /// The address, offered with the provider's default: required when it
+    /// has none.
+    pub fn base_url(default_base_url: &str) -> Self {
+        Self {
+            required: default_base_url.is_empty(),
+            placeholder: default_base_url.to_owned(),
+            ..Self::new(Self::BASE_URL, "Instance URL", FieldKind::Url)
+        }
+    }
+
+    /// The credential.
+    pub fn token(label: &str, placeholder: &str, required: bool) -> Self {
+        Self {
+            required,
+            placeholder: placeholder.to_owned(),
+            ..Self::new(Self::TOKEN, label, FieldKind::Secret)
+        }
+    }
+
+    /// One of the connection's options.
+    pub fn option(name: &str, label: &str, kind: FieldKind) -> Self {
+        Self::new(name, label, kind)
+    }
+
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+
+    pub fn hint(mut self, hint: &str) -> Self {
+        self.hint = hint.to_owned();
+        self
+    }
+
+    pub fn placeholder(mut self, placeholder: &str) -> Self {
+        self.placeholder = placeholder.to_owned();
+        self
+    }
+
+    /// A [`FieldKind::Select`]'s choices: value, then label.
+    pub fn choices(mut self, choices: &[(&str, &str)]) -> Self {
+        self.choices = choices
+            .iter()
+            .map(|(value, label)| ((*value).to_owned(), (*label).to_owned()))
+            .collect();
+        self
+    }
+
+    pub fn format(mut self, format: &'static str) -> Self {
+        self.format = Some(format);
+        self
+    }
+
+    pub fn pattern(mut self, pattern: &'static str) -> Self {
+        self.pattern = Some(pattern);
+        self
+    }
+
+    pub fn max_length(mut self, max_length: u32) -> Self {
+        self.max_length = Some(max_length);
+        self
+    }
+}
+
+/// Who may hold a connection of a provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    /// The organization or a person: the form offers both.
+    Any,
+    /// Only the organization uses it (a cluster, a registry, a service): a
+    /// person's own profile does not offer it, and the form starts there.
+    Organization,
+    /// A person's own account (one signed in to): the form starts there.
+    Personal,
+}
+
+impl Holder {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Organization => "organization",
+            Self::Personal => "personal",
+        }
+    }
+}
+
+/* ── A provider's driver ── */
+
+/// A kit's driver of one provider whose credential is a pasted key: what
+/// studio-connector asks of it. Each method's default is the one the core
+/// gives its own drivers.
+#[async_trait]
+pub trait ProviderDriver: Send + Sync + 'static {
+    /// Stable provider key used in the API and the UI (`anthropic`).
+    fn provider(&self) -> &'static str;
+
+    /// Human label for the provider picker.
+    fn display_name(&self) -> &'static str;
+
+    /// Default installation root, offered as a placeholder in the UI. Empty
+    /// when there is none: a connection then has to name its address.
+    fn default_base_url(&self) -> &'static str;
+
+    /// What a configured address for this provider may point at: a provider
+    /// with exactly one set of endpoints pins them ([`HostRule::OneOf`]).
+    fn base_url_rule(&self) -> HostRule {
+        HostRule::AnyPublic
+    }
+
+    /// What this provider is for.
+    fn category(&self) -> ConnectorCategory;
+
+    /// Label for the credential field.
+    fn credential_label(&self) -> &'static str {
+        self.category().credential_label()
+    }
+
+    /// Placeholder hinting at the credential's shape (`sk-ant-…`).
+    fn credential_hint(&self) -> &'static str {
+        ""
+    }
+
+    /// The connection's options as they are stored, from what was given,
+    /// or why they are refused. A driver that takes none refuses any.
+    fn check_options(
+        &self,
+        _base_url: &str,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        match options.keys().next() {
+            Some(k) => Err(anyhow::anyhow!(
+                "a {} connection takes no options (`{k}` was given)",
+                self.display_name()
+            )),
+            None => Ok(Default::default()),
+        }
+    }
+
+    /// The form a connection of this provider is made with, in the order a
+    /// client draws it: by default the address and the credential.
+    fn form_fields(&self) -> Vec<FormField> {
+        vec![
+            FormField::base_url(self.default_base_url()),
+            FormField::token(self.credential_label(), self.credential_hint(), true),
+        ]
+    }
+
+    /// Whether the credential works, and what it reaches.
+    async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity>;
+
+    /// [`Self::test`] with the connection's options, for a provider whose
+    /// options change what a test asks.
+    async fn test_with_options(
+        &self,
+        auth: &ConnectionAuth,
+        _options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<DriverIdentity> {
+        self.test(auth).await
+    }
+}
+
+/// A driver instance id a kit's plugin gear registers its drivers under.
+/// studio-connector resolves every submitted slot beside its own drivers';
+/// one whose plugin is not linked yields no driver.
+pub struct DriverSlot {
+    /// Derived from the connector plugin contract
+    /// (`cf.studio.connector.plugin.v1~`).
+    pub instance_id: &'static str,
+}
+
+inventory::collect!(DriverSlot);
+
+/// The submitted slots' instance ids, sorted.
+pub fn slots() -> Vec<&'static str> {
+    let mut ids: Vec<&'static str> = inventory::iter::<DriverSlot>
+        .into_iter()
+        .map(|s| s.instance_id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// What registering drivers returns.
+pub type Registering<'a> = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + 'a>>;
+
+/// How the core registers a kit's drivers, submitted once, by the core:
+/// `inventory::submit! { DriverRegistrar { register } }`.
+pub struct DriverRegistrar {
+    /// Publish the plugin's instance document and its drivers under
+    /// `instance_id`, for the `vendor` studio-connector selects drivers by.
+    pub register: for<'a> fn(
+        &'a GearCtx,
+        &'a str,
+        &'a str,
+        i16,
+        Vec<Arc<dyn ProviderDriver>>,
+    ) -> Registering<'a>,
+}
+
+inventory::collect!(DriverRegistrar);
+
+/// Register a plugin's drivers under its one instance id, each of its own
+/// provider; the first is what the id resolves to alone. None: nothing is
+/// registered. A build that links no core registers nothing.
+pub async fn register_drivers(
+    ctx: &GearCtx,
+    instance_id: &str,
+    vendor: &str,
+    priority: i16,
+    drivers: Vec<Arc<dyn ProviderDriver>>,
+) -> anyhow::Result<()> {
+    match inventory::iter::<DriverRegistrar>.into_iter().next() {
+        Some(core) => (core.register)(ctx, instance_id, vendor, priority, drivers).await,
+        None => {
+            tracing::warn!(
+                instance_id,
+                "no connector core in this build: drivers not registered"
+            );
+            Ok(())
+        }
+    }
+}
+
+/// [`register_drivers`] for one driver.
+pub async fn register_driver(
+    ctx: &GearCtx,
+    instance_id: &str,
+    vendor: &str,
+    priority: i16,
+    driver: Arc<dyn ProviderDriver>,
+) -> anyhow::Result<()> {
+    register_drivers(ctx, instance_id, vendor, priority, vec![driver]).await
+}
+
+/* ── A model provider's key ── */
+
+/// Whether an AI connection answers for a model key: its provider, then its
+/// options.
+pub type ModelKeyAccepts<'a> = dyn Fn(&str, &BTreeMap<String, String>) -> bool + Send + Sync + 'a;
+
+/// Which AI connections a model key may come from ([`ModelKeys`]).
+pub struct ModelKeyQuery<'a> {
+    pub accepts: &'a ModelKeyAccepts<'a>,
+    /// Providers whose organization connection held by the platform's root
+    /// answers for every organization when nothing nearer does.
+    pub platform_providers: &'a [&'a str],
+}
+
+/// A model-provider key read from an AI connection, that connection's scope
+/// (`personal` | `workspace` | `organization`, or `platform` for the
+/// platform's own), which connection it is (`connection_id`, `label` --
+/// never the secret), and where it points: its provider, address and
+/// options.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelKey {
+    pub token: String,
+    pub scope: String,
+    pub connection_id: Uuid,
+    pub label: String,
+    pub provider: String,
+    pub base_url: String,
+    pub options: BTreeMap<String, String>,
+}
+
+/// The model-provider keys a caller reaches through AI connections,
+/// published on the ClientHub by the core's studio-connector.
+#[async_trait]
+pub trait ModelKeys: Send + Sync {
+    /// The nearest AI connection's key `ctx` reaches from `workspace` (else
+    /// its home) that `wanted` accepts: personal, then workspace, then
+    /// organization, then the platform's for `wanted.platform_providers`.
+    async fn model_key_for(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        wanted: &ModelKeyQuery<'_>,
+    ) -> Option<ModelKey>;
+
+    /// Every such key, in the same order.
+    async fn model_keys_for(
+        &self,
+        ctx: &SecurityContext,
+        workspace: Option<Uuid>,
+        wanted: &ModelKeyQuery<'_>,
+    ) -> Vec<ModelKey>;
+}

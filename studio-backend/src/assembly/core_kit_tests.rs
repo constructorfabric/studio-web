@@ -39,12 +39,12 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
     ("aliases.rs", "project-product"),
 ];
 
-/// The folders under `src/` that are kits' gears (ADR-0079 §7), and the two
-/// kits' modules the ADR's list predates: `gears_matcher` (the gears-matcher
-/// kit's client of its service, ADR-0076) and `research_emulator` (the
-/// constructor-research kit's stand-in for Constructor Research, ADR-0049).
-/// The built-in kits' functions on the kit-runtime port are crates of their
-/// own (`kits/mna/backend/`, `kits/project-lifecycle/backend/`, #1201).
+/// The folders under `src/` that are kits' gears (ADR-0079 §7), and the
+/// kit's module the ADR's list predates: `gears_matcher` (the gears-matcher
+/// kit's client of its service, ADR-0076). The built-in kits' functions on
+/// the kit-runtime port and the kits moved out of `src/` are crates of their
+/// own (`kits/mna/backend/`, `kits/project-lifecycle/backend/`,
+/// `kits/constructor-research/backend/`, `kits/assistant/backend/`, #1201).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
@@ -54,11 +54,9 @@ const KIT_GEARS: &[&str] = &[
     "git_proxy",
     "gitea",
     "insight",
-    "llm_proxy",
     "product",
     "quotas",
     "reports",
-    "research_emulator",
     "spec_mapping",
     "spec_quality",
     "studio_theia",
@@ -151,6 +149,8 @@ fn a_kit_crate_names_only_the_ports() {
         "mna",
         "dependency-map",
         "project-lifecycle",
+        "constructor-research",
+        "assistant",
     ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),

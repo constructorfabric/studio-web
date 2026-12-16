@@ -1,0 +1,24 @@
+# OpenAI Connector Plugin: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/plugins/openai/mod.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is in the assistant
+# kit's own crate, assistant-kit (#1201); `attr` names the file the attribute
+# is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "OpenAI Connector Plugin",
+    description = "The assistant kit's OpenAI driver, registered under studio-connector's connector plugin point (ADR-0079).",
+    category = "core-platform-integration",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "assistant-kit",
+        lib = "assistant_kit",
+        path = "../../..",
+        attr = "src/plugins/openai/mod.rs",
+    ),
+    implements = "cf.studio.connector.plugin.v1~",
+    # The vendor studio-connector selects drivers by, and the priority among
+    # drivers of one vendor.
+    config_schema = config(rust = "Config", exposes = ["vendor", "priority"]),
+)

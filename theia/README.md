@@ -136,7 +136,7 @@ an alternate provider and model. The defaults are `openai` and `gpt-4.1-mini`.
 An installation's own OpenAI-compatible gateway is configured on the backend
 as data: `STUDIO_LLM_GATEWAYS` (Helm `backend.llmGateways`), each entry an
 `id`, `baseUrl`, `model`, and optionally `displayName`, `keyEntry` and
-`insecureTls` (see `studio-backend/src/llm_proxy/README.md`). A member keeps
+`insecureTls` (see `kits/assistant/backend/README.md`). A member keeps
 their key for it as a **private** Studio credstore entry named `<id>-key`
 (unless `keyEntry` names another), or reaches one through an AI connection of
 provider `<id>`. The member can create the profile entry through Studio's

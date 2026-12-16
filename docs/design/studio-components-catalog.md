@@ -1030,7 +1030,7 @@ is to move to studio-product.
 | `cpt-studio-component-tasks` | `sdk::register`, `TaskQueue` | Run `catalog.sync` |
 | `cpt-studio-component-insight` | `port::ComponentDelivery` from the ClientHub | Activity per gear |
 | `cpt-studio-component-product` | `product::port::engine`, `product::port::Products` (`ProjectProducts`), `product::port::GearDeclarations`, `product::port::GearContributions`, `product::sdk` | The Gearbox engine's gear facts, catalogue, corpus checkout and completion; a project's gear repository and product picks; Declare it's files and pull request; Publish's pull request into the platform |
-| `cpt-studio-component-llm-proxy` | `llm_proxy::port::ModelProviders::complete` from the ClientHub | A registry suggestion, on the caller's key (ADR-0039) |
+| `cpt-studio-component-llm-proxy` | `studio_kit_ports::models::ModelProviders::complete` from the ClientHub | A registry suggestion, on the caller's key (ADR-0039) |
 | `cpt-studio-component-documents` | `documents::port::CapabilityVocabulary` from the ClientHub | The organization's capability vocabulary, bounding a suggestion |
 | `cpt-studio-component-organizations` | `organizations::port::ProjectsOf` from the ClientHub | An organization's projects, for the registry walk |
 | `cpt-studio-component-scheduler` | `scheduler::port::Schedules` from the ClientHub | The hourly registry schedule per organization |
