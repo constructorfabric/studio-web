@@ -23,39 +23,12 @@
 //! the subjects that block names: this module turns a verdict into a record, it
 //! does not decide what deserves one.
 
-use std::collections::BTreeMap;
-
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
-/// What a run should record, and against what.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RecordSpec {
-    /// The workspace the documents are in, which the graph node is tagged with
-    /// and the analysis row is scoped to.
-    pub workspace_id: Uuid,
-    /// The project, when the documents are a project's.
-    #[serde(default)]
-    pub project_id: Option<Uuid>,
-    /// Each document the run covers, by the path the run names it with.
-    pub subjects: BTreeMap<String, RecordSubject>,
-}
-
-/// One document a verdict is recorded against.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RecordSubject {
-    /// What its findings are keyed on: the graph file node for a repository
-    /// document, `studio-doc:<id>` for one written in Studio. The same key
-    /// both clients used.
-    pub node: String,
-    /// The binding a stage gate reads, for a repository document.
-    #[serde(default)]
-    pub binding_id: Option<Uuid>,
-    /// The Studio document, for one written in Studio.
-    #[serde(default)]
-    pub document_id: Option<Uuid>,
-}
+/// What a run should record, and against what, and one document a verdict
+/// is recorded against: the spec-quality port's (`studio_kit_ports::spec_quality`),
+/// so studio-documents names them as it queues a batch.
+pub use studio_kit_ports::spec_quality::{RecordSpec, RecordSubject};
 
 /// Whether a verdict clears the detector's gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -281,6 +254,10 @@ fn trace(result: Option<&Value>, set: &[String]) -> Vec<Reading> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use uuid::Uuid;
+
     use super::*;
 
     fn set(paths: &[&str]) -> Vec<String> {

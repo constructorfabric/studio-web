@@ -527,7 +527,11 @@ impl Metrics {
 
         let insight = async {
             match source {
-                Some(s) => s.source.board(hub, &repositories, &span).await,
+                Some(s) => repository_metrics_port::dto(
+                    s.source
+                        .board(hub, &repositories, &repository_metrics_port::window(&span))
+                        .await,
+                ),
                 None => repository_metrics_port::absent(),
             }
         };

@@ -28,7 +28,6 @@ mod domain_model; // store the Studio domain model as GTS types in the graph; cr
 mod environments; // studio-environments: an organization's deployment environments and deploys (ADR-0043)
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
-mod gears_matcher; // the gears-matcher on the Studio side: the id mapping so far (ADR-0071)
 mod git_proxy; // studio-git: the Git remote a desktop session clones from (ADR-0027)
 // The Gitea kit's gear: the Gitea driver and Git spaces on Gitea, from the
 // kit's own folder (ADR-0090 §1, `kits_layout`).
@@ -43,7 +42,6 @@ mod ide_theia; // the ide-theia kit's runtime: the Theia session image (ADR-0080
 mod ide_vscode; // the ide-vscode kit's runtime: openvscode-server with the studio-bridge extension (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
-mod insight; // integration seam to Constructor Insight (external decision-intelligence service)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
@@ -73,7 +71,6 @@ mod repository_synced; // who is told that a repository's sync finished: a core 
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
 mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
-mod spec_quality; // studio-spec-quality: authenticated wrapper over the external spec-quality detector service
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
 mod studio_events; // studio-events: the assembly's one push channel to the portal (SSE + replay)
 mod studio_session; // Studio's own gear: per-workspace Theia IDE containers
@@ -520,7 +517,10 @@ mod operation_docs_tests {
             "identity_directory",
             include_str!("identity_directory/rest.rs"),
         ),
-        ("insight", include_str!("insight/rest.rs")),
+        (
+            "insight-kit",
+            include_str!("../../kits/insight/backend/src/rest.rs"),
+        ),
         ("kit_registry", include_str!("kit_registry/rest.rs")),
         (
             "assistant-kit",
@@ -546,7 +546,10 @@ mod operation_docs_tests {
             "dependency-map-kit",
             include_str!("../../kits/dependency-map/backend/src/rest.rs"),
         ),
-        ("spec_quality", include_str!("spec_quality/rest.rs")),
+        (
+            "project-specs-kit",
+            include_str!("../../kits/project-specs/backend/src/rest.rs"),
+        ),
         ("studio_session", include_str!("studio_session/rest.rs")),
         ("studio_theia", include_str!("studio_theia/rest.rs")),
         ("tasks", include_str!("tasks/rest.rs")),

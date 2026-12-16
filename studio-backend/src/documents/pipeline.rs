@@ -482,7 +482,7 @@ impl SpecPipeline {
                 .map(|b| (b.state, b.auto_confirmed, b.history)),
         );
         let mut summary = counts.summary(swept, settings.auto_confirm_threshold);
-        summary.push_str(if crate::spec_quality::is_configured() {
+        summary.push_str(if studio_kit_ports::spec_quality::is_configured() {
             "; every Spec Quality detector runs on the typed documents a sync changed"
         } else {
             "; Spec Quality is not set up on this server, so nothing is checked"

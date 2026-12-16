@@ -555,7 +555,7 @@ Quality run recording its own verdicts.
 | `types_registry` | SDK client | Register the four document GTS types, best-effort |
 | `cpt-studio-component-artifact-ingest` | `RepoFileReader`, `ArtifactFiles` from the ClientHub, resolved per request | A bound file's text; the ingested file list |
 | `cpt-studio-component-tasks` | `TaskQueue` from the ClientHub | Queue Spec Quality batch runs |
-| `cpt-studio-component-spec-quality` | `spec_quality::sdk` | Queue and read analyses |
+| `cpt-studio-component-spec-quality` | `studio_kit_ports::spec_quality` | Queue and read analyses |
 
 It publishes `port::SpecNeeds` for `cpt-studio-component-spec-mapping`: a
 project's workspace, the vocabulary, and what its documents need. What a

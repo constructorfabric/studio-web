@@ -19,12 +19,15 @@ README is what you need to work in the directory.
 - Not configured in every profile — a deployment without an Insight to talk to
   simply omits the section, and every call then answers 503 with the variables
   to set. `GET /studio-insight/v1/health` says whether the wiring answers.
+- The Insight kit's crate (`insight-kit`, `kits/insight/`): it names the core
+  only through `studio_kit_ports` (#1201).
 - Another gear reaches Insight in process, not through the gateway:
   `InsightClient` under the ClientHub scope `INSIGHT_INSTANCE_ID`, or the typed
-  `port::ComponentDelivery` (what [`../components_catalog`](../components_catalog)
+  `studio_kit_ports::delivery::ComponentDelivery` (what [`components_catalog`](../../../studio-backend/src/components_catalog)
   uses for `/activity`), or `port::RepositoryAnalytics` (`activity.rs`:
   git, CI and task figures for a set of repositories over a window against
-  the one before, per bucket; what the organizations metrics board reads).
+  the one before, per bucket; answered to the organizations metrics board through the repository metrics
+  port, `studio_kit_ports::metrics`, in `metrics_board.rs`).
   All are published in `init`.
 - [`docs/insight-quickstart.md`](../../../docs/insight-quickstart.md)
   has worked queries with their real answers and how to check the wiring.

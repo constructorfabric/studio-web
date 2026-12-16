@@ -1,4 +1,4 @@
-//! The spec-quality detectors as MCP tools (`crate::mcp`).
+//! The spec-quality detectors as MCP tools (the MCP port, `studio_kit_ports::mcp`).
 //!
 //! The agent sends the text it is working on, so a draft is checked before it
 //! is committed: nothing is read from a repository. A check is what the portal
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use crate::mcp::sdk::{Api, Effect, Run, Tool, ToolError, ToolFuture, object, pause};
+use studio_kit_ports::mcp::{Api, Effect, Run, Tool, ToolError, ToolFuture, object, pause};
 
 const DETECTORS: [&str; 4] = ["purpose", "leak", "bloat", "traceability"];
 

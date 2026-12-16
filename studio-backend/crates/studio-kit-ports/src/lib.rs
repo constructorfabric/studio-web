@@ -26,6 +26,9 @@
 //!   ([`connectors::ModelKeys`]);
 //! - [`gate`]: the installation's trusted-device check on a gear's API
 //!   ([`gate::gate_api`]);
+//! - [`delivery`]: delivery figures per component of a repository
+//!   ([`delivery::ComponentDelivery`]), answered by the kit that analyses
+//!   repositories, asked by a catalogue;
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector;
@@ -39,6 +42,9 @@
 //! - [`metering`]: the cost-metering port -- what a gear meters
 //!   ([`metering::UsageRecord`]) and the handle it records through
 //!   ([`metering::Usage`]);
+//! - [`metrics`]: the repository half of an organization's metrics board
+//!   ([`metrics::RepositoryMetricsSource`]), said by the kit that analyses
+//!   repositories;
 //! - [`model`]: the domain-model port -- an organization's effective model
 //!   as a kit reads it, every piece marked with its layer
 //!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
@@ -59,6 +65,10 @@
 //!   ([`project::ProjectConfigs`]), its sources' history
 //!   ([`project::SourceHistory`]), and every project's phase in an
 //!   organization ([`project::ProjectPhases`]);
+//! - [`spec_quality`]: the spec-quality port -- the batch analysis a Specs
+//!   gear queues and what it records ([`spec_quality::RecordSpec`]), and the
+//!   seams the run records through ([`spec_quality::AnalysisRecorder`],
+//!   [`spec_quality::SpecFindingWriter`]);
 //! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
 //!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
 //!   state in a project ([`runtime::KitObjects`]).
@@ -78,11 +88,13 @@ pub mod claims;
 pub mod cli;
 pub mod composition;
 pub mod connectors;
+pub mod delivery;
 pub mod gate;
 pub mod git;
 pub mod git_space;
 pub mod mcp;
 pub mod metering;
+pub mod metrics;
 pub mod model;
 pub mod models;
 pub mod org;
@@ -90,6 +102,7 @@ pub mod pagination;
 pub mod project;
 pub mod records;
 pub mod runtime;
+pub mod spec_quality;
 pub mod tasks;
 
 /// This crate's version, the `<version>` of its release tag

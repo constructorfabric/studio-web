@@ -160,7 +160,7 @@ fn module_dirs(src: &Path, kits: &Path) -> Vec<(String, std::path::PathBuf)> {
 //
 // * `port`     — the other gear's `port` or `sdk` module;
 // * `surface`  — an item its `mod.rs` exports at the top (`crate::tasks::TaskQueue`);
-// * `internal` — one of its other modules (`crate::spec_quality::record`).
+// * `internal` — one of its other modules (`crate::documents::port`).
 //
 // Test code is left out: files named `*tests.rs`/`*_test.rs`, and a file from
 // its first `#[cfg(test)]` on.

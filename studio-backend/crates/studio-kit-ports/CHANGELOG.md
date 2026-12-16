@@ -128,6 +128,31 @@ For the runtime kits' crates (#1201, wave 3):
 - `gate`: `gate_api`, the installation's trusted-device check on a gear's
   routes, answered by the core's studio-session through `ApiGate`.
 
+For the Insight kit's crate (`insight-kit`, #1201), which analyses
+repositories for the core's metrics board and the components catalogue:
+
+- `metrics`: the repository metrics port, moved from the core's
+  studio-organizations: `RepositoryMetricsSource`, `RepositoryMetrics` (its
+  `board` now takes a `MetricsWindow` and answers a `RepositoryBoard`, which
+  the core turns into its API's shape), `MetricsBucket`, `MetricsMeasure`,
+  `MetricsCell`, `MetricsPoint`, `MetricsReviews`.
+- `delivery`: the component delivery port, moved from studio-insight:
+  `ComponentDelivery`, `DeliveryQuery`, `DeliveryPage`, `DeliveryTotals`,
+  `DeliveryPoint`, `PullRequestPage`, `PullRequestTotals` (published by the
+  Insight kit, read by the components catalogue).
+- `gate`: `gate_api`, the installation's API gate a kit gear puts on its
+  router as the core's gears do, and the core's `ApiGate` hook.
+
+For the Specs kit's crate (`project-specs-kit`, #1201), whose
+studio-spec-quality runs the spec-quality detectors:
+
+- `spec_quality`: the spec-quality port. `BATCH_TASK_TYPE`, `RecordSpec` and
+  `RecordSubject` (what a caller queues and what the run records against),
+  `is_configured` / `set_configured` (whether the detectors are reachable);
+  `AnalysisRecorder` and `DetectorVerdict` (moved from studio-documents,
+  which fills it) and `SpecFindingWriter`, `QualityFinding`, `QualityLink`
+  (moved from studio-artifact-ingest, which fills it).
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

@@ -1213,7 +1213,15 @@ for a digest until #1159. Three additions make that usable:
   `kits/dependency-map/backend`, `kits/project-lifecycle/backend`,
   `kits/constructor-research/backend`,
   `kits/assistant/backend` (studio-llm-proxy and the model providers' drivers,
-  through the model-provider, connector-driver and cost-metering ports);
+  through the model-provider, connector-driver and cost-metering ports),
+  `kits/gears-matcher/backend` (the Studio
+  side of the gears-matcher service, the id mapping so far),
+  `kits/insight/backend` (studio-insight: it answers the core's repository
+  metrics port, `metrics`, and the component delivery port the components
+  catalogue reads, `delivery`, and puts the installation's API gate on its
+  router through `gate`), `kits/project-specs/backend` (studio-spec-quality,
+  the Specs kit's detectors: studio-documents, still the core crate's, queues
+  a batch and its runs record through `spec_quality`);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is

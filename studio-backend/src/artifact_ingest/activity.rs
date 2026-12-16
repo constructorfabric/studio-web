@@ -264,7 +264,7 @@ pub fn activity_feed(
 ///
 /// `some` is not among them, although it reads like a warning: its only
 /// writer is traceability, for a document that cites no other one in its set,
-/// recorded with the gate passed and no items (`spec_quality/record.rs`).
+/// recorded with the gate passed and no items (`kits/project-specs/backend/src/record.rs`).
 /// Counting it put a red "1 finding" on a document whose analysis shows nothing
 /// to fix.
 const FAILING_SEVERITIES: [&str; 2] = ["high", "gate-failed"];

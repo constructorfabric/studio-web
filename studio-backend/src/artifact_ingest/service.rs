@@ -527,24 +527,10 @@ impl std::fmt::Display for TokenRefused {
     }
 }
 
-/// One spec-quality finding to persist. Built by the portal from a detector
-/// result; `subject` is the document node's instance id.
-pub struct QualityFinding {
-    pub detector: String,
-    pub subject: String,
-    pub path: Option<String>,
-    pub severity: Option<String>,
-    pub summary: Option<String>,
-    pub score: Option<f64>,
-    pub details: serde_json::Value,
-}
-
-/// A relation between two document nodes derived from a detector (bloat
-/// duplicate / traceability link). Endpoints are node instance ids.
-pub struct QualityLink {
-    pub from: String,
-    pub to: String,
-}
+/// One spec-quality finding to persist, and a relation between two document
+/// nodes a detector derived: the spec-quality port's
+/// (`studio_kit_ports::spec_quality`).
+pub use studio_kit_ports::spec_quality::{QualityFinding, QualityLink};
 
 /// Validated project-artifact metadata passed from the REST boundary to the
 /// graph adapter. Keeping it as one value prevents hierarchy fields from being

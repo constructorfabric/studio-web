@@ -12,10 +12,9 @@ use super::port::{
     ActivityBucket, ActivityCell, ActivityQuery, ActivityUnavailable, RepositoryActivity,
     RepositoryAnalytics, ReviewSpread,
 };
-use crate::organizations::port::{
-    MetricsBucket, MetricsSpan, OrgMetricsCellDto, OrgMetricsInsightDto, OrgMetricsMeasureDto,
-    OrgMetricsPointDto, OrgMetricsReviewsDto, RepositoryMetrics, RepositoryMetricsSource,
-    absent_repository_metrics, unanswered_repository_metrics,
+use studio_kit_ports::metrics::{
+    MetricsBucket, MetricsCell, MetricsMeasure, MetricsPoint, MetricsReviews, MetricsWindow,
+    RepositoryBoard, RepositoryMetrics, RepositoryMetricsSource,
 };
 
 inventory::submit! {
@@ -37,8 +36,8 @@ impl RepositoryMetrics for InsightBoard {
         &self,
         hub: &ClientHub,
         repositories: &[String],
-        span: &MetricsSpan,
-    ) -> OrgMetricsInsightDto {
+        span: &MetricsWindow,
+    ) -> RepositoryBoard {
         let answer = match hub.get::<dyn RepositoryAnalytics>() {
             Ok(analytics) => Some(
                 analytics
@@ -89,8 +88,8 @@ fn measures(cells: &[ActivityCell]) -> BTreeMap<String, Grouped<'_>> {
     out
 }
 
-fn cell(c: &ActivityCell) -> OrgMetricsCellDto {
-    OrgMetricsCellDto {
+fn cell(c: &ActivityCell) -> MetricsCell {
+    MetricsCell {
         total: c.total,
         median: c.median,
         count: c.n,
@@ -98,8 +97,8 @@ fn cell(c: &ActivityCell) -> OrgMetricsCellDto {
     }
 }
 
-fn review(r: &ReviewSpread) -> OrgMetricsReviewsDto {
-    OrgMetricsReviewsDto {
+fn review(r: &ReviewSpread) -> MetricsReviews {
+    MetricsReviews {
         period: r.period.clone(),
         reviewers: r.reviewers,
         reviews: r.reviews,
@@ -112,10 +111,10 @@ fn review(r: &ReviewSpread) -> OrgMetricsReviewsDto {
 fn insight_dto(
     answer: Option<Result<RepositoryActivity, ActivityUnavailable>>,
     repositories: usize,
-) -> OrgMetricsInsightDto {
-    let state = unanswered_repository_metrics;
+) -> RepositoryBoard {
+    let state = RepositoryBoard::unanswered;
     match answer {
-        None => absent_repository_metrics(),
+        None => RepositoryBoard::absent(),
         Some(Err(ActivityUnavailable::Unconfigured)) => state(
             "unconfigured",
             Some("Insight is not configured here: STUDIO_INSIGHT_API_KEY is not set".into()),
@@ -126,19 +125,19 @@ fn insight_dto(
             "no_repositories",
             Some("no project in scope names a repository".into()),
         ),
-        Some(Ok(a)) => OrgMetricsInsightDto {
+        Some(Ok(a)) => RepositoryBoard {
             state: "ok".into(),
             detail: None,
             truncated: a.truncated,
             measures: measures(&a.cells)
                 .into_iter()
-                .map(|(key, (cur, prev, series))| OrgMetricsMeasureDto {
+                .map(|(key, (cur, prev, series))| MetricsMeasure {
                     key,
                     current: cur.map(cell),
                     previous: prev.map(cell),
                     series: series
                         .into_iter()
-                        .map(|c| OrgMetricsPointDto {
+                        .map(|c| MetricsPoint {
                             bucket: c.bucket.clone(),
                             total: c.total,
                             median: c.median,

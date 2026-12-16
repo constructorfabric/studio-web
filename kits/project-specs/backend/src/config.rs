@@ -85,7 +85,7 @@ mod tests {
     //! backwards would mean a deployment silently serving whatever the YAML
     //! happened to carry.
     //!
-    //! Tests that write to the environment take [`crate::test_env::lock`]:
+    //! Tests that write to the environment take the crate's one environment lock (`test_env`):
     //! the process has one environment, so the lock has to be one too. Each
     //! still uses a variable name of its own, so a failure names one test
     //! rather than leaking into the next.

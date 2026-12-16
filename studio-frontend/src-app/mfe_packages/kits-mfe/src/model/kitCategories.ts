@@ -34,6 +34,8 @@ const catalogCategories = new Map<string, KitCategory>([
   ['mna', 'research'],
   ['org-costs', 'reporting'],
   ['org-reports', 'reporting'],
+  // What moved in an organization's repositories, from Constructor Insight.
+  ['insight', 'reporting'],
   ['assistant', 'studio'],
   ['studio-api-docs', 'studio'],
   ['ide', 'studio'],

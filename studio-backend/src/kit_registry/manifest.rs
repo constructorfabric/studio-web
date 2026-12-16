@@ -981,7 +981,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // `report` and the organization's Reports tab, moved out of the core
     // (ADR-0070 phase 5): declared with their existing ids.
     include_str!("builtin/org-reports.kit.json"),
-    include_str!("builtin/project-specs.kit.json"),
+    // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
+    // (project-specs-kit); studio-documents is still this crate's.
+    include_str!("../../../kits/project-specs/kit.json"),
     // The API reference: a screen and the route it reads.
     include_str!("builtin/studio-api-docs.kit.json"),
     // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
@@ -1009,8 +1011,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("builtin/quotas.kit.json"),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
-    // out of project-product; opt-in.
-    include_str!("builtin/gears-matcher.kit.json"),
+    // out of project-product; opt-in. Its folder is `kits/gears-matcher/`.
+    include_str!("../../../kits/gears-matcher/kit.json"),
     // studio-spec-mapping's plan and the `spec_mapping` assembly strategy
     // (ADR-0074), out of project-domain-model (tools) and project-product
     // (the decision route); a base kit by default, which an organization
@@ -1038,6 +1040,10 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // Its folder is `kits/assistant/` (studio-llm-proxy and the model
     // providers' drivers).
     include_str!("../../../kits/assistant/kit.json"),
+    // What moved in an organization's repositories, from Constructor
+    // Insight (ADR-0079 §7): studio-insight, the crate in
+    // `kits/insight/backend/` (insight-kit).
+    include_str!("../../../kits/insight/kit.json"),
     include_str!("builtin/project-git.kit.json"),
 ];
 

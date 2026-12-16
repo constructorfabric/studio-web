@@ -92,7 +92,7 @@ surfaced on Dev, not in review:
   `studio-authz-plugin`.
 - **Three gear identities.** The engine uses the id, the catalogue the crate
   name, and the matcher `gears-rust/<slug>` with aliases. On top of these come
-  a fixture of gear directories (`studio-backend/src/gears_matcher/fixtures/`)
+  a fixture of gear directories (`kits/gears-matcher/backend/src/fixtures/`)
   that goes stale without notice, and a frontend that accepts all three
   spellings.
 - **The desktop on an older engine**, because its archive hashes were empty.
