@@ -215,6 +215,7 @@ jobs:
               - 'deploy/**'
               - 'keycloak/Dockerfile'
               - 'scripts/check-keycloak-build-options.sh'
+              - 'scripts/helm-rollback-is-safe.sh'
               - '.github/workflows/studio-delivery.yml'
             # Narrower than `deployment` on purpose: a Grafana board is the
             # one thing under deploy/ that can be shipped on its own, to a
@@ -2104,8 +2105,9 @@ jobs:
       # `resource-group unreachable`). So an automatic rollback after a new
       # backend has started migrating turns one failed deploy into an outage
       # that only a roll forward ends. --rollback-on-failure stays only when
-      # the backend keeps the image it runs now (a frontend-only deploy, or a
-      # chart change): then the previous revision is still a valid state.
+      # the revision Helm would roll back to (the last deployed one, not
+      # necessarily what runs now) has the backend this upgrade deploys: a
+      # frontend-only deploy, or a chart change (scripts/helm-rollback-is-safe.sh).
       # docs/glasshouse/test-rollout.md, "Failed Services deploy".
       - name: Deploy (roll forward on a backend change)
         id: deploy
@@ -2117,12 +2119,12 @@ jobs:
           set -euo pipefail
           mapfile -t common_args < "$HELM_ARGS_FILE"
           rollback=()
-          if [ "$BACKEND_TAG" = "$RUNNING_BACKEND_TAG" ]; then
-            echo "The backend stays on $BACKEND_TAG: a failure rolls the release back."
+          if [ "$(bash scripts/helm-rollback-is-safe.sh studio "$NAMESPACE" "$BACKEND_TAG")" = true ]; then
+            echo "A failure rolls the release back: its last deployed revision runs backend $BACKEND_TAG too."
             rollback=(--rollback-on-failure)
             echo "backend_changed=false" >> "$GITHUB_OUTPUT"
           else
-            echo "The backend moves $RUNNING_BACKEND_TAG -> $BACKEND_TAG and may migrate: a failure leaves the release failed, to be rolled forward."
+            echo "The backend moves to $BACKEND_TAG (running: $RUNNING_BACKEND_TAG) and may migrate: a failure leaves the release failed, to be rolled forward."
             echo "backend_changed=true" >> "$GITHUB_OUTPUT"
           fi
           helm upgrade --install studio deploy/helm/studio-web \
@@ -2148,7 +2150,7 @@ jobs:
             echo "### Deploy failed in \`$NAMESPACE\`"
             echo
             if [ "$BACKEND_CHANGED" = true ]; then
-              echo "The backend was moving \`$RUNNING_BACKEND_TAG\` to \`$BACKEND_TAG\`, so the release was **not** rolled back: the new backend may already have migrated the databases, and \`$RUNNING_BACKEND_TAG\` does not start on a newer schema."
+              echo "The backend was moving to \`$BACKEND_TAG\` (running: \`$RUNNING_BACKEND_TAG\`), and the last deployed revision runs another backend, so the release was **not** rolled back: the new backend may already have migrated the databases, and \`$RUNNING_BACKEND_TAG\` does not start on a newer schema."
               echo
               echo "**Roll forward. Do not run \`helm rollback\`.**"
               echo
@@ -2156,7 +2158,7 @@ jobs:
               echo "2. Fix it on a new commit and deploy that image (Build, publish and deploy), or deploy \`$BACKEND_TAG\` again when the cause was outside the image (a Secret, a quota, a node)."
               echo "3. The failed revision does not block the next \`helm upgrade\`."
             else
-              echo "The backend stayed on \`$BACKEND_TAG\`, so Helm rolled the release back to its previous revision."
+              echo "The last deployed revision runs backend \`$BACKEND_TAG\` too, so Helm was asked to roll back to it. **Check the history below**: a rollback that itself failed leaves the newest revision \`failed\` rather than \`deployed\`; then recover by rolling forward as above, not with \`helm rollback\`."
             fi
             echo
             echo "See docs/glasshouse/test-rollout.md, \"Failed Services deploy\"."
@@ -2579,17 +2581,29 @@ jobs:
             sleep 5
           done
 
-      - name: Deploy Keycloak with automatic rollback
+      # The same release `studio` as Services: a rollback returns all of it,
+      # backend included, to the last deployed revision. Only when that
+      # revision runs the backend kept here (scripts/helm-rollback-is-safe.sh);
+      # after a failed backend upgrade it does not, and a rollback would put
+      # the older backend on a migrated schema.
+      - name: Deploy Keycloak (rollback only to the same backend)
         shell: bash
         run: |
           set -euo pipefail
           mapfile -t common_args < "$HELM_ARGS_FILE"
+          backend_tag="$(sed -n 's/^backend\.image\.tag=//p' "$HELM_ARGS_FILE" | tail -n1)"
+          rollback=()
+          if [ "$(bash scripts/helm-rollback-is-safe.sh studio "$NAMESPACE" "$backend_tag")" = true ]; then
+            rollback=(--rollback-on-failure)
+          else
+            echo "::warning::No automatic rollback: the last deployed revision runs another backend than $backend_tag. A failure leaves the release failed; roll forward (docs/glasshouse/test-rollout.md)."
+          fi
           helm upgrade --install studio deploy/helm/studio-web \
             -n "$NAMESPACE" \
             "${common_args[@]}" \
             --server-side=true \
             --force-conflicts \
-            --rollback-on-failure \
+            "${rollback[@]}" \
             --wait \
             --timeout 15m \
             --history-max 10

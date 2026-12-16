@@ -183,7 +183,12 @@ database and answer `KIT_NOT_INSTALLED`/driver errors until removed.
 ### Failed Services deploy
 
 "3. Deploy Services" rolls back automatically (`--rollback-on-failure`) only
-when the backend keeps its running image. When the backend image changes, a
+when the revision Helm would return to, the last `deployed` one, runs the
+backend image this deploy brings. That is not the same as "the backend keeps
+its running image": after a failed backend upgrade the Deployment already
+names the new image while the last good revision names the old one. When
+Helm was asked to roll back, check `helm history`: a rollback that itself
+failed leaves the newest revision `failed`. Otherwise a
 failure leaves the release `failed` with whatever pods came up, and the job
 summary ("Deploy failed in `studio-test`") lists `helm history`, the pods and
 the recent events. Then:
@@ -204,9 +209,12 @@ upgrade ... --wait`, no `--atomic`), with an administrator's kubeconfig. Keep
 it that way: no `--atomic` and no `--rollback-on-failure` on a hand upgrade
 that changes the backend image, and recover by upgrading again, as above.
 
-Keycloak is upgraded by "3. Deploy Infrastructure" only, which keeps
-`--rollback-on-failure`: its upgrade changes the Keycloak image, not the
-backend's. A Keycloak release that migrates its own database is not
+Keycloak is upgraded by "3. Deploy Infrastructure" only. It upgrades the
+same release `studio`, so a rollback there returns the backend too: it keeps
+`--rollback-on-failure` only when the last deployed revision runs the backend
+it keeps, as Services does (`scripts/helm-rollback-is-safe.sh`). After a
+failed backend upgrade that revision runs the older backend, and both jobs
+then leave a failure to be rolled forward. A Keycloak release that migrates its own database is not
 downgradable either; read its release notes before a Keycloak version bump.
 
 ### Keycloak and the infra-v* image
@@ -236,6 +244,10 @@ session Role grants: Kubernetes then lets it write that Role without
 `escalate` or `bind`. The file says why that is the narrower choice. The
 deployer's base Role is
 [deployer.template.yaml](../../deploy/k8s/studio-deployer/deployer.template.yaml).
+"3. Deploy Infrastructure" as `studio-deployer` also needs
+[infra-cnpg.template.yaml](../../deploy/k8s/studio-deployer/infra-cnpg.template.yaml)
+(CloudNativePG objects), which is not applied to `studio-test`: an
+administrator runs that step there.
 
 ## Admin request (cluster-admin only)
 

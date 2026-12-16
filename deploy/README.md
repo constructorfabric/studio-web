@@ -361,10 +361,10 @@ values exist. The workflows:
 1. enforce the snapshot-to-dev and release-to-environment promotion policy and reject cluster-admin credentials;
 2. verify the selected images and required namespace Secrets;
 3. lint and server-side dry-run the rendered changes;
-4. perform a Helm upgrade and wait for readiness; Services roll back
-   automatically only when the backend keeps its image (a new backend may have
-   migrated the databases, and an older one does not start on them: roll
-   forward, docs/glasshouse/test-rollout.md "Failed Services deploy"),
-   Infrastructure always does;
+4. perform a Helm upgrade and wait for readiness; either rolls back
+   automatically only when the last deployed revision runs the backend image
+   being deployed (a new backend may have migrated the databases, and an older
+   one does not start on them: roll forward, docs/glasshouse/test-rollout.md
+   "Failed Services deploy");
 5. verify deployed image tags, PostgreSQL health where applicable, HTTPS health
    and the environment OIDC issuer.

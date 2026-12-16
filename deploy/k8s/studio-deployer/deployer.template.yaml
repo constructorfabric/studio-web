@@ -14,7 +14,10 @@
 # Roles of their own, granted where the environment's values need them:
 #   - sessions-rbac.template.yaml, where the chart renders the IDE session
 #     Role (backend.sessions.rbac.create: true);
-#   - studio-deployer-capacity (deploy/README.md), where capacity.enabled.
+#   - studio-deployer-capacity (deploy/README.md), where capacity.enabled;
+#   - infra-cnpg.template.yaml, where "3. Deploy Infrastructure" runs as this
+#     account (its CloudNativePG Cluster, ImageCatalog and Database).
+# This Role alone deploys Services; Deploy Infrastructure also needs the last.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

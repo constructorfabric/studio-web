@@ -103,8 +103,16 @@ case "$mode" in
     env_args+=(-e KC_DB_URL_HOST=127.0.0.1 -e KC_DB_URL_PORT=1 -e KC_DB_URL_DATABASE=check
                -e KC_DB_USERNAME=check -e KC_DB_PASSWORD=check)
     echo "Checking $image against the chart's $(chart_env | wc -l | tr -d ' ') literal KC_* variables"
+    # Pull first, on its own clock, so a slow or failed download is told
+    # apart from the check and never eats the check's timeout.
+    if ! timeout 600 docker pull -q "$image" >/dev/null 2>&1; then
+      if ! docker image inspect "$image" >/dev/null 2>&1; then
+        echo "::error::could not pull $image to check its build options" >&2
+        exit 2
+      fi
+    fi
     status=0
-    out="$(timeout 180 docker run --rm --entrypoint /opt/keycloak/bin/kc.sh "${env_args[@]}" "$image" \
+    out="$(timeout 180 docker run --pull=never --rm --entrypoint /opt/keycloak/bin/kc.sh "${env_args[@]}" "$image" \
       start --optimized 2>&1)" || status=$?
     if grep -qi 'build time options have values that differ' <<<"$out"; then
       differing="$(grep -i 'build time options have values that differ' <<<"$out" | sed 's/.*run: *//' | head -n1)"
@@ -121,8 +129,12 @@ case "$mode" in
       tail -n 5 <<<"$out" >&2
       exit 2
     fi
+    # Keycloak exits within seconds here (no database, no vault). Still
+    # running after 180s proves nothing about the check: fail, do not guess.
     if [ "$status" = 124 ]; then
-      echo "  note  Keycloak was still running after 180s; the build-time check it runs first passed."
+      echo "::error::Keycloak in $image neither failed nor passed its build-time check within 180s; the check is inconclusive." >&2
+      tail -n 5 <<<"$out" >&2
+      exit 2
     fi
     echo "  ok    $image matches the chart's Keycloak build-time options"
     ;;

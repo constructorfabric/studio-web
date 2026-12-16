@@ -224,10 +224,12 @@ Policy:
 - a component deployment must preserve the currently deployed versions of all
   components that were not selected;
 - rollout, HTTPS, backend health, and OIDC smoke checks run after deployment;
-- Helm waits for readiness. Infrastructure rolls back automatically; Services
-  only when the backend keeps its image, because a new backend migrates the
-  databases forward and an older one does not start on them (roll forward:
-  docs/glasshouse/test-rollout.md, "Failed Services deploy");
+- Helm waits for readiness. Both jobs upgrade the one release `studio`, and
+  each rolls back automatically only when the last deployed revision (the
+  rollback target) runs the backend image the upgrade deploys
+  (scripts/helm-rollback-is-safe.sh): a new backend migrates the databases
+  forward and an older one does not start on them. Otherwise a failure is
+  rolled forward (docs/glasshouse/test-rollout.md, "Failed Services deploy");
 - before either deploy, the chart's Keycloak build-time options are checked
   against the Keycloak image it will run (scripts/check-keycloak-build-options.sh).
 
