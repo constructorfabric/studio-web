@@ -20,9 +20,17 @@
 //! - [`tasks`]: the background-work contract (a [`tasks::TaskHandler`] and
 //!   its process-wide registry) and the queue's client traits
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;
+//! - [`events`]: a studio event ([`events::StudioEvent`]) and the
+//!   `studio-events` channel it is published on
+//!   ([`events::StudioEventPublisher`]);
+//! - [`gate`]: the installation-wide API gate a gear's routes go behind
+//!   ([`gate::gate_api`]), answered by the core;
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector;
+//! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
+//!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
+//!   ([`ide::StudioSessionDiscoveryClientV1`]);
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
@@ -31,8 +39,9 @@
 //!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
 //!   step ([`model::DomainModel::contribute`]), shaped for ADR-0070's
 //!   layers;
-//! - [`org`]: a caller acting in an organization, and whether an
-//!   organization is a vendor ([`org::OrganizationVendors`]);
+//! - [`org`]: a caller acting in an organization, whether an organization
+//!   is a vendor ([`org::OrganizationVendors`]), and whether the caller may
+//!   administer or use a privilege in it ([`org::OrgAuthority`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
 //! - [`records`]: documents a gear keeps on a tenant, as itself
 //!   ([`records::KitRecords`]);
@@ -40,7 +49,8 @@
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
 //!   ([`project::ProjectConfigs`]) and its sources' history
-//!   ([`project::SourceHistory`]);
+//!   ([`project::SourceHistory`]); and which kit owns which part of its
+//!   status and path ([`project::ProjectKitParts`]);
 //! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
 //!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
 //!   state in a project ([`runtime::KitObjects`]).
@@ -59,7 +69,10 @@ pub mod audit;
 pub mod claims;
 pub mod cli;
 pub mod composition;
+pub mod events;
+pub mod gate;
 pub mod git;
+pub mod ide;
 pub mod mcp;
 pub mod model;
 pub mod org;

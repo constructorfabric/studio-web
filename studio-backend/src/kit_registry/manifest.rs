@@ -983,8 +983,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // The API reference: a screen and the route it reads.
     include_str!("builtin/studio-api-docs.kit.json"),
     // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
-    // out of the shell (ADR-0079); a base kit by default.
-    include_str!("builtin/ide.kit.json"),
+    // out of the shell (ADR-0079); a base kit by default. Its folder is
+    // `kits/ide/` (the studio-theia gear, the crate ide-kit).
+    include_str!("../../../kits/ide/kit.json"),
     include_str!("builtin/components.kit.json"),
     // From a build to a running environment (ADR-0071 §6): org-infrastructure
     // and product-releases' Releases, merged.

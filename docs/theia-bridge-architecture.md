@@ -60,11 +60,11 @@ flowchart LR
 
 | Component | Where | Role |
 |---|---|---|
-| `studio-theia` gear | `studio-backend/src/studio_theia/` | The bridge. Publishes the control client, mounts Portal REST + the event ingress. Gated behind `theia-bridge`. |
-| `TheiaControlClientV1` | `studio_theia/sdk/client.rs` | Object-safe, in-`ClientHub` contract other gears call to drive an IDE. Tenant boundary enforced here. |
-| `TheiaService` | `studio_theia/service.rs` | HTTP client + resolvers. `call()` dials the container; holds the endpoint resolver and the token reverse-resolver. |
-| `StudioSessionResolver` | `studio_theia/discovery.rs` | Bridges to studio-session via `ClientHub`. Implements both `TheiaEndpointResolver` (control) and `ControlTokenResolver` (events). |
-| `TheiaEventSink` | `studio_theia/sink.rs` | Policy seam for forwarded events. `StudioEventsSink` (default) / `EventBrokerEventSink` (feature). |
+| `studio-theia` gear | `kits/ide/backend/` (crate `ide-kit`) | The bridge. Publishes the control client, mounts Portal REST + the event ingress. Gated behind `theia-bridge`. |
+| `TheiaControlClientV1` | `kits/ide/backend/src/sdk/client.rs` | Object-safe, in-`ClientHub` contract other gears call to drive an IDE. Tenant boundary enforced here. |
+| `TheiaService` | `kits/ide/backend/src/service.rs` | HTTP client + resolvers. `call()` dials the container; holds the endpoint resolver and the token reverse-resolver. |
+| `StudioSessionResolver` | `kits/ide/backend/src/discovery.rs` | Bridges to studio-session via `ClientHub`. Implements both `TheiaEndpointResolver` (control) and `ControlTokenResolver` (events). |
+| `TheiaEventSink` | `kits/ide/backend/src/sink.rs` | Policy seam for forwarded events. `StudioEventsSink` (default) / `EventBrokerEventSink` (feature). |
 | `SessionService` | `studio-backend/src/studio_session/service.rs` | In-memory session registry; mints tokens; resolves endpoint + reverse-resolves token. |
 | `StudioRuntimeService` | `theia/studio/src/node/studio-backend-module.ts` | The node backend endpoint: owns the operation journal and the broadcast fan of `StudioRuntimeClient`s. |
 | `StudioEventForwarder` | `theia/studio/src/node/studio-event-forwarder.ts` | A non-browser `StudioRuntimeClient` added to the fan; POSTs every broadcast to the ingress. |
@@ -115,7 +115,7 @@ tenant in it — it cannot leak across tenants because it never learns of others
 
 Portal routes are registered with `OperationBuilder…​.authenticated()` — the
 api-gateway enforces the platform token, and the caller's `SecurityContext` scopes
-them by tenant. DTOs live in `studio_theia/sdk/models.rs` (`SessionTarget`,
+them by tenant. DTOs live in `kits/ide/backend/src/sdk/models.rs` (`SessionTarget`,
 `RuntimeStatus`, `SessionInfo`, `RepositoryDescriptor`, `EnqueueOperation(+Result)`,
 `OperationDeltas`/`OperationEvent`, `OperationSnapshot`, `OpenInEditor(+Result)`).
 
@@ -253,7 +253,7 @@ so gear init order does not matter and studio-session need not be up first.
 
 | Feature | Effect | Default | Verified |
 |---|---|---|---|
-| `theia-bridge` | Links the whole `studio_theia` gear (module is `#[cfg]`'d). | OFF | build + `clippy -D warnings` ✅ |
+| `theia-bridge` | Links the whole studio-theia gear (`ide-kit`'s `bridge` feature). | OFF | build + `clippy -D warnings` ✅ |
 | `theia-event-broker` | Swaps in `EventBrokerEventSink`, pulls `event-broker-sdk`. Implies `theia-bridge`. | OFF | build + `clippy -D warnings` ✅ |
 
 Config gates (runtime): `studio-theia.enabled`, studio-session `theia_control_enabled`.
@@ -277,7 +277,7 @@ Disabled → endpoints still mount and answer `503` with a reason.
 
 ### Read the interface surface
 
-- **Control (studio → IDE), v1:** `studio_theia/sdk/client.rs` — the 7 methods in §3.
+- **Control (studio → IDE), v1:** `kits/ide/backend/src/sdk/client.rs` — the 7 methods in §3.
 - **Events (IDE → studio):** `theia/studio/src/common/studio-protocol.ts`,
   `interface StudioRuntimeClient` — the 5 callbacks in §4.
 - **The full Theia node surface (expansion candidates):** in the same file,

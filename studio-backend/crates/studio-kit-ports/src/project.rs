@@ -171,3 +171,35 @@ pub trait SourceHistory: Send + Sync + 'static {
         max_commits: usize,
     ) -> Result<Vec<(String, u64)>, String>;
 }
+
+// Which kit owns which part of a project's status and delivery path
+// (ADR-0079 §4, "Kit parts"): registered with `inventory` in the kit's own
+// crate or module, read by the core's studio-organizations.
+
+/// The parts of a project's status and path one kit owns.
+pub struct ProjectKitParts {
+    /// The kit (`project-specs`), as `kit_registry` lists it.
+    pub kit: &'static str,
+    /// Steps of the status path done in its tab (`types`, `model`).
+    pub steps: &'static [&'static str],
+    /// Signals read for it, by key (`stuck`, `specs`).
+    pub signals: &'static [&'static str],
+    /// Stages of the delivery path (`project_path.rs`) shown in its tab.
+    pub stages: &'static [PathStage],
+    /// The project tab a step or signal opens, by its id or key, where the
+    /// kit's screen holds it: `("kind", "components")`. A kit may name a
+    /// tab for a part it does not own (the IDE answers comment threads).
+    pub opens: &'static [(&'static str, &'static str)],
+}
+
+/// A stage of the delivery path, as the kit whose tab holds it says it.
+pub struct PathStage {
+    /// The stage (`documents`, `build`): one of the core's `project_path::STAGES`.
+    pub id: &'static str,
+    /// Its title (`Domain model`).
+    pub title: &'static str,
+    /// The project tab that holds its evidence (`releases`).
+    pub tab: &'static str,
+}
+
+inventory::collect!(ProjectKitParts);

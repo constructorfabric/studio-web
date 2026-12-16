@@ -9,17 +9,17 @@ use toolkit::client_hub::ClientScope;
 use toolkit::{Gear, GearCtx, RestApiCapability};
 use tracing::{info, warn};
 
-use crate::studio_theia::commands::StudioEventsCommandRelay;
-use crate::studio_theia::config::StudioTheiaConfig;
-use crate::studio_theia::control_client::TheiaControlLocalClient;
-use crate::studio_theia::discovery::{
+use crate::commands::StudioEventsCommandRelay;
+use crate::config::StudioTheiaConfig;
+use crate::control_client::TheiaControlLocalClient;
+use crate::discovery::{
     ControlTokenResolver, DesktopSessionResolver, StudioSessionResolver, TheiaEndpointResolver,
 };
-use crate::studio_theia::rest;
-use crate::studio_theia::sdk::TheiaControlClientV1;
-use crate::studio_theia::service::{DesktopBridge, TheiaService};
-#[cfg(not(feature = "theia-event-broker"))]
-use crate::studio_theia::sink::StudioEventsSink;
+use crate::rest;
+use crate::sdk::TheiaControlClientV1;
+use crate::service::{DesktopBridge, TheiaService};
+#[cfg(not(feature = "event-broker"))]
+use crate::sink::StudioEventsSink;
 
 /// Backend-to-backend bridge to the per-session Theia node backend.
 ///
@@ -48,7 +48,7 @@ impl Default for StudioTheiaGear {
 impl Gear for StudioTheiaGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: StudioTheiaConfig = ctx.config_or_default()?;
@@ -78,12 +78,11 @@ impl Gear for StudioTheiaGear {
         // Feature selects the sink: the broker sink under `theia-event-broker`,
         // otherwise `StudioEventsSink`, which republishes onto studio-events as
         // `theia.<kind>`. Both are `dyn TheiaEventSink`.
-        #[cfg(feature = "theia-event-broker")]
-        let sink: Arc<dyn crate::studio_theia::sink::TheiaEventSink> = Arc::new(
-            crate::studio_theia::sink::EventBrokerEventSink::new(ctx.client_hub()),
-        );
-        #[cfg(not(feature = "theia-event-broker"))]
-        let sink: Arc<dyn crate::studio_theia::sink::TheiaEventSink> =
+        #[cfg(feature = "event-broker")]
+        let sink: Arc<dyn crate::sink::TheiaEventSink> =
+            Arc::new(crate::sink::EventBrokerEventSink::new(ctx.client_hub()));
+        #[cfg(not(feature = "event-broker"))]
+        let sink: Arc<dyn crate::sink::TheiaEventSink> =
             Arc::new(StudioEventsSink::new(ctx.client_hub()));
         let service = Arc::new(TheiaService::new(
             cfg,
@@ -106,8 +105,8 @@ impl Gear for StudioTheiaGear {
             .register::<dyn TheiaControlClientV1>(Arc::clone(&client));
         // The core's IDE port: what studio-notify and studio-kits ask of it.
         ctx.client_hub()
-            .register::<dyn crate::ide_bridge::IdeBridge>(Arc::new(
-                crate::studio_theia::ide_bridge::TheiaIdeBridge(client),
+            .register::<dyn studio_kit_ports::ide::IdeBridge>(Arc::new(
+                studio_kit_ports::ide::TheiaIdeBridge(client),
             ));
 
         self.service
@@ -124,8 +123,8 @@ impl RestApiCapability for StudioTheiaGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(studio_kit_ports::gate::gate_api(router));
         }
         let path = self
             .ingress_path
@@ -142,8 +141,8 @@ impl RestApiCapability for StudioTheiaGear {
         // is refused rather than open to every member.
         let authority = ctx
             .client_hub()
-            .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             ))
             .inspect_err(|e| {
                 warn!(
@@ -156,7 +155,7 @@ impl RestApiCapability for StudioTheiaGear {
             authority,
             audit: Some(crate::audit::Audit::new(ctx.client_hub())),
         };
-        Ok(crate::studio_session::gate_api(rest::register_routes(
+        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router,
             openapi,
             &path,

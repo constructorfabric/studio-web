@@ -268,8 +268,8 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       # `--features theia-bridge` on the two gates that judge code, not just on
-      # the one that compiles it. `studio_theia` is behind that feature, so on
-      # default features the module is not built at all: it was neither linted
+      # the one that compiles it. The IDE kit's studio-theia is behind that feature, so
+      # on default features its gear is not built at all: it was neither linted
       # nor tested here, and its two tests had never run in CI. The feature only
       # adds a module, so this set is a superset of the default one -- one
       # command covers both, and it is also what the compose stack builds for
@@ -285,7 +285,7 @@ jobs:
       # A kit's own crate and the ports keep their tests (#1158); `cargo test`
       # above runs only this crate's.
       - name: Test the kit crates
-        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit
+        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p ide-kit --features ide-kit/bridge
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt

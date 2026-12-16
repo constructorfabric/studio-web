@@ -45,7 +45,8 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// the built-in kit's function on the kit-runtime port still in this crate,
 /// `project_lifecycle` (Project lifecycle). M&A due diligence's is a crate of
 /// its own (`kits/mna/backend/`, #1201), and so is the Research emulator
-/// (`kits/constructor-research/backend/`).
+/// (`kits/constructor-research/backend/`) and the IDE kit's studio-theia
+/// (`kits/ide/backend/`).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
@@ -61,7 +62,6 @@ const KIT_GEARS: &[&str] = &[
     "reports",
     "spec_mapping",
     "spec_quality",
-    "studio_theia",
     "usage",
 ];
 
@@ -151,6 +151,7 @@ fn a_kit_crate_names_only_the_ports() {
         "mna",
         "dependency-map",
         "constructor-research",
+        "ide",
     ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),

@@ -2,7 +2,7 @@
 //!
 //! [`StudioSessionResolver`] consumes the studio-session discovery client from
 //! `ClientHub` (looked up lazily, so gear init order does not matter) and maps
-//! its [`IdeControlEndpoint`](crate::studio_session::sdk::IdeControlEndpoint)
+//! its [`IdeControlEndpoint`](studio_kit_ports::ide::IdeControlEndpoint)
 //! onto a dial-able [`TheiaEndpoint`]. Tenant scoping happens inside
 //! studio-session, under the caller's `SecurityContext`. The endpoint carries
 //! the session's IDE runtime (ADR-0080): Theia's on the v1 path, any other on
@@ -15,10 +15,10 @@ use toolkit::client_hub::ClientHub;
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 
-use crate::studio_session::sdk::{
+use crate::sdk::{SessionTarget, TheiaControlError};
+use studio_kit_ports::ide::{
     DesktopSessionsClientV1, SessionIdentity, StudioSessionDiscoveryClientV1,
 };
-use crate::studio_theia::sdk::{SessionTarget, TheiaControlError};
 
 /// A concrete, dial-able IDE control endpoint for one session.
 #[derive(Debug, Clone)]
@@ -29,7 +29,7 @@ pub struct TheiaEndpoint {
     pub token: String,
     /// The session's IDE: the path and header to call it on, and what it can
     /// be asked.
-    pub runtime: &'static crate::ide_runtime::IdeRuntime,
+    pub runtime: &'static studio_kit_ports::ide::IdeRuntime,
 }
 
 /// Resolves a [`SessionTarget`] to a [`TheiaEndpoint`] under the caller's

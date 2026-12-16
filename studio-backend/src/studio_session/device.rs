@@ -160,6 +160,12 @@ pub fn gate_api(router: axum::Router) -> axum::Router {
     gate_api_when(router, requires_construct_everywhere())
 }
 
+// A kit's own crate puts the same gate on its routes through its port
+// (`studio_kit_ports::gate::gate_api`), which this answers.
+inventory::submit! {
+    studio_kit_ports::gate::ApiGate { gate: gate_api }
+}
+
 /// [`gate_api`] with the switch given.
 pub fn gate_api_when(router: axum::Router, required: bool) -> axum::Router {
     if !required {

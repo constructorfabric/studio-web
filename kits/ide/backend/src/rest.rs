@@ -28,15 +28,15 @@ use uuid::Uuid;
 
 use secrecy::ExposeSecret;
 
-use crate::studio_session::sdk::SessionIdentity;
-use crate::studio_theia::commands;
-use crate::studio_theia::sdk::{
+use crate::commands;
+use crate::sdk::{
     AgentAsk, AgentRun, AgentRunQuery, EnqueueOperation, EnqueueOperationResult, OpenDocument,
     OpenDocumentResult, OpenInEditor, OpenInEditorResult, OperationDeltas, OperationSnapshot,
     RepositoryDescriptor, RuntimeStatus, SessionInfo, SessionTarget, TheiaControlClientV1,
 };
-use crate::studio_theia::service::TheiaService;
-use crate::studio_theia::sink::TheiaForwardedEvent;
+use crate::service::TheiaService;
+use crate::sink::TheiaForwardedEvent;
+use studio_kit_ports::ide::SessionIdentity;
 
 /// Errors about a desktop session the bridge reaches (ADR-0027 phases 4 and 5).
 #[resource_error(gts_id!("cf.studio.theia.desktop_session.v1~"))]
@@ -225,7 +225,7 @@ struct ProjectQuery {
 pub struct AgentGuard {
     /// studio-user's answer to "may this person use a privilege". Absent,
     /// nobody can be shown to hold one, and asking is refused.
-    pub authority: Option<Arc<dyn crate::user_profile::OrgAuthority>>,
+    pub authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>,
     pub audit: Option<crate::audit::Audit>,
 }
 
@@ -474,9 +474,9 @@ fn presented_token(headers: &HeaderMap) -> Option<(&str, u8)> {
             .and_then(|v| v.to_str().ok())
             .filter(|v| !v.is_empty())
     };
-    header(crate::ide_runtime::CONTROL_V2.header)
+    header(studio_kit_ports::ide::CONTROL_V2.header)
         .map(|token| (token, 2))
-        .or_else(|| header(crate::ide_theia::CONTROL_V1.header).map(|token| (token, 1)))
+        .or_else(|| header(studio_kit_ports::ide::CONTROL_V1.header).map(|token| (token, 1)))
 }
 
 /// One forwarded event from the forwarder's envelope `{ kind, sequence?,
@@ -929,7 +929,7 @@ mod tests {
     struct Privileges;
 
     #[async_trait::async_trait]
-    impl crate::user_profile::OrgAuthority for Privileges {
+    impl studio_kit_ports::org::OrgAuthority for Privileges {
         async fn may_administer(&self, _: &SecurityContext, _: Uuid, _: &str) -> bool {
             false
         }
@@ -952,7 +952,7 @@ mod tests {
             .unwrap()
     }
 
-    fn guard(authority: Option<Arc<dyn crate::user_profile::OrgAuthority>>) -> AgentGuard {
+    fn guard(authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>) -> AgentGuard {
         AgentGuard {
             authority,
             audit: None,

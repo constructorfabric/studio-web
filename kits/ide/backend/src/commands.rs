@@ -15,8 +15,8 @@
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::studio_session::sdk::SessionIdentity;
-use crate::studio_theia::sdk::{EnqueueOperation, OpenInEditor};
+use crate::sdk::{EnqueueOperation, OpenInEditor};
+use studio_kit_ports::ide::SessionIdentity;
 
 /// What a desktop can be asked to do, as the `command` of a
 /// `desktop_session.command_sent`.
@@ -87,8 +87,8 @@ pub fn command_event(
     command_id: Uuid,
     command: &str,
     params: Value,
-) -> crate::studio_events::StudioEvent {
-    crate::studio_events::StudioEvent::new(
+) -> studio_kit_ports::events::StudioEvent {
+    studio_kit_ports::events::StudioEvent::new(
         desktop.tenant_id,
         COMMAND_SENT,
         "desktop_session",
@@ -105,7 +105,7 @@ pub fn command_event(
 
 /// Where a command goes. `false` when there is no channel to send it on.
 pub trait DesktopCommandRelay: Send + Sync {
-    fn send(&self, event: crate::studio_events::StudioEvent) -> bool;
+    fn send(&self, event: studio_kit_ports::events::StudioEvent) -> bool;
 }
 
 /// Sends over `studio-events`, resolved lazily as [`super::sink`] does.
@@ -120,10 +120,10 @@ impl StudioEventsCommandRelay {
 }
 
 impl DesktopCommandRelay for StudioEventsCommandRelay {
-    fn send(&self, event: crate::studio_events::StudioEvent) -> bool {
+    fn send(&self, event: studio_kit_ports::events::StudioEvent) -> bool {
         match self
             .hub
-            .get::<dyn crate::studio_events::StudioEventPublisher>()
+            .get::<dyn studio_kit_ports::events::StudioEventPublisher>()
         {
             Ok(events) => {
                 events.publish(event);
@@ -191,13 +191,5 @@ mod tests {
         assert_eq!(event.payload["command_id"], json!(id));
         assert_eq!(event.payload["workspace_id"], json!(desktop.workspace_id));
         assert_eq!(event.payload["command"], "open_in_editor");
-    }
-
-    #[test]
-    fn the_command_kind_is_the_one_the_catalogue_lists() {
-        assert_eq!(
-            crate::api_contract::events::documented_kinds("desktop_session."),
-            std::collections::BTreeSet::from([COMMAND_SENT.to_owned()]),
-        );
     }
 }

@@ -28,6 +28,7 @@ use usage_collector as _;
 // only through `studio_kit_ports`.
 use constructor_research_kit as _; // `research-emulator`: a stand-in for Constructor Research (command-line port)
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
+use ide_kit as _; // studio-theia: the bridge to a session's IDE (its gear behind `theia-bridge`)
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository

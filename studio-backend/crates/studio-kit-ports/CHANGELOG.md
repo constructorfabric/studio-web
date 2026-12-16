@@ -76,6 +76,24 @@ For the runtime kits' crates (#1201, wave 3):
   a kit brings, run before the configuration is read), moved from the core
   (which re-exports it). The crate now depends on `clap` 4.
 
+For the IDE kit's crate (`ide-kit`, the studio-theia gear):
+
+- `ide`: the IDE port, moved from the core (which re-exports each where it
+  was): `IdeRuntime`, `IdeControl`, `CONTROL_V1`, `CONTROL_V2`,
+  `Capability`, `method_capability`; `IdeBridge` and its `IdeStatus`,
+  `EditorNote`, `IdeRepository`, `IdeKitFile`, `IdeKitInstall`,
+  `IdeKitInstalled`; a session's discovery, `StudioSessionDiscoveryClientV1`,
+  `DesktopSessionsClientV1`, `IdeControlEndpoint`, `SessionIdentity`,
+  `StudioSessionError` (published by the core's studio-session).
+- `events`: `StudioEvent` and `StudioEventPublisher`, the studio-events
+  channel, moved from the core.
+- `gate`: `gate_api`, the installation-wide API gate a gear's routes go
+  behind, answered by the core through `ApiGate`.
+- `org`: `OrgAuthority` and `IDENTITY_INSTANCE_ID`, moved from the core's
+  studio-user.
+- `project`: `ProjectKitParts` and `PathStage`, moved from the core's
+  studio-organizations.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

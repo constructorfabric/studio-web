@@ -3,7 +3,7 @@
 //! Consumers obtain the client from `ClientHub`:
 //!
 //! ```ignore
-//! use crate::studio_theia::sdk::TheiaControlClientV1;
+//! use ide_kit::sdk::TheiaControlClientV1;
 //! let theia = hub.get::<dyn TheiaControlClientV1>()?;
 //! ```
 //!
