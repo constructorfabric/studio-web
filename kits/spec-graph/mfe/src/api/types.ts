@@ -22,6 +22,10 @@ export interface Finding {
   evidence: string[];
   source: string | null;
   suggestion: { path: string; line_start: number; line_end: number; text: string } | null;
+  /** Findings of one cause in one place share it; a list shows them as one row (service 0.1.6+). */
+  group?: string | null;
+  /** A judge's stored finding shown with the findings now: the revision it was judged at (service 0.1.18+). */
+  judged_at?: string | null;
 }
 
 /** One document's findings, as one spec_finding node. */
@@ -38,6 +42,8 @@ export interface SpecGraphProject {
     name?: string;
     scope?: string;
     repository?: { url: string; ref: string };
+    /** The trace mode the project's last check ran in (service 0.1.9+). */
+    trace?: { mode: 'strict' | 'mixed' | 'none'; asked: string; share: number | null; why: string } | null;
   } | null;
   /** The repository the graph reads, as the provider names it (`owner/name`); null when unknown. */
   repository?: string | null;
@@ -49,12 +55,50 @@ export interface SpecGraphProject {
   service: { server?: { version?: string } } | null;
 }
 
+/** A project's profile: how its repository maps onto the model (service 0.1.13+). */
+export interface Profile {
+  preset: string;
+  /** The dotted keys each layer set: `repository` (.spec-quality.json), `service` (the project's). */
+  sources: { repository?: string[]; service?: string[] };
+  [key: string]: unknown;
+}
+
+export interface ProfileView {
+  profile: Profile;
+  overrides: Record<string, unknown>;
+  errors: string[];
+}
+
+export interface ProfileEvidence {
+  key: string;
+  says: string;
+  /** This line is part of the proposal. */
+  proposed: boolean;
+}
+
+export interface ProfileInference extends ProfileView {
+  proposed: Record<string, unknown>;
+  /** The project's overrides with the proposal accepted: what to keep. */
+  accept: Record<string, unknown>;
+  evidence: ProfileEvidence[];
+  effect?: {
+    before: { findings: number; blocking: number };
+    after: { findings: number; blocking: number };
+    /** `rule|gate` -> [before, after], the ones that change. */
+    changes: Record<string, [number, number]>;
+    /** The new findings by the language of the file they stand in (`other` for the rest). */
+    by_language?: Record<string, Record<string, number>>;
+  };
+}
+
 export interface SpecGraphCheck {
   revision: string;
   count: number;
   blocking: number;
   dismissed: number;
   documents: DocumentFindings[];
+  /** The judges' stored findings: how many still hold and are shown, how many are stale. */
+  judged?: { shown: number; stale: number; revision?: string[] } | null;
 }
 
 export interface SpecGraphFindingList {
@@ -100,12 +144,73 @@ export interface Review {
   fingerprints: string[];
 }
 
+/** What a running step last reported (`specq.progress`): `facts` 40 of 85, `embeddings`, `judging`. */
+export interface RunProgress {
+  stage: string;
+  done?: number | null;
+  total?: number | null;
+}
+
 export interface Run {
   id: string;
   job: string;
   state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
   error: string | null;
-  result: (Partial<Review> & { stats?: { model_cost_usd?: number } }) | null;
+  created?: string;
+  started?: string | null;
+  finished?: string | null;
+  revision?: string;
+  params?: { base?: string; head?: string; head_rev?: string; facts?: boolean } | null;
+  progress?: RunProgress | null;
+  result: (Partial<Review> & { stats?: { model_cost_usd?: number }; cost_usd?: number; confirmed?: number; judged?: number }) | null;
+}
+
+/** The latest review of a pull request branch: the deterministic one kept, or the latest model run. */
+export interface ReviewRecord {
+  kind: 'review' | 'model';
+  base: string;
+  head: string;
+  head_rev?: string;
+  at?: string;
+  result?: Review;
+  run?: Run;
+}
+
+/** A node as the graph pictures show it. */
+export interface PictureNode {
+  key: string;
+  type: string;
+  name?: string | null;
+  path?: string;
+  line?: number;
+  /** What sizes the node instead of its links (the ontology: how many nodes of the type). */
+  weight?: number;
+}
+
+export interface PictureEdge {
+  from: string;
+  to: string;
+  type: string;
+  kind: 'static' | 'analysis';
+}
+
+/** The graph around one node (`subgraph`) or the whole graph (`graph`). */
+export interface Picture {
+  key?: string;
+  depth?: number;
+  types?: string[];
+  counts?: Record<string, number>;
+  nodes: PictureNode[];
+  edges: PictureEdge[];
+  truncated?: boolean;
+}
+
+/** The spec graph's ontology, with the project's count of each node type. */
+export interface Ontology {
+  nodes: Record<string, string>;
+  edges: Record<string, { description: string; from: string[]; to: string[]; kind: string }>;
+  keys?: string;
+  counts?: Record<string, number>;
 }
 
 /** A node of the project's spec graph (the service's `node` tool). */
@@ -154,3 +259,51 @@ export interface SearchHit {
   line?: number;
   score?: number;
 }
+
+/** A person's label on one finding, for its rule's calibration. */
+export type Verdict = 'real' | 'not' | 'unsure';
+
+/** The project's spec quality in numbers (the service's `metrics` tool). */
+export interface Metrics {
+  findings: { total: number; block: number; advise: number; by_rule: Record<string, number>; checked_by_reading?: number };
+  requirements_p1?: {
+    count: number;
+    realized_in_markup: number;
+    realized_with_judge: number;
+    share_in_markup: number;
+    share_with_judge: number;
+  };
+  conflicting_pairs?: { pairs: number; passages_not_linked: number; same_document: number };
+}
+
+/** Each rule's precision from people's labels, and whether it has earned the right to block. */
+/** A project's rule override kept by the service. */
+export interface RuleOverride {
+  rule: string;
+  gate?: 'block' | 'advise';
+  enabled?: boolean;
+}
+
+export interface Calibration {
+  rules: Record<
+    string,
+    {
+      real: number;
+      not: number;
+      unsure: number;
+      decided: number;
+      precision: number | null;
+      precision_lower_95: number | null;
+      precision_upper_95?: number | null;
+      may_block: boolean;
+      /** The rule's gate now (service 0.1.15+), and who set it when not as built. */
+      gate?: 'block' | 'advise';
+      overridden_by?: string | null;
+      /** Where the labels say the gate is wrong. */
+      suggest?: { gate: 'block' | 'advise'; why: string };
+    }
+  >;
+  threshold: { min_labels: number; min_precision_lower: number; max_precision_upper?: number };
+  overrides?: RuleOverride[];
+}
+

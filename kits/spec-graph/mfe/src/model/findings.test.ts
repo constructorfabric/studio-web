@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentFindings, Finding } from '../api/types';
-import { counts, documentsInOrder, ordered, place, plainThread, without } from './findings';
+import { counts, documentsInOrder, grouped, groupKey, ordered, place, plainThread, without } from './findings';
 
 const anchor = (start: number | null, end: number | null = start) => ({
   section: null,
@@ -74,5 +74,33 @@ describe('a review thread on the screen', () => {
     expect(text).toContain('Why the judges think so:');
     expect(text).toContain('Body size hard limit: 100MB.');
     expect(text).not.toMatch(/<|specq:|\*\*|https:|```/);
+  });
+});
+
+describe('findings of one cause in one place are one row', () => {
+  const msg = (x: Finding, message: string, group?: string): Finding => ({ ...x, message, group });
+  it('groups by the service key, else by rule, document and the message without code spans and numbers', () => {
+    const a = msg(f('a', 'block', 'anchor.resolves'), 'no heading or anchor `#per-valuetype` in docs/x.md');
+    const b = msg(f('b', 'block', 'anchor.resolves'), 'no heading or anchor `#keep-valuehash` in docs/x.md');
+    expect(groupKey('docs/x.md', a)).toBe(groupKey('docs/x.md', b));
+    expect(groupKey('docs/y.md', a)).not.toBe(groupKey('docs/x.md', a));
+    expect(groupKey('docs/x.md', msg(a, 'anything', 'island'))).toBe('island');
+  });
+  it('puts a group spanning documents in the first one, and drops a document left empty', () => {
+    const docs: DocumentFindings[] = [
+      { path: 'docs/a.md', detector: 'spec_graph', findings: [msg(f('1', 'advise'), 'x', 'island'), f('2', 'block')] },
+      { path: 'docs/b.md', detector: 'spec_graph', findings: [msg(f('3', 'advise'), 'y', 'island')] },
+    ];
+    const g = grouped(docs);
+    expect(g.map((d) => d.path)).toEqual(['docs/a.md']);
+    expect(g[0].rows.map((r) => r.items.map((x) => x.finding.id))).toEqual([['1', '3'], ['2']]);
+    expect(g[0].rows[0].items[1].path).toBe('docs/b.md');
+  });
+  it('lists a row by line', () => {
+    const at = (x: Finding, line: number): Finding => ({ ...x, anchor: anchor(line), group: 'g' });
+    const docs: DocumentFindings[] = [
+      { path: 'p', detector: 'spec_graph', findings: [at(f('a', 'block'), 215), at(f('b', 'block'), 325), at(f('c', 'block'), 307)] },
+    ];
+    expect(grouped(docs)[0].rows[0].items.map((x) => x.finding.id)).toEqual(['a', 'c', 'b']);
   });
 });

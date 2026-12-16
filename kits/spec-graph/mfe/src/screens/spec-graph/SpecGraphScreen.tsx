@@ -11,7 +11,7 @@
  * that is not set up gets a form for the documents to read.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 import {
   apiRegistry,
@@ -21,18 +21,24 @@ import {
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { Decision, DocumentFindings, Finding, SpecGraphProject } from '../../api/types';
-import { counts, documentsInOrder, place, without } from '../../model/findings';
-import { findingNode } from '../../model/graph';
+import type { Decision, DocumentFindings, Finding, Ontology, SpecGraphCheck, SpecGraphProject, Verdict } from '../../api/types';
+import { counts, documentsInOrder, grouped, onlyRules, ruleCounts, without } from '../../model/findings';
+import { familyColour, familyOf } from '../../model/picture';
+import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
+import { BuildChoice, DEFAULT_CAP, GraphStatus, startBuild, type BuildOptions } from './GraphStatus';
 import { GraphView } from './GraphView';
+import { OntologyView } from './OntologyView';
+import { QualityView } from './QualityView';
+import { FindingGroup, FindingRow } from './FindingCard';
+import { ProfilePanel } from './ProfilePanel';
 import { PullsView } from './PullsView';
 import styles from './SpecGraphScreen.module.css';
 
 const DARK_HOST_THEMES = ['dark', 'dracula', 'dracula-large'];
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
-type View = 'now' | 'stored' | 'pulls' | 'graph';
+type View = 'now' | 'stored' | 'pulls' | 'graph' | 'ontology' | 'quality';
 
 /**
  * The domain type the Pull requests view shows (`sectionNeeds` in mfe.json):
@@ -40,7 +46,7 @@ type View = 'now' | 'stored' | 'pulls' | 'graph';
  * offered; the rest of the screen does not need it.
  */
 export const PULL_REQUEST_TYPE = 'gts.cf.studio.domain.pull_request.v1~';
-type FindingsView = Exclude<View, 'pulls' | 'graph'>;
+type FindingsView = Exclude<View, 'pulls' | 'graph' | 'ontology' | 'quality'>;
 
 /** One reading of the project, for one view and one ask. */
 interface Reading {
@@ -49,6 +55,7 @@ interface Reading {
   docs: DocumentFindings[] | null;
   revision?: string;
   dismissed: number;
+  judged?: SpecGraphCheck['judged'];
 }
 
 // The gear's own sentence (a 503 names what to configure), not the transport's status line.
@@ -93,7 +100,17 @@ export const SpecGraphScreen: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge }
 const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [setup, setSetup] = useState<SpecGraphProject | null>(null);
-  const [chosen, setView] = useState<View>('now');
+  const [chosen, choose] = useState<View>('now');
+  // Settings: the set-up form over a registered project (documents, trace mode)
+  const [editing, setEditing] = useState(false);
+  // the findings views' filter: chosen rules and gates (none chosen: every finding); a new view starts unfiltered
+  const [rules, setRules] = useState<Set<string>>(() => new Set());
+  const [gates, setGates] = useState<Set<string>>(() => new Set());
+  const setView = (v: View) => {
+    choose(v);
+    setRules(new Set());
+    setGates(new Set());
+  };
   // Unknown counts as installed, as on Tests.
   const pullsShown = useScreenAvailability().type(PULL_REQUEST_TYPE);
   const view: View = chosen === 'pulls' && !pullsShown ? 'now' : chosen;
@@ -103,6 +120,24 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   const [asked, setAsked] = useState(0);
   const [result, setResult] = useState<Reading | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The graph's ontology with the project's counts: how many nodes it holds, read again after a run.
+  const [ontology, setOntology] = useState<Ontology | null>(null);
+  const [graphRead, setGraphRead] = useState(0);
+  const graphChanged = useCallback(() => setGraphRead((n) => n + 1), []);
+  const nodes = ontology?.counts ? Object.values(ontology.counts).reduce((a, b) => a + b, 0) : null;
+
+  useEffect(() => {
+    if (!setup?.registered) return undefined;
+    let live = true;
+    api
+      .ontology({ projectId })
+      .fetch({ staleTime: 0 })
+      .then((r) => live && setOntology(r.answer))
+      .catch(() => live && setOntology(null));
+    return () => {
+      live = false;
+    };
+  }, [api, projectId, setup?.registered, graphRead]);
 
   useEffect(() => {
     let live = true;
@@ -117,14 +152,22 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   }, [api, projectId]);
 
   useEffect(() => {
-    if (!setup?.registered || view === 'pulls' || view === 'graph') return undefined;
+    if (!setup?.registered || view === 'pulls' || view === 'graph' || view === 'ontology' || view === 'quality')
+      return undefined;
     let live = true;
     const reading: Promise<Reading> =
       view === 'now'
         ? api
             .check(projectId)
             .fetch({})
-            .then((c) => ({ view, asked, docs: c.documents, revision: c.revision, dismissed: c.dismissed }))
+            .then((c) => ({
+              view,
+              asked,
+              docs: c.documents,
+              revision: c.revision,
+              dismissed: c.dismissed,
+              judged: c.judged,
+            }))
         : api
             .findings({ projectId })
             .fetch({ staleTime: 0 })
@@ -170,9 +213,38 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   if (!setup.registered) {
     return <SetupForm projectId={projectId} t={t} proposed={setup.proposed_scope} onDone={setSetup} />;
   }
+  if (editing) {
+    return (
+      <SetupForm
+        projectId={projectId}
+        scope={setup.project?.scope}
+        t={t}
+        onCancel={() => setEditing(false)}
+        onDone={(p) => {
+          setSetup(p);
+          setEditing(false);
+          setAsked((n) => n + 1);
+        }}
+      />
+    );
+  }
+  const trace = setup.project?.trace;
 
-  const shown = docs ? documentsInOrder(docs) : [];
+  const all = docs ? documentsInOrder(docs) : [];
+  const shown = onlyRules(all, rules, gates);
+  const flip = (set: Set<string>, key: string) => {
+    const next = new Set(set);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  };
   const n = counts(shown);
+  const label = (f: Finding, verdict: Verdict, note: string) =>
+    api.label(projectId, f.id).fetch({ verdict, rule: f.rule, note });
+  const show = (node: string) => {
+    setGraphStart(node);
+    setView('graph');
+  };
   return (
     <>
       <header className={styles.header}>
@@ -186,6 +258,22 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           )}
           {docs && <Badge variant={n.blocking ? 'destructive' : 'secondary'}>{t(n.blocking === 1 ? 'blocking_one' : 'blocking_many', { count: n.blocking })}</Badge>}
           {docs && <Badge variant="secondary">{t(n.total === 1 ? 'findings_one' : 'findings_many', { count: n.total })}</Badge>}
+          {trace && (
+            <Badge
+              variant="outline"
+              title={`${trace.why}${trace.share != null ? ` (${Math.round(trace.share * 100)}%)` : ''}`}
+            >
+              {t('trace_chip', {
+                mode: t(`trace_${trace.mode}`),
+                how: trace.asked === 'auto' ? t('trace_auto_short') : t('trace_set_short'),
+              })}
+            </Badge>
+          )}
+          {view === 'now' && (current?.judged?.stale ?? 0) > 0 && (
+            <Badge variant="outline" title={t('judged_stale_hint')}>
+              {t('judged_stale', { count: current?.judged?.stale ?? 0 })}
+            </Badge>
+          )}
           {(current?.dismissed ?? 0) > 0 && (
             <Badge variant="outline">
               {t(current?.dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: current?.dismissed ?? 0 })}
@@ -207,20 +295,37 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           <Button variant={view === 'graph' ? undefined : 'outline'} onClick={() => setView('graph')}>
             {t('view_graph')}
           </Button>
+          <Button variant={view === 'ontology' ? undefined : 'outline'} onClick={() => setView('ontology')}>
+            {t('view_ontology')}
+          </Button>
+          <Button variant={view === 'quality' ? undefined : 'outline'} onClick={() => setView('quality')}>
+            {t('view_quality')}
+          </Button>
           <Button variant="ghost" disabled={busy || !findingsView} onClick={() => setAsked((n) => n + 1)}>
             {busy ? t('reading') : t('refresh')}
           </Button>
+          <Button variant="ghost" onClick={() => setEditing(true)}>
+            {t('settings')}
+          </Button>
         </div>
       </header>
-      <p className={styles.muted}>
-        {view === 'now'
+      <GraphStatus projectId={projectId} nodes={nodes} onChanged={graphChanged} t={t} />
+      {/* the graph view says what each of its modes shows */}
+      {view !== 'graph' && (
+        <p className={styles.muted}>
+          {view === 'now'
           ? t('now_hint')
           : view === 'stored'
             ? t('stored_hint')
             : view === 'pulls'
               ? t('pulls_hint')
-              : t('graph_view_hint')}
-      </p>
+              : view === 'ontology'
+                ? t('ontology_hint')
+                : view === 'quality'
+                  ? t('quality_hint')
+                  : null}
+        </p>
+      )}
       {view === 'pulls' && (
         <PullsView
           projectId={projectId}
@@ -229,29 +334,100 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           t={t}
         />
       )}
-      {view === 'graph' && <GraphView key={graphStart ?? ''} projectId={projectId} start={graphStart} t={t} />}
+      {view === 'graph' && (
+        <GraphView
+          key={`${graphStart ?? ''}|${graphRead}`}
+          projectId={projectId}
+          start={graphStart}
+          counts={ontology?.counts ?? null}
+          t={t}
+        />
+      )}
+      {view === 'ontology' && (ontology ? <OntologyView ontology={ontology} t={t} /> : <Skeleton className={styles.skeleton} />)}
+      {view === 'quality' && <QualityView key={graphRead} projectId={projectId} t={t} />}
       {error && <p className={styles.error}>{error}</p>}
       {findingsView && busy && !docs && <Skeleton className={styles.skeleton} />}
+      {findingsView && all.length > 0 && (
+        <div className={styles.legend} role="group" aria-label={t('filter_rules')}>
+          {(['block', 'advise'] as const).map((g) => (
+            <button
+              key={g}
+              type="button"
+              className={styles.typeSwitch}
+              aria-pressed={gates.has(g)}
+              onClick={() => setGates((s) => flip(s, g))}
+            >
+              <span className={gates.has(g) ? styles.chosen : undefined}>{g === 'block' ? t('gate_block') : t('gate_advise')}</span>
+            </button>
+          ))}
+          {ruleCounts(all).map((r) => (
+            <button
+              key={r.rule}
+              type="button"
+              className={styles.typeSwitch}
+              aria-pressed={rules.has(r.rule)}
+              onClick={() => setRules((s) => flip(s, r.rule))}
+            >
+              <span
+                className={styles.swatch}
+                style={
+                  rules.has(r.rule) || !rules.size
+                    ? { background: familyColour(familyOf(r.rule)), borderColor: familyColour(familyOf(r.rule)) }
+                    : { borderColor: familyColour(familyOf(r.rule)) }
+                }
+                aria-hidden
+              />
+              <code className={rules.has(r.rule) ? styles.chosen : undefined}>{r.rule}</code>
+              <span className={styles.muted}>({r.count})</span>
+            </button>
+          ))}
+          {(rules.size > 0 || gates.size > 0) && (
+            <button
+              type="button"
+              className={styles.typeSwitch}
+              onClick={() => {
+                setRules(new Set());
+                setGates(new Set());
+              }}
+            >
+              {t('filter_all')}
+            </button>
+          )}
+        </div>
+      )}
       {findingsView && docs && shown.length === 0 && <p className={styles.muted}>{t('nothing')}</p>}
-      {(findingsView ? shown : []).map((d) => (
+      {(findingsView ? grouped(shown) : []).map((d) => (
         <Card key={d.path ?? '(corpus)'} className={styles.document}>
           <CardHeader>
             <CardTitle className={styles.path}>{d.path ?? t('corpus')}</CardTitle>
           </CardHeader>
           <CardContent className={styles.list}>
-            {d.findings.map((f) => (
-              <FindingRow
-                key={f.id}
-                path={d.path}
-                finding={f}
-                t={t}
-                onDecide={decide}
-                onShow={(node) => {
-                  setGraphStart(node);
-                  setView('graph');
-                }}
-              />
-            ))}
+            {/* one cause in one place is one row; it opens to its findings */}
+            {d.rows.map((row) =>
+              row.items.length === 1 ? (
+                <FindingRow
+                  key={row.key}
+                  path={row.items[0].path}
+                  finding={row.items[0].finding}
+                  graphBuilt={!!nodes}
+                  t={t}
+                  onDecide={decide}
+                  onLabel={label}
+                  onShow={show}
+                />
+              ) : (
+                <FindingGroup
+                  key={row.key}
+                  path={d.path}
+                  items={row.items}
+                  graphBuilt={!!nodes}
+                  t={t}
+                  onDecide={decide}
+                  onLabel={label}
+                  onShow={show}
+                />
+              ),
+            )}
           </CardContent>
         </Card>
       ))}
@@ -259,107 +435,153 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   );
 };
 
-const FindingRow: React.FC<{
-  path: string | null;
-  finding: Finding;
-  t: Text;
-  onDecide: (f: Finding, d: Decision) => Promise<void>;
-  onShow: (node: string) => void;
-}> = ({ path, finding: f, t, onDecide, onShow }) => {
-  const node = findingNode(path, f);
-  const [deciding, setDeciding] = useState(false);
-  const act = async (d: Decision) => {
-    setDeciding(true);
-    await onDecide(f, d);
-    setDeciding(false);
-  };
-  return (
-    <div className={styles.finding} data-gate={f.gate}>
-      <div className={styles.findingHead}>
-        <Badge variant={f.gate === 'block' ? 'destructive' : 'secondary'}>
-          {f.gate === 'block' ? t('gate_block') : t('gate_advise')}
-        </Badge>
-        <strong>{f.title}</strong>
-        <code className={styles.rule}>{f.rule}</code>
-      </div>
-      <p className={styles.message}>{f.message}</p>
-      <p className={styles.place}>
-        <code>{place(path, f.anchor)}</code>
-        {f.anchor.quote && <span className={styles.quote}> — {f.anchor.quote}</span>}
-      </p>
-      {f.related.length > 0 && (
-        <ul className={styles.related}>
-          {f.related.slice(0, 5).map((r) => (
-            <li key={place(r.path, r.anchor)}>
-              <code>{place(r.path, r.anchor)}</code>
-              {r.anchor.quote && <span className={styles.quote}> — {r.anchor.quote}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {f.suggestion && (
-        <pre className={styles.suggestion} aria-label={t('suggestion')}>
-          {f.suggestion.text}
-        </pre>
-      )}
-      <div className={styles.rowActions}>
-        <Button size="sm" variant="outline" disabled={deciding} onClick={() => void act('confirmed')}>
-          {t('confirm')}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={deciding} onClick={() => void act('dismissed')}>
-          {t('dismiss')}
-        </Button>
-        {node && (
-          <Button size="sm" variant="link" onClick={() => onShow(node)}>
-            {t('show_in_graph')}
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-};
-
-/** The scope when the backend proposes none (an older backend). */
+/** The scope the backend proposes when the repository has no CyPilot registry. */
 const DEFAULT_SCOPE = '--docs-root docs --name docs .';
 
 const SetupForm: React.FC<{
   projectId: string;
+  /** A registered project's scope: the form edits it (Settings); absent: a first set-up. */
+  scope?: string;
   t: Text;
-  /** The scope the repository's CyPilot registry proposes, else the backend's default. */
+  /** A first set-up: the scope the repository's CyPilot registry proposes, else the backend's default. */
   proposed?: string;
   onDone: (p: SpecGraphProject) => void;
-}> = ({ projectId, t, proposed, onDone }) => {
+  onCancel?: () => void;
+}> = ({ projectId, scope, t, proposed, onDone, onCancel }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
-  const [scope, setScope] = useState(proposed?.trim() || DEFAULT_SCOPE);
+  const editing = scope !== undefined;
+  const offered = !editing && !!proposed?.trim() ? proposed.trim() : undefined;
+  const [docs, setDocs] = useState<Documents>(documentsOf(scope ?? offered));
+  // a name the registry gives is kept; the default's `docs` gives way to the first source's name
+  const [named, setNamed] = useState(editing || (!!offered && offered !== DEFAULT_SCOPE));
+  // a changed trace mode reshapes the graph (none drops the CPT layer): build again by default
+  const [buildNow, setBuildNow] = useState(!editing);
+  const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The label defaults to the first source's name (the repository the graph reads).
+  useEffect(() => {
+    let live = true;
+    api
+      .sources({ projectId })
+      .fetch({ staleTime: 0 })
+      .then((r) => {
+        const name = r.items?.find((s) => s.name && s.name !== '_root')?.name;
+        if (live && name && !named) setDocs((d) => ({ ...d, name }));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const why = invalid(docs);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (why) return;
     setBusy(true);
     setError(null);
     try {
-      onDone(await api.setup(projectId).fetch({ scope: scope.trim() }));
+      const done = await api.setup(projectId).fetch({ scope: scopeOf(docs) });
+      if (buildNow) await startBuild(api, projectId, build);
+      onDone(done);
     } catch (err) {
       setError(message(err));
     } finally {
       setBusy(false);
     }
   };
+  const set = (patch: Partial<Documents>) => setDocs((d) => ({ ...d, ...patch }));
   return (
     <Card className={styles.document}>
       <CardHeader>
-        <CardTitle>{t('setup_title')}</CardTitle>
+        <CardTitle>{editing ? t('settings_title') : t('setup_title')}</CardTitle>
       </CardHeader>
       <CardContent>
-        <p className={styles.muted}>{t('setup_hint')}</p>
+        <p className={styles.muted}>{editing ? t('settings_hint') : t('setup_hint')}</p>
         <form className={styles.setup} onSubmit={(e) => void submit(e)}>
-          <label className={styles.label}>
-            {t('setup_scope')}
-            <input className={styles.input} value={scope} onChange={(e) => setScope(e.target.value)} />
-          </label>
-          <Button type="submit" disabled={busy || !scope.trim()}>
-            {busy ? t('reading') : t('setup_submit')}
-          </Button>
+          <fieldset className={styles.modes}>
+            <legend className={styles.label}>{t('setup_layout')}</legend>
+            <label className={styles.radio}>
+              <input type="radio" name="layout" checked={docs.layout === 'docs'} onChange={() => set({ layout: 'docs' })} />
+              {t('setup_layout_docs')}
+            </label>
+            <label className={styles.radio}>
+              <input type="radio" name="layout" checked={docs.layout === 'gears'} onChange={() => set({ layout: 'gears' })} />
+              {t('setup_layout_gears')}
+            </label>
+          </fieldset>
+          {docs.layout === 'docs' ? (
+            <>
+              <label className={styles.label}>
+                {t('setup_root')}
+                <input className={styles.input} value={docs.root} onChange={(e) => set({ root: e.target.value })} />
+              </label>
+              <label className={styles.label}>
+                {t('setup_name')}
+                <input
+                  className={styles.input}
+                  value={docs.name}
+                  onChange={(e) => {
+                    setNamed(true);
+                    set({ name: e.target.value });
+                  }}
+                />
+                <span className={styles.muted}>{t('setup_name_hint')}</span>
+              </label>
+            </>
+          ) : (
+            <label className={styles.label}>
+              {t('setup_gears')}
+              <textarea
+                className={styles.input}
+                rows={4}
+                value={docs.gears}
+                placeholder={'gears/file-storage\ngears/system/oagw'}
+                onChange={(e) => set({ gears: e.target.value })}
+              />
+              <span className={styles.muted}>{t('setup_gears_hint')}</span>
+            </label>
+          )}
+          <fieldset className={styles.traceModes}>
+            <legend className={styles.label}>{t('trace_legend')}</legend>
+            {TRACE_MODES.map((m) => (
+              <label key={m} className={styles.radio}>
+                <input
+                  type="radio"
+                  name="trace"
+                  checked={(docs.trace ?? 'auto') === m}
+                  onChange={() => {
+                    set({ trace: m });
+                    if (editing) setBuildNow(true);
+                  }}
+                />
+                <span>
+                  <strong>{t(`trace_${m}`)}</strong> <span className={styles.muted}>{t(`trace_${m}_hint`)}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {editing && <ProfilePanel projectId={projectId} t={t} onChanged={() => setBuildNow(true)} />}
+          <p className={styles.muted}>
+            {t('setup_scope_preview')} <code>{why ? t(why) : scopeOf(docs)}</code>
+          </p>
+          <div className={styles.modes}>
+            <label className={styles.radio}>
+              <input type="checkbox" checked={buildNow} onChange={(e) => setBuildNow(e.target.checked)} />
+              {t('setup_build')}
+            </label>
+            {buildNow && <BuildChoice value={build} onChange={setBuild} t={t} />}
+          </div>
+          <div className={styles.rowActions}>
+            <Button type="submit" disabled={busy || !!why}>
+              {busy ? t('reading') : editing ? t('settings_save') : t('setup_submit')}
+            </Button>
+            {onCancel && (
+              <Button type="button" variant="ghost" onClick={onCancel}>
+                {t('settings_cancel')}
+              </Button>
+            )}
+          </div>
         </form>
         {error && <p className={styles.error}>{error}</p>}
       </CardContent>

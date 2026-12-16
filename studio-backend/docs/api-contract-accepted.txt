@@ -1111,6 +1111,7 @@ request	POST /studio-spec-graph/v1/findings/{}/decision	rule	String	required
 request	POST /studio-spec-graph/v1/graph/search	limit	u32	optional
 request	POST /studio-spec-graph/v1/graph/search	query	String	required
 request	POST /studio-spec-graph/v1/graph/search	types	Vec<String>	optional
+request	POST /studio-spec-graph/v1/profile/infer	effect	bool	optional
 request	POST /studio-spec-graph/v1/reviews	base	String	required
 request	POST /studio-spec-graph/v1/reviews	head	String	required
 request	POST /studio-spec-graph/v1/reviews	model	bool	optional
@@ -1569,9 +1570,11 @@ request	PUT /studio-reports/v1/reports/{}/source	roots	Vec<String>	optional
 request	PUT /studio-spec-graph/v1/findings/{}/label	note	String	optional
 request	PUT /studio-spec-graph/v1/findings/{}/label	rule	String	required
 request	PUT /studio-spec-graph/v1/findings/{}/label	verdict	String	required
+request	PUT /studio-spec-graph/v1/profile	overrides	Value	required
 request	PUT /studio-spec-graph/v1/project	branch	String	optional
 request	PUT /studio-spec-graph/v1/project	scope	String	optional
 request	PUT /studio-spec-graph/v1/project	source	String	optional
+request	PUT /studio-spec-graph/v1/rules	rules	Value	required
 request	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	required
 request	PUT /studio-usage/v1/budgets	budgets.monthly	f64	required
 request	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -7015,13 +7018,22 @@ response	GET /studio-spec-graph/v1/findings	items	Vec<Value>	always
 response	GET /studio-spec-graph/v1/findings	total	u32	always
 response	GET /studio-spec-graph/v1/graph/neighbors	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/node	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/ontology	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/overview	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/subgraph	answer	Value	always
 response	GET /studio-spec-graph/v1/metrics	answer	Value	always
+response	GET /studio-spec-graph/v1/profile	answer	Value	always
 response	GET /studio-spec-graph/v1/project	project	Value	always
 response	GET /studio-spec-graph/v1/project	project_id	String	always
 response	GET /studio-spec-graph/v1/project	proposed_scope	String	always
 response	GET /studio-spec-graph/v1/project	registered	bool	always
 response	GET /studio-spec-graph/v1/project	repository	String	optional
 response	GET /studio-spec-graph/v1/project	service	Value	always
+response	GET /studio-spec-graph/v1/reviews	items	Vec<Value>	always
+response	GET /studio-spec-graph/v1/reviews	total	u32	always
+response	GET /studio-spec-graph/v1/rules	answer	Value	always
+response	GET /studio-spec-graph/v1/runs	items	Vec<Value>	always
+response	GET /studio-spec-graph/v1/runs	total	u32	always
 response	GET /studio-spec-graph/v1/runs/{}	run	Value	always
 response	GET /studio-spec-mapping/v1/capabilities	items	Vec<{}>	always
 response	GET /studio-spec-mapping/v1/capabilities	items.key	String	always
@@ -10216,10 +10228,12 @@ response	POST /studio-spec-graph/v1/checks	blocking	u32	always
 response	POST /studio-spec-graph/v1/checks	count	u32	always
 response	POST /studio-spec-graph/v1/checks	dismissed	u32	always
 response	POST /studio-spec-graph/v1/checks	documents	Vec<Value>	always
+response	POST /studio-spec-graph/v1/checks	judged	Value	optional
 response	POST /studio-spec-graph/v1/checks	revision	String	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	decision	Value	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	label	Value	always
 response	POST /studio-spec-graph/v1/graph/search	answer	Value	always
+response	POST /studio-spec-graph/v1/profile/infer	answer	Value	always
 response	POST /studio-spec-graph/v1/reviews	review	Value	always
 response	POST /studio-spec-graph/v1/reviews	run	Value	always
 response	POST /studio-spec-graph/v1/runs	run	Value	always
@@ -11490,12 +11504,14 @@ response	PUT /studio-reports/v1/reports/{}/source	snapshot.read_at	String	option
 response	PUT /studio-reports/v1/reports/{}/source	snapshot.sha	String	optional
 response	PUT /studio-reports/v1/reports/{}/source	snapshot.size	u32	optional
 response	PUT /studio-spec-graph/v1/findings/{}/label	label	Value	always
+response	PUT /studio-spec-graph/v1/profile	answer	Value	always
 response	PUT /studio-spec-graph/v1/project	project	Value	always
 response	PUT /studio-spec-graph/v1/project	project_id	String	always
 response	PUT /studio-spec-graph/v1/project	proposed_scope	String	always
 response	PUT /studio-spec-graph/v1/project	registered	bool	always
 response	PUT /studio-spec-graph/v1/project	repository	String	optional
 response	PUT /studio-spec-graph/v1/project	service	Value	always
+response	PUT /studio-spec-graph/v1/rules	answer	Value	always
 response	PUT /studio-usage/v1/budgets	budgets	Vec<{}>	always
 response	PUT /studio-usage/v1/budgets	budgets.monthly	f64	always
 response	PUT /studio-usage/v1/budgets	budgets.tenant_id	String	optional
@@ -11873,8 +11889,15 @@ route	GET /studio-spec-graph/v1/calibration
 route	GET /studio-spec-graph/v1/findings
 route	GET /studio-spec-graph/v1/graph/neighbors
 route	GET /studio-spec-graph/v1/graph/node
+route	GET /studio-spec-graph/v1/graph/ontology
+route	GET /studio-spec-graph/v1/graph/overview
+route	GET /studio-spec-graph/v1/graph/subgraph
 route	GET /studio-spec-graph/v1/metrics
+route	GET /studio-spec-graph/v1/profile
 route	GET /studio-spec-graph/v1/project
+route	GET /studio-spec-graph/v1/reviews
+route	GET /studio-spec-graph/v1/rules
+route	GET /studio-spec-graph/v1/runs
 route	GET /studio-spec-graph/v1/runs/{}
 route	GET /studio-spec-mapping/v1/capabilities
 route	GET /studio-spec-mapping/v1/decisions
@@ -12101,6 +12124,7 @@ route	POST /studio-session/v1/sessions
 route	POST /studio-spec-graph/v1/checks
 route	POST /studio-spec-graph/v1/findings/{}/decision
 route	POST /studio-spec-graph/v1/graph/search
+route	POST /studio-spec-graph/v1/profile/infer
 route	POST /studio-spec-graph/v1/reviews
 route	POST /studio-spec-graph/v1/runs
 route	POST /studio-spec-graph/v1/runs/{}/cancel
@@ -12198,7 +12222,9 @@ route	PUT /studio-reports/v1/reports/{}/plan/units
 route	PUT /studio-reports/v1/reports/{}/schedule
 route	PUT /studio-reports/v1/reports/{}/source
 route	PUT /studio-spec-graph/v1/findings/{}/label
+route	PUT /studio-spec-graph/v1/profile
 route	PUT /studio-spec-graph/v1/project
+route	PUT /studio-spec-graph/v1/rules
 route	PUT /studio-usage/v1/budgets
 route	PUT /studio-usage/v1/prices
 route	PUT /studio-user/v1/capacity/allocations

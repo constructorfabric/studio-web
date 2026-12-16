@@ -4767,10 +4767,78 @@
     },
     {
       "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/ontology",
+      "operation_id": "studio_spec_graph.get_graph_ontology",
+      "tag": "StudioSpecGraph",
+      "summary": "The spec graph's ontology, with a project's count of each node type",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/overview",
+      "operation_id": "studio_spec_graph.get_graph_overview",
+      "tag": "StudioSpecGraph",
+      "summary": "A project's whole spec graph, or the nodes of some types",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/subgraph",
+      "operation_id": "studio_spec_graph.get_subgraph",
+      "tag": "StudioSpecGraph",
+      "summary": "The graph around one node of a project's spec graph",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-spec-graph/v1/metrics",
       "operation_id": "studio_spec_graph.get_metrics",
       "tag": "StudioSpecGraph",
       "summary": "A project's spec quality in numbers",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/profile",
+      "operation_id": "studio_spec_graph.get_profile",
+      "tag": "StudioSpecGraph",
+      "summary": "A project's spec-graph profile: how its repository maps onto the model",
       "authenticated": true,
       "responses": [
         "SpecGraphAnswerDto"
@@ -4791,6 +4859,57 @@
       "authenticated": true,
       "responses": [
         "SpecGraphProjectDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/reviews",
+      "operation_id": "studio_spec_graph.list_reviews",
+      "tag": "StudioSpecGraph",
+      "summary": "The latest review of each pull request branch",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphReviewListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/rules",
+      "operation_id": "studio_spec_graph.get_rules",
+      "tag": "StudioSpecGraph",
+      "summary": "A project's spec-graph rule overrides",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/runs",
+      "operation_id": "studio_spec_graph.list_runs",
+      "tag": "StudioSpecGraph",
+      "summary": "A project's runs, newest first",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphRunListDto"
       ],
       "errors": [
         "400",
@@ -8672,6 +8791,24 @@
     },
     {
       "method": "POST",
+      "path": "/studio-spec-graph/v1/profile/infer",
+      "operation_id": "studio_spec_graph.analyze_profile",
+      "tag": "StudioSpecGraph",
+      "summary": "Work a project's spec-graph profile out from its repository",
+      "authenticated": true,
+      "request": "SpecGraphProfileInferRequest",
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-spec-graph/v1/reviews",
       "operation_id": "studio_spec_graph.run_review",
       "tag": "StudioSpecGraph",
@@ -10350,6 +10487,24 @@
     },
     {
       "method": "PUT",
+      "path": "/studio-spec-graph/v1/profile",
+      "operation_id": "studio_spec_graph.update_profile",
+      "tag": "StudioSpecGraph",
+      "summary": "Set a project's spec-graph profile overrides",
+      "authenticated": true,
+      "request": "SpecGraphProfileRequest",
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
       "path": "/studio-spec-graph/v1/project",
       "operation_id": "studio_spec_graph.upsert_project",
       "tag": "StudioSpecGraph",
@@ -10358,6 +10513,24 @@
       "request": "SpecGraphProjectRequest",
       "responses": [
         "SpecGraphProjectDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-spec-graph/v1/rules",
+      "operation_id": "studio_spec_graph.update_rules",
+      "tag": "StudioSpecGraph",
+      "summary": "Set a project's spec-graph rule overrides",
+      "authenticated": true,
+      "request": "SpecGraphRulesRequest",
+      "responses": [
+        "SpecGraphAnswerDto"
       ],
       "errors": [
         "400",

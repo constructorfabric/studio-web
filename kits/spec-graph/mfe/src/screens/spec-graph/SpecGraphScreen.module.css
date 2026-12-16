@@ -90,6 +90,28 @@
   border-left-color: var(--destructive);
 }
 
+/* a group's head: one button over the row, opening it to its findings */
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupItems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 .rule {
   color: var(--muted-foreground);
   font-size: 0.85em;
@@ -202,6 +224,12 @@
   cursor: pointer;
 }
 
+/* The browser's focus ring would frame the whole group, its line to the centre included (a black
+   box after a click that changes the map in place); the box's own frame shows focus instead. */
+.graphNode:focus {
+  outline: none;
+}
+
 .graphNode rect {
   fill: var(--muted);
   stroke: var(--border);
@@ -210,6 +238,10 @@
 .graphNode:hover rect,
 .graphNode:focus rect {
   stroke: var(--primary);
+}
+
+.graphNode:focus-visible rect {
+  stroke-width: 2.5;
 }
 
 /* A spec item (requirement, component, decision): framed, not filled, so its text stays legible. */
@@ -246,4 +278,345 @@
 .graphCenter text {
   fill: var(--primary-foreground);
   font-weight: 600;
+}
+
+/* Graph pictures (GraphCanvas): the whole graph, or a node's surroundings to a depth. */
+.picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+
+
+
+
+
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: var(--text-small-size, 12px);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.slider {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-body-size);
+}
+
+.table th,
+.table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.radio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* sigma.js canvas (GraphCanvas): as tall as the window allows; full screen fills it. */
+.canvasWrap {
+  position: relative;
+}
+
+.canvas {
+  height: max(520px, calc(100vh - 320px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  overflow: hidden;
+}
+
+.picture:fullscreen {
+  padding: var(--space-3);
+  background: var(--background);
+}
+
+.picture:fullscreen .canvas {
+  height: calc(100vh - 110px);
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 420px;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.swatch {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid transparent;
+  border-radius: 3px;
+}
+
+/* A legend entry that filters: a press shows or hides that node type. */
+.typeSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.typeSwitch:hover,
+.typeSwitch:focus-visible {
+  background: var(--muted);
+}
+
+.off {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+
+/* Quality: headline numbers, then a table per rule. */
+.tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.tileValue {
+  font-size: var(--text-heading-1-size, 28px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.labelForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chosen {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* The findings graph with a finding's panel beside it (stacked when narrow). */
+.withPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .withPanel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: max(520px, calc(100vh - 280px));
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+/* The hover card: what a node is, where, what about, and what a click does. */
+.tipTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tipBadge {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-weight: 500;
+  font-size: 11px;
+}
+
+.tipGist {
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+
+/* A node's health above its map (Graph › Neighbours): its findings, then what its links say. */
+.health {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.healthList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.healthFinding {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.healthFinding:hover,
+.healthFinding:focus-visible,
+.healthFinding[aria-expanded='true'] {
+  border-color: var(--border);
+  background: var(--muted);
+}
+
+.familyDot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signals li {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+/* A gap: the mark and a stronger frame, not a colour of its own. */
+.signals li[data-tone='warn'] {
+  border-color: var(--foreground);
+  font-weight: 600;
+}
+
+/* An edge that says what the node means (defines, realizes, addresses…): solid and stronger. */
+.graphMeaning {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+
+.graphNode[data-meaning='yes'] text:first-of-type {
+  font-weight: 600;
+}
+
+/* The row that folds a document's sections: dashed, as a control rather than a node. */
+.graphNode[data-kind='fold'] rect {
+  fill: var(--background);
+  stroke-dasharray: 4 3;
+}
+
+/* A finding whose problem is in another passage: this node is only its evidence. */
+.cited {
+  color: var(--muted-foreground);
+}
+
+.healthAt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A section chosen on the map, or one the finding in hand cites: a thick frame. */
+.graphNode[data-lit='yes'] rect {
+  stroke: var(--primary);
+  stroke-width: 2.5;
+}
+
+/* the trace modes: one per line, each with what it does */
+.traceModes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 0;
+  padding: 0;
+  margin: 0;
 }

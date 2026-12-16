@@ -1,0 +1,228 @@
+/**
+ * One finding, as Now, Stored and the findings graph's panel show it: its rule and gate, the
+ * message (a judge's explanation for a model's finding), every place it cites with the quote, a
+ * suggested replacement, and what a person does with it: Real or Dismiss (a decision Project model
+ * keeps; a dismissal also leaves checks and reviews), or a label (real / not / unsure, a note) that
+ * only calibrates the rule.
+ */
+
+import React, { useState } from 'react';
+import { Badge, Button } from '@gears-frontx/ui-kit';
+import type { Decision, Finding, Verdict } from '../../api/types';
+import { place } from '../../model/findings';
+import { findingNode } from '../../model/graph';
+import { useSpecGraphTranslations } from '../../i18n';
+import styles from './SpecGraphScreen.module.css';
+
+type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
+
+export const FindingRow: React.FC<{
+  path: string | null;
+  finding: Finding;
+  /** Show in graph only once the graph is built: before, it opens on nothing. */
+  graphBuilt: boolean;
+  /** The decision already taken here (the panel keeps it while the finding stays shown). */
+  decided?: Decision | null;
+  t: Text;
+  onDecide: (f: Finding, d: Decision) => Promise<void>;
+  /** A label for the rule's calibration: it neither hides the finding nor records a decision. */
+  onLabel: (f: Finding, verdict: Verdict, note: string) => Promise<unknown>;
+  onShow: (node: string) => void;
+}> = ({ path, finding: f, graphBuilt, decided = null, t, onDecide, onLabel, onShow }) => {
+  const [done, setDone] = useState<Decision | null>(decided);
+  const node = graphBuilt ? findingNode(path, f) : null;
+  const [deciding, setDeciding] = useState(false);
+  const [labelling, setLabelling] = useState(false);
+  const [verdict, setVerdict] = useState<Verdict>('not');
+  const [note, setNote] = useState('');
+  const [labelled, setLabelled] = useState<Verdict | null>(null);
+  const label = async () => {
+    setDeciding(true);
+    try {
+      await onLabel(f, verdict, note.trim());
+      setLabelled(verdict);
+      setLabelling(false);
+    } finally {
+      setDeciding(false);
+    }
+  };
+  const act = async (d: Decision) => {
+    setDeciding(true);
+    await onDecide(f, d);
+    setDone(d);
+    setDeciding(false);
+  };
+  return (
+    <div className={styles.finding} data-gate={f.gate}>
+      <div className={styles.findingHead}>
+        <Badge variant={f.gate === 'block' ? 'destructive' : 'secondary'}>
+          {f.gate === 'block' ? t('gate_block') : t('gate_advise')}
+        </Badge>
+        <strong>{f.title}</strong>
+        <code className={styles.rule}>{f.rule}</code>
+        {f.judged_at && (
+          <Badge variant="outline" title={t('judged_at_hint')}>
+            {t('judged_at', { revision: f.judged_at.slice(0, 7) })}
+          </Badge>
+        )}
+      </div>
+      <p className={styles.message}>{f.message}</p>
+      <p className={styles.place}>
+        <code>{place(path, f.anchor)}</code>
+        {f.anchor.quote && <span className={styles.quote}> — {f.anchor.quote}</span>}
+      </p>
+      {f.related.length > 0 && (
+        <ul className={styles.related}>
+          {f.related.slice(0, 5).map((r) => (
+            <li key={place(r.path, r.anchor)}>
+              <code>{place(r.path, r.anchor)}</code>
+              {r.anchor.quote && <span className={styles.quote}> — {r.anchor.quote}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {f.suggestion && (
+        <pre className={styles.suggestion} aria-label={t('suggestion')}>
+          {f.suggestion.text}
+        </pre>
+      )}
+      <div className={styles.rowActions}>
+        {done ? (
+          <Badge variant="outline">{t(done === 'confirmed' ? 'decided_confirmed' : 'decided_dismissed')}</Badge>
+        ) : (
+          <>
+            <Button size="sm" variant="outline" disabled={deciding} onClick={() => void act('confirmed')}>
+              {t('confirm')}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={deciding} onClick={() => void act('dismissed')}>
+              {t('dismiss')}
+            </Button>
+          </>
+        )}
+        {node && (
+          <Button size="sm" variant="link" onClick={() => onShow(node)}>
+            {t('show_in_graph')}
+          </Button>
+        )}
+        {!labelling && !labelled && (
+          <Button size="sm" variant="link" onClick={() => setLabelling(true)} title={t('label_hint')}>
+            {t('label')}
+          </Button>
+        )}
+        {labelled && <Badge variant="outline">{t('labelled', { verdict: t(`verdict_${labelled}`) })}</Badge>}
+      </div>
+      {labelling && (
+        <form
+          className={styles.labelForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void label();
+          }}
+        >
+          {(['real', 'not', 'unsure'] as const).map((v) => (
+            <label key={v} className={styles.radio}>
+              <input type="radio" name={`verdict-${f.id}`} checked={verdict === v} onChange={() => setVerdict(v)} />
+              {t(`verdict_${v}`)}
+            </label>
+          ))}
+          <input
+            className={styles.input}
+            value={note}
+            placeholder={t('label_note')}
+            aria-label={t('label_note')}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <Button size="sm" type="submit" disabled={deciding}>
+            {t('label_save')}
+          </Button>
+          <Button size="sm" type="button" variant="ghost" onClick={() => setLabelling(false)}>
+            {t('label_cancel')}
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+};
+
+/**
+ * The findings of one group (one cause in one place: the broken anchors of a file, the gaps of
+ * one PRD, an island of documents) as one row: the gate, the title, how many, and where; opened,
+ * each finding with its own Real / Dismiss / Label, since each keeps its fingerprint.
+ */
+export const FindingGroup: React.FC<{
+  /** The document whose card shows the row: its places are shown by line alone. */
+  path: string | null;
+  items: { path: string | null; finding: Finding }[];
+  graphBuilt: boolean;
+  t: Text;
+  onDecide: (f: Finding, d: Decision) => Promise<void>;
+  onLabel: (f: Finding, verdict: Verdict, note: string) => Promise<unknown>;
+  onShow: (node: string) => void;
+}> = ({ path, items, graphBuilt, t, onDecide, onLabel, onShow }) => {
+  const [open, setOpen] = useState(false);
+  const first = items[0].finding;
+  const gate = items.some((x) => x.finding.gate === 'block') ? 'block' : 'advise';
+  // an advisory group's reason is the same on every finding: say it once, apart from the message
+  // the reason may hold parentheses of its own: `(advisory: … (trace mode mixed))`
+  const advisory = /\s*\(advisory: (.*)\)\s*$/;
+  const note = advisory.exec(first.message)?.[1];
+  const messages = new Set(items.map((x) => x.finding.message.replace(advisory, '')));
+  // a finding about a whole document (no quote, line 1 at most) is named by the document, not a line
+  const where = (x: { path: string | null; finding: Finding }) => {
+    const a = x.finding.anchor;
+    const whole = !a.quote && (a.line_start ?? 0) <= 1;
+    if (x.path === path) return whole ? t('group_this') : t('group_line', { line: a.line_start ?? 0 });
+    return whole ? (x.path ?? '') : place(x.path, a);
+  };
+  return (
+    <div className={styles.finding} data-gate={gate} data-group="yes">
+      <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span aria-hidden>{open ? '▾' : '▸'}</span>
+        <Badge variant={gate === 'block' ? 'destructive' : 'secondary'}>
+          {gate === 'block' ? t('gate_block') : t('gate_advise')}
+        </Badge>
+        <strong>{first.title}</strong>
+        <Badge variant="outline">{t('group_count', { count: items.length })}</Badge>
+        <code className={styles.rule}>{first.rule}</code>
+      </button>
+      {messages.size === 1 && <p className={styles.message}>{[...messages][0]}</p>}
+      {note && <p className={styles.message}>{t('group_advisory', { note })}</p>}
+      {!open && (
+        <ul className={styles.related}>
+          {items.slice(0, 8).map((x) => (
+            <li key={x.finding.id}>
+              <code>{where(x)}</code>
+              {x.finding.anchor.quote && (
+                <span className={styles.quote}>
+                  {' '}
+                  —{' '}
+                  {x.finding.anchor.quote.length > 110
+                    ? `${x.finding.anchor.quote.slice(0, 109)}…`
+                    : x.finding.anchor.quote}
+                </span>
+              )}
+            </li>
+          ))}
+          {items.length > 8 && <li className={styles.muted}>{t('group_more', { count: items.length - 8 })}</li>}
+        </ul>
+      )}
+      {open && (
+        <div className={styles.groupItems}>
+          {items.map((x) => (
+            <FindingRow
+              key={x.finding.id}
+              path={x.path}
+              // the group's head already says why it is advice
+              finding={note ? { ...x.finding, message: x.finding.message.replace(advisory, '') } : x.finding}
+              graphBuilt={graphBuilt}
+              t={t}
+              onDecide={onDecide}
+              onLabel={onLabel}
+              onShow={onShow}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

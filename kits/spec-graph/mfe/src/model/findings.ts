@@ -13,7 +13,7 @@ export function place(path: string | null, a: Anchor | null | undefined): string
 /** Blocking findings first, then by rule, so a document's list reads the same every time. */
 export function ordered(findings: Finding[]): Finding[] {
   return [...findings].sort(
-    (x, y) => Number(x.gate !== 'block') - Number(y.gate !== 'block') || x.rule.localeCompare(y.rule)
+    (x, y) => Number(x.gate !== 'block') - Number(y.gate !== 'block') || x.rule.localeCompare(y.rule),
   );
 }
 
@@ -56,4 +56,83 @@ export function plainThread(body: string): string {
     .replace(/\*\*/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** Each rule's findings among the documents, most first. */
+export function ruleCounts(docs: readonly DocumentFindings[]): { rule: string; gate: string; count: number }[] {
+  const m = new Map<string, { rule: string; gate: string; count: number }>();
+  for (const d of docs)
+    for (const f of d.findings) {
+      const had = m.get(f.rule);
+      m.set(f.rule, { rule: f.rule, gate: f.gate, count: (had?.count ?? 0) + 1 });
+    }
+  return [...m.values()].sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule));
+}
+
+/** The documents with only the findings of the chosen rules and gates (none chosen: every one); empty documents leave. */
+export function onlyRules(
+  docs: readonly DocumentFindings[],
+  rules: ReadonlySet<string>,
+  gates: ReadonlySet<string>,
+): DocumentFindings[] {
+  if (!rules.size && !gates.size) return [...docs];
+  return docs
+    .map((d) => ({
+      ...d,
+      findings: d.findings.filter((f) => (!rules.size || rules.has(f.rule)) && (!gates.size || gates.has(f.gate))),
+    }))
+    .filter((d) => d.findings.length > 0);
+}
+
+/**
+ * A finding's group: the service's (`group`), else the same key it would give: the rule, the
+ * document, and the message without code spans and numbers (stored findings, an older service).
+ */
+export function groupKey(path: string | null, f: Finding): string {
+  if (f.group) return f.group;
+  const cause = f.message
+    .replace(/`[^`]*`/g, '')
+    .replace(/\d+/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${f.rule}|${path ?? ''}|${cause}`;
+}
+
+/** One row of a document's list: a finding, or the findings of one group. */
+export interface Row {
+  key: string;
+  items: { path: string | null; finding: Finding }[];
+}
+
+/**
+ * The documents as rows: the findings of one group make one row, in the document of its first
+ * finding (an island of documents is one row); a document whose findings all went to another
+ * document's row leaves. Order is kept.
+ */
+export function grouped(docs: readonly DocumentFindings[]): { path: string | null; rows: Row[] }[] {
+  const rows = new Map<string, Row>();
+  const out: { path: string | null; rows: Row[] }[] = [];
+  for (const d of docs) {
+    const mine: Row[] = [];
+    for (const f of d.findings) {
+      const key = groupKey(d.path, f);
+      const had = rows.get(key);
+      if (had) had.items.push({ path: d.path, finding: f });
+      else {
+        const row = { key, items: [{ path: d.path, finding: f }] };
+        rows.set(key, row);
+        mine.push(row);
+      }
+    }
+    if (mine.length) out.push({ path: d.path, rows: mine });
+  }
+  // inside a row: its first document's places first, each document's by line
+  const at = new Map(docs.map((d, i) => [d.path, i]));
+  for (const row of rows.values())
+    row.items.sort(
+      (a, b) =>
+        (at.get(a.path) ?? 0) - (at.get(b.path) ?? 0) ||
+        (a.finding.anchor.line_start ?? 0) - (b.finding.anchor.line_start ?? 0),
+    );
+  return out;
 }
