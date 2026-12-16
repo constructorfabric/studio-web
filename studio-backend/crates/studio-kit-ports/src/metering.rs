@@ -1,5 +1,6 @@
-//! The cost-metering port: what Studio meters, in its own words, and the
-//! port a use is recorded through (issue #781, ADR-0079 §4 "Cost metering").
+//! The cost-metering port (ADR-0079 §4 "Cost metering", issue #781): what
+//! Studio meters, in its own words, the port a use is recorded through, and
+//! what an organization spent as the kit that keeps the records says.
 //!
 //! A [`UsageRecord`] is one model call or one window of an IDE session. It is a
 //! **quantity**, never an amount of money: tokens, or seconds of a pod of a
@@ -11,6 +12,20 @@
 //! a record is made, not when the handle is: Studio gears share one crate, so
 //! the toolkit's `deps` cannot order a metering gear after the recorder. An
 //! assembly without one records nothing. The core never names the kit.
+//!
+//! A [`CostMeter`] is what the costs kit's gear registers for the
+//! organization's metrics board: whether the caller may see the
+//! organization's costs, and what was spent over a window, priced:
+//!
+//! ```ignore
+//! inventory::submit! {
+//!     studio_kit_ports::metering::CostMeter {
+//!         gear: "studio-usage",
+//!         order: 10,
+//!         source: &UsageMeter,
+//!     }
+//! }
+//! ```
 //!
 //! Every key is built from what identifies the use and nothing that changes
 //! between two sends: the recorder deduplicates by it, so a record sent again
@@ -160,4 +175,52 @@ impl Usage {
             Recorder::Fixed(recorder) => recorder.record(ctx, records).await,
         }
     }
+}
+
+/// A meter of an organization's spend, registered by the kit gear that
+/// keeps it.
+pub struct CostMeter {
+    /// The gear that meters (`studio-usage`), for logs and readers.
+    pub gear: &'static str,
+    /// Where it stands among the meters, lowest first: the first one's
+    /// currency is the board's.
+    pub order: u16,
+    pub source: &'static dyn MeterSource,
+}
+
+inventory::collect!(CostMeter);
+
+#[async_trait]
+pub trait MeterSource: Send + Sync {
+    /// Whether `ctx` may see `org`'s costs through this meter; `false` too
+    /// when the meter's gear is not in this assembly.
+    async fn may_view(&self, hub: &ClientHub, ctx: &SecurityContext, org: Uuid) -> bool;
+
+    /// What `org` spent over `[from, to)`, its own money only.
+    async fn spent(
+        &self,
+        hub: &ClientHub,
+        ctx: &SecurityContext,
+        org: Uuid,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> anyhow::Result<Metered>;
+}
+
+/// One window's spend, as a meter says it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Metered {
+    pub currency: String,
+    pub items: Vec<MeteredItem>,
+}
+
+/// One metered item.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeteredItem {
+    /// The tenant it was spent in: the organization, a workspace or a project.
+    pub tenant: Uuid,
+    /// What it cost; `None` when it has no price.
+    pub cost: Option<f64>,
+    /// What it was (`provider/model`), named when it has no price.
+    pub item: String,
 }

@@ -9,8 +9,10 @@ owner: studio-team
 - [x] `p2` - **ID**: `cpt-studio-design-usage`
 
 The gear-level design of `cpt-studio-component-usage`. The product-level view
-is in [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/usage/`](../../studio-backend/src/usage/); the storage
+is in [Constructor Studio's design](constructor-studio.md). The code is the Costs kit's crate,
+[`kits/org-costs/backend/`](../../kits/org-costs/backend/) (`org-costs-kit`,
+issue #1201); the metering vocabulary it prices is the core's metering port
+(`studio_kit_ports::metering`, re-exported as `crate::metering`); the storage
 plugin is
 [`studio-backend/plugins/postgres-usage-collector-plugin/`](../../studio-backend/plugins/postgres-usage-collector-plugin/).
 The issue is constructorfabric/studio-web#781.

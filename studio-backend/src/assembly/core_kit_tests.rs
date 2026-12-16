@@ -44,7 +44,8 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// `src/` are crates of their own (`kits/mna/backend/`,
 /// `kits/project-lifecycle/backend/`, `kits/constructor-research/backend/`,
 /// `kits/assistant/backend/`, `kits/gears-matcher/backend/`,
-/// `kits/insight/backend/`, `kits/project-specs/backend/`, #1201).
+/// `kits/insight/backend/`, `kits/project-specs/backend/`,
+/// `kits/org-costs/backend/`, #1201).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
@@ -57,7 +58,6 @@ const KIT_GEARS: &[&str] = &[
     "reports",
     "spec_mapping",
     "studio_theia",
-    "usage",
 ];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");
@@ -151,6 +151,7 @@ fn a_kit_crate_names_only_the_ports() {
         "gears-matcher",
         "insight",
         "project-specs",
+        "org-costs",
     ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),

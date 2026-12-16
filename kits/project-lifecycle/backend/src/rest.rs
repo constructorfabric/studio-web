@@ -28,9 +28,9 @@ pub struct State {
     pub refused: fn(Refusal) -> CanonicalError,
 }
 
-/// The query parameter naming the organization a request is about, as the
-/// core's organization-scoped routes take it.
-const ORG_PARAM: &str = "organization_id";
+/// What the `organization_id` query parameter means here, as the core's
+/// organization-scoped routes take it. The name stays a literal at the call:
+/// the API contract scan reads it there.
 const ORG_PARAM_DOC: &str =
     "The organization the request is about; the caller's home tenant when absent";
 
@@ -251,7 +251,7 @@ pub fn register_routes(mut router: Router, openapi: &dyn OpenApiRegistry, state:
         .tag("StudioKits")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param_typed(ORG_PARAM, false, ORG_PARAM_DOC, "string")
+        .query_param_typed("organization_id", false, ORG_PARAM_DOC, "string")
         .query_param_typed(
             "offset",
             false,

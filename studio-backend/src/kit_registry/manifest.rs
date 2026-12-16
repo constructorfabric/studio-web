@@ -977,10 +977,13 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // there (project-lifecycle-kit), on the kit-runtime port.
     include_str!("../../../kits/project-lifecycle/kit.json"),
     include_str!("builtin/project-tests.kit.json"),
-    include_str!("builtin/org-costs.kit.json"),
+    // What an organization's model calls and IDE sessions cost: its gear,
+    // studio-usage, is the crate in `kits/org-costs/backend/`.
+    include_str!("../../../kits/org-costs/kit.json"),
     // `report` and the organization's Reports tab, moved out of the core
-    // (ADR-0070 phase 5): declared with their existing ids.
-    include_str!("builtin/org-reports.kit.json"),
+    // (ADR-0070 phase 5): declared with their existing ids. Its folder is
+    // `kits/org-reports/` (its screen; its gear is still `src/reports`).
+    include_str!("../../../kits/org-reports/kit.json"),
     // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
     // (project-specs-kit); studio-documents is still this crate's.
     include_str!("../../../kits/project-specs/kit.json"),

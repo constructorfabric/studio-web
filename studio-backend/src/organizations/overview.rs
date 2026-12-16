@@ -33,7 +33,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use time::{Date, Duration, Month, OffsetDateTime, UtcOffset};
+use time::OffsetDateTime;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -48,8 +48,6 @@ use crate::user_profile::RosterMember;
 
 /// A pull request is stuck after this many days without a move.
 pub const STUCK_DAYS: u32 = 7;
-/// Spend growing by this share or more is news.
-pub const GROWTH_ALERT: f64 = 0.2;
 /// A project is quiet after this many days without activity.
 pub const QUIET_DAYS: u32 = 14;
 /// Background runs read per tenant.
@@ -57,66 +55,9 @@ const RUNS_PER_TENANT: u64 = 100;
 
 // ── Periods ──────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Period {
-    pub from: OffsetDateTime,
-    pub to: OffsetDateTime,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Windows {
-    /// The last 30 days, today included.
-    pub current: Period,
-    /// The same 30 days one month earlier.
-    pub previous: Period,
-    /// This month so far, today included.
-    pub month: Period,
-    pub elapsed_days: u32,
-    pub month_days: u32,
-}
-
-fn midnight(d: Date) -> OffsetDateTime {
-    d.midnight().assume_utc()
-}
-
-/// The periods the overview compares, in UTC days.
-pub fn windows(now: OffsetDateTime) -> Windows {
-    let today = now.to_offset(UtcOffset::UTC).date();
-    let to = midnight(today) + Duration::days(1);
-    // One month back; the 31st after a shorter month is that month's last day.
-    let (year, month) = match today.month() {
-        Month::January => (today.year() - 1, Month::December),
-        m => (today.year(), m.previous()),
-    };
-    let day = today.day().min(month.length(year));
-    let prev_to = Date::from_calendar_date(year, month, day)
-        .map(midnight)
-        .unwrap_or(to - Duration::days(30))
-        + Duration::days(1);
-    let first = today.replace_day(1).unwrap_or(today);
-    Windows {
-        current: Period {
-            from: to - Duration::days(30),
-            to,
-        },
-        previous: Period {
-            from: prev_to - Duration::days(30),
-            to: prev_to,
-        },
-        month: Period {
-            from: midnight(first),
-            to,
-        },
-        elapsed_days: u32::from(today.day()),
-        month_days: u32::from(today.month().length(today.year())),
-    }
-}
-
-/// How much `current` grew against `previous`, as a share; `None` when there
-/// was nothing before to grow from.
-pub fn growth(current: f64, previous: f64) -> Option<f64> {
-    (previous > 0.0).then(|| (current - previous) / previous)
-}
+// The periods, a row and growth are the Overview port's
+// (`studio_kit_ports::overview`): a kit's block reads them.
+pub use studio_kit_ports::overview::{GROWTH_ALERT, Row, Windows, growth, windows};
 
 // ── Refused connections ──────────────────────────────────────────────────────
 
@@ -325,24 +266,6 @@ pub struct HealthInputs<'a> {
     pub stuck: &'a BTreeMap<String, u32>,
     pub broken: &'a BTreeSet<String>,
     pub now: OffsetDateTime,
-}
-
-/// What the overview reads off a rollup row.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Row {
-    pub id: Uuid,
-    pub name: String,
-    /// The project's workspace; `None` on a workspace's own row.
-    pub workspace: Option<Uuid>,
-    pub specs: Option<u32>,
-    pub specs_failing: Option<u32>,
-    pub open_findings: Option<u32>,
-    pub pulls_open: Option<u32>,
-    pub pulls_merged: Option<u32>,
-    /// The newest event the Activity feed lists, RFC 3339.
-    pub last_at: Option<String>,
-    /// The phase Project lifecycle has the project in.
-    pub phase: Option<String>,
 }
 
 pub fn row_of(r: &Rollup) -> Row {

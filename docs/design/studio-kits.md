@@ -1221,7 +1221,8 @@ for a digest until #1159. Three additions make that usable:
   catalogue reads, `delivery`, and puts the installation's API gate on its
   router through `gate`), `kits/project-specs/backend` (studio-spec-quality,
   the Specs kit's detectors: studio-documents, still the core crate's, queues
-  a batch and its runs record through `spec_quality`);
+  a batch and its runs record through `spec_quality`),
+  `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1388,6 +1389,71 @@ organization scope extractor and membership (`org_scope::OrgCtx`,
 `studio_session`), the organization and user ports (`organizations`,
 `user_profile`), the catalogue's variables (`components_catalog::port`), and
 small helpers (`plural`, `ttl_cache`, `idempotency`).
+
+### 3.21 The Costs kit out of the core
+
+Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
+`studio-usage` gear (`backend/`, the crate `org-costs-kit`) and `costs-mfe`
+(`mfe/`, Organization › Costs). The design of the gear itself is
+[`studio-usage.md`](studio-usage.md).
+
+- **What stays in the core.** Metering is the metering port's
+  (`studio_kit_ports::metering`, re-exported by the core's `crate::metering`):
+  studio-llm-proxy (the assistant kit's crate) records every model call and
+  studio-session every session window through its `Usage` handle, which looks
+  the recorder up on the ClientHub per record and records nothing when no kit
+  registered one. The vocabulary (`UsageRecord`, `Payer`, `Source`,
+  `TokenCounts`, `Runtime`, `SESSION_ITEM`) and the `UsageRecorder` trait are
+  the same port's, so switching Costs off keeps the core starting and its
+  gears metering into nothing. The `cost.view` and
+  `cost.manage` privileges and the two metadata types in `config/*.yaml`
+  stay core configuration.
+- **What the kit uses of the core**, all through `studio-kit-ports` 0.2.0:
+  `metering` (the recorder it registers, the `CostMeter` the metrics board
+  reads), `overview` (the Spend block, `OverviewBlock`; moved out of
+  `organizations::blocks`, which re-exports it), `org` (`ProjectsOf` for the
+  organization's tree, `OrgAuthority` for `cost.view` and `cost.manage`,
+  `acting_in`), `records` (the price list and the budgets kept as domain
+  objects through `records::client_for`, their types declared by
+  `ModelKinds`), `access::GearHeldMetadata`, `claims::RouteClaims` and
+  `composition`. Whether the caller reaches an `?organization_id=` it names
+  the gear asks account-management itself (`org_scope.rs`), as the core's
+  `org_scope` does.
+- **Not carried over**: the installation-wide Construct Browser check
+  (`studio_session::gate_api`) is not called by the kit crate, as
+  vendor-code's is not; the check is a layer every later core gear puts on
+  the shared router.
+
+### 3.22 The Reports kit, partly out of the core
+
+Issue #1201. `kits/org-reports/` holds the kit's `kit.json` and its screen,
+`reports-mfe` (`mfe/`, Organization › Reports, built and tested with the
+shell SDK). Its gear, studio-reports, is still the core crate's module
+`src/reports` (listed in `assembly::core_kit_tests::KIT_GEARS`), because the
+core reaches it through more than the ports have yet. A crate of its own
+needs, beyond what the Costs kit added:
+
+- the components catalogue's roadmap board, as a port: `RoadmapCatalog`,
+  `unread_boards`, the board's card and readiness reading
+  (`components_catalog::{port, sdk, roadmap}`), which the Components kit
+  fills;
+- the scheduler for the hourly refresh (`studio_kit_ports::tasks::Schedules`
+  is there since the delivery kit, §3.20; the reports gear still names the
+  core's `scheduler::port`);
+- organization-level domain objects (`domain_model::port::DomainObjects`,
+  `OwnedObject`, `StoredObject`, `TypeNeed`) for the report sources, with
+  the graph-storage store they move from (`graph_error`, `gts_inventory`,
+  `artifact_ingest::sdk::without_nul`) and `model_metadata::keeps_in_model`;
+- the people directory (`user_profile::AliasResolver`,
+  `OrganizationRoster`) for the plan's people links;
+- the GitHub connection's file read (`connectors::sdk::Connectors`) for the
+  plan file;
+- `idempotency` (the refresh's key) and `org_scope` (as the Costs kit
+  answers it in its own crate).
+
+The tasks port (`studio_kit_ports::tasks`) and the claimed-route check are
+there already. Switching the kit off already keeps the core starting: the
+gear stands down (`composition::stands_down`).
 
 ## 4. Additional context
 

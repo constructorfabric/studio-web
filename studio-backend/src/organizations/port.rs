@@ -16,19 +16,9 @@ use async_trait::async_trait;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-pub use super::rollups::OrgProject;
-
-#[async_trait]
-pub trait ProjectsOf: Send + Sync {
-    /// Every project tenant of the organization `org`, with its workspace, in
-    /// tree order. An error when the tree could not be listed: "none" is an
-    /// answer, "could not tell" is not one.
-    async fn projects_of(
-        &self,
-        ctx: &SecurityContext,
-        org: Uuid,
-    ) -> anyhow::Result<Vec<OrgProject>>;
-}
+// A kit's gear asks it too: the trait is the organization port's
+// (`studio_kit_ports::org`).
+pub use studio_kit_ports::org::{OrgProject, ProjectsOf};
 
 /// The organizations gear's answer to [`ProjectsOf`].
 pub struct TenantTreeProjects {
@@ -65,9 +55,6 @@ pub use super::creation_port::{
 pub use super::kit_parts::{
     PathStage, ProjectKitParts, ProjectPathOwner, path_on, stage as path_stage,
 };
-/// The cost metering port (ADR-0079 §4): what a kit's gear registers to say
-/// what an organization spent.
-pub use super::metering_port::{CostMeter, MeterSource, Metered, MeteredItem};
 pub use super::project_create::{
     MadeRepo, Plan, StepError, retry as creation_retry, service_ctx as creation_service_ctx,
 };

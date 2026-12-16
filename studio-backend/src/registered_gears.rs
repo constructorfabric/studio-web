@@ -32,6 +32,7 @@ use dependency_map_kit as _; // studio-dependency-map: a project's map read from
 use gears_matcher_kit as _; // the Gears matcher kit's Studio side: the id mapping so far
 use insight_kit as _; // studio-insight: the seam to Constructor Insight
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
+use org_costs_kit as _; // studio-usage: what model calls and IDE sessions use, and what it costs
 use project_lifecycle_kit as _; // the Project lifecycle kit's function, a project's phase, mounted on studio-kits (kit runtime)
 use project_specs_kit as _; // studio-spec-quality: the spec-quality detectors behind Studio's key
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service

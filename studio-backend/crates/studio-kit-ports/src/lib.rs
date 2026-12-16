@@ -41,8 +41,10 @@
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
 //! - [`metering`]: the cost-metering port -- what a gear meters
-//!   ([`metering::UsageRecord`]) and the handle it records through
-//!   ([`metering::Usage`]);
+//!   ([`metering::UsageRecord`]), the handle it records through
+//!   ([`metering::Usage`]), the recorder a use goes to
+//!   ([`metering::UsageRecorder`]), and an organization's spend as the costs
+//!   kit says it ([`metering::CostMeter`]);
 //! - [`metrics`]: the repository half of an organization's metrics board
 //!   ([`metrics::RepositoryMetricsSource`]), said by the kit that analyses
 //!   repositories;
@@ -55,11 +57,16 @@
 //!   provider ([`models::ModelProviders`]), and the model names a session's
 //!   agents ask for ([`models::SessionModelNames`]);
 //! - [`org`]: a caller acting in an organization, whether an
-//!   organization is a vendor ([`org::OrganizationVendors`]), and the build
-//!   place its CI starts a project from ([`org::OrganizationCi`]);
+//!   organization is a vendor ([`org::OrganizationVendors`]), the build
+//!   place its CI starts a project from ([`org::OrganizationCi`]), its
+//!   projects ([`org::ProjectsOf`]) and who may administer it
+//!   ([`org::OrgAuthority`]);
+//! - [`overview`]: the Overview port -- a block a kit puts on an
+//!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
 //! - [`records`]: documents a gear keeps on a tenant, as itself
-//!   ([`records::KitRecords`]);
+//!   ([`records::KitRecords`]), or through account-management with their
+//!   records kept as domain objects ([`records::client_for`]);
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
@@ -99,6 +106,7 @@ pub mod metrics;
 pub mod model;
 pub mod models;
 pub mod org;
+pub mod overview;
 pub mod pagination;
 pub mod project;
 pub mod records;

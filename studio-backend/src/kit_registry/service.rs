@@ -1195,8 +1195,8 @@ mod tests {
                 "mna",
                 "gitea",
                 "vendor-code",
-                "insight",
                 "assistant",
+                "insight",
                 "project-git"
             ]
         );

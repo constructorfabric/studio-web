@@ -1913,8 +1913,9 @@ mod tests {
         // (ADR-0079 §4), whether the core or a kit's gear registers it now.
         let held = [
             crate::environments::ENVIRONMENTS_METADATA_TYPE,
-            crate::usage::PRICES_METADATA_TYPE,
-            crate::usage::BUDGETS_METADATA_TYPE,
+            // The Costs kit's price list and budgets (`kits/org-costs`).
+            "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.prices.v1~",
+            "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.budgets.v1~",
             crate::environments::DEPLOYMENTS_METADATA_TYPE,
             crate::organizations::LOGO_METADATA_TYPE,
             crate::organizations::VENDOR_METADATA_TYPE,

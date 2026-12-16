@@ -211,7 +211,7 @@ resource_group = { package = "cf-gears-resource-group", version = "=0.7.0" }
 
 # ── Usage metering (issue #781) ──
 # The platform's metering store. Studio records what its model calls and IDE
-# sessions use through the SDK (src/usage); the records are kept by the storage
+# sessions use through the SDK (kits/org-costs/backend); the records are kept by the storage
 # plugin, which is the published TimescaleDB plugin's code on a plain table
 # until the shared Postgres can have TimescaleDB (see its README).
 usage_collector = { package = "cf-gears-usage-collector", version = "=0.7.1" }
@@ -254,6 +254,8 @@ project-specs-kit = { path = "../kits/project-specs/backend" }
 #   [patch."https://github.com/constructorfabric/studio-web"]
 #   studio-kit-ports = { path = "crates/studio-kit-ports" }
 # Then `cargo update -p partner-kit` records it in Cargo.lock.
+# The Costs kit's gear, studio-usage (#1201), the same way.
+org-costs-kit = { path = "../kits/org-costs/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

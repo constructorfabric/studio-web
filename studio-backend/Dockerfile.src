@@ -68,6 +68,7 @@ COPY kits/mna/kit.json /src/kits/mna/kit.json
 # way.
 COPY kits/project-lifecycle/backend/ /src/kits/project-lifecycle/backend/
 COPY kits/project-lifecycle/kit.json /src/kits/project-lifecycle/kit.json
+COPY kits/org-costs/backend/ /src/kits/org-costs/backend/
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
 # The kits' own folders (kits/<slug>/): their gear folders are modules of this

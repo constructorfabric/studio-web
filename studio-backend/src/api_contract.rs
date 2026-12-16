@@ -896,9 +896,13 @@ pub fn print_violations() {
 // ---------------------------------------------------------------------------
 
 /// Every scanned source file, with its `//` comments blanked: the crate's
-/// `src/` and each kit's `kits/<slug>/backend/` (`crate::kits_layout`).
+/// `src/`, each kit's `kits/<slug>/backend/` (`crate::kits_layout`), and the
+/// ports crate's `src/`, whose DTOs (the Overview port's tile and needs) a
+/// core route answers with.
 fn read_sources(crate_root: &Path) -> Vec<(PathBuf, String)> {
-    crate::kits_layout::rust_source_roots(crate_root)
+    let mut roots = crate::kits_layout::rust_source_roots(crate_root);
+    roots.push(crate_root.join("crates/studio-kit-ports/src"));
+    roots
         .iter()
         .flat_map(|root| source_files(root))
         .filter_map(|path| {

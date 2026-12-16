@@ -2715,6 +2715,7 @@ dependencies = [
  "libc",
  "mimalloc",
  "mna-kit",
+ "org-costs-kit",
  "project-lifecycle-kit",
  "project-specs-kit",
  "regex",
@@ -5989,6 +5990,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "org-costs-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "bigdecimal",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-odata",
+ "cf-gears-toolkit-security",
+ "cf-gears-usage-collector-sdk",
+ "chrono",
+ "futures-util",
+ "gts",
+ "inventory",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "ort"
 version = "2.0.0-rc.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8309,8 +8341,10 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "cf-gears-account-management-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
  "clap",
  "inventory",
@@ -8321,6 +8355,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "utoipa",
  "uuid",
 ]
 
