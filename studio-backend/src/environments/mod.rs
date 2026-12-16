@@ -35,6 +35,7 @@
 
 pub(crate) mod build; // a product built by Studio in the organization's cluster (ADR-0048 §9)
 mod build_detect; // an own build proposed from the repository's Dockerfiles and chart
+mod build_recipe; // a project's build derived from its repositories: parts, recipes, generated Dockerfiles (ADR-0089)
 mod build_records; // a project's build records, kept in its organization's model
 mod build_refs; // the refs a project's build can take, read from its checkout
 mod cli; // the build Job's steps on the command line (the command-line port, ADR-0079)

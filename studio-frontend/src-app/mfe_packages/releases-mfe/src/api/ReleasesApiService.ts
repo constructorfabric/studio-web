@@ -13,8 +13,10 @@ import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-front
 import { fetchProjectArtifacts, type ArtifactKind } from '@constructor-studio/mfe-shared';
 import type {
   ArtifactNodePage,
+  BuildConfiguration,
   BuildLog,
   BuildRefs,
+  BuildSetupView,
   ConfigSecret,
   Connection,
   Deployment,
@@ -190,6 +192,17 @@ export class ReleasesApiService extends BaseApiService {
   readonly projectBuildDetected = this.protocol(RestEndpointProtocol).queryWith<DetectedBuild, ProjectParams>(
     ({ projectId }) => `${ENV}/project-build/detected?${project(projectId)}`
   );
+
+  /** The Build tab (ADR-0089): every deployable part read from the project's repositories,
+   *  with the build configuration its members chose; needs no environment. */
+  readonly buildSetup = this.protocol(RestEndpointProtocol).queryWith<BuildSetupView, ProjectParams>(
+    ({ projectId }) => `${ENV}/build-setup?${project(projectId)}`
+  );
+
+  /** Replace the build configuration (where builds run and publish, per-part changes); answers the Build tab again. */
+  saveBuildConfiguration(projectId: string) {
+    return this.rest.mutation<BuildSetupView, BuildConfiguration>('PUT', `${ENV}/build-setup/configuration?${project(projectId)}`);
+  }
 
   /** The organization's environments: read here only for `may_manage`, whether the caller decides deploys. */
   readonly environments = this.protocol(RestEndpointProtocol).queryWith<EnvironmentList, { organizationId: string }>(

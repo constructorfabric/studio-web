@@ -68,6 +68,42 @@ pub const CONSTRUCTOR_RESEARCH_KIT: &str = "constructor-research";
 
 pub const MANAGE_PRIVILEGE: &str = "environment.manage";
 
+/// The project's Build tab (ADR-0089): the plan derived from its
+/// repositories with its members' configuration laid on it.
+#[derive(Debug, Clone)]
+pub struct BuildSetup {
+    /// Every part, as the configuration leaves it (`included`, args, edits).
+    pub parts: Vec<super::build_recipe::Part>,
+    pub configuration: model::BuildConfiguration,
+    /// Parts the configuration names that the plan no longer has.
+    pub stale: Vec<String>,
+    /// `(part, question)` that must be answered before the part builds.
+    pub open_questions: Vec<(String, String)>,
+    /// The own build the included parts add up to.
+    pub build: Option<model::OwnBuild>,
+    pub notes: Vec<String>,
+}
+
+impl BuildSetup {
+    pub fn of(
+        proposal: super::build_recipe::Proposal,
+        configuration: model::BuildConfiguration,
+    ) -> Self {
+        use super::build_recipe as recipe;
+        let (parts, stale) = recipe::configured(&proposal, &configuration.parts);
+        let open_questions = recipe::open_questions(&parts, &configuration.parts);
+        let build = recipe::build_of(&parts);
+        Self {
+            parts,
+            configuration,
+            stale,
+            open_questions,
+            build,
+            notes: proposal.notes,
+        }
+    }
+}
+
 /// Why a request was not done. Each maps onto one HTTP answer.
 #[derive(Debug)]
 pub enum Refusal {
@@ -1433,6 +1469,168 @@ impl EnvironmentService {
             chart,
             listing.is_some(),
         ))
+    }
+
+    /// Every deployable part of the project's repositories, each with the
+    /// recipe that builds it, its evidence and what Studio cannot tell
+    /// (ADR-0089), and the own build of the supported ones. Read from each
+    /// source's checkout at the commit its last sync marked (never the
+    /// provider); a source never synced is named in `notes`. Nothing is
+    /// saved.
+    pub async fn propose_project_build(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<super::build_recipe::Proposal> {
+        use super::build_recipe as recipe;
+        self.organization_of_project(ctx, project).await?;
+        let checkouts = self
+            .hub
+            .get::<dyn crate::artifact_ingest::port::ProjectCheckout>()
+            .map_err(|_| {
+                Refusal::Unavailable(
+                    "the project's repositories are not available in this deployment".into(),
+                )
+            })?;
+        let all = checkouts.project_checkouts(ctx, project).await;
+        if all.is_empty() {
+            return Err(Refusal::Precondition(
+                "PROJECT_HAS_NO_REPOSITORY",
+                "this project has no repository connected: add one on its Sources tab".into(),
+            ));
+        }
+        let sources: Vec<crate::project_sources::ProjectSource> =
+            all.iter().map(|(s, _)| s.clone()).collect();
+        let home = crate::project_sources::description_home(&sources)
+            .map(|s| s.full_path.clone())
+            .unwrap_or_default();
+        let mut repos = Vec::new();
+        let mut notes = Vec::new();
+        for (source, checkout) in all {
+            let Some(checkout) = checkout else {
+                notes.push(format!(
+                    "{} has not been synced to this server yet: sync it, then read the proposal again.",
+                    source.full_path
+                ));
+                continue;
+            };
+            let paths = match checkout.files().await {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::warn!(%project, error = %format!("{e:#}"), "studio-environments: a checkout's files could not be listed");
+                    notes.push(format!("{}'s files could not be listed.", source.full_path));
+                    continue;
+                }
+            };
+            let mut texts = std::collections::BTreeMap::new();
+            for path in recipe::wanted(&paths) {
+                if let Ok(Some(t)) = checkout.read_file(&path).await
+                    && t.len() <= 512 * 1024
+                {
+                    texts.insert(path, t);
+                }
+            }
+            repos.push(recipe::RepoFiles {
+                source: (!source.full_path.eq_ignore_ascii_case(&home))
+                    .then(|| source.full_path.clone()),
+                full_path: source.full_path.clone(),
+                paths,
+                texts,
+            });
+        }
+        let mut proposal = recipe::propose(&repos);
+        notes.append(&mut proposal.notes);
+        proposal.notes = notes;
+        Ok(proposal)
+    }
+
+    /// The project's Build tab (ADR-0089): the plan derived from its
+    /// repositories now, with the configuration its members chose laid on
+    /// it -- where builds run and publish (each may be not chosen yet), the
+    /// parts left out, the answers and edits -- the questions still open and
+    /// the own build it adds up to. Nothing is saved.
+    pub async fn build_setup(&self, ctx: &SecurityContext, project: Uuid) -> Result<BuildSetup> {
+        let proposal = self.propose_project_build(ctx, project).await?;
+        let configuration = self
+            .store
+            .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
+            .await?
+            .0
+            .build_configuration;
+        Ok(BuildSetup::of(proposal, configuration))
+    }
+
+    /// Set the chosen half of the project's build (ADR-0089), as a member
+    /// who may write its settings: the WHOLE configuration replaces the one
+    /// kept. Each environment named is one the project sees; each part is
+    /// one of the plan as it reads now. The plan itself is never saved.
+    pub async fn put_build_configuration(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        configuration: model::BuildConfiguration,
+    ) -> Result<BuildSetup> {
+        let org = self.organization_of_project(ctx, project).await?;
+        let configuration = model::checked_build_configuration(configuration)?;
+        let stored = self
+            .store
+            .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
+            .await?
+            .0
+            .build_configuration;
+        // A choice kept as it was saved goes back unchanged, though its
+        // environment is gone or no longer seen: a save of something else
+        // is not refused for it (the Build tab shows it as unknown).
+        let named: Vec<Uuid> = [
+            (&configuration.build_on, &stored.build_on),
+            (&configuration.publish_to, &stored.publish_to),
+        ]
+        .into_iter()
+        .filter(|(given, kept)| given != kept)
+        .filter_map(|(given, _)| given.as_ref())
+        .filter_map(|p| p.environment_id)
+        .collect();
+        if !named.is_empty() {
+            let (admitted, own) = self.visible(ctx, org, project).await?;
+            for id in named {
+                let env = admitted
+                    .iter()
+                    .chain(own.iter())
+                    .find(|e| e.id == id)
+                    .ok_or_else(|| {
+                        Refusal::Invalid(format!("the project sees no environment {id}"))
+                    })?;
+                if env.kind != model::EnvironmentKind::Kubernetes {
+                    return Err(Refusal::Invalid(format!(
+                        "environment '{}' is not a cluster's: builds run on and publish to a Kubernetes environment",
+                        env.name
+                    )));
+                }
+                if !env.admits(project) {
+                    return Err(Refusal::Invalid(format!(
+                        "environment '{}' does not take this project's builds",
+                        env.name
+                    )));
+                }
+            }
+        }
+        let proposal = self.propose_project_build(ctx, project).await?;
+        super::build_recipe::check_overrides(&proposal, &configuration.parts, &stored.parts)
+            .map_err(Refusal::Invalid)?;
+        let saved = self
+            .store
+            .update::<BindingList, model::BuildConfiguration, Refusal>(
+                ctx,
+                project,
+                BINDINGS_METADATA_TYPE,
+                |row| {
+                    row.build_configuration = configuration.clone();
+                    Ok(configuration.clone())
+                },
+            )
+            .await?
+            .map(|(_, c)| c)?;
+        Ok(BuildSetup::of(proposal, saved))
     }
 
     /// The refs a build of the project can take: its repository's branches

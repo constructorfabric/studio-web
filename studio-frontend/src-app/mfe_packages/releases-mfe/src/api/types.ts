@@ -955,3 +955,91 @@ export interface WebApp {
   resources?: unknown;
   env?: Record<string, string> | null;
 }
+
+/** One thing a file said that a part of the build plan rests on. */
+export interface BuildEvidence {
+  path: string;
+  says: string;
+}
+
+/** A question the plan could not answer from the repository's files. */
+export interface BuildQuestion {
+  /** A build arg's name, or `health_path`. */
+  key: string;
+  kind: 'build_arg' | 'health_path';
+  prompt: string;
+  default?: string | null;
+  required: boolean;
+}
+
+/** A Dockerfile Studio generated for a part that has none. */
+export interface GeneratedDockerfile {
+  recipe: string;
+  dockerfile: string;
+  dockerignore?: string | null;
+  edited: boolean;
+  /** The text Studio generated, when `dockerfile` is a saved edit: what a reset goes back to. */
+  studio_dockerfile?: string | null;
+}
+
+/** One deployable part of the project's repositories (ADR-0089). */
+export interface BuildPart {
+  id: string;
+  repository: string;
+  source?: string | null;
+  dir: string;
+  recipe: 'dockerfile' | 'static-web' | 'dotnet-service' | 'node-service' | 'go-service' | 'rust-service' | 'python-service';
+  supported: boolean;
+  reason?: string | null;
+  confidence: 'high' | 'medium' | 'low';
+  included: boolean;
+  evidence: BuildEvidence[];
+  questions: BuildQuestion[];
+  notes: string[];
+  filter?: string | null;
+  toolchain: { tool: string; version: string }[];
+  steps: string[];
+  output: { kind: 'container-image' | 'static-bundle-image' | 'none'; image?: string | null };
+  consumers: BuildEvidence[];
+  dockerfile?: string | null;
+  context?: string | null;
+  target?: string | null;
+  generated?: GeneratedDockerfile | null;
+  build_args: Record<string, string>;
+  chart?: string | null;
+  web?: WebApp | null;
+}
+
+/** Where builds run or publish: an environment (its cluster, its registry) or the repository's CI. */
+export interface BuildPlace {
+  kind: 'environment' | 'ci';
+  environment_id?: string | null;
+}
+
+/** What a person changed of one part of the plan. */
+export interface PartOverride {
+  id: string;
+  exclude?: boolean | null;
+  build_args?: Record<string, string>;
+  health_path?: string | null;
+  dockerfile?: string | null;
+}
+
+/** The chosen half of the project's build: kept apart from the derived plan. */
+export interface BuildConfiguration {
+  build_on?: BuildPlace | null;
+  publish_to?: BuildPlace | null;
+  parts?: PartOverride[];
+}
+
+/** The Build tab (`GET …/build-setup`): the plan derived from the repositories, and its configuration. */
+export interface BuildSetupView {
+  parts: BuildPart[];
+  configuration: BuildConfiguration;
+  stale_parts: string[];
+  open_questions: { part: string; key: string }[];
+  build?: ProjectBuild | null;
+  /** `{registry}/{project}/{image}:sha-{commit12}`. */
+  image_reference: string;
+  notes: string[];
+}

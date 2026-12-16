@@ -386,6 +386,65 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Get("/studio-environments/v1/images"),
         },
         Tool {
+            name: "build_setup",
+            description: "What the project builds and where it goes, read from its \
+                repositories (ADR-0089), with no environment, registry or builder needed: every \
+                deployable part -- the repository's Dockerfile (each target of a multi-target \
+                one), a static web app or an ASP.NET project Studio generates a Dockerfile for, \
+                or a part Studio cannot build yet with the reason -- with its evidence, \
+                confidence, toolchain, steps, output image and what deploys it; and the build \
+                configuration: `build_on`, `publish_to` (absent: not chosen yet), per-part \
+                overrides, `open_questions`, `stale_parts`. Read it before \
+                `build_setup_configure`.",
+            input_schema: project_only,
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-environments/v1/build-setup"),
+        },
+        Tool {
+            name: "build_setup_configure",
+            description: "Set the project's build configuration: the WHOLE configuration \
+                replaces the kept one (read `build_setup` first and send back what stays). \
+                `build_on` {kind: environment + environment_id, or ci}, `publish_to` {kind: \
+                environment + environment_id}, either left out while not chosen; `parts`, each \
+                {id from the plan, exclude, build_args (answers to its questions), health_path, \
+                dockerfile (an edit of a generated one)}. Answers the Build tab again. Ask your \
+                person first.",
+            input_schema: || {
+                let place = json!({ "type": "object",
+                    "properties": {
+                        "kind": { "type": "string" },
+                        "environment_id": { "type": "string" }
+                    },
+                    "required": ["kind"] });
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "build_on": place.clone(),
+                        "publish_to": place,
+                        "parts": { "type": "array", "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "string" },
+                                "exclude": { "type": "boolean" },
+                                "build_args": { "type": "object" },
+                                "health_path": { "type": "string" },
+                                "dockerfile": { "type": "string" }
+                            },
+                            "required": ["id"]
+                        } }
+                    }),
+                    &["project_id"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-environments/v1/build-setup/configuration",
+                query: &["project_id"],
+            },
+        },
+        Tool {
             name: "build_plan",
             description: "What a build with these arguments would do, without starting it: the \
                 sources with their refs and connections, the description revision, the \
@@ -957,6 +1016,31 @@ mod tests {
         );
         assert_eq!(r.method, Method::Delete);
         assert_eq!(r.query, q(&[("environment_id", "e"), ("project_id", "p")]));
+    }
+
+    #[test]
+    fn the_build_setup_is_read_and_configured() {
+        let all = tools();
+        let r = request_of(&all, "build_setup", json!({"project_id": "p"}));
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Get, "/studio-environments/v1/build-setup")
+        );
+        assert_eq!(r.query, q(&[("project_id", "p")]));
+        let body =
+            json!({"build_on": {"kind": "ci"}, "parts": [{"id": "acme/web:.", "exclude": true}]});
+        let mut args = body.clone();
+        args["project_id"] = json!("p");
+        let r = request_of(&all, "build_setup_configure", args);
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (
+                Method::Put,
+                "/studio-environments/v1/build-setup/configuration"
+            )
+        );
+        assert_eq!(r.query, q(&[("project_id", "p")]));
+        assert_eq!(r.body, body);
     }
 
     #[test]

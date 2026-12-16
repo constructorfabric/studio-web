@@ -832,6 +832,138 @@ pub struct BindingList {
     /// newest first: what a deploy of that build runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub built_infra: Vec<super::infra::BuiltInfra>,
+    /// What the project's members chose about its build (ADR-0089): where it
+    /// runs, where it publishes, and their overrides of the parts derived
+    /// from its repositories. Kept apart from the plan, which is read from
+    /// the repositories every time: a new reading keeps these choices.
+    #[serde(default, skip_serializing_if = "BuildConfiguration::is_empty")]
+    pub build_configuration: BuildConfiguration,
+}
+
+/// The chosen half of a project's build (ADR-0089): the derived plan says
+/// what is built from what; this says where it is built and published and
+/// what the person changed. Every slot may stay open: the plan is shown
+/// without any of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildConfiguration {
+    /// Where builds run; not chosen yet when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_on: Option<BuildPlace>,
+    /// Where the images go; not chosen yet when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_to: Option<BuildPlace>,
+    /// Per part of the plan (its id), what the person changed.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parts: std::collections::BTreeMap<String, PartOverride>,
+}
+
+impl BuildConfiguration {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Where a build runs or publishes: `environment` (that environment's
+/// cluster, or its registry) or `ci` (the repository's own CI; build only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildPlace {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<Uuid>,
+}
+
+/// What a person changed of one part of the derived plan.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartOverride {
+    /// Leave the part out of the build.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude: bool,
+    /// Build args: answers to the plan's questions, or any other.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub build_args: std::collections::BTreeMap<String, String>,
+    /// The path Studio's chart probes, when the plan could not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_path: Option<String>,
+    /// The generated Dockerfile as the person edited it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile: Option<String>,
+}
+
+/// The kinds a [`BuildPlace`] takes for `build_on` and for `publish_to`.
+pub const BUILD_ON_KINDS: &[&str] = &["environment", "ci"];
+pub const PUBLISH_TO_KINDS: &[&str] = &["environment"];
+
+/// A build configuration as written, checked on its own (the parts against
+/// the plan are [`super::build_recipe::check_overrides`]'s).
+pub fn checked_build_configuration(
+    mut c: BuildConfiguration,
+) -> Result<BuildConfiguration, Invalid> {
+    for (field, place, kinds) in [
+        ("build_on", &mut c.build_on, BUILD_ON_KINDS),
+        ("publish_to", &mut c.publish_to, PUBLISH_TO_KINDS),
+    ] {
+        if let Some(p) = place {
+            p.kind = p.kind.trim().to_owned();
+            if !kinds.contains(&p.kind.as_str()) {
+                return Err(invalid(
+                    field,
+                    format!("{field} is one of {}, not '{}'", kinds.join(", "), p.kind),
+                ));
+            }
+            match (p.kind.as_str(), p.environment_id) {
+                ("environment", None) => {
+                    return Err(invalid(field, format!("{field}: name the environment")));
+                }
+                ("ci", Some(_)) => {
+                    return Err(invalid(
+                        field,
+                        "the repository's CI is no environment: drop environment_id",
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    if c.parts.len() > 64 {
+        return Err(invalid("parts", "at most 64 parts"));
+    }
+    let mut parts = std::collections::BTreeMap::new();
+    for (id, mut o) in std::mem::take(&mut c.parts) {
+        let id = id.trim().to_owned();
+        if id.is_empty() || id.len() > 512 {
+            return Err(invalid("parts", "a part is named by its id in the plan"));
+        }
+        o.build_args = checked_build_args(&id, std::mem::take(&mut o.build_args))?;
+        o.health_path = o
+            .health_path
+            .map(|h| h.trim().to_owned())
+            .filter(|h| !h.is_empty());
+        if let Some(h) = &o.health_path
+            && (!h.starts_with('/') || h.len() > 256 || h.contains(char::is_whitespace))
+        {
+            return Err(invalid(
+                "parts",
+                format!("{id}: the health path is a path, e.g. /health"),
+            ));
+        }
+        if let Some(d) = &mut o.dockerfile {
+            *d = d.replace("\r\n", "\n");
+            if d.trim().is_empty() || d.len() > MAX_GENERATED_DOCKERFILE {
+                return Err(invalid(
+                    "parts",
+                    format!(
+                        "{id}: a Dockerfile is not empty and at most {} KiB",
+                        MAX_GENERATED_DOCKERFILE / 1024
+                    ),
+                ));
+            }
+        }
+        if o != PartOverride::default() {
+            parts.insert(id, o);
+        }
+    }
+    c.parts = parts;
+    Ok(c)
 }
 
 /// A project built without a product description (ADR-0054 §7): its
@@ -982,8 +1114,8 @@ pub const MAX_COMPONENTS: usize = 10;
 
 /// Check that each component of `b` names a repository of the project --
 /// `sources` are the `full_path`s of its sources, `home` the one an absent
-/// `source` means -- and that no two build from the same one. Names compare
-/// without case, as providers do.
+/// `source` means -- and that no two deploy the same repository with the
+/// same chart of its own. Names compare without case, as providers do.
 pub fn check_own_sources(
     b: &OwnBuild,
     sources: &[String],
@@ -1004,11 +1136,15 @@ pub fn check_own_sources(
                     )
                 })?,
         };
-        if !seen.insert(resolved.to_ascii_lowercase()) {
+        // Several components may build from one repository when each
+        // deploys with a chart of its own: Studio's default chart (one per
+        // image), or a different chart of the repository (ADR-0089).
+        let chart = c.chart.clone().unwrap_or_default();
+        if c.chart.is_some() && !seen.insert((resolved.to_ascii_lowercase(), chart.clone())) {
             return Err(invalid(
                 "source",
                 format!(
-                    "two components build from {}: one component per repository",
+                    "two components deploy {} with its chart {chart}: one component per chart",
                     if resolved.is_empty() {
                         "the project's repository"
                     } else {
@@ -1093,7 +1229,33 @@ pub struct OwnImage {
     /// spec, a log or this record.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub build_secrets: std::collections::BTreeMap<String, String>,
+    /// A Dockerfile Studio generated for a part of the repository that has
+    /// none (ADR-0089): kept here with the build setup, never committed.
+    /// The build writes it into its work folder and BuildKit reads it from
+    /// there (`--local dockerfile=`), with [`Self::context`] from the
+    /// repository; [`Self::dockerfile`] is then where a pull request would
+    /// put it. Absent: the repository's own Dockerfile at that path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated: Option<GeneratedDockerfile>,
 }
+
+/// A Dockerfile Studio generated for an image (ADR-0089).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedDockerfile {
+    /// The recipe it was generated by: `static-web`, `dotnet-service`.
+    pub recipe: String,
+    /// Its text.
+    pub dockerfile: String,
+    /// The ignore file BuildKit reads beside it (`Dockerfile.dockerignore`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerignore: Option<String>,
+    /// A person changed it after Studio generated it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+}
+
+/// The largest generated Dockerfile (or its ignore file) kept.
+pub const MAX_GENERATED_DOCKERFILE: usize = 64 * 1024;
 
 /// How many build secrets one image takes.
 const MAX_BUILD_SECRETS: usize = 16;
@@ -1509,6 +1671,35 @@ fn checked_component(
             ));
         }
         i.build_secrets = checked_build_secrets(&i.app, std::mem::take(&mut i.build_secrets))?;
+        if let Some(g) = &mut i.generated {
+            g.recipe = g.recipe.trim().to_owned();
+            if !matches!(g.recipe.as_str(), "static-web" | "dotnet-service") {
+                return Err(invalid(
+                    "generated",
+                    format!(
+                        "{}: Studio generates Dockerfiles for static-web and dotnet-service, \
+                         not '{}'",
+                        i.app, g.recipe
+                    ),
+                ));
+            }
+            g.dockerfile = g.dockerfile.replace("\r\n", "\n");
+            if g.dockerfile.trim().is_empty()
+                || g.dockerfile.len() > MAX_GENERATED_DOCKERFILE
+                || g.dockerignore
+                    .as_ref()
+                    .is_some_and(|d| d.len() > MAX_GENERATED_DOCKERFILE)
+            {
+                return Err(invalid(
+                    "generated",
+                    format!(
+                        "{}: a generated Dockerfile is not empty and at most {} KiB",
+                        i.app,
+                        MAX_GENERATED_DOCKERFILE / 1024
+                    ),
+                ));
+            }
+        }
     }
     c.chart = c
         .chart
@@ -1720,6 +1911,7 @@ pub fn checked_bindings(items: Vec<Binding>) -> Result<BindingList, Invalid> {
         build: None,
         infra: Vec::new(),
         built_infra: Vec::new(),
+        build_configuration: BuildConfiguration::default(),
     })
 }
 
@@ -2959,6 +3151,7 @@ mod tests {
             build_args: Default::default(),
             target: None,
             build_secrets: Default::default(),
+            generated: None,
         }
     }
 
@@ -3363,6 +3556,7 @@ mod tests {
             build_args: Default::default(),
             target: None,
             build_secrets: Default::default(),
+            generated: None,
         };
         let ok = checked_own_build(OwnBuild::one(
             vec![image("api", "./api/Dockerfile", "./")],
@@ -3449,6 +3643,7 @@ mod tests {
             .into(),
             target: None,
             build_secrets: Default::default(),
+            generated: None,
         };
         let build = |images: Vec<OwnImage>, chart: Option<&str>, web| {
             OwnBuild::one(images, chart.map(str::to_owned), web, None)
@@ -3905,6 +4100,7 @@ mod tests {
             build_args: Default::default(),
             target: None,
             build_secrets: Default::default(),
+            generated: None,
         }
     }
 
@@ -3964,7 +4160,7 @@ mod tests {
     }
 
     #[test]
-    fn a_components_source_is_one_of_the_projects_repositories_once() {
+    fn a_components_source_is_one_of_the_projects_repositories_once_per_chart() {
         let build = |sources: &[Option<&str>]| OwnBuild {
             components: sources
                 .iter()
@@ -3983,8 +4179,15 @@ mod tests {
         let e = check_own_sources(&build(&[None, Some("acme/nope")]), &repos, home).unwrap_err();
         assert_eq!(e.field, "source");
         assert!(e.reason.contains("acme/nope"), "{}", e.reason);
-        // The home repository twice: by default and by name.
-        let e = check_own_sources(&build(&[None, Some("acme/web")]), &repos, home).unwrap_err();
+        // The home repository twice, by default and by name, each on Studio's
+        // default chart: two parts of one repository (ADR-0089).
+        check_own_sources(&build(&[None, Some("acme/web")]), &repos, home).unwrap();
+        // ... but not twice with the same chart of its own.
+        let mut same_chart = build(&[None, Some("acme/web")]);
+        for c in &mut same_chart.components {
+            c.chart = Some("chart".into());
+        }
+        let e = check_own_sources(&same_chart, &repos, home).unwrap_err();
         assert_eq!(e.field, "source");
         // A project with no sources: only the home component.
         check_own_sources(&build(&[None]), &[], None).unwrap();

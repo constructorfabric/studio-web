@@ -2710,6 +2710,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-environments/v1/build-setup",
+      "operation_id": "studio_environments.get_build_setup",
+      "tag": "",
+      "summary": "What the project builds, read from its repositories",
+      "authenticated": true,
+      "responses": [
+        "BuildSetupDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-environments/v1/builds/{build_id}",
       "operation_id": "studio_environments.get_build",
       "tag": "",
@@ -9591,6 +9608,24 @@
       "request": "BindingsRequest",
       "responses": [
         "BindingListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-environments/v1/build-setup/configuration",
+      "operation_id": "studio_environments.update_build_configuration",
+      "tag": "",
+      "summary": "Set where the project builds and publishes, and its changes to the plan",
+      "authenticated": true,
+      "request": "BuildConfigurationDto",
+      "responses": [
+        "BuildSetupDto"
       ],
       "errors": [
         "400",

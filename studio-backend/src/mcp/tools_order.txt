@@ -112,6 +112,8 @@ studio-environments infra_service_public_url_set
 studio-environments image_import
 studio-environments image_get
 studio-environments project_images
+studio-environments build_setup
+studio-environments build_setup_configure
 studio-environments build_plan
 studio-environments build_start
 studio-environments build_get
