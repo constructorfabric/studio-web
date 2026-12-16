@@ -19,8 +19,8 @@
 //! board's windows. With no source in the assembly the half is `absent`.
 //! This module picks the source and turns its answer into the board's DTO.
 
-pub use studio_kit_ports::metrics::{
-    MetricsBucket, MetricsWindow, RepositoryBoard, RepositoryMetrics, RepositoryMetricsSource,
+use studio_kit_ports::metrics::{
+    MetricsBucket, MetricsWindow, RepositoryBoard, RepositoryMetricsSource,
 };
 
 use super::metrics::{
