@@ -298,6 +298,14 @@ pub trait DomainObjects: Send + Sync {
         Ok(Default::default())
     }
 
+    /// The caller's organization's model as it stands, whole: every type
+    /// with its properties and the marks of the kit that brought each piece
+    /// (what studio-kits reads the effective model of the domain-model kit
+    /// port from, `studio_kit_ports::model`).
+    async fn model_document(&self, _ctx: &SecurityContext) -> anyhow::Result<Value> {
+        anyhow::bail!("model reads are not offered here")
+    }
+
     /// Objects of `entities` the text finds, best first, with their node type.
     async fn search(
         &self,
@@ -608,6 +616,10 @@ impl DomainObjects for Objects {
         self.0.kit_models(ctx).await
     }
 
+    async fn model_document(&self, ctx: &SecurityContext) -> anyhow::Result<Value> {
+        self.0.model_document(ctx).await
+    }
+
     async fn claim(
         &self,
         ctx: &SecurityContext,
@@ -846,6 +858,10 @@ impl DomainObjects for KeptByGear {
         ctx: &SecurityContext,
     ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
         self.0.kit_models(&as_gear(ctx)?).await
+    }
+
+    async fn model_document(&self, ctx: &SecurityContext) -> anyhow::Result<Value> {
+        self.0.model_document(&as_gear(ctx)?).await
     }
 
     async fn search(

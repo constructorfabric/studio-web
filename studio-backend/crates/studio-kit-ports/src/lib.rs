@@ -24,6 +24,11 @@
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
+//! - [`model`]: the domain-model port -- an organization's effective model
+//!   as a kit reads it, every piece marked with its layer
+//!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
+//!   step ([`model::DomainModel::contribute`]), shaped for ADR-0070's
+//!   layers;
 //! - [`org`]: a caller acting in an organization, and whether an
 //!   organization is a vendor ([`org::OrganizationVendors`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
@@ -53,6 +58,7 @@ pub mod claims;
 pub mod composition;
 pub mod git;
 pub mod mcp;
+pub mod model;
 pub mod org;
 pub mod pagination;
 pub mod project;
