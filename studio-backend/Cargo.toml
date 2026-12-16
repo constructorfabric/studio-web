@@ -235,6 +235,8 @@ dependency-map-kit = { path = "../kits/dependency-map/backend" }
 gears-matcher-kit = { path = "../kits/gears-matcher/backend" }
 # The Insight kit's gear (#1201), the same way.
 insight-kit = { path = "../kits/insight/backend" }
+# The Specs kit's studio-spec-quality (#1201), the same way.
+project-specs-kit = { path = "../kits/project-specs/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

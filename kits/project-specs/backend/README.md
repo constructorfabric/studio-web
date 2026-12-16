@@ -11,7 +11,11 @@ This README is what you need to work in the directory.
 
 ## In the assembly
 
-- Gear `studio-spec-quality`, capabilities `[rest]`, no gear deps.
+- Gear `studio-spec-quality`, capabilities `[rest]`, no gear deps: the Specs
+  kit's crate (`project-specs-kit`, `kits/project-specs/`), which names the
+  core only through `studio_kit_ports` (#1201). studio-documents queues a
+  batch and its runs record through the spec-quality port,
+  `studio_kit_ports::spec_quality`.
 - Config section `gears.studio-spec-quality`: `base_url` (or the variable
   named by `base_url_env`, default `STUDIO_SPEC_QUALITY_BASE_URL`, which wins)
   and the key (a literal `api_key`, which wins, or the variable named by
@@ -19,10 +23,10 @@ This README is what you need to work in the directory.
   the key does not belong in a config file. Without both, the gear still
   loads and every analysis call answers a 500 saying what to set.
 - Task types `spec_quality.analyze` and `spec_quality.analyze_batch` run on
-  [`../tasks`](../tasks) and announce every transition on
-  [`../studio_events`](../studio_events); follow them as
+  [`tasks`](../../../studio-backend/src/tasks) and announce every transition on
+  [`studio_events`](../../../studio-backend/src/studio_events); follow them as
   `subject_type: task_run`.
-- What a verdict means is [`../documents`](../documents)' and its callers'
+- What a verdict means is [`documents`](../../../studio-backend/src/documents)' and its callers'
   business, by design; this gear only reads it.
 - The upstream's result shapes are undocumented. `verdict.rs`, `findings.rs`
   and `analysis.rs` read every key defensively, and their tests pin the

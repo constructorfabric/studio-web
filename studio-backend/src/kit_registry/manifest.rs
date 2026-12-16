@@ -979,7 +979,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // `report` and the organization's Reports tab, moved out of the core
     // (ADR-0070 phase 5): declared with their existing ids.
     include_str!("builtin/org-reports.kit.json"),
-    include_str!("builtin/project-specs.kit.json"),
+    // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
+    // (project-specs-kit); studio-documents is still this crate's.
+    include_str!("../../../kits/project-specs/kit.json"),
     // The API reference: a screen and the route it reads.
     include_str!("builtin/studio-api-docs.kit.json"),
     // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),

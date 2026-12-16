@@ -41,10 +41,10 @@ use tracing::warn;
 use super::analyze_task::{Watched, watch_upstream};
 use super::record::{RecordSpec, readings};
 use super::rest::{ProxyState, accepted_doc_types};
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Stable task type. A wire contract: stored on every queued run.
-pub const BATCH_TASK_TYPE: &str = "spec_quality.analyze_batch";
+pub use studio_kit_ports::spec_quality::BATCH_TASK_TYPE;
 
 /// How long ONE document's analysis may take before the sweep gives up on it.
 ///
@@ -126,14 +126,14 @@ impl AnalyzeBatchTask {
         let Ok(recorder) = self
             .state
             .hub
-            .get::<dyn crate::documents::port::AnalysisRecorder>()
+            .get::<dyn studio_kit_ports::spec_quality::AnalysisRecorder>()
         else {
             return;
         };
         if let Err(e) = recorder
             .record_detector_verdict(
                 &ctx.security,
-                crate::documents::port::DetectorVerdict {
+                studio_kit_ports::spec_quality::DetectorVerdict {
                     workspace_id: spec.workspace_id,
                     binding_id: subject.binding_id,
                     document_id: subject.document_id,
@@ -187,12 +187,12 @@ impl AnalyzeBatchTask {
         if let Ok(writer) = self
             .state
             .hub
-            .get::<dyn crate::artifact_ingest::port::SpecFindingWriter>()
+            .get::<dyn studio_kit_ports::spec_quality::SpecFindingWriter>()
         {
             let findings: Vec<_> = readings
                 .iter()
                 .map(
-                    |(subject, r)| crate::artifact_ingest::port::QualityFinding {
+                    |(subject, r)| studio_kit_ports::spec_quality::QualityFinding {
                         detector: detector.to_owned(),
                         subject: subject.node.clone(),
                         path: Some(r.path.clone()),
@@ -214,7 +214,7 @@ impl AnalyzeBatchTask {
                     .filter_map(|(a, b)| {
                         let (a, b) = (spec.subjects.get(&a)?, spec.subjects.get(&b)?);
                         (a.binding_id.is_some() && b.binding_id.is_some()).then(|| {
-                            crate::artifact_ingest::port::QualityLink {
+                            studio_kit_ports::spec_quality::QualityLink {
                                 from: a.node.clone(),
                                 to: b.node.clone(),
                             }
@@ -240,7 +240,7 @@ impl AnalyzeBatchTask {
         if let Ok(recorder) = self
             .state
             .hub
-            .get::<dyn crate::documents::port::AnalysisRecorder>()
+            .get::<dyn studio_kit_ports::spec_quality::AnalysisRecorder>()
         {
             for (subject, r) in &readings {
                 if subject.binding_id.is_none() && subject.document_id.is_none() {
@@ -249,7 +249,7 @@ impl AnalyzeBatchTask {
                 if let Err(e) = recorder
                     .record_detector_verdict(
                         &ctx.security,
-                        crate::documents::port::DetectorVerdict {
+                        studio_kit_ports::spec_quality::DetectorVerdict {
                             workspace_id: spec.workspace_id,
                             binding_id: subject.binding_id,
                             document_id: subject.document_id,
@@ -581,9 +581,9 @@ mod tests {
     use toolkit_security::SecurityContext;
     use uuid::Uuid;
 
-    use crate::artifact_ingest::port::{QualityFinding, QualityLink, SpecFindingWriter};
-    use crate::documents::port::{AnalysisRecorder, DetectorVerdict};
-    use crate::spec_quality::record::RecordSubject;
+    use crate::record::RecordSubject;
+    use studio_kit_ports::spec_quality::{AnalysisRecorder, DetectorVerdict};
+    use studio_kit_ports::spec_quality::{QualityFinding, QualityLink, SpecFindingWriter};
 
     /// One `write_spec_findings` call, as plain values: the port's own types
     /// carry no `Clone`, and a test wants to hold on to what it was given.

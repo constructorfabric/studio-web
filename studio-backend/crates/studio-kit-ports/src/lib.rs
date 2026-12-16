@@ -47,6 +47,10 @@
 //!   ([`project::ProjectSources`]), its configuration
 //!   ([`project::ProjectConfigs`]) and its sources' history
 //!   ([`project::SourceHistory`]);
+//! - [`spec_quality`]: the spec-quality port -- the batch analysis a Specs
+//!   gear queues and what it records ([`spec_quality::RecordSpec`]), and the
+//!   seams the run records through ([`spec_quality::AnalysisRecorder`],
+//!   [`spec_quality::SpecFindingWriter`]);
 //! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
 //!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
 //!   state in a project ([`runtime::KitObjects`]).
@@ -75,6 +79,7 @@ pub mod pagination;
 pub mod project;
 pub mod records;
 pub mod runtime;
+pub mod spec_quality;
 pub mod tasks;
 
 /// This crate's version, the `<version>` of its release tag

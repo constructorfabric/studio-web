@@ -1,9 +1,9 @@
 # Studio Spec Quality: what Gearbox needs to place it in a product.
 #
-# Projected from #[toolkit::gear] in src/spec_quality/gear.rs, so not written here: the id,
-# the capabilities, the co-located dependencies. Every Studio gear is a
-# module of the one cf-studio-backend crate; `attr` names the file the
-# attribute is in.
+# Projected from #[toolkit::gear] in src/gear.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the Specs kit's
+# own crate, project-specs-kit, beside this file (#1201); `attr` names the
+# file the attribute is in, from the crate's root.
 
 gear(
     maturity = "preview",
@@ -12,10 +12,10 @@ gear(
     category = "core-functionality",
     visibility = "internal",
     package = cargo(
-        crate_name = "cf-studio-backend",
-        lib = "cf_studio_backend",
-        path = "../..",
-        attr = "src/spec_quality/gear.rs",
+        crate_name = "project-specs-kit",
+        lib = "project_specs_kit",
+        path = ".",
+        attr = "src/gear.rs",
     ),
     docs = docs(design = "../../../docs/design/studio-spec-quality.md"),
 )

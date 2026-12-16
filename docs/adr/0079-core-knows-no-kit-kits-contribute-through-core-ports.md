@@ -278,7 +278,8 @@ Narrows §6 and adds to §7.
 **Implemented** (2026-12-16): migration steps 1–5; step 6 for Vendor code
 (self-contained since #1199), Spec graph (#1180), M&A due diligence and Dependency map;
 Gears matcher (`kits/gears-matcher/`) and Insight (`kits/insight/`, a kit.json of its
-own now) are crates on the ports too (#1201).
+own now) are crates on the ports too, and so is Specs' `spec_quality`
+(`kits/project-specs/`; its `documents` is still `src/`'s) (#1201).
 `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; the MCP-registration port
 (`mcp::ToolSet`, `mcp::Instruction`) is in 0.1.0. The domain-model port
 (`studio_kit_ports::model`, #1252), the kit-runtime port and the project ports are in

@@ -189,13 +189,19 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Option<Uuid>,
-        changed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)>,
-        typed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)>,
+        changed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )>,
+        typed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )>,
     ) -> usize {
         let Some(sync) = &self.sync_analysis else {
             return 0;
         };
-        if changed.is_empty() || !crate::spec_quality::is_configured() {
+        if changed.is_empty() || !studio_kit_ports::spec_quality::is_configured() {
             return 0;
         }
         let Ok(queue) = sync.hub.get_scoped::<dyn crate::tasks::TaskQueue>(
@@ -214,8 +220,11 @@ impl DocumentsService {
             );
         }
         let set_id = project_id.unwrap_or(workspace_id).to_string();
-        let spec = |docs: &[(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)]| {
-            crate::spec_quality::sdk::RecordSpec {
+        let spec = |docs: &[(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )]| {
+            studio_kit_ports::spec_quality::RecordSpec {
                 workspace_id,
                 project_id,
                 subjects: docs
@@ -249,7 +258,7 @@ impl DocumentsService {
                     ctx,
                     crate::tasks::sdk::NewRun {
                         tenant: ctx.subject_tenant_id(),
-                        task_type: crate::spec_quality::sdk::BATCH_TASK_TYPE,
+                        task_type: studio_kit_ports::spec_quality::BATCH_TASK_TYPE,
                         payload,
                         partition_key: None,
                         idempotency_key: None,
@@ -3650,8 +3659,8 @@ impl DocumentsService {
         binding_ids: &[Uuid],
         document_ids: &[Uuid],
         paths: &[String],
-    ) -> Result<crate::spec_quality::sdk::RecordSpec> {
-        use crate::spec_quality::sdk::{RecordSpec, RecordSubject};
+    ) -> Result<studio_kit_ports::spec_quality::RecordSpec> {
+        use studio_kit_ports::spec_quality::{RecordSpec, RecordSubject};
         let mut subjects = std::collections::BTreeMap::new();
         // A repository path sent inline is that file's binding: the IDE sends
         // the document on screen as text alone, without naming its binding.
@@ -4678,12 +4687,18 @@ impl DocumentsService {
         // only when there is analysis to start, so a deployment without it
         // copies no text.
         let collect = self.sync_analysis.is_some();
-        let mut changed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)> =
-            Vec::new();
-        let mut typed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)> =
-            Vec::new();
-        let mut never_analysed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)> =
-            Vec::new();
+        let mut changed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )> = Vec::new();
+        let mut typed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )> = Vec::new();
+        let mut never_analysed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )> = Vec::new();
 
         for file in files {
             let id = binding_row_id(workspace_id, project_id, &file.node_id);
@@ -4883,7 +4898,7 @@ impl DocumentsService {
                     text: file.content.clone(),
                     doc_type: type_key.clone(),
                 };
-                let subject = crate::spec_quality::sdk::RecordSubject {
+                let subject = studio_kit_ports::spec_quality::RecordSubject {
                     node: file.node_id.clone(),
                     binding_id: Some(id),
                     document_id: None,

@@ -70,7 +70,6 @@ mod research_emulator; // `research-emulator`: a stand-in for Constructor Resear
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
 mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
-mod spec_quality; // studio-spec-quality: authenticated wrapper over the external spec-quality detector service
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
 mod studio_events; // studio-events: the assembly's one push channel to the portal (SSE + replay)
 mod studio_session; // Studio's own gear: per-workspace Theia IDE containers
@@ -550,7 +549,10 @@ mod operation_docs_tests {
             "dependency-map-kit",
             include_str!("../../kits/dependency-map/backend/src/rest.rs"),
         ),
-        ("spec_quality", include_str!("spec_quality/rest.rs")),
+        (
+            "project-specs-kit",
+            include_str!("../../kits/project-specs/backend/src/rest.rs"),
+        ),
         ("studio_session", include_str!("studio_session/rest.rs")),
         ("studio_theia", include_str!("studio_theia/rest.rs")),
         ("tasks", include_str!("tasks/rest.rs")),

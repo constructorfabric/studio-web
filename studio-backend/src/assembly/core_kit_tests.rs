@@ -59,7 +59,6 @@ const KIT_GEARS: &[&str] = &[
     "reports",
     "research_emulator",
     "spec_mapping",
-    "spec_quality",
     "studio_theia",
     "usage",
 ];
@@ -151,6 +150,7 @@ fn a_kit_crate_names_only_the_ports() {
         "dependency-map",
         "gears-matcher",
         "insight",
+        "project-specs",
     ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
@@ -300,7 +300,7 @@ fn the_scanner_sees_references_between_modules() {
         table.iter().any(|(f, t)| *f == from && *t == to)
     };
     assert!(
-        has(MODULE_REFS, "documents", "spec_quality"),
+        has(MODULE_REFS, "documents", "artifact_ingest"),
         "build.rs read no module references"
     );
     // A path after the file's first `#[cfg(test)]` that is not test code.
@@ -315,7 +315,7 @@ fn the_scanner_sees_references_between_modules() {
     );
     // A gear's REST path in a string (a kit's gear naming a core gear's).
     assert!(
-        has(MODULE_NAME_REFS, "spec_quality", "tasks"),
+        has(MODULE_NAME_REFS, "documents", "tasks"),
         "build.rs read no gear names in strings"
     );
     // A kit's slug in a string.

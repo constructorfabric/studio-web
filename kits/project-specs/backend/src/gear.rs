@@ -33,7 +33,7 @@ impl Default for SpecQualityGear {
 impl Gear for SpecQualityGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: SpecQualityConfig = ctx.config_or_default()?;
@@ -48,7 +48,7 @@ impl Gear for SpecQualityGear {
             );
         } else {
             info!(base_url = %base_url, "studio-spec-quality: configured");
-            super::CONFIGURED.store(true, std::sync::atomic::Ordering::Relaxed);
+            studio_kit_ports::spec_quality::set_configured(true);
         }
 
         // Submit/poll calls are short JSON round-trips (the upstream is async:
@@ -70,12 +70,12 @@ impl Gear for SpecQualityGear {
         // registered even when the upstream is unconfigured: a deployment that
         // gains its key on the next restart should not also need its queue
         // rebuilt, and a handler with nothing to watch is never dispatched.
-        crate::tasks::sdk::register(Arc::new(super::analyze_task::AnalyzeTask::new(Arc::clone(
-            &state,
-        ))))?;
+        studio_kit_ports::tasks::register(Arc::new(super::analyze_task::AnalyzeTask::new(
+            Arc::clone(&state),
+        )))?;
         // A sweep over a document set is one run too — see `super::batch_task`
         // for what it replaced in the browser.
-        crate::tasks::sdk::register(Arc::new(super::batch_task::AnalyzeBatchTask::new(
+        studio_kit_ports::tasks::register(Arc::new(super::batch_task::AnalyzeBatchTask::new(
             Arc::clone(&state),
         )))?;
 
@@ -94,15 +94,15 @@ impl toolkit::contracts::RestApiCapability for SpecQualityGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
+            return Ok(studio_kit_ports::gate::gate_api(router));
         }
         let state = self
             .state
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-spec-quality not initialized"))?
             .clone();
-        Ok(crate::studio_session::gate_api(rest::register_routes(
+        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router, openapi, state,
         )))
     }

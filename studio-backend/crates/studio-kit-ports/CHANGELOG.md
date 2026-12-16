@@ -85,6 +85,16 @@ repositories for the core's metrics board and the components catalogue:
 - `gate`: `gate_api`, the installation's API gate a kit gear puts on its
   router as the core's gears do, and the core's `ApiGate` hook.
 
+For the Specs kit's crate (`project-specs-kit`, #1201), whose
+studio-spec-quality runs the spec-quality detectors:
+
+- `spec_quality`: the spec-quality port. `BATCH_TASK_TYPE`, `RecordSpec` and
+  `RecordSubject` (what a caller queues and what the run records against),
+  `is_configured` / `set_configured` (whether the detectors are reachable);
+  `AnalysisRecorder` and `DetectorVerdict` (moved from studio-documents,
+  which fills it) and `SpecFindingWriter`, `QualityFinding`, `QualityLink`
+  (moved from studio-artifact-ingest, which fills it).
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

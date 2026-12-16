@@ -118,10 +118,10 @@ pub struct SpecQualityAnalyzeEnqueuedDto {
 
 impl ProxyState {
     /// The task queue, or a 503 that says why analyses cannot be accepted.
-    fn queue(&self) -> ApiResult<Arc<dyn crate::tasks::TaskQueue>> {
+    fn queue(&self) -> ApiResult<Arc<dyn studio_kit_ports::tasks::TaskQueue>> {
         self.hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .map_err(|_| {
                 CanonicalError::service_unavailable()
@@ -291,7 +291,7 @@ async fn enqueue_analysis(
     headers: &HeaderMap,
     body: Bytes,
 ) -> ApiResult<(StatusCode, JsonBody<SpecQualityAnalyzeEnqueuedDto>)> {
-    let request_key = crate::idempotency::key(headers)?;
+    let request_key = super::idempotency::key(headers)?;
     // Resolved before the submit: accepting an analysis we then cannot watch
     // would leave the caller holding an id nothing in the portal can follow.
     let queue = state.queue()?;
@@ -328,7 +328,7 @@ async fn enqueue_analysis(
     let run_id = queue
         .enqueue(
             ctx,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant,
                 task_type: ANALYZE_TASK_TYPE,
                 payload: run_payload,
@@ -408,7 +408,7 @@ async fn analyze_batch(
     headers: HeaderMap,
     Json(req): Json<AnalyzeBatchRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<AnalyzeBatchEnqueuedDto>)> {
-    let request_key = crate::idempotency::key(&headers)?;
+    let request_key = super::idempotency::key(&headers)?;
     let queue = state.queue()?;
 
     let detector = req.detector.trim().to_owned();
@@ -449,7 +449,7 @@ async fn analyze_batch(
     let run_id = queue
         .enqueue(
             &ctx,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: BATCH_TASK_TYPE,
                 payload: run_payload,
@@ -1035,7 +1035,7 @@ pub fn register_routes(
         .tag("SpecQuality")
         .authenticated()
         .require_license_features::<License>([])
-        .param(crate::idempotency::param())
+        .param(super::idempotency::param())
         .handler(analyze_bloat)
         .json_response(StatusCode::ACCEPTED, "The run watching this analysis")
         .error_401(openapi)
@@ -1057,7 +1057,7 @@ pub fn register_routes(
         .tag("SpecQuality")
         .authenticated()
         .require_license_features::<License>([])
-        .param(crate::idempotency::param())
+        .param(super::idempotency::param())
         .handler(analyze_batch)
         .json_response(StatusCode::ACCEPTED, "The run doing the sweep")
         .error_401(openapi)
@@ -1071,7 +1071,7 @@ pub fn register_routes(
         .tag("SpecQuality")
         .authenticated()
         .require_license_features::<License>([])
-        .param(crate::idempotency::param())
+        .param(super::idempotency::param())
         .handler(analyze_purpose)
         .json_response(StatusCode::ACCEPTED, "The run watching this analysis")
         .error_401(openapi)
@@ -1085,7 +1085,7 @@ pub fn register_routes(
         .tag("SpecQuality")
         .authenticated()
         .require_license_features::<License>([])
-        .param(crate::idempotency::param())
+        .param(super::idempotency::param())
         .handler(analyze_leak)
         .json_response(StatusCode::ACCEPTED, "The run watching this analysis")
         .error_401(openapi)
@@ -1099,7 +1099,7 @@ pub fn register_routes(
         .tag("SpecQuality")
         .authenticated()
         .require_license_features::<License>([])
-        .param(crate::idempotency::param())
+        .param(super::idempotency::param())
         .handler(analyze_traceability)
         .json_response(StatusCode::ACCEPTED, "The run watching this analysis")
         .error_401(openapi)

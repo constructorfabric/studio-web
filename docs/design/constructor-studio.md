@@ -500,7 +500,7 @@ The external detectors authenticate with a shared secret that must not reach cal
 
 ##### Responsibility scope
 
-`studio-backend/src/spec_quality/`: the passthrough at `/studio-spec-quality/v1` (`analyze/{purpose,bloat,leak,traceability}`, `analyze-batch`, `health`, `status`, `capabilities`) and interpreted verdicts at `/studio-spec-quality/v1/verdicts`; the wait for a result is a `studio-tasks` run.
+`kits/project-specs/backend/` (the Specs kit's crate, studio-spec-quality): the passthrough at `/studio-spec-quality/v1` (`analyze/{purpose,bloat,leak,traceability}`, `analyze-batch`, `health`, `status`, `capabilities`) and interpreted verdicts at `/studio-spec-quality/v1/verdicts`; the wait for a result is a `studio-tasks` run.
 
 ##### Responsibility boundaries
 
