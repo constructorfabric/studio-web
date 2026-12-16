@@ -300,7 +300,7 @@ impl EnvironmentService {
         let mut delivery = path::project_path(&facts);
         // Without the Project product kit (Glasshouse) nothing is composed
         // from gears: a project with no build yet sets the repository's own.
-        if !crate::composition::kit_on("project-product")
+        if !studio_kit_ports::composition::kit_on("project-product")
             && let Some(step) = delivery
                 .steps
                 .iter_mut()

@@ -144,7 +144,7 @@ async fn a_member_of_the_organization_reads_the_same_records() {
         .record(&platform_admin(), PROJECT, &passed())
         .await
         .unwrap();
-    let member = crate::org_scope::acting_in(&platform_admin(), ORG).unwrap();
+    let member = studio_kit_ports::org::acting_in(&platform_admin(), ORG).unwrap();
     assert!(
         store
             .build(&member, PROJECT, "research-7a977fac4b5a")

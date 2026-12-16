@@ -10,7 +10,8 @@
 //! - [`audit`]: who did what ([`audit::AuditEvent`]), kept by the audit
 //!   kit's [`audit::AuditRecorder`];
 //! - [`claims`]: the core's check of a kit's claimed write routes
-//!   ([`claims::RouteClaims`]);
+//!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
+//!   ([`claims::KitGate`]);
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),
 //!   the API domain it serves ([`composition::ApiDomain`]), and whether it
 //!   starts in this deployment ([`composition::gear_on`],

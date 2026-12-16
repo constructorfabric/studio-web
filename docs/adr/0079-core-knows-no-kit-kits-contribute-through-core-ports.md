@@ -207,6 +207,10 @@ By folder under `studio-backend/src/`:
   (studio-vendor-code), `spec-graph` (studio-spec-graph) and `mna` (the
   built-in kit's function on the kit-runtime port, the crate `mna-kit`,
   #1201).
+  `delivery` (#1201) is in its folder too (`kits/delivery/`: `kit.json`,
+  `mfe/` with `infrastructure-mfe`), its gear studio-environments still a
+  module of this crate under `backend/environments/` (declared by `#[path]`)
+  until the ports it still lacks exist (studio-kits.md §3.19).
 
 Each kit is described by its built-in `kit.json` (`kit_registry/builtin/`, or
 `kits/<slug>/kit.json` for a kit in its own folder: screens, model, inbox,
@@ -252,6 +256,13 @@ MCP tools, claims), and reaches the core only through the ports of §4.
    (`project::ProjectConfigs`, a project's owner and sources;
    `project::SourceHistory`, a source's authors from this server's checkout),
    each taking a caller and ids, so ADR-0070's layers fit behind them.
+   Under way for the delivery kit (#1201): `kits/delivery/` holds its
+   `kit.json`, its MFE and studio-environments, still a module of the core
+   crate. The ports grew `composition::kit_on`, `claims::KitGate` (whether a
+   kit applies where a call acts, and the one `KIT_NOT_INSTALLED` answer) and
+   the schedules port (`tasks::Schedules`); the gear names the core's
+   composition, tasks, schedules, MCP and kit gate only through them. The
+   rest it still names is listed in studio-kits.md §3.19.
 
 ## Consequences
 

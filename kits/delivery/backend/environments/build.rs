@@ -43,7 +43,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use super::deploy::{self, cluster_access, registry_access};
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task types: a wire contract.
 pub const TASK_TYPE: &str = "environments.build";
@@ -1185,15 +1185,15 @@ pub async fn enqueue(
     idempotency: &str,
 ) -> anyhow::Result<Uuid> {
     let queue = hub
-        .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-            crate::tasks::TASK_QUEUE_INSTANCE_ID,
+        .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+            studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
         ))
         .map_err(|_| anyhow!("background runs are not available in this deployment"))?;
     let svc = super::store::service_context(tenant)?;
     queue
         .enqueue(
             &svc,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant,
                 task_type,
                 payload,

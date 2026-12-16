@@ -70,6 +70,21 @@ kit's own crate keeping its records and auditing as the core does:
 - `git::GitSpaces`, `git::GitSpace`: an organization's Git space, opened as
   Studio (filled by the core's studio-connector).
 
+For the delivery kit's gear, studio-environments (#1201), on its way to a
+crate of its own:
+
+- `composition::kit_on`: whether a built-in kit runs in this deployment,
+  answered by the core like `gear_on`. The core's `Composition` hook gains
+  the field `kit_on`; only the core builds one.
+- `claims::KitGate`: whether a kit applies where a call acts (`applies`),
+  and the core's one refusal when it does not (`require`, answering a
+  `KitRefused`: its code, the sentence a person reads and the REST answer);
+  `claims::KIT_NOT_INSTALLED`, moved from the core (which re-exports it).
+  Published on the ClientHub by the core's studio-kits.
+- `tasks::Schedules`, `ScheduleSpec`, `ScheduleView` and `payload_matches`:
+  the schedule a gear keeps, moved from the core's studio-scheduler (which
+  re-exports them and publishes `Schedules`).
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

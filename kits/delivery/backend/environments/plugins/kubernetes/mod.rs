@@ -45,7 +45,7 @@ pub struct KubernetesConnectorPlugin {}
 impl Gear for KubernetesConnectorPlugin {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: Config = ctx.config_or_default()?;

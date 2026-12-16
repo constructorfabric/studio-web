@@ -79,7 +79,7 @@ async fn gateway() -> (Api, Seen) {
 async fn run(api: &Api, name: &str, args: Value) -> Result<Value, ToolError> {
     let all = tools();
     let tool = all.iter().find(|t| t.name == name).unwrap();
-    crate::mcp::sdk::call(tool, api.clone(), args.as_object().cloned().unwrap()).await
+    studio_kit_ports::mcp::call(tool, api.clone(), args.as_object().cloned().unwrap()).await
 }
 
 #[tokio::test]

@@ -43,7 +43,7 @@ use crate::studio_session::sdk::{TenantMembership, WorkspaceAccess};
 
 /// The `failed_precondition` kind: something a kit brings is used where the
 /// kit does not apply. The violation's `subject` is the kit's slug.
-pub const KIT_NOT_INSTALLED: &str = "KIT_NOT_INSTALLED";
+pub use studio_kit_ports::claims::KIT_NOT_INSTALLED;
 
 /// The most a claimed write's JSON body is read for the tenant it names.
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -280,6 +280,45 @@ pub struct HubRouteClaims(pub Arc<ClientHub>);
 impl studio_kit_ports::claims::RouteClaims for HubRouteClaims {
     fn with_claimed_routes(&self, router: axum::Router, gear: &'static str) -> axum::Router {
         with_claimed_routes(router, Arc::clone(&self.0), gear)
+    }
+}
+
+/// [`require_kit_with`] as the kits' port has it
+/// (`studio_kit_ports::claims::KitGate`): what a kit's own gear asks before
+/// it does what only a kit brings. Published on the ClientHub at this gear's
+/// `init`.
+pub struct HubKitGate(pub Arc<ClientHub>);
+
+#[async_trait::async_trait]
+impl studio_kit_ports::claims::KitGate for HubKitGate {
+    async fn applies(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        kit: &str,
+    ) -> anyhow::Result<bool> {
+        match self.0.get::<dyn KitPresence>() {
+            Ok(presence) => presence.applies(ctx, tenant, kit).await,
+            Err(_) => Ok(true),
+        }
+    }
+
+    async fn require(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        kit: &str,
+    ) -> Result<(), studio_kit_ports::claims::KitRefused> {
+        require_kit(&self.0, ctx, tenant, kit)
+            .await
+            .map_err(|refusal| studio_kit_ports::claims::KitRefused {
+                code: match refusal {
+                    KitRefusal::NotInstalled { .. } => KIT_NOT_INSTALLED,
+                    KitRefusal::Unavailable(_) => "UNAVAILABLE",
+                },
+                detail: refusal.detail(),
+                problem: refusal.problem(),
+            })
     }
 }
 

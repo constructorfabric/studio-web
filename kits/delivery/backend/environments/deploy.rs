@@ -32,7 +32,7 @@ use super::model::{ChartRef, DatabaseMode, DeployImage, DeploymentAction};
 use super::preflight;
 use crate::connectors::sdk::{Connectors, RegistryAccess, same_registry};
 use crate::environments::cluster_driver::ClusterAccess;
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 // Installing a product's infra services before its release (ADR-0064 §5).
 #[path = "infra_install.rs"]

@@ -45,7 +45,7 @@ use crate::connectors::sdk::research::{
     AppDeploy, Built, DeskBuild, Followed, HandOver, ImageBuild, Measured, Pace, Renew,
     ResearchApi, Service, Watched,
 };
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 pub const BUILD_TASK_TYPE: &str = "environments.research.build";
 
@@ -1305,7 +1305,7 @@ impl TaskHandler for ResearchBuildTask {
 
     /// The queue gave up on the run (or it was cancelled before it could
     /// say so): the build's record must not say `running` for ever.
-    async fn ended_by_queue(&self, ended: &crate::tasks::sdk::EndedByQueue<'_>) {
+    async fn ended_by_queue(&self, ended: &studio_kit_ports::tasks::EndedByQueue<'_>) {
         let Ok(p) = serde_json::from_value::<ResearchBuildPayload>(ended.payload.clone()) else {
             return;
         };

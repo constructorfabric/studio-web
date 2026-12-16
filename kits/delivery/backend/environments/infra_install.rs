@@ -18,7 +18,7 @@ use crate::connectors::sdk::{RegistryAccess, same_registry};
 use crate::environments::cluster_driver::ClusterAccess;
 use crate::environments::infra::{self, InfraInstall, Install};
 use crate::environments::model;
-use crate::tasks::sdk::TaskContext;
+use studio_kit_ports::tasks::TaskContext;
 
 /// A new secret value: 64 hex characters.
 fn new_secret() -> String {

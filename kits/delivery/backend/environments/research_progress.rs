@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::connectors::sdk::research::Measured;
-use crate::tasks::sdk::TaskContext;
+use studio_kit_ports::tasks::TaskContext;
 
 /// The steps from a build to an application that runs, in order. The build
 /// run reports the first four, the deploy run the last two.

@@ -35,7 +35,7 @@ use uuid::Uuid;
 use super::DEPLOYMENTS_METADATA_TYPE;
 use super::model::{Deployment, DeploymentList};
 use super::store::{Store, service_context};
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task type. A wire contract: stored on every queued run and every schedule.
 pub const SWEEP_TASK_TYPE: &str = "environments.previews.sweep";

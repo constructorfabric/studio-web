@@ -394,7 +394,7 @@ pub fn stands_down(gear: &str) -> bool {
 // A kit's own crate asks through its port (`studio_kit_ports::composition`),
 // and this module answers it: the same answer, a test's override included.
 inventory::submit! {
-    studio_kit_ports::composition::Composition { gear_on, stands_down }
+    studio_kit_ports::composition::Composition { gear_on, stands_down, kit_on }
 }
 
 /// Whether a contribution to a core port registered by `gear` counts.

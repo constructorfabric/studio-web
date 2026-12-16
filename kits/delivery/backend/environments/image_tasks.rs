@@ -18,7 +18,7 @@ use super::model::DeploymentList;
 use super::records::Records;
 use super::store::{Store, service_context};
 use crate::connectors::sdk::{Oci, catalog_for};
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task types: a wire contract.
 pub const TASK_TYPE: &str = "environments.images";

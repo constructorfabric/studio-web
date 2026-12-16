@@ -56,7 +56,7 @@ mod mcp;
 mod mcp_ship; // build, follow and deploy a branch from an agent (docs/mcp.md)
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
+    studio_kit_ports::mcp::ToolSet {
         gear: "studio-environments",
         order: 110,
         tools: mcp::tools,
@@ -116,7 +116,7 @@ pub const DEPLOYMENTS_METADATA_TYPE: &str =
 // checks who may, then writes as the service. The PDP refuses a caller's own
 // write (ADR-0043; ADR-0079 §4 access rules). Bindings stay a project's own.
 inventory::submit! {
-    crate::studio_authz_plugin::GearHeldMetadata {
+    studio_kit_ports::access::GearHeldMetadata {
         gear: "studio-environments",
         type_ids: &[ENVIRONMENTS_METADATA_TYPE, DEPLOYMENTS_METADATA_TYPE],
     }
@@ -185,7 +185,7 @@ pub struct StudioEnvironmentsGear {
 
 impl DatabaseCapability for StudioEnvironmentsGear {
     fn migrations(&self) -> Vec<Box<dyn toolkit_db::sea_orm_migration::MigrationTrait>> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
             return Vec::new();
         }
         use toolkit_db::sea_orm_migration::MigratorTrait;
@@ -197,7 +197,7 @@ impl DatabaseCapability for StudioEnvironmentsGear {
 impl Gear for StudioEnvironmentsGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let records = match ctx.db_required() {
@@ -217,15 +217,17 @@ impl Gear for StudioEnvironmentsGear {
         }
         let _ = self.records.set(records);
         // Deleting and copying images, and the retention sweep (ADR-0062 §4).
-        crate::tasks::sdk::register(Arc::new(image_tasks::ImageTask::new(ctx.client_hub())))?;
-        crate::tasks::sdk::register(Arc::new(image_tasks::SweepTask::new(ctx.client_hub())))?;
-        crate::tasks::sdk::register(Arc::new(deploy::DeployTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(image_tasks::ImageTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(image_tasks::SweepTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(deploy::DeployTask::new(ctx.client_hub())))?;
         // A build in the organization's cluster, and the watch that records it (ADR-0048 §9).
-        crate::tasks::sdk::register(Arc::new(build::BuildTask::new(ctx.client_hub())))?;
-        crate::tasks::sdk::register(Arc::new(build::WatchTask::new(ctx.client_hub())))?;
-        crate::tasks::sdk::register(Arc::new(research::ResearchBuildTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(build::BuildTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(build::WatchTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(research::ResearchBuildTask::new(
+            ctx.client_hub(),
+        )))?;
         // Previews removed when they expire, or when somebody asks (ADR-0055).
-        crate::tasks::sdk::register(Arc::new(preview::SweepTask::new(ctx.client_hub())))?;
+        studio_kit_ports::tasks::register(Arc::new(preview::SweepTask::new(ctx.client_hub())))?;
         info!("studio-environments: deploy runs registered");
         Ok(())
     }
@@ -239,7 +241,7 @@ impl RestApiCapability for StudioEnvironmentsGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
             return Ok(router);
         }
         let am = ctx
@@ -275,11 +277,10 @@ impl RestApiCapability for StudioEnvironmentsGear {
         let router = rest::register_routes(router, openapi, service);
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        let router = crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-environments",
-        );
+        let claims = ctx
+            .client_hub()
+            .get::<dyn studio_kit_ports::claims::RouteClaims>()?;
+        let router = claims.with_claimed_routes(router, "studio-environments");
         // `?organization_id=` resolves through it; without it a request that
         // names an organization is refused rather than served from the
         // caller's home tenant.
@@ -298,15 +299,15 @@ pub(crate) fn failure_code_for_tests(text: &str, step: &str) -> &'static str {
 // start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
 // the core lists no kit's domain (`crate::api_contract`).
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "studio-environments",
         kit: "delivery",
     }
 }
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "kubernetes-connector-plugin",
         kit: "delivery",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-environments") }
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-environments") }

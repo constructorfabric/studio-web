@@ -519,7 +519,7 @@ impl EnvironmentService {
     }
 
     async fn keep_sweeping_images(&self, org: Uuid) {
-        let Ok(schedules) = self.hub.get::<dyn crate::scheduler::port::Schedules>() else {
+        let Ok(schedules) = self.hub.get::<dyn studio_kit_ports::tasks::Schedules>() else {
             tracing::warn!("studio-environments: no scheduler here; images are swept only by hand");
             return;
         };
@@ -529,7 +529,7 @@ impl EnvironmentService {
         if let Err(e) = schedules
             .ensure(
                 &svc,
-                crate::scheduler::port::ScheduleSpec {
+                studio_kit_ports::tasks::ScheduleSpec {
                     name: format!("Sweep the images of {org} by their retention"),
                     task_type: image_tasks::SWEEP_TASK_TYPE,
                     payload: serde_json::json!({ "organization_id": org }),

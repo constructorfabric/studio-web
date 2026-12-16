@@ -11,7 +11,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::mcp::sdk::{
+use studio_kit_ports::mcp::{
     Api, Effect, Run, Tool, ToolError, ToolFuture, fill_path, object, optional_text, project_id,
     required_text,
 };
@@ -26,7 +26,7 @@ const MAX_LOG_CHARS: usize = 16_000;
 
 // After the environments gear's own set (110), before the builds list (120).
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
+    studio_kit_ports::mcp::ToolSet {
         gear: "studio-environments",
         order: 111,
         tools,

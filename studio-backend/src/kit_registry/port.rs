@@ -21,9 +21,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 pub use super::claims::{Claims, builtin_gear_claims};
-pub use super::gate::{
-    KIT_NOT_INSTALLED, KitRefusal, require_kit, sync_wanted, tool_refusal, with_claimed_routes,
-};
+pub use super::gate::{KitRefusal, require_kit, sync_wanted, tool_refusal, with_claimed_routes};
 use super::installed::{KitInstaller, Refusal};
 /// A kit's passport (`kit.gdl`), which the component catalogue reads too.
 pub(crate) use super::kit_gdl;

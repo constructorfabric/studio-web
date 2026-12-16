@@ -457,7 +457,7 @@ pub struct ImageQuery {
     #[serde(default)]
     build_id: Option<String>,
     #[serde(flatten)]
-    page: crate::pagination::PageQuery,
+    page: studio_kit_ports::pagination::PageQuery,
 }
 
 #[derive(Debug, Deserialize)]

@@ -30,7 +30,7 @@ fn images_cache() -> &'static crate::ttl_cache::TtlCache<ImagesKey, std::sync::A
     > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| crate::ttl_cache::TtlCache::new(IMAGES_FOR, 1024))
 }
-use crate::tasks::RunState;
+use studio_kit_ports::tasks::RunState;
 
 /// How long a Research build's record may say `running` with no run behind
 /// it before it is taken as lost: the record is written before its run is
@@ -96,7 +96,7 @@ pub(super) fn lost(
 /// succeeded and recorded it).
 pub(super) fn reconciled(
     record: &BuildRecord,
-    run: &crate::tasks::KeyedRun,
+    run: &studio_kit_ports::tasks::KeyedRun,
 ) -> Option<crate::artifact_ingest::port::BuildOutcome> {
     if record.status != "running" || record.r#where.as_deref() != Some("research") {
         return None;
@@ -143,8 +143,8 @@ impl EnvironmentService {
         }
         let Ok(queue) = self
             .hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
         else {
             return records;
@@ -442,7 +442,7 @@ mod tests {
     use super::*;
     use crate::connectors::sdk::research::{Building, DeskBuild};
     use crate::environments::research_app;
-    use crate::tasks::{KeyedRun, RunView};
+    use studio_kit_ports::tasks::{KeyedRun, RunView};
 
     fn payload() -> serde_json::Value {
         serde_json::json!({

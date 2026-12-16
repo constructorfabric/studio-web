@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use crate::mcp::sdk::{
+use studio_kit_ports::mcp::{
     Api, Effect, Method, Request, Run, Tool, ToolError, ToolFuture, fill_path, object,
     optional_text, pause, project_id, required_text,
 };
@@ -1171,7 +1171,7 @@ fn infra_public_url_set(api: Api, args: Map<String, Value>) -> ToolFuture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp::sdk::{Method, request_of};
+    use studio_kit_ports::mcp::{Method, request_of};
 
     fn q(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs

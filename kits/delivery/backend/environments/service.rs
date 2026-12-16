@@ -121,7 +121,7 @@ pub enum Refusal {
     Unavailable(String),
     /// 400 `KIT_NOT_INSTALLED` (or 503): what only a kit brings, where it
     /// does not apply; answered as studio-kits answers it.
-    Kit(crate::kit_registry::port::KitRefusal),
+    Kit(Box<studio_kit_ports::claims::KitRefused>),
     /// 500.
     Internal(String),
 }
@@ -135,7 +135,7 @@ impl Refusal {
             Self::NotFound(_, why) | Self::Invalid(why) | Self::Unavailable(why) => why.clone(),
             Self::Internal(why) => why.clone(),
             Self::Precondition(code, why) | Self::Conflict(code, why) => format!("{code}: {why}"),
-            Self::Kit(k) => format!("{k:?}"),
+            Self::Kit(k) => format!("{}: {}", k.code, k.detail),
         }
     }
 }
@@ -2244,8 +2244,8 @@ impl EnvironmentService {
     async fn enqueue(&self, org: Uuid, payload: &DeployPayload) -> Result<Uuid> {
         let queue = self
             .hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .map_err(|_| {
                 Refusal::Unavailable("background runs are not available in this deployment".into())
@@ -2255,7 +2255,7 @@ impl EnvironmentService {
         queue
             .enqueue(
                 &svc,
-                crate::tasks::sdk::NewRun {
+                studio_kit_ports::tasks::NewRun {
                     tenant: org,
                     task_type: deploy::TASK_TYPE,
                     payload: serde_json::to_value(payload).map_err(anyhow::Error::from)?,
@@ -3022,7 +3022,7 @@ impl EnvironmentService {
     /// is not scheduled can still be removed by hand, and the next preview
     /// asks again.
     async fn keep_sweeping(&self, org: Uuid) {
-        let Ok(schedules) = self.hub.get::<dyn crate::scheduler::port::Schedules>() else {
+        let Ok(schedules) = self.hub.get::<dyn studio_kit_ports::tasks::Schedules>() else {
             tracing::warn!("studio-environments: no scheduler here; previews expire only by hand");
             return;
         };
@@ -3031,7 +3031,7 @@ impl EnvironmentService {
                 schedules
                     .ensure(
                         &svc,
-                        crate::scheduler::port::ScheduleSpec {
+                        studio_kit_ports::tasks::ScheduleSpec {
                             // Names are unique, and every schedule lives in
                             // the platform's tenant: the organization makes
                             // it one.
@@ -3075,8 +3075,8 @@ impl EnvironmentService {
         }
         let queue = self
             .hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .map_err(|_| {
                 Refusal::Unavailable("background runs are not available in this deployment".into())
@@ -3086,7 +3086,7 @@ impl EnvironmentService {
         queue
             .enqueue(
                 &svc,
-                crate::tasks::sdk::NewRun {
+                studio_kit_ports::tasks::NewRun {
                     tenant: org,
                     task_type: preview::SWEEP_TASK_TYPE,
                     payload: serde_json::to_value(SweepPayload {
@@ -3803,15 +3803,7 @@ impl EnvironmentService {
                 Refusal::Unavailable(why) => ("UNAVAILABLE".to_owned(), why),
                 Refusal::Conflict(code, why) => (code.to_owned(), why),
                 Refusal::Internal(why) => ("INTERNAL".to_owned(), why),
-                Refusal::Kit(r) => match &r {
-                    crate::kit_registry::port::KitRefusal::NotInstalled { .. } => (
-                        crate::kit_registry::port::KIT_NOT_INSTALLED.to_owned(),
-                        r.detail(),
-                    ),
-                    crate::kit_registry::port::KitRefusal::Unavailable(why) => {
-                        ("UNAVAILABLE".to_owned(), why.clone())
-                    }
-                },
+                Refusal::Kit(r) => (r.code.to_owned(), r.detail),
             });
             return Ok(BuildAsked::Planned(Box::new(BuildPlan {
                 environment_id: env.id,
@@ -3936,8 +3928,8 @@ impl EnvironmentService {
     /// (`KitPresence`); an assembly without studio-kits has no kits to
     /// install, so nothing is held back there.
     async fn research_kit_applies(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<bool> {
-        use crate::kit_registry::port::KitPresence;
-        let Ok(kits) = self.hub.get::<dyn KitPresence>() else {
+        use studio_kit_ports::claims::KitGate;
+        let Ok(kits) = self.hub.get::<dyn KitGate>() else {
             return Ok(true);
         };
         kits.applies(ctx, tenant, CONSTRUCTOR_RESEARCH_KIT)
@@ -3959,10 +3951,24 @@ impl EnvironmentService {
     /// removing the environment. The refusal is studio-kits' one shared
     /// `KIT_NOT_INSTALLED` (ADR-0071 §4).
     async fn require_research_kit(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<()> {
-        use crate::kit_registry::port::require_kit;
-        require_kit(&self.hub, ctx, tenant, CONSTRUCTOR_RESEARCH_KIT)
-            .await
-            .map_err(Refusal::Kit)
+        use studio_kit_ports::claims::{KIT_NOT_INSTALLED, KitGate};
+        match self.hub.get::<dyn KitGate>() {
+            Ok(gate) => gate
+                .require(ctx, tenant, CONSTRUCTOR_RESEARCH_KIT)
+                .await
+                .map_err(|refused| Refusal::Kit(Box::new(refused))),
+            // An assembly without studio-kits has no kits to install: only
+            // the deployment's switch holds it back.
+            Err(_) if studio_kit_ports::composition::kit_on(CONSTRUCTOR_RESEARCH_KIT) => Ok(()),
+            Err(_) => Err(Refusal::Precondition(
+                KIT_NOT_INSTALLED,
+                format!(
+                    "this comes with the kit `{CONSTRUCTOR_RESEARCH_KIT}`, which this deployment \
+                     does not run: its operator switches it on in the configuration \
+                     (`vendor.studio.kits`)"
+                ),
+            )),
+        }
     }
 
     /// The kit's Inbox source `deploy-failed` (`docs/design/studio-kits.md`
@@ -4770,8 +4776,8 @@ impl EnvironmentService {
             .await?;
         let queue = self
             .hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .ok();
         let mut ended = Vec::new();
@@ -4789,14 +4795,16 @@ impl EnvironmentService {
                 let state = match view.state {
                     // Between two attempts (a Research deploy hands its
                     // services' start over): still running, not back in line.
-                    crate::tasks::RunState::Queued if d.state == DeploymentState::Running => {
+                    studio_kit_ports::tasks::RunState::Queued
+                        if d.state == DeploymentState::Running =>
+                    {
                         DeploymentState::Running
                     }
-                    crate::tasks::RunState::Queued => DeploymentState::Queued,
-                    crate::tasks::RunState::Running => DeploymentState::Running,
-                    crate::tasks::RunState::Succeeded => DeploymentState::Succeeded,
-                    crate::tasks::RunState::Failed => DeploymentState::Failed,
-                    crate::tasks::RunState::Cancelled => DeploymentState::Cancelled,
+                    studio_kit_ports::tasks::RunState::Queued => DeploymentState::Queued,
+                    studio_kit_ports::tasks::RunState::Running => DeploymentState::Running,
+                    studio_kit_ports::tasks::RunState::Succeeded => DeploymentState::Succeeded,
+                    studio_kit_ports::tasks::RunState::Failed => DeploymentState::Failed,
+                    studio_kit_ports::tasks::RunState::Cancelled => DeploymentState::Cancelled,
                 };
                 if state != d.state {
                     d.state = state;

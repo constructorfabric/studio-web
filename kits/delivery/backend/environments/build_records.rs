@@ -43,7 +43,7 @@ impl OrgBuilds {
 
     /// `ctx`, acting in the organization.
     fn there(&self, ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
-        crate::org_scope::acting_in_org(ctx, self.org).map_err(|e| {
+        studio_kit_ports::org::acting_in_org(ctx, self.org).map_err(|e| {
             anyhow::anyhow!(
                 "the build records of organization {} cannot be reached: {e}",
                 self.org
