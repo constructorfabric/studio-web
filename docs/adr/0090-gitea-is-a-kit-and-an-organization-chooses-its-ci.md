@@ -61,7 +61,10 @@ What moves out of the core into the kit:
 The connection record, credstore, `url_guard`, the connector contract
 (`ConnectorDriver`) and the install-time "Installation Git" connection seeded
 from the deployment's Secret (ADR-0087 §1) stay in the core: they are
-"connections and secrets storage" (ADR-0079 §1).
+"connections and secrets storage" (ADR-0079 §1). Phase 2 departs from this
+for the seed: seeding the "Installation Git" connection from the Secret names
+Gitea's admin account and API, so it moved into the kit's gear with the rest
+of the Git space; the connection record it writes is still the core's.
 
 ### 2. Vendor code depends on the Gitea kit
 
