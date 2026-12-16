@@ -69,12 +69,17 @@ export interface Relations {
   includes: Related[];
   /** The pipelines that include a shared CI definition. */
   includedBy: Related[];
+  /** The services whose APIs it calls. */
+  calls: Related[];
+  /** What calls its APIs. */
+  calledBy: Related[];
 }
 
 /**
  * What node `id` depends on, what depends on it, what deploys it, what it
- * deploys, the infrastructure it needs (or the parts that need it) and the
- * shared CI definitions it includes (or the pipelines that include it).
+ * deploys, the infrastructure it needs (or the parts that need it), the
+ * shared CI definitions it includes (or the pipelines that include it) and
+ * the services it calls (or what calls it).
  */
 export function relations(map: DependencyMap, id: string): Relations {
   const byId = new Map(map.nodes.map((n) => [n.id, n]));
@@ -87,6 +92,8 @@ export function relations(map: DependencyMap, id: string): Relations {
     neededBy: [],
     includes: [],
     includedBy: [],
+    calls: [],
+    calledBy: [],
   };
   const push = (list: Related[], otherId: string, edge: MapEdge) => {
     const node = byId.get(otherId);
@@ -105,6 +112,9 @@ export function relations(map: DependencyMap, id: string): Relations {
     } else if (e.kind === 'includes') {
       if (e.from === id) push(out.includes, e.to, e);
       if (e.to === id) push(out.includedBy, e.from, e);
+    } else if (e.kind === 'calls') {
+      if (e.from === id) push(out.calls, e.to, e);
+      if (e.to === id) push(out.calledBy, e.from, e);
     }
   }
   return out;

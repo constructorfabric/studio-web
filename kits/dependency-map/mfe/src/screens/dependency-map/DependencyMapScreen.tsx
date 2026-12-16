@@ -6,7 +6,8 @@
  *
  * The summary comes from the first README (and a design document when the
  * README is short), with the overview under it: the project in a few lines.
- * Then each repository: what runs (services and apps), its libraries, and
+ * Then the architecture diagram (`ArchitectureDiagram`), or, in the list
+ * view, each repository: what runs (services and apps), its libraries, and
  * what builds and deploys them (charts, pipelines, compose files); then what
  * is shared across them: the CI definitions the pipelines include and the
  * infrastructure the parts need. Selecting a node opens its detail -- what
@@ -23,9 +24,9 @@ import { DependencyMapApiService } from '../../api/DependencyMapApiService';
 import type { DependencyMap, MapFile, MapNode } from '../../api/types';
 import { fileText, neighbours, placeText, relations, sections, shared, unsynced, type Related } from '../../model/map';
 import { useDependencyMapTranslations } from '../../i18n';
+import { ArchitectureDiagram } from './ArchitectureDiagram';
+import type { Text } from './text';
 import styles from './DependencyMapScreen.module.css';
-
-type Text = ReturnType<typeof useDependencyMapTranslations>['t'];
 
 // The gear's own sentence (a 404 names the project), not the transport's status line.
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
@@ -112,6 +113,7 @@ const MapView: React.FC<{
   const related = useMemo(() => neighbours(map, selected), [map, selected]);
   const parts = useMemo(() => sections(map), [map]);
   const common = useMemo(() => shared(map), [map]);
+  const [view, setView] = useState<'diagram' | 'list'>('diagram');
   const node = selected ? map.nodes.find((n) => n.id === selected) : undefined;
   const notRead = unsynced(map);
 
@@ -154,7 +156,22 @@ const MapView: React.FC<{
             {t('unsynced', { repos: notRead.map((r) => r.full_path).join(', ') })}
           </p>
         )}
-        {parts.map((s) => (
+        <div className={styles.views} role="group" aria-label={t('view_label')}>
+          {(['diagram', 'list'] as const).map((v) => (
+            <Button
+              key={v}
+              size="sm"
+              variant={view === v ? 'secondary' : 'ghost'}
+              aria-pressed={view === v}
+              data-view={v}
+              onClick={() => setView(v)}
+            >
+              {t(`view_${v}`)}
+            </Button>
+          ))}
+        </div>
+        {view === 'diagram' && <ArchitectureDiagram map={map} selected={selected} onSelect={onSelect} t={t} />}
+        {view === 'list' && parts.map((s) => (
           <section key={s.repository.dir} className={styles.repository} data-repository={s.repository.dir}>
             <div className={styles.repositoryHeader}>
               <h2 className={styles.repositoryTitle}>{s.repository.full_path}</h2>
@@ -176,7 +193,7 @@ const MapView: React.FC<{
             )}
           </section>
         ))}
-        {(common.ci.length > 0 || common.infrastructure.length > 0) && (
+        {view === 'list' && (common.ci.length > 0 || common.infrastructure.length > 0) && (
           <section className={styles.repository} data-shared>
             <div className={styles.repositoryHeader}>
               <h2 className={styles.repositoryTitle}>{t('shared')}</h2>
@@ -358,6 +375,8 @@ const Detail: React.FC<{ map: DependencyMap; node: MapNode; onSelect: (id: strin
       <RelatedList title={t('used_by')} items={r.usedBy} onSelect={onSelect} />
       <RelatedList title={t('deployed_by')} items={r.deployedBy} onSelect={onSelect} />
       <RelatedList title={t('deploys')} items={r.deploys} onSelect={onSelect} />
+      <RelatedList title={t('calls')} items={r.calls} onSelect={onSelect} />
+      <RelatedList title={t('called_by')} items={r.calledBy} onSelect={onSelect} />
       <RelatedList title={t('uses')} items={r.uses} onSelect={onSelect} />
       <RelatedList title={t('needed_by')} items={r.neededBy} onSelect={onSelect} />
       <RelatedList title={t('includes')} items={r.includes} onSelect={onSelect} />

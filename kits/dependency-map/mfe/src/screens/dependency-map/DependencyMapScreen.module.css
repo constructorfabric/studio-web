@@ -104,6 +104,11 @@
   background: var(--card);
 }
 
+.views {
+  display: flex;
+  gap: var(--space-1);
+}
+
 .overview {
   display: flex;
   flex-direction: column;

@@ -15,7 +15,7 @@ export type NodeKind =
   | 'ci-definition'
   /** A database, broker, cache or store the parts need (project-wide, `repo` empty). */
   | 'infrastructure';
-export type EdgeKind = 'contains' | 'depends-on' | 'deployed-by' | 'includes' | 'uses';
+export type EdgeKind = 'contains' | 'depends-on' | 'deployed-by' | 'includes' | 'uses' | 'calls';
 
 export interface MapFile {
   /** The project source's name. */
@@ -52,6 +52,8 @@ export interface MapEdge {
   to: string;
   kind: EdgeKind;
   via: string;
+  /** A `calls` edge guessed from the service's name alone, nothing saying it serves the path. */
+  inferred?: boolean;
 }
 
 export interface MapSummary {

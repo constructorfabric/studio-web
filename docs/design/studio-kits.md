@@ -1204,8 +1204,9 @@ Product page's Gears composition overview stays `project-product`'s.
   (`studio-kit-ports` 0.2.0): the file list, then at most 400 files per
   repository -- the README, workspace files, charts and compose files (with
   the `.env` beside), manifests, solutions, Dockerfiles, chart values,
-  `appsettings.json`, pipelines, documents, units' READMEs -- and the local
-  files the pipelines include. The map is kept per project while the synced
+  `appsettings.json`, launch settings, OpenAPI documents, pipelines,
+  documents, units' READMEs -- then the local files the pipelines include
+  and each front end's endpoint, URL and API files (`map::read_next`). The map is kept per project while the synced
   commits are unchanged.
 - **What it answers**: `GET /studio-dependency-map/v1/map?project_id=` --
   a summary from the first README (and a design document's overview), an
@@ -1215,7 +1216,8 @@ Product page's Gears composition overview stays `project-product`'s.
   `infrastructure`, each with its stack, what building it makes, how it is
   built and deployed, build and deploy files, environments, infrastructure,
   facts and external dependencies) and edges (`contains`, `depends-on`,
-  `deployed-by`, `includes`, `uses`, each with its `via`);
+  `deployed-by`, `includes`, `uses`, `calls`, each with its `via`, a call
+  guessed from a name `inferred`);
   `GET /studio-dependency-map/v1/node?project_id=&id=` -- one node, its edges
   and neighbours. Both are reads in `permissions.reads`: ADR-0086's share
   copies the map through the first (#1214). MCP: `dependency_map`,
@@ -1225,11 +1227,15 @@ Product page's Gears composition overview stays `project-product`'s.
   Amendment 1. A developer's harness (`local_harness.rs`, an ignored test)
   prints the map of local checkouts from JSON snapshots.
 - **The screen**: Project › Dependency map (order 22): the summary and the
-  overview, then per repository what runs, its libraries and what builds and
-  deploys them, then what is shared across the project (CI definitions,
-  infrastructure); a node's detail says what building it makes and how it is
+  overview, then the architecture diagram (`ArchitectureDiagram.tsx`,
+  `model/graph.ts`: a lane per repository and for the shared CI and the
+  infrastructure, boxes and links by kind with a legend, pan/zoom/fit,
+  filters; libraries collapsed, a large map drawing calls and dependencies
+  only until a part is selected) or, as the second view, the lists: per
+  repository what runs, its libraries and what builds and deploys them, then
+  what is shared. A node's detail says what building it makes and how it is
   built and deployed, and lists its files, environments, infrastructure and
-  relations, and its neighbours are highlighted.
+  relations (calls and called by included).
 
 ## 4. Additional context
 

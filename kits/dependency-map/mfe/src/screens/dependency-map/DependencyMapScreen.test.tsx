@@ -78,6 +78,7 @@ const MAP: DependencyMap = {
     { from: 'unit:shop:apps/web', to: 'unit:shop:packages/ui', kind: 'depends-on', via: 'package.json: @acme/ui' },
     { from: 'unit:shop:apps/web', to: 'chart:shop:deploy/web', kind: 'deployed-by', via: 'values image web' },
     { from: 'unit:shop:apps/web', to: 'infra:postgresql', kind: 'uses', via: 'package.json: pg' },
+    { from: 'unit:shop:apps/web', to: 'chart:shop:deploy/web', kind: 'calls', via: 'inferred: /api/web', inferred: true },
   ],
 };
 
@@ -91,9 +92,51 @@ describe('Project › Dependency map', () => {
     service.map = vi.fn(() => answer(MAP));
   });
 
-  it("draws the project's summary, its repositories and their parts", async () => {
+  it('draws the architecture first: lanes, boxes by kind, links, a legend; a box opens its detail', async () => {
+    render(<DependencyMapScreen />);
+    await screen.findByText('Acme Shop');
+    const diagram = document.querySelector('[data-architecture]') as HTMLElement;
+    expect(diagram).toBeTruthy();
+    expect(document.querySelector('[data-view="diagram"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('[data-repository="shop"]')).toBeNull();
+    expect(diagram.querySelector('[data-lane="lane:shop"]')?.textContent).toContain('acme/shop');
+    expect(diagram.querySelector('[data-lane="lane:infra"]')?.textContent).toContain('not_synced_short');
+    expect(diagram.querySelector('[data-lane="lane:ci"]')?.textContent).toContain('shared_ci');
+    // The library is collapsed into its repository's box.
+    expect(diagram.querySelector('[data-diagram-node="unit:shop:packages/ui"]')).toBeNull();
+    const libs = diagram.querySelector('[data-diagram-node="libraries:shop"]') as HTMLElement;
+    expect(libs.getAttribute('aria-label')).toContain('libraries_count');
+    // Links: the guessed call is marked; the part's own libraries wait for a selection.
+    expect(diagram.querySelector('[data-diagram-edge="unit:shop:apps/web|libraries:shop|depends-on"]')).toBeNull();
+    const call = diagram.querySelector('[data-diagram-edge="unit:shop:apps/web|chart:shop:deploy/web|calls"]') as HTMLElement;
+    expect(call.getAttribute('class')).toContain('inferred');
+    expect(diagram.querySelector('[data-legend]')?.textContent).toContain('edge_calls');
+    // A box opens the part's detail and keeps its neighbours bright.
+    fireEvent.click(diagram.querySelector('[data-diagram-node="unit:shop:apps/web"]') as Element);
+    expect(document.querySelector('[data-detail="unit:shop:apps/web"]')).toBeTruthy();
+    expect(diagram.querySelector('[data-diagram-edge="unit:shop:apps/web|libraries:shop|depends-on"]')).toBeTruthy();
+    const pg = diagram.querySelector('[data-diagram-node="infra:postgresql"]') as HTMLElement;
+    expect(pg.getAttribute('class')).not.toContain('dim');
+    // Opening the collapsed box shows the libraries.
+    fireEvent.click(libs);
+    expect(diagram.querySelector('[data-diagram-node="unit:shop:packages/ui"]')).toBeTruthy();
+    // A filter leaves a kind of link out (the selection, which shows all its links, cleared first).
+    fireEvent.click(diagram.querySelector('[data-diagram-node="unit:shop:apps/web"]') as Element);
+    fireEvent.click(diagram.querySelector('[data-filter-edge="calls"]') as Element);
+    expect(diagram.querySelector('[data-diagram-edge="unit:shop:apps/web|chart:shop:deploy/web|calls"]')).toBeNull();
+    // Zoom moves the drawing; Fit puts it back.
+    const drawing = () => diagram.querySelector('svg g[transform]')?.getAttribute('transform');
+    fireEvent.click(screen.getByLabelText('zoom_in'));
+    expect(drawing()).not.toBe('translate(0 0) scale(1)');
+    fireEvent.click(screen.getByText('fit'));
+    expect(drawing()).toBe('translate(0 0) scale(1)');
+  });
+
+  it("lists the project's summary, its repositories and their parts in the list view", async () => {
     render(<DependencyMapScreen />);
     expect(await screen.findByText('Acme Shop')).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-view="list"]') as Element);
+    expect(document.querySelector('[data-architecture]')).toBeNull();
     expect(screen.getByText('Acme Shop is an online store.')).toBeTruthy();
     expect(service.map).toHaveBeenCalledWith({ projectId: 'p1' });
     const shop = document.querySelector('[data-repository="shop"]') as HTMLElement;
@@ -116,7 +159,9 @@ describe('Project › Dependency map', () => {
 
   it('opens a part: how it is built and deployed, and what it is related to', async () => {
     render(<DependencyMapScreen />);
-    fireEvent.click(await screen.findByText('@acme/web'));
+    await screen.findByText('Acme Shop');
+    fireEvent.click(document.querySelector('[data-view="list"]') as Element);
+    fireEvent.click(screen.getByText('@acme/web'));
     const detail = document.querySelector('[data-detail="unit:shop:apps/web"]') as HTMLElement;
     expect(within(detail).getByText('shop › apps/web/Dockerfile')).toBeTruthy();
     expect(within(detail).getByText('shop › deploy/web/Chart.yaml')).toBeTruthy();
