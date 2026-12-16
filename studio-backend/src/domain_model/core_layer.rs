@@ -832,7 +832,7 @@ mod tests {
         assert_eq!(o.document(), &before);
     }
 
-    const REPORTS_KIT: &str = include_str!("../kit_registry/builtin/org-reports.kit.json");
+    const REPORTS_KIT: &str = include_str!("../../../kits/org-reports/kit.json");
 
     fn reports_overlay() -> crate::domain_model::kit_overlay::KitOverlay {
         let kit: Value = serde_json::from_str(REPORTS_KIT).unwrap();

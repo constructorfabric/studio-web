@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Plan } from '../../model/plan-model';
 import type { Report, ReportSource } from '../../model/reports-model';
 import type { RoadmapReport } from '../../model/roadmap-report';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
 
 // The roadmap's gears are the kit's DataGrid, which measures its header.
 stubResizeObserver();

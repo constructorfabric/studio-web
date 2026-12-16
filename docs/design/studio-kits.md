@@ -1295,6 +1295,36 @@ Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
   vendor-code's is not; the check is a layer every later core gear puts on
   the shared router.
 
+### 3.20 The Reports kit, partly out of the core
+
+Issue #1201. `kits/org-reports/` holds the kit's `kit.json` and its screen,
+`reports-mfe` (`mfe/`, Organization › Reports, built and tested with the
+shell SDK). Its gear, studio-reports, is still the core crate's module
+`src/reports` (listed in `assembly::core_kit_tests::KIT_GEARS`), because the
+core reaches it through more than the ports have yet. A crate of its own
+needs, beyond what the Costs kit added:
+
+- the components catalogue's roadmap board, as a port: `RoadmapCatalog`,
+  `unread_boards`, the board's card and readiness reading
+  (`components_catalog::{port, sdk, roadmap}`), which the Components kit
+  fills;
+- the scheduler (`scheduler::port::Schedules`, `ScheduleSpec`,
+  `ScheduleView`) for the hourly refresh;
+- organization-level domain objects (`domain_model::port::DomainObjects`,
+  `OwnedObject`, `StoredObject`, `TypeNeed`) for the report sources, with
+  the graph-storage store they move from (`graph_error`, `gts_inventory`,
+  `artifact_ingest::sdk::without_nul`) and `model_metadata::keeps_in_model`;
+- the people directory (`user_profile::AliasResolver`,
+  `OrganizationRoster`) for the plan's people links;
+- the GitHub connection's file read (`connectors::sdk::Connectors`) for the
+  plan file;
+- `idempotency` (the refresh's key) and `org_scope` (as the Costs kit
+  answers it in its own crate).
+
+The tasks port (`studio_kit_ports::tasks`) and the claimed-route check are
+there already. Switching the kit off already keeps the core starting: the
+gear stands down (`composition::stands_down`).
+
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the
