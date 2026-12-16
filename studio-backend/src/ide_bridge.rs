@@ -9,9 +9,10 @@
 
 // The port's types are `studio_kit_ports::ide`, which the IDE kit's crate
 // names; re-exported here, where the core always named them.
-pub use studio_kit_ports::ide::{
-    EditorNote, IdeBridge, IdeKitFile, IdeKitInstall, IdeKitInstalled, IdeRepository, IdeStatus,
-};
+pub use studio_kit_ports::ide::{EditorNote, IdeBridge, IdeKitFile, IdeKitInstall};
+// What only a test double of the bridge names.
+#[cfg(test)]
+pub use studio_kit_ports::ide::{IdeKitInstalled, IdeRepository, IdeStatus};
 
 /// Why there is no bridge to reach, in the words each caller used before the
 /// port: a build without the IDE kit's gear cannot grow one, a deployment that

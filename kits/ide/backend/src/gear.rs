@@ -106,7 +106,7 @@ impl Gear for StudioTheiaGear {
         // The core's IDE port: what studio-notify and studio-kits ask of it.
         ctx.client_hub()
             .register::<dyn studio_kit_ports::ide::IdeBridge>(Arc::new(
-                studio_kit_ports::ide::TheiaIdeBridge(client),
+                crate::ide_bridge::TheiaIdeBridge(client),
             ));
 
         self.service
