@@ -59,8 +59,8 @@ pub mod research {
 }
 pub use super::repository::{Repository, create_repository};
 pub use super::service::{
-    ConnectorService, GearRepositorySource, ModelKey, ModelKeyQuery, check_owned, connection_by_id,
-    holder_of_row, own_connection,
+    ConnectorService, GearRepositorySource, check_owned, connection_by_id, holder_of_row,
+    own_connection,
 };
 
 /// The connector-driver port (ADR-0079 §4): what a kit's gear needs to bring
@@ -83,24 +83,12 @@ pub mod drivers {
     /// a model gateway's asks for its API flavour and its model allow-list.
     #[allow(unused_imports)]
     pub use super::super::driver::{FieldKind, FormField, Holder};
-    pub use super::super::plugin::{register_driver, register_drivers};
-    pub(crate) use super::super::url_guard::HostRule;
+    pub use super::super::plugin::register_driver;
 
     /// A driver instance id a kit's plugin gear registers its driver under,
     /// and the submitted ones: the connector-driver port's
     /// (`studio_kit_ports::connectors`), where a kit's own crate names them.
     pub use studio_kit_ports::connectors::{DriverSlot, slots};
-
-    /// Where a connection of `driver` would point when `supplied` is typed
-    /// (`None`: the driver's default), or why it may not: the guard every
-    /// address passes, for a kit's driver to test its rule against.
-    #[cfg(test)]
-    pub fn resolve_base_url(
-        driver: &dyn ConnectorDriver,
-        supplied: Option<&str>,
-    ) -> anyhow::Result<String> {
-        super::super::service::resolve_base_url(driver, supplied)
-    }
 }
 
 /// Whose connection a tenant may use: an organization, and anything under

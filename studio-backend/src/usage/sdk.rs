@@ -21,7 +21,7 @@ use usage_collector_sdk::{UsageCollectorClientV1, UsageCollectorError};
 
 pub use super::port::UsageRecord;
 use super::types;
-pub use crate::metering::{Usage, UsageRecorder};
+pub use crate::metering::UsageRecorder;
 
 /// The recorder this gear registers for the metering port.
 pub fn recorder(hub: Arc<ClientHub>) -> Arc<dyn UsageRecorder> {

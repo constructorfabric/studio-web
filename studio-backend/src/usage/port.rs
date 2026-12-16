@@ -6,4 +6,4 @@
 //! [`super::sdk`]), one collector record per quantity — a call's input and
 //! output tokens are two — under the usage types in [`super::types`].
 
-pub use crate::metering::{Payer, Runtime, SESSION_ITEM, Source, TokenCounts, UsageRecord};
+pub use crate::metering::{Payer, SESSION_ITEM, Source, TokenCounts, UsageRecord};

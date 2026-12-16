@@ -147,7 +147,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::usage::port::{Payer, Runtime, TokenCounts};
+    use crate::metering::Runtime;
+    use crate::usage::port::{Payer, TokenCounts};
 
     fn call() -> UsageRecord {
         UsageRecord {
