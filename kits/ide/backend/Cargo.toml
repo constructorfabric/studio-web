@@ -25,11 +25,6 @@ name = "ide_kit"
 doctest = false
 
 [features]
-# On by default so `cargo test -p ide-kit` (from studio-backend, where this
-# crate is not a workspace member and `--features` is refused for it) tests
-# the gear; studio-backend takes the crate with `default-features = false`
-# and turns `bridge` on with its own `theia-bridge`.
-default = ["bridge"]
 # The studio-theia gear: control calls to a session's IDE, the event ingress,
 # the agent routes and MCP tools.
 bridge = []
