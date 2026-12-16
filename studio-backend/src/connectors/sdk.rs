@@ -90,7 +90,7 @@ pub mod drivers {
     pub use super::super::driver::{FieldKind, FormField, Holder};
     /// The plain HTTPS client every driver that calls its provider shares.
     pub(crate) use super::super::plugin::http_client;
-    pub use super::super::plugin::{register_driver, register_drivers};
+    pub use super::super::plugin::register_driver;
     pub(crate) use super::super::url_guard::HostRule;
 
     /// A driver instance id a kit's plugin gear registers its driver under,

@@ -81,6 +81,8 @@ test("every MFE package that names a singleton names a version inside the contra
       for (const [module, spec] of Object.entries(manifest[section] ?? {})) {
         const range = SHARED_SINGLETONS[module];
         if (range === undefined) continue;
+        // A library's peer may state the contract's range itself (the shell SDK does).
+        if (section === 'peerDependencies' && spec.trim() === range) continue;
         const version = pinned(spec);
         if (version === null || !satisfies(version, range)) {
           problems.push(`${rel(dir)}/package.json: ${section}.${module} ${spec} (the contract takes ${range})`);
