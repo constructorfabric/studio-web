@@ -320,6 +320,93 @@ const cookieOk = (req) => {
   return c.split(/;\s*/).some((kv) => kv === `${COOKIE}=${TOKEN}`);
 };
 
+// ── A stale cookie heals through the portal ──────────────────────────────
+// A relaunch keeps the session's address and mints a new token, so every tab
+// opened before it holds a cookie the gate no longer accepts. Its socket.io
+// client used to get a 403 every ~11 s, forever: no answer the server gives
+// makes socket.io reload the page, and a reload without `?token=` is refused
+// too. Only the portal has the new token (the launch answers it in the URL).
+//
+// So the page is told, and goes back to the portal:
+//  - Theia's index page gets one small script (WATCH_SCRIPT, injected below)
+//    that asks CHECK_PATH every WATCH_INTERVAL_MS while the tab is visible,
+//    and when the tab comes back or the network returns.
+//  - CHECK_PATH, the socket.io requests and the websocket upgrade answer a
+//    stale cookie with 401 and `X-Studio-Session: expired`, a signal nothing
+//    else in the chain sends (the proxy's own errors are 404/502/503).
+//  - On that signal the script reloads the frame onto the gate's address.
+//    The gate answers the expired page, and the portal, which hears its frame
+//    load without the IDE answering, asks for the session again: the launch
+//    is idempotent and answers the address with the current `?token=`.
+//    Opened outside the portal, the page sends the browser to the portal.
+const EXPIRED_HEADER = "X-Studio-Session";
+const CHECK_PATH = "/__studio_session_check__";
+const WATCH_PATH = "/__studio_session_watch__.js";
+const WATCH_INTERVAL_MS = 30000;
+const WATCH_SCRIPT = `(function () {
+  if (window.__studioSessionWatch) return;
+  window.__studioSessionWatch = true;
+  var busy = false;
+  function check() {
+    if (busy || document.hidden) return;
+    busy = true;
+    fetch("${CHECK_PATH.slice(1)}", { cache: "no-store", credentials: "same-origin" }).then(
+      function (r) {
+        busy = false;
+        if (r.status === 401 && r.headers.get("${EXPIRED_HEADER}") === "expired") location.replace("./");
+      },
+      function () { busy = false; }
+    );
+  }
+  setInterval(check, ${WATCH_INTERVAL_MS});
+  window.addEventListener("online", check);
+  document.addEventListener("visibilitychange", check);
+})();
+`;
+const pathnameOf = (url) => {
+  try {
+    return new URL(url, "http://x").pathname;
+  } catch (e) {
+    return "";
+  }
+};
+// socket.io's long-polling requests; the websocket upgrade has its own handler.
+const socketIo = (req) => pathnameOf(req.url).includes("/socket.io/");
+// Theia's index page, the one document the watch script goes into.
+const indexPage = (req) => req.method === "GET" && ["/", "/index.html"].includes(pathnameOf(req.url));
+const answerExpired = (res) => {
+  res.writeHead(401, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    [EXPIRED_HEADER]: "expired",
+  });
+  res.end(JSON.stringify({ error: "session_expired", detail: "Open this session from the Studio portal." }));
+};
+// The page a navigation without a valid cookie lands on. In the portal's
+// frame it waits: the portal reopens the frame with a fresh token. Opened on
+// its own under the portal's `/studio/{id}/` mount, it goes to the portal.
+const expiredPage = () => `<!doctype html><meta charset="utf-8">
+<title>Constructor Studio — session token required</title>
+<h3>403 — session token required</h3>
+<p id="m">Open this session from the Studio portal.</p>
+<script>
+(function () {
+  var m = document.getElementById("m");
+  if (window.top !== window) {
+    m.textContent = "This IDE session was restarted. The Studio portal is reopening it…";
+  } else if (/^\\/studio\\//.test(location.pathname)) {
+    m.innerHTML = 'This IDE session was restarted. <a href="/">Open it again from the Studio portal</a>.';
+    setTimeout(function () { location.replace("/"); }, 3000);
+  }
+})();
+</script>`;
+// Puts the watch script into Theia's index page, before `</head>`.
+const withWatch = (html) => {
+  const tag = `<script src="${WATCH_PATH.slice(1)}"></script>`;
+  const at = html.search(/<\/head>/i);
+  return at === -1 ? html + tag : html.slice(0, at) + tag + html.slice(at);
+};
+
 // /studio-api calls carrying their own Authorization header skip the cookie
 // gate: they originate from Theia's NODE backend (the ai-openai provider has
 // no browser cookie jar) and the Studio gateway authenticates the bearer
@@ -396,6 +483,17 @@ http
       res.writeHead(204, { "Cache-Control": "no-store" });
       return res.end();
     }
+    // The watch script holds nothing of the session: served without a cookie,
+    // so a page whose cookie went stale can still load it.
+    if (req.method === "GET" && req.url === WATCH_PATH) {
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache" });
+      return res.end(WATCH_SCRIPT);
+    }
+    if (pathnameOf(req.url) === CHECK_PATH) {
+      if (!cookieOk(req)) return answerExpired(res);
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
     if (!controlApiOk(req) && !bearerApiOk(req) && !webviewShellOk(req) && !sameOriginWorkerOk(req) && !cookieOk(req)) {
       const url = new URL(req.url, "http://x");
       if (url.searchParams.get("token") === TOKEN) {
@@ -411,10 +509,9 @@ http
         });
         return res.end();
       }
-      res.writeHead(403, { "Content-Type": "text/html; charset=utf-8" });
-      return res.end(
-        "<h3>403 — session token required</h3><p>Open this session from the Studio portal.</p>",
-      );
+      if (socketIo(req)) return answerExpired(res);
+      res.writeHead(403, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      return res.end(expiredPage());
     }
     let target = { ...(controlV2(req) ? CONTROL_V2 : TARGET), path: req.url };
     if (GW && req.url.startsWith("/studio-api/")) {
@@ -441,11 +538,29 @@ http
           }),
       );
     }
+    // The index page is read whole to take the watch script, so it is asked
+    // for uncompressed. Only with a token: without one nothing goes stale.
+    const watch = !!TOKEN && !controlV2(req) && indexPage(req);
+    const headers = { ...req.headers };
+    if (watch) delete headers["accept-encoding"];
     const up = http.request(
-      { ...target, method: req.method, headers: req.headers },
+      { ...target, method: req.method, headers },
       (r) => {
-        res.writeHead(r.statusCode, r.headers);
-        r.pipe(res);
+        const html = /^text\/html/i.test(String(r.headers["content-type"] || ""));
+        if (!watch || r.statusCode !== 200 || !html || r.headers["content-encoding"]) {
+          res.writeHead(r.statusCode, r.headers);
+          return r.pipe(res);
+        }
+        const chunks = [];
+        r.on("data", (chunk) => chunks.push(chunk));
+        r.on("error", () => res.destroy());
+        r.on("end", () => {
+          const body = withWatch(Buffer.concat(chunks).toString("utf8"));
+          const out = { ...r.headers, "content-length": Buffer.byteLength(body) };
+          delete out["transfer-encoding"];
+          res.writeHead(r.statusCode, out);
+          res.end(body);
+        });
       },
     );
     up.on("error", () => {
@@ -476,7 +591,15 @@ http
     // Theia is still writing. Without a listener on both, that reset is an
     // unhandled 'error' that kills the gate, and the session stays dead.
     socket.on("error", () => {});
-    if (!cookieOk(req)) return socket.destroy();
+    // Refused with the same signal as the socket.io requests, not a bare
+    // close, so the refusal reads as a stale session at every hop.
+    if (!cookieOk(req)) {
+      return socket.end(
+        "HTTP/1.1 401 Unauthorized\r\n" +
+          `${EXPIRED_HEADER}: expired\r\nCache-Control: no-store\r\n` +
+          "Content-Length: 0\r\nConnection: close\r\n\r\n",
+      );
+    }
     const up = net.connect(TARGET.port, TARGET.host, () => {
       let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
       for (let i = 0; i < req.rawHeaders.length; i += 2)

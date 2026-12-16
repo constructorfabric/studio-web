@@ -182,7 +182,13 @@ pub struct StudioSessionConfig {
     pub port_range_start: u16,
     #[serde(default = "default_port_end")]
     pub port_range_end: u16,
-    /// Stop sessions older than this (seconds). 0 disables the reaper.
+    /// Stop sessions older than this (seconds), whether a browser has one
+    /// open or not: the hard cap. 0 disables it.
+    ///
+    /// Twelve hours by default, a working day with room to spare. It used to
+    /// be four, which stopped sessions people were working in and left every
+    /// open tab on a token the relaunch had replaced. A session nobody has
+    /// open is stopped much sooner by `idle_session_secs`.
     #[serde(default = "default_max_session_secs")]
     pub max_session_secs: u64,
     /// Stop a session no browser has had open for this long (seconds). 0
@@ -191,14 +197,28 @@ pub struct StudioSessionConfig {
     /// The portal starts a project's session before anyone asks for the IDE —
     /// when the project or its Specs tab is opened — so the IDE is up by the
     /// time someone clicks a document. Most of those are never opened, and
-    /// without this each would hold its Pod for `max_session_secs`. The
-    /// session reports how long it has gone without a browser itself (the
-    /// control API's `getRuntimeStatus`): this backend may run several
-    /// replicas, and the IDE's traffic is the one thing none of them sees
-    /// all of. A session that cannot say — no control API, an image from
-    /// before it reported this — is left to `max_session_secs`.
+    /// without this each would hold its Pod for `max_session_secs`.
+    ///
+    /// Two witnesses say how long a session has gone without a browser. A
+    /// Kubernetes session is reached only through this backend's IDE proxy,
+    /// and the chart runs one replica while sessions are on, so the proxy's
+    /// record (`presence.rs`) answers for it: an open websocket or a request
+    /// within this window keeps it, and nothing for the whole window stops
+    /// it. Otherwise the session reports it itself (the control API's
+    /// `getRuntimeStatus`, with the bridge on). A session neither can speak
+    /// for (a Docker one without the bridge, or any right after this process
+    /// started) is left to `max_session_secs`.
     #[serde(default = "default_idle_session_secs")]
     pub idle_session_secs: u64,
+    /// How long the IDE proxy lets a spliced websocket go with no byte moving
+    /// either way, or a write to one side stay blocked, before it closes both
+    /// sides (seconds). 0 never closes one.
+    ///
+    /// Theia's socket.io pings every 30 s, so a healthy socket is never quiet
+    /// for long. A browser that stopped reading used to leave its pair open
+    /// for good: the session side's FIN queued behind megabytes nobody read.
+    #[serde(default = "default_ide_proxy_ws_idle_secs")]
+    pub ide_proxy_ws_idle_secs: u64,
     /// How long a listing of the runtime's sessions is reused before the next
     /// read asks the driver again.
     ///
@@ -319,6 +339,7 @@ impl Default for StudioSessionConfig {
             port_range_end: default_port_end(),
             max_session_secs: default_max_session_secs(),
             idle_session_secs: default_idle_session_secs(),
+            ide_proxy_ws_idle_secs: default_ide_proxy_ws_idle_secs(),
             registry_ttl_secs: default_registry_ttl_secs(),
             git_mode: default_git_mode(),
             agent_secrets: default_agent_secrets(),
@@ -424,10 +445,13 @@ fn default_session_memory_limit() -> String {
     "2Gi".to_string()
 }
 fn default_max_session_secs() -> u64 {
-    4 * 3600
+    12 * 3600
 }
 fn default_idle_session_secs() -> u64 {
     15 * 60
+}
+fn default_ide_proxy_ws_idle_secs() -> u64 {
+    120
 }
 fn default_registry_ttl_secs() -> u64 {
     3
