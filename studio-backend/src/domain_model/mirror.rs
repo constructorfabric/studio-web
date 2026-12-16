@@ -654,16 +654,28 @@ impl DomainMirror {
 
 /// The rows for written nodes: live domain objects to upsert, and the ids of
 /// those now marked deleted.
+///
+/// One row per key, the batch's last write of it winning, the order the graph
+/// applied them in. A key twice in one `INSERT … ON CONFLICT DO UPDATE` fails the whole
+/// statement ("cannot affect row a second time"), and the mirror then
+/// withdraws the tenant: every query goes back to the graph and the next read
+/// starts a full refill.
 fn object_rows(tenant: Uuid, nodes: &[NodeUpsert]) -> (Vec<object::Model>, Vec<String>) {
+    let mut seen = HashSet::new();
     let mut live = Vec::new();
     let mut gone = Vec::new();
-    for n in nodes.iter().filter(|n| is_object_type(&n.type_id)) {
+    for n in nodes.iter().rev().filter(|n| is_object_type(&n.type_id)) {
+        if !seen.insert(n.node_key.as_str()) {
+            continue;
+        }
         if is_live(&n.payload) {
             live.push(row_of(tenant, &n.type_id, &n.node_key, n.payload.clone()));
         } else {
             gone.push(n.node_key.clone());
         }
     }
+    live.reverse();
+    gone.reverse();
     (live, gone)
 }
 

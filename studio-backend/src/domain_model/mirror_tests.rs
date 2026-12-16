@@ -23,7 +23,7 @@ use super::super::query::{Outcome, Query};
 use super::super::service::DomainModelService;
 use super::super::store::{DomainStore, InMemoryDomainStore};
 use super::super::validate::ValidateMode;
-use super::{DomainMirror, FillState, IndexedDomainStore, fill_tenant};
+use super::{DomainMirror, FillState, IndexedDomainStore, fill_tenant, object_rows};
 
 static MIGRATED: OnceCell<String> = OnceCell::const_new();
 
@@ -1815,4 +1815,49 @@ async fn folds_answer_the_same_without_rows_over_several_scopes() {
             {"key": ["2026-06-01"], "count": 1, "sum": {"version": 10}, "max": {"created_at": "2026-06-02T00:00:00Z"}},
         ])
     );
+}
+
+fn upsert(type_id: &str, key: &str, payload: Value) -> NodeUpsert {
+    NodeUpsert {
+        expected_version: None,
+        type_id: type_id.to_string(),
+        node_key: key.to_string(),
+        name: None,
+        payload,
+    }
+}
+
+/// A key written twice in one batch is one row, the later write's: Postgres
+/// refuses a key twice in one `ON CONFLICT DO UPDATE`, and that refusal used
+/// to withdraw the whole tenant's read model.
+#[test]
+fn a_key_twice_in_one_batch_is_one_row_the_last_write_winning() {
+    let tenant = Uuid::new_v4();
+    let ty = "gts.cf.studio.domain.thing.v1~";
+    let (live, gone) = object_rows(
+        tenant,
+        &[
+            upsert(ty, "a", json!({"n": 1})),
+            upsert(ty, "b", json!({"n": 1})),
+            upsert(ty, "a", json!({"n": 2})),
+            upsert(ty, "c", json!({"n": 1})),
+            upsert(ty, "c", json!({"_deleted": true})),
+            upsert(ty, "d", json!({"_deleted": true})),
+            upsert(ty, "d", json!({"n": 3})),
+            upsert("gts.cf.studio.meta.other.v1~", "a", json!({"n": 9})),
+        ],
+    );
+    let rows: Vec<(String, Value)> = live
+        .into_iter()
+        .map(|r| (r.instance_id, r.payload))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("b".to_string(), json!({"n": 1})),
+            ("a".to_string(), json!({"n": 2})),
+            ("d".to_string(), json!({"n": 3})),
+        ]
+    );
+    assert_eq!(gone, vec!["c".to_string()]);
 }
