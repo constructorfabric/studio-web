@@ -87,7 +87,7 @@ This table maps non-functional requirements from PRD to specific design/architec
 | `cpt-studio-nfr-credential-isolation` | No secret in a session, a browser or a response | `cpt-studio-component-llm-proxy`, `cpt-studio-component-connector`, `cpt-studio-component-session` | The proxy attaches the provider key server-side; connections return the credstore reference; the session receives Git credentials through an inline credential helper | `test-theia-session-gate` job (`theia/docker/git-credentials.test.mjs`) and `test-backend` in `studio-delivery.yml` |
 | `cpt-studio-nfr-tenant-isolation` | Every allow stays in the caller's tenant subtree | `cpt-studio-component-authz-plugin` | The tenant clamp is AND-ed with every role-path allow | Unit tests in `studio-backend/src/studio_authz_plugin/mod.rs` |
 | `cpt-studio-nfr-durable-work` | Runs, schedules, events and credentials survive a restart | `cpt-studio-component-tasks`, `cpt-studio-component-scheduler`, `cpt-studio-component-events`, `cpt-studio-component-credstore-pg` | Each keeps its state in its own PostgreSQL database | Store tests against the shared test PostgreSQL (`test_pg.rs`), e.g. `credstore_pg/store_tests.rs`, `studio_events/store_tests.rs` |
-| `cpt-studio-nfr-session-bounds` | Four-hour lifetime, bounded ports | `cpt-studio-component-session` | `reap_task.rs` collects expired sessions; the Docker driver allocates from the configured port range | `test-backend` job |
+| `cpt-studio-nfr-session-bounds` | Twelve-hour cap, idle stop, bounded ports | `cpt-studio-component-session` | `reap_task.rs` collects expired sessions; the Docker driver allocates from the configured port range | `test-backend` job |
 | `cpt-studio-nfr-list-pagination` | One paging contract | `cpt-studio-component-api-contract` | `pagination.rs` parses `offset`/`limit` for every list | `api_contract` drift test |
 
 #### Key ADRs
@@ -328,7 +328,7 @@ The IDE is a running container with a checkout, credentials and an agent runtime
 
 ##### Responsibility scope
 
-`studio-backend/src/studio_session/`: launch, list, reach and stop sessions (`/studio-session/v1/sessions`), lease desktop sessions (`/studio-session/v1/desktop-sessions`, ADR-0027), proxy the IDE for the Kubernetes driver (`/studio-session/v1/ide/{id}/…`), reap after four hours or, with `theia_control_enabled`, after `idle_session_secs` idle (15 min by default) as a scheduled `session.reap` run, wait for a launch to be ready as a `session.await_ready` run, adopt sessions by label after a restart, mint the gate token and the S2S token. Drivers `docker.rs` and `k8s.rs`.
+`studio-backend/src/studio_session/`: launch, list, reach and stop sessions (`/studio-session/v1/sessions`), lease desktop sessions (`/studio-session/v1/desktop-sessions`, ADR-0027), proxy the IDE for the Kubernetes driver (`/studio-session/v1/ide/{id}/…`), reap after twelve hours, or after `idle_session_secs` (15 min by default) without a browser as the IDE proxy or, with `ide_control_enabled`, the session reports it, as a scheduled `session.reap` run, wait for a launch to be ready as a `session.await_ready` run, adopt sessions by label after a restart, mint the gate token and the S2S token. Drivers `docker.rs` and `k8s.rs`.
 
 ##### Responsibility boundaries
 

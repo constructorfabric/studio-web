@@ -57,7 +57,7 @@ when the heartbeats stop.
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-studio-nfr-session-bounds` | Four-hour lifetime, bounded ports | `cpt-studio-component-session-reaper`, `SessionService::allocate_port` | `max_session_secs` (14400 by default) and `idle_session_secs` (900) are enforced by the `session.reap` run; the Docker driver allocates from `port_range_start`–`port_range_end` (41000–41099) | `studio_session` unit tests in the `test-backend` job |
+| `cpt-studio-nfr-session-bounds` | Twelve-hour cap, idle stop, bounded ports | `cpt-studio-component-session-reaper`, `SessionService::allocate_port` | `max_session_secs` (43200 by default) and `idle_session_secs` (900) are enforced by the `session.reap` run; the Docker driver allocates from `port_range_start`–`port_range_end` (41000–41099) | `studio_session` unit tests in the `test-backend` job |
 | `cpt-studio-nfr-credential-isolation` | No secret in a browser or an API response | `cpt-studio-component-session` | Repository tokens are resolved from credstore under the caller's identity and reach the container only as environment for its credential helper; provider keys are not injected (ADR-0030); no response carries a token except the session's own gate token in its URL | `test-theia-session-gate` job (`theia/docker/git-credentials.test.mjs`) |
 
 #### Key ADRs
@@ -314,8 +314,11 @@ project's session before anyone asks for the IDE.
 `reap_task.rs`, task type `session.reap`, fired by the platform schedule
 `session-reaper` (`*/5 * * * *`) that `platform_schedules()` asks
 `studio-scheduler` for. One pass lists the runtime through the driver and stops
-every session older than `max_session_secs` and, with the bridge on, every one
-the session itself reports idle (`getRuntimeStatus`) for `idle_session_secs`.
+every session older than `max_session_secs` (a hard cap, browser or not) and
+every one without a browser for `idle_session_secs`. For a Kubernetes session
+the IDE proxy's record answers that (`presence.rs`: an open websocket or a
+request within the window keeps it); otherwise, with the bridge on, the session
+itself reports it (`getRuntimeStatus`).
 The run's result counts `expired`, `idle`, `stopped` and `failed`.
 
 ##### Responsibility boundaries

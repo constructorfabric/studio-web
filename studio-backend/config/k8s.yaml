@@ -1311,6 +1311,14 @@ gears:
       # then opened counts as idle since it started (Helm
       # backend.sessions.idleSeconds). 0 never stops one for being idle.
       idle_session_secs: ${STUDIO_SESSION_IDLE_SECS:-900}
+      # Stop any session this old, in seconds, whether a browser has it open
+      # or not: the hard cap (Helm backend.sessions.maxSessionSeconds). 0:
+      # never.
+      max_session_secs: ${STUDIO_SESSION_MAX_SECS:-43200}
+      # Close both sides of a proxied IDE websocket when no byte moves either
+      # way, or one side stops reading, for this long, in seconds (Helm
+      # backend.sessions.proxyWsIdleSeconds). 0: never.
+      ide_proxy_ws_idle_secs: ${STUDIO_IDE_PROXY_WS_IDLE_SECS:-120}
       # Keep /workspace on a per-workspace PersistentVolumeClaim instead of
       # an emptyDir. Off by default: it turns session scratch space into
       # cluster storage that outlives the session, and nothing reclaims a

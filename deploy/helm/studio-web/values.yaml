@@ -536,6 +536,13 @@ backend:
     # Seconds before a session no browser has open is stopped, including one the
     # portal started on project open that nobody opened. Empty: 900. 0: never.
     idleSeconds: ""
+    # Seconds before any session is stopped, browser or not: the hard cap.
+    # Empty: 43200 (12 h). 0: never.
+    maxSessionSeconds: ""
+    # Seconds a proxied IDE websocket may go with no byte moving, or with one
+    # side not reading, before the backend closes both sides. Empty: 120.
+    # 0: never.
+    proxyWsIdleSeconds: ""
     prepull:
       enabled: false
       replicas: 3

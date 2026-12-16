@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::access::{NotReachable, TermsPending, WorkspaceAccess};
 use super::config::StudioSessionConfig;
 use super::driver::{AdoptedSession, LaunchSpec, LocalBind, SessionAddress, SessionDriver};
+use super::presence::{BrowserPresence, Presence};
 
 const SESSION_LABEL: &str = "cf.studio.session";
 const WS_LABEL: &str = "cf.studio.workspace_id";
@@ -328,6 +329,10 @@ pub struct SessionService {
     pull_notify: tokio::sync::Notify,
     /// How the reaper learns a session has gone without a browser.
     activity: Arc<dyn SessionActivity>,
+    /// The browser traffic the IDE proxy has passed, per session: the
+    /// reaper's other witness, and the one that sees every Kubernetes session
+    /// whatever its IDE (see `presence.rs`).
+    presence: Arc<BrowserPresence>,
     /// One launch at a time per session id. The portal starts a project's
     /// session in the background when the project is opened, and the person
     /// may click Open IDE before that answer is back: two creates racing for
@@ -342,7 +347,7 @@ pub struct SessionService {
     admission: std::sync::Mutex<Option<(crate::admission::Admission, Uuid)>>,
 }
 
-fn now_secs() -> u64 {
+pub(super) fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -370,10 +375,24 @@ impl SessionService {
             model_names: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
+            presence: Arc::new(BrowserPresence::since(now_secs())),
             launching: std::sync::Mutex::new(HashMap::new()),
             #[cfg(test)]
             admission: std::sync::Mutex::new(None),
         })
+    }
+
+    /// What the IDE proxy records of each session's browsers.
+    pub fn presence(&self) -> &Arc<BrowserPresence> {
+        &self.presence
+    }
+
+    /// How long the IDE proxy lets a spliced websocket go without a byte
+    /// moving, or a write stay blocked, before it closes both sides; `None`
+    /// when `ide_proxy_ws_idle_secs` is 0.
+    pub fn proxy_ws_idle(&self) -> Option<Duration> {
+        (self.cfg.ide_proxy_ws_idle_secs != 0)
+            .then(|| Duration::from_secs(self.cfg.ide_proxy_ws_idle_secs))
     }
 
     /// The lock one session's launches take turns on (see `launching`).
@@ -1868,8 +1887,9 @@ impl SessionService {
         Ok(out)
     }
 
-    /// One reaping pass: stop every session past `max_session_secs`, and
-    /// every one no browser has had open for `idle_session_secs`.
+    /// One reaping pass: stop every session past `max_session_secs` (a hard
+    /// cap: a browser on it does not save it), and every one no browser has
+    /// had open for `idle_session_secs`.
     ///
     /// The list comes from the **driver**, not from this process's session map.
     /// That map only holds what this replica launched, plus what it adopted when
@@ -1885,7 +1905,10 @@ impl SessionService {
     /// driver refuses to stop is counted in [`ReapOutcome::failed`] and left
     /// for the next pass.
     pub async fn reap_expired(&self) -> anyhow::Result<ReapOutcome> {
-        let idle_reaping = self.cfg.idle_session_secs != 0 && self.cfg.ide_control_enabled;
+        // Idle is told by either witness: the IDE proxy's record of a
+        // Kubernetes session's browsers (always), or the session's own report
+        // (with the bridge on).
+        let idle_reaping = self.cfg.idle_session_secs != 0;
         if self.cfg.max_session_secs == 0 && !idle_reaping {
             return Ok(ReapOutcome::default());
         }
@@ -1918,13 +1941,32 @@ impl SessionService {
         // boot — so a younger one cannot have been idle long enough anyway.
         let mut idle = Vec::new();
         if idle_reaping {
-            let old_enough = now.saturating_sub(self.cfg.idle_session_secs);
+            let window = self.cfg.idle_session_secs;
+            let old_enough = now.saturating_sub(window);
             for session in rest {
                 if !session.running
-                    || session.control_token.is_empty()
                     || session.created_at_epoch_secs == 0
                     || session.created_at_epoch_secs > old_enough
                 {
+                    continue;
+                }
+                // A Kubernetes session is reached only through the IDE proxy,
+                // so the proxy's record answers first: an open websocket or a
+                // recent request keeps it, whatever the IDE reports; nothing
+                // for the whole window stops it. Only a record too young to
+                // tell (this process just started) falls through to the IDE.
+                if matches!(session.address, SessionAddress::Service { .. }) {
+                    let id = session_id_for_owner(session.workspace_id, session.owner.as_deref());
+                    match self.presence.presence(id, now, window) {
+                        Presence::Attached => continue,
+                        Presence::Away => {
+                            idle.push(session);
+                            continue;
+                        }
+                        Presence::Unknown => {}
+                    }
+                }
+                if !self.cfg.ide_control_enabled || session.control_token.is_empty() {
                     continue;
                 }
                 // Only an IDE that reports it is asked (ADR-0080): one that
@@ -1961,6 +2003,7 @@ impl SessionService {
                     // Drop it from the cache too, so a listing still inside
                     // its TTL does not keep offering a session that is gone.
                     self.cache_forget(id).await;
+                    self.presence.forget(id);
                 }
                 Err(e) => {
                     outcome.failed += 1;
@@ -2911,6 +2954,126 @@ mod tests {
         let outcome = service.reap_expired().await.expect("the pass runs");
         assert_eq!(outcome.stopped, 0);
         assert_eq!(idle.asked.load(Ordering::SeqCst), 0);
+    }
+
+    // ── The proxy's witness ───────────────────────────────────────────────
+    //
+    // A Kubernetes session is reached only through the IDE proxy, which
+    // records its browsers (`presence.rs`). That record decides first.
+
+    /// A Kubernetes session an hour old, reached through the proxy.
+    fn proxied_an_hour_old(workspace: Uuid) -> AdoptedSession {
+        AdoptedSession {
+            address: SessionAddress::Service {
+                host: "studio-session.test.svc".into(),
+                port: 3003,
+            },
+            ..an_hour_old(workspace)
+        }
+    }
+
+    /// A service whose proxy has been watching for a day: long enough to
+    /// say a session nothing passed for is idle.
+    fn watched_for_a_day(
+        session: AdoptedSession,
+        idle: Arc<Idle>,
+        cfg: StudioSessionConfig,
+    ) -> (Arc<SessionService>, Arc<FakeRuntime>) {
+        let runtime = FakeRuntime::with(vec![session]);
+        let service = SessionService::with_activity(cfg, runtime.clone(), idle);
+        service.presence().backdate(super::now_secs() - 86_400);
+        (service, runtime)
+    }
+
+    /// No browser traffic for the whole window stops it, with no bridge to ask.
+    #[tokio::test]
+    async fn a_proxied_session_nothing_passed_for_is_stopped_without_the_bridge() {
+        let idle = Idle::says(None);
+        let cfg = StudioSessionConfig {
+            ide_control_enabled: false,
+            ..config()
+        };
+        let (service, _) = watched_for_a_day(
+            proxied_an_hour_old(Uuid::from_u128(0xE1)),
+            idle.clone(),
+            cfg,
+        );
+        let outcome = service.reap_expired().await.expect("the pass runs");
+        assert_eq!((outcome.idle, outcome.stopped), (1, 1));
+        assert_eq!(idle.asked.load(Ordering::SeqCst), 0);
+    }
+
+    /// A request through the proxy within the window keeps it, whatever the
+    /// IDE says, and the IDE is not asked.
+    #[tokio::test]
+    async fn a_proxied_session_with_recent_traffic_is_kept() {
+        let ws = Uuid::from_u128(0xE2);
+        let idle = Idle::says(Some(3600));
+        let (service, _) = watched_for_a_day(proxied_an_hour_old(ws), idle.clone(), config());
+        service
+            .presence()
+            .touch(session_id_for(ws), super::now_secs() - 60);
+        let outcome = service.reap_expired().await.expect("the pass runs");
+        assert_eq!((outcome.idle, outcome.stopped), (0, 0));
+        assert_eq!(idle.asked.load(Ordering::SeqCst), 0);
+    }
+
+    /// An open websocket keeps it however long it has been quiet.
+    #[tokio::test]
+    async fn a_proxied_session_with_a_browser_attached_is_kept() {
+        let ws = Uuid::from_u128(0xE3);
+        let (service, _) =
+            watched_for_a_day(proxied_an_hour_old(ws), Idle::says(Some(3600)), config());
+        let _socket = service
+            .presence()
+            .attach(session_id_for(ws), super::now_secs() - 7_200);
+        let outcome = service.reap_expired().await.expect("the pass runs");
+        assert_eq!((outcome.idle, outcome.stopped), (0, 0));
+    }
+
+    /// Right after this process started, the proxy cannot tell: the IDE's
+    /// own report decides, as before.
+    #[tokio::test]
+    async fn a_proxy_too_young_to_tell_leaves_it_to_the_ide() {
+        for (answer, stopped) in [(Some(3600), 1), (None, 0)] {
+            let runtime = FakeRuntime::with(vec![proxied_an_hour_old(Uuid::from_u128(0xE4))]);
+            let service = SessionService::with_activity(config(), runtime, Idle::says(answer));
+            let outcome = service.reap_expired().await.expect("the pass runs");
+            assert_eq!(outcome.stopped, stopped, "{answer:?}");
+        }
+    }
+
+    /// `max_session_secs` is a hard cap: a browser on it does not save it.
+    #[tokio::test]
+    async fn the_maximum_age_stops_a_session_with_a_browser_attached() {
+        let ws = Uuid::from_u128(0xE5);
+        let old = AdoptedSession {
+            created_at_epoch_secs: super::now_secs() - 13 * 3600,
+            ..proxied_an_hour_old(ws)
+        };
+        let (service, runtime) = watched_for_a_day(old, Idle::says(Some(0)), config());
+        let _socket = service
+            .presence()
+            .attach(session_id_for(ws), super::now_secs());
+        let outcome = service.reap_expired().await.expect("the pass runs");
+        assert_eq!((outcome.expired, outcome.stopped), (1, 1));
+        assert!(!runtime.is_running(&format!("pod-{ws}")).await);
+    }
+
+    /// A working day fits under the default cap; the old four hours did not.
+    #[tokio::test]
+    async fn a_proxied_session_in_use_for_a_working_day_is_kept() {
+        let ws = Uuid::from_u128(0xE6);
+        let day = AdoptedSession {
+            created_at_epoch_secs: super::now_secs() - 9 * 3600,
+            ..proxied_an_hour_old(ws)
+        };
+        let (service, _) = watched_for_a_day(day, Idle::says(Some(0)), config());
+        let _socket = service
+            .presence()
+            .attach(session_id_for(ws), super::now_secs());
+        let outcome = service.reap_expired().await.expect("the pass runs");
+        assert_eq!((outcome.expired, outcome.idle, outcome.stopped), (0, 0, 0));
     }
 
     /// Whether the IDE answers is the one thing the runtime cannot report, so

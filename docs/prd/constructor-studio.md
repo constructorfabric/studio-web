@@ -730,7 +730,7 @@ The system **MUST** keep runs, schedules, the event sequence and credential valu
 
 The system **MUST** bound each IDE session in time and in port range.
 
-- **Threshold**: a session lives four hours before the reaper collects it; Docker sessions bind loopback ports 41000–41099 (`PRODUCT.md`, Operating Context).
+- **Threshold**: a session lives at most twelve hours, and fifteen minutes once no browser has it open, before the reaper collects it; Docker sessions bind loopback ports 41000–41099 (`PRODUCT.md`, Operating Context).
 - **Rationale**: A running session costs a container.
 - **Architecture Allocation**: See DESIGN.md § NFR Allocation for how this is realized
 

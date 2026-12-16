@@ -1,4 +1,5 @@
-//! The `session.reap` task: stop IDE sessions past their maximum age.
+//! The `session.reap` task: stop IDE sessions past their maximum age, or
+//! without a browser for `idle_session_secs`.
 //!
 //! ## Why this one moved
 //!
@@ -41,7 +42,7 @@ pub const TASK_TYPE: &str = "session.reap";
 /// How often the platform schedule fires it.
 ///
 /// Five minutes rather than the old minute: a session's maximum age is measured
-/// in hours (four, by default), so reaping one up to five minutes late is not a
+/// in hours (twelve, by default), so reaping one up to five minutes late is not a
 /// difference anybody can perceive — and this asks the container runtime for a
 /// full listing every time it runs.
 pub const CRON: &str = "*/5 * * * *";

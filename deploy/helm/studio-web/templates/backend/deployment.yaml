@@ -483,6 +483,18 @@ spec:
               value: {{ .Values.backend.sessions.idleSeconds | toString | quote }}
             {{- end }}
             {{- end }}
+            {{- if not (kindIs "invalid" .Values.backend.sessions.maxSessionSeconds) }}
+            {{- if ne (toString .Values.backend.sessions.maxSessionSeconds) "" }}
+            - name: STUDIO_SESSION_MAX_SECS
+              value: {{ .Values.backend.sessions.maxSessionSeconds | toString | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if not (kindIs "invalid" .Values.backend.sessions.proxyWsIdleSeconds) }}
+            {{- if ne (toString .Values.backend.sessions.proxyWsIdleSeconds) "" }}
+            - name: STUDIO_IDE_PROXY_WS_IDLE_SECS
+              value: {{ .Values.backend.sessions.proxyWsIdleSeconds | toString | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.backend.sessions.extraEnv }}
             {{- $entries := list }}
             {{- range $name, $value := . }}
