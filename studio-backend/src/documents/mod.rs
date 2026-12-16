@@ -51,7 +51,7 @@ mod review_guide;
 mod review_store;
 pub mod sdk;
 mod service;
-pub(crate) mod sources_flight;
+mod sources_flight;
 mod spec_model;
 mod spec_rows;
 mod spec_texts;

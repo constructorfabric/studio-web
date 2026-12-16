@@ -364,7 +364,7 @@ fn sources(counted: &Arc<Counted>) -> Sources {
         signals: Some(counted.clone()),
         roster: None,
         phases: None,
-        kept: crate::documents::sources_flight::FlightCache::new(super::ROLLUPS_KEPT_FOR),
+        kept: crate::flight_cache::FlightCache::new(super::ROLLUPS_KEPT_FOR),
     }
 }
 
