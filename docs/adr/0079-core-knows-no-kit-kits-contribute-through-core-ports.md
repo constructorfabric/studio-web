@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-11-25
 ---
 
@@ -8,7 +8,7 @@ date: 2026-11-25
 
 **ID**: `cpt-studio-adr-core-knows-no-kit`
 
-Status: **proposed** · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
+Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
 
 ## Table of Contents
 
@@ -25,6 +25,7 @@ Status: **proposed** · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-
   - [6. Partner kits are services beside Studio](#6-partner-kits-are-services-beside-studio)
   - [7. Where today's gears go](#7-where-todays-gears-go)
 - [Migration order](#migration-order)
+- [Amendment 1: accepted, with the kit decisions of 2026-12-15](#amendment-1-accepted-with-the-kit-decisions-of-2026-12-15)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 
@@ -252,6 +253,39 @@ MCP tools, claims), and reaches the core only through the ports of §4.
    (`project::ProjectConfigs`, a project's owner and sources;
    `project::SourceHistory`, a source's authors from this server's checkout),
    each taking a caller and ids, so ADR-0070's layers fit behind them.
+
+## Amendment 1: accepted, with the kit decisions of 2026-12-15
+
+Date: 2026-12-16 · Epic #1197 (wave 0) · #1200, #1201, #1202 · Accepts this record.
+Narrows §6 and adds to §7.
+
+- **§6, narrowed** (decision 1). A partner's kit with a backend runs beside Studio only
+  as a platform kit: a platform administrator installs it, and one shared instance
+  serves the installation (ADR-0077 Amendment 1). A kit an organization adds for itself
+  ships no backend until per-organization backends are taken up.
+- **§4's ports are the published contract** (decision 2). `studio-kit-ports` is released
+  as a tag of this repository, `studio-kit-ports-v<version>`, and a kit in its own
+  repository depends on it as a git dependency pinned to that tag. Semver as Cargo reads
+  0.x: a change a kit must adapt to raises the minor, an addition or a fix the patch (the
+  crate's `CHANGELOG.md`). The shell's side is the shell SDK on GitHub Packages
+  (`shell-sdk-v<version>`), and `kit.json` names the Studio range. No registry.
+- **The ports are shaped for layers** (decision 3). Every port takes a caller and ids and
+  names no store, so ADR-0070's layered model (Amendment 1 there) fits behind them; a kit
+  contributes its model as its own layer through the domain-model port.
+- **§7, added.** `dependency-map` is a kit in its own folder too: `kits/dependency-map/`,
+  the crate in `backend/` on `studio-kit-ports` (ADR-0088, #1220).
+
+**Implemented** (2026-12-16): migration steps 1–5; step 6 for Vendor code
+(self-contained since #1199), Spec graph (#1180), M&A due diligence and Dependency map.
+`studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; the MCP-registration port
+(`mcp::ToolSet`, `mcp::Instruction`) is in 0.1.0. The domain-model port
+(`studio_kit_ports::model`, #1252), the kit-runtime port and the project ports are in
+0.2.0, which is not tagged yet. The kit registry names no kit (#1198), and the core-kit allowlist is empty.
+
+**Pending:** a kit crate taken as a git dependency pinned to a tag and switched on by
+`vendor.studio.kits`, and the Studio range checked at load (#1200, #1155); built-in kits
+out of `studio-backend/src/` and `mfe_packages`, one per change (#1201); a kit gear
+beside Studio (#1202).
 
 ## Consequences
 
