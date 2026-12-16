@@ -70,6 +70,12 @@ kit's own crate keeping its records and auditing as the core does:
 - `git::GitSpaces`, `git::GitSpace`: an organization's Git space, opened as
   Studio (filled by the core's studio-connector).
 
+For the runtime kits' crates (#1201, wave 3):
+
+- `cli`: `CliCommand`, the command-line port (a `studio-backend` subcommand
+  a kit brings, run before the configuration is read), moved from the core
+  (which re-exports it). The crate now depends on `clap` 4.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

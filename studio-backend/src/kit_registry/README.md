@@ -294,7 +294,7 @@ This README is what you need to work in the directory.
   organization ∪ its own), for an organization base ∪ its own, as
   `GET /installed-kits` answers. studio-environments asks it for
   `constructor-research` (levels organization and project, opt-in, a
-  compiled-in `builtin/constructor-research.kit.json`): the project's answer
+  compiled-in `kits/constructor-research/kit.json`): the project's answer
   before a build, deploy or rollback or a project's own Research environment,
   the organization's before an organization's Research environment or its
   Research projects/hardware listing (400 `failed_precondition`,

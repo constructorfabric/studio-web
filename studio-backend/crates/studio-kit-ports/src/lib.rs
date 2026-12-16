@@ -11,6 +11,8 @@
 //!   kit's [`audit::AuditRecorder`];
 //! - [`claims`]: the core's check of a kit's claimed write routes
 //!   ([`claims::RouteClaims`]);
+//! - [`cli`]: a `studio-backend` subcommand a kit brings
+//!   ([`cli::CliCommand`]), run before the configuration is read;
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),
 //!   the API domain it serves ([`composition::ApiDomain`]), and whether it
 //!   starts in this deployment ([`composition::gear_on`],
@@ -55,6 +57,7 @@
 pub mod access;
 pub mod audit;
 pub mod claims;
+pub mod cli;
 pub mod composition;
 pub mod git;
 pub mod mcp;

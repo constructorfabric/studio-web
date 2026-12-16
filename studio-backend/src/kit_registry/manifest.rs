@@ -1000,7 +1000,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // The project types come in the wizard's order: Gears, Constructor
     // Research, M&A due diligence, Vendor code.
     include_str!("builtin/gears-project.kit.json"),
-    include_str!("builtin/constructor-research.kit.json"),
+    // Its folder is `kits/constructor-research/` (the Research emulator).
+    include_str!("../../../kits/constructor-research/kit.json"),
     // An organization within the platform's limits (ADR-0085): fills the
     // core's admission port; opt-in, extends Costs.
     include_str!("builtin/quotas.kit.json"),

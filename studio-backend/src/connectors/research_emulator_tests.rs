@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 
 use super::super::oauth::{OAuthClient, Pkce};
 use super::*;
-use crate::research_emulator::{Timings, spawn_for_tests};
+use constructor_research_kit::{Timings, spawn_for_tests};
 
 const CALLBACK: &str = "https://studio.example/connections/oauth/callback";
 
@@ -559,7 +559,7 @@ async fn a_key_is_refused_a_route_research_keeps_from_keys_and_without_the_licen
 
 /// How many files went up to the desk (the desk's lock, written again by
 /// every attempt, is not one), and how many images Research was asked for.
-fn uploads_and_builds(emu: &crate::research_emulator::Shared) -> (usize, usize) {
+fn uploads_and_builds(emu: &constructor_research_kit::Shared) -> (usize, usize) {
     let st = emu.state_for_tests();
     let puts = st
         .calls

@@ -29,6 +29,11 @@
 //!
 //! The process is separate from the server (`studio-backend run`) and needs
 //! no profile, database or Keycloak.
+//!
+//! The Constructor Research kit's crate (`kits/constructor-research/backend/`,
+//! ADR-0079 §7, #1201): it names the core only through `studio_kit_ports`,
+//! and brings its command through the command-line port
+//! (`studio_kit_ports::cli::CliCommand`).
 
 mod oidc;
 mod pages;
@@ -153,7 +158,7 @@ pub struct Emulator {
     signer: oidc::Signer,
 }
 
-pub(crate) type Shared = Arc<Emulator>;
+pub type Shared = Arc<Emulator>;
 
 impl Emulator {
     pub fn new(cfg: Config) -> anyhow::Result<Shared> {
@@ -173,8 +178,8 @@ impl Emulator {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    #[cfg(test)]
-    pub(crate) fn state_for_tests(&self) -> std::sync::MutexGuard<'_, State> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn state_for_tests(&self) -> std::sync::MutexGuard<'_, State> {
         self.lock()
     }
 
@@ -187,7 +192,7 @@ impl Emulator {
     }
 
     /// The requests the restricted gateway would have refused, for tests.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn off_list_calls(&self) -> Vec<String> {
         self.lock()
             .calls
@@ -230,7 +235,7 @@ fn content_range(v: &str) -> Option<(usize, usize, usize)> {
 // The constructor-research kit's command, through the core's command-line
 // port (ADR-0079 §4): a process of its own, no profile, no database.
 inventory::submit! {
-    crate::CliCommand {
+    studio_kit_ports::cli::CliCommand {
         order: 30,
         command,
         run: run_command,
@@ -274,7 +279,7 @@ pub async fn run(args: &Args) -> anyhow::Result<()> {
 }
 
 /// The emulator on a free local port, for tests: its public URL.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub async fn spawn_for_tests(timings: Timings) -> (String, Shared) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let public_url = format!("http://{}", listener.local_addr().unwrap());

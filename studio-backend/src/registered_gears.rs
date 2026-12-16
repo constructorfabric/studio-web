@@ -26,6 +26,7 @@ use usage_collector as _;
 // Kits whose backend is a crate of its own (ADR-0079, #1158), linked by path
 // until it is published from the kit's repository. The crate names the core
 // only through `studio_kit_ports`.
+use constructor_research_kit as _; // `research-emulator`: a stand-in for Constructor Research (command-line port)
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service

@@ -68,7 +68,6 @@ mod quotas; // studio-quotas: the quotas kit's gear, counting an organization's 
 mod registered_gears;
 mod reports; // studio-reports: report definitions, sources and drawing (ADR-0033)
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
-mod research_emulator; // `research-emulator`: a stand-in for Constructor Research until Studio can reach one (ADR-0049)
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
 mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
@@ -189,20 +188,9 @@ enum Commands {
 }
 
 /// A command a kit's gear brings to the `studio-backend` command line, the
-/// command-line port (ADR-0079 §4): registered in the gear's own module with
-/// `inventory::submit! { crate::CliCommand { … } }`. It runs before the
-/// configuration is read: no profile, no database, no listener (the build
-/// Job's steps).
-pub(crate) struct CliCommand {
-    /// Where it is listed among the kits' commands, lowest first.
-    pub order: u16,
-    /// The command as clap reads it: its name, arguments and help.
-    pub command: fn() -> clap::Command,
-    /// Run it with what was parsed.
-    pub run: fn(&clap::ArgMatches) -> Result<()>,
-}
-
-inventory::collect!(CliCommand);
+/// command-line port (ADR-0079 §4): `studio_kit_ports::cli::CliCommand`,
+/// re-exported where it was.
+pub(crate) use studio_kit_ports::cli::CliCommand;
 
 /// The `studio-backend` command line: parse it and run what it asks for.
 pub async fn run_cli() -> Result<()> {
