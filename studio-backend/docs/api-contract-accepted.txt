@@ -3690,6 +3690,11 @@ response	GET /studio-documents/v1/spec-pipeline	items.bound.conforms	bool	option
 response	GET /studio-documents/v1/spec-pipeline	items.bound.id	String	always
 response	GET /studio-documents/v1/spec-pipeline	items.bound.name	String	always
 response	GET /studio-documents/v1/spec-pipeline	items.bound.status	String	optional
+response	GET /studio-documents/v1/spec-pipeline	items.history	Vec<{}>	always
+response	GET /studio-documents/v1/spec-pipeline	items.history.conforms	bool	optional
+response	GET /studio-documents/v1/spec-pipeline	items.history.id	String	always
+response	GET /studio-documents/v1/spec-pipeline	items.history.name	String	always
+response	GET /studio-documents/v1/spec-pipeline	items.history.status	String	optional
 response	GET /studio-documents/v1/spec-pipeline	items.proposed	Vec<{}>	always
 response	GET /studio-documents/v1/spec-pipeline	items.proposed.conforms	bool	optional
 response	GET /studio-documents/v1/spec-pipeline	items.proposed.id	String	always
@@ -6257,6 +6262,7 @@ response	GET /studio-organizations/v1/rollups	items.specs	u32	optional
 response	GET /studio-organizations/v1/rollups	items.specs_authored	u32	optional
 response	GET /studio-organizations/v1/rollups	items.specs_checked	u32	optional
 response	GET /studio-organizations/v1/rollups	items.specs_failing	u32	optional
+response	GET /studio-organizations/v1/rollups	items.specs_history	u32	optional
 response	GET /studio-organizations/v1/rollups	items.team	u32	optional
 response	GET /studio-organizations/v1/rollups	total	u32	always
 response	GET /studio-organizations/v1/vendor	vendor	bool	always

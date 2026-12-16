@@ -103,6 +103,10 @@ pub struct SpecSummary {
     pub checked: u32,
     /// Of the checked, the ones that do not conform.
     pub failing: u32,
+    /// Decided repository files a spec layout keeps as history (an OpenSpec
+    /// archive, `documents::classify::is_history_path`): bound and shown,
+    /// never among `specs`, so none of the other numbers counts them.
+    pub history: u32,
 }
 
 /// How much of the artifact graph belongs to one scope.

@@ -32,6 +32,7 @@ fn finished() -> PathFacts {
             bound: 75,
             needs_review: 0,
             not_scanned: 0,
+            history: 0,
         }),
         model: Some(ModelFacts {
             documents: 75,
@@ -103,6 +104,7 @@ fn the_steps_word_what_is_left() {
         bound: 74,
         needs_review: 1,
         not_scanned: 0,
+        history: 0,
     });
     let s = &project_path(&f)[1];
     assert_eq!(
@@ -111,6 +113,23 @@ fn the_steps_word_what_is_left() {
             StepState::Current,
             "74 of 75 documents typed (1 need review).",
             "specs"
+        )
+    );
+
+    // History (an OpenSpec archive) is told apart and is not a document to type.
+    let mut f = finished();
+    f.specs = Some(SpecQueues {
+        bound: 75,
+        needs_review: 0,
+        not_scanned: 0,
+        history: 140,
+    });
+    let s = &project_path(&f)[1];
+    assert_eq!(
+        (s.state, s.status.as_str()),
+        (
+            StepState::Done,
+            "75 of 75 documents typed. 140 kept as history."
         )
     );
 
@@ -220,6 +239,7 @@ fn path() -> PathFacts {
             bound: 10,
             needs_review: 0,
             not_scanned: 0,
+            history: 0,
         }),
         model: Some(ModelFacts {
             documents: 10,

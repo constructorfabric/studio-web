@@ -497,6 +497,23 @@ async fn a_workspaces_projects_are_counted_together_as_one_by_one() {
     )
     .await
     .unwrap();
+    // An OpenSpec archive: decided by its layout, history, never a spec.
+    let archived = |node: &str, project: Option<Uuid>, state: &str| {
+        let mut b = bound(node, project, state, None);
+        b.path = format!("openspec/changes/archive/2026-01-01-{node}/proposal.md");
+        b
+    };
+    data.upsert_bindings(
+        &ctx(),
+        &[
+            archived("h1", Some(p1), "confirmed"),
+            archived("h2", Some(p1), "manual"),
+            archived("h3", None, "confirmed"),
+            archived("h4", Some(p2), "detected"),
+        ],
+    )
+    .await
+    .unwrap();
     let mut written = doc(ws, Some(p1), "P1 spec", "body", 1);
     written.conforms = false;
     data.upsert_doc(&ctx(), written).await.unwrap();
@@ -516,8 +533,9 @@ async fn a_workspaces_projects_are_counted_together_as_one_by_one() {
         .expect("the model holds them");
     assert_eq!(
         counting.asked.load(Ordering::SeqCst),
-        2,
-        "one aggregate per type for every project, not two reads per project"
+        3,
+        "three aggregates for every project (bindings, decided bindings by path, \
+         documents), not reads per project"
     );
 
     for p in projects {
@@ -530,9 +548,13 @@ async fn a_workspaces_projects_are_counted_together_as_one_by_one() {
             .await
             .unwrap();
         let expected = summary(
-            bindings
-                .iter()
-                .map(|b| (BindingState::parse(&b.state).unwrap(), b.conforms)),
+            bindings.iter().map(|b| {
+                (
+                    BindingState::parse(&b.state).unwrap(),
+                    b.conforms,
+                    super::classify::is_history_path(&b.path),
+                )
+            }),
             docs.iter().map(|d| d.conforms),
         );
         let got = super::service::project_documents_of(&groups, p);
@@ -540,9 +562,21 @@ async fn a_workspaces_projects_are_counted_together_as_one_by_one() {
         assert_eq!(got.specs, Some(expected), "{p}");
     }
     let p1_counts = super::service::project_documents_of(&groups, p1);
-    assert_eq!(p1_counts.bindings, Some(4), "its three and the workspace's");
+    assert_eq!(
+        p1_counts.bindings,
+        Some(7),
+        "its five and the workspace's two"
+    );
+    let p1_specs = p1_counts.specs.expect("p1 counted");
+    // w1, a1, a3 and the two documents it sees; never the archive.
+    assert_eq!((p1_specs.specs, p1_specs.history), (5, 3));
+    let p2_specs = super::service::project_documents_of(&groups, p2)
+        .specs
+        .expect("p2 counted");
+    // An undecided archived file is no history yet, as a guess is no spec.
+    assert_eq!((p2_specs.specs, p2_specs.history), (3, 1));
     let p3_counts = super::service::project_documents_of(&groups, p3);
-    assert_eq!(p3_counts.bindings, Some(1), "only the workspace's");
+    assert_eq!(p3_counts.bindings, Some(2), "only the workspace's two");
 }
 
 // ── An owner moved before a row type existed ──────────────────────────────

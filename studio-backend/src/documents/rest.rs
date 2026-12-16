@@ -8884,7 +8884,8 @@ pub struct SpecRowDto {
     /// `some` ("cites no other document") passed its gate and counts nothing.
     pub findings: u32,
     /// Which queues this row is in, out of `not-scanned`, `needs-review`,
-    /// `bound` and `not-documents`.
+    /// `bound`, `history` and `not-documents`. A decided file a spec layout
+    /// keeps as history (an OpenSpec archive) is in `history`, never `bound`.
     ///
     /// Carried per row rather than left to the caller to work out: which queue
     /// a row belongs in is the rule this endpoint exists to own, and a second
@@ -8900,7 +8901,8 @@ pub struct SpecRowDto {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SpecCountDto {
-    /// `not-scanned`, `needs-review`, `bound`, `not-documents` or `all`.
+    /// `not-scanned`, `needs-review`, `bound`, `history`, `not-documents` or
+    /// `all`. `bound` never counts history.
     pub queue: String,
     pub count: u32,
 }
@@ -8963,6 +8965,10 @@ pub struct PipelineRowDto {
     /// The bindings the scanner only proposed. Shown, and deliberately NOT in
     /// `total`.
     pub proposed: Vec<PipelineEntryDto>,
+    /// Decided bindings a spec layout keeps as history (an OpenSpec archive).
+    /// Shown, and NOT in `bound`, `total` or `valid`: a record of work already
+    /// done is not coverage.
+    pub history: Vec<PipelineEntryDto>,
     /// Nothing of this type and nothing proposed — the only state that
     /// honestly reads "not started".
     pub untouched: bool,
@@ -9270,6 +9276,7 @@ async fn list_spec_pipeline(
             authored: r.authored.into_iter().map(entry_dto).collect(),
             bound: r.bound.into_iter().map(entry_dto).collect(),
             proposed: r.proposed.into_iter().map(entry_dto).collect(),
+            history: r.history.into_iter().map(entry_dto).collect(),
             untouched: r.untouched,
             valid: r.valid,
             total: r.total,
@@ -11924,7 +11931,9 @@ pub fn register_routes(
              WHAT COUNTS AS COVERAGE is the rule to read twice. `bound` is repository files a \
              PERSON decided the type of; `proposed` is files the scanner only thinks are that \
              type. Both are shown, and only `bound` and `authored` are in `total` — folding a \
-             guess in would report coverage the project has not agreed to. `untouched` means \
+             guess in would report coverage the project has not agreed to. `history` is decided \
+             files a spec layout keeps as history (an OpenSpec archive): shown apart and never \
+             in `bound`, `total` or `valid`. `untouched` means \
              nothing of the type exists and nothing has been proposed, which is the only state \
              that honestly reads `not started`.\n\n\
              `valid` counts those of `total` that passed their type's checks. A document nobody \

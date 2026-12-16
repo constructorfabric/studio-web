@@ -204,8 +204,14 @@ and specs are bound `confirmed` by `convention` like live ones and shown,
 marked as history; they are a record, not the project's current specs. The
 mark is read from the path (`classify::is_history_path`), never stored, and
 travels on the binding and the Specs row (`history: true`). History is not
-counted among a source's specs (`/specs-per-source` counts it apart, as
-`history`), is not analysed by a sync, keeps no template check (`conforms`
+counted among specs anywhere: `/specs-per-source` counts it apart, as
+`history`; the projects' rollup (`SpecSummary`, the projects table's and the
+overview's spec counts) counts it as `history` (`specs_history` on the
+rollup row); the Specs queues put it in `history`, never `bound`, so the
+project path's "N of M documents typed" leaves it out; `/spec-pipeline` lists
+it per type as `history`, outside `bound`, `total` and `valid`; and the
+automatic pipeline's Specs step says "N bound …, M kept as history". It is not
+analysed by a sync, keeps no template check (`conforms`
 stays empty, so an old proposal never reads as failing), does not satisfy a
 journey stage's required type, and is not read into the spec model or a
 capability's sources. A history type the catalogue lacks is "not a spec"
@@ -330,7 +336,7 @@ not two lists merged by eye.
 `spec_rows.rs`: `/spec-rows` folds bindings, authored documents and the
 ingested files (`artifact_ingest::port::ArtifactFiles`) into rows with an
 `origin` (`repository` or `authored`) and the queues each row is in
-(`not-scanned`, `needs-review`, `bound`, `not-documents`). Each row also
+(`not-scanned`, `needs-review`, `bound`, `history`, `not-documents`). Each row also
 carries its review summary — `checked_at` and `findings`, folded from the
 recorded `spec_finding` verdicts by the same rule as the rollup's
 `open_findings` — the binding's `confidence` and the repository's

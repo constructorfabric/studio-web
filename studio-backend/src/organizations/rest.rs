@@ -1224,8 +1224,13 @@ pub struct RollupDto {
     /// on pull requests under review. Null when no repository could say.
     pub open_comments: Option<u32>,
     /// Projects: specs — repository files bound to a type, and documents
-    /// written in Studio.
+    /// written in Studio. History (an OpenSpec archive) is never among them:
+    /// see `specs_history`.
     pub specs: Option<u32>,
+    /// Projects: repository files bound to a type that a spec layout keeps
+    /// as history (an OpenSpec archive). Not in `specs` or any other spec
+    /// count.
+    pub specs_history: Option<u32>,
     /// Projects: of the specs, the ones written in Studio.
     pub specs_authored: Option<u32>,
     /// Projects: of the specs, the ones with a validation verdict.
@@ -1302,6 +1307,7 @@ fn rollup_dto(r: super::rollups::Rollup) -> RollupDto {
         specs_authored: r.specs.map(|s| s.authored),
         specs_checked: r.specs.map(|s| s.checked),
         specs_failing: r.specs.map(|s| s.failing),
+        specs_history: r.specs.map(|s| s.history),
         pulls_open: pulls.map(|p| p.open),
         pulls_merged: pulls.map(|p| p.merged),
         pull_days: pulls.map(|p| p.days.clone()),

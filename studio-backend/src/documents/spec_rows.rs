@@ -221,6 +221,9 @@ pub enum Filter {
     NotScanned,
     NeedsReview,
     Bound,
+    /// Decided repository files a spec layout keeps as history (an OpenSpec
+    /// archive): listed, never among `Bound`, so no count of specs takes them.
+    History,
     NotDocuments,
     All,
 }
@@ -232,10 +235,11 @@ impl Filter {
     // second question rather than a part of the same answer.
 
     /// Every queue except `All`, which is the total rather than a queue.
-    const QUEUES: [Filter; 4] = [
+    const QUEUES: [Filter; 5] = [
         Filter::NotScanned,
         Filter::NeedsReview,
         Filter::Bound,
+        Filter::History,
         Filter::NotDocuments,
     ];
 
@@ -244,6 +248,7 @@ impl Filter {
             Filter::NotScanned => "not-scanned",
             Filter::NeedsReview => "needs-review",
             Filter::Bound => "bound",
+            Filter::History => "history",
             Filter::NotDocuments => "not-documents",
             Filter::All => "all",
         }
@@ -267,16 +272,20 @@ pub fn in_filter(row: &SpecRow, filter: Filter) -> bool {
         }
         // An authored document is bound by construction: somebody picked the
         // type before writing a word.
-        Filter::Bound => {
-            row.origin == Origin::Authored
-                || matches!(
-                    row.state,
-                    Some(BindingState::Confirmed) | Some(BindingState::Manual)
-                )
-        }
+        Filter::Bound => row.origin == Origin::Authored || (decided(row) && !row.history),
+        // A record of work already done: bound by its layout, never a spec.
+        Filter::History => row.origin == Origin::Repository && decided(row) && row.history,
         Filter::NotDocuments => row.state == Some(BindingState::NotADocument),
         Filter::All => true,
     }
+}
+
+/// A repository file somebody (or its layout) settled the type of.
+fn decided(row: &SpecRow) -> bool {
+    matches!(
+        row.state,
+        Some(BindingState::Confirmed) | Some(BindingState::Manual)
+    )
 }
 
 /// Which queues a row is in.
@@ -310,13 +319,16 @@ pub fn counts(rows: &[SpecRow]) -> Vec<(Filter, u32)> {
 /// core's rollup counts port (ADR-0079).
 pub use crate::organizations::port::SpecSummary;
 
-/// Fold `(state, verdict)` per binding and the verdict per authored document.
+/// Fold `(state, verdict, history)` per binding and the verdict per authored
+/// document.
 ///
 /// An authored document always carries a verdict (its column is a `bool`), so
-/// it always counts as checked — the same reading [`rows`] gives it.
+/// it always counts as checked — the same reading [`rows`] gives it. A decided
+/// binding on a history path (an OpenSpec archive) is counted in `history`
+/// alone: it is a record of work already done, not one of the project's specs.
 #[must_use]
 pub fn summary(
-    bindings: impl IntoIterator<Item = (BindingState, Option<bool>)>,
+    bindings: impl IntoIterator<Item = (BindingState, Option<bool>, bool)>,
     authored: impl IntoIterator<Item = bool>,
 ) -> SpecSummary {
     let mut out = SpecSummary::default();
@@ -329,9 +341,14 @@ pub fn summary(
             }
         }
     };
-    for (state, conforms) in bindings {
+    let mut history = 0;
+    for (state, conforms, is_history) in bindings {
         if matches!(state, BindingState::Confirmed | BindingState::Manual) {
-            count(conforms);
+            if is_history {
+                history += 1;
+            } else {
+                count(conforms);
+            }
         }
     }
     let mut written = 0;
@@ -340,6 +357,7 @@ pub fn summary(
         written += 1;
     }
     out.authored = written;
+    out.history = history;
     out
 }
 
@@ -517,6 +535,10 @@ pub struct PipelineRow {
     /// Repository files the scanner THINKS are this type, still unconfirmed.
     /// Counted apart: a guess is not coverage.
     pub proposed: Vec<PipelineEntry>,
+    /// Decided repository files of this type a spec layout keeps as history
+    /// (an OpenSpec archive). Shown apart and never coverage: an archived
+    /// proposal is not the project's PRD.
+    pub history: Vec<PipelineEntry>,
     /// Nothing of this type exists and nothing has been proposed — the only
     /// state that honestly reads "not started".
     pub untouched: bool,
@@ -564,6 +586,7 @@ pub fn pipeline(
 
             let mut bound = Vec::new();
             let mut proposed = Vec::new();
+            let mut history = Vec::new();
             for b in bindings {
                 if b.type_key.as_deref() != Some(ty.key.as_str()) {
                     continue;
@@ -579,7 +602,9 @@ pub fn pipeline(
                     conforms: b.conforms,
                     status: None,
                 };
-                if b.state.settled() {
+                if b.state.settled() && b.history {
+                    history.push(entry);
+                } else if b.state.settled() {
                     if b.conforms == Some(true) {
                         valid += 1;
                     }
@@ -594,10 +619,13 @@ pub fn pipeline(
                 type_key: ty.key.clone(),
                 type_name: ty.name.clone(),
                 type_description: ty.description.clone(),
+                // History alone leaves a type untouched: nothing the project
+                // holds now is of it.
                 untouched: authored_entries.is_empty() && bound.is_empty() && proposed.is_empty(),
                 authored: authored_entries,
                 bound,
                 proposed,
+                history,
                 valid,
                 total,
             }
@@ -759,6 +787,28 @@ mod tests {
     }
 
     #[test]
+    fn decided_history_is_in_its_own_queue_never_bound() {
+        // An OpenSpec archive: bound by its layout, listed, never a spec.
+        for state in [BindingState::Confirmed, BindingState::Manual] {
+            let mut b = binding("b1", "openspec/changes/archive/x/proposal.md", state);
+            b.history = true;
+            let out = rows(&[b], &[], &[], &nothing_known());
+            assert!(in_filter(&out[0], Filter::History), "{state:?}");
+            assert!(!in_filter(&out[0], Filter::Bound), "{state:?}");
+            assert!(!in_filter(&out[0], Filter::NeedsReview), "{state:?}");
+        }
+        // Archived, but rejected as not a spec: that queue, not history's.
+        let mut rejected = binding(
+            "b2",
+            "openspec/changes/archive/x/tasks.md",
+            BindingState::NotADocument,
+        );
+        rejected.history = true;
+        let out = rows(&[rejected], &[], &[], &nothing_known());
+        assert_eq!(queues_of(&out[0]), vec![Filter::NotDocuments]);
+    }
+
+    #[test]
     fn a_rows_queues_are_the_ones_it_is_counted_in() {
         // The wire carries these per row so no caller re-derives them; they
         // must be the same answer the counts are made of.
@@ -794,11 +844,18 @@ mod tests {
 
     #[test]
     fn the_counts_agree_with_the_list_they_label() {
+        let mut archived = binding(
+            "b4",
+            "openspec/changes/archive/x/design.md",
+            BindingState::Confirmed,
+        );
+        archived.history = true;
         let out = rows(
             &[
                 binding("b1", "a.md", BindingState::Detected),
                 binding("b2", "b.md", BindingState::Confirmed),
                 binding("b3", "c.md", BindingState::NotADocument),
+                archived,
             ],
             &[doc("d1", "Spec")],
             &[Candidate {
@@ -808,6 +865,9 @@ mod tests {
             &nothing_known(),
         );
         let counted = counts(&out);
+        let n = |f: Filter| counted.iter().find(|(q, _)| *q == f).map(|(_, n)| *n);
+        assert_eq!(n(Filter::Bound), Some(2), "b2 and d1, never the archive");
+        assert_eq!(n(Filter::History), Some(1));
         for (filter, n) in &counted {
             let by_hand = out.iter().filter(|r| in_filter(r, *filter)).count();
             assert_eq!(*n as usize, by_hand, "{}", filter.as_str());
@@ -817,7 +877,7 @@ mod tests {
                 .iter()
                 .find(|(f, _)| *f == Filter::All)
                 .map(|(_, n)| *n),
-            Some(5)
+            Some(6)
         );
     }
 
@@ -1005,6 +1065,24 @@ mod tests {
     }
 
     #[test]
+    fn history_of_a_type_is_shown_apart_and_is_not_coverage() {
+        let mut archived = binding(
+            "b1",
+            "openspec/changes/archive/x/proposal.md",
+            BindingState::Confirmed,
+        );
+        archived.history = true;
+        archived.conforms = Some(true);
+        let out = pipeline(&types(), &[], &[archived]);
+        assert!(out[0].bound.is_empty());
+        assert_eq!(ids(&out[0].history), vec!["b1"]);
+        assert_eq!(out[0].total, 0);
+        assert_eq!(out[0].valid, 0);
+        // Nothing the project holds now is of the type.
+        assert!(out[0].untouched);
+    }
+
+    #[test]
     fn a_scanners_guess_is_kept_out_of_the_bound_set() {
         let out = pipeline(
             &types(),
@@ -1096,12 +1174,12 @@ mod tests {
     fn a_summary_counts_only_decided_specs() {
         let s = summary(
             [
-                (BindingState::Confirmed, Some(true)),
-                (BindingState::Manual, Some(false)),
-                (BindingState::Confirmed, None),
+                (BindingState::Confirmed, Some(true), false),
+                (BindingState::Manual, Some(false), false),
+                (BindingState::Confirmed, None, false),
                 // Proposed, not decided: waiting in Needs review, not a spec.
-                (BindingState::Detected, Some(true)),
-                (BindingState::NotADocument, None),
+                (BindingState::Detected, Some(true), false),
+                (BindingState::NotADocument, None, false),
             ],
             [true, false],
         );
@@ -1112,6 +1190,34 @@ mod tests {
                 authored: 2,
                 checked: 4,
                 failing: 2,
+                history: 0,
+            }
+        );
+    }
+
+    /// History (an OpenSpec archive) is counted apart: never a spec, never
+    /// checked or failing, whatever verdict the record happens to carry.
+    #[test]
+    fn a_summary_counts_history_apart_from_the_specs() {
+        let s = summary(
+            [
+                (BindingState::Confirmed, Some(true), false),
+                (BindingState::Confirmed, None, true),
+                (BindingState::Manual, Some(false), true),
+                // Undecided history is not counted at all, as any guess.
+                (BindingState::Detected, None, true),
+                (BindingState::NotADocument, None, true),
+            ],
+            [],
+        );
+        assert_eq!(
+            s,
+            SpecSummary {
+                specs: 1,
+                authored: 0,
+                checked: 1,
+                failing: 0,
+                history: 2,
             }
         );
     }

@@ -333,15 +333,29 @@ describe('footer', () => {
   );
 
   it('counts the default view and sums its findings', () => {
-    expect(specsFooter(rows, true)).toEqual({ total: 3, findings: 5 });
+    expect(specsFooter(rows, true)).toEqual({ total: 3, findings: 5, history: 0 });
   });
 
   it('counts the rows outside the default view under Not specifications', () => {
-    expect(specsFooter(rows, true, 'not_specifications')).toEqual({ total: 1, findings: 4 });
+    expect(specsFooter(rows, true, 'not_specifications')).toEqual({
+      total: 1,
+      findings: 4,
+      history: 0,
+    });
     expect(specsFooter(rows, true, 'with_findings').total).toBe(3);
   });
 
   it('has no findings count while the verdicts could not be read', () => {
     expect(specsFooter(rows, false).findings).toBeNull();
+  });
+
+  it('tells history apart from the documents it lists', () => {
+    const withHistory = rowsOf(
+      dto(),
+      dto({ history: true }),
+      dto({ history: true }),
+      dto({ history: true, state: 'not_a_document' })
+    );
+    expect(specsFooter(withHistory, true)).toEqual({ total: 3, findings: 0, history: 2 });
   });
 });

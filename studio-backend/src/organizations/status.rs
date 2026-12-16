@@ -77,12 +77,16 @@ fn plural_s(n: u32, one: &str) -> String {
 
 // ── The path ────────────────────────────────────────────────────────────────
 
-/// The Specs queues: typed (bound), waiting for a decision, not read yet.
+/// The Specs queues: typed (bound), waiting for a decision, not read yet, and
+/// history (an OpenSpec archive), which is none of the other three.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SpecQueues {
     pub bound: u32,
     pub needs_review: u32,
     pub not_scanned: u32,
+    /// Decided files a spec layout keeps as history: told apart, never
+    /// counted among the documents to type.
+    pub history: u32,
 }
 
 /// The project domain model: documents read out of how many, facts, a build running.
@@ -286,10 +290,15 @@ fn types(f: &PathFacts) -> Draft {
     } else {
         format!(" ({})", left.join(", "))
     };
+    let history = if s.history > 0 {
+        format!(" {} kept as history.", s.history)
+    } else {
+        String::new()
+    };
     d(
         Some(s.bound > 0 && s.needs_review == 0 && s.not_scanned == 0),
         format!(
-            "{} of {} typed{left}.",
+            "{} of {} typed{left}.{history}",
             s.bound,
             plural_s(total, "document")
         ),
