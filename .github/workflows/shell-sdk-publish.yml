@@ -1,10 +1,11 @@
 # Publish the shell SDK a kit in its own repository builds against (#1155).
 #
-# On a tag `shell-sdk-v<version>` (or by hand, for a dry run), packs the two
+# On a tag `shell-sdk-v<version>` (or by hand, for a dry run), packs the
 # packages a kit's micro-frontend takes from Studio and publishes them to
 # GitHub Packages at <version>:
 #
 #   @constructorfabric/studio-mfe-shared            <- @constructor-studio/mfe-shared
+#   @constructorfabric/studio-shell-sdk             <- @constructor-studio/shell-sdk
 #   @constructorfabric/studio-frontx-template-shell <- @gears-frontx/frontx-template-shell
 #
 # GitHub Packages takes an npm package only under the scope of the
@@ -12,11 +13,13 @@
 # a kit names them by npm alias under their usual names, so its sources
 # import what the portal's MFEs import (scripts/kit-sdk-pack.mjs
 # --publish-as, scripts/kit-template-sync.mjs). The release `shell-sdk-v<version>`
-# carries `kit-sdk.json` (the kit API, the shared modules' versions, the
-# aliases) and both tarballs, for `kit-template-sync.mjs --sdk <url>`.
+# carries `kit-sdk.json` (the kit API, the Studio version and range, the
+# shared modules' versions and ranges, the aliases) and the tarballs, for `kit-template-sync.mjs --sdk <url>`.
 #
 # A version is published once: npm refuses to publish it again, so a fix is
-# a new tag. The guide is docs/kits-in-their-own-repository.md §2.
+# a new tag. Which part of the version to raise is the shell SDK's policy
+# (studio-frontend/src-app/mfe_packages/shell-sdk/README.md, "Versions"). The
+# guide is docs/kits-in-their-own-repository.md §2.
 name: shell-sdk-publish
 
 on:
@@ -67,8 +70,10 @@ jobs:
       - name: Install
         working-directory: studio-frontend
         run: npm ci
-      - name: Test the SDK scripts
-        run: node --test scripts/kit-sdk.test.mjs
+      - name: Test the SDK scripts and the shared-dependency contract
+        run: |
+          node --test scripts/kit-sdk.test.mjs
+          node --test scripts/shared-contract.test.mjs
       - name: Pack
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -98,6 +103,6 @@ jobs:
         run: |
           set -euo pipefail
           flags=(--repo "$GITHUB_REPOSITORY" --title "Shell SDK $VERSION" --verify-tag --latest=false
-            --notes "The shell SDK for kits in their own repository: @constructorfabric/studio-mfe-shared and @constructorfabric/studio-frontx-template-shell $VERSION on GitHub Packages. Point a kit at it with \`node scripts/kit-template-sync.mjs --dir <kit> --sdk https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/kit-sdk.json\` (docs/kits-in-their-own-repository.md).")
+            --notes "The shell SDK for kits in their own repository: @constructorfabric/studio-mfe-shared, @constructorfabric/studio-shell-sdk and @constructorfabric/studio-frontx-template-shell $VERSION on GitHub Packages. Point a kit at it with \`node scripts/kit-template-sync.mjs --dir <kit> --sdk https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/kit-sdk.json\` (docs/kits-in-their-own-repository.md).")
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" "${flags[@]}" "$RUNNER_TEMP"/sdk/kit-sdk.json "$RUNNER_TEMP"/sdk/*.tgz

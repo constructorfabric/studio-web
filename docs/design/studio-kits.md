@@ -741,12 +741,17 @@ carry a frame entry, reuse an extension id, a route or a GTS package
 (`vendor.package`) a built-in screen has, or redefine a schema the type system
 already knows (its own unchanged schemas survive an upgrade); its extensions' `presentation.kit` is always its own slug.
 Nor may it be built against another major (for 0.x, another minor) of a
-module the shell shares with it (`kitSharedModules.json`: React, the
-`@gears-frontx/*` runtime, react-query, redux; #1155): `scripts/kit-pack.mjs`
+module the shell shares with it, outside the shell SDK's shared-dependency
+contract (`studio-frontend/src-app/mfe_packages/shell-sdk/contract.js`:
+React, the `@gears-frontx/*` runtime, react-query, redux, each with the
+range of versions admitted; #1155): `scripts/kit-pack.mjs`
 records `kit_shared: {module: version}` in the packed `kit.json` and at the
 top of each bundle's `mfe-manifest.json`, which reaches the shell as the
 package's `config`; the shell holds it against the versions it was built with
-(`mfe/kitShared.ts`). A package that records nothing is not checked. A
+and against the contract's ranges (`mfe/kitShared.ts`); the pack refuses
+such a bundle already, and `scripts/shared-contract.test.mjs` keeps this
+repository's own MFEs inside the contract. A package that records nothing is
+not checked. A
 package refused, not readable, or whose screen does not mount is a tile above
 the screen that the person can dismiss; the rest of the shell goes on.
 
@@ -1165,11 +1170,14 @@ for a digest until #1159. Three additions make that usable:
   Otherwise it is refused (`KIT_NOT_IN_EDITION`), not listed and not loaded.
 - **The kit API** (#1155): `kit_api` in `kit.json`, against the backend's
   `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
-  `mfe-shared`, the build plugin, and `kit-sdk.json` with the shared modules'
-  versions. A tag `shell-sdk-v<version>` publishes both packages to GitHub
-  Packages as `@constructorfabric/studio-mfe-shared` and
-  `@constructorfabric/studio-frontx-template-shell`, which a kit names by
-  npm alias under their usual names (`.github/workflows/shell-sdk-publish.yml`).
+  `mfe-shared`, `shell-sdk` (the shared-dependency contract, the `studio`
+  range, build and test helpers), the build plugin, and `kit-sdk.json` with
+  the shared modules' versions and ranges. A tag `shell-sdk-v<version>`
+  publishes the packages to GitHub Packages as
+  `@constructorfabric/studio-mfe-shared`, `@constructorfabric/studio-shell-sdk`
+  and `@constructorfabric/studio-frontx-template-shell`, which a kit names by
+  npm alias under their usual names (`.github/workflows/shell-sdk-publish.yml`),
+  versioned by the shell SDK's policy (its README.md).
 - **The Studio range** (#1200): `studio` in `kit.json`, a semver range held
   against the backend's version (`manifest::STUDIO_VERSION`). A shelf kit
   outside it is not added, not installed, offers no project type and shows

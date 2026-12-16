@@ -4,18 +4,17 @@ import { federation } from '@module-federation/vite';
 import path from 'path';
 import { readFileSync } from 'fs';
 import { renderRuntimeEnv, resolveStand, standProxy, type Stand } from './scripts/lib/stands';
+import { SHARED_MODULES } from './src-app/mfe_packages/shell-sdk/contract.js';
 
 /**
- * The version of each module the shell shares with a kit's bundle
- * (`src-app/app/mfe/kitSharedModules.json`), as installed for this build:
- * what `runtimeKits.ts` holds a runtime kit's `kit_shared` against.
+ * The version of each module the shell shares with a kit's bundle (the shell
+ * SDK's contract, `src-app/mfe_packages/shell-sdk/contract.js`), as installed
+ * for this build: what a runtime kit's refusal tile names beside the range
+ * (`src-app/app/mfe/kitShared.ts`).
  */
 function sharedVersions(): Record<string, string> {
-  const modules = JSON.parse(
-    readFileSync(path.resolve(__dirname, 'src-app/app/mfe/kitSharedModules.json'), 'utf8'),
-  ) as string[];
   const out: Record<string, string> = {};
-  for (const name of modules) {
+  for (const name of SHARED_MODULES) {
     try {
       const manifest = JSON.parse(readFileSync(path.resolve(__dirname, 'node_modules', name, 'package.json'), 'utf8'));
       if (typeof manifest.version === 'string') out[name] = manifest.version;

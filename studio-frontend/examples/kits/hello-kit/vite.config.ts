@@ -8,22 +8,10 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { federation } from '@module-federation/vite';
 import { frontxMfGts } from '@gears-frontx/frontx-template-shell/build/mf-gts';
+import { sharedExternals } from '@constructor-studio/shell-sdk/vite';
 
-const sharedDeps = [
-  'react',
-  'react-dom',
-  '@gears-frontx/react',
-  '@gears-frontx/framework',
-  '@gears-frontx/state',
-  '@gears-frontx/mfes',
-  '@gears-frontx/routing',
-  '@gears-frontx/gts-plugin',
-  '@gears-frontx/api',
-  '@gears-frontx/i18n',
-  '@tanstack/react-query',
-  '@reduxjs/toolkit',
-  'react-redux',
-];
+/** The shell SDK's shared singletons: the shell provides them, the bundle never carries them. */
+const sharedDeps = sharedExternals();
 
 export default defineConfig({
   plugins: [

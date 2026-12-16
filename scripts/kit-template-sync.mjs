@@ -14,6 +14,8 @@
 // - every package of `build` is pinned to its exact version (a dev
 //   dependency), `@gears-frontx/frontx-template-shell` named by its tarball;
 // - `@constructor-studio/mfe-shared` is named by its tarball, at `mfe_shared`;
+// - `@constructor-studio/shell-sdk` (the shared-dependency contract, the
+//   build and test helpers) by its tarball, at `shell_sdk`, a dev dependency;
 // - a dependency the kit lists that the mfe-shared tarball also depends on
 //   (the ui-kit, lucide-react) takes mfe-shared's version, when the tarball
 //   is a local file: one copy in the bundle, the one mfe-shared was written
@@ -32,6 +34,10 @@
 // gets the scope's registry line if it has none. `--sdk` may be a URL: the
 // `kit-sdk.json` attached to the SDK's GitHub release.
 //
+// `<dir>/kit.json` without a `studio` range gets the SDK's `studio_range`
+// (the line of the Studio the SDK was packed from): the Studio versions the
+// kit is built for. One it has stays.
+//
 // Run `npm install` in `mfe/` afterwards, so the lock file follows.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -40,6 +46,7 @@ import { gunzipSync } from 'node:zlib';
 
 const MFE_SHARED = '@constructor-studio/mfe-shared';
 const TEMPLATE_SHELL = '@gears-frontx/frontx-template-shell';
+const SHELL_SDK = '@constructor-studio/shell-sdk';
 
 function fail(message) {
   console.error(`kit-template-sync: ${message}`);
@@ -160,6 +167,10 @@ for (const [name, version] of Object.entries(sdk.build)) {
 }
 const shared = studioPackage(MFE_SHARED, sdk.mfe_shared);
 pin(MFE_SHARED, shared.spec, 'dependencies');
+// An SDK packed before the shell-sdk package has none to name.
+if (typeof sdk.shell_sdk === 'string' && (!registry || parseAlias(registry[SHELL_SDK] ?? ''))) {
+  pin(SHELL_SDK, studioPackage(SHELL_SDK, sdk.shell_sdk).spec, 'devDependencies');
+}
 
 // What mfe-shared itself depends on: from kit-sdk.json when published, else
 // read out of its tarball.
@@ -194,6 +205,15 @@ if (registry) {
   if (missing.length) {
     writeFileSync(npmrc, `${had}${had && !had.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
     changes.push(`${npmrc}: ${missing.length} line(s) for ${scope} on GitHub Packages`);
+  }
+}
+const kitJsonPath = resolve(args.dir, 'kit.json');
+if (typeof sdk.studio_range === 'string' && existsSync(kitJsonPath)) {
+  const kitJson = JSON.parse(readFileSync(kitJsonPath, 'utf8'));
+  if (kitJson.studio === undefined) {
+    kitJson.studio = sdk.studio_range;
+    writeFileSync(kitJsonPath, `${JSON.stringify(kitJson, null, 2)}\n`);
+    changes.push(`${kitJsonPath}: studio ${sdk.studio_range}`);
   }
 }
 console.log(`kit-template-sync: ${manifestPath}: kit_api ${sdk.kit_api}, ${changes.length} change(s)`);
