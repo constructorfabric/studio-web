@@ -542,13 +542,23 @@ pub struct Overview {
 /// of reads that move by the hour, not the second.
 const ANSWER_TTL: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// One key's computation in flight: whoever holds the lock computes.
+type Flight = Arc<tokio::sync::Mutex<()>>;
+
 /// Overviews kept per `(organization, caller)`. The caller is part of the
 /// key because the answer is theirs: the tree is read as them, and the money
 /// is there only for someone who may see costs. The organization is checked
 /// for this caller before a kept answer is served ([`Overview::answer`]).
+///
+/// One computation per key at a time ([`Answers::get_or_compute`]): a screen
+/// opening fires several requests at once, and each of them used to compute
+/// the same answer side by side.
 pub struct Answers<V = OrganizationOverviewDto> {
     ttl: std::time::Duration,
     kept: std::sync::Mutex<HashMap<(Uuid, Uuid), (std::time::Instant, V)>>,
+    /// The computation in flight per key holds its lock; the callers of the
+    /// same key wait on it and then take what it kept.
+    flights: std::sync::Mutex<HashMap<(Uuid, Uuid), Flight>>,
 }
 
 impl<V> Default for Answers<V> {
@@ -562,6 +572,7 @@ impl<V> Answers<V> {
         Self {
             ttl,
             kept: std::sync::Mutex::new(HashMap::new()),
+            flights: std::sync::Mutex::new(HashMap::new()),
         }
     }
 }
@@ -584,6 +595,42 @@ impl<V: Clone> Answers<V> {
             }
             kept.insert((org, caller), (std::time::Instant::now(), answer));
         }
+    }
+
+    /// The answer kept for `(org, caller)` while it is young enough;
+    /// otherwise `compute`'s, which concurrent callers of the same key wait
+    /// for and share. A computation that fails gives its caller the error and
+    /// keeps nothing: the next caller computes again.
+    pub async fn get_or_compute<E, F, Fut>(
+        &self,
+        org: Uuid,
+        caller: Uuid,
+        compute: F,
+    ) -> Result<V, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<V, E>>,
+    {
+        if let Some(kept) = self.get(org, caller) {
+            return Ok(kept);
+        }
+        let flight = {
+            let mut flights = self
+                .flights
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Drop the locks nobody waits on any more.
+            flights.retain(|_, flight| Arc::strong_count(flight) > 1);
+            Arc::clone(flights.entry((org, caller)).or_default())
+        };
+        let _held = flight.lock().await;
+        // Whoever held the lock before may have kept the answer meanwhile.
+        if let Some(kept) = self.get(org, caller) {
+            return Ok(kept);
+        }
+        let answer = compute().await?;
+        self.put(org, caller, answer.clone());
+        Ok(answer)
     }
 }
 
@@ -608,7 +655,8 @@ impl Overview {
     }
 
     /// The organization's overview for this caller, from the last minute's
-    /// answer when there is one. The organization is read as the caller
+    /// answer when there is one, or from the read another request of the
+    /// same caller already has in flight. The organization is read as the caller
     /// first either way, so a caller who no longer reaches it is refused
     /// rather than served what they saw before.
     pub async fn answer(
@@ -619,13 +667,15 @@ impl Overview {
     ) -> Result<OrganizationOverviewDto, Refusal> {
         let tenant = self.admit(ctx, org).await?;
         let caller = ctx.subject_id();
-        if let Some(kept) = self.answers.get(org, caller) {
-            return Ok(kept);
-        }
-        let read = self.read_admitted(ctx, org, tenant.name, now).await;
-        let answer = compose(org, &read, now);
-        self.answers.put(org, caller, answer.clone());
-        Ok(answer)
+        let name = tenant.name;
+        // Concurrent requests of the same caller for the same organization
+        // wait for one read rather than each reading the dozen gears.
+        self.answers
+            .get_or_compute(org, caller, move || async move {
+                let read = self.read_admitted(ctx, org, name, now).await;
+                Ok::<_, Refusal>(compose(org, &read, now))
+            })
+            .await
     }
 
     /// One project's health line, as the organization's overview would show

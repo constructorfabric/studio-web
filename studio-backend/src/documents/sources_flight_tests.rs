@@ -104,3 +104,28 @@ async fn a_forgotten_key_is_read_again_and_others_stay() {
         .unwrap();
     assert_eq!((*forgotten, *other), (2, 1));
 }
+
+#[tokio::test]
+async fn a_key_forgotten_while_read_is_read_again_after() {
+    let cache = Arc::new(FlightCache::<u32, u32>::new(Duration::from_secs(10)));
+    let first = {
+        let cache = Arc::clone(&cache);
+        tokio::spawn(async move {
+            cache
+                .get_or_read(1, || async {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    Ok::<_, ()>(1)
+                })
+                .await
+        })
+    };
+    // A write lands while the first read is still in flight.
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    cache.forget(|key| *key == 1);
+    assert_eq!(*first.await.unwrap().unwrap(), 1);
+    let after = cache
+        .get_or_read(1, || async { Ok::<_, ()>(2) })
+        .await
+        .unwrap();
+    assert_eq!(*after, 2);
+}

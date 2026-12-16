@@ -14,6 +14,11 @@
 //! process does see — a sync's bindings, an upload, a Studio document —
 //! forget the workspace's entries straight away ([`FlightCache::forget`]).
 //! An error is never kept: the next caller reads again.
+//!
+//! The cache itself knows nothing of sources: the project domain model's
+//! state ([`super::service::DocumentsService::spec_model_state`]) and the
+//! organizations' `GET /rollups` (`crate::organizations::rollups`) are kept
+//! the same way.
 
 use std::collections::HashMap;
 use std::future::Future;

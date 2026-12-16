@@ -51,6 +51,11 @@ pub struct DocumentsService {
     /// One read of a project's sources shared by the concurrent requests of
     /// one caller, and kept a few seconds (see [`Self::read_spec_model_sources`]).
     sources_flight: super::sources_flight::FlightCache<SourcesKey, ReadSources>,
+    /// The project domain model's state (its sources, the facts of their
+    /// current revisions, where each document stands), computed once for the
+    /// concurrent requests of one caller and kept a few seconds (see
+    /// [`Self::spec_model_state`]).
+    state_flight: super::sources_flight::FlightCache<SourcesKey, SpecModelState>,
     /// Where uploaded sources keep their bytes: the file-storage gear, when
     /// this deployment configured it (`crate::object_store`).
     objects: Option<Arc<dyn crate::object_store::ObjectStore>>,
@@ -99,6 +104,9 @@ impl DocumentsService {
             sync_analysis: None,
             trace_cache: super::spec_model::trace::TraceCache::default(),
             sources_flight: super::sources_flight::FlightCache::new(
+                super::sources_flight::SOURCES_KEPT_FOR,
+            ),
+            state_flight: super::sources_flight::FlightCache::new(
                 super::sources_flight::SOURCES_KEPT_FOR,
             ),
             objects: crate::object_store::from_env(),
@@ -2509,6 +2517,74 @@ impl DocumentsService {
     fn sources_changed(&self, workspace_id: Uuid) {
         self.sources_flight
             .forget(|(workspace, _, _)| *workspace == workspace_id);
+        self.state_flight
+            .forget(|(workspace, _, _)| *workspace == workspace_id);
+    }
+
+    /// The project's sources, the facts of their current revisions, and where
+    /// each document stands: what every `GET /project-domain-model` read
+    /// starts from (the model, its work, requirements, glossary, coverage…).
+    ///
+    /// The Project domain model screen asks for it from several requests at
+    /// once, and each of them matched the stored extractions against the
+    /// documents for itself. Computed once for the concurrent requests of one
+    /// caller and kept for [`super::sources_flight::SOURCES_KEPT_FOR`], keyed
+    /// like [`Self::read_spec_model_sources`] and for the same reason: the
+    /// reads go through the caller's context. Forgotten with the sources
+    /// ([`Self::sources_changed`]) and when an extraction of the project is
+    /// kept ([`Self::put_spec_extraction`]). An error is never kept.
+    pub async fn spec_model_state(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+    ) -> Result<Arc<SpecModelState>> {
+        let key = (workspace_id, project_id, ctx.subject_id());
+        self.state_flight
+            .get_or_read(key, || {
+                self.spec_model_state_now(ctx, workspace_id, project_id, reader)
+            })
+            .await
+    }
+
+    async fn spec_model_state_now(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+    ) -> Result<SpecModelState> {
+        // The checkout and the stored extractions are independent reads.
+        let (read, rows) = tokio::try_join!(
+            self.read_spec_model_sources(ctx, workspace_id, project_id, reader),
+            self.spec_extractions(ctx, workspace_id, project_id),
+        )?;
+        let sources = read.sources.clone();
+        let kept: Vec<super::spec_model::Kept<'_>> = rows
+            .iter()
+            .map(|r| super::spec_model::Kept {
+                path: &r.path,
+                revision: &r.revision,
+                extractor_version: &r.extractor_version,
+                facts: &r.facts,
+                dropped: r.dropped,
+                error: r.error.as_deref(),
+                created_at: r.created_at.unix_timestamp(),
+                source_commit: r.source_commit.as_deref(),
+                source_ref: r.source_ref.as_deref(),
+            })
+            .collect();
+        let (mut facts, mut coverage) = super::spec_model::current(&sources.documents, &kept);
+        // A clone that is gone or could not be written does not empty the model.
+        let (last, kept_coverage) = super::spec_model::last_read(&sources.unread, &kept);
+        facts.extend(last);
+        coverage.extend(kept_coverage);
+        Ok(SpecModelState {
+            sources,
+            facts,
+            coverage,
+        })
     }
 
     async fn read_spec_model_sources_now(
@@ -3126,7 +3202,8 @@ impl DocumentsService {
         let path = doc.path.as_str();
         let revision = super::spec_model::extract::revision(&doc.text);
         let revision = revision.as_str();
-        self.data
+        let put = self
+            .data
             .put_extraction(
                 ctx,
                 super::entity::spec_extraction::Model {
@@ -3146,7 +3223,11 @@ impl DocumentsService {
                     source_ref: doc.at.as_ref().and_then(|a| a.git_ref.clone()),
                 },
             )
-            .await
+            .await;
+        // The project's kept state matched the extractions as they were.
+        self.state_flight
+            .forget(|(workspace, project, _)| *workspace == workspace_id && *project == project_id);
+        put
     }
 
     /// Every judgement kept for the project.
@@ -3906,6 +3987,15 @@ const CHECKOUT_LATE: &str =
 
 /// Whose sources were read: the workspace, the project, the caller.
 type SourcesKey = (Uuid, Uuid, Uuid);
+
+/// What [`DocumentsService::spec_model_state`] answers: the project's
+/// sources, the facts of their current revisions, and where each document
+/// stands.
+pub struct SpecModelState {
+    pub sources: super::spec_model::Sources,
+    pub facts: Vec<super::spec_model::extract::Fact>,
+    pub coverage: Vec<super::spec_model::Coverage>,
+}
 
 #[derive(Default)]
 struct ReadSources {

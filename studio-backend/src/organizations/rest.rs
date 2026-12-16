@@ -1247,25 +1247,23 @@ async fn list_rollups(
                 .create()
         })
     };
-    let items = match (query.project_id.as_deref(), query.workspace_id.as_deref()) {
+    let scope = match (query.project_id.as_deref(), query.workspace_id.as_deref()) {
         (Some(_), Some(_)) => {
             return Err(OrganizationError::invalid_argument()
                 .with_constraint("give project_id or workspace_id, not both")
                 .create());
         }
-        (Some(raw), None) => sources
-            .one_project(&ctx, uuid(raw, "project_id")?)
-            .await
-            .into_iter()
-            .collect(),
-        (None, Some(raw)) => {
-            sources
-                .one_workspace(&ctx, uuid(raw, "workspace_id")?)
-                .await
-        }
-        (None, None) => sources.portfolio(&ctx).await,
+        (Some(raw), None) => super::rollups::RollupScope::Project(uuid(raw, "project_id")?),
+        (None, Some(raw)) => super::rollups::RollupScope::Workspace(uuid(raw, "workspace_id")?),
+        (None, None) => super::rollups::RollupScope::Portfolio,
     };
-    let items: Vec<RollupDto> = items.into_iter().map(rollup_dto).collect();
+    let items: Vec<RollupDto> = sources
+        .answer(&ctx, scope)
+        .await
+        .iter()
+        .cloned()
+        .map(rollup_dto)
+        .collect();
     Ok(Json(RollupListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
         items,

@@ -3217,32 +3217,17 @@ async fn spec_model_state(
     Vec<super::spec_model::extract::Fact>,
     Vec<super::spec_model::Coverage>,
 )> {
-    // The checkout and the stored extractions are independent reads.
-    let (sources, rows) = tokio::try_join!(
-        service.spec_model_sources(ctx, workspace_id, project_id, reader),
-        service.spec_extractions(ctx, workspace_id, project_id),
-    )
-    .map_err(internal)?;
-    let kept: Vec<super::spec_model::Kept<'_>> = rows
-        .iter()
-        .map(|r| super::spec_model::Kept {
-            path: &r.path,
-            revision: &r.revision,
-            extractor_version: &r.extractor_version,
-            facts: &r.facts,
-            dropped: r.dropped,
-            error: r.error.as_deref(),
-            created_at: r.created_at.unix_timestamp(),
-            source_commit: r.source_commit.as_deref(),
-            source_ref: r.source_ref.as_deref(),
-        })
-        .collect();
-    let (mut facts, mut coverage) = super::spec_model::current(&sources.documents, &kept);
-    // A clone that is gone or could not be written does not empty the model.
-    let (last, kept_coverage) = super::spec_model::last_read(&sources.unread, &kept);
-    facts.extend(last);
-    coverage.extend(kept_coverage);
-    Ok((sources, facts, coverage))
+    // Shared by the concurrent requests of this caller, and kept a few
+    // seconds ([`DocumentsService::spec_model_state`]).
+    let state = service
+        .spec_model_state(ctx, workspace_id, project_id, reader)
+        .await
+        .map_err(internal)?;
+    Ok((
+        state.sources.clone(),
+        state.facts.clone(),
+        state.coverage.clone(),
+    ))
 }
 
 /// The project domain model as read so far.
