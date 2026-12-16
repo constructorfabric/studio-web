@@ -46,6 +46,12 @@
   },
   "theia": {
     "target": "browser",
+    "backend": {
+      "config": {
+        "//frontendConnectionTimeout": "How long (ms) the backend keeps a page's connection (its plugin host, terminals, RPC state) after the page's socket drops. Theia's default 0 disposes it at once: every blip on the proxied session socket restarted the plugin host, and the page, reconnecting in place, kept calling a plugin host that no longer knew it. Ten minutes lets a reconnect resume the same connection; FRONTEND_CONNECTION_TIMEOUT in the session's env still overrides it.",
+        "frontendConnectionTimeout": 600000
+      }
+    },
     "frontend": {
       "config": {
         "applicationName": "Constructor Studio",
