@@ -79,9 +79,12 @@ that has none.
 
 ## Versions
 
-The three SDK packages share one version, taken from the tag
-`shell-sdk-v<major>.<minor>.<patch>`. The version in this package.json does
-not count. It is semver on what a kit built against the SDK may assume:
+The three SDK packages share one version: `version` in this package.json,
+released as the tag `shell-sdk-v<major>.<minor>.<patch>`. Raise it in a PR;
+when the PR merges, `.github/workflows/release-tags.yml` tags the merge
+commit if that version has no tag yet and runs
+`.github/workflows/shell-sdk-publish.yml` with it, so no one pushes the tag by
+hand. It is semver on what a kit built against the SDK may assume:
 
 - **Major.** A kit built against the previous version may break. This
   happens when a singleton moves to another line (React 20, `@gears-frontx/mfes`

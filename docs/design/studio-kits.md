@@ -1172,8 +1172,9 @@ for a digest until #1159. Three additions make that usable:
   `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
   `mfe-shared`, `shell-sdk` (the shared-dependency contract, the `studio`
   range, build and test helpers), the build plugin, and `kit-sdk.json` with
-  the shared modules' versions and ranges. A tag `shell-sdk-v<version>`
-  publishes the packages to GitHub Packages as
+  the shared modules' versions and ranges. A tag `shell-sdk-v<version>`,
+  cut by CI when main's `shell-sdk/package.json` version has none
+  (`.github/workflows/release-tags.yml`), publishes the packages to GitHub Packages as
   `@constructorfabric/studio-mfe-shared`, `@constructorfabric/studio-shell-sdk`
   and `@constructorfabric/studio-frontx-template-shell`, which a kit names by
   npm alias under their usual names (`.github/workflows/shell-sdk-publish.yml`),
@@ -1189,8 +1190,10 @@ for a digest until #1159. Three additions make that usable:
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
-  released as a tag of this repository, `studio-kit-ports-v<version>`
-  (`.github/workflows/studio-kit-ports-release.yml`, the crate's
+  released as a tag of this repository, `studio-kit-ports-v<version>`, cut
+  by CI when main's crate version has none
+  (`.github/workflows/release-tags.yml`,
+  `.github/workflows/studio-kit-ports-release.yml`, the crate's
   `CHANGELOG.md`), and a kit's repository names it by that tag. A kit's
   backend still runs only at platform level, linked into Studio's build
   (ADR-0077 is the gear beside Studio); the ports take a caller and a

@@ -9,9 +9,10 @@
 # where it was before, so core code names them as it always did.
 #
 # Published by git tag, not to a registry (#1200): a release is the tag
-# `studio-kit-ports-v<version>` on this repository, cut by
-# .github/workflows/studio-kit-ports-release.yml once `version` and
-# CHANGELOG.md say it. A kit in its own repository depends on it as
+# `studio-kit-ports-v<version>` on this repository, cut on main by
+# .github/workflows/release-tags.yml once `version` and CHANGELOG.md say it
+# (a heading marked `not yet tagged` holds it), and released by
+# .github/workflows/studio-kit-ports-release.yml. A kit in its own repository depends on it as
 #   studio-kit-ports = { git = "https://github.com/constructorfabric/studio-web", tag = "studio-kit-ports-v0.1.0" }
 # Semver as Cargo reads it for 0.x: a change a kit must adapt to raises the
 # minor (0.1 -> 0.2), an addition or a fix the patch. The gears-rust pins

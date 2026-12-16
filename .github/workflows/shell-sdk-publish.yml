@@ -16,6 +16,12 @@
 # carries `kit-sdk.json` (the kit API, the Studio version and range, the
 # shared modules' versions and ranges, the aliases) and the tarballs, for `kit-template-sync.mjs --sdk <url>`.
 #
+# The tag is cut by CI: when a push to main raises `version` in
+# studio-frontend/src-app/mfe_packages/shell-sdk/package.json to one with no
+# tag yet, .github/workflows/release-tags.yml tags that commit and calls this
+# workflow with the tag (a tag made with the job's token starts no workflow
+# of its own). A tag pushed by hand still publishes.
+#
 # A version is published once: npm refuses to publish it again, so a fix is
 # a new tag. Which part of the version to raise is the shell SDK's policy
 # (studio-frontend/src-app/mfe_packages/shell-sdk/README.md, "Versions"). The
@@ -25,6 +31,12 @@ name: shell-sdk-publish
 on:
   push:
     tags: ['shell-sdk-v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag just cut, shell-sdk-v<version>
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       version:
@@ -42,12 +54,13 @@ jobs:
       contents: write
       packages: write
     env:
-      TAG: ${{ github.ref_name }}
-      DRY_RUN: ${{ github.event_name != 'push' }}
-      INPUT_VERSION: ${{ github.event.inputs.version }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+      INPUT_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
