@@ -551,9 +551,10 @@ ADR-0070's phases:
   the same treatment at type and field level (`core_layer`), with a one-way
   migration and its equality check; kit types' entity attributes remain
   (#1032, with #1000).
-- Dormant is a mark only: the domain model does not yet refuse writes
-  (`DOMAIN_TYPE_DORMANT`) or hide a dormant type from members
-  (`DOMAIN_TYPE_NOT_INSTALLED`), and screens are not told.
+- The domain model's object routes refuse a write to a dormant type
+  (`DOMAIN_TYPE_DORMANT`) and answer `DOMAIN_TYPE_NOT_INSTALLED` for one whose
+  kit is gone (#1033); the same refusal across every gear and MCP tool, and
+  screens told, wait for the layered model (ADR-0070 Amendment 1, #1203).
 - A field a kit added to another type, or that an upgrade drops, is taken out
   of the model (its values stay in the objects' payloads) rather than kept
   dormant; only the fields of a kept kit type stay, marked.
