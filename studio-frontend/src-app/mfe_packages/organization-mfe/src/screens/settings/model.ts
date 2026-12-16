@@ -78,3 +78,44 @@ export const ADMIN_LINKS = [
   { key: 'objects', route: '/manage/objects' },
   { key: 'views', route: '/manage/views' },
 ] as const;
+
+/** The CIs this screen has words for; any other value is shown as it is spelled. */
+export const KNOWN_CIS = ['studio', 'gitea-actions'] as const;
+
+/** The i18n key of a CI's name, or null for a value this screen has no words for. */
+export function ciNameKey(ci: string): string | null {
+  return (KNOWN_CIS as readonly string[]).includes(ci) ? `ci_${ci.replace('-', '_')}` : null;
+}
+
+export interface CiRow {
+  /** What is in force. */
+  effective: string;
+  /** The stored choice, when it is not in force (its kit went away). */
+  keptChoice: string | null;
+  /** What the switch offers: every option but the one chosen (so a kept choice can be taken back). */
+  offers: { ci: string; available: boolean; requiresKit: string | null }[];
+  /** Whether there is a choice to make here at all: some CI besides Studio's own can be chosen, or was. */
+  switchable: boolean;
+}
+
+/**
+ * The CI row of Organization › Settings (ADR-0090 §3). The switch is offered
+ * only where a kit brings another CI to this organization (Gitea Actions needs
+ * the Gitea kit) or one was chosen before; otherwise the row only says that
+ * builds run on Studio's own CI.
+ */
+export function ciRow(view: {
+  ci: string;
+  effective_ci: string;
+  options: { ci: string; requires_kit?: string | null; available: boolean }[];
+}): CiRow {
+  const offers = view.options
+    .filter((o) => o.ci !== view.ci)
+    .map((o) => ({ ci: o.ci, available: o.available, requiresKit: o.requires_kit ?? null }));
+  return {
+    effective: view.effective_ci,
+    keptChoice: view.ci !== view.effective_ci ? view.ci : null,
+    offers,
+    switchable: view.options.some((o) => o.ci !== 'studio' && o.available) || view.ci !== 'studio',
+  };
+}

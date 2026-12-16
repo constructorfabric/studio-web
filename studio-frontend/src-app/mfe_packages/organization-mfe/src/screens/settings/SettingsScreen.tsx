@@ -27,7 +27,7 @@ import { DeleteTenantDialog } from '@constructor-studio/mfe-shared/page';
 import { OrganizationSettingsApiService } from '../../api/OrganizationSettingsApiService';
 import { ConfirmDialog, NameDialog, errText } from '../../components/dialogs';
 import { useSettingsTranslations } from '../../i18n';
-import { ADMIN_LINKS, LOGO_TYPES, base64Of, heldBy, logoProblem, logoSrc, modeAction } from './model';
+import { ADMIN_LINKS, LOGO_TYPES, base64Of, ciNameKey, ciRow, heldBy, logoProblem, logoSrc, modeAction } from './model';
 import styles from './SettingsScreen.module.css';
 
 type Text = ReturnType<typeof useSettingsTranslations>['t'];
@@ -171,6 +171,9 @@ const OrganizationSettings: React.FC<{ org: OrganizationRef; t: Text }> = ({ org
                   </Button>
                 ))}
             </li>
+            <li data-org-ci-row>
+              <CiControl orgId={org.id} t={t} />
+            </li>
             <li>
               <div className={styles.grow}>
                 <div className={styles.sub}>{t('workspaces')}</div>
@@ -304,6 +307,86 @@ const OrganizationSettings: React.FC<{ org: OrganizationRef; t: Text }> = ({ org
 };
 
 OrganizationSettings.displayName = 'OrganizationSettings';
+
+/**
+ * The organization's CI (ADR-0090 §3): Studio's own CI on Kubernetes, or Gitea
+ * Actions where the Gitea kit applies to the organization. The backend says
+ * who may choose (an administrator of its builds, a platform administrator)
+ * and which kit a choice needs; a refusal is shown in its words. The same as
+ * the MCP tools `organization_ci` and `organization_ci_set`.
+ */
+const CiControl: React.FC<{ orgId: string; t: Text }> = ({ orgId, t }) => {
+  const settings = apiRegistry.getService(OrganizationSettingsApiService);
+  const ci = useApiQuery(settings.ci({ orgId }), { staleTime: 0 });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = (value: string) => {
+    const key = ciNameKey(value);
+    return key ? t(key) : value;
+  };
+
+  const choose = async (value: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await settings.setCi(orgId).fetch({ ci: value });
+      await ci.refetch();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!ci.data) {
+    return (
+      <div className={styles.grow}>
+        <div className={styles.sub}>{t('ci')}</div>
+        <span className={styles.sub}>{ci.isError ? t('unknown') : t('reading')}</span>
+      </div>
+    );
+  }
+  const row = ciRow(ci.data);
+  return (
+    <>
+      <div className={styles.grow}>
+        <div className={styles.sub}>{t('ci')}</div>
+        <div className={styles.inline}>
+          <Badge variant="info" data-org-ci={row.effective}>
+            {name(row.effective)}
+          </Badge>
+        </div>
+        <div className={styles.sub}>{row.switchable ? t('ci_about') : t('ci_only_studio')}</div>
+        {row.keptChoice && (
+          <div className={styles.sub} data-org-ci-kept={row.keptChoice}>
+            {t('ci_kept', { ci: name(row.keptChoice) })}
+          </div>
+        )}
+        {error && (
+          <p role="alert" className={styles.error}>
+            {error}
+          </p>
+        )}
+      </div>
+      {row.switchable &&
+        row.offers.map((offer) => (
+          <Button
+            key={offer.ci}
+            size="sm"
+            variant="outline"
+            disabled={busy || !offer.available}
+            title={offer.available ? undefined : t('ci_needs_kit', { kit: offer.requiresKit ?? '' })}
+            onClick={() => void choose(offer.ci)}
+            data-org-ci-choose={offer.ci}
+          >
+            {busy ? t('saving') : t('ci_use', { ci: name(offer.ci) })}
+          </Button>
+        ))}
+    </>
+  );
+};
+
+CiControl.displayName = 'CiControl';
 
 /** Set or remove the organization's logo. The backend says who may; anybody else is told so. */
 const LogoControl: React.FC<{ orgId: string; t: Text }> = ({ orgId, t }) => {

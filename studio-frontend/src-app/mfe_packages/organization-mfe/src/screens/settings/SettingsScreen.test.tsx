@@ -5,13 +5,14 @@ type Query = { data?: unknown; isError?: boolean; error?: unknown; refetch?: () 
 
 const h = vi.hoisted(() => ({
   org: { current: { id: 'org-1', name: 'Fabric' } as { id: string; name: string } | null },
-  queries: { tenant: {} as Query, me: {} as Query, workspaces: {} as Query },
+  queries: { tenant: {} as Query, me: {} as Query, workspaces: {} as Query, ci: {} as Query },
   rename: vi.fn(),
   remove: vi.fn(),
   conversion: vi.fn(),
   logo: vi.fn(),
   setLogo: vi.fn(),
   deleteLogo: vi.fn(),
+  setCi: vi.fn(),
   openScreen: vi.fn(),
   openPlace: vi.fn(),
   service: undefined as unknown,
@@ -42,9 +43,11 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
       logo: () => ({ fetch: () => h.logo() }),
       setLogo: (id: string) => ({ fetch: (body: unknown) => h.setLogo(id, body) }),
       deleteLogo: (id: string) => ({ fetch: () => h.deleteLogo(id) }),
+      ci: () => ({ kind: 'ci' }),
+      setCi: (id: string) => ({ fetch: (body: unknown) => h.setCi(id, body) }),
     }),
   },
-  useApiQuery: (d: { kind: 'tenant' | 'me' | 'workspaces' }) => h.queries[d.kind],
+  useApiQuery: (d: { kind: 'tenant' | 'me' | 'workspaces' | 'ci' }) => h.queries[d.kind],
   useMfeBridge: () => null,
 }));
 
@@ -88,12 +91,27 @@ const tenant = (extra: Record<string, unknown> = {}) => ({
   refetch: vi.fn(() => Promise.resolve()),
 });
 
+const ciQuery = (ci: string, effective: string, gitea: boolean) => ({
+  data: {
+    ci,
+    effective_ci: effective,
+    build_on: effective === 'studio' ? 'environment' : 'ci',
+    options: [
+      { ci: 'studio', requires_kit: null, available: true },
+      { ci: 'gitea-actions', requires_kit: 'gitea', available: gitea },
+    ],
+  },
+  isError: false,
+  refetch: vi.fn(() => Promise.resolve()),
+});
+
 describe('Organization › Settings', () => {
   beforeEach(() => {
     h.org.current = { id: 'org-1', name: 'Fabric' };
     h.queries.tenant = tenant();
     h.queries.me = { data: { subject_id: 'u1', subject_tenant_id: 'root' } };
     h.queries.workspaces = { data: { items: [{ id: 'w1' }, { id: 'w2' }] } };
+    h.queries.ci = ciQuery('studio', 'studio', false);
     h.logo.mockRejectedValue(new Error('404'));
     h.dialogs = {};
   });
@@ -242,5 +260,40 @@ describe('Organization › Settings', () => {
     await waitFor(() => expect(document.querySelector('[data-org-logo-image]')).toBeTruthy());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(h.setLogo).toHaveBeenCalledWith('org-1', { content_type: 'image/png', data: 'U3R1ZGlv' });
+  });
+
+  it("says builds run on Studio's CI and offers no switch where no kit brings another", () => {
+    render(<SettingsScreen />);
+    expect(document.querySelector('[data-org-ci="studio"]')).toBeTruthy();
+    expect(screen.getByText('ci_only_studio')).toBeTruthy();
+    expect(document.querySelector('[data-org-ci-choose]')).toBeNull();
+  });
+
+  it('chooses Gitea Actions where the Gitea kit applies, and reads the CI again', async () => {
+    h.queries.ci = ciQuery('studio', 'studio', true);
+    h.setCi.mockResolvedValue({});
+    render(<SettingsScreen />);
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-org-ci-choose="gitea-actions"]') as HTMLElement);
+    });
+    expect(h.setCi).toHaveBeenCalledWith('org-1', { ci: 'gitea-actions' });
+    expect(h.queries.ci.refetch).toHaveBeenCalled();
+  });
+
+  it('shows a refusal of the CI in its words', async () => {
+    h.queries.ci = ciQuery('studio', 'studio', true);
+    h.setCi.mockRejectedValue(new Error('ORG_ADMIN_REQUIRED'));
+    render(<SettingsScreen />);
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-org-ci-choose="gitea-actions"]') as HTMLElement);
+    });
+    expect(screen.getByRole('alert').textContent).toContain('ORG_ADMIN_REQUIRED');
+  });
+
+  it('keeps a choice whose kit went away and offers Studio CI back', () => {
+    h.queries.ci = ciQuery('gitea-actions', 'studio', false);
+    render(<SettingsScreen />);
+    expect(document.querySelector('[data-org-ci-kept="gitea-actions"]')).toBeTruthy();
+    expect(document.querySelector('[data-org-ci-choose="studio"]')).toBeTruthy();
   });
 });
