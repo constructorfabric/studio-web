@@ -65,7 +65,6 @@
   "libraries_shown": "ظاهرة",
   "libraries_hidden": "مخفيّة",
   "libraries_count": "المكتبات: {count}",
-  "libraries_open": "اختر لإظهارها",
   "kind_libraries": "مكتبات مطويّة",
   "parts_label": "الأجزاء المعروضة",
   "show_deployers": "البناء والنشر",
@@ -78,8 +77,15 @@
   "fit": "ملاءمة",
   "diagram_empty": "لا شيء للرسم مع هذه المرشّحات.",
   "diagram_large": "خريطة كبيرة: {links} رابطًا. بعض أنواع الروابط غير معروضة لتبقى مقروءة ({hidden} غير مرسومة): فعّلها أعلاه، أو اختر جزءًا لترى كل روابطه.",
-  "diagram_hint": "اسحب للتحريك، وCtrl مع العجلة للتكبير؛ اختر جزءًا لترى تفاصيله.",
+  "diagram_hint": "اسحب للتحريك، وCtrl مع العجلة للتكبير؛ اختر جزءًا لترى تفاصيله وكل روابطه.",
   "not_synced_short": "لم تتم المزامنة بعد",
   "calls": "يستدعي",
-  "called_by": "يستدعيه"
+  "called_by": "يستدعيه",
+  "utilities_count": "الأدوات: {count}",
+  "composes_count": "ملفات Compose: {count}",
+  "group_open": "اختر لإظهارها",
+  "kind_utilities": "أدوات مطويّة",
+  "kind_composes": "ملفات Compose مطويّة",
+  "collapse_utilities": "طيّ الأدوات",
+  "collapse_composes": "طيّ ملفات Compose"
 }

@@ -1,10 +1,12 @@
 /**
  * The dependency map as an architecture diagram: one lane per repository,
  * then a lane for the shared CI definitions and one for the infrastructure;
- * in a repository's lane what runs (services and apps), its libraries
- * (collapsed into one box by default) and what builds and deploys them.
- * Pure: the filters in, boxes with their places and edges with their paths
- * out, so the layout is tested without a browser.
+ * in a repository's lane what runs (services and apps), its utilities and
+ * libraries (each collapsed into one box by default) and what builds and
+ * deploys them (its compose files collapsed too). Links are routed square
+ * through the gutters between boxes, never across one. Pure: the filters in,
+ * boxes with their places and links with their paths out, so the layout is
+ * tested without a browser.
  */
 
 import type { DependencyMap, EdgeKind, MapNode, NodeKind } from '../api/types';
@@ -16,22 +18,31 @@ export const DIAGRAM_EDGE_KINDS: readonly EdgeKind[] = ['calls', 'depends-on', '
 export const DIAGRAM_NODE_KINDS: readonly DiagramNodeKind[] = [
   'service',
   'app',
+  'utilities',
   'library',
   'libraries',
   'chart',
   'pipeline',
   'compose',
+  'composes',
   'ci-definition',
   'infrastructure',
 ];
 
-/** A box: one of the map's nodes, or a repository's libraries collapsed into one. */
-export type DiagramNodeKind = Exclude<NodeKind, 'repository'> | 'libraries';
+/** The boxes that stand for several parts of a repository. */
+export type GroupKind = 'libraries' | 'utilities' | 'composes';
+
+/** A box: one of the map's nodes, or several of a repository's parts collapsed into one. */
+export type DiagramNodeKind = Exclude<NodeKind, 'repository'> | GroupKind;
 
 export type LibrariesMode = 'collapsed' | 'shown' | 'hidden';
 
 export interface DiagramFilters {
   libraries: LibrariesMode;
+  /** One-off programs (no image, no deployer, nothing calls them) in one box a repository. */
+  collapseUtilities: boolean;
+  /** A repository's compose files in one box. */
+  collapseComposes: boolean;
   /** Charts, pipelines and compose files. */
   deployers: boolean;
   ci: boolean;
@@ -43,14 +54,17 @@ export interface DiagramFilters {
 export const LARGE_EDGES = 250;
 
 /**
- * What the diagram shows first: libraries collapsed; on a large map only the
- * calls and dependencies (a selected part still shows all its links).
+ * What the diagram shows first: libraries, utilities and compose files
+ * collapsed; on a large map only the calls and dependencies (a selected part
+ * still shows all its links).
  */
 export function defaultFilters(map: DependencyMap): DiagramFilters {
   const links = map.edges.filter((e) => e.kind !== 'contains').length;
   const large = links > LARGE_EDGES;
   return {
     libraries: 'collapsed',
+    collapseUtilities: true,
+    collapseComposes: true,
     deployers: true,
     ci: true,
     infrastructure: true,
@@ -59,12 +73,15 @@ export function defaultFilters(map: DependencyMap): DiagramFilters {
 }
 
 export interface DiagramNode {
-  /** The map node's id; `libraries:<repo>` for a collapsed box. */
+  /** The map node's id; `<group>:<repo>` for a collapsed box. */
   id: string;
   kind: DiagramNodeKind;
+  /** What the box says: the name without its package scope, or how many a collapsed box holds. */
   label: string;
-  /** A second line: what building it makes, or how many it holds. */
+  /** A second line: what building it makes, in short. */
   sub: string | null;
+  /** The whole name and what building it makes, for the tooltip. */
+  title: string;
   /** The map node, when the box is one. */
   node: MapNode | null;
   /** The ids a collapsed box stands for. */
@@ -81,9 +98,10 @@ export interface DiagramEdge {
   to: string;
   kind: EdgeKind;
   inferred: boolean;
-  /** How many of the map's edges it draws (collapsed libraries join them). */
+  /** How many of the map's edges it draws (collapsed boxes join them). */
   count: number;
   vias: string[];
+  /** Square, through the gutters: `M`, then `H` and `V` only. */
   path: string;
 }
 
@@ -113,27 +131,53 @@ export interface Diagram {
 
 export const NODE_W = 200;
 export const NODE_H = 48;
-const GAP_X = 24;
-const GAP_Y = 20;
-const PAD = 16;
-const HEADER = 36;
+export const GAP_X = 40;
+export const GAP_Y = 32;
+const PAD = 24;
+const HEADER = 52;
 export const COLUMNS = 6;
 
-const PART_ORDER: Record<string, number> = { service: 0, app: 1, library: 2, chart: 3, compose: 4, pipeline: 5 };
+const PART_ORDER: Record<string, number> = { service: 0, app: 1, library: 2, chart: 3, pipeline: 4, compose: 5 };
 
+/** The id of a repository's collapsed box of a kind. */
+export const groupId = (group: GroupKind, repo: string) => `${group}:${repo}`;
 /** The id of a repository's collapsed libraries. */
-export const librariesId = (repo: string) => `libraries:${repo}`;
+export const librariesId = (repo: string) => groupId('libraries', repo);
 
-/**
- * The boxes and links the filters leave, laid out in lanes. Every link of
- * the `focus` part (a map node's id) is drawn whatever its kind; a part's
- * links to its own repository's collapsed libraries are not (the box says
- * there are libraries; opening it shows who uses which).
- */
+/** A package's name without its scope: `shop-front` of `@acme/shop-front`. */
+export function shortName(name: string): string {
+  const m = /^@[^/]+\/(.+)$/.exec(name);
+  return m ? m[1] : name;
+}
+
+/** At most `n` characters, cut in the middle so the end stays (an image's tag, a file's name). */
+export function ellipsize(s: string, n: number): string {
+  if (s.length <= n) return s;
+  const tail = Math.max(4, Math.floor((n - 1) * 0.4));
+  return `${s.slice(0, n - 1 - tail)}…${s.slice(s.length - tail)}`;
+}
+
+/** What building it makes, in a few words: `image orders-api`, `static web bundle · Vite`. */
+export function shortBuilt(builtAs: string): string {
+  const image = /^container image `([^`]+)`/.exec(builtAs);
+  if (image) return `image ${image[1]}`;
+  const tool = /^([^(]+?) \(([^:)]+):/.exec(builtAs);
+  if (tool) return `${tool[1]} · ${tool[2]}`;
+  return builtAs.split(' (')[0];
+}
+
+/** A one-off program: an app with no image, nothing deploying it and nothing calling it. */
+export function isUtility(map: DependencyMap, n: MapNode): boolean {
+  if (n.kind !== 'app') return false;
+  if ((n.built_as ?? '').startsWith('static web bundle')) return false;
+  return !map.edges.some((e) => (e.from === n.id && e.kind === 'deployed-by') || (e.to === n.id && e.kind === 'calls'));
+}
+
+/** The boxes and links the filters leave, laid out in lanes and routed. */
 export function diagram(map: DependencyMap, filters: DiagramFilters, focus: string | null = null): Diagram {
   const width = PAD * 2 + COLUMNS * NODE_W + (COLUMNS - 1) * GAP_X;
   const lanes: DiagramLane[] = [];
-  // Where a map node is drawn: its own box, its repository's libraries, or nowhere.
+  // Where a map node is drawn: its own box, its repository's collapsed box, or nowhere.
   const drawnAs = new Map<string, string>();
   let y = 0;
 
@@ -142,10 +186,8 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
     for (const section of sections) {
       if (section.length === 0) continue;
       section.forEach((n, i) => {
-        const col = i % COLUMNS;
-        const r = row + Math.floor(i / COLUMNS);
-        n.x = PAD + col * (NODE_W + GAP_X);
-        n.y = top + HEADER + r * (NODE_H + GAP_Y);
+        n.x = PAD + (i % COLUMNS) * (NODE_W + GAP_X);
+        n.y = top + HEADER + (row + Math.floor(i / COLUMNS)) * (NODE_H + GAP_Y);
       });
       row += Math.ceil(section.length / COLUMNS);
     }
@@ -156,8 +198,9 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
   const box = (n: MapNode): DiagramNode => ({
     id: n.id,
     kind: n.kind as DiagramNodeKind,
-    label: n.name,
-    sub: n.built_as ?? (n.stack.length > 0 ? n.stack.join(' · ') : null),
+    label: shortName(n.name),
+    sub: n.built_as ? shortBuilt(n.built_as) : n.stack.length > 0 ? n.stack.join(' · ') : null,
+    title: n.built_as ? `${n.name} · ${n.built_as}` : n.name,
     node: n,
     members: [],
     x: 0,
@@ -165,39 +208,50 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
     w: NODE_W,
     h: NODE_H,
   });
+  const group = (kind: GroupKind, repo: string, members: MapNode[]): DiagramNode => {
+    const id = groupId(kind, repo);
+    members.forEach((n) => drawnAs.set(n.id, id));
+    return {
+      id,
+      kind,
+      label: String(members.length),
+      sub: null,
+      title: members.map((n) => n.name).join(', '),
+      node: null,
+      members: members.map((n) => n.id),
+      x: 0,
+      y: 0,
+      w: NODE_W,
+      h: NODE_H,
+    };
+  };
 
   for (const repository of map.repositories) {
     const inside = map.nodes
       .filter((n) => n.repo === repository.dir && n.kind !== 'repository')
       .sort((a, b) => (PART_ORDER[a.kind] ?? 9) - (PART_ORDER[b.kind] ?? 9));
-    const runs = inside.filter((n) => n.kind === 'service' || n.kind === 'app').map(box);
+    const apps = inside.filter((n) => n.kind === 'service' || n.kind === 'app');
+    const utilities = filters.collapseUtilities ? apps.filter((n) => isUtility(map, n)) : [];
+    const runs = (utilities.length >= 2 ? apps.filter((n) => !utilities.includes(n)) : apps).map(box);
+    if (utilities.length >= 2) runs.push(group('utilities', repository.dir, utilities));
     const libs = inside.filter((n) => n.kind === 'library');
-    let libraries: DiagramNode[] = [];
-    if (filters.libraries === 'shown') {
-      libraries = libs.map(box);
-    } else if (filters.libraries === 'collapsed' && libs.length > 0) {
-      const id = librariesId(repository.dir);
-      libraries = [
-        {
-          id,
-          kind: 'libraries',
-          label: String(libs.length),
-          sub: null,
-          node: null,
-          members: libs.map((n) => n.id),
-          x: 0,
-          y: 0,
-          w: NODE_W,
-          h: NODE_H,
-        },
-      ];
-      libs.forEach((n) => drawnAs.set(n.id, id));
+    const libraries =
+      filters.libraries === 'shown'
+        ? libs.map(box)
+        : filters.libraries === 'collapsed' && libs.length > 0
+          ? [group('libraries', repository.dir, libs)]
+          : [];
+    let deployers: DiagramNode[] = [];
+    if (filters.deployers) {
+      const composes = inside.filter((n) => n.kind === 'compose');
+      const others = inside.filter((n) => n.kind === 'chart' || n.kind === 'pipeline').map(box);
+      deployers =
+        filters.collapseComposes && composes.length >= 2
+          ? [...others, group('composes', repository.dir, composes)]
+          : [...others, ...composes.map(box)];
     }
-    const deployers = filters.deployers
-      ? inside.filter((n) => n.kind === 'chart' || n.kind === 'compose' || n.kind === 'pipeline').map(box)
-      : [];
     const nodes = [...runs, ...libraries, ...deployers];
-    nodes.forEach((n) => drawnAs.set(n.id, n.id));
+    nodes.filter((n) => n.node).forEach((n) => drawnAs.set(n.id, n.id));
     const rows = place([runs, libraries, deployers], y);
     const h = laneHeight(rows);
     lanes.push({ id: `lane:${repository.dir}`, kind: 'repository', title: repository.full_path, synced: repository.synced, y, h, nodes });
@@ -232,9 +286,9 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
       continue;
     }
     if (from === to) continue;
-    const ownLibraries = (box: string, other: string) =>
-      box.startsWith('libraries:') && box === librariesId(repoOf.get(other) ?? '');
-    if (!focused && (ownLibraries(to, e.from) || ownLibraries(from, e.to))) continue;
+    // Inside a repository, what depends on what is drawn for the selected part only.
+    const a = repoOf.get(e.from) ?? '';
+    if (!focused && e.kind === 'depends-on' && a !== '' && a === repoOf.get(e.to)) continue;
     const id = `${from}|${to}|${e.kind}`;
     const seen = joined.get(id);
     if (seen) {
@@ -246,11 +300,7 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
     }
   }
   const edges = [...joined.values()];
-  for (const e of edges) {
-    const a = byId.get(e.from);
-    const b = byId.get(e.to);
-    if (a && b) e.path = edgePath(a, b);
-  }
+  route(edges, byId);
   return {
     width,
     height: Math.max(y - GAP_Y, 0),
@@ -262,25 +312,76 @@ export function diagram(map: DependencyMap, filters: DiagramFilters, focus: stri
   };
 }
 
-/** A curve from box `a` to box `b`: bottom to top when one is under the other, side to side on a row. */
-export function edgePath(a: DiagramNode, b: DiagramNode): string {
-  const ax = a.x + a.w / 2;
-  const bx = b.x + b.w / 2;
-  if (Math.abs(a.y - b.y) < NODE_H) {
-    // The same row: out of one side, into the other, bowed above the row.
-    const right = bx > ax;
-    const sx = right ? a.x + a.w : a.x;
-    const tx = right ? b.x : b.x + b.w;
-    const sy = a.y + a.h / 2;
-    const ty = b.y + b.h / 2;
-    const bow = Math.min(40, Math.abs(tx - sx) / 3 + 8);
-    return `M ${sx} ${sy} C ${sx} ${sy - bow} ${tx} ${ty - bow} ${tx} ${ty}`;
+/** A spread of `i` within a gutter: 0, then ±step, ±2·step, ... */
+const spread = (i: number, step: number, max: number) => {
+  const k = Math.ceil(i / 2) * (i % 2 === 0 ? 1 : -1);
+  return Math.max(-max, Math.min(max, k * step));
+};
+
+/**
+ * Each link square, through the gutters: out of the side of its box facing
+ * the other (bottom or top), along the row's gutter to the column gutter
+ * beside the other box, along it to the other's row gutter, and in. Ports
+ * are spread along a box's side, and links sharing a gutter are offset.
+ */
+function route(edges: DiagramEdge[], byId: Map<string, DiagramNode>) {
+  type End = { edge: DiagramEdge; at: 'from' | 'to'; other: DiagramNode };
+  const sides = new Map<string, End[]>();
+  // Below: out of the bottom; above or on the same row: out of the top.
+  const sideOf = (n: DiagramNode, other: DiagramNode) => `${n.id}|${other.y > n.y + 1 ? 'bottom' : 'top'}`;
+  for (const e of edges) {
+    const a = byId.get(e.from);
+    const b = byId.get(e.to);
+    if (!a || !b) continue;
+    for (const [n, other, at] of [
+      [a, b, 'from'],
+      [b, a, 'to'],
+    ] as const) {
+      const key = sideOf(n, other);
+      const list = sides.get(key) ?? [];
+      list.push({ edge: e, at, other });
+      sides.set(key, list);
+    }
   }
-  const down = b.y > a.y;
-  const sy = down ? a.y + a.h : a.y;
-  const ty = down ? b.y : b.y + b.h;
-  const mid = (ty - sy) / 2;
-  return `M ${ax} ${sy} C ${ax} ${sy + mid} ${bx} ${ty - mid} ${bx} ${ty}`;
+  const port = new Map<string, number>();
+  for (const [key, list] of sides) {
+    const n = byId.get(key.split('|')[0]);
+    if (!n) continue;
+    list.sort((p, q) => p.other.x - q.other.x || p.other.y - q.other.y);
+    list.forEach((end, i) => port.set(`${end.edge.id}|${end.at}`, n.x + (n.w * (i + 1)) / (list.length + 1)));
+  }
+  edges.forEach((e, i) => {
+    const a = byId.get(e.from);
+    const b = byId.get(e.to);
+    if (!a || !b) return;
+    const ax = Math.round(port.get(`${e.id}|from`) ?? a.x + a.w / 2);
+    const bx = Math.round(port.get(`${e.id}|to`) ?? b.x + b.w / 2);
+    const lane = spread(i % 9, 3, (GAP_Y - 8) / 2);
+    const chan = spread(i % 11, 3, (GAP_X - 8) / 2);
+    if (Math.abs(a.y - b.y) <= 1) {
+      // The same row: up into the gutter above it, across, and down.
+      const gy = a.y - GAP_Y / 2 + lane / 2;
+      e.path = `M ${ax} ${a.y} V ${gy} H ${bx} V ${b.y}`;
+      return;
+    }
+    const down = b.y > a.y;
+    const sy = down ? a.y + a.h : a.y;
+    const ty = down ? b.y : b.y + b.h;
+    const g1 = (down ? sy + GAP_Y / 2 : sy - GAP_Y / 2) + lane;
+    const g2 = (down ? ty - GAP_Y / 2 : ty + GAP_Y / 2) + lane;
+    if (Math.abs(g1 - g2) < GAP_Y) {
+      // Next rows: one gutter between them.
+      e.path = `M ${ax} ${sy} V ${g1} H ${bx} V ${ty}`;
+      return;
+    }
+    // The column gutter beside the other box, on the side the link comes from.
+    // The first column's left gutter is the lane's margin: take the right one there.
+    const left = b.x - GAP_X / 2;
+    const right = b.x + b.w + GAP_X / 2;
+    const side = a.x + a.w / 2 <= b.x + b.w / 2 && b.x > PAD ? left : right;
+    const cx = Math.round(side + chan);
+    e.path = `M ${ax} ${sy} V ${g1} H ${cx} V ${g2} H ${bx} V ${ty}`;
+  });
 }
 
 /** The boxes and links one link away from `id`: what to keep bright with it. */
@@ -299,9 +400,38 @@ export function around(d: Diagram, id: string | null): { nodes: Set<string>; edg
   return { nodes, edges };
 }
 
-/** The box a map node is drawn in: its own, or its repository's libraries. */
+/** The box a map node is drawn in: its own, or its repository's collapsed box. */
 export function boxOf(d: Diagram, id: string | null): string | null {
   if (!id) return null;
   if (d.nodes.some((n) => n.id === id)) return id;
   return d.nodes.find((n) => n.members.includes(id))?.id ?? null;
+}
+
+/** The segments of a square path: `[x1, y1, x2, y2]` each. */
+export function segments(path: string): [number, number, number, number][] {
+  const tokens = path.trim().split(/\s+/);
+  const out: [number, number, number, number][] = [];
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < tokens.length; ) {
+    const c = tokens[i];
+    if (c === 'M') {
+      x = Number(tokens[i + 1]);
+      y = Number(tokens[i + 2]);
+      i += 3;
+    } else if (c === 'H') {
+      const nx = Number(tokens[i + 1]);
+      out.push([x, y, nx, y]);
+      x = nx;
+      i += 2;
+    } else if (c === 'V') {
+      const ny = Number(tokens[i + 1]);
+      out.push([x, y, x, ny]);
+      y = ny;
+      i += 2;
+    } else {
+      i += 1;
+    }
+  }
+  return out;
 }

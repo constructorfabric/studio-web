@@ -47,7 +47,6 @@
 .viewport {
   position: relative;
   overflow: hidden;
-  max-block-size: 75vh;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
@@ -142,6 +141,18 @@
   stroke-dasharray: 4 3;
 }
 
+.kindUtilities rect {
+  fill: var(--success-soft, var(--accent));
+  stroke: var(--success, var(--primary));
+  stroke-dasharray: 4 3;
+}
+
+.kindComposes rect {
+  fill: var(--card);
+  stroke: var(--chart-3, var(--border-strong));
+  stroke-dasharray: 4 3;
+}
+
 .kindChart polygon {
   fill: var(--warning-soft, var(--muted));
   stroke: var(--warning, var(--border-strong));
@@ -172,6 +183,7 @@
   fill: none;
   stroke: var(--muted-foreground);
   stroke-width: 1.25;
+  stroke-linejoin: round;
   opacity: 0.7;
 }
 

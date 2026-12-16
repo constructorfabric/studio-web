@@ -65,7 +65,6 @@
   "libraries_shown": "Shown",
   "libraries_hidden": "Hidden",
   "libraries_count": "{count} libraries",
-  "libraries_open": "Select to show them",
   "kind_libraries": "Libraries, collapsed",
   "parts_label": "Parts shown",
   "show_deployers": "Build and deploy",
@@ -78,8 +77,15 @@
   "fit": "Fit",
   "diagram_empty": "Nothing to draw with these filters.",
   "diagram_large": "A large map: {links} links. Some kinds of link are left out to keep it readable ({hidden} not drawn): turn them on above, or select a part to see all of its links.",
-  "diagram_hint": "Drag to move, Ctrl and the wheel to zoom; select a part to see its detail.",
+  "diagram_hint": "Drag to move, Ctrl and the wheel to zoom; select a part to see its detail and all of its links.",
   "not_synced_short": "not synced yet",
   "calls": "Calls",
-  "called_by": "Called by"
+  "called_by": "Called by",
+  "utilities_count": "{count} utilities",
+  "composes_count": "{count} compose files",
+  "group_open": "Select to show them",
+  "kind_utilities": "Utilities, collapsed",
+  "kind_composes": "Compose files, collapsed",
+  "collapse_utilities": "Collapse utilities",
+  "collapse_composes": "Collapse compose files"
 }

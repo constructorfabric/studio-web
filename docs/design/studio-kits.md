@@ -1230,8 +1230,11 @@ Product page's Gears composition overview stays `project-product`'s.
   overview, then the architecture diagram (`ArchitectureDiagram.tsx`,
   `model/graph.ts`: a lane per repository and for the shared CI and the
   infrastructure, boxes and links by kind with a legend, pan/zoom/fit,
-  filters; libraries collapsed, a large map drawing calls and dependencies
-  only until a part is selected) or, as the second view, the lists: per
+  filters; libraries, one-off utilities and compose files each collapsed
+  into one box a repository; names without their package scope; links
+  routed square through the gutters, never across a box; dependencies
+  inside a repository drawn for the selected part only; a large map drawing
+  calls and dependencies only until a part is selected) or, as the second view, the lists: per
   repository what runs, its libraries and what builds and deploys them, then
   what is shared. A node's detail says what building it makes and how it is
   built and deployed, and lists its files, environments, infrastructure and
