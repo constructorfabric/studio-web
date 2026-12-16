@@ -2667,6 +2667,7 @@ dependencies = [
  "cf-gears-usage-collector-sdk",
  "chrono",
  "clap",
+ "constructor-research-kit",
  "crc32fast",
  "dependency-map-kit",
  "flate2",
@@ -2683,6 +2684,7 @@ dependencies = [
  "libc",
  "mimalloc",
  "mna-kit",
+ "project-git-kit",
  "regex",
  "reqwest 0.12.28",
  "rust_decimal",
@@ -2917,6 +2919,29 @@ dependencies = [
  "getrandom 0.2.17",
  "once_cell",
  "tiny-keccak",
+]
+
+[[package]]
+name = "constructor-research-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "futures-util",
+ "hex",
+ "inventory",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -6411,6 +6436,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-git-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-authn-resolver",
+ "cf-gears-authn-resolver-sdk",
+ "cf-gears-credstore",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "futures-util",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "prost"
 version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8180,6 +8235,7 @@ dependencies = [
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-security",
+ "clap",
  "inventory",
  "reqwest 0.12.28",
  "serde",

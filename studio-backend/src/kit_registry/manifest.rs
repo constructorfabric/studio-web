@@ -1029,7 +1029,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // `granted`, offered where a platform administrator granted it).
     include_str!("../../../kits/vendor-code/kit.json"),
     include_str!("builtin/assistant.kit.json"),
-    include_str!("builtin/project-git.kit.json"),
+    // Its folder is `kits/project-git/` (the studio-git gear).
+    include_str!("../../../kits/project-git/kit.json"),
 ];
 
 /// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order.

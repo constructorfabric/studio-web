@@ -43,7 +43,7 @@ run() {
 clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets --features "$GATE_FEATURES" -- -D warnings)
 # Then the kits' ports and a kit's own crate (#1158): path dependencies whose
 # tests `cargo test` alone does not run.
-test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit' gate-test "$@")
+test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p project-git-kit' gate-test "$@")
 build=(cargo test --locked --features "$GATE_FEATURES" --no-run "$@")
 
 if [ -n "${GATE_RAW:-}" ]; then

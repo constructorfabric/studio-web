@@ -29,7 +29,6 @@ mod environments; // studio-environments: an organization's deployment environme
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
 mod gears_matcher; // the gears-matcher on the Studio side: the id mapping so far (ADR-0071)
-mod git_proxy; // studio-git: the Git remote a desktop session clones from (ADR-0027)
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
 mod gts_inventory; // every GTS document the assembly registers, built offline for the drift test
@@ -512,7 +511,6 @@ mod operation_docs_tests {
         ),
         ("connectors", include_str!("connectors/rest.rs")),
         ("documents", include_str!("documents/rest.rs")),
-        ("git_proxy", include_str!("git_proxy/rest.rs")),
         ("domain_model", include_str!("domain_model/rest.rs")),
         (
             "identity_directory",
@@ -543,6 +541,10 @@ mod operation_docs_tests {
         ("tasks", include_str!("tasks/rest.rs")),
         ("usage", include_str!("usage/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
+        (
+            "project-git-kit",
+            include_str!("../../kits/project-git/backend/src/rest.rs"),
+        ),
         (
             "vendor-code-kit",
             include_str!("../../kits/vendor-code/backend/src/rest.rs"),

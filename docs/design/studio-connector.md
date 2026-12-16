@@ -551,9 +551,10 @@ implements these today.
 
 There is one `ConnectorService` in the process: this gear builds it at `init`
 and publishes it on the ClientHub. `cpt-studio-component-components-catalog`,
-`cpt-studio-component-product`, `cpt-studio-component-user`, the reports gear
-and `git_proxy` (catalogue reads only) hold a `connectors::sdk::Connectors`
-handle and resolve it per use. A gear that reads or writes a repository opens
+`cpt-studio-component-product`, `cpt-studio-component-user` and the reports
+gear hold a `connectors::sdk::Connectors` handle and resolve it per use
+(studio-git, the Project Git kit's crate, reads the catalogue through
+`studio_kit_ports::git::ProjectRemotes`). A gear that reads or writes a repository opens
 a `connectors::sdk::Repository`. `cpt-studio-component-artifact-ingest`
 resolves source drivers through `source_driver_ids()` and checks out with
 `connectors::sdk::git_checkout`. Project sources resolve a connection with

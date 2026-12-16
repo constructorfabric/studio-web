@@ -1702,11 +1702,11 @@ async fn corpus_git(
     product: &Product,
     root: CorpusRoot,
     protocol_path: &str,
-    service: crate::git_proxy::sdk::Service,
+    service: super::git_relay::Service,
     request: Request,
 ) -> Response {
-    use crate::git_proxy::sdk::{Service, upstream_url};
-    use crate::git_proxy::sdk::{authenticate_member, refuse, send_upstream, stream_back};
+    use super::git_relay::{Service, upstream_url};
+    use super::git_relay::{authenticate_member, refuse, send_upstream, stream_back};
 
     let Ok(authn) = product
         .hub
@@ -1799,9 +1799,9 @@ async fn corpus_refs_of(
     query: CorpusRefsQuery,
     request: Request,
 ) -> Response {
-    use crate::git_proxy::sdk::Service;
+    use super::git_relay::Service;
     let Some(service) = query.service.as_deref().and_then(Service::parse) else {
-        return crate::git_proxy::sdk::refuse(
+        return super::git_relay::refuse(
             StatusCode::BAD_REQUEST,
             "Only the smart HTTP protocol is served (service=git-upload-pack).",
         );
@@ -1814,7 +1814,7 @@ async fn corpus_pack_of(product: &Product, root: CorpusRoot, request: Request) -
         product,
         root,
         "git-upload-pack",
-        crate::git_proxy::sdk::Service::UploadPack,
+        super::git_relay::Service::UploadPack,
         request,
     )
     .await

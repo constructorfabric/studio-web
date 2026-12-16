@@ -1,0 +1,21 @@
+# Studio Git: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/gear.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the Project Git
+# kit's own crate, project-git-kit, beside this file (#1201); `attr` names the
+# file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Git",
+    description = "The Git remote a desktop session clones from (ADR-0027 §3).",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "project-git-kit",
+        lib = "project_git_kit",
+        path = ".",
+        attr = "src/gear.rs",
+    ),
+    docs = docs(design = "../../../docs/design/studio-git.md"),
+)

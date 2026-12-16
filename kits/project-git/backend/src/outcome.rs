@@ -1,9 +1,9 @@
 //! What a clone or fetch through this proxy says about its source (#1071):
 //! cloned, or failed with the cause the Sources tab names. A plain function
 //! of what the proxy saw, so each case has its test; `rest` records the
-//! result through `artifact_ingest::port::CloneOutcomes`.
+//! result through `studio_kit_ports::clones::CloneOutcomes`.
 
-use crate::artifact_ingest::port::{CloneCause, CloneFailure};
+use studio_kit_ports::clones::{CloneCause, CloneFailure};
 
 use super::sources::NoToken;
 

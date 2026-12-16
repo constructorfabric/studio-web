@@ -233,6 +233,8 @@ mna-kit = { path = "../kits/mna/backend" }
 dependency-map-kit = { path = "../kits/dependency-map/backend" }
 # The Constructor Research kit's Research emulator (#1201), the same way.
 constructor-research-kit = { path = "../kits/constructor-research/backend" }
+# The Project Git kit's studio-git gear (#1201), the same way.
+project-git-kit = { path = "../kits/project-git/backend" }
 rust_decimal = "1.39"
 # Reading the collector's sums (studio-usage costs): its query is OData, its
 # instants chrono, its sums BigDecimal.

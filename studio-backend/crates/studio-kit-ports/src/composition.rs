@@ -70,3 +70,20 @@ pub fn gear_on(gear: &str) -> bool {
 pub fn stands_down(gear: &str) -> bool {
     core().is_some_and(|c| (c.stands_down)(gear))
 }
+
+/// The installation-wide request check a gear's routes go behind (the core's
+/// `studio_session::gate_api`: a browser that is not Construct is refused
+/// where the installation asks for it), submitted once, by the core.
+pub struct ApiGate(pub fn(axum::Router) -> axum::Router);
+
+inventory::collect!(ApiGate);
+
+/// `router` behind the core's installation-wide check, as the last thing a
+/// kit gear's `register_rest` does; unchanged in a build that links no core
+/// answer.
+pub fn gate_api(router: axum::Router) -> axum::Router {
+    match inventory::iter::<ApiGate>.into_iter().next() {
+        Some(ApiGate(gate)) => gate(router),
+        None => router,
+    }
+}

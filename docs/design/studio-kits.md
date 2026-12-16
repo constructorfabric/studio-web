@@ -1192,7 +1192,8 @@ for a digest until #1159. Three additions make that usable:
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
   `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
-  `kits/dependency-map/backend`, `kits/constructor-research/backend`;
+  `kits/dependency-map/backend`, `kits/constructor-research/backend`,
+  `kits/project-git/backend`;
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is

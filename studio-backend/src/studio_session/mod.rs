@@ -30,6 +30,9 @@ pub mod service;
 /// Exported here so no gear reaches into this gear's `device` module.
 pub use device::gate_api;
 
+// The same gate for a kit's own crate (`studio_kit_ports::composition::gate_api`).
+inventory::submit! { studio_kit_ports::composition::ApiGate(gate_api) }
+
 // Contributed through studio-tasks' background-work port (ADR-0079 §4).
 inventory::submit! {
     crate::tasks::sdk::ScheduleSet {

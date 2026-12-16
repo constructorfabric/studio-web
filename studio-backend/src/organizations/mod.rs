@@ -212,7 +212,13 @@ impl Gear for StudioOrganizationsGear {
                 Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::ProjectConfigs>
             );
         ctx.client_hub()
-            .register::<dyn studio_kit_ports::project::SourceHistory>(sources);
+            .register::<dyn studio_kit_ports::project::SourceHistory>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::SourceHistory>
+            );
+        // Its Git sources as Studio's Git remote serves them, for the Project
+        // Git kit's crate (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::git::ProjectRemotes>(sources);
         // A project's home repository and its files, for a gear that builds
         // or reads the project's code (the delivery kit's own build): the
         // core's, so no kit's gear has to run for it (#1199).

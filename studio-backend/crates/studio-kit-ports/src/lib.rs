@@ -13,6 +13,8 @@
 //!   ([`claims::RouteClaims`]);
 //! - [`cli`]: a `studio-backend` subcommand a kit brings
 //!   ([`cli::CliCommand`]), run before the configuration is read;
+//! - [`clones`]: how a clone or fetch of a project's source went
+//!   ([`clones::CloneOutcomes`]);
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),
 //!   the API domain it serves ([`composition::ApiDomain`]), and whether it
 //!   starts in this deployment ([`composition::gear_on`],
@@ -22,7 +24,9 @@
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
-//!   core's studio-connector;
+//!   core's studio-connector; a project's sources as Studio's Git remote
+//!   serves them ([`git::ProjectRemotes`]) and who hears a push
+//!   ([`git::PushListener`]);
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
@@ -58,6 +62,7 @@ pub mod access;
 pub mod audit;
 pub mod claims;
 pub mod cli;
+pub mod clones;
 pub mod composition;
 pub mod git;
 pub mod mcp;

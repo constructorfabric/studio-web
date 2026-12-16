@@ -75,6 +75,21 @@ For the runtime kits' crates (#1201, wave 3):
 - `cli`: `CliCommand`, the command-line port (a `studio-backend` subcommand
   a kit brings, run before the configuration is read), moved from the core
   (which re-exports it). The crate now depends on `clap` 4.
+- `clones`: `CloneOutcomes` and its types (`CloneChannel`, `CloneAction`,
+  `CloneCause`, `CloneFailure`, `CloneOutcome`, `clone_order`), moved from
+  the core (`clone_outcomes`, which re-exports them), for the Project Git
+  kit's crate (`project-git-kit`).
+- `git`: `ProjectRemotes` (a project's Git sources as Studio's Git remote
+  serves them, the sources a push went to with the connection each syncs
+  through, the project's organization, the caller acting in it, a checkout's
+  branches brought up to the host, the "not owned" text; filled by the
+  core's studio-organizations), with `RemoteSource` and `NoToken` (moved
+  from the core's `project_sources`, which re-exports them), `PushedSource`,
+  `SyncUpstream` and `HeadsRefreshed`; `PushListener`, `Pushed` and
+  `push_listeners`, who looks again at a project after a push.
+- `composition`: `ApiGate` and `gate_api`, the core's installation-wide
+  request check a kit gear's routes go behind (submitted by the core's
+  studio-session).
 
 ## [0.1.0]
 

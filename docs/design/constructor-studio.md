@@ -928,7 +928,7 @@ A desktop session must not hold a source host's token, so its clones need a remo
 
 ##### Responsibility scope
 
-`studio-backend/src/git_proxy/`: list a workspace's Git sources (`/studio-git/v1/sources`) and relay Git smart-HTTP (`/studio-git/v1/workspaces/{workspace_id}/sources/{source}/{info/refs,git-upload-pack,git-receive-pack}`), authenticating the member through `authn_resolver` and attaching the source's credstore token upstream; a push that goes through queues the source's `artifact.ingest` run.
+`kits/project-git/backend/` (the Project Git kit's crate): list a workspace's Git sources (`/studio-git/v1/sources`) and relay Git smart-HTTP (`/studio-git/v1/workspaces/{workspace_id}/sources/{source}/{info/refs,git-upload-pack,git-receive-pack}`), authenticating the member through `authn_resolver` and attaching the source's credstore token upstream; a push that goes through queues the source's `artifact.ingest` run.
 
 ##### Responsibility boundaries
 

@@ -18,20 +18,28 @@
 //! each project source it went to gets the `artifact.ingest` run the portal's
 //! Re-sync would queue. See [`refresh`].
 
+//!
+//! The Project Git kit's crate (`kits/project-git/backend/`, ADR-0079 §7,
+//! #1201): it names the core only through `studio_kit_ports` -- the project's
+//! sources, connections and checkout through `git::ProjectRemotes`, how a
+//! clone went through `clones::CloneOutcomes`, the re-sync through the task
+//! queue, and whoever looks again after a push through `git::PushListener`.
+//! The sync itself (artifact-ingest) is still the core crate's module.
+
 pub mod gear;
+pub mod ingest;
 pub mod outcome;
 pub mod refresh;
 pub mod rest;
-pub mod sdk;
 pub mod sources;
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (ADR-0079 §5), and the core lists no
+// kit's domain.
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "studio-git",
         kit: "project-git",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-git") }
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-git") }

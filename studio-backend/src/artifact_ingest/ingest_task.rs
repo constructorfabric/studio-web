@@ -734,4 +734,32 @@ mod tests {
         assert!(permanent_token_error("bad secret reference: empty"));
         assert!(!permanent_token_error("credstore: connection refused"));
     }
+
+    /// studio-git (the Project Git kit's crate) queues this task with a
+    /// mirror of the payload: the same task type, the same JSON, the same
+    /// partition key, so a push and the portal's Re-sync never race.
+    #[test]
+    fn the_git_remotes_payload_is_this_tasks_own() {
+        let project = Uuid::from_u128(0x77);
+        let mirror = project_git_kit::ingest::IngestPayload {
+            provider: "github".into(),
+            base_url: Some("https://ghe.example".into()),
+            secret_ref: "studio/github-token".into(),
+            repo_full_path: "acme/web".into(),
+            since: None,
+            workspace_id: Some(Uuid::from_u128(0x78).to_string()),
+            project_id: Some(project.to_string()),
+            repo_dir: None,
+            organization_id: Some(Uuid::from_u128(0x79)),
+            requested_in: Some(Uuid::from_u128(0x80)),
+        };
+        assert_eq!(project_git_kit::ingest::INGEST_TASK_TYPE, TASK_TYPE);
+        let ours: IngestPayload =
+            serde_json::from_value(serde_json::to_value(&mirror).unwrap()).unwrap();
+        assert_eq!(ours.partition_key(), mirror.partition_key());
+        assert_eq!(
+            serde_json::to_value(&ours).unwrap(),
+            serde_json::to_value(&mirror).unwrap()
+        );
+    }
 }

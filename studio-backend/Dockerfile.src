@@ -56,6 +56,7 @@ COPY kits/vendor-code/backend/ /src/kits/vendor-code/backend/
 COPY kits/spec-graph/backend/ /src/kits/spec-graph/backend/
 COPY kits/dependency-map/backend/ /src/kits/dependency-map/backend/
 COPY kits/constructor-research/backend/ /src/kits/constructor-research/backend/
+COPY kits/project-git/backend/ /src/kits/project-git/backend/
 # M&A due diligence's crate compiles its kit.json in (its vocabulary), so the
 # manifest beside it comes along.
 COPY kits/mna/backend/ /src/kits/mna/backend/
