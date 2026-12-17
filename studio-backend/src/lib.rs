@@ -498,7 +498,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 27] = [
+    const REST_MODULES: [(&str, &str); 28] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
@@ -519,6 +519,11 @@ mod operation_docs_tests {
             include_str!("../../kits/insight/backend/src/rest.rs"),
         ),
         ("kit_registry", include_str!("kit_registry/rest.rs")),
+        // The edition read (#1222), a route of studio-kits in its own file.
+        (
+            "kit_registry-edition",
+            include_str!("kit_registry/edition.rs"),
+        ),
         (
             "assistant-kit",
             include_str!("../../kits/assistant/backend/src/rest.rs"),

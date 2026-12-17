@@ -10,6 +10,7 @@ mod archive;
 mod bundles;
 mod claims;
 mod contents;
+mod edition; // GET /studio-kits/v1/edition: the deployment's edition and its kit set (#1222)
 mod events;
 mod gate;
 mod gdl;

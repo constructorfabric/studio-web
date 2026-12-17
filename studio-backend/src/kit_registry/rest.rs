@@ -25,7 +25,7 @@ use crate::pagination::{PageQuery, page_of};
 #[resource_error(gts_id!("cf.studio.kits.registry.v1~"))]
 pub struct KitRegistryError;
 
-struct License;
+pub(super) struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -2694,6 +2694,7 @@ pub fn register_routes(
     router = register_shelf_routes(router, openapi);
     router = register_platform_shelf_routes(router, openapi);
     router = register_inbox_routes(router, openapi);
+    router = super::edition::register_edition_route(router, openapi);
     router = OperationBuilder::get("/studio-kits/v1/catalog")
         .operation_id("studio_kits.list_catalog")
         .summary("List kits available to Constructor Studio")
