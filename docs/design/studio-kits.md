@@ -1877,6 +1877,263 @@ through the request hook's own rule (#1223).
    `docs/glasshouse-plan.md` updated, `audit` added to Glasshouse's
    manifest when the kit exists.
 
+### 3.26 The audit kit and the core's audit guarantee
+
+[ADR-0092](../adr/0092-the-core-guarantees-the-audit-and-the-audit-kit-keeps-it.md)
+(proposed), for the Glasshouse plan's A5 and WP10 (`docs/glasshouse-plan.md`):
+"an append-only trail of actions and AI conversations per company; SIEM
+export", viewing in P2. D1 (the split) was decided on 2026-12-17; D2 to D17
+are recommended here and approved one by one, as ADR-0077 Amendment 2 recorded
+§3.23's. This section is what exists, the decisions in one line each, the
+event, the coverage inventory, the order of the work and its risks. The
+reasons and the alternatives are in the ADR. (Numbered 3.26 as the next free
+number on 2026-12-17; a section added meanwhile takes 3.26 and this one moves
+up.)
+
+**What exists, part by part**
+
+| Part | On 2026-12-17 | Missing |
+|---|---|---|
+| The port | `AuditEvent` and `AuditRecorder` in `studio-kit-ports` 0.2.0 (`audit.rs`) | `id`, `outcome`, `channel`, `correlation`, `parties`, `schema` (D3); the catalogue (D4); `Transcripts` (D11) |
+| The handle | the core's `Audit` (`src/audit.rs`): `record` returns the recorder's error, `note` logs it; with no recorder nothing is kept and the call succeeds | one handle in the ports crate for core and kits; write-ahead for gated actions; the buffer; the request's facts (D6) |
+| Writers | four gears, 18 routes (inventory below); every one writes after the change and goes on when the event is not kept; the IDE kit has its own copy of the handle, Vendor code looks the recorder up itself | the gated writers (D5); every other mutating route (D16) |
+| Recorder and store | none: no event is kept anywhere | the kit (D7, D8, D17) |
+| The guarantee | none; Glasshouse requires `assistant` only (`editions/glasshouse.json`) | `guarantees` in the edition file, the boot check, `AUDIT_UNAVAILABLE` (D2) |
+| Read and export | none | the kit's routes, tools, drivers and screens (D12 to D14) |
+| The IDE session's entries | its commits and pushes come in on the bridge and are republished on the push channel (`theia.audit`, `ide.audit`, `kits/ide/backend/src/sink.rs`) | recorded through the port (D10) |
+
+**Decisions** (D1 decided 2026-12-17; D2 to D17 recommended)
+
+1. *Core or kit* (decided): split. The core owns the port, the event's shape,
+   the fail-closed rule in an edition that requires the audit, and who may
+   read an audit as a PDP rule; the `audit` kit owns the store, retention,
+   reading through REST, MCP and its screen, and the SIEM export. `glasshouse`
+   requires it, `studio` lists it as default; not `organization_removable`.
+2. *The guarantee*: the edition file says `"guarantees": ["audit"]` (a core
+   word, no kit's slug); with it the boot needs a recorder, and a gated action
+   whose event is not kept is refused, `service_unavailable` (503) with the
+   code `AUDIT_UNAVAILABLE`.
+3. *The event* gains `id` (UUIDv7), `outcome`, `refers_to`, `channel` (with
+   the MCP tool), `on_behalf_of`, `correlation`, `parties`, `schema`; the
+   recorder resolves `organization` (new port `org::OrganizationOf`) and
+   `person` (ADR-0025) when it keeps it.
+4. *The catalogue*: each writer declares its actions in code
+   (`inventory::submit! { AuditAction { gear, action, gate, routes, detail,
+   summary } }`); the kit serves it; `kit.json` only later, for a kit gear out
+   of process.
+5. *Gated or noted*: gated are access, kits, terms, connections and secrets,
+   organizations, shares and snapshots, protected deploys, model calls, and the
+   audit's own settings, exports and reads; the rest is noted. `attempt` for
+   gated, `note` for noted, held to the catalogue by tests.
+6. *Write path*: gated actions write an `attempted` event ahead,
+   synchronously (2 s), then their outcome; noted events go through a bounded
+   buffer (10 000, retried 15 minutes, drops counted and recorded as
+   `audit.events_dropped`); at least once, deduplicated by `id`; the request's
+   facts come from the layer every router passes through (`gate_api`).
+7. *Store*: the gear's own Postgres database, `audit_events` partitioned by
+   month, append-only (a run-time role with `INSERT` and `SELECT` only, a
+   trigger against `UPDATE` and `DELETE`); not graph storage (volume).
+8. *Tamper evidence*: a hash chain and a gapless `seq` per organization, a
+   `verify` route and tool, and the export carries both so an outside copy
+   anchors the chain.
+9. *Retention*: 365 days in `glasshouse`, 180 in `studio`, set per
+   organization by the platform within 30 days and 10 years; legal hold per
+   organization or person; a checkpoint event when rows are removed.
+10. *Beyond gear actions*: 403s on mutating calls as `request.refused`; no log
+    of every call; MCP calls carry `channel: mcp`; the IDE session's commits
+    and pushes recorded; recordings stay with `proctoring`, referenced only.
+11. *AI conversations*: `model.called` (gated) from the assistant's gear on
+    every model route, metadata only; transcripts through a second port into a
+    separate encrypted store, on by default in `glasshouse`, never exported,
+    read with `audit.transcripts` only.
+12. *Readers*: `audit.read` in the organization (not a `.view`); platform
+    administrator and `operator` everywhere; an `account_manager` in the
+    organizations that hold a grant; a person their own; every read recorded.
+13. *Export*: a connection kind `siem`, drivers `webhook` and `syslog`,
+    formats OCSF (default), JSON and CEF; the kit pushes from a stored
+    position; a SIEM may pull with `after=<seq>`; per organization and
+    platform-wide; never transcripts.
+14. *API and screens*: `/studio-audit/v1/`, a tool per route (ADR-0092 D14),
+    lists by B2 within a window of at most 31 days; Organization › Audit and
+    Platform › Audit in P2.
+15. *Personal data*: ids only, names when read, "former member" after
+    deletion, events kept pseudonymous on erasure, transcripts deleted unless
+    held.
+16. *Coverage*: a test holds every mutating route to an `AuditAction` or
+    `audit_exempt.txt`; `audit_pending.txt` only shrinks; `audit.missing` at
+    run time.
+17. *The kit*: `kits/audit/` (`kit.json`, crate `audit-kit` with gear
+    `studio-audit`, `audit-mfe`), linked in process (ADR-0077 Amendment 2
+    decision 11).
+
+**The event, as kept and exported** (the ids are made up)
+
+```json
+{
+  "schema": 2,
+  "id": "01939f6e-7c2a-7b10-9a51-3f1c2b7d4e01",
+  "at": "2026-12-17T10:04:05.120Z",
+  "organization": "5d2e…", "tenant": "8a41…", "parties": ["c07b…"],
+  "person": "f3a9…", "actor": "2b6c…", "on_behalf_of": null,
+  "channel": "mcp", "tool": "project_share_revoke",
+  "correlation": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "gear": "studio-vendor-code", "action": "project_share.revoked",
+  "outcome": "done", "refers_to": "01939f6e-7c29-7f02-8c11-0a9e5d3b2c77",
+  "subject": "share:6e21…",
+  "detail": { "share_id": "6e21…", "project_id": "8a41…", "version": 3 },
+  "client": "203.0.113.7",
+  "seq": 18234, "hash": "9f2c…"
+}
+```
+
+**Coverage inventory** (2026-12-17, read from
+`studio-backend/docs/api-contract.json`, which `cargo run -- api-contract`
+writes from source; a `POST` that only reads counts as mutating here and goes
+to the exempt list; what is neither gated nor exempt is noted)
+
+| API domain | Gear (owner) | Mutating | Audited today | Gated, proposed | Exempt, proposed |
+|---|---|---|---|---|---|
+| `studio-user` | studio-user (core) | 26 | 5: `platform_role.set`, `platform_grant.made`, `platform_grant.removed`, `terms.published`, `terms.accepted` | memberships set and removed (`users/{user_id}/memberships/{org_id}`, `me/memberships/{org_id}`), invitations sent, revoked and accepted, aliases confirmed and revoked, `merge`, `grants/backfill` | `resolve`; `me/ui-preferences`, `me/inbox-marks` (a person's own view) |
+| `studio-organizations` | studio-organizations (core) | 18 | 0 | organizations created and deleted, requests decided, `access-config`, `access-grants`, `vendor`, `ci`, `project-types`, projects and workspaces deleted | none |
+| `studio-kits` | studio-kits (core), with the `mna` and `project-lifecycle` functions | 31 | 6: base, organization and project kits installed and removed (`kit.installed`, `kit.uninstalled`) | platform and organization shelves added, refreshed and removed; project installations | `platform-shelf/preview`, `organization-shelf/preview` |
+| `studio-connector` | studio-connector (core) | 14 | 0 | connections created, changed and removed; `oauth/complete`; `git-space-requests/decide`; `git-space-settings` | `probe`, `connections/{id}/test`, `oauth/start` |
+| `studio-identity` | studio-identity-directory (core) | 2 | 0 | `users/{identity_id}/assignment`, `memberships/backfill` | none |
+| `studio-documents` | studio-documents (core) | 66 | 0 | the organization's and workspaces' types, stages and capabilities; `spec-pipeline/settings` | `review-brief`, `documents/{id}/validate`, the two `document-bindings/classify`, the two `glossary/distinct` |
+| `studio-domain-model` | studio-domain-model (core) | 12 | 0 | types, fields and tabs changed; `model/import`, `model/revert` | `query` |
+| `studio-artifact-ingest` | studio-artifact-ingest (core) | 8 | 0 | `sources/detach` | `search` |
+| `studio-components-catalog` | studio-components-catalog (core; `components` claims it) | 25 | 0 | the registry's lifecycle moves (`component.registry`), the gear repository set and removed | lookups sent as `POST`, listed in step 4 |
+| `studio-product` | studio-product (core; `project-product` claims it) | 28 | 0 | none | plans and previews sent as `POST`, listed in step 4 |
+| `studio-session` and the dynamic session route | studio-session (core) | 5 | 0 | none (sessions opened and closed are noted) | none |
+| `studio-tasks`, `studio-scheduler` | core | 2, 4 | 0 | none | none |
+| `studio-presence` | studio-presence (core) | 3 | 0 | none | all three (presence is no action) |
+| `studio-mcp`, `studio-notify` | core | 1, 1 | 0 | none | `studio-mcp/v1/messages` (the route a tool calls records) |
+| `studio-environments` | studio-environments (`delivery`) | 31 | 0 | environments created, changed and removed; `push-tokens`; `config-secrets` set and removed; `deployments/{id}/decisions`; a deploy or promotion into a protected environment; `open-clusters`; `namespace-assignments` | `builds/plan`, `environments/{id}/test`, `project-environments/{id}/test` |
+| `studio-llm` | studio-llm-proxy (`assistant`) | 4 | 0 | the four model routes, as `model.called` (D11) | none |
+| `studio-theia` and the dynamic IDE route | studio-theia (`ide`) | 8 | 1: `ide_agent.asked` | none | `desktop-sessions/{id}/events` (the bridge's ingress; its audit entries are recorded by the sink, D10) |
+| `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 7 | 6: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined` | `snapshots` (code published into a company's repository) | none |
+| `studio-git` | studio-git (`project-git`) | 2 | 0 | `git-receive-pack` (a push into Studio's remote) | `git-upload-pack` (a fetch) |
+| `studio-usage` | studio-usage (`org-costs`) | 2 | 0 | `prices` | none |
+| `studio-reports`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-insight` | their kits' gears (studio-spec-mapping is a core module its kit claims) | 9, 8, 3, 5, 5 | 0 | none | runs and analyses sent as `POST`, listed in step 4 |
+| **Total** | | **about 330** | **18** | | |
+
+Outside REST: a background run acts as its gear's service subject (channel
+`service`, `on_behalf_of` its `requested_by`); the kit installer's start-time
+install (`install_base_as_gear`) is audited as the gear; the IDE session's
+commits and pushes come over the bridge (D10). The contract file may trail the
+code by a change or two; step 4's test reads the source, not the file.
+
+**Step plan.** Each step merges alone and leaves main working. Steps 1, 2 and
+3 go in order; after 3, steps 4, 5, 6 and 7 can go in parallel; 8 and 9 need
+7; 10 needs 5 and 7.
+
+0. *ADR-0092 and this section* (docs only). Acceptance: `check-docs` passes;
+   D1 recorded as decided, D2 to D17 approved one by one and the ADR says so.
+1. *The event, the one handle, the catalogue* (`studio-kit-ports` 0.3.0, the
+   minor already planned). `AuditEvent` `#[non_exhaustive]` with D3's fields;
+   `Audit` with `attempt`, the outcome and `note` in the ports crate;
+   `AuditAction` (inventory); the request's facts as a task-local set by the
+   core's `ApiGate` layer (`studio_session/device.rs`) and by studio-tasks for
+   a run; the MCP endpoint's `Api` and the portal's client send the channel
+   headers; the core ports `org::OrganizationOf` and the person port. The four
+   writers move onto the handle and declare their actions; the IDE kit's
+   `audit.rs` and Vendor code's own lookup go. Tests: the handle with a fixed
+   recorder (catalogue misuse refused, the same `id` across a retry, channel
+   and correlation taken from the facts); each writer's audit test kept.
+   Behaviour unchanged: no recorder yet. MCP: nothing new. Touches
+   `crates/studio-kit-ports/src/{audit,gate,mcp,org}.rs` and its
+   `CHANGELOG.md`, `src/audit.rs`, `studio_session/device.rs`, `tasks/`, the
+   four writers.
+2. *The guarantee.* `guarantees` in the edition file, read and checked by
+   `composition_editions.rs` and shown by `GET /studio-kits/v1/edition`
+   (the read #1222 adds; this step follows it); the boot check; `AUDIT_UNAVAILABLE` in `docs/errors-catalog.md`; today's gated
+   writers (kit installs, platform access, project shares) write ahead.
+   Glasshouse's file gets the guarantee in step 3, with the kit, so no
+   deployment stops between the two. Tests: the edition file's checks; a gated
+   write refused when the fixed recorder fails under the guarantee, and going
+   on without it; the boot check with and without a recorder. MCP:
+   `kits_edition` shows `guarantees`. Touches `editions/*.json`,
+   `composition*.rs`, `kit_registry/edition.rs`, the errors catalogue.
+3. *The kit, its store and its recorder.* `kits/audit/` (`kit.json`, the crate
+   `audit-kit`, the gear `studio-audit`); its database in every configuration
+   profile and in the chart; migrations (partitioned events, chain heads, the
+   append-only trigger, the run-time role, if toolkit-db allows a second one);
+   the recorder (organization and person resolved, the chain, dedup); the
+   buffer and `audit.events_dropped`; `GET /studio-audit/v1/status`;
+   Glasshouse requires `audit` and gains the guarantee, Studio lists it as
+   default (the levels of #1222's edition file), and the editions'
+   regression fixture changes in the same review.
+   Tests on PostgreSQL: dedup, the chain and a gapless `seq` under concurrent
+   writes, `UPDATE` and `DELETE` refused; the buffer's retry and its drop
+   count. MCP: `audit_status`. Touches `kits/audit/**`,
+   `studio-backend/Cargo.toml`, `config/*.yaml`, `deploy/helm/`,
+   `editions/*.json`.
+4. *Coverage.* The scanner test, `audit_exempt.txt`, `audit_pending.txt`; the
+   request layer's `request.refused` and `audit.missing`; the core's gated
+   actions declared and written ahead (studio-user's memberships, invitations
+   and aliases, studio-organizations, connections, kit shelves, domain-model
+   changes, the identity assignment). Tests: a new mutating route fails until
+   declared or listed; each new writer's event; the refused-call event. MCP:
+   `audit_actions`. Touches each core gear's `rest.rs` or service, the
+   operation scan in `lib.rs`.
+5. *Model calls and the IDE session's entries.* `model.called` attempt and
+   outcome on every `studio-llm` route, the call refused under the guarantee
+   when not kept; `git.committed` and `git.pushed` from the IDE sink;
+   `git-receive-pack`. Tests: the gateway's attempt, outcome and refusal; the
+   sink's mapping across a sequence gap and its backfill; p95 added latency
+   under 10 ms on the stand. MCP: nothing new (the events show in
+   `audit_events` once step 7 lands). Touches
+   `kits/assistant/backend/src/{gateway,rest}.rs`,
+   `kits/ide/backend/src/sink.rs`, `kits/project-git/backend/`.
+6. *Retention, legal hold, verify.* The daily retention task and its
+   checkpoint event, holds, settings. Tests: a held row outlives its
+   retention; the chain verifies from the checkpoint; verify names an edited
+   row. MCP: `audit_settings`, `audit_settings_set`, `audit_legal_hold_set`,
+   `audit_legal_hold_remove`, `audit_verify`.
+7. *Reading* (P1 for the platform's people through MCP, P2 for organizations'
+   screens). The PDP rule in `studio_authz_plugin` (`cf.studio.audit.trail.v1~`
+   and its actions); the privileges `audit.read`, `audit.export` and
+   `audit.transcripts` in `access_config.rs` (Owner and Admin get the first
+   two, no system role the third); `GET /events`, `/events/{id}`,
+   `/me/events`; every read recorded. Tests: each reader of D12, allowed and
+   refused; a read is an event; the window's bound. MCP: `audit_events`,
+   `audit_event`, `audit_my_events`.
+8. *Export.* The `siem` connection kind, the `webhook` and `syslog` drivers,
+   OCSF, JSON and CEF, the push task and its position, `GET /export`. Tests:
+   the drivers against recorded fixtures; an OCSF mapping for every catalogued
+   action; a resend after a failure is deduplicated by `id`. MCP:
+   `connection_create` with kind `siem`, `audit_export_status`,
+   `audit_export_read`.
+9. *Screens* (P2). `kits/audit/mfe/audit-mfe`: Organization › Audit (the
+   list, an event, settings, exports) and Platform › Audit (every
+   organization, verify, holds). Tests: the MFE's tests and its i18n keys. MCP:
+   as steps 6 to 8; no screen without its tool.
+10. *Transcripts.* The `Transcripts` port, the store and its per-organization
+    key, the setting, `GET /transcripts/{id}`, their retention. Tests: no
+    transcript in any export; encrypted at rest; a read is an event; deleted on
+    erasure unless held. MCP: `audit_transcript`, `audit_settings_set`
+    (`transcripts`).
+
+**Risks**
+
+- *The audit on the critical path* (D2): in Glasshouse an outage of its
+  database stops gated actions and model calls. It needs the backend's
+  availability, `audit_status` in the deploy checks, and an alert on
+  `AUDIT_UNAVAILABLE`.
+- *Latency*: write-ahead doubles a gated action's writes and adds an insert
+  before every model call; measured in step 5.
+- *The chain serialises an organization's writes*: measured in step 3 at the
+  model-call rate D11 brings.
+- *One database role per gear*: if toolkit-db cannot give the gear a run-time
+  role apart from its owner, the trigger and the chain alone hold
+  append-only.
+- *The request's facts* depend on every router passing through `gate_api`; a
+  gear that skips it records `channel: unknown`, which step 4's test can
+  report.
+- *`channel` is said, not proven*: a client can set the header; it is
+  information, never a basis for access.
+- *Transcripts put code in a second store* (D11), with its own key, readers
+  and retention.
+
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the
