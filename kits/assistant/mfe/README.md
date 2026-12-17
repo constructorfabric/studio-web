@@ -1,4 +1,8 @@
-# assistant-mfe
+# assistant-mfe — the Assistant kit
+
+The Assistant kit's panel, in the kit's own folder (`kits/assistant/mfe`,
+epic #1197): it imports only the shell SDK's packages and builds and tests
+with the shell SDK's helpers, as a kit in its own repository would.
 
 Studio AI, the built-in kit `assistant` (ADR-0068 §7): the old prototype's
 `studio-ai.tsx`, the assistant docked to the right edge of the shell.
