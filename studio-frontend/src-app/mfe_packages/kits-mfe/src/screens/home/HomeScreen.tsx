@@ -500,10 +500,10 @@ function KitControls({
   // so installing it would change nothing. Removing an installation stays possible.
   const offHere = kit.available_in_deployment === false;
   const notHere = offHere ? t('not_in_deployment_reason') : undefined;
-  // A kit the deployment's edition cannot run without (#1222): it is not removed, and the
-  // server refuses it anyway (`KIT_REQUIRED_BY_EDITION`).
   // Its level in the deployment's edition (#1222): a built-in kit the edition lists.
   const inEdition = edition?.kits.find((k) => k.slug === kit.slug && kit.shelf === 'builtin') ?? null;
+  // A kit the deployment's edition cannot run without: it is not removed, and the server
+  // refuses it anyway (`KIT_REQUIRED_BY_EDITION`).
   const requiredBy =
     kit.required_by_edition ??
     base?.required_by_edition ??
