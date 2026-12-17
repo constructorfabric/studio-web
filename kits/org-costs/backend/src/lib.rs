@@ -49,7 +49,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
-use studio_kit_ports::{access, claims, composition, records};
+use studio_kit_ports::{access, claims, composition, gate, records};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
@@ -151,7 +151,7 @@ impl RestApiCapability for StudioUsageGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(gate::gate_api(router));
         }
         let am = ctx
             .client_hub()
@@ -167,7 +167,7 @@ impl RestApiCapability for StudioUsageGear {
         let claims = ctx.client_hub().get::<dyn claims::RouteClaims>()?;
         let router = claims.with_claimed_routes(router, "studio-usage");
         // `?organization_id=` resolves through it.
-        Ok(router.layer(axum::Extension(access)))
+        Ok(gate::gate_api(router.layer(axum::Extension(access))))
     }
 }
 
