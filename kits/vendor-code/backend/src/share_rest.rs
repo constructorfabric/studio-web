@@ -883,7 +883,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
              repository that holds no snapshot of the same vendor repository fails its row with \
              `TARGET_TAKEN`). Once the company's owner accepts and a version is published, the \
              company's \"Work on vendor code\" project is made with the same repositories in the \
-             same order. 400 `VERSION_PUBLISHING` while a version is still being published.",
+             same order. 400 `VERSION_PUBLISHING` while a version is still being published. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the share's start or its version (ADR-0092): that step changed nothing.",
         )
         .tag("StudioVendorCode")
         .authenticated()
@@ -903,6 +905,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-vendor-code/v1/shares")

@@ -1296,7 +1296,10 @@ inventory::submit! {
         gear: GEAR,
         action: "project_share.started",
         gate: Gate::Gated,
-        routes: &["POST /studio-vendor-code/v1/shares"],
+        routes: &[
+            "POST /studio-vendor-code/v1/shares",
+            "POST /studio-vendor-code/v1/project-shares",
+        ],
         detail: SHARE_DETAIL,
         summary: "A vendor started sharing a project with a company.",
     }
@@ -1318,7 +1321,10 @@ inventory::submit! {
         gear: GEAR,
         action: "project_share.version_published",
         gate: Gate::Gated,
-        routes: &["POST /studio-vendor-code/v1/shares/{share_id}/versions"],
+        routes: &[
+            "POST /studio-vendor-code/v1/shares/{share_id}/versions",
+            "POST /studio-vendor-code/v1/project-shares",
+        ],
         detail: SHARE_DETAIL,
         summary: "A vendor published a version of a project share.",
     }
@@ -1354,6 +1360,49 @@ inventory::submit! {
         routes: &["POST /studio-vendor-code/v1/shares/{share_id}/decline"],
         detail: SHARE_DETAIL,
         summary: "A company's owner declined a project share.",
+    }
+}
+
+// Share project (ADR-0086 Amendment 1) is noted: what it changes goes
+// through the gated steps above, a share started and a version published.
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.project_shared",
+        gate: Gate::Noted,
+        routes: &["POST /studio-vendor-code/v1/project-shares"],
+        detail: SHARE_DETAIL,
+        summary: "A vendor shared its whole project with a company, a version published at once.",
+    }
+}
+
+/// The detail keys of the company's project: a share's, with the project
+/// made and its creation run.
+const COMPANY_PROJECT_DETAIL: &[&str] = &[
+    "share_id",
+    "project_id",
+    "vendor_organization_id",
+    "company_organization_id",
+    "state",
+    "version",
+    "linked_project_id",
+    "run_id",
+];
+
+// Noted in the company, after the gated step that asked for it closed: the
+// code it holds was published into the company's space by that step.
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.company_project",
+        gate: Gate::Noted,
+        routes: &[
+            "POST /studio-vendor-code/v1/project-shares",
+            "POST /studio-vendor-code/v1/shares/{share_id}/versions",
+            "POST /studio-vendor-code/v1/shares/{share_id}/accept",
+        ],
+        detail: COMPANY_PROJECT_DETAIL,
+        summary: "The company's project of an accepted share was made or given its newest version.",
     }
 }
 
