@@ -329,11 +329,29 @@ pub fn is_refusal(e: &anyhow::Error) -> bool {
             a,
             super::access::AccessError::Denied
                 | super::access::AccessError::Held(_)
-                | super::access::AccessError::Dormant { .. }
-                | super::access::AccessError::NotInstalled { .. }
+                | super::access::AccessError::Absent(_)
         )
     })
 }
+
+/// The type a refusal says is not in use here (ADR-0070 §4, Amendment 1):
+/// dormant, or its kit not installed. What a gear holding an error from this
+/// port asks before it answers anything else, so the refusal reaches the
+/// caller as the domain model's own ([`absence_problem`]) and not as its
+/// gear's "access denied" or a failure.
+pub fn type_absence(e: &anyhow::Error) -> Option<&studio_kit_ports::model::TypeAbsence> {
+    match super::access::access_error(e)? {
+        super::access::AccessError::Absent(absence) => Some(absence),
+        _ => None,
+    }
+}
+
+/// The one REST answer to a [`TypeAbsence`](studio_kit_ports::model::TypeAbsence),
+/// whichever gear refuses: a write to a dormant type is a failed
+/// precondition whose violation carries `DOMAIN_TYPE_DORMANT` and names the
+/// kit; a type not installed for the caller is a not-found whose resource is
+/// `DOMAIN_TYPE_NOT_INSTALLED:<kit>`.
+pub use super::rest::absence_problem;
 
 /// The port over a model kept in memory: what another gear's tests write to
 /// and query, with the real query and write rules.

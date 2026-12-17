@@ -24,6 +24,7 @@ use super::ontology::{
 };
 use super::store::{DomainStore, EdgeUpsert, EdgeView, NodeUpsert, ObjectNode};
 use super::validate::{Report, ValidateMode};
+use studio_kit_ports::model::TypeAbsence;
 
 /// The outcome of changing a field of a type.
 #[derive(Debug, Clone)]
@@ -457,17 +458,68 @@ pub struct DomainModelService {
     claimed: Mutex<HashMap<Uuid, u64>>,
 }
 
-/// A person's write to a type a kit left dormant (ADR-0070 §4). The gear that
-/// holds it writes through its own path and is not refused.
+/// A person's write to a type a kit left dormant (ADR-0070 §4, Amendment 1):
+/// the kit ports' one rule ([`TypeAbsence::on_write`]), the same refusal
+/// whichever route or gear the write came through. The gear that holds the
+/// type writes through its own path and is not refused
+/// ([`refuse_dormant_unless_gear`]).
 fn refuse_dormant(ontology: &Ontology, entity_id: &str) -> anyhow::Result<()> {
-    match ontology.left_by(entity_id) {
-        Some(kit) => Err(AccessError::Dormant {
-            entity: entity_id.to_owned(),
-            kit: kit.to_owned(),
-        }
-        .into()),
+    match TypeAbsence::on_write(entity_id, ontology.left_by(entity_id)) {
+        Some(absence) => Err(AccessError::Absent(absence).into()),
         None => Ok(()),
     }
+}
+
+/// [`refuse_dormant`] for a gear's trusted write (`put_objects`, `claim`,
+/// `remove_objects`, `link_objects`). A gear's writes of a gear's type go on
+/// while its claiming kit is gone (ADR-0070 §4, ADR-0071 §4): a gear acting
+/// as itself, a type a gear holds, and a type a gear declared
+/// (`meta.origin = "gear"`, held or open) are not refused. A kit's own type
+/// that a person's write reaches through a gear, as that person, is refused
+/// as `POST /objects` refuses it.
+fn refuse_dormant_unless_gear(
+    ctx: &SecurityContext,
+    ontology: &Ontology,
+    entity_id: &str,
+) -> anyhow::Result<()> {
+    let gears_type = ontology.held_by(entity_id).is_some()
+        || ontology
+            .entity(entity_id)
+            .and_then(|e| e.pointer("/meta/origin"))
+            .and_then(Value::as_str)
+            == Some("gear");
+    if access::is_gear_itself(ctx) || gears_type {
+        return Ok(());
+    }
+    refuse_dormant(ontology, entity_id)
+}
+
+/// The type `type_ref` names, for a write. A type the running core handed
+/// over to a kit that is not installed here (ADR-0070 §6) is not "unknown":
+/// it answers `DOMAIN_TYPE_NOT_INSTALLED` naming the kit, so a caller can
+/// tell "not installed here" from a wrong name.
+fn entity_for_write(ontology: &Ontology, type_ref: &str) -> anyhow::Result<String> {
+    if let Some(id) = ontology.resolve_entity_id(type_ref) {
+        return Ok(id);
+    }
+    match absent_kit_of(ontology, type_ref) {
+        Some(kit) => Err(AccessError::Absent(TypeAbsence::NotInstalled {
+            entity: type_ref.to_owned(),
+            kit,
+        })
+        .into()),
+        None => Err(anyhow::anyhow!("unknown domain type: {type_ref}")),
+    }
+}
+
+/// The kit an absent type comes with: one the running core moved to a kit
+/// (`moved_to_kits`) that this model does not have. `None` for a type the
+/// model has, and for a name no kit brings.
+fn absent_kit_of(ontology: &Ontology, type_ref: &str) -> Option<String> {
+    if type_ref.contains('.') || ontology.resolve_entity_id(type_ref).is_some() {
+        return None;
+    }
+    Ontology::running_moves().remove(type_ref)
 }
 
 /// How long an object path trusts its cached model before asking the graph
@@ -1226,10 +1278,7 @@ impl DomainModelService {
             return Ok(None);
         }
         let ontology = self.model(ctx).await?;
-        if ontology.resolve_entity_id(type_ref).is_some() {
-            return Ok(None);
-        }
-        Ok(Ontology::running_moves().remove(type_ref))
+        Ok(absent_kit_of(&ontology, type_ref))
     }
 
     /// The whole ontology document — the source the frontend regenerates from.
@@ -1394,9 +1443,7 @@ impl DomainModelService {
             validate,
         } = options;
         let ontology = self.model(ctx).await?;
-        let entity_id = ontology
-            .resolve_entity_id(type_ref)
-            .ok_or_else(|| anyhow::anyhow!("unknown domain type: {type_ref}"))?;
+        let entity_id = entity_for_write(&ontology, type_ref)?;
         if let Some(gear) = ontology.held_by(&entity_id) {
             return Err(AccessError::Held(format!("{entity_id} is kept by {gear}")).into());
         }
@@ -1518,9 +1565,7 @@ impl DomainModelService {
         let from = ontology
             .resolve_entity_id(from)
             .ok_or_else(|| anyhow::anyhow!("unknown domain type: {from}"))?;
-        let to = ontology
-            .resolve_entity_id(to)
-            .ok_or_else(|| anyhow::anyhow!("unknown domain type: {to}"))?;
+        let to = entity_for_write(&ontology, to)?;
         if to == from || !ontology.ancestors(&to).contains(&from) {
             return Err(anyhow::anyhow!("{to} is not a kind of {from}"));
         }
@@ -1956,9 +2001,8 @@ impl DomainModelService {
         payload: Value,
     ) -> anyhow::Result<bool> {
         let ontology = self.model(ctx).await?;
-        let entity_id = ontology
-            .resolve_entity_id(entity_ref)
-            .ok_or_else(|| anyhow::anyhow!("unknown domain type: {entity_ref}"))?;
+        let entity_id = entity_for_write(&ontology, entity_ref)?;
+        refuse_dormant_unless_gear(ctx, &ontology, &entity_id)?;
         let write = self
             .policy
             .access(ctx, access::WRITE, Some(&entity_id))
@@ -2344,9 +2388,8 @@ impl DomainModelService {
         entity_ref: &str,
         scopes: &[&str],
     ) -> anyhow::Result<String> {
-        let entity_id = ontology
-            .resolve_entity_id(entity_ref)
-            .ok_or_else(|| anyhow::anyhow!("unknown domain type: {entity_ref}"))?;
+        let entity_id = entity_for_write(ontology, entity_ref)?;
+        refuse_dormant_unless_gear(ctx, ontology, &entity_id)?;
         let who = |why: &str| {
             format!(
                 "subject {} ({}) in tenant {} may not write `{entity_id}` objects: {why}",
@@ -2467,9 +2510,8 @@ impl DomainModelService {
             return Ok(0);
         }
         let ontology = self.model(ctx).await?;
-        let entity_id = ontology
-            .resolve_entity_id(entity_ref)
-            .ok_or_else(|| anyhow::anyhow!("unknown domain type: {entity_ref}"))?;
+        let entity_id = entity_for_write(&ontology, entity_ref)?;
+        refuse_dormant_unless_gear(ctx, &ontology, &entity_id)?;
         let write = self
             .policy
             .access(ctx, access::WRITE, Some(&entity_id))
@@ -2516,6 +2558,9 @@ impl DomainModelService {
             let declared = ontology.declared_relation(&source, &name).ok_or_else(|| {
                 anyhow::anyhow!("the model declares no relation `{source}.{name}`")
             })?;
+            if let Some(entity) = ontology.resolve_entity_id(&source) {
+                refuse_dormant_unless_gear(ctx, &ontology, &entity)?;
+            }
             edges.push(EdgeUpsert {
                 type_id: gts::edge_type_id(&declared.verb),
                 from,
@@ -3607,9 +3652,10 @@ impl DomainModelService {
         // better told than left spinning.
         for attempt in 0..EDIT_ATTEMPTS {
             let current = self.model_current(ctx).await?;
-            let entity_id = current
-                .resolve_entity_id(entity_ref)
-                .ok_or_else(|| anyhow::anyhow!("unknown domain type: {entity_ref}"))?;
+            let entity_id = entity_for_write(&current, entity_ref)?;
+            // A dormant type is read-only for its administrator too (ADR-0070
+            // §4): removing it, or a field of it, is the one change it takes.
+            refuse_dormant(&current, &entity_id)?;
 
             // Copy-on-write: the current ontology is shared by every in-flight
             // read, so the edit lands on a copy that replaces it once stored.
@@ -3780,6 +3826,9 @@ impl DomainModelService {
         if edit.is_empty() {
             return Err(anyhow::anyhow!("nothing to change"));
         }
+        // Read-only while dormant, as `add_field`.
+        let current = self.model_current(ctx).await?;
+        refuse_dormant(&current, &entity_for_write(&current, entity_ref)?)?;
         let (entity, entity_id, version, already) = self
             .apply_to_type(
                 ctx,

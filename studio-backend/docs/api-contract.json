@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 257,
+  "open_violations": 255,
   "operations": [
     {
       "method": "DELETE",
@@ -5685,6 +5685,7 @@
         "400",
         "401",
         "403",
+        "404",
         "500"
       ]
     },
@@ -7246,6 +7247,7 @@
         "400",
         "401",
         "403",
+        "404",
         "500"
       ]
     },
@@ -7264,6 +7266,7 @@
         "400",
         "401",
         "403",
+        "404",
         "500"
       ]
     },
@@ -7337,6 +7340,7 @@
         "400",
         "401",
         "403",
+        "404",
         "500"
       ]
     },

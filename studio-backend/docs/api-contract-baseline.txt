@@ -56,7 +56,6 @@ error-404	GET /studio-kits/v1/projects/{project_id}/installations
 error-404	GET /studio-kits/v1/projects/{project_id}/repositories
 error-404	GET /studio-user/v1/organizations/{org_id}/invitations
 error-404	GET /studio-user/v1/users/{user_id}/memberships
-error-404	PATCH /studio-domain-model/v1/types/{id}/fields/{name}
 error-404	POST /studio-components-catalog/v1/components/{name}/profile
 error-404	POST /studio-product/v1/projects/{project_id}/create-repo
 error-404	POST /studio-product/v1/projects/{project_id}/gear-repo
@@ -72,7 +71,6 @@ error-404	POST /studio-documents/v1/workspaces/{workspace_id}/projects/{project_
 error-404	POST /studio-documents/v1/workspaces/{workspace_id}/projects/{project_id}/documents
 error-404	POST /studio-documents/v1/workspaces/{workspace_id}/stages
 error-404	POST /studio-documents/v1/workspaces/{workspace_id}/types
-error-404	POST /studio-domain-model/v1/types/{id}/fields
 error-404	POST /studio-identity/v1/users/{identity_id}/assignment
 error-404	POST /studio-kits/v1/projects/{project_id}/installations
 error-404	POST /studio-kits/v1/projects/{project_id}/installations/{kit_slug}/reconcile

@@ -199,6 +199,10 @@ pub enum Refusal {
     /// 400 `failed_precondition`: what a kit function needs first is not
     /// there: `(subject, description, kind)`.
     Precondition(&'static str, String, &'static str),
+    /// The domain type a kit function reads or writes is not in use here
+    /// (ADR-0070 §4): answered as the domain model answers it,
+    /// `DOMAIN_TYPE_DORMANT` or `DOMAIN_TYPE_NOT_INSTALLED` with the kit.
+    TypeAbsent(studio_kit_ports::model::TypeAbsence),
     /// 400 `failed_precondition`: the kit requires kits that would not apply
     /// where it is installed (ADR-0071 §5): `kit`, and what is `missing`.
     RequiresKits {
@@ -268,6 +272,7 @@ impl std::fmt::Display for Refusal {
             ),
             Self::KitNotInstalled(kit) => write!(f, "the kit `{kit}` is not installed here"),
             Self::Precondition(_, detail, _) => f.write_str(detail),
+            Self::TypeAbsent(absence) => absence.fmt(f),
             Self::RequiresKits { kit, missing } => write!(
                 f,
                 "`{kit}` requires {}, which do not apply here",
