@@ -1,7 +1,8 @@
 //! A caller acting in an organization other than its home, and what a kit's
 //! gear may ask of an organization: whether it is a vendor, its directory,
-//! its projects ([`ProjectsOf`]) and who may administer it
-//! ([`OrgAuthority`]).
+//! its projects ([`ProjectsOf`]), who may administer it ([`OrgAuthority`]),
+//! the organization a tenant belongs to ([`OrganizationOf`]) and the person
+//! behind a caller ([`CallerPerson`]).
 
 use toolkit_security::{SecurityContext, SecurityContextBuildError};
 use uuid::Uuid;
@@ -71,6 +72,30 @@ pub trait OrganizationDirectory: Send + Sync {
     /// Whether the caller is an owner of organization `org` (or a platform
     /// administrator).
     async fn is_owner(&self, ctx: &SecurityContext, org: Uuid) -> bool;
+}
+
+/// The organization a tenant belongs to, read as Studio, not as a caller:
+/// what the audit's recorder files an event under (ADR-0092 D3), resolved
+/// when the event is kept, so a deleted project's events still belong to
+/// their company. Filled by the core's studio-organizations.
+#[async_trait::async_trait]
+pub trait OrganizationOf: Send + Sync {
+    /// The organization `tenant` is, or hangs under (a workspace's, a
+    /// project's); the platform's root tenant answers as itself. `None` when
+    /// `tenant` is under no organization (it is gone, or never was one).
+    async fn organization_of(&self, tenant: Uuid) -> anyhow::Result<Option<Uuid>>;
+}
+
+/// The canonical person behind a caller (ADR-0025): what the audit's recorder
+/// names as the event's `person`, beside the sign-in subject the token proves
+/// (ADR-0092 D3). The caller only, never a lookup of somebody else. Published
+/// by the core's studio-user under [`IDENTITY_INSTANCE_ID`], over its
+/// `PersonResolver::resolve_caller`.
+#[async_trait::async_trait]
+pub trait CallerPerson: Send + Sync + 'static {
+    /// The caller's person id, provisioning a person the first time this
+    /// sign-in method is seen.
+    async fn person_of(&self, ctx: &SecurityContext) -> anyhow::Result<String>;
 }
 
 /// An organization's CI (ADR-0090 §3, §4) as a kit's gear starts a build

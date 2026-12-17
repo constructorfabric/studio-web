@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::{AuditEvent, AuditRecorder};
+use studio_kit_ports::audit::{Audit as AuditHandle, AuditEvent, AuditRecorder};
 use studio_kit_ports::git::{GitConnection, GitSpace, GitSpaces};
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::tasks::{NewRun, RunView, TaskQueue};
@@ -186,7 +186,7 @@ fn world(map: bool, space: bool) -> World {
             records: records.clone(),
             vendors: Arc::new(Vendors),
             directory: Arc::new(Directory),
-            audit: Some(audit.clone()),
+            audit: AuditHandle::fixed(audit.clone()),
             artifacts: Arc::new(Parts {
                 map,
                 broken: HashSet::new(),
@@ -272,6 +272,8 @@ async fn a_vendor_starts_a_share_and_the_company_owner_finds_the_invitation() {
     assert_eq!(event.tenant, VENDOR);
     assert_eq!(event.detail["company_organization_id"], json!(COMPANY));
     assert_eq!(event.detail["share_id"], json!(share.id));
+    // The company reads the vendor's step too.
+    assert_eq!(event.parties, [COMPANY]);
 }
 
 #[tokio::test]

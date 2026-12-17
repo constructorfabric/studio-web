@@ -141,9 +141,11 @@ async fn send_message(
         }
     };
     // The tools carry the same header on, so every request they make is
-    // checked again as the caller, by the route it reaches.
+    // checked again as the caller, by the route it reaches; each says it
+    // comes through MCP, and from which tool, for the audit (ADR-0092 D10).
     let api = Api::new(state.client.clone(), &state.api_url, Some(auth))
-        .acting_for(ctx.subject_id().to_string(), Arc::clone(&state.limits));
+        .acting_for(ctx.subject_id().to_string(), Arc::clone(&state.limits))
+        .via(studio_kit_ports::audit::Channel::Mcp);
     let gate = KitGate {
         hub: Arc::clone(&state.hub),
         ctx,

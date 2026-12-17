@@ -226,7 +226,22 @@ pub struct AgentGuard {
     /// studio-user's answer to "may this person use a privilege". Absent,
     /// nobody can be shown to hold one, and asking is refused.
     pub authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>,
-    pub audit: Option<crate::audit::Audit>,
+    pub audit: Option<studio_kit_ports::audit::Audit>,
+}
+
+/// Somebody asked a session's agent: noted, never the question (ADR-0092
+/// D5; whether it is gated is the ADR's open question 1).
+const IDE_AGENT_ASKED: &str = "ide_agent.asked";
+
+inventory::submit! {
+    studio_kit_ports::audit::AuditAction {
+        gear: "studio-theia",
+        action: IDE_AGENT_ASKED,
+        gate: studio_kit_ports::audit::Gate::Noted,
+        routes: &["POST /studio-theia/v1/agent-runs"],
+        detail: &["sandbox", "thread_id", "prompt_chars"],
+        summary: "A person asked the agent of an IDE session; the question is never kept.",
+    }
 }
 
 /// To ask the agent: the privilege that opens the IDE.
@@ -318,21 +333,36 @@ async fn start_agent_run(
         .await?;
     // Who asked, where, and how: never the question, which may quote code.
     if let Some(audit) = &guard.audit {
-        let event = crate::audit::AuditEvent::new(
+        let event = agent_asked(
             &ctx,
             query.project_id,
-            "studio-theia",
-            "ide_agent.asked",
-        )
-        .on(run.run_id.clone())
-        .with(serde_json::json!({
-            "sandbox": sandbox,
-            "thread_id": request.thread_id,
-            "prompt_chars": prompt_chars,
-        }));
+            &run.run_id,
+            sandbox,
+            request.thread_id.as_deref(),
+            prompt_chars,
+        );
         audit.note(&ctx, event).await;
     }
     Ok((StatusCode::ACCEPTED, Json(run.into())))
+}
+
+/// The audit's event for a question asked: who asked, where, and how; never
+/// the question, which may quote code.
+fn agent_asked(
+    ctx: &SecurityContext,
+    project: Uuid,
+    run_id: &str,
+    sandbox: &str,
+    thread_id: Option<&str>,
+    prompt_chars: usize,
+) -> studio_kit_ports::audit::AuditEvent {
+    studio_kit_ports::audit::AuditEvent::new(ctx, project, "studio-theia", IDE_AGENT_ASKED)
+        .on(run_id)
+        .with(serde_json::json!({
+            "sandbox": sandbox,
+            "thread_id": thread_id,
+            "prompt_chars": prompt_chars,
+        }))
 }
 
 /// Where an agent run stands, for the person who started it.
@@ -950,6 +980,37 @@ mod tests {
             .subject_tenant_id(Uuid::from_u128(0x0a))
             .build()
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_question_asked_is_noted_as_its_action_declares_and_never_quoted() {
+        use studio_kit_ports::audit::{Audit, AuditEvent, AuditRecorder, Gate, misuse};
+        #[derive(Default)]
+        struct Kept(std::sync::Mutex<Vec<AuditEvent>>);
+        #[async_trait::async_trait]
+        impl AuditRecorder for Kept {
+            async fn record(
+                &self,
+                _: &SecurityContext,
+                events: Vec<AuditEvent>,
+            ) -> anyhow::Result<()> {
+                self.0.lock().unwrap().extend(events);
+                Ok(())
+            }
+        }
+        let project = Uuid::from_u128(0x77);
+        let event = agent_asked(&caller(1), project, "run-1", "read-only", Some("t-1"), 42);
+        assert_eq!(misuse(&event, Gate::Noted), None);
+        let kept = Arc::new(Kept::default());
+        Audit::fixed(kept.clone()).note(&caller(1), event).await;
+        let kept = kept.0.lock().unwrap();
+        assert_eq!(kept[0].action, "ide_agent.asked");
+        assert_eq!(kept[0].tenant, project);
+        assert_eq!(kept[0].subject.as_deref(), Some("run-1"));
+        assert_eq!(
+            kept[0].detail,
+            json!({ "sandbox": "read-only", "thread_id": "t-1", "prompt_chars": 42 })
+        );
     }
 
     fn guard(authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>) -> AgentGuard {

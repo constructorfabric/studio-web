@@ -359,6 +359,43 @@ pub trait KitAuthority: Send + Sync {
     async fn may_manage(&self, ctx: &SecurityContext, org: Uuid) -> bool;
 }
 
+/// A kit installed for the platform (a base kit), an organization or a
+/// project: the audit's action (ADR-0092 D4).
+const KIT_INSTALLED: &str = "kit.installed";
+/// A kit's installation removed, at any of the three.
+const KIT_UNINSTALLED: &str = "kit.uninstalled";
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: "studio-kits",
+        action: KIT_INSTALLED,
+        gate: crate::audit::Gate::Noted,
+        routes: &[
+            "PUT /studio-kits/v1/base-kits/{kit_slug}",
+            "PUT /studio-kits/v1/organization-kits/{kit_slug}",
+            "PUT /studio-kits/v1/project-kits/{kit_slug}",
+        ],
+        detail: &["version"],
+        summary: "A kit was installed for the platform, an organization or a project.",
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: "studio-kits",
+        action: KIT_UNINSTALLED,
+        gate: crate::audit::Gate::Noted,
+        routes: &[
+            "DELETE /studio-kits/v1/base-kits/{kit_slug}",
+            "DELETE /studio-kits/v1/organization-kits/{kit_slug}",
+            "DELETE /studio-kits/v1/project-kits/{kit_slug}",
+        ],
+        detail: &["version"],
+        summary: "A kit's installation was removed from the platform, an organization or a \
+                  project.",
+    }
+}
+
 pub struct KitInstaller {
     catalogue: Vec<KitDescriptor>,
     /// The documents read and written through the alias table (ADR-0071 §8,
@@ -427,8 +464,9 @@ impl KitInstaller {
         self
     }
 
-    /// Audit that `ctx` did `action` to kit `slug` in `tenant`. The install
-    /// stands whatever the audit answers.
+    /// Audit that `ctx` did `action` to kit `slug` in `tenant`
+    /// ([`KIT_INSTALLED`], [`KIT_UNINSTALLED`]). The install stands whatever
+    /// the audit answers.
     async fn audit(
         &self,
         ctx: &SecurityContext,
@@ -1054,7 +1092,7 @@ impl KitInstaller {
                 self.install_for_project_one(ctx, project, &s, version)
                     .await?,
             );
-            self.audit(ctx, project, "kit.installed", &s, version).await;
+            self.audit(ctx, project, KIT_INSTALLED, &s, version).await;
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
     }
@@ -1068,7 +1106,7 @@ impl KitInstaller {
     ) -> Result<(), Refusal> {
         for s in requested(slug)? {
             self.uninstall_for_project_one(ctx, project, &s).await?;
-            self.audit(ctx, project, "kit.uninstalled", &s, None).await;
+            self.audit(ctx, project, KIT_UNINSTALLED, &s, None).await;
         }
         Ok(())
     }
@@ -1083,7 +1121,7 @@ impl KitInstaller {
         let mut last = None;
         for s in requested(slug)? {
             last = Some(self.install_base_one(ctx, &s, version).await?);
-            self.audit(ctx, PLATFORM_TENANT, "kit.installed", &s, version)
+            self.audit(ctx, PLATFORM_TENANT, KIT_INSTALLED, &s, version)
                 .await;
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
@@ -1103,7 +1141,7 @@ impl KitInstaller {
             return Ok(None);
         }
         let installed = self.record_base(&ctx, slug, None).await?;
-        self.audit(&ctx, PLATFORM_TENANT, "kit.installed", slug, None)
+        self.audit(&ctx, PLATFORM_TENANT, KIT_INSTALLED, slug, None)
             .await;
         Ok(Some(installed))
     }
@@ -1112,7 +1150,7 @@ impl KitInstaller {
     pub async fn uninstall_base(&self, ctx: &SecurityContext, slug: &str) -> Result<(), Refusal> {
         for s in requested(slug)? {
             self.uninstall_base_one(ctx, &s).await?;
-            self.audit(ctx, PLATFORM_TENANT, "kit.uninstalled", &s, None)
+            self.audit(ctx, PLATFORM_TENANT, KIT_UNINSTALLED, &s, None)
                 .await;
         }
         Ok(())
@@ -1132,7 +1170,7 @@ impl KitInstaller {
                 self.install_for_organization_one(ctx, tenant, &s, version)
                     .await?,
             );
-            self.audit(ctx, tenant, "kit.installed", &s, version).await;
+            self.audit(ctx, tenant, KIT_INSTALLED, &s, version).await;
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
     }
@@ -1146,7 +1184,7 @@ impl KitInstaller {
     ) -> Result<(), Refusal> {
         for s in requested(slug)? {
             self.uninstall_for_organization_one(ctx, tenant, &s).await?;
-            self.audit(ctx, tenant, "kit.uninstalled", &s, None).await;
+            self.audit(ctx, tenant, KIT_UNINSTALLED, &s, None).await;
         }
         Ok(())
     }

@@ -277,6 +277,15 @@ impl Gear for StudioOrganizationsGear {
                             hub: ctx.client_hub(),
                         },
                     ));
+                // The organization a tenant belongs to, read as Studio: what
+                // the audit files an event under (ADR-0092 D3).
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::org::OrganizationOf>(Arc::new(
+                        kit_records::OrganizationOf {
+                            am: Arc::clone(&am),
+                            root: PLATFORM_ROOT_TENANT_ID,
+                        },
+                    ));
                 ctx.client_hub()
                     .register::<dyn port::ProjectsOf>(Arc::new(port::TenantTreeProjects::new(am)));
             }

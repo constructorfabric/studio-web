@@ -632,11 +632,13 @@ The step plan, one pull request per step with its tests and tools, is
 
 ## Traceability
 
-- The port: `studio-backend/crates/studio-kit-ports/src/audit.rs`; the core's
-  handle: `studio-backend/src/audit.rs`, `audit_tests.rs`.
+- The port, the one handle and the catalogue:
+  `studio-backend/crates/studio-kit-ports/src/audit.rs`, `audit_tests.rs`;
+  the core re-exports them from `studio-backend/src/audit.rs`.
 - Today's writers: `studio-backend/src/kit_registry/installed.rs`,
   `studio-backend/src/user_profile/platform_access.rs`,
-  `kits/ide/backend/src/audit.rs` and `rest.rs`,
+  `kits/ide/backend/src/rest.rs` (its copy of the handle, `audit.rs`, is
+  gone),
   `kits/vendor-code/backend/src/service.rs` and `share_rest.rs`.
 - The IDE session's entries: `kits/ide/backend/src/sink.rs`;
   `studio-backend/docs/events-catalog.md` (`theia.audit`, `ide.audit`).

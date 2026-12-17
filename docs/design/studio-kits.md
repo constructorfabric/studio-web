@@ -2043,7 +2043,12 @@ code by a change or two; step 4's test reads the source, not the file.
    Behaviour unchanged: no recorder yet. MCP: nothing new. Touches
    `crates/studio-kit-ports/src/{audit,gate,mcp,org}.rs` and its
    `CHANGELOG.md`, `src/audit.rs`, `studio_session/device.rs`, `tasks/`, the
-   four writers.
+   four writers. Done on `kits/audit`: the four writers declare their
+   actions `Noted` in this step, as they write them after the change, and
+   step 2 turns the gated ones to `Gated` as it moves them to `attempt`; a
+   writer that breaks its declaration panics in a debug build (every test)
+   and is logged in a release one; the portal's channel header comes from
+   the MFEs' shared REST transport (`authTransportCore.ts`).
 2. *The guarantee.* `guarantees` in the edition file, read and checked by
    `composition_editions.rs` and shown by `GET /studio-kits/v1/edition`
    (the read #1222 adds; this step follows it); the boot check; `AUDIT_UNAVAILABLE` in `docs/errors-catalog.md`; today's gated

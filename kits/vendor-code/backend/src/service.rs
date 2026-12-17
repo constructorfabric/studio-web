@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::{AuditEvent, AuditRecorder};
+use studio_kit_ports::audit::{Audit, AuditAction, AuditEvent, Gate};
 use studio_kit_ports::git::GitSpaces;
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::records::KitRecords;
@@ -69,7 +69,8 @@ pub struct Ports {
     pub records: Arc<dyn KitRecords>,
     pub vendors: Arc<dyn OrganizationVendors>,
     pub directory: Arc<dyn OrganizationDirectory>,
-    pub audit: Option<Arc<dyn AuditRecorder>>,
+    /// The audit: an assembly without the audit kit keeps nothing.
+    pub audit: Audit,
     pub artifacts: Arc<dyn Artifacts>,
     pub spaces: Option<Arc<dyn GitSpaces>>,
     pub queue: Option<Arc<dyn TaskQueue>>,
@@ -184,21 +185,13 @@ impl Ports {
             .map_err(|e| Denied::Unavailable(format!("{e:#}")))
     }
 
+    /// The audit's event of a step: in `tenant` (the side that took it),
+    /// with the other side as a party, so both read it (ADR-0086, ADR-0092
+    /// D3).
     async fn note(&self, ctx: &SecurityContext, tenant: Uuid, action: &str, detail: Value) {
-        let Some(audit) = &self.audit else {
-            return;
-        };
-        let subject = detail["share_id"].as_str().map(str::to_owned);
-        let mut event = AuditEvent::new(ctx, tenant, GEAR, action).with(detail);
-        if let Some(s) = subject {
-            event = event.on(s);
-        }
-        if let Err(e) = audit.record(ctx, vec![event]).await {
-            tracing::warn!(
-                action,
-                "studio-vendor-code: the audit event was not kept: {e:#}"
-            );
-        }
+        self.audit
+            .note(ctx, share_event(ctx, tenant, action, detail))
+            .await;
     }
 
     /// The parts asked for, checked, each offered by the project.
@@ -789,6 +782,101 @@ fn part_keys(parts: &[SharePart]) -> Vec<String> {
 }
 
 /// An audit event's detail: both organizations, the share, the version.
+/// A share's step as the audit keeps it: on the share, with both
+/// organizations as parties (the one it happened in is the tenant).
+fn share_event(ctx: &SecurityContext, tenant: Uuid, action: &str, detail: Value) -> AuditEvent {
+    let subject = detail["share_id"].as_str().map(str::to_owned);
+    let parties: Vec<Uuid> = ["vendor_organization_id", "company_organization_id"]
+        .iter()
+        .filter_map(|k| detail[*k].as_str().and_then(|v| v.parse().ok()))
+        .collect();
+    let mut event = AuditEvent::new(ctx, tenant, GEAR, action)
+        .with(detail)
+        .parties(parties);
+    if let Some(s) = subject {
+        event = event.on(s);
+    }
+    event
+}
+
+/// The detail keys of a share's steps: the share, its project, both
+/// organizations, its state and version, and the parts' keys.
+const SHARE_DETAIL: &[&str] = &[
+    "share_id",
+    "project_id",
+    "vendor_organization_id",
+    "company_organization_id",
+    "state",
+    "version",
+    "parts",
+];
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.started",
+        gate: Gate::Noted,
+        routes: &["POST /studio-vendor-code/v1/shares"],
+        detail: SHARE_DETAIL,
+        summary: "A vendor started sharing a project with a company.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.selection_changed",
+        gate: Gate::Noted,
+        routes: &["PUT /studio-vendor-code/v1/shares/{share_id}/parts"],
+        detail: SHARE_DETAIL,
+        summary: "A vendor changed the parts a project share copies.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.version_published",
+        gate: Gate::Noted,
+        routes: &["POST /studio-vendor-code/v1/shares/{share_id}/versions"],
+        detail: SHARE_DETAIL,
+        summary: "A vendor published a version of a project share.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.revoked",
+        gate: Gate::Noted,
+        routes: &["POST /studio-vendor-code/v1/shares/{share_id}/revoke"],
+        detail: SHARE_DETAIL,
+        summary: "A vendor revoked a project share.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.accepted",
+        gate: Gate::Noted,
+        routes: &["POST /studio-vendor-code/v1/shares/{share_id}/accept"],
+        detail: SHARE_DETAIL,
+        summary: "A company's owner accepted a project share.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: "project_share.declined",
+        gate: Gate::Noted,
+        routes: &["POST /studio-vendor-code/v1/shares/{share_id}/decline"],
+        detail: SHARE_DETAIL,
+        summary: "A company's owner declined a project share.",
+    }
+}
+
 fn detail(share: &ProjectShare, version: Option<u32>, more: Value) -> Value {
     let mut d = json!({
         "share_id": share.id,

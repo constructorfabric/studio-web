@@ -23,7 +23,7 @@ use toolkit::client_hub::ClientScope;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::AuditRecorder;
+use studio_kit_ports::audit::Audit;
 use studio_kit_ports::git::GitSpaces;
 use studio_kit_ports::mcp::api_as;
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
@@ -80,7 +80,7 @@ fn ports(st: &State, headers: &HeaderMap) -> Result<Ports, CanonicalError> {
         directory: hub
             .get::<dyn OrganizationDirectory>()
             .map_err(|_| unavailable("organizations are not available in this deployment"))?,
-        audit: hub.get::<dyn AuditRecorder>().ok(),
+        audit: Audit::new(Arc::clone(hub)),
         artifacts: Arc::new(CallerArtifacts {
             api: api_as(headers.get(axum::http::header::AUTHORIZATION).cloned()),
             sources: hub.get::<dyn ProjectSources>().ok(),

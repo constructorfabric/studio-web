@@ -7,8 +7,11 @@
 //! - [`access`]: a service identity a gear vouches for in the PDP
 //!   ([`access::ServiceRule`]), and the metadata types only a gear writes
 //!   ([`access::GearHeldMetadata`]);
-//! - [`audit`]: who did what ([`audit::AuditEvent`]), kept by the audit
-//!   kit's [`audit::AuditRecorder`];
+//! - [`audit`]: who did what ([`audit::AuditEvent`]), written through one
+//!   handle ([`audit::Audit`]) as each gear's catalogue declares it
+//!   ([`audit::AuditAction`]), with what the request said
+//!   ([`audit::RequestFacts`]), and kept by the audit kit's
+//!   [`audit::AuditRecorder`];
 //! - [`claims`]: the core's check of a kit's claimed write routes
 //!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
 //!   ([`claims::KitGate`]);
@@ -27,8 +30,9 @@
 //!   provider ([`connectors::ProviderDriver`], [`connectors::register_drivers`])
 //!   and the model-provider keys a caller reaches through AI connections
 //!   ([`connectors::ModelKeys`]);
-//! - [`gate`]: the installation's trusted-device check on a gear's API
-//!   ([`gate::gate_api`]);
+//! - [`gate`]: the layer on a gear's API ([`gate::gate_api`]): the
+//!   installation's trusted-device check and the request's facts the audit
+//!   reads;
 //! - [`events`]: a studio event ([`events::StudioEvent`]) and the
 //!   `studio-events` channel it is published on
 //!   ([`events::StudioEventPublisher`]);
@@ -80,8 +84,10 @@
 //!   place its CI starts a project from ([`org::OrganizationCi`]), its
 //!   projects ([`org::ProjectsOf`]), who may administer it, or the
 //!   platform ([`org::OrgAuthority`]), who is in it
-//!   ([`org::OrganizationRoster`]) and whose a confirmed external identity
-//!   is ([`org::AliasResolver`]);
+//!   ([`org::OrganizationRoster`]), whose a confirmed external identity
+//!   is ([`org::AliasResolver`]), the organization a tenant belongs to
+//!   ([`org::OrganizationOf`]) and the person behind a caller
+//!   ([`org::CallerPerson`]);
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;

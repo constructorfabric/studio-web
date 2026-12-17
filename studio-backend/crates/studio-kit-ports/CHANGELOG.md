@@ -15,9 +15,55 @@ kit pins too.
 
 The next release raises the minor (0.3.0): `runtime::Refusal` gains a
 variant, `TypeAbsent`, and `Refusal` is not `#[non_exhaustive]`, so a kit
-matching it exhaustively has to add an arm. Everything else below is an
+matching it exhaustively has to add an arm; `audit::AuditEvent` becomes
+`#[non_exhaustive]`, so a kit that built one as a struct literal builds it
+with `AuditEvent::new` and its builders. Everything else below is an
 addition: the new modules and the types moved from the core into them are
-new to a kit, and the one new trait method is provided. No pin changes.
+new to a kit, and the new trait methods are provided. No pin changes.
+
+The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
+step 1 of `docs/design/studio-kits.md` §3.26):
+
+- `audit::AuditEvent` is `#[non_exhaustive]` and gains `schema` (2), `id`
+  (a UUIDv7, made by `AuditEvent::new`), `outcome` (`Outcome`:
+  `attempted`, `done`, `refused`, `failed`), `refers_to`, `channel`
+  (`Channel`: `ui`, `mcp`, `agent`, `ide`, `service`, `token`, `unknown`)
+  with `tool`, `on_behalf_of`, `correlation`, `parties`, `client` and
+  `route`; builders `parties` and `on_behalf_of`. It serializes as the
+  trail keeps it.
+- `audit::Audit`, the one handle every writer holds, moved from the core
+  (which re-exports it from `crate::audit`): `Audit::new(hub)` looks the
+  recorder up per event, `Audit::fixed(recorder)` is a test's.
+  `Audit::attempt` writes a gated action's `attempted` event ahead, within
+  `ATTEMPT_DEADLINE` (2 s), retried with the same id, and answers an
+  `Attempt` that `done`, `failed` or `refused` closes;
+  `Audit::note` writes a noted one. An event not kept is logged and
+  counted (`audit::not_kept`); `AuditUnavailable` is what a gated writer
+  answers where the edition guarantees the audit.
+- `audit::AuditAction` (collected by `inventory`), `Gate` (`Gated`,
+  `Noted`), `audit::catalogue`, `audit::declared` and `audit::misuse`:
+  each writer declares its actions, their gate, routes and detail keys;
+  the handle panics in a debug build (every test) on an action the
+  catalogue lacks, a detail key it does not declare, or a gated action
+  noted or the reverse, and logs it in a release build.
+- `audit::RequestFacts`: what the request being served says (channel,
+  MCP tool, correlation id, client address, route), a task-local set by
+  `gate::request_facts` for a request and by studio-tasks for a run
+  (`RequestFacts::for_run`: channel `service`, the run's id, the person who
+  asked); the headers `CHANNEL_HEADER` (`x-studio-channel`),
+  `TOOL_HEADER` (`x-studio-tool`) and `REQUEST_ID_HEADER`.
+- `audit::AuditRecorder::note`: keep noted events, now or buffered;
+  provided as `record`.
+- `gate::request_facts`, the layer `gate::gate_api` puts on a router
+  besides the trusted-device check; with no core linked, `gate_api` puts
+  this one alone.
+- `mcp::Api::via` and `mcp::Api::for_tool`: the channel and tool every
+  request says; `mcp::call` names the tool, and an `Api` with no channel
+  passes on what the request being served said, with its correlation id.
+- `org::OrganizationOf`: the organization a tenant belongs to, read as
+  Studio, published by the core's studio-organizations.
+- `org::CallerPerson`: the canonical person behind a caller, published
+  by the core's studio-user under `org::IDENTITY_INSTANCE_ID`.
 
 The dormant refusal, one across the core, every gear and every MCP tool
 (ADR-0070 Amendment 1, #1203):

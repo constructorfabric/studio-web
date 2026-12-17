@@ -55,6 +55,68 @@ pub const AUDIENCES: [&str; 2] = [AUDIENCE_ORGANIZATION_ADMIN, AUDIENCE_MEMBER];
 /// The gear these records belong to, as audit events name it.
 const GEAR: &str = "studio-user";
 
+// The audit's actions (ADR-0092 D4), each written once the change is made.
+const PLATFORM_ROLE_SET: &str = "platform_role.set";
+const PLATFORM_GRANT_MADE: &str = "platform_grant.made";
+const PLATFORM_GRANT_REMOVED: &str = "platform_grant.removed";
+const TERMS_PUBLISHED: &str = "terms.published";
+const TERMS_ACCEPTED: &str = "terms.accepted";
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: GEAR,
+        action: PLATFORM_ROLE_SET,
+        gate: crate::audit::Gate::Noted,
+        routes: &["PUT /studio-user/v1/platform/roles/{person_id}"],
+        detail: &["roles"],
+        summary: "A platform administrator set the platform roles a person holds.",
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: GEAR,
+        action: PLATFORM_GRANT_MADE,
+        gate: crate::audit::Gate::Noted,
+        routes: &["POST /studio-user/v1/platform/grants"],
+        detail: &["grant_id"],
+        summary: "A platform resource was granted to an organization.",
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: GEAR,
+        action: PLATFORM_GRANT_REMOVED,
+        gate: crate::audit::Gate::Noted,
+        routes: &["DELETE /studio-user/v1/platform/grants/{grant_id}"],
+        detail: &["grant_id"],
+        summary: "A platform grant to an organization was taken back.",
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: GEAR,
+        action: TERMS_PUBLISHED,
+        gate: crate::audit::Gate::Noted,
+        routes: &["POST /studio-user/v1/platform/terms"],
+        detail: &["version"],
+        summary: "A new version of an audience's terms was published.",
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: GEAR,
+        action: TERMS_ACCEPTED,
+        gate: crate::audit::Gate::Noted,
+        routes: &["POST /studio-user/v1/me/terms/acceptances"],
+        detail: &["version"],
+        summary: "A person accepted a version of their terms in an organization.",
+    }
+}
+
 /// The longest title and text terms may have.
 const MAX_TITLE: usize = 200;
 const MAX_BODY: usize = 200_000;
@@ -290,7 +352,7 @@ impl PlatformAccess {
         self.audit(
             ctx,
             ROOT_TENANT,
-            "platform_role.set",
+            PLATFORM_ROLE_SET,
             person.to_string(),
             serde_json::json!({ "roles": wanted }),
         )
@@ -345,7 +407,7 @@ impl PlatformAccess {
             self.audit(
                 ctx,
                 organization,
-                "platform_grant.made",
+                PLATFORM_GRANT_MADE,
                 format!("{kind}:{resource}"),
                 serde_json::json!({ "grant_id": grant.id }),
             )
@@ -376,7 +438,7 @@ impl PlatformAccess {
             self.audit(
                 ctx,
                 grant.organization_id,
-                "platform_grant.removed",
+                PLATFORM_GRANT_REMOVED,
                 format!("{}:{}", grant.kind, grant.resource),
                 serde_json::json!({ "grant_id": id }),
             )
@@ -441,7 +503,7 @@ impl PlatformAccess {
         self.audit(
             ctx,
             ROOT_TENANT,
-            "terms.published",
+            TERMS_PUBLISHED,
             audience.to_owned(),
             serde_json::json!({ "version": terms.version }),
         )
@@ -509,7 +571,7 @@ impl PlatformAccess {
         self.audit(
             ctx,
             organization,
-            "terms.accepted",
+            TERMS_ACCEPTED,
             audience.to_owned(),
             serde_json::json!({ "version": version }),
         )
