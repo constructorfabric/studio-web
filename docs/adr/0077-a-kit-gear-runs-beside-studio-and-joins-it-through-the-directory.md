@@ -8,7 +8,7 @@ date: 2026-11-23
 
 **ID**: `cpt-studio-adr-kit-gears-at-runtime`
 
-Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
 
 ## Table of Contents
 
@@ -27,6 +27,7 @@ Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-23 · Builds on 
   - [8. WebAssembly and rebuilding keep their place](#8-webassembly-and-rebuilding-keep-their-place)
 - [Phases](#phases)
 - [Amendment 1: accepted for platform kits only; organizations' backends deferred](#amendment-1-accepted-for-platform-kits-only-organizations-backends-deferred)
+- [Amendment 2: wave 4's decisions; the kit's CI builds the gear's image](#amendment-2-wave-4s-decisions-the-kits-ci-builds-the-gears-image)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -121,7 +122,8 @@ any name, so the TCP listener never opens without it.
 ### 3. A kit names the gears it runs
 
 A new manifest section, `run_gears` (`kit_gear(...)` in `kit.gdl`), names
-each gear the kit runs. Each entry has the gear id `kit-<slug>-<name>`, the
+each gear the kit runs. Each entry has the gear id `kit-<slug>-<name>` (`kit-<slug>`
+for a kit's only gear, Amendment 2), the
 package and version (a gear is a published package, ADR-0078),
 an optional image digest, its routes (all under `/<gear>/v1/`), the MCP tools
 mapped to those routes, resources and whether it needs a database. Only a
@@ -129,6 +131,9 @@ platform-tier kit may carry the section. It is separate from `gears` (claims
 on Studio's gears) and `services` (infra services, ADR-0065).
 
 ### 4. Studio builds and deploys the gear, and the gear registers itself
+
+> Amended (Amendment 2): the kit's CI builds the image and Studio only pulls it by
+> digest; a build through Gearbox remains only for organizations' code, deferred.
 
 Installing the kit on the platform starts a run in studio-tasks, shown in
 Background work. studio-environments builds or pulls the image. The build is
@@ -246,6 +251,85 @@ phase 3, the kit egress check; a platform administrator installing and removing 
 gear, and an organization's kit with a backend refused; upgrade and rollback with trust
 from #1159 and #1009. Open questions 3 to 7 stay open.
 
+## Amendment 2: wave 4's decisions; the kit's CI builds the gear's image
+
+Date: 2026-12-17 · #1202 (wave 4 of #1197, step 0 of studio-kits §3.23) · Records
+decisions 1 to 11 of studio-kits §3.23 as recommended there, changes §3 (the gear id) and
+§4 (who builds the image), and answers open questions 3, 4 and 6.
+
+1. **The pilot is the platform kit `project-lifecycle-phase`, with one gear
+   `kit-project-lifecycle-phase`.** §3's id rule becomes `kit-<slug>` for a kit's only
+   gear and `kit-<slug>-<name>` when a kit runs several; routes stay under
+   `/<gear>/v1/`, so the pilot answers at `/cf/kit-project-lifecycle-phase/v1/…`. The
+   built-in `project-lifecycle` keeps its in-process path for comparison. *Why:* the
+   one-slug rule refuses a second kit named `project-lifecycle`, and a lone gear needs no
+   second name. *Consequence:* the manifest check (step 1) accepts both forms and nothing
+   else.
+2. **The pilot lives in a public repository of the organization**, made from the layout
+   of `docs/kits-in-their-own-repository.md` and naming `studio-kit-ports` by tag. *Why:*
+   the first runs need no fetch or pull credential. *Consequence:* a private kit
+   repository, and the credential it needs, comes after the pilot.
+3. **The kit's CI builds the gear's image; Studio only pulls it by digest.** This
+   **changes §4**: Studio no longer builds a platform kit's gear through Gearbox's one-gear
+   application. A reusable workflow beside `kit-publish.yml` builds and pushes the image,
+   and `run_gears[].image` carries its `sha256:` digest. studio-environments pulls that
+   digest and deploys it; the rest of §4 (the run in studio-tasks, the release, the
+   registration, the wait for `ready`) stands. A Studio-side build through Gearbox remains
+   only for an organization's code, which Amendment 1 defers. *Why:* the publisher already
+   builds and tests the gear, a build inside Studio needs a builder with rights in the
+   platform's cluster, and the digest is what signatures (below) will vouch for.
+   *Consequence:* the platform release no longer builds kit gears; each gear's CI does,
+   against the versions of decision 6.
+4. **Images live in ghcr**, under the publisher's organization, pulled by digest.
+   This answers open question 4. *Why:* the kit's CI pushes there with no credential of
+   Studio's, and a public pilot needs no pull secret. *Consequence:* a registry mirror in
+   the cluster is a deployment's choice, not the kit's.
+5. **The person's token before the egress check** (open question 3): accepted on the
+   stand for the pilot only. The kit egress check (§5, phase 3) merges before any kit gear
+   runs on Dev or Test. *Why:* the pilot proves the mechanism on Constructor's own code;
+   Dev and Test hold real people's tokens. *Consequence:* the Dev/Test step depends on the
+   egress check.
+6. **Version coupling** (open question 6): a kit gear pins the gears-rust versions of the
+   Studio release its `studio` range starts at. The range is checked at install and again
+   when the gear registers (a label in its registration); a gear outside it is not routed.
+   *Why:* the directory and contract versions must agree with the backend's, and the
+   `studio` range already says which releases a kit supports. *Consequence:* a platform
+   release that leaves a gear's range means a new gear release, not a rebuild by Studio.
+7. **Deployment goes through a deployer port in studio-environments** with two drivers:
+   `kubernetes` (a Helm release by the platform's own connection) and `external` (Studio
+   records the desired digest and waits for the registration; the stand's compose script
+   reads the desired state and starts the container). Studio never runs compose. *Why:*
+   one run model for the cluster and the stand, without giving the backend a container
+   runtime. *Consequence:* the pilot uses `external` first; `kubernetes` comes with
+   Dev/Test.
+8. **On Dev and Test, kit gears run in a namespace of their own beside Studio's**
+   (`<studio>-kits`), outside the GitOps application, named in service-discovery's
+   `platform_namespaces` with Studio's. *Why:* a namespace kept by GitOps prunes a release
+   that is not in Git. *Consequence:* the deployer's grant covers that namespace only,
+   which keeps it narrow.
+9. **A gear's migrations are expand-only within a kit minor.** A rollback is offered to a
+   digest of the same minor and refused across minors (`KIT_ROLLBACK_ACROSS_MIGRATION`).
+   *Why:* a gear's migrations (`toolkit-db`) run forward only. *Consequence:* a kit that
+   needs a breaking schema change ships it in a new minor.
+10. **A gear's identity on the stand.** `shared_secret` gives every peer the same
+    identity, so the egress check cannot tell gears apart there. It is enforced with
+    `kube` identities only; on the stand it runs in report mode, unless the toolkit takes a
+    secret per peer (a pilot check). *Consequence:* the check's enforcement is proved on
+    Dev, its mapping on the stand.
+11. **Ports a kit answers on the ClientHub** (`ProjectPhases`, metering,
+    `GitSpaceProvider`) are out of wave 4. A kit that fills a hub port stays linked into
+    Studio's build until the port has a REST projection the core calls through the
+    directory. The pilot fills none. *Why:* a gear out of process cannot fill a ClientHub
+    port. *Consequence:* wave 4 proves the mechanism on one gear rather than moving kits.
+
+**Future work.** Signatures for gear images and `kit-dist` bundles (decision 12 of
+§3.23, #1159, #1009) need an ADR of their own and are not decided here. Until it lands,
+install by digest stays limited to platform administrators, as Amendment 1 requires.
+
+**Implemented** (2026-12-17): nothing new; this amendment is step 0, docs only.
+
+**Pending (#1202):** steps 1 to 9 of studio-kits §3.23. Open questions 5 and 7 stay open.
+
 ## Consequences
 
 - Good: a platform kit's gear ships, upgrades and rolls back without a
@@ -283,12 +367,16 @@ image digest the same before install, after install and after uninstall:
    organizations?~~ Platform-tier kits only: Amendment 1.
 2. ~~One shared instance per platform (recommended), or per organization?~~ One shared
    instance: Amendment 1.
-3. Accept the person's token in Constructor's kit gears until the egress check
-   (phase 3), or build the check first?
-4. Where platform kit gear images live: the cluster's registry or ghcr.
+3. ~~Accept the person's token in Constructor's kit gears until the egress check
+   (phase 3), or build the check first?~~ Accepted on the stand for the pilot only; the
+   check merges before Dev/Test: Amendment 2.
+4. ~~Where platform kit gear images live: the cluster's registry or ghcr.~~ ghcr:
+   Amendment 2.
 5. WebAssembly after the pilot, as ADR-0068 §9 says, or dropped for agent
    functions plus `kit-service/v1`?
-6. Does a platform release bump rebuild every kit gear, or may a kit gear
-   keep its toolkit within a compatible minor?
+6. ~~Does a platform release bump rebuild every kit gear, or may a kit gear
+   keep its toolkit within a compatible minor?~~ A gear pins the gears-rust versions of
+   the Studio release its `studio` range starts at, checked at install and at
+   registration: Amendment 2.
 7. May an organization's service call back into Studio (a Studio-signed,
    kit-scoped token), or return results only?
