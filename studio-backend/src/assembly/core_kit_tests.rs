@@ -46,7 +46,7 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// `kits/assistant/backend/`, `kits/gears-matcher/backend/`,
 /// `kits/insight/backend/`, `kits/project-specs/backend/`,
 /// `kits/org-costs/backend/`, `kits/ide/backend/`, `kits/project-git/backend/`,
-/// `kits/gitea/backend/`, #1201).
+/// `kits/gitea/backend/`, `kits/org-reports/backend/`, #1201).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
@@ -54,7 +54,6 @@ const KIT_GEARS: &[&str] = &[
     "environments",
     "product",
     "quotas",
-    "reports",
     "spec_mapping",
 ];
 

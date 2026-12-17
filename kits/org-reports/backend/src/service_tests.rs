@@ -4,11 +4,11 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::components_catalog::port::ComponentValues as Component;
-use crate::reports::github::FileText;
-use crate::reports::source::PlanFile;
-use crate::reports::store::MemoryStore;
-use crate::scheduler::port::{ScheduleSpec, ScheduleView, Schedules};
+use crate::github::FileText;
+use crate::source::PlanFile;
+use crate::store::MemoryStore;
+use studio_kit_ports::roadmap::ComponentValues as Component;
+use studio_kit_ports::tasks::{ScheduleSpec, ScheduleView, Schedules};
 
 /// A catalogue that remembers what it was asked to sync.
 #[derive(Default)]
@@ -87,7 +87,7 @@ prose"
 const PLAN: &str = "board: constructorfabric/48\nroots: [3342]\nconsumers: { A: Acronis }\nusers:\n  alice: { team: t }\n";
 
 fn ctx() -> SecurityContext {
-    crate::reports::test_ctx(0x7e4a47)
+    crate::test_ctx(0x7e4a47)
 }
 
 fn service(catalog: Arc<FakeCatalog>, repo: Option<Arc<FakeRepo>>) -> ReportsService {
@@ -519,7 +519,7 @@ impl Schedules for FakeSchedules {
             .iter()
             .find(|(s, _)| {
                 s.task_type == task_type
-                    && crate::scheduler::port::payload_matches(&s.payload, matching)
+                    && studio_kit_ports::tasks::payload_matches(&s.payload, matching)
             })
             .map(|(_, v)| v.clone()))
     }
@@ -563,7 +563,7 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
     assert!(on.enabled);
     assert_eq!(on.expression, HOURLY);
     let (spec, _) = sched.all.lock().unwrap()[0].clone();
-    assert_eq!(spec.task_type, crate::reports::refresh_task::TASK_TYPE);
+    assert_eq!(spec.task_type, crate::refresh_task::TASK_TYPE);
     assert_eq!(spec.payload["report"], "roadmap");
     assert_eq!(
         spec.payload["organization_id"],
@@ -578,7 +578,7 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
     assert!(!off.enabled);
     assert_eq!(sched.all.lock().unwrap().len(), 1);
     // Another organization has its own.
-    let other = crate::reports::test_ctx(0xbeef);
+    let other = crate::test_ctx(0xbeef);
     assert!(s.schedule(&other, "roadmap").await.unwrap().is_none());
     s.set_schedule(&other, "roadmap", true, Some("*/30 * * * *"))
         .await
@@ -611,8 +611,8 @@ async fn without_a_scheduler_there_is_no_schedule_and_switching_one_on_says_why(
     assert!(format!("{err:#}").contains("schedules nothing"), "{err:#}");
 }
 
-fn person(login: &str) -> crate::reports::plan_edit::PersonDto {
-    crate::reports::plan_edit::PersonDto {
+fn person(login: &str) -> crate::plan_edit::PersonDto {
+    crate::plan_edit::PersonDto {
         login: login.into(),
         alias: None,
         team: None,
@@ -685,7 +685,7 @@ async fn an_edit_that_breaks_the_plan_is_refused_and_a_first_one_starts_it() {
             &ctx(),
             "roadmap",
             0,
-            Section::People(vec![crate::reports::plan_edit::PersonDto {
+            Section::People(vec![crate::plan_edit::PersonDto {
                 team: Some("nobody".into()),
                 ..person("alice")
             }]),

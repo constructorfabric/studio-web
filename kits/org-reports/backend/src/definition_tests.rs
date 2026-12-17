@@ -50,10 +50,9 @@ fn a_plan_names_a_built_in_or_carries_its_own() {
     assert_eq!(by_id.id, "back_roadmap");
     let e = Definition::from_plan(&Yaml::String("weekly".into())).unwrap_err();
     assert!(e.contains("back_roadmap"), "{e}");
-    let own = crate::reports::roadmap::plan::parse(&table(
-        "      - { id: t, header: Title, value: title }\n",
-    ))
-    .unwrap();
+    let own =
+        crate::roadmap::plan::parse(&table("      - { id: t, header: Title, value: title }\n"))
+            .unwrap();
     let d = Definition::from_plan(&own).expect("inline");
     assert_eq!(d.id, "custom");
     assert!(Definition::from_plan(&Yaml::Bool(true)).is_err());

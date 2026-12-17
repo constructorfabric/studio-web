@@ -39,7 +39,8 @@
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
 //!   core's studio-connector; a project's sources as Studio's Git remote
 //!   serves them ([`git::ProjectRemotes`]) and who hears a push
-//!   ([`git::PushListener`]);
+//!   ([`git::PushListener`]); one file of a repository read through a
+//!   connection ([`git::RepositoryFiles`]);
 //! - [`git_host`]: the Git-host driver port -- a kit's driver of a source
 //!   host ([`git_host::GitHostDriver`], [`git_host::register_git_host`]) and
 //!   what such a host answers ([`git_host::RemoteRepo`], ...);
@@ -48,6 +49,8 @@
 //!   ([`git_space::GitSpaceProvider`]), provided by a kit (Gitea's,
 //!   ADR-0090 §1), and the core's connection catalogue the provider writes
 //!   through ([`git_space::SpaceCatalogue`]);
+//! - [`gts_inventory`]: the GTS documents a gear registers, contributed to
+//!   the assembly's offline inventory ([`gts_inventory::GtsSchemas`]);
 //! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
 //!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
 //!   ([`ide::StudioSessionDiscoveryClientV1`]);
@@ -70,17 +73,24 @@
 //! - [`models`]: the model-provider port -- Studio's one way out to a model
 //!   provider ([`models::ModelProviders`]), and the model names a session's
 //!   agents ask for ([`models::SessionModelNames`]);
+//! - [`objects`]: an organization's domain objects as a gear keeps and
+//!   mirrors them ([`objects::OrgObjects`]);
 //! - [`org`]: a caller acting in an organization, whether an
 //!   organization is a vendor ([`org::OrganizationVendors`]), the build
 //!   place its CI starts a project from ([`org::OrganizationCi`]), its
-//!   projects ([`org::ProjectsOf`]) and who may administer it, or the
-//!   platform ([`org::OrgAuthority`]);
+//!   projects ([`org::ProjectsOf`]), who may administer it, or the
+//!   platform ([`org::OrgAuthority`]), who is in it
+//!   ([`org::OrganizationRoster`]) and whose a confirmed external identity
+//!   is ([`org::AliasResolver`]);
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
 //! - [`records`]: documents a gear keeps on a tenant, as itself
 //!   ([`records::KitRecords`]), or through account-management with their
-//!   records kept as domain objects ([`records::client_for`]);
+//!   records kept as domain objects ([`records::client_for`]); whether a
+//!   gear keeps a kind of its data in the model ([`records::keeps_in_model`]);
+//! - [`roadmap`]: the roadmap board as the components catalogue reads it
+//!   ([`roadmap::RoadmapCatalog`]), what the Reports kit draws over;
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
@@ -118,17 +128,20 @@ pub mod gate;
 pub mod git;
 pub mod git_host;
 pub mod git_space;
+pub mod gts_inventory;
 pub mod ide;
 pub mod mcp;
 pub mod metering;
 pub mod metrics;
 pub mod model;
 pub mod models;
+pub mod objects;
 pub mod org;
 pub mod overview;
 pub mod pagination;
 pub mod project;
 pub mod records;
+pub mod roadmap;
 pub mod runtime;
 pub mod spec_quality;
 pub mod tasks;

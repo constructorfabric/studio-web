@@ -300,11 +300,12 @@ Gears matcher (`kits/gears-matcher/`) and Insight (`kits/insight/`, a kit.json o
 own now) are crates on the ports too, and so is Specs' `spec_quality`
 (`kits/project-specs/`; its `documents` is still `src/`'s), the IDE kit's studio-theia
 (`kits/ide/`, `ide-kit`), Project Git's studio-git (`kits/project-git/`,
-`project-git-kit`), Costs' studio-usage (`kits/org-costs/`, `org-costs-kit`) and the
+`project-git-kit`), Costs' studio-usage (`kits/org-costs/`, `org-costs-kit`), the
 Gitea kit's driver and Git spaces (`kits/gitea/`, `gitea-kit`, on the Git-host driver
-and Git space catalogue ports); Delivery
-(`kits/delivery/`) and Reports (`kits/org-reports/`) have their folders, their gears
-still modules of the core (#1201).
+and Git space catalogue ports) and Reports' studio-reports (`kits/org-reports/`,
+`org-reports-kit`, on the roadmap, objects and repository-file ports of the unreleased
+ports version); Delivery (`kits/delivery/`) has its folder, its gear still a module of
+the core (#1201).
 `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; `shell-sdk-v0.1.0` was cut before
 the shell SDK package existed and published only `studio-mfe-shared` and
 `studio-frontx-template-shell`, so `shell-sdk-v0.1.1`, which CI tags when its bump merges, is the

@@ -64,7 +64,6 @@ mod project_path; // a project's one path, sources to running product: the stage
 mod project_sources; // a project's repositories: one record, project.config sources[]
 mod quotas; // studio-quotas: the quotas kit's gear, counting an organization's resources (ADR-0085)
 mod registered_gears;
-mod reports; // studio-reports: report definitions, sources and drawing (ADR-0033)
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
@@ -529,11 +528,14 @@ mod operation_docs_tests {
             include_str!("../../kits/org-costs/backend/src/rest.rs"),
         ),
         (
+            "org-reports-kit",
+            include_str!("../../kits/org-reports/backend/src/rest.rs"),
+        ),
+        (
             "project-lifecycle-kit",
             include_str!("../../kits/project-lifecycle/backend/src/rest.rs"),
         ),
         ("product", include_str!("product/rest.rs")),
-        ("reports", include_str!("reports/rest.rs")),
         ("scheduler", include_str!("scheduler/rest.rs")),
         (
             "spec-graph-kit",

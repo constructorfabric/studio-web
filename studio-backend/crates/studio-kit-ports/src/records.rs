@@ -142,3 +142,39 @@ pub fn client_for(
         None => am,
     }
 }
+
+/// Where the core notes which store a gear keeps a kind of its data in (the
+/// data-places listing), submitted once, by the core:
+/// `inventory::submit! { StoreNotes { note } }`.
+pub struct StoreNotes {
+    /// `(gear, kind, store)`: `gear` keeps its `kind` records in `store`.
+    pub note: fn(&str, &str, &str),
+}
+
+inventory::collect!(StoreNotes);
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct AnyStorage {
+    storage: serde_json::Map<String, Value>,
+}
+
+/// Whether `gear` keeps `kind` of its data in the domain model: its
+/// `storage.<kind>` setting, `model` unless it names another store. Noted
+/// with the core ([`StoreNotes`]), as the core's own gears' settings are.
+pub fn keeps_in_model(ctx: &toolkit::GearCtx, gear: &str, kind: &str) -> bool {
+    let store = ctx
+        .config_or_default::<AnyStorage>()
+        .ok()
+        .and_then(|c| {
+            c.storage
+                .get(kind)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "model".to_owned());
+    for notes in inventory::iter::<StoreNotes> {
+        (notes.note)(gear, kind, &store);
+    }
+    store == "model"
+}

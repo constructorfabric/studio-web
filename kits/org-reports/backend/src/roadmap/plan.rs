@@ -6,7 +6,7 @@
 //! power, email) and the consumer projects with, per gear, when each needs
 //! it. None of it is on the board, and all of it is data: a sync is handed
 //! the file -- or reads it from a repository -- and keeps it on the report's
-//! source ([`crate::reports::gts::REPORT_SOURCE_TYPE`]).
+//! source ([`crate::gts::REPORT_SOURCE_TYPE`]).
 //!
 //! The lookups here are the planning script's, rule for rule: a team is
 //! found by tag or by name, a user's unit by their team, a team's power is

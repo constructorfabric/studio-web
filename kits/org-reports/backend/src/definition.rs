@@ -390,7 +390,7 @@ impl Definition {
     }
 
     pub fn from_yaml(text: &str) -> Result<Definition, String> {
-        let v = crate::reports::roadmap::plan::parse(text)?;
+        let v = crate::roadmap::plan::parse(text)?;
         Definition::from_value(&v)
     }
 

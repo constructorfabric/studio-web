@@ -5,7 +5,7 @@
 //! The definition says which sheets the report has and, for a table, which
 //! columns; the planning team's roadmap workbook is the built-in
 //! `back_roadmap`. The data set today is the roadmap board as the catalogue
-//! reads it (`components_catalog::port`) with the planning team's plan
+//! reads it (`studio_kit_ports::roadmap`) with the planning team's plan
 //! (`roadmap/plan.rs`). An organization configures a report once -- a GitHub
 //! connection and the plan file in its repository (`source.rs`) -- and a
 //! refresh (`reports.refresh`) reads the plan again and syncs the board.
@@ -13,11 +13,19 @@
 //! What stays in the catalogue is reading the board: a board is a source of
 //! component facts too, shown on a gear's card whether or not anyone draws a
 //! report.
+//!
+//! The Reports kit's crate (`kits/org-reports/backend`, issue #1201): it
+//! names the core only through `studio_kit_ports` -- its kit and API domain,
+//! whether it starts, the roadmap board, the organization's domain objects,
+//! the plan file through a connection, the people directory, the tasks and
+//! schedules, the claimed-route check and the GTS inventory.
 
 pub mod definition;
 mod github;
 pub mod gts;
+mod idempotency;
 pub mod mirror;
+mod org_scope;
 pub mod people_links;
 pub mod plan_edit;
 pub mod refresh_task;
@@ -28,9 +36,9 @@ pub mod source;
 mod store;
 pub mod xlsx;
 
-/// Every type this gear declares in the model, for the kits' claims test.
-#[cfg(test)]
-pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
+/// Every type this gear declares in the model, for the core's kits' claims
+/// test and its declared-types snapshot.
+pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     vec![store::ModelStore::need()]
 }
 
@@ -38,13 +46,16 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
+use studio_kit_ports::objects::OrgObjects;
+use studio_kit_ports::roadmap::RoadmapCatalog;
+use studio_kit_ports::tasks::Schedules;
+use studio_kit_ports::{claims, composition, gate, records};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
 use tracing::info;
 use types_registry_sdk::{RegisterResult, TypesRegistryClient};
 
-use crate::components_catalog::port::RoadmapCatalog;
 use service::{CatalogLink, ReportsService};
 
 #[toolkit::gear(
@@ -61,7 +72,7 @@ pub struct StudioReportsGear {
 impl Gear for StudioReportsGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
@@ -74,7 +85,7 @@ impl Gear for StudioReportsGear {
 
 fn build_store(ctx: &GearCtx) -> Arc<dyn store::ReportStore> {
     let legacy = build_legacy_store(ctx);
-    if crate::model_metadata::keeps_in_model(ctx, "studio-reports", "sources") {
+    if records::keeps_in_model(ctx, "studio-reports", "sources") {
         return Arc::new(store::ModelStore::new(legacy, ctx.client_hub()));
     }
     // Kept in the old store: what the model holds moves back.
@@ -107,8 +118,8 @@ impl RestApiCapability for StudioReportsGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(studio_kit_ports::gate::gate_api(router));
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Ok(gate::gate_api(router));
         }
         let hub = ctx.client_hub();
         let catalog: CatalogLink = {
@@ -121,22 +132,20 @@ impl RestApiCapability for StudioReportsGear {
         };
         // Resolved per read: without a GitHub connector a plan can still be
         // uploaded, and reading one from a repository says why it cannot.
-        let reader = Some(Arc::new(github::GitHubPlanReader::new(
-            crate::connectors::sdk::Connectors::new(Arc::clone(&hub)),
-        )) as Arc<dyn github::PlanReader>);
+        let reader = Some(Arc::new(github::GitHubPlanReader::new(Arc::clone(&hub)))
+            as Arc<dyn github::PlanReader>);
         let schedules: service::SchedulesLink = {
             let hub = Arc::clone(&hub);
             Arc::new(move || {
-                hub.get::<dyn crate::scheduler::port::Schedules>()
-                    .map_err(|_| {
-                        anyhow::anyhow!("studio-scheduler is not running in this deployment")
-                    })
+                hub.get::<dyn Schedules>().map_err(|_| {
+                    anyhow::anyhow!("studio-scheduler is not running in this deployment")
+                })
             })
         };
         let domain: service::DomainLink = {
             let hub = Arc::clone(&hub);
             Arc::new(move || {
-                hub.get::<dyn crate::domain_model::port::DomainObjects>()
+                hub.get::<dyn OrgObjects>()
                     .map_err(|_| anyhow::anyhow!("the domain model is not part of this deployment"))
             })
         };
@@ -145,21 +154,23 @@ impl RestApiCapability for StudioReportsGear {
                 .with_schedules(schedules)
                 .with_domain(domain),
         );
-        crate::tasks::sdk::register(Arc::new(refresh_task::RefreshTask::new(
+        studio_kit_ports::tasks::register(Arc::new(refresh_task::RefreshTask::new(
             Arc::clone(&service),
             Arc::clone(&hub),
         )))?;
         let _ = self.service.set(Arc::clone(&service));
-        // Who reaches an organization: the guard documents, kits and sessions
-        // already put in front of a tenant a request names.
-        let access = Arc::new(crate::studio_session::sdk::TenantMembership::new(
+        // Who reaches an organization: the tenant read as the caller through
+        // account-management, the guard documents, kits and sessions already
+        // put in front of a tenant a request names.
+        let access = Arc::new(org_scope::TenantMembership::new(
             hub.get::<dyn account_management_sdk::AccountManagementClient>()?,
         ));
         let router = rest::register_routes(router, openapi, service, Arc::clone(&hub), access);
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        Ok(studio_kit_ports::gate::gate_api(
-            crate::kit_registry::port::with_claimed_routes(router, hub, "studio-reports"),
+        let claims = hub.get::<dyn claims::RouteClaims>()?;
+        Ok(gate::gate_api(
+            claims.with_claimed_routes(router, "studio-reports"),
         ))
     }
 }
@@ -176,12 +187,12 @@ pub(crate) fn test_ctx(tenant: u128) -> toolkit_security::SecurityContext {
 }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (ADR-0079 §5), and the core lists no
+// kit's domain.
 inventory::submit! {
-    crate::composition::KitGear {
+    composition::KitGear {
         gear: "studio-reports",
         kit: "org-reports",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-reports") }
+inventory::submit! { composition::ApiDomain("studio-reports") }

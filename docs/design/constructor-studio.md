@@ -955,7 +955,7 @@ The roadmap workbook lived in the catalogue, with the plan as a browser upload a
 
 ##### Responsibility scope
 
-`studio-backend/src/reports/`: the report list, each report's source per organization (one `gts.cf.studio.reports.report_source.v1~` graph node), definitions and the built-in `back_roadmap`, the xlsx writer, the `reports.refresh` task and its schedule. Routes under `/studio-reports/v1/reports`.
+`kits/org-reports/backend/` (the Reports kit's crate, `org-reports-kit`): the report list, each report's source per organization (one `gts.cf.studio.reports.report_source.v1~` graph node), definitions and the built-in `back_roadmap`, the xlsx writer, the `reports.refresh` task and its schedule. Routes under `/studio-reports/v1/reports`.
 
 ##### Responsibility boundaries
 

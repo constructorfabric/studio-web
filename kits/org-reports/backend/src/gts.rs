@@ -57,9 +57,9 @@ pub fn graph_node_type_schemas() -> Vec<Value> {
 }
 
 // What this gear registers, contributed to the offline GTS inventory
-// (`crate::gts_inventory`, ADR-0079 §4).
+// (`studio_kit_ports::gts_inventory`, ADR-0079 §4).
 inventory::submit! {
-    crate::gts_inventory::GtsSchemas {
+    studio_kit_ports::gts_inventory::GtsSchemas {
         gear: "studio-reports",
         schemas: inventory_entries,
     }
@@ -67,7 +67,7 @@ inventory::submit! {
 
 /// This gear's documents as the inventory records them.
 fn inventory_entries() -> Vec<serde_json::Value> {
-    use crate::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
+    use studio_kit_ports::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
     let gear = "studio-reports";
     let mut out: Vec<serde_json::Value> = type_schemas()
         .into_iter()

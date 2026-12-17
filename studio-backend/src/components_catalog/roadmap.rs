@@ -55,7 +55,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -105,60 +104,10 @@ pub fn board_field(board: &Roadmap, source: &RoadmapSource) -> Value {
     out
 }
 
-/// A roadmap board a sync reads. Half of a `catalog.sync` run's payload, so it
-/// round-trips through the queue.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RoadmapSource {
-    /// Tenant that owns the GitHub connection.
-    pub tenant: Uuid,
-    /// Connection to use; the tenant's first GitHub connection when absent.
-    #[serde(default)]
-    pub connection_id: Option<Uuid>,
-    /// Organization or user login that owns the board.
-    pub owner: String,
-    /// The board's number, as in `/orgs/<owner>/projects/<number>`.
-    pub number: u32,
-    /// What each priority letter stands for (`"A" → "Acronis"`). A letter with
-    /// no entry is shown as the letter.
-    #[serde(default)]
-    pub consumers: BTreeMap<String, String>,
-    /// Column names, for a board that does not use the defaults.
-    #[serde(default)]
-    pub fields: RoadmapFields,
-    /// The issues whose direct sub-issues are the gears: `owner/repo#123`, or
-    /// `123` for an issue that is itself on the board. Empty: every item is a
-    /// gear.
-    #[serde(default)]
-    pub roots: Vec<String>,
-}
-
-/// Which of a board's columns answer which question. Every one optional: the
-/// defaults read a board laid out the way GitHub lays one out.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct RoadmapFields {
-    /// Single-select holding the stage. Default `Status`.
-    #[serde(default)]
-    pub stage: Option<String>,
-    /// Single-select saying whether the date is a commitment. Default `Commitment`.
-    #[serde(default)]
-    pub commitment: Option<String>,
-    /// The per-consumer priority. Default: the field whose name ends in
-    /// dotted letters, e.g. `Prio (A.C.V.Ag)`.
-    #[serde(default)]
-    pub priority: Option<String>,
-    /// Effort estimate. Default: a field with `effort` in its name.
-    #[serde(default)]
-    pub effort: Option<String>,
-}
-
-impl RoadmapFields {
-    fn stage(&self) -> &str {
-        self.stage.as_deref().unwrap_or("Status")
-    }
-    fn commitment(&self) -> &str {
-        self.commitment.as_deref().unwrap_or("Commitment")
-    }
-}
+/// A roadmap board a sync reads, and which of its columns answer which
+/// question: the roadmap port's (`studio_kit_ports::roadmap`), so the Reports
+/// kit's crate names the board it asks a sync of.
+pub use studio_kit_ports::roadmap::{BoardSource as RoadmapSource, RoadmapFields};
 
 /// A board, read.
 #[derive(Clone, Debug, Default)]
@@ -674,22 +623,8 @@ pub fn gear_items(board: &Roadmap, roots: &[u64]) -> Vec<usize> {
         .collect()
 }
 
-/// The group a title files a gear under: its `DOMAIN - ` prefix
-/// (`CORE - Tenant Resolver` → `CORE`), or `Ungrouped`.
-pub fn group_of(title: &str) -> String {
-    match title.split_once(" - ") {
-        Some((prefix, _))
-            if !prefix.trim().is_empty()
-                && prefix
-                    .trim()
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) =>
-        {
-            prefix.trim().to_string()
-        }
-        _ => "Ungrouped".to_string(),
-    }
-}
+/// The group a title files a gear under (the roadmap port's).
+pub use studio_kit_ports::roadmap::group_of;
 
 // ── matching items to gears ─────────────────────────────────────────────────
 

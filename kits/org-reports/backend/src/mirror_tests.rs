@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 
 use super::*;
-use crate::reports::plan_edit::{PersonDto, TeamDto, UnitDto};
+use crate::plan_edit::{PersonDto, TeamDto, UnitDto};
 
 /// A domain model in memory: objects by (entity, key), ids as the key itself.
 #[derive(Default)]
@@ -13,7 +13,7 @@ struct Model {
 }
 
 #[async_trait]
-impl DomainObjects for Model {
+impl OrgObjects for Model {
     async fn upsert(
         &self,
         _ctx: &SecurityContext,
@@ -46,6 +46,40 @@ impl DomainObjects for Model {
             })
             .collect())
     }
+
+    async fn query(
+        &self,
+        _ctx: &SecurityContext,
+        _body: Value,
+    ) -> anyhow::Result<(Vec<StoredObject>, usize)> {
+        anyhow::bail!("queries are not offered here")
+    }
+
+    async fn ensure_type(
+        &self,
+        _ctx: &SecurityContext,
+        _need: &studio_kit_ports::objects::TypeNeed,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("model changes are not offered here")
+    }
+
+    async fn put_objects(
+        &self,
+        _ctx: &SecurityContext,
+        _entity: &str,
+        _objects: Vec<studio_kit_ports::objects::OwnedObject>,
+    ) -> anyhow::Result<usize> {
+        anyhow::bail!("batch writes are not offered here")
+    }
+
+    async fn remove_objects(
+        &self,
+        _ctx: &SecurityContext,
+        _entity: &str,
+        _ids: Vec<String>,
+    ) -> anyhow::Result<usize> {
+        anyhow::bail!("batch deletes are not offered here")
+    }
 }
 
 impl Model {
@@ -62,7 +96,7 @@ impl Model {
 }
 
 fn ctx() -> SecurityContext {
-    crate::reports::test_ctx(0x7e4a47)
+    crate::test_ctx(0x7e4a47)
 }
 
 fn person(login: &str, team: Option<&str>, power: Option<f64>) -> PersonDto {

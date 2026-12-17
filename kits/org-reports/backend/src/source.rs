@@ -263,8 +263,8 @@ impl ReportSource {
             PlanFile::parse(f)?;
         }
         if let Some(t) = self.plan_yaml.as_deref().filter(|t| !t.trim().is_empty()) {
-            let plan = crate::reports::roadmap::plan::parse(t)
-                .map_err(|e| format!("the plan is not YAML: {e}"))?;
+            let plan =
+                crate::roadmap::plan::parse(t).map_err(|e| format!("the plan is not YAML: {e}"))?;
             if !plan.is_mapping() {
                 return Err("the plan is not a mapping".into());
             }
@@ -328,7 +328,7 @@ mod tests {
     use super::*;
 
     fn yaml(text: &str) -> Yaml {
-        crate::reports::roadmap::plan::parse(text).expect("yaml")
+        crate::roadmap::plan::parse(text).expect("yaml")
     }
 
     #[test]

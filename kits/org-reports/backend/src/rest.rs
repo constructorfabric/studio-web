@@ -4,7 +4,7 @@
 //! Every route takes `?organization_id=`: the organization on the caller's
 //! screen, which need not be their home tenant (a platform administrator's
 //! home is the platform root). Absent, the home tenant is meant. Handlers
-//! take [`OrgCtx`], which checks the caller reaches it (`crate::org_scope`).
+//! take [`OrgCtx`], which checks the caller reaches it (`org_scope.rs`).
 
 use std::sync::Arc;
 
@@ -27,10 +27,10 @@ use super::refresh_task::{RefreshPayload, TASK_TYPE};
 use super::roadmap::summary::RoadmapReportDto;
 use super::service::{PlanEditError, REPORTS, ReportKind, ReportsService, kind};
 use super::source::{PlanSnapshot, Refresh, ReportSource};
-use crate::components_catalog::port::unread_boards;
-use crate::org_scope::{OrgAccess, OrgCtx};
-use crate::studio_session::sdk::WorkspaceAccess;
-use crate::tasks::{RunState, RunView};
+use crate::org_scope::{OrgAccess, OrgCtx, WorkspaceAccess};
+use studio_kit_ports::model::{DOMAIN_TYPE_DORMANT, DOMAIN_TYPE_NOT_INSTALLED, TypeAbsence};
+use studio_kit_ports::roadmap::unread_boards;
+use studio_kit_ports::tasks::{RunState, RunView};
 
 #[resource_error(gts_id!("cf.studio._.reports.v1~"))]
 pub struct StudioReportsError;
@@ -70,9 +70,9 @@ impl Reports {
         dto
     }
 
-    fn queue(&self) -> ApiResult<Arc<dyn crate::tasks::TaskQueue>> {
+    fn queue(&self) -> ApiResult<Arc<dyn studio_kit_ports::tasks::TaskQueue>> {
         self.hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(crate::tasks::TASK_QUEUE_INSTANCE_ID))
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID))
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail("reports cannot be refreshed in this deployment (studio-tasks has no database configured)")
@@ -83,6 +83,22 @@ impl Reports {
 
 fn internal(e: impl std::fmt::Display) -> CanonicalError {
     CanonicalError::internal(e.to_string()).create()
+}
+
+/// A type not in use here, answered as the domain model answers it
+/// (ADR-0070 §4, Amendment 1): a write to a dormant type is a failed
+/// precondition whose violation carries `DOMAIN_TYPE_DORMANT` and names the
+/// kit; a type not installed is a not-found whose resource is
+/// `DOMAIN_TYPE_NOT_INSTALLED:<kit>`.
+fn absence_problem(absence: &TypeAbsence) -> CanonicalError {
+    match absence {
+        TypeAbsence::Dormant { kit, .. } => StudioReportsError::failed_precondition()
+            .with_precondition_violation(kit.clone(), absence.to_string(), DOMAIN_TYPE_DORMANT)
+            .create(),
+        TypeAbsence::NotInstalled { kit, .. } => StudioReportsError::not_found(absence.to_string())
+            .with_resource(format!("{DOMAIN_TYPE_NOT_INSTALLED}:{kit}"))
+            .create(),
+    }
 }
 
 fn report(id: &str) -> ApiResult<&'static ReportKind> {
@@ -502,7 +518,7 @@ async fn sync_report(
         .queue()?
         .enqueue(
             &ctx,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: TASK_TYPE,
                 payload,
@@ -523,7 +539,7 @@ async fn sync_report(
     ))
 }
 
-fn schedule_dto(v: Option<crate::scheduler::port::ScheduleView>) -> ReportScheduleDto {
+fn schedule_dto(v: Option<studio_kit_ports::tasks::ScheduleView>) -> ReportScheduleDto {
     match v {
         Some(v) => ReportScheduleDto {
             enabled: v.enabled,
@@ -746,8 +762,8 @@ async fn sync_report_plan(
         .map(Json)
         // A mirrored type not in use here is refused as the domain model
         // refuses it (ADR-0070 §4), not as a failure.
-        .map_err(|e| match crate::domain_model::port::type_absence(&e) {
-            Some(absence) => crate::domain_model::port::absence_problem(absence),
+        .map_err(|e| match e.downcast_ref::<TypeAbsence>() {
+            Some(absence) => absence_problem(absence),
             None => internal(format!("{e:#}")),
         })
 }
@@ -842,13 +858,13 @@ async fn get_report_plan_people(
         .await
         .map_err(|e| internal(format!("{e:#}")))?;
     let people = plan_edit::read(&doc).people;
-    let scope = ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID);
+    let scope = ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID);
     let resolver = reports
         .hub
-        .get_scoped::<dyn crate::user_profile::AliasResolver>(&scope);
+        .get_scoped::<dyn studio_kit_ports::org::AliasResolver>(&scope);
     let roster = reports
         .hub
-        .get_scoped::<dyn crate::user_profile::OrganizationRoster>(&scope);
+        .get_scoped::<dyn studio_kit_ports::org::OrganizationRoster>(&scope);
     let (Ok(resolver), Ok(roster)) = (resolver, roster) else {
         // Without studio-user nobody can be matched; say so rather than
         // answer every person as unknown.
@@ -1498,7 +1514,7 @@ mod tests {
     fn no_schedule_reads_as_off() {
         let off = schedule_dto(None);
         assert!(!off.enabled && off.cron.is_none());
-        let on = schedule_dto(Some(crate::scheduler::port::ScheduleView {
+        let on = schedule_dto(Some(studio_kit_ports::tasks::ScheduleView {
             id: Uuid::from_u128(1),
             expression: "0 * * * *".into(),
             enabled: true,

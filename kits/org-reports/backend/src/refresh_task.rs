@@ -17,7 +17,7 @@ use toolkit::client_hub::{ClientHub, ClientScope};
 use uuid::Uuid;
 
 use super::service::{ReportsService, kind};
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task type. A wire contract: stored on every queued run and every schedule.
 pub const TASK_TYPE: &str = "reports.refresh";
@@ -109,8 +109,8 @@ impl RefreshTask {
     async fn hand_to(&self, ctx: &TaskContext, org: Uuid, report: &str) -> TaskOutcome {
         match self
             .hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             )) {
             Ok(queue) => hand_to(queue.as_ref(), &ctx.security, org, report).await,
             Err(_) => TaskOutcome::Retry("studio-tasks is not available".to_string()),
@@ -122,7 +122,7 @@ impl RefreshTask {
 /// and where the worker reads and writes as that organization. The handed-on
 /// payload names no organization, so it cannot hand itself on again.
 pub async fn hand_to(
-    queue: &dyn crate::tasks::TaskQueue,
+    queue: &dyn studio_kit_ports::tasks::TaskQueue,
     security: &toolkit_security::SecurityContext,
     org: Uuid,
     report: &str,
@@ -137,7 +137,7 @@ pub async fn hand_to(
     match queue
         .enqueue(
             security,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: org,
                 task_type: TASK_TYPE,
                 payload,
@@ -215,11 +215,11 @@ mod tests {
     }
 
     #[async_trait]
-    impl crate::tasks::TaskQueue for Recorder {
+    impl studio_kit_ports::tasks::TaskQueue for Recorder {
         async fn enqueue(
             &self,
             _ctx: &toolkit_security::SecurityContext,
-            run: crate::tasks::sdk::NewRun<'_>,
+            run: studio_kit_ports::tasks::NewRun<'_>,
         ) -> anyhow::Result<Uuid> {
             if self.fail {
                 anyhow::bail!("queue down");
@@ -234,7 +234,7 @@ mod tests {
             &self,
             _tenant: Uuid,
             _run: Uuid,
-        ) -> anyhow::Result<Option<crate::tasks::RunView>> {
+        ) -> anyhow::Result<Option<studio_kit_ports::tasks::RunView>> {
             Ok(None)
         }
         async fn request_cancel(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<()> {
@@ -246,7 +246,7 @@ mod tests {
     async fn a_handed_on_refresh_is_queued_in_the_organizations_tenant() {
         let q = Recorder::default();
         let org = Uuid::from_u128(0xc31d);
-        let root = crate::reports::test_ctx(1);
+        let root = crate::test_ctx(1);
         let out = hand_to(&q, &root, org, "roadmap").await;
         assert!(matches!(out, TaskOutcome::Done { .. }), "{out:?}");
         let runs = q.runs.lock().unwrap().clone();

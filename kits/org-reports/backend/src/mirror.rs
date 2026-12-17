@@ -31,7 +31,7 @@ use toolkit_security::SecurityContext;
 
 use super::plan_edit::Sections;
 use super::roadmap::plan::normalize;
-use crate::domain_model::port::{DomainObjects, StoredObject};
+use studio_kit_ports::objects::{OrgObjects, StoredObject};
 
 pub const UNIT: &str = "org-unit";
 pub const TEAM: &str = "team";
@@ -76,7 +76,7 @@ fn opt<T: Into<Value>>(v: Option<T>) -> Value {
 }
 
 struct Publisher<'a> {
-    objects: &'a dyn DomainObjects,
+    objects: &'a dyn OrgObjects,
     ctx: &'a SecurityContext,
     summary: MirrorSummaryDto,
 }
@@ -104,7 +104,7 @@ impl Publisher<'_> {
 
 /// The objects of `entity` this report mirrored before, by key.
 async fn mirrored(
-    objects: &dyn DomainObjects,
+    objects: &dyn OrgObjects,
     ctx: &SecurityContext,
     entity: &str,
     source: &str,
@@ -120,7 +120,7 @@ async fn mirrored(
 
 /// Mirror the plan's sections into the model, as of `now` (RFC 3339).
 pub async fn publish(
-    objects: &dyn DomainObjects,
+    objects: &dyn OrgObjects,
     ctx: &SecurityContext,
     report: &str,
     plan: &Sections,
