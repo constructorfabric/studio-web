@@ -783,7 +783,8 @@
         "comment"
       ],
       "mcp_tools": [
-        "project_source_detach"
+        "project_source_detach",
+        "project_activity"
       ]
     }
   ],
