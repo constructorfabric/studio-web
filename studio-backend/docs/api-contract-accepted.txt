@@ -1866,6 +1866,16 @@ response	GET /studio-assembly/v1/manifest	gears.uses.items	Vec<String>	always
 response	GET /studio-assembly/v1/manifest	gears.uses.via	String	always
 response	GET /studio-assembly/v1/manifest	session_image	String	optional
 response	GET /studio-assembly/v1/manifest	sessions_enabled	bool	always
+response	GET /studio-audit/v1/status	buffer_capacity	u64	always
+response	GET /studio-audit/v1/status	buffered	u64	always
+response	GET /studio-audit/v1/status	dropped_total	u64	always
+response	GET /studio-audit/v1/status	guaranteed	bool	always
+response	GET /studio-audit/v1/status	kept_total	u64	always
+response	GET /studio-audit/v1/status	last_error	String	optional
+response	GET /studio-audit/v1/status	last_kept_at	String	optional
+response	GET /studio-audit/v1/status	not_kept_total	u64	always
+response	GET /studio-audit/v1/status	recording	bool	always
+response	GET /studio-audit/v1/status	store	String	always
 response	GET /studio-components-catalog/v1/activity	items	Vec<{}>	always
 response	GET /studio-components-catalog/v1/activity	items.authors	u64	always
 response	GET /studio-components-catalog/v1/activity	items.commits	u64	always
@@ -11684,6 +11694,7 @@ route	GET /studio-artifact-ingest/v1/source-activity
 route	GET /studio-artifact-ingest/v1/sources/clone-status
 route	GET /studio-artifact-ingest/v1/sources/languages
 route	GET /studio-assembly/v1/manifest
+route	GET /studio-audit/v1/status
 route	GET /studio-components-catalog/v1/activity
 route	GET /studio-components-catalog/v1/component-history
 route	GET /studio-components-catalog/v1/component-values

@@ -855,6 +855,22 @@
     },
     {
       "method": "GET",
+      "path": "/studio-audit/v1/status",
+      "operation_id": "studio_audit.get_status",
+      "tag": "StudioAudit",
+      "summary": "Whether the audit keeps what Studio's gears give it",
+      "authenticated": true,
+      "responses": [
+        "AuditStatusDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-components-catalog/v1/activity",
       "operation_id": "studio_components_catalog.list_gear_activity",
       "tag": "StudioComponentsCatalog",

@@ -2182,7 +2182,23 @@ code by a change or two; step 4's test reads the source, not the file.
    writes, `UPDATE` and `DELETE` refused; the buffer's retry and its drop
    count. MCP: `audit_status`. Touches `kits/audit/**`,
    `studio-backend/Cargo.toml`, `config/*.yaml`, `deploy/helm/`,
-   `editions/*.json`.
+   `editions/*.json`. Done on `kits/audit`: toolkit-db gives a gear one
+   role, which also runs its migrations, so there is no run-time role with
+   `INSERT` and `SELECT` only; a trigger refuses `UPDATE`, `DELETE` and
+   `TRUNCATE` from any role, and the chain carries the rest of D7. A gear
+   makes no DDL at run time either: the store writes an event's month into
+   `audit_months` first, and that table's trigger makes the month's
+   partition (the migration makes this month's and the next two; an event
+   whose partition cannot be made goes to the default one). The backend has
+   no metrics registry, so what the buffer drops is counted in the status
+   (`dropped_total`) and the logs, and in each organization's trail as
+   `audit.events_dropped`. `audit_status` is for platform administrators:
+   the ports give a kit no check of the platform's `operator` role. The
+   chart changes nothing: its bootstrap job creates every database
+   `config/k8s.yaml` names. The store tests run on PostgreSQL 11 (the test
+   server), where a partitioned table's row triggers are `AFTER` ones and a
+   statement trigger is not a partition's, so `TRUNCATE` is refused on each
+   partition too.
 4. *Coverage.* The scanner test, `audit_exempt.txt`, `audit_pending.txt`; the
    request layer's `request.refused` and `audit.missing`; the core's gated
    actions declared and written ahead (studio-user's memberships, invitations

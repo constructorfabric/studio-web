@@ -162,8 +162,10 @@ fn enabled_lists_the_only_kits_that_run() {
 /// The built-in kits that run in Glasshouse (`docs/glasshouse-plan.md`,
 /// "Editions"): the demo's -- a company's project on its vendor's code,
 /// its specs, domain model and spec graph, the IDE, builds and deploys.
-const GLASSHOUSE_KITS: [&str; 12] = [
+const GLASSHOUSE_KITS: [&str; 13] = [
     "assistant",
+    // The audit trail Glasshouse guarantees (ADR-0092).
+    "audit",
     "delivery",
     // A project's map from its own repositories (#1220): an existing
     // product's repositories, and the vendor's code a company works on.
@@ -252,7 +254,7 @@ fn the_glasshouse_edition_runs_its_kits_only() {
     // among them; it adds none from outside the edition (#1222,
     // `composition_editions_tests`).
     let c3 = from_vendor(Some(&vendor(
-        json!({ "edition": "glasshouse", "enabled": ["ide", "assistant"] }),
+        json!({ "edition": "glasshouse", "enabled": ["ide", "assistant", "audit"] }),
     )))
     .unwrap();
     assert!(c3.kit_on("ide"));

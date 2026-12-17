@@ -39,9 +39,10 @@ database:
         # therefore not "three connections to pg_main" — it is three PER GEAR,
         # and eight gear databases below inherit it: 8 x 3 = 24, plus six
         # quiet gears at 2 (12) and the gears with their own larger `pool`
-        # (28, github-mirror's 2 among them), 64 per replica. Two replicas need
-        # 128, and 151 with Keycloak, the gears-matcher, the bootstrap Job, the operator and the
-        # reserved slots, against `max_connections: 160`;
+        # (30, github-mirror's 2 and studio-audit's 2 among them), 66 per
+        # replica. Two replicas need 132, and 155 with Keycloak, the
+        # gears-matcher, the bootstrap Job, the operator and the reserved
+        # slots, against `max_connections: 160`;
         # deploy/k8s/cloudnative-pg/README.md carries the table. It was 4, and
         # two replicas then needed 172. Raising it by one raises the ceiling by
         # eight per replica, so give a busy gear its own `pool` instead.
@@ -912,6 +913,21 @@ gears:
       dbname: "studio_environments"
       pool:
         max_conns: 1
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+
+  # ── studio-audit (the audit trail, ADR-0092) ──
+  # The audit kit's store: each organization's append-only chain of events.
+  # Every gated action writes its event here before it changes anything, so
+  # the gear has a pool of its own: two connections, a gated action's write
+  # and the buffer's flush.
+  studio-audit:
+    database:
+      server: "pg_main"
+      dbname: "studio_audit"
+      pool:
+        max_conns: 2
         min_conns: 0
         acquire_timeout: "10s"
         idle_timeout: "5m"

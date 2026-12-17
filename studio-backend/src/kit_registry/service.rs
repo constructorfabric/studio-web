@@ -1198,7 +1198,8 @@ mod tests {
                 "vendor-code",
                 "assistant",
                 "insight",
-                "project-git"
+                "project-git",
+                "audit"
             ]
         );
         for kit in &kits {

@@ -489,7 +489,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 29] = [
+    const REST_MODULES: [(&str, &str); 30] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
@@ -572,6 +572,10 @@ mod operation_docs_tests {
         (
             "vendor-code-kit-shares",
             include_str!("../../kits/vendor-code/backend/src/share_rest.rs"),
+        ),
+        (
+            "audit-kit",
+            include_str!("../../kits/audit/backend/src/rest.rs"),
         ),
     ];
 

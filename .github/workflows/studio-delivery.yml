@@ -284,9 +284,9 @@ jobs:
         # The IDE kit's crate is tested here, not with the kits below: its gear
         # is behind `ide-kit/bridge`, which this crate's `theia-bridge` turns on,
         # and cargo refuses `--features` for a package outside the workspace.
-        # The delivery kit's likewise: its records tests' `test-support` comes
-        # from this crate's dev-dependencies.
-        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit
+        # The delivery and audit kits' likewise: their store tests'
+        # `test-support` comes from this crate's dev-dependencies.
+        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit
       # A kit's own crate and the ports keep their tests (#1158); `cargo test`
       # above runs only this crate's.
       - name: Test the kit crates

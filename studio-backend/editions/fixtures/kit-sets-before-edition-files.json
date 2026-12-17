@@ -3,6 +3,7 @@
     "required": [],
     "default": [
       "assistant",
+      "audit",
       "components",
       "delivery",
       "dependency-map",
@@ -31,7 +32,8 @@
   },
   "glasshouse": {
     "required": [
-      "assistant"
+      "assistant",
+      "audit"
     ],
     "default": [
       "delivery",

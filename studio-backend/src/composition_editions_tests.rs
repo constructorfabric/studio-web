@@ -37,16 +37,25 @@ fn every_edition_has_a_file_that_reads() {
     assert!(required_kits_of(EDITION_STUDIO).unwrap().is_empty());
 }
 
-/// The issue's first box: Glasshouse names the kit its protection goes
-/// through, with the reason a refusal shows.
+/// The issue's first box: Glasshouse names the kits its protection goes
+/// through, each with the reason a refusal shows; the audit's kit with the
+/// guarantee it keeps (ADR-0092).
 #[test]
 fn glasshouse_requires_the_kit_its_protection_goes_through() {
     let required = required_kits_of(EDITION_GLASSHOUSE).unwrap();
     assert_eq!(
         required.iter().map(|r| r.slug.as_str()).collect::<Vec<_>>(),
-        ["assistant"]
+        ["assistant", "audit"]
     );
-    assert!(required[0].reason.as_deref().is_some_and(|r| !r.is_empty()));
+    assert!(
+        required
+            .iter()
+            .all(|r| r.reason.as_deref().is_some_and(|r| !r.is_empty()))
+    );
+    assert_eq!(
+        edition_manifest(EDITION_GLASSHOUSE).unwrap().guarantees,
+        [studio_kit_ports::audit::GUARANTEE]
+    );
 }
 
 #[test]
@@ -236,6 +245,7 @@ fn glasshouse_does_not_start_without_its_required_kit() {
         json!({ "edition": "glasshouse", "disabled": "ide, assistant" }),
         json!({ "edition": "glasshouse", "enabled": ["ide"] }),
         json!({ "edition": "glasshouse", "enabled": "none" }),
+        json!({ "edition": "glasshouse", "enabled": ["ide", "audit"] }),
     ] {
         let err = from_vendor(Some(&vendor(kits.clone()))).unwrap_err();
         let said = err.to_string();
@@ -244,11 +254,18 @@ fn glasshouse_does_not_start_without_its_required_kit() {
             "{kits}: {said}"
         );
     }
-    // With it, and in Studio without it, the start goes on.
+    // The audit's kit likewise (ADR-0092): its guarantee needs its recorder.
+    let err = from_vendor(Some(&vendor(
+        json!({ "edition": "glasshouse", "disabled": ["audit"] }),
+    )))
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("audit") && err.contains("glasshouse"), "{err}");
+    // With them, and in Studio without them, the start goes on.
     assert!(from_vendor(Some(&vendor(json!({ "edition": "glasshouse" })))).is_ok());
     assert!(
         from_vendor(Some(&vendor(
-            json!({ "edition": "glasshouse", "enabled": ["ide", "assistant"] })
+            json!({ "edition": "glasshouse", "enabled": ["ide", "assistant", "audit"] })
         )))
         .is_ok()
     );

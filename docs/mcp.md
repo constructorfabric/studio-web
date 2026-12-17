@@ -281,7 +281,8 @@ and `spec_check_result` Specs'; `project_phase*` Planning's
 `constructor-research` requires); `research_*` Constructor Research's;
 the `mna_*` tools M&A due diligence's (`mna`, studio-web#1024)
 (ADR-0071 §6; until step 5 the last three were `product-releases` and
-`org-infrastructure`, now aliases of these for one release). The kit library, the Studio domain
+`org-infrastructure`, now aliases of these for one release). `audit_status`
+is the Audit kit's (`audit`, ADR-0092). The kit library, the Studio domain
 model, a project's creation, status and sources, connections, the Inbox and
 runs are the shell's and always answer. Where the claiming kit does not apply
 to the project (`project_id`) or organization the call acts in, the tool
@@ -321,6 +322,7 @@ The tool list itself does not change with the kits.
 | `mna_finding_upsert` | *changes:* records a finding, or replaces one by `finding_id` |
 | `mna_risks` | a deal's risk ledger |
 | `mna_risk_upsert` | *changes:* records a risk, or replaces one by `risk_id` |
+| `audit_status` | whether the audit keeps what the gears give it (platform administrators): `recording` (an audit recorder runs), the `store` (`ok`, `unavailable`, `none`), whether the edition `guaranteed` it, the buffer's noted events (`buffered` of `buffer_capacity`), `kept_total`, `dropped_total` (each organization's in its trail as `audit.events_dropped`), `not_kept_total`, `last_kept_at` and `last_error` (ADR-0092) |
 | `kits_inbox_sources` | the Inbox sources of the kits installed for an organization: each query over a kit's objects that says what waits on whom |
 
 **The inbox.** Everything that waits for you in one organization, as the

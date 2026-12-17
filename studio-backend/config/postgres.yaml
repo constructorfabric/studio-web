@@ -658,6 +658,21 @@ gears:
         acquire_timeout: "10s"
         idle_timeout: "5m"
 
+  # ── studio-audit (the audit trail, ADR-0092) ──
+  # The audit kit's store: each organization's append-only chain of events.
+  # Every gated action writes its event here before it changes anything, so
+  # the gear has a pool of its own: two connections, a gated action's write
+  # and the buffer's flush.
+  studio-audit:
+    database:
+      server: "pg_main"
+      dbname: "studio_audit"
+      pool:
+        max_conns: 2
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+
   # ── usage-collector (the platform's metering store, issue #781) ──
   # What model calls and IDE sessions use is recorded here by studio-llm-proxy
   # and studio-session; the records live with the storage plugin below.

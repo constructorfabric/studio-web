@@ -651,6 +651,14 @@ The step plan, one pull request per step with its tests and tools, is
   `boot_check` in `studio-backend/src/audit.rs` (`audit_tests.rs`), asked by
   studio-kits' `register_rest`; `AUDIT_UNAVAILABLE` in
   `docs/errors-catalog.md`.
+- The kit: `kits/audit/kit.json` and its crate `kits/audit/backend`
+  (`audit-kit`, the gear `studio-audit`): the store and its schema
+  (`store.rs`, `migrations.rs`; `store_tests.rs` on PostgreSQL), the chain
+  (`chain.rs`), the recorder (`recorder.rs`), the buffer and
+  `audit.events_dropped` (`buffer.rs`), `GET /studio-audit/v1/status` and
+  `audit_status` (`rest.rs`, `mcp.rs`); its database `studio_audit` in each
+  `studio-backend/config/*.yaml`; Glasshouse's requirement and guarantee in
+  `studio-backend/editions/glasshouse.json`.
 - The layer the request's facts ride on:
   `studio-backend/crates/studio-kit-ports/src/gate.rs`,
   `studio-backend/src/studio_session/device.rs`.
