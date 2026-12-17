@@ -23,7 +23,7 @@
 # into a namespace that is not there yet is refused before it is queued,
 # CLUSTER_CANNOT_CREATE_NAMESPACE naming this file, when one of them is
 # missing; into one that is there, when the account may not create secrets,
-# Jobs and Deployments in it (kits/delivery/backend/environments/README.md).
+# Jobs and Deployments in it (kits/delivery/backend/src/README.md).
 #
 # Version 2 (ADR-0062 §6). The ClusterRole carries the label
 # studio.constructor.tech/bootstrap-version, and the account may read that

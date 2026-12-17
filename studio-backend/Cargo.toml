@@ -255,6 +255,9 @@ project-git-kit = { path = "../kits/project-git/backend" }
 # The Gitea kit's driver and Git spaces, gitea-connector-plugin (ADR-0090,
 # #1201), the same way.
 gitea-kit = { path = "../kits/gitea/backend" }
+# The delivery kit's studio-environments and Kubernetes connector plugin
+# (#1201), the same way.
+delivery-kit = { path = "../kits/delivery/backend" }
 # A kit in its own repository is a git dependency pinned to a tag (#1200):
 #   partner-kit = { git = "https://github.com/<owner>/<repo>", tag = "partner-kit-v1.2.0" }
 # A dependency named `*-kit` is linked by build.rs (build/kit_crates.rs); the
@@ -335,6 +338,10 @@ studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support
 # The Research emulator on a free port, for the Research client's own tests
 # (connectors/research_emulator_tests.rs).
 constructor-research-kit = { path = "../kits/constructor-research/backend", features = ["test-support"] }
+# The delivery kit's records tests against a throwaway PostgreSQL. Cargo takes
+# no `--features` for a package outside the workspace: tested in the same
+# `cargo test` as this crate, the feature reaches it from here.
+delivery-kit = { path = "../kits/delivery/backend", features = ["test-support"] }
 testcontainers = "0.23"
 testcontainers-modules = { version = "0.11", features = ["postgres"] }
 # For `atexit`, and for nothing else. The test PostgreSQL lives in a `static`,

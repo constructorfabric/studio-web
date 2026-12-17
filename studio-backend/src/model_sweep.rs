@@ -11,51 +11,22 @@
 //! visit a no-op. Every replica sweeps; the moves are idempotent.
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use account_management_sdk::AccountManagementClient;
-use async_trait::async_trait;
 use toolkit_odata::{CursorV1, ODataQuery};
 use toolkit_security::SecurityContext;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-/// Something that keeps a tenant's records in the model, and can make one
-/// tenant ready ahead of its first request.
-#[async_trait]
-pub trait TenantMover: Send + Sync {
-    /// For the log.
-    fn name(&self) -> &str;
-    /// Make `tenant` ready. `ctx` is the gear's own identity in the tenant's
-    /// organization (the model's tenant).
-    async fn prepare(&self, ctx: &SecurityContext, tenant: Uuid) -> anyhow::Result<()>;
-    /// Runs before the others for each tenant: what puts objects where the
-    /// others then look.
-    fn early(&self) -> bool {
-        false
-    }
-    /// Runs again every [`PERIOD`] after the first sweep: what keeps up with
-    /// tenants made since the start rather than moving records once.
-    fn periodic(&self) -> bool {
-        false
-    }
-}
+/// Something that keeps a tenant's records in the model, and a mover taking
+/// part in the sweep: the ports' (`studio_kit_ports::records`), where a kit's
+/// crate registers its own (the delivery kit's, #1201).
+pub use studio_kit_ports::records::{TenantMover, register};
 
 /// How often the periodic movers run after the start-up sweep.
 const PERIOD: Duration = Duration::from_secs(300);
-
-fn movers() -> &'static Mutex<Vec<Arc<dyn TenantMover>>> {
-    static MOVERS: OnceLock<Mutex<Vec<Arc<dyn TenantMover>>>> = OnceLock::new();
-    MOVERS.get_or_init(Mutex::default)
-}
-
-/// Take part in the start-up sweep.
-pub fn register(mover: Arc<dyn TenantMover>) {
-    if let Ok(mut m) = movers().lock() {
-        m.push(mover);
-    }
-}
 
 /// The identity the sweep acts as in `org`: a gear's own, with no bearer.
 fn gear_ctx(org: Uuid) -> anyhow::Result<SecurityContext> {
@@ -157,10 +128,10 @@ async fn sweep_with(
     root: Uuid,
     pick: impl Fn(&dyn TenantMover) -> bool,
 ) -> anyhow::Result<(usize, usize)> {
-    let mut movers: Vec<Arc<dyn TenantMover>> = movers()
-        .lock()
-        .map(|m| m.iter().filter(|m| pick(m.as_ref())).cloned().collect())
-        .unwrap_or_default();
+    let mut movers: Vec<Arc<dyn TenantMover>> = studio_kit_ports::records::movers()
+        .into_iter()
+        .filter(|m| pick(m.as_ref()))
+        .collect();
     movers.sort_by_key(|m| !m.early());
     if movers.is_empty() {
         return Ok((0, 0));

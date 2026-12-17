@@ -664,6 +664,11 @@ impl ConnectorService {
         })
     }
 
+    /// The account-management client the catalogue is read through.
+    pub(crate) fn am(&self) -> &Arc<dyn AccountManagementClient> {
+        &self.am
+    }
+
     pub fn providers(&self) -> Vec<ProviderInfo> {
         self.drivers
             .values()

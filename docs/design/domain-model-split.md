@@ -412,8 +412,8 @@ too.
 | `studio-components-catalog` | `registry-entry`, `registry-occurrence`, `registry-read`, `registry-settings`, `registry-decision` | `catalog_graph/model_sink.rs` 37–140 | components (organization registry) | components |
 | `studio-product` | `project-gear-repository`, `project-product` | `catalog_graph/model_sink.rs` (shared `TYPES`); `catalog_graph/gts.rs` 351 `PRODUCT_NODE_TYPES` | product-releases (Product) | project-product |
 | `studio-product` | `gear-explanation` | `product/explanations.rs` 42–49 | product-releases (Product) | project-product |
-| `studio-environments` | `deployment-environment`, `environment-binding`, `environment-config-secret` | `environments/mod.rs` 86–118 | org-infrastructure | delivery |
-| `studio-environments` | `deployment` | `environments/mod.rs` 120–125 | product-releases (Releases) | delivery |
+| `studio-environments` | `deployment-environment`, `environment-binding`, `environment-config-secret` | `kits/delivery/backend/src/lib.rs` (`MODEL_KINDS`) | org-infrastructure | delivery |
+| `studio-environments` | `deployment` | `kits/delivery/backend/src/lib.rs` (`MODEL_KINDS`) | product-releases (Releases) | delivery |
 | `studio-usage` | `model-price`, `budget` | `usage/mod.rs` 54–73 | org-costs | org-costs |
 | `studio-reports` | `report-source` | `reports/store.rs` 92, 167–186 | org-reports | org-reports |
 | `studio-organizations` | `project-type` | `organizations/project_types.rs` 28–35 | project-lifecycle (Project templates) | project-lifecycle |

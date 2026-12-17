@@ -23,6 +23,9 @@ pub mod ci;
 mod creation;
 /// The project creation port: kits' steps and fields of a new project (ADR-0079).
 mod creation_port;
+/// The delivery path through the ports: the core's stages 5-9, and the
+/// delivering kit's part of a project's status (ADR-0079).
+mod delivery_port;
 mod events;
 /// Which kit owns which part of a project's status and path (ADR-0079).
 pub(crate) mod kit_parts;
@@ -225,6 +228,12 @@ impl Gear for StudioOrganizationsGear {
         ctx.client_hub()
             .register::<dyn crate::project_sources::ProjectRepository>(Arc::new(
                 crate::project_sources::HubProjectRepository(ctx.client_hub()),
+            ));
+        // The same project's sources with their connections, and this
+        // server's checkout of each, for the delivery kit's crate (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::project::SourceCheckouts>(Arc::new(
+                crate::project_sources::HubSourceCheckouts(ctx.client_hub()),
             ));
         // An organization's projects, for a gear that needs every one of them
         // (the components registry): published at init so it is there for

@@ -47,20 +47,9 @@ pub use super::gear_repository::PROVIDER as GEAR_REPOSITORY_PROVIDER;
 /// Whether a name is a gear repository's source id, as the engine takes it.
 pub use super::gear_repository::is_source_id;
 pub use super::references::{Mention, NumberRef, RefKind, Relation, find as find_references};
-pub use super::registry::{
-    CatalogVersion, Oci, RegistryAccess, RegistryCatalog, TokenScopes, catalog_for, same_registry,
-    token_scopes, too_broad,
-};
-pub use super::research::KEY_LIFETIME_DAYS as RESEARCH_KEY_LIFETIME_DAYS;
-pub use super::research::PROVIDER as RESEARCH_PROVIDER;
-/// The Research connector's calls to Research's public API (ADR-0049 §6).
-pub mod research {
-    pub use super::super::research_api::*;
-}
 pub use super::repository::{Repository, create_repository};
 pub use super::service::{
     ConnectorService, GearRepositorySource, check_owned, connection_by_id, holder_of_row,
-    own_connection,
 };
 
 /// The connector-driver port (ADR-0079 §4): what a kit's gear needs to bring
@@ -78,6 +67,9 @@ pub use super::service::{
 /// `studio_kit_ports::git_host` (`GitHostDriver`, `register_git_host`),
 /// which `plugin` answers.
 pub mod drivers {
+    /// What a driver is told and answers. Not every one is named in this
+    /// crate since the delivery kit's driver moved to its own crate (#1201).
+    #[allow(unused_imports)]
     pub use super::super::driver::{
         ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity,
     };
@@ -90,6 +82,7 @@ pub mod drivers {
     /// A driver instance id a kit's plugin gear registers its driver under,
     /// and the submitted ones: the connector-driver port's
     /// (`studio_kit_ports::connectors`), where a kit's own crate names them.
+    #[allow(unused_imports)]
     pub use studio_kit_ports::connectors::{DriverSlot, slots};
 }
 

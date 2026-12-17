@@ -8,8 +8,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 
 use super::super::oauth::{OAuthClient, Pkce};
-use super::*;
 use constructor_research_kit::{Timings, spawn_for_tests};
+use delivery_kit::research_api::*;
 
 const CALLBACK: &str = "https://studio.example/connections/oauth/callback";
 
@@ -851,7 +851,7 @@ async fn a_call_that_never_reaches_research_is_asked_again_then_says_so() {
     let e = format!("{:#}", api.projects().await.unwrap_err());
     assert!(e.contains(NOT_REACHED), "{e}");
     assert_eq!(
-        crate::environments::failure_code_for_tests(&e, "images"),
+        delivery_kit::failure_code_for_tests(&e, "images"),
         "RESEARCH_UNAVAILABLE",
         "{e}"
     );
@@ -923,7 +923,7 @@ async fn a_service_start_longer_than_an_attempt_goes_on_in_the_next_and_says_whe
 
 #[tokio::test]
 async fn each_image_of_a_build_says_what_research_says_of_it_on_the_emulator() {
-    use crate::environments::research_images::{ImageStatus, image_state, image_states};
+    use delivery_kit::research_images::{ImageStatus, image_state, image_states};
     // As a Research build records an image (`research_app::image_reference`).
     let image_reference =
         |bake: &str, name: &str, id: &str| format!("research-image/{bake}/{name}:{id}");

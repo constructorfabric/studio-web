@@ -9,6 +9,9 @@
 //!   ([`access::GearHeldMetadata`]);
 //! - [`audit`]: who did what ([`audit::AuditEvent`]), kept by the audit
 //!   kit's [`audit::AuditRecorder`];
+//! - [`builds`]: a project's build records ([`builds::BuildRecords`],
+//!   [`builds::BuildRecord`]), kept by the delivery kit, and a pipeline's
+//!   published images handed to it ([`builds::record_published`]);
 //! - [`claims`]: the core's check of a kit's claimed write routes
 //!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
 //!   ([`claims::KitGate`]);
@@ -26,7 +29,8 @@
 //! - [`connectors`]: the connector-driver port -- a kit's driver of a
 //!   provider ([`connectors::ProviderDriver`], [`connectors::register_drivers`])
 //!   and the model-provider keys a caller reaches through AI connections
-//!   ([`connectors::ModelKeys`]);
+//!   ([`connectors::ModelKeys`]), and every tenant's connections as a kit
+//!   reads and checks them ([`connectors::ConnectionCatalog`]);
 //! - [`gate`]: the installation's trusted-device check on a gear's API
 //!   ([`gate::gate_api`]);
 //! - [`events`]: a studio event ([`events::StudioEvent`]) and the
@@ -51,6 +55,8 @@
 //!   through ([`git_space::SpaceCatalogue`]);
 //! - [`gts_inventory`]: the GTS documents a gear registers, contributed to
 //!   the assembly's offline inventory ([`gts_inventory::GtsSchemas`]);
+//! - [`inbox`]: a kind of item of the MCP `inbox` tool a kit lists
+//!   ([`inbox::InboxToolSource`]);
 //! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
 //!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
 //!   ([`ide::StudioSessionDiscoveryClientV1`]);
@@ -80,15 +86,28 @@
 //!   place its CI starts a project from ([`org::OrganizationCi`]), its
 //!   projects ([`org::ProjectsOf`]), who may administer it, or the
 //!   platform ([`org::OrgAuthority`]), who is in it
-//!   ([`org::OrganizationRoster`]) and whose a confirmed external identity
-//!   is ([`org::AliasResolver`]);
+//!   ([`org::OrganizationRoster`]), whose a confirmed external identity
+//!   is ([`org::AliasResolver`]) and the person behind a caller
+//!   ([`org::PersonResolver`]);
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
+//! - [`path`]: a project's path from its product to running -- the core's
+//!   stages 5-9 laid over a kit's steps ([`path::DeliveryPath`]), and what a
+//!   project's status reads of the delivery kit
+//!   ([`path::ProjectDeliveryStages`], [`path::ProjectDeployments`]);
+//! - [`product`]: a project's product description as Studio keeps it
+//!   ([`product::ProductDescriptions`]), and a file written into the
+//!   project's repository ([`product::ProjectFiles`]);
+//! - [`registry`]: how the server logs in to a container registry, what it
+//!   holds and copying between registries by digest
+//!   ([`registry::RegistryAccess`], [`registry::Oci`]), every address checked
+//!   by [`url_guard`];
 //! - [`records`]: documents a gear keeps on a tenant, as itself
 //!   ([`records::KitRecords`]), or through account-management with their
-//!   records kept as domain objects ([`records::client_for`]); whether a
-//!   gear keeps a kind of its data in the model ([`records::keeps_in_model`]);
+//!   records kept as domain objects ([`records::client_for`]), moved into
+//!   the model at start ([`records::TenantMover`]); whether a gear keeps a
+//!   kind of its data in the model ([`records::keeps_in_model`]);
 //! - [`roadmap`]: the roadmap board as the components catalogue reads it
 //!   ([`roadmap::RoadmapCatalog`]), what the Reports kit draws over;
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
@@ -96,8 +115,12 @@
 //!   ([`project::ProjectSources`]), its configuration
 //!   ([`project::ProjectConfigs`]), its sources' history
 //!   ([`project::SourceHistory`]), every project's phase in an
-//!   organization ([`project::ProjectPhases`]), and which kit owns which
+//!   organization ([`project::ProjectPhases`]), its repository and this
+//!   server's checkouts of its sources ([`project::ProjectRepository`],
+//!   [`project::SourceCheckouts`]), and which kit owns which
 //!   part of its status and path ([`project::ProjectKitParts`]);
+//! - [`url_guard`]: the check every configured URL a credential goes to
+//!   passes ([`url_guard::check_url`]);
 //! - [`spec_quality`]: the spec-quality port -- the batch analysis a Specs
 //!   gear queues and what it records ([`spec_quality::RecordSpec`]), and the
 //!   seams the run records through ([`spec_quality::AnalysisRecorder`],
@@ -117,6 +140,7 @@
 
 pub mod access;
 pub mod audit;
+pub mod builds;
 pub mod claims;
 pub mod cli;
 pub mod clones;
@@ -130,6 +154,7 @@ pub mod git_host;
 pub mod git_space;
 pub mod gts_inventory;
 pub mod ide;
+pub mod inbox;
 pub mod mcp;
 pub mod metering;
 pub mod metrics;
@@ -139,12 +164,16 @@ pub mod objects;
 pub mod org;
 pub mod overview;
 pub mod pagination;
+pub mod path;
+pub mod product;
 pub mod project;
 pub mod records;
+pub mod registry;
 pub mod roadmap;
 pub mod runtime;
 pub mod spec_quality;
 pub mod tasks;
+pub mod url_guard;
 
 /// This crate's version, the `<version>` of its release tag
 /// (`studio-kit-ports-v<version>`).

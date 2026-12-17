@@ -18,11 +18,6 @@ use uuid::Uuid;
 
 use super::roadmap::RoadmapSource as BoardSource;
 use super::service::{CatalogService, SyncSources};
-/// What a service's `service.gdl` may declare (ADR-0064): studio-environments
-/// checks and places a product's infra services by these rules.
-pub(crate) use super::service_gdl::{
-    TemplateRef, capability, env_name, template_refs, variable, volume_size,
-};
 
 /// One catalogued component's reconciled values and the three questions
 /// (the roadmap port's; its board, `BoardSource`, and the boards a sync could
