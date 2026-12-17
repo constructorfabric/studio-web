@@ -14,8 +14,34 @@
 //! way. Where events go is an [`AuditRecorder`] the audit kit registers in
 //! the `ClientHub`, resolved when an event is recorded: an assembly without
 //! one records nothing, and a writer goes on. The core never names the kit.
+//!
+//! Where the deployment's edition guarantees the audit (`guarantees` in its
+//! file, ADR-0092 D2), a gated action whose event is not kept is refused
+//! ([`AuditUnavailable`], `503 AUDIT_UNAVAILABLE`), and the start fails when
+//! no recorder is there once every gear has initialised ([`boot_check`]).
 
-pub use studio_kit_ports::audit::{Audit, AuditAction, AuditEvent, Gate};
+use toolkit::client_hub::ClientHub;
+
+pub use studio_kit_ports::audit::{
+    Attempt, Audit, AuditAction, AuditEvent, AuditRecorder, AuditUnavailable, Gate,
+};
+
+/// The start's check (ADR-0092 D2): where `edition` guarantees the audit, an
+/// `AuditRecorder` is on `hub` once every gear has initialised, or the
+/// deployment does not start, saying why. Asked by studio-kits as it
+/// registers its routes, which every gear's `init` precedes.
+pub fn boot_check(hub: &ClientHub, edition: &str, guaranteed: bool) -> anyhow::Result<()> {
+    if !guaranteed || hub.get::<dyn AuditRecorder>().is_ok() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "the {edition} edition guarantees the audit (`guarantees` in editions/{edition}.json, \
+         ADR-0092), and no audit recorder is running once every gear has started: the kit that \
+         keeps the audit is not linked, is switched off, or has no database. The deployment \
+         does not start."
+    )
+}
 
 #[cfg(test)]
-pub use studio_kit_ports::audit::AuditRecorder;
+#[path = "audit_tests.rs"]
+mod tests;

@@ -34,7 +34,7 @@ use toolkit_security::{AccessScope, SecurityContext};
 use uuid::Uuid;
 
 use super::entity::{self, ROOT_TENANT};
-use crate::audit::{Audit, AuditEvent};
+use crate::audit::{Attempt, Audit, AuditEvent};
 
 /// Runs the instance (OP stories).
 pub const ROLE_OPERATOR: &str = "operator";
@@ -66,7 +66,7 @@ inventory::submit! {
     crate::audit::AuditAction {
         gear: GEAR,
         action: PLATFORM_ROLE_SET,
-        gate: crate::audit::Gate::Noted,
+        gate: crate::audit::Gate::Gated,
         routes: &["PUT /studio-user/v1/platform/roles/{person_id}"],
         detail: &["roles"],
         summary: "A platform administrator set the platform roles a person holds.",
@@ -77,7 +77,7 @@ inventory::submit! {
     crate::audit::AuditAction {
         gear: GEAR,
         action: PLATFORM_GRANT_MADE,
-        gate: crate::audit::Gate::Noted,
+        gate: crate::audit::Gate::Gated,
         routes: &["POST /studio-user/v1/platform/grants"],
         detail: &["grant_id"],
         summary: "A platform resource was granted to an organization.",
@@ -88,7 +88,7 @@ inventory::submit! {
     crate::audit::AuditAction {
         gear: GEAR,
         action: PLATFORM_GRANT_REMOVED,
-        gate: crate::audit::Gate::Noted,
+        gate: crate::audit::Gate::Gated,
         routes: &["DELETE /studio-user/v1/platform/grants/{grant_id}"],
         detail: &["grant_id"],
         summary: "A platform grant to an organization was taken back.",
@@ -99,7 +99,7 @@ inventory::submit! {
     crate::audit::AuditAction {
         gear: GEAR,
         action: TERMS_PUBLISHED,
-        gate: crate::audit::Gate::Noted,
+        gate: crate::audit::Gate::Gated,
         routes: &["POST /studio-user/v1/platform/terms"],
         detail: &["version"],
         summary: "A new version of an audience's terms was published.",
@@ -110,7 +110,7 @@ inventory::submit! {
     crate::audit::AuditAction {
         gear: GEAR,
         action: TERMS_ACCEPTED,
-        gate: crate::audit::Gate::Noted,
+        gate: crate::audit::Gate::Gated,
         routes: &["POST /studio-user/v1/me/terms/acceptances"],
         detail: &["version"],
         summary: "A person accepted a version of their terms in an organization.",
@@ -172,6 +172,9 @@ pub enum Refusal {
     /// The terms moved on: the caller accepted a version that is not the
     /// latest.
     Stale(i32),
+    /// The edition guarantees the audit and the change's event was not kept
+    /// (ADR-0092 D2): `503 AUDIT_UNAVAILABLE`, and nothing changed.
+    AuditUnavailable(crate::audit::AuditUnavailable),
     Internal(anyhow::Error),
 }
 
@@ -261,24 +264,29 @@ impl PlatformAccess {
         self
     }
 
-    async fn audit(
+    /// Write `action` on `subject` in `tenant` ahead of the change (ADR-0092
+    /// D6): `None` with no audit handle. Where the edition guarantees the
+    /// audit and the attempt is not kept, the change is refused
+    /// ([`Refusal::AuditUnavailable`]).
+    async fn attempt(
         &self,
         ctx: &SecurityContext,
         tenant: Uuid,
         action: &str,
         subject: String,
         detail: serde_json::Value,
-    ) {
-        if let Some(audit) = &self.audit {
-            audit
-                .note(
-                    ctx,
-                    AuditEvent::new(ctx, tenant, GEAR, action)
-                        .on(subject)
-                        .with(detail),
-                )
-                .await;
-        }
+    ) -> Result<Option<Attempt>, Refusal> {
+        let Some(audit) = &self.audit else {
+            return Ok(None);
+        };
+        let event = AuditEvent::new(ctx, tenant, GEAR, action)
+            .on(subject)
+            .with(detail);
+        audit
+            .attempt(ctx, event)
+            .await
+            .map(Some)
+            .map_err(Refusal::AuditUnavailable)
     }
 
     /// The caller's platform roles: every one for an administrator.
@@ -346,17 +354,21 @@ impl PlatformAccess {
             }
         }
         wanted.sort_by_key(|r| PLATFORM_ROLES.iter().position(|p| p == r));
-        self.store
-            .set_roles(person, &wanted, &caller.person.to_string())
+        let attempt = self
+            .attempt(
+                ctx,
+                ROOT_TENANT,
+                PLATFORM_ROLE_SET,
+                person.to_string(),
+                serde_json::json!({ "roles": wanted }),
+            )
             .await?;
-        self.audit(
-            ctx,
-            ROOT_TENANT,
-            PLATFORM_ROLE_SET,
-            person.to_string(),
-            serde_json::json!({ "roles": wanted }),
-        )
-        .await;
+        let made = self
+            .store
+            .set_roles(person, &wanted, &caller.person.to_string())
+            .await;
+        close(attempt, &made, |()| serde_json::json!({ "roles": wanted })).await;
+        made?;
         Ok(wanted)
     }
 
@@ -403,18 +415,36 @@ impl PlatformAccess {
             granted_by: caller.person.to_string(),
             granted_at: OffsetDateTime::now_utc(),
         };
-        if self.store.put_grant(&grant).await? {
-            self.audit(
+        // Granted before: the first grant stands, with who made it and when,
+        // and nothing is changed, so nothing is written.
+        if let Some(first) = self.store.find_grant(grant.id).await? {
+            return Ok(first);
+        }
+        let attempt = self
+            .attempt(
                 ctx,
                 organization,
                 PLATFORM_GRANT_MADE,
                 format!("{kind}:{resource}"),
                 serde_json::json!({ "grant_id": grant.id }),
             )
-            .await;
+            .await?;
+        let made = self.store.put_grant(&grant).await;
+        match (attempt, &made) {
+            // Granted meanwhile by somebody else: theirs stands.
+            (Some(attempt), Ok(false)) => attempt.refused("granted meanwhile").await,
+            (attempt, _) => {
+                close(
+                    attempt,
+                    &made,
+                    |_| serde_json::json!({ "grant_id": grant.id }),
+                )
+                .await;
+            }
+        }
+        if made? {
             return Ok(grant);
         }
-        // Granted before: the first grant stands, with who made it and when.
         self.store
             .find_grant(grant.id)
             .await?
@@ -434,16 +464,24 @@ impl PlatformAccess {
         let Some(grant) = self.store.find_grant(id).await? else {
             return Err(Refusal::NotFound);
         };
-        if self.store.remove_grant(id).await? {
-            self.audit(
+        let attempt = self
+            .attempt(
                 ctx,
                 grant.organization_id,
                 PLATFORM_GRANT_REMOVED,
                 format!("{}:{}", grant.kind, grant.resource),
                 serde_json::json!({ "grant_id": id }),
             )
-            .await;
+            .await?;
+        let made = self.store.remove_grant(id).await;
+        match (attempt, &made) {
+            // Taken back meanwhile by somebody else.
+            (Some(attempt), Ok(false)) => attempt.refused("taken back meanwhile").await,
+            (attempt, _) => {
+                close(attempt, &made, |_| serde_json::json!({ "grant_id": id })).await;
+            }
         }
+        made?;
         Ok(())
     }
 
@@ -496,19 +534,26 @@ impl PlatformAccess {
                 "terms have a text of 1 to {MAX_BODY} bytes"
             )));
         }
-        let terms = self
+        let attempt = self
+            .attempt(
+                ctx,
+                ROOT_TENANT,
+                TERMS_PUBLISHED,
+                audience.to_owned(),
+                serde_json::Value::Null,
+            )
+            .await?;
+        let made = self
             .store
             .publish_terms(audience, title, body, &caller.person.to_string())
-            .await?;
-        self.audit(
-            ctx,
-            ROOT_TENANT,
-            TERMS_PUBLISHED,
-            audience.to_owned(),
-            serde_json::json!({ "version": terms.version }),
+            .await;
+        close(
+            attempt,
+            &made,
+            |terms| serde_json::json!({ "version": terms.version }),
         )
         .await;
-        Ok(terms)
+        Ok(made?)
     }
 
     /// The latest version of each audience's terms.
@@ -565,18 +610,41 @@ impl PlatformAccess {
         if latest.version != version {
             return Err(Refusal::Stale(latest.version));
         }
-        self.store
-            .accept(person, organization, audience, version)
+        let attempt = self
+            .attempt(
+                ctx,
+                organization,
+                TERMS_ACCEPTED,
+                audience.to_owned(),
+                serde_json::json!({ "version": version }),
+            )
             .await?;
-        self.audit(
-            ctx,
-            organization,
-            TERMS_ACCEPTED,
-            audience.to_owned(),
-            serde_json::json!({ "version": version }),
+        let made = self
+            .store
+            .accept(person, organization, audience, version)
+            .await;
+        close(
+            attempt,
+            &made,
+            |()| serde_json::json!({ "version": version }),
         )
         .await;
+        made?;
         Ok(())
+    }
+}
+
+/// Close a change's `attempt` with what the store answered: `done` with
+/// `detail`, or `failed`.
+async fn close<T>(
+    attempt: Option<Attempt>,
+    made: &Result<T>,
+    detail: impl FnOnce(&T) -> serde_json::Value,
+) {
+    let Some(attempt) = attempt else { return };
+    match made {
+        Ok(value) => attempt.done(detail(value)).await,
+        Err(_) => attempt.failed("the change failed").await,
     }
 }
 

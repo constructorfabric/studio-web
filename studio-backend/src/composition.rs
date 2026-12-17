@@ -73,8 +73,8 @@ pub const EDITIONS: [&str; 2] = [EDITION_STUDIO, EDITION_GLASSHOUSE];
 #[path = "composition_editions.rs"]
 mod editions;
 pub use editions::{
-    KitLevel, edition_manifest, is_opt_in, legacy_kit_fields, required_by_edition, required_kit,
-    required_kits_of,
+    KitLevel, edition_manifest, guaranteed, is_opt_in, legacy_kit_fields, required_by_edition,
+    required_kit, required_kits_of,
 };
 #[cfg(test)]
 pub use editions::{edition_kits, kit_editions, required_kits_for_test};
@@ -464,7 +464,7 @@ pub fn stands_down(gear: &str) -> bool {
 // A kit's own crate asks through its port (`studio_kit_ports::composition`),
 // and this module answers it: the same answer, a test's override included.
 inventory::submit! {
-    studio_kit_ports::composition::Composition { gear_on, stands_down, kit_on }
+    studio_kit_ports::composition::Composition { gear_on, stands_down, kit_on, guaranteed }
 }
 
 /// Whether a contribution to a core port registered by `gear` counts.

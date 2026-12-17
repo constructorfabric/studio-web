@@ -78,6 +78,39 @@ fn the_levels_and_a_required_kit_s_range_are_read() {
     );
 }
 
+/// ADR-0092 D2: an edition's file says what the core guarantees there; a
+/// file that says nothing guarantees nothing.
+#[test]
+fn the_guarantees_are_read_and_absent_is_none() {
+    let m = read(json!({ "edition": "glasshouse", "kits": {}, "guarantees": ["audit"] })).unwrap();
+    assert_eq!(m.guarantees, ["audit"]);
+    let m = read(json!({ "edition": "glasshouse", "kits": {} })).unwrap();
+    assert!(m.guarantees.is_empty());
+    assert_eq!(GUARANTEES, [studio_kit_ports::audit::GUARANTEE]);
+}
+
+/// Studio guarantees nothing; the deployment's answer follows its edition's
+/// file, and a test may say otherwise.
+#[test]
+fn the_deployment_is_guaranteed_what_its_edition_says() {
+    assert!(
+        edition_manifest(EDITION_STUDIO)
+            .unwrap()
+            .guarantees
+            .is_empty()
+    );
+    for edition in EDITIONS {
+        let _e = edition_for_test(edition);
+        let said = edition_manifest(edition).unwrap().guarantees.clone();
+        assert_eq!(guarantees(), said, "{edition}");
+        assert_eq!(guaranteed("audit"), said.iter().any(|w| w == "audit"));
+    }
+    let _g = guarantees_for_test(&["audit"]);
+    assert!(guaranteed("audit"));
+    // And the ports answer the same, through the core's submission.
+    assert!(studio_kit_ports::composition::guaranteed("audit"));
+}
+
 #[test]
 fn a_file_that_says_something_wrong_is_refused_saying_what() {
     let cases = [
@@ -128,6 +161,19 @@ fn a_file_that_says_something_wrong_is_refused_saying_what() {
             json!({ "edition": "glasshouse",
                 "kits": { "required": [{ "slug": "guard", "version": "^0.1" }] } }),
             "outside the required",
+        ),
+        // ADR-0092 D2: a guarantee is a word of the core's, said once.
+        (
+            json!({ "edition": "glasshouse", "kits": {}, "guarantees": ["guard"] }),
+            "no guarantee",
+        ),
+        (
+            json!({ "edition": "glasshouse", "kits": {}, "guarantees": ["audit", "audit"] }),
+            "said twice",
+        ),
+        (
+            json!({ "edition": "glasshouse", "kits": {}, "guarantees": "audit" }),
+            "does not read",
         ),
     ];
     for (body, says) in cases {

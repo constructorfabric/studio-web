@@ -644,6 +644,13 @@ The step plan, one pull request per step with its tests and tools, is
   `studio-backend/docs/events-catalog.md` (`theia.audit`, `ide.audit`).
 - The editions: `studio-backend/editions/*.json`; `docs/design/studio-kits.md`
   §3.25.
+- The guarantee: `guarantees` read and checked in
+  `studio-backend/src/composition_editions.rs` (`composition_editions_tests.rs`),
+  answered through `studio_kit_ports::composition::guaranteed`, shown by
+  `studio-backend/src/kit_registry/edition.rs`; the start's check,
+  `boot_check` in `studio-backend/src/audit.rs` (`audit_tests.rs`), asked by
+  studio-kits' `register_rest`; `AUDIT_UNAVAILABLE` in
+  `docs/errors-catalog.md`.
 - The layer the request's facts ride on:
   `studio-backend/crates/studio-kit-ports/src/gate.rs`,
   `studio-backend/src/studio_session/device.rs`.

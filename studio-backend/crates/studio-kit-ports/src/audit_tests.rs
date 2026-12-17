@@ -141,7 +141,7 @@ async fn a_handle_records_through_the_recorder_a_kit_registered() {
 
 #[tokio::test]
 async fn without_a_recorder_nothing_is_kept_and_nothing_fails() {
-    let audit = Audit::new(Arc::new(ClientHub::new()));
+    let audit = Audit::new(Arc::new(ClientHub::new())).guaranteed(false);
     audit.note(&ctx(), noted()).await;
     let attempt = audit.attempt(&ctx(), granted()).await.unwrap();
     attempt.done(Value::Null).await;
@@ -149,13 +149,46 @@ async fn without_a_recorder_nothing_is_kept_and_nothing_fails() {
 
 #[tokio::test]
 async fn a_failing_recorder_is_logged_and_counted_and_the_action_goes_on() {
-    let audit = Audit::fixed(Arc::new(Broken));
+    let audit = Audit::fixed(Arc::new(Broken)).guaranteed(false);
     let before = not_kept();
     audit.note(&ctx(), noted()).await;
     assert!(not_kept() > before);
     // Without the guarantee an attempt not kept lets the action go on.
     let attempt = audit.attempt(&ctx(), granted()).await;
     assert!(attempt.is_ok());
+}
+
+/// ADR-0092 D2: where the edition guarantees the audit, a gated action
+/// whose attempt is not kept is refused, and says why.
+#[tokio::test]
+async fn under_the_guarantee_an_attempt_not_kept_refuses_the_action() {
+    let before = not_kept();
+    let broken = Audit::fixed(Arc::new(Broken)).guaranteed(true);
+    let refused = broken.attempt(&ctx(), granted()).await.err().unwrap();
+    assert!(refused.detail().starts_with(AUDIT_UNAVAILABLE), "{refused}");
+    assert!(refused.0.contains("down"), "{refused}");
+    assert!(not_kept() > before);
+
+    // No recorder at all is the same refusal.
+    let none = Audit::new(Arc::new(ClientHub::new())).guaranteed(true);
+    let refused = none.attempt(&ctx(), granted()).await.err().unwrap();
+    assert!(refused.0.contains("no audit recorder"), "{refused}");
+
+    // A recorder that keeps it lets the action go on under the guarantee.
+    let kept = Arc::new(Kept::default());
+    let audit = Audit::fixed(kept.clone()).guaranteed(true);
+    let attempt = audit.attempt(&ctx(), granted()).await.unwrap();
+    assert_eq!(kept.all().len(), 1);
+    attempt.done(Value::Null).await;
+}
+
+#[test]
+fn the_guarantee_is_the_editions_unless_a_test_says() {
+    let audit = Audit::new(Arc::new(ClientHub::new()));
+    // No core in this crate's tests: no edition guarantees anything.
+    assert!(!audit.is_guaranteed());
+    assert!(audit.clone().guaranteed(true).is_guaranteed());
+    assert!(!crate::composition::guaranteed(GUARANTEE));
 }
 
 #[tokio::test]

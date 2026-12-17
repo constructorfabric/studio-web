@@ -65,6 +65,19 @@ step 1 of `docs/design/studio-kits.md` §3.26):
 - The recorder names the event's person through `org::PersonResolver`
   (`resolve_caller`), below.
 
+The audit's guarantee (ADR-0092 D2; step 2 of §3.26):
+
+- `audit::GUARANTEE` (`audit`), the word an edition's file says in
+  `guarantees`, and `composition::guaranteed(word)`, which the core answers
+  from the deployment's edition: a new field of `composition::Composition`,
+  `guaranteed` (submitted by the core only).
+- `Audit::attempt` answers `Err(AuditUnavailable)` where the audit is
+  guaranteed and the attempt is not kept (no recorder, the store down, the
+  deadline passed); the writer changes nothing and answers
+  `audit::AUDIT_UNAVAILABLE` (503), `AuditUnavailable::detail` being what
+  it says. Without the guarantee nothing changes. `Audit::guaranteed(on)`
+  sets the guarantee for a test; `Audit::is_guaranteed` reads it.
+
 The dormant refusal, one across the core, every gear and every MCP tool
 (ADR-0070 Amendment 1, #1203):
 

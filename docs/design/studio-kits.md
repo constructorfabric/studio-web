@@ -2159,7 +2159,16 @@ code by a change or two; step 4's test reads the source, not the file.
    write refused when the fixed recorder fails under the guarantee, and going
    on without it; the boot check with and without a recorder. MCP:
    `kits_edition` shows `guarantees`. Touches `editions/*.json`,
-   `composition*.rs`, `kit_registry/edition.rs`, the errors catalogue.
+   `composition*.rs`, `kit_registry/edition.rs`, the errors catalogue. Done
+   on `kits/audit`: an edition's file says `guarantees` (absent: none), each
+   word one of the core's (`GUARANTEES`) and said once; the ports'
+   `Composition` gains `guaranteed`, and `Audit::guaranteed(on)` sets it for
+   a test. The boot check runs as studio-kits registers its routes, which
+   every gear's `init` precedes. A gated writer settles the caller's
+   authority and checks the input first, writes the attempt, and closes it
+   `done`, `refused` (a check after the attempt) or `failed`; granting a
+   grant that exists answers it with no event. The routes say the 503. No
+   edition file changes in this step.
 3. *The kit, its store and its recorder.* `kits/audit/` (`kit.json`, the crate
    `audit-kit`, the gear `studio-audit`); its database in every configuration
    profile and in the chart; migrations (partitioned events, chain heads, the

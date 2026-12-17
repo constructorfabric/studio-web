@@ -68,7 +68,7 @@ pub fn linked_kits() -> impl Iterator<Item = &'static str> {
 }
 
 /// What the core answers for a gear, submitted once, by the core:
-/// `inventory::submit! { Composition { gear_on, stands_down, kit_on } }`.
+/// `inventory::submit! { Composition { gear_on, stands_down, kit_on, guaranteed } }`.
 pub struct Composition {
     /// Whether gear `gear` starts: a core gear always, a kit's gear while any
     /// kit that brings it is switched on.
@@ -78,6 +78,9 @@ pub struct Composition {
     /// Whether kit `slug` (a built-in kit this build links) runs in this
     /// deployment.
     pub kit_on: fn(&str) -> bool,
+    /// Whether the deployment's edition guarantees `word` (its file's
+    /// `guarantees`, ADR-0092 D2): `audit` so far.
+    pub guaranteed: fn(&str) -> bool,
 }
 
 inventory::collect!(Composition);
@@ -105,4 +108,11 @@ pub fn stands_down(gear: &str) -> bool {
 /// core answer.
 pub fn kit_on(slug: &str) -> bool {
     core().is_none_or(|c| (c.kit_on)(slug))
+}
+
+/// Whether this deployment's edition guarantees `word`
+/// ([`crate::audit::GUARANTEE`]: a gated action whose audit event is not kept
+/// is refused). `false` in a build that links no core answer.
+pub fn guaranteed(word: &str) -> bool {
+    core().is_some_and(|c| (c.guaranteed)(word))
 }

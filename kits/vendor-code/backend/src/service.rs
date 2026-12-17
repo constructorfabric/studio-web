@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::{Audit, AuditAction, AuditEvent, Gate};
+use studio_kit_ports::audit::{Attempt, Audit, AuditAction, AuditEvent, Gate};
 use studio_kit_ports::git::GitSpaces;
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::records::KitRecords;
@@ -194,6 +194,23 @@ impl Ports {
             .await;
     }
 
+    /// A gated step written ahead, before it changes anything (ADR-0092
+    /// D5, D6). Where the edition guarantees the audit and the attempt is
+    /// not kept, the step is refused: `503`, the detail starting
+    /// `AUDIT_UNAVAILABLE`, and nothing changed.
+    async fn attempt(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        action: &str,
+        detail: Value,
+    ) -> Result<Attempt, Denied> {
+        self.audit
+            .attempt(ctx, share_event(ctx, tenant, action, detail))
+            .await
+            .map_err(|unavailable| Denied::Unavailable(unavailable.detail()))
+    }
+
     /// The parts asked for, checked, each offered by the project.
     async fn selection(
         &self,
@@ -261,36 +278,41 @@ impl Ports {
         share.project_name = self.directory.name_of(project).await.ok().flatten();
         share.vendor_name = self.directory.name_of(vendor).await.ok().flatten();
         share.company_name = Some(company_name);
-        // The company's pointer first: a share the company cannot find would
-        // be an invitation nobody sees; a pointer to nothing is skipped.
+        let started = detail(
+            &share,
+            None,
+            json!({ "parts": part_keys(&share.selection) }),
+        );
+        let attempt = self
+            .attempt(ctx, vendor, "project_share.started", started.clone())
+            .await?;
+        let made = self.record_start(&share, &at).await;
+        close(attempt, &made, |()| started).await;
+        made?;
+        Ok(share)
+    }
+
+    /// Record a started share: the company's pointer first, since a share
+    /// the company cannot find would be an invitation nobody sees, and a
+    /// pointer to nothing is skipped; then the vendor's share.
+    async fn record_start(&self, share: &ProjectShare, at: &str) -> Result<(), Denied> {
         let pointer = ReceivedShare {
             share_id: share.id,
-            vendor_organization_id: vendor,
-            at: at.clone(),
+            vendor_organization_id: share.vendor_organization_id,
+            at: at.to_owned(),
         };
-        store::update(self.records.as_ref(), company, |l| {
+        store::update(self.records.as_ref(), share.company_organization_id, |l| {
             l.received.push(pointer.clone());
             Ok::<_, Denied>(())
         })
         .await?;
         let given = share.clone();
-        store::update(self.records.as_ref(), vendor, |l| {
+        store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
             l.given.push(given.clone());
             Ok::<_, Denied>(())
         })
         .await?;
-        self.note(
-            ctx,
-            vendor,
-            "project_share.started",
-            detail(
-                &share,
-                None,
-                json!({ "parts": part_keys(&share.selection) }),
-            ),
-        )
-        .await;
-        Ok(share)
+        Ok(())
     }
 
     /// The shares an organization gives, or those of one project. `org` is
@@ -403,6 +425,34 @@ impl Ports {
         org: Option<Uuid>,
     ) -> Result<ShareVersion, Denied> {
         let share = self.vendors_share(ctx, id, org).await?;
+        let attempt = self
+            .attempt(
+                ctx,
+                share.vendor_organization_id,
+                "project_share.version_published",
+                detail(&share, None, json!({})),
+            )
+            .await?;
+        let made = self.publish_version(ctx, &share).await;
+        close(attempt, &made, |(shared, version)| {
+            detail(
+                shared,
+                Some(version.number),
+                json!({ "state": version.state.as_str(), "parts": version.parts.iter().map(CopiedPart::key).collect::<Vec<_>>() }),
+            )
+        })
+        .await;
+        made.map(|(_, version)| version)
+    }
+
+    /// Number share `share`'s next version and copy its selection into it:
+    /// the share as it stands after, and the version.
+    async fn publish_version(
+        &self,
+        ctx: &SecurityContext,
+        share: &ProjectShare,
+    ) -> Result<(ProjectShare, ShareVersion), Denied> {
+        let id = share.id;
         let vendor = share.vendor_organization_id;
         let at = now();
         let (number, selection) = store::update(self.records.as_ref(), vendor, |l| {
@@ -541,18 +591,7 @@ impl Ports {
             .version(number)
             .cloned()
             .ok_or_else(|| Denied::NotFound(format!("version {number} is not found")))?;
-        self.note(
-            ctx,
-            vendor,
-            "project_share.version_published",
-            detail(
-                shared,
-                Some(number),
-                json!({ "state": version.state.as_str(), "parts": version.parts.iter().map(CopiedPart::key).collect::<Vec<_>>() }),
-            ),
-        )
-        .await;
-        Ok(version)
+        Ok((shared.clone(), version))
     }
 
     async fn enqueue(&self, ctx: &SecurityContext, p: &SnapshotPayload) -> Result<Uuid, String> {
@@ -615,21 +654,27 @@ impl Ports {
         org: Option<Uuid>,
     ) -> Result<ProjectShare, Denied> {
         let share = self.vendors_share(ctx, id, org).await?;
+        let attempt = self
+            .attempt(
+                ctx,
+                share.vendor_organization_id,
+                "project_share.revoked",
+                detail(&share, share.latest_published(), json!({})),
+            )
+            .await?;
         let at = now();
-        let revoked = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
+        let made = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
             let s = l.share_mut(id).ok_or(Refused::NoShare)?;
             s.revoke(ctx.subject_id(), &at)?;
             Ok::<_, Refused>(s.clone())
         })
-        .await?;
-        self.note(
-            ctx,
-            revoked.vendor_organization_id,
-            "project_share.revoked",
-            detail(&revoked, revoked.latest_published(), json!({})),
-        )
+        .await
+        .map_err(Denied::from);
+        close(attempt, &made, |revoked| {
+            detail(revoked, revoked.latest_published(), json!({}))
+        })
         .await;
-        Ok(revoked)
+        made
     }
 
     /// The shares organization `org` (the caller's home when absent)
@@ -671,8 +716,22 @@ impl Ports {
             // The vendor does not answer its own invitation.
             return Err(Denied::NotAnOwner);
         }
+        // Accepting is gated, written ahead; declining is noted after.
+        let attempt = if accept {
+            Some(
+                self.attempt(
+                    ctx,
+                    share.company_organization_id,
+                    "project_share.accepted",
+                    detail(&share, share.latest_published(), json!({})),
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
         let at = now();
-        let answered = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
+        let made = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
             let s = l.share_mut(id).ok_or(Refused::NoShare)?;
             if accept {
                 s.accept(ctx.subject_id(), &at)?;
@@ -681,18 +740,23 @@ impl Ports {
             }
             Ok::<_, Refused>(s.clone())
         })
-        .await?;
+        .await
+        .map_err(Denied::from);
         // The linked "Work on vendor code" project is made by the company
         // side's work (#1216), from `latest_published()`, through the project
         // creation port; this step records the answer only.
+        if let Some(attempt) = attempt {
+            close(attempt, &made, |answered| {
+                detail(answered, answered.latest_published(), json!({}))
+            })
+            .await;
+            return made;
+        }
+        let answered = made?;
         self.note(
             ctx,
             answered.company_organization_id,
-            if accept {
-                "project_share.accepted"
-            } else {
-                "project_share.declined"
-            },
+            "project_share.declined",
             detail(&answered, answered.latest_published(), json!({})),
         )
         .await;
@@ -710,6 +774,29 @@ impl Ports {
         let mut shares = self.received(ctx, Some(org)).await?;
         shares.retain(|s| s.state == ShareState::Invited);
         Ok(shares)
+    }
+}
+
+/// Close a gated step's `attempt` with what the step came to: `done` with
+/// `detail`, `refused` for a check after the attempt, `failed` when a store
+/// did not answer.
+async fn close<T>(attempt: Attempt, made: &Result<T, Denied>, detail: impl FnOnce(&T) -> Value) {
+    match made {
+        Ok(value) => attempt.done(detail(value)).await,
+        Err(Denied::Unavailable(_)) => attempt.failed("the step failed").await,
+        Err(denied) => attempt.refused(reason(denied)).await,
+    }
+}
+
+/// What a refused step's outcome says: the code, then why.
+fn reason(denied: &Denied) -> String {
+    match denied {
+        Denied::NotFound(what) => what.clone(),
+        Denied::NotAVendor => NOT_A_VENDOR.to_owned(),
+        Denied::NotAnOwner => NOT_AN_OWNER.to_owned(),
+        Denied::Invalid { field, why } => format!("{field}: {why}"),
+        Denied::State { reason, why } => format!("{reason}: {why}"),
+        Denied::Unavailable(why) => why.clone(),
     }
 }
 
@@ -815,7 +902,7 @@ inventory::submit! {
     AuditAction {
         gear: GEAR,
         action: "project_share.started",
-        gate: Gate::Noted,
+        gate: Gate::Gated,
         routes: &["POST /studio-vendor-code/v1/shares"],
         detail: SHARE_DETAIL,
         summary: "A vendor started sharing a project with a company.",
@@ -837,7 +924,7 @@ inventory::submit! {
     AuditAction {
         gear: GEAR,
         action: "project_share.version_published",
-        gate: Gate::Noted,
+        gate: Gate::Gated,
         routes: &["POST /studio-vendor-code/v1/shares/{share_id}/versions"],
         detail: SHARE_DETAIL,
         summary: "A vendor published a version of a project share.",
@@ -848,7 +935,7 @@ inventory::submit! {
     AuditAction {
         gear: GEAR,
         action: "project_share.revoked",
-        gate: Gate::Noted,
+        gate: Gate::Gated,
         routes: &["POST /studio-vendor-code/v1/shares/{share_id}/revoke"],
         detail: SHARE_DETAIL,
         summary: "A vendor revoked a project share.",
@@ -859,7 +946,7 @@ inventory::submit! {
     AuditAction {
         gear: GEAR,
         action: "project_share.accepted",
-        gate: Gate::Noted,
+        gate: Gate::Gated,
         routes: &["POST /studio-vendor-code/v1/shares/{share_id}/accept"],
         detail: SHARE_DETAIL,
         summary: "A company's owner accepted a project share.",

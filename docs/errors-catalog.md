@@ -151,6 +151,22 @@ A creation the organization's limits stop, through the core's admission port
 A screen branches on `type` and the violation's `subject`; the code and the
 numbers in `description` are for the person and for support.
 
+### The audit (ADR-0092)
+
+A gated action (ADR-0092 D5: access, kits, terms, connections and secrets,
+organizations, shares and snapshots, protected deploys, model calls) writes
+its audit event ahead of the change, through `studio_kit_ports::audit::Audit`.
+Where the deployment's edition guarantees the audit (`"guarantees":
+["audit"]` in `studio-backend/editions/<edition>.json`) and that event is not
+kept, the action is refused. So far: kits installed and removed
+(`studio-kits`), platform roles, grants and terms (`studio-user`), and a
+project share started, published, revoked or accepted
+(`studio-vendor-code`).
+
+| Category | Code | Where | When |
+| --- | --- | --- | --- |
+| `service_unavailable` (503) | `AUDIT_UNAVAILABLE` | `detail` starts with the code, then why | The audit did not keep the action's event within two seconds: no audit recorder (the audit kit is not running), its store is down, or it timed out. Nothing was changed: the action fails closed. Without the guarantee the action goes on and the event is logged and counted as not kept. |
+
 ### Context fields A new field in a
 `context` shape that a screen is expected to read lands in this file in the same
 PR. A field nobody may read does not need to be here — but then no screen may

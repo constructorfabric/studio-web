@@ -198,6 +198,13 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        // Every gear has initialised by now, the audit's recorder too where
+        // it runs: under the guarantee the start needs one (ADR-0092 D2).
+        crate::audit::boot_check(
+            &ctx.client_hub(),
+            &crate::composition::edition(),
+            crate::composition::guaranteed(studio_kit_ports::audit::GUARANTEE),
+        )?;
         let service = self
             .service
             .get()

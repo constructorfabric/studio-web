@@ -14,6 +14,10 @@
 //! - Where events go is an [`AuditRecorder`] the audit kit registers on the
 //!   ClientHub (`hub.get::<dyn AuditRecorder>()`), resolved per event; an
 //!   assembly without one keeps nothing, and the writer goes on.
+//! - Where the deployment's edition guarantees the audit ([`GUARANTEE`] in
+//!   its file's `guarantees`, ADR-0092 D2), a gated action whose attempt is
+//!   not kept is refused: [`Audit::attempt`] answers [`AuditUnavailable`],
+//!   the writer changes nothing and answers [`AUDIT_UNAVAILABLE`] (503).
 //!
 //! The core re-exports all of it from `crate::audit`.
 
@@ -48,6 +52,15 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 
 /// How long a gated action waits for its attempt to be kept (ADR-0092 D6).
 pub const ATTEMPT_DEADLINE: Duration = Duration::from_secs(2);
+
+/// The word an edition's file says, in `guarantees`, when the core
+/// guarantees the audit there (ADR-0092 D2): a word of the core's, not a
+/// kit's slug.
+pub const GUARANTEE: &str = "audit";
+
+/// The code a gated action refused for its unkept event answers with:
+/// `service_unavailable` (503), the `detail` starting with it.
+pub const AUDIT_UNAVAILABLE: &str = "AUDIT_UNAVAILABLE";
 
 /// The longest detail value a failed outcome's `reason` keeps.
 const MAX_REASON_CHARS: usize = 500;
@@ -492,6 +505,13 @@ pub fn not_kept() -> u64 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditUnavailable(pub String);
 
+impl AuditUnavailable {
+    /// What a 503 says in its `detail`: the code first, then why.
+    pub fn detail(&self) -> String {
+        format!("{AUDIT_UNAVAILABLE}: {self}")
+    }
+}
+
 impl std::fmt::Display for AuditUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "the audit could not keep the action's event: {}", self.0)
@@ -503,7 +523,12 @@ impl std::error::Error for AuditUnavailable {}
 /// What every gear holds to record what people do through it: the core's and
 /// the kits' (ADR-0092 D6).
 #[derive(Clone)]
-pub struct Audit(Recorder);
+pub struct Audit {
+    recorder: Recorder,
+    /// A test's answer to whether the audit is guaranteed; the deployment's
+    /// edition otherwise ([`crate::composition::guaranteed`]).
+    guarantee: Option<bool>,
+}
 
 #[derive(Clone)]
 enum Recorder {
@@ -517,16 +542,36 @@ enum Recorder {
 impl Audit {
     /// The recorder registered in the hub, looked up per event.
     pub fn new(hub: Arc<ClientHub>) -> Self {
-        Self(Recorder::Hub(hub))
+        Self {
+            recorder: Recorder::Hub(hub),
+            guarantee: None,
+        }
     }
 
     /// A given recorder: what a test reads back.
     pub fn fixed(recorder: Arc<dyn AuditRecorder>) -> Self {
-        Self(Recorder::Fixed(recorder))
+        Self {
+            recorder: Recorder::Fixed(recorder),
+            guarantee: None,
+        }
+    }
+
+    /// The same handle, with the guarantee `on` or off whatever the
+    /// deployment's edition says: for a test of a gated writer.
+    #[must_use]
+    pub fn guaranteed(mut self, on: bool) -> Self {
+        self.guarantee = Some(on);
+        self
+    }
+
+    /// Whether a gated action whose attempt is not kept is refused here.
+    pub fn is_guaranteed(&self) -> bool {
+        self.guarantee
+            .unwrap_or_else(|| crate::composition::guaranteed(GUARANTEE))
     }
 
     fn recorder(&self) -> Option<Arc<dyn AuditRecorder>> {
-        match &self.0 {
+        match &self.recorder {
             Recorder::Hub(hub) => hub.get::<dyn AuditRecorder>().ok(),
             Recorder::Fixed(recorder) => Some(Arc::clone(recorder)),
         }
@@ -536,9 +581,10 @@ impl Audit {
     /// [`ATTEMPT_DEADLINE`], retried with the same id while time is left.
     /// Close the [`Attempt`] after the change with its outcome.
     ///
-    /// Not kept, the action goes on and the gap is logged and counted;
-    /// `Err` is for an edition that guarantees the audit, where the writer
-    /// must change nothing.
+    /// Not kept (no recorder, the store down, the deadline passed): where the
+    /// audit is guaranteed, [`AuditUnavailable`], and the writer changes
+    /// nothing; elsewhere the action goes on and the gap is logged and
+    /// counted.
     pub async fn attempt(
         &self,
         ctx: &SecurityContext,
@@ -553,17 +599,33 @@ impl Audit {
             ctx: ctx.clone(),
             event: event.clone(),
         };
-        let Some(recorder) = self.recorder() else {
-            tracing::debug!("no audit recorder in this assembly: the audit is not kept");
+        let recorder = self.recorder();
+        let kept = match &recorder {
+            None => Err(anyhow::anyhow!("no audit recorder is running")),
+            Some(recorder) => keep_within(recorder.as_ref(), ctx, &event, ATTEMPT_DEADLINE).await,
+        };
+        let Err(error) = kept else {
             return Ok(attempt);
         };
-        if let Err(error) = keep_within(recorder.as_ref(), ctx, &event, ATTEMPT_DEADLINE).await {
+        if self.is_guaranteed() {
+            NOT_KEPT.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(
+                action = %event.action,
+                id = %event.id,
+                "audit: the attempt was not kept and the edition guarantees the audit; \
+                 the action is refused: {error:#}"
+            );
+            return Err(AuditUnavailable(format!("{error:#}")));
+        }
+        if recorder.is_some() {
             NOT_KEPT.fetch_add(1, Ordering::Relaxed);
             tracing::warn!(
                 action = %event.action,
                 id = %event.id,
                 "audit: the attempt was not kept: {error:#}"
             );
+        } else {
+            tracing::debug!("no audit recorder in this assembly: the audit is not kept");
         }
         Ok(attempt)
     }
