@@ -39,6 +39,99 @@ use crate::runtime::Refusal;
 /// a layer is not the one the kit is installed at.
 pub const KIT_LAYER_MISMATCH: &str = "KIT_LAYER_MISMATCH";
 
+/// The `failed_precondition` violation a write to a dormant type answers
+/// (ADR-0070 §4, Amendment 1): the type's kit is not installed any more, its
+/// objects are kept read-only. The violation's subject is the kit.
+pub const DOMAIN_TYPE_DORMANT: &str = "DOMAIN_TYPE_DORMANT";
+
+/// The `not_found` resource a type answers where its kit is not installed:
+/// written `DOMAIN_TYPE_NOT_INSTALLED:<kit>`. What a member reading a dormant
+/// type gets, and what anybody gets for a type whose kit never came here.
+pub const DOMAIN_TYPE_NOT_INSTALLED: &str = "DOMAIN_TYPE_NOT_INSTALLED";
+
+/// Why a domain type is not in use where the caller acts (ADR-0070 §4,
+/// Amendment 1): the one refusal every gear and MCP tool gives for it.
+///
+/// The rule is [`TypeAbsence::on_write`] and [`TypeAbsence::on_read`]; the
+/// core answers it over REST as one canonical error (a failed precondition
+/// with [`DOMAIN_TYPE_DORMANT`] naming the kit, or a not-found with the
+/// resource `DOMAIN_TYPE_NOT_INSTALLED:<kit>`), and a kit's function hands it
+/// back as [`Refusal::TypeAbsent`] to be answered the same. A gear that holds
+/// the type keeps writing it: its sync is not the kit's (ADR-0070 §4), so
+/// the rule is asked of people's writes, not of a gear's own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TypeAbsence {
+    /// The kit that brought the type is gone; its objects stay, read-only.
+    Dormant { entity: String, kit: String },
+    /// The type comes with a kit that is not installed for the caller.
+    NotInstalled { entity: String, kit: String },
+}
+
+impl TypeAbsence {
+    /// A write to `entity`, left by kit `left_by` when it is dormant: refused
+    /// while it is.
+    pub fn on_write(entity: &str, left_by: Option<&str>) -> Option<Self> {
+        left_by.map(|kit| Self::Dormant {
+            entity: entity.to_owned(),
+            kit: kit.to_owned(),
+        })
+    }
+
+    /// A read of `entity`, left by kit `left_by` when it is dormant: an
+    /// administrator of the model still reads it, for anybody else it is not
+    /// installed.
+    pub fn on_read(entity: &str, left_by: Option<&str>, administers: bool) -> Option<Self> {
+        match left_by {
+            Some(kit) if !administers => Some(Self::NotInstalled {
+                entity: entity.to_owned(),
+                kit: kit.to_owned(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The code a client branches on: [`DOMAIN_TYPE_DORMANT`] or
+    /// [`DOMAIN_TYPE_NOT_INSTALLED`].
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Dormant { .. } => DOMAIN_TYPE_DORMANT,
+            Self::NotInstalled { .. } => DOMAIN_TYPE_NOT_INSTALLED,
+        }
+    }
+
+    /// The type, by its id in the model.
+    pub fn entity(&self) -> &str {
+        match self {
+            Self::Dormant { entity, .. } | Self::NotInstalled { entity, .. } => entity,
+        }
+    }
+
+    /// The kit that brings the type.
+    pub fn kit(&self) -> &str {
+        match self {
+            Self::Dormant { kit, .. } | Self::NotInstalled { kit, .. } => kit,
+        }
+    }
+}
+
+impl std::fmt::Display for TypeAbsence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Dormant { entity, kit } => write!(
+                f,
+                "`{entity}` was left by kit `{kit}`, which is not installed: its objects are kept read-only; install the kit again to change them"
+            ),
+            Self::NotInstalled { entity, kit } => write!(
+                f,
+                "`{entity}` comes with kit `{kit}`, which is not installed in this organization"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TypeAbsence {}
+
 /// Where a piece of the effective model comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "layer", rename_all = "snake_case")]
@@ -102,6 +195,18 @@ pub struct ModelType {
 }
 
 impl ModelType {
+    /// Whether a person may write this type's objects: the refusal when it
+    /// is dormant ([`TypeAbsence::on_write`]).
+    pub fn write_refusal(&self) -> Option<TypeAbsence> {
+        TypeAbsence::on_write(&self.id, self.left_by.as_deref())
+    }
+
+    /// Whether the caller may read this type's objects, administering the
+    /// model or not ([`TypeAbsence::on_read`]).
+    pub fn read_refusal(&self, administers: bool) -> Option<TypeAbsence> {
+        TypeAbsence::on_read(&self.id, self.left_by.as_deref(), administers)
+    }
+
     /// The properties a layer brought to this type.
     pub fn properties_of<'a>(
         &'a self,
@@ -267,6 +372,29 @@ mod tests {
         assert_eq!(model.kit_version("lifecycle"), Some("1"));
         assert_eq!(model.kit_version("other"), None);
         assert_eq!(Layer::Core.kit(), None);
+    }
+
+    #[test]
+    fn a_dormant_type_refuses_writes_and_members_reads_with_one_code() {
+        let mut left = ty("lifecycle-phase", kit("lifecycle"));
+        assert_eq!(left.write_refusal(), None);
+        assert_eq!(left.read_refusal(false), None);
+        left.left_by = Some("lifecycle".into());
+        let write = left.write_refusal().unwrap();
+        assert_eq!(write.code(), DOMAIN_TYPE_DORMANT);
+        assert_eq!(
+            (write.entity(), write.kit()),
+            ("lifecycle-phase", "lifecycle")
+        );
+        assert!(write.to_string().contains("install the kit again"));
+        // An administrator still reads it; a member is told it is not installed.
+        assert_eq!(left.read_refusal(true), None);
+        let read = left.read_refusal(false).unwrap();
+        assert_eq!(read.code(), DOMAIN_TYPE_NOT_INSTALLED);
+        assert_eq!(
+            serde_json::to_value(&read).unwrap(),
+            serde_json::json!({"state": "not_installed", "entity": "lifecycle-phase", "kit": "lifecycle"})
+        );
     }
 
     #[test]

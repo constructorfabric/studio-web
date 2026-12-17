@@ -243,7 +243,8 @@ gears, ADR-0071) and from `services` (infra services, ADR-0065):
 }
 ```
 
-Checked when the manifest is read: the gear id is `kit-<slug>-<name>`, every
+Checked when the manifest is read: the gear id is `kit-<slug>` for a kit's
+only gear and `kit-<slug>-<name>` otherwise (ADR-0077 Amendment 2), every
 route is under `/<gear>/v1/`, every MCP tool names one of its routes, the
 package is in a registry the platform trusts (ADR-0078), and only a
 platform-tier kit may carry the section (`KIT_RUN_GEARS_NOT_ALLOWED`
@@ -251,6 +252,13 @@ otherwise). The `permissions` the administrator approves (ADR-0068 §8) now
 also bound what the gear may call (§6.6).
 
 ### 6.4 Build and image
+
+> Superseded for platform kits by ADR-0077 Amendment 2: the kit's CI builds
+> the image and pushes it to ghcr; `run_gears[].image` carries the digest and
+> Studio only pulls it. The gear pins the gears-rust versions of the Studio
+> release its `studio` range starts at, checked at install and at
+> registration. The Gearbox build below remains only for an organization's
+> code, which is deferred.
 
 Studio does not rebuild itself. studio-environments' build path already runs
 Gearbox in a rootless BuildKit Job; for a kit gear it resolves a **one-gear
@@ -299,6 +307,13 @@ sequenceDiagram
   instance is ready. A schema migration is the gear's own (`toolkit-db`).
 - **Uninstall** from the platform stops the release once no organization has
   the kit; the database is kept until an explicit purge.
+- **Deployer** (ADR-0077 Amendment 2): a port in studio-environments with a
+  `kubernetes` driver (a Helm release, on Dev/Test into a namespace of its own,
+  `<studio>-kits`, outside GitOps) and an `external` driver for the stand
+  (Studio records the desired digest; the compose script reads it and starts
+  the container). Studio never runs compose.
+- **Rollback**: a gear's migrations are expand-only within a kit minor; a
+  rollback across minors is refused (`KIT_ROLLBACK_ACROSS_MIGRATION`).
 - **Health and logs**: the run shows in Background work (studio-tasks);
   Platform › Kits shows the directory's `reported_state` per instance and the
   end of each pod's log, read as studio-environments reads a build's log.
@@ -427,6 +442,12 @@ compiled once per digest and cached; an upgrade swaps the digest.
 
 **One small, real gear brought by a kit, end to end on the local stand.**
 
+> Updated by ADR-0077 Amendment 2: the pilot is the platform kit
+> `project-lifecycle-phase` in a public repository of the organization, its
+> image built by the kit's CI and pulled from ghcr by digest, deployed by the
+> `external` driver; the steps are studio-kits §3.23. Items 2 and 4 below are
+> replaced accordingly.
+
 Project lifecycle's phase function is the candidate: it is the code
 studio-kits compiled in "until kit functions run" (`phase.rs`), it is small
 (three routes, three MCP tools, one Inbox source), it writes through the
@@ -486,16 +507,13 @@ these pass.
    later, wasm.
 2. **Shared or per organization?** Recommended: one shared instance per
    platform for joined gears; per organization only through §7.
-3. **The person's token in a kit gear.** Accept it for Constructor's kits
-   until the kit egress check exists (phase 3), or build the check before the
-   first kit gear reaches Dev?
-4. **Where platform kit gear images live**: the platform's registry on the
-   cluster, or ghcr beside the backend's images.
+3. ~~**The person's token in a kit gear.**~~ Accepted on the stand for the
+   pilot only; the egress check merges before Dev/Test (ADR-0077 Amendment 2).
+4. ~~**Where platform kit gear images live.**~~ ghcr (ADR-0077 Amendment 2).
 5. **WebAssembly**: keep ADR-0068 §9 as written but after the pilot, or drop
    it in favour of agent functions plus §7.
-6. **Version coupling**: a platform release (ADR-0075) bump rebuilds every
-   kit gear against it, or kit gears keep their own toolkit within a
-   compatible minor?
+6. ~~**Version coupling.**~~ A gear pins the gears-rust versions of the
+   Studio release its `studio` range starts at (ADR-0077 Amendment 2).
 7. **Callbacks from an organization's service** into Studio: a Studio-signed
    token an authn plugin accepts, scoped to the kit's permissions, or results
    only (as gears-matcher today)?

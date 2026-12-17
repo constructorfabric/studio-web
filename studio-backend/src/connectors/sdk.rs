@@ -58,11 +58,6 @@ pub mod research {
     pub use super::super::research_api::*;
 }
 pub use super::repository::{Repository, create_repository};
-/// What the Git space's provider (the Gitea kit, ADR-0090 §1) needs of the
-/// catalogue: a connection as stored, and this gear's own identity in a
-/// tenant, which writes an organization's connection after the provider's
-/// rules decided.
-pub(crate) use super::service::{Connection, gear_context};
 pub use super::service::{
     ConnectorService, GearRepositorySource, check_owned, connection_by_id, holder_of_row,
     own_connection,
@@ -79,7 +74,9 @@ pub use super::service::{
 /// `inventory::submit! { crate::connectors::sdk::drivers::DriverSlot { instance_id: … } }`,
 /// so studio-connector looks for it without the core naming the kit. A kit's
 /// own crate does the same through `studio_kit_ports::connectors`
-/// (`ProviderDriver`, `register_drivers`), which `plugin` answers.
+/// (`ProviderDriver`, `register_drivers`) or, for a source host,
+/// `studio_kit_ports::git_host` (`GitHostDriver`, `register_git_host`),
+/// which `plugin` answers.
 pub mod drivers {
     pub use super::super::driver::{
         ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverCheck, DriverIdentity,
@@ -88,10 +85,7 @@ pub mod drivers {
     /// a model gateway's asks for its API flavour and its model allow-list.
     #[allow(unused_imports)]
     pub use super::super::driver::{FieldKind, FormField, Holder};
-    /// The plain HTTPS client every driver that calls its provider shares.
-    pub(crate) use super::super::plugin::http_client;
     pub use super::super::plugin::register_driver;
-    pub(crate) use super::super::url_guard::HostRule;
 
     /// A driver instance id a kit's plugin gear registers its driver under,
     /// and the submitted ones: the connector-driver port's

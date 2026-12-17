@@ -398,13 +398,8 @@ pub struct CatalogCounts {
     pub not_owned: Vec<String>,
 }
 
-/// A roadmap board a sync could not read.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct UnreadBoard {
-    /// `owner/number`.
-    pub board: String,
-    pub error: String,
-}
+/// A roadmap board a sync could not read (the roadmap port's).
+pub use studio_kit_ports::roadmap::UnreadBoard;
 
 impl CatalogCounts {
     /// This value as a progress detail. Infallible in practice — integers

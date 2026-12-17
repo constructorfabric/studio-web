@@ -3,7 +3,9 @@
  * status first, then — behind "N more fields from the model" — whatever else
  * the `milestone` type has. One `POST /mutate`: a `patch` of the milestone or
  * an `upsert` of a new one in the project's scope. A refusal is shown in the
- * gear's words and the draft is kept.
+ * gear's words and the draft is kept; a refusal of the type itself (left
+ * dormant by its kit, or not installed here: `typeAbsence`, ADR-0070 §4) is
+ * handed to the screen, which stops offering writes.
  */
 
 import React, { useState } from 'react';
@@ -19,7 +21,14 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from '@gears-frontx/ui-kit';
-import { domainMutate, errorMessage, refusalText, type ScreenText } from '@constructor-studio/mfe-shared';
+import {
+  domainMutate,
+  errorMessage,
+  refusalText,
+  typeAbsence,
+  type ScreenText,
+  type TypeAbsence,
+} from '@constructor-studio/mfe-shared';
 import type { ModelField } from '../../model/fields';
 import {
   FIRST_FIELDS,
@@ -44,6 +53,7 @@ export function MilestoneDialog({
   milestone,
   onClose,
   onSaved,
+  onTypeAbsent,
 }: {
   t: ScreenText;
   container: React.RefObject<HTMLDivElement | null>;
@@ -53,6 +63,8 @@ export function MilestoneDialog({
   milestone: Milestone | null;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
+  /** The write was refused because the type is not in use here. */
+  onTypeAbsent?: (absence: TypeAbsence) => void;
 }) {
   const ordered = orderedFields(fields);
   const [draft, setDraft] = useState<Draft>(() => draftOf(ordered, milestone));
@@ -71,7 +83,9 @@ export function MilestoneDialog({
       await domainMutate(orgId).fetch({ operations: [saveOperation(ordered, draft, milestone, projectId, newKey())] });
       await onSaved();
     } catch (e) {
-      setError(t('save_failed', { error: errText(e) }));
+      const absence = typeAbsence(e);
+      if (absence && onTypeAbsent) onTypeAbsent(absence);
+      else setError(t('save_failed', { error: errText(e) }));
     } finally {
       setBusy(false);
     }

@@ -1,11 +1,12 @@
-//! What the catalogue offers another gear about the roadmap: the reports gear
-//! (`crate::reports`) reads the board through here and nothing else.
+//! What the catalogue offers another gear about the roadmap: the Reports
+//! kit's crate (`org-reports-kit`) reads the board through the roadmap port
+//! (`studio_kit_ports::roadmap`), which this module answers and re-exports.
 //!
 //! The catalogue owns reading a board, because a board is a source of
 //! component facts -- a gear's stage, ETA and who waits for it show on its
 //! card whether or not anyone draws a report. What a report is, where its
 //! plan lives and how it is laid out belong to the reports gear. Between the
-//! two there are three questions, and this trait is exactly those.
+//! two there are three questions, and [`RoadmapCatalog`] is exactly those.
 
 use std::sync::Arc;
 
@@ -15,44 +16,18 @@ use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-pub use super::roadmap::{RoadmapFields, RoadmapSource as BoardSource};
-pub use super::service::UnreadBoard;
-use super::service::{CatalogCounts, CatalogService, SyncSources};
+use super::roadmap::RoadmapSource as BoardSource;
+use super::service::{CatalogService, SyncSources};
 /// What a service's `service.gdl` may declare (ADR-0064): studio-environments
 /// checks and places a product's infra services by these rules.
 pub(crate) use super::service_gdl::{
     TemplateRef, capability, env_name, template_refs, variable, volume_size,
 };
 
-/// The boards a finished `catalog.sync` run could not read, from its result.
-pub fn unread_boards(result: &Value) -> Vec<UnreadBoard> {
-    serde_json::from_value::<CatalogCounts>(result.clone())
-        .map(|c| c.boards_unread)
-        .unwrap_or_default()
-}
-
-/// One catalogued component's reconciled values.
-#[derive(Clone, Debug)]
-pub struct ComponentValues {
-    pub name: String,
-    pub category: String,
-    pub values: Map<String, Value>,
-}
-
-#[async_trait]
-pub trait RoadmapCatalog: Send + Sync {
-    /// The gears every board plans, as the last sync that read each board
-    /// stored them (`roadmap_item` payloads).
-    async fn planned(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<Value>>;
-
-    /// Every catalogued component, with its values reconciled -- not the
-    /// planned gears listed as components, which `planned` already answers.
-    async fn components(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<ComponentValues>>;
-
-    /// Queue a sync of one board: a `catalog.sync` run, the same a person
-    /// starts from the Components page. Answers the run's id.
-    async fn sync_board(&self, ctx: &SecurityContext, board: BoardSource) -> anyhow::Result<Uuid>;
-}
+/// One catalogued component's reconciled values and the three questions
+/// (the roadmap port's; its board, `BoardSource`, and the boards a sync could
+/// not read, `unread_boards`, are there too).
+pub use studio_kit_ports::roadmap::{ComponentValues, RoadmapCatalog};
 
 /// The catalogue's answer to [`RoadmapCatalog`].
 pub struct CatalogRoadmaps {
@@ -128,6 +103,7 @@ impl RoadmapCatalog for CatalogRoadmaps {
 
 #[cfg(test)]
 mod tests {
+    use super::super::roadmap::RoadmapFields;
     use super::*;
     use std::collections::BTreeMap;
 

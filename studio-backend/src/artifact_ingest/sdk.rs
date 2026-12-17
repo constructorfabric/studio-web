@@ -1,6 +1,6 @@
 //! What another gear uses of the artifact graph: the scrubbing every graph
 //! write needs. The sync's identity reaches the PDP through its port
 //! (`studio_authz_plugin::MirrorSyncSubject`), not from here.
-
-#[cfg(feature = "graph")]
-pub(crate) use super::graph_backend::without_nul;
+//!
+//! The scrubbing (`graph_backend::without_nul`) was the reports gear's to
+//! use; the Reports kit's crate keeps its own copy.

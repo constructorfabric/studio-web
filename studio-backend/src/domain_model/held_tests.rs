@@ -435,6 +435,7 @@ async fn a_type_its_kit_left_keeps_its_objects_read_only_and_out_of_the_installe
     use super::access::{AccessError, access_error};
     use super::ontology::Ontology;
     use super::service::WriteOptions;
+    use studio_kit_ports::model::TypeAbsence;
 
     let service = Arc::new(DomainModelService::new(Arc::new(
         InMemoryDomainStore::default(),
@@ -504,7 +505,7 @@ async fn a_type_its_kit_left_keeps_its_objects_read_only_and_out_of_the_installe
         .unwrap_err();
     assert!(matches!(
         access_error(&refused),
-        Some(AccessError::Dormant { kit, .. }) if kit == "team-notes"
+        Some(AccessError::Absent(TypeAbsence::Dormant { kit, .. })) if kit == "team-notes"
     ));
     let mut set = Map::new();
     set.insert("text".into(), json!("changed"));
@@ -514,12 +515,12 @@ async fn a_type_its_kit_left_keeps_its_objects_read_only_and_out_of_the_installe
         .unwrap_err();
     assert!(matches!(
         access_error(&refused),
-        Some(AccessError::Dormant { .. })
+        Some(AccessError::Absent(TypeAbsence::Dormant { .. }))
     ));
     let refused = service.delete_object(&ctx(), &id).await.unwrap_err();
     assert!(matches!(
         access_error(&refused),
-        Some(AccessError::Dormant { .. })
+        Some(AccessError::Absent(TypeAbsence::Dormant { .. }))
     ));
     assert!(super::port::is_refusal(&refused));
 

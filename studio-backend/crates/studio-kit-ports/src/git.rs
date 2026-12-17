@@ -222,3 +222,46 @@ pub fn push_listeners() -> impl Iterator<Item = &'static PushListener> {
         .into_iter()
         .filter(|l| crate::composition::gear_on(l.gear))
 }
+
+/// One file of a repository, read through a connection: its text and the
+/// blob it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepositoryFile {
+    pub text: String,
+    pub sha: Option<String>,
+}
+
+/// One file read from a repository through a tenant's connection, as the
+/// caller: what a kit that keeps a file in an organization's repository (the
+/// Reports kit's plan) reads it with. Published on the ClientHub by the
+/// core's studio-connector (`hub.get::<dyn RepositoryFiles>()`), resolved per
+/// use; absent, the deployment has no connectors.
+#[async_trait]
+pub trait RepositoryFiles: Send + Sync + 'static {
+    /// Whether connection `connection_id` -- the tenant's first of
+    /// `provider` when `None` -- resolves in `tenant` for `ctx` and its token
+    /// is readable; why not, when it is not.
+    async fn check_connection(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+    ) -> anyhow::Result<()>;
+
+    /// The file at `path` of `repository` (`owner/name`) at `git_ref` (the
+    /// default branch when `None`), read through that connection. `None`
+    /// when the connection does not see it (no such file, or the token may
+    /// not read the repository).
+    #[allow(clippy::too_many_arguments)]
+    async fn read_file(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+        repository: &str,
+        git_ref: Option<&str>,
+        path: &str,
+    ) -> anyhow::Result<Option<RepositoryFile>>;
+}

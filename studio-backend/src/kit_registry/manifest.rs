@@ -982,7 +982,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("../../../kits/org-costs/kit.json"),
     // `report` and the organization's Reports tab, moved out of the core
     // (ADR-0070 phase 5): declared with their existing ids. Its folder is
-    // `kits/org-reports/` (its screen; its gear is still `src/reports`).
+    // `kits/org-reports/`: its screen, and its gear, studio-reports, the
+    // crate in `backend/` (org-reports-kit).
     include_str!("../../../kits/org-reports/kit.json"),
     // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
     // (project-specs-kit); studio-documents is still this crate's.
@@ -1034,7 +1035,7 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // The installation's own Git (ADR-0090 §1): the Gitea driver and the
     // organizations' Git spaces; a base kit in both editions, which an
     // organization may remove for itself. Vendor code requires it. Its folder
-    // is `kits/gitea/`, its gear a module of this crate from there.
+    // is `kits/gitea/`, its gear the crate in `backend/` (gitea-kit).
     include_str!("../../../kits/gitea/kit.json"),
     // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
     // work on its vendor's code, and the vendor's product shared with

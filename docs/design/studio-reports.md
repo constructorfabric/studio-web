@@ -10,8 +10,9 @@ owner: studio-team
 
 The gear-level design of `cpt-studio-component-reports`. The product-level
 view, and how this gear sits among the others, is in
-[Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/reports/`](../../studio-backend/src/reports/). The decision
+[Constructor Studio's design](constructor-studio.md). The code is the
+Reports kit's crate, [`kits/org-reports/backend/`](../../kits/org-reports/backend/)
+(`org-reports-kit`, on the kits' ports: [studio-kits §3.22](studio-kits.md)). The decision
 record is [ADR-0033](../adr/0033-a-report-is-a-definition-over-a-source.md).
 
 ## Table of Contents
@@ -451,4 +452,4 @@ day.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR-0033](../adr/0033-a-report-is-a-definition-over-a-source.md), [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/reports/`](../../studio-backend/src/reports/)
+- **Code**: [`kits/org-reports/backend/`](../../kits/org-reports/backend/)

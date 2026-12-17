@@ -35,6 +35,8 @@
   "not_installed": "не установлен",
   "not_in_deployment": "Нет в этой установке",
   "not_in_deployment_reason": "Эта установка Studio не запускает этот кит, поэтому здесь его нельзя поставить и использовать.",
+  "required_by_edition": "Нужен для редакции {edition}",
+  "required_by_edition_reason": "Редакция Studio {edition} не работает без этого кита, поэтому здесь его нельзя убрать.",
   "make_base": "Сделать базовым",
   "remove_base": "Убрать из базовых",
   "install_for": "Поставить для {organization}",

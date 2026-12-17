@@ -72,7 +72,7 @@ impl RestApiCapability for SpecMappingGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+            return Ok(studio_kit_ports::gate::gate_api(router));
         }
         let router = rest::register_routes(router, openapi, rest::Ports::new(ctx.client_hub()));
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
@@ -84,15 +84,17 @@ impl RestApiCapability for SpecMappingGear {
         );
         // The catalogue is kept per organization: a request that names one is
         // read there, as the catalogue's own routes are (`crate::org_scope`).
-        Ok(crate::studio_session::gate_api(match ctx
-            .client_hub()
-            .get::<dyn account_management_sdk::AccountManagementClient>(
-        ) {
-            Ok(am) => router.layer(axum::Extension(crate::org_scope::OrgAccess(Arc::new(
-                crate::studio_session::sdk::TenantMembership::new(am),
-            )))),
-            Err(_) => router,
-        }))
+        Ok(studio_kit_ports::gate::gate_api(
+            match ctx
+                .client_hub()
+                .get::<dyn account_management_sdk::AccountManagementClient>()
+            {
+                Ok(am) => router.layer(axum::Extension(crate::org_scope::OrgAccess(Arc::new(
+                    crate::studio_session::sdk::TenantMembership::new(am),
+                )))),
+                Err(_) => router,
+            },
+        ))
     }
 }
 

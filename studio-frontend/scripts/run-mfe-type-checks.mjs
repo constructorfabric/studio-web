@@ -145,6 +145,8 @@ function runTypeCheck(project, { buffered, timeoutMs }) {
   return new Promise((resolve, reject) => {
     const child = spawn(npmCommand, ['run', 'type-check'], {
       cwd: project.cwd,
+      // Node will not spawn a `.cmd` without a shell (CVE-2024-27980).
+      shell: process.platform === 'win32',
       stdio: buffered ? ['ignore', 'pipe', 'pipe'] : 'inherit',
     });
 

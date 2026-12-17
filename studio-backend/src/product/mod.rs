@@ -251,7 +251,7 @@ impl RestApiCapability for StudioProductGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+            return Ok(studio_kit_ports::gate::gate_api(router));
         }
         let mut sink = crate::catalog_graph::build_sink(&ctx.client_hub(), "studio-product");
         // A project's gear repository and product as domain objects (ADR-0066
@@ -358,7 +358,7 @@ impl RestApiCapability for StudioProductGear {
         );
         // Without it, a request that names an organization is refused rather
         // than served from the caller's home tenant.
-        Ok(crate::studio_session::gate_api(match org_access {
+        Ok(studio_kit_ports::gate::gate_api(match org_access {
             Some(access) => router.layer(axum::Extension(access)),
             None => router,
         }))

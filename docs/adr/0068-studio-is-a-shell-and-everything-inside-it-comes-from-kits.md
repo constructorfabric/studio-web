@@ -369,7 +369,8 @@ decisions taken on 2026-12-15 bear on it:
   kit's micro-frontends loaded at run time (#1006). Phases 3 and 6 came with the
   portal's move to kits (#998). Phase 7 in part: an organization's shelf and the
   platform's shelf read from a repository (#1153, #1156).
-- The contract: `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged, and a shelf
+- The contract: `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged (the shell SDK
+  package itself is first published at `shell-sdk-v0.1.1`), and a shelf
   kit outside its `studio` range is refused (`KIT_STUDIO_INCOMPATIBLE`).
 - Kits in their own folder (`kits/<slug>/`: `kit.json`, `backend/`, `mfe/`):
   `vendor-code`, `spec-graph`, `mna` and `dependency-map`.

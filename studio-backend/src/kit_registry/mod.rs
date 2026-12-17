@@ -42,6 +42,8 @@ pub(crate) mod testing; // an installer over memory, for a kit function's tests 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
 // The editions a built-in kit runs in, read by the composition switch.
 pub(crate) use manifest::{STUDIO_VERSION, builtin_editions, builtin_outside_studio_range};
+// What an edition's manifest checks its required kits against (#1222).
+pub(crate) use manifest::builtin_manifest;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The kit library, and installing kits for everyone or one organization.
 inventory::submit! {
@@ -220,7 +222,7 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
         }
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): its own routes' and the kit functions' alike.
-        Ok(crate::studio_session::gate_api(gate::with_claimed_routes(
+        Ok(studio_kit_ports::gate::gate_api(gate::with_claimed_routes(
             router,
             ctx.client_hub(),
             "studio-kits",

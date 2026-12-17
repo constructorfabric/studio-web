@@ -29,6 +29,10 @@ pub fn note(gear: &str, kind: &str, store: &str) {
     }
 }
 
+// A kit's own crate notes its settings through the records port
+// (`studio_kit_ports::records::keeps_in_model`).
+inventory::submit! { studio_kit_ports::records::StoreNotes { note } }
+
 /// `gear` holds the model type `type_id`.
 pub fn held(gear: &str, type_id: &str) {
     if let Ok(mut p) = places().lock() {

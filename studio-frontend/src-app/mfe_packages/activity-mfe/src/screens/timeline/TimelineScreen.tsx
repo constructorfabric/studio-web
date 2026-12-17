@@ -11,9 +11,13 @@
  * installed. Opened anyway (an old address), it says the model has no
  * milestones rather than failing; and where the objects route refuses the
  * type although the model still lists it (left dormant, or not installed
- * here: `typeAbsence`), it says so and offers no writes. Read again when
- * milestones or the model change (`domain.objects_changed`,
- * `domain.model_changed`).
+ * here: `typeAbsence`), it says so and offers no writes. A write refused for
+ * the same reason (an administrator still reads a dormant type's objects,
+ * but nobody writes them) turns the screen read-only, saying why (dormant:
+ * the same words; not installed: that milestones cannot be changed here),
+ * rather than printing the refusal as a failure; the screen's next read
+ * lifts it. Read again when milestones or the model change
+ * (`domain.objects_changed`, `domain.model_changed`).
  */
 
 import React, { Fragment, useMemo, useState } from 'react';
@@ -29,6 +33,7 @@ import {
   DialogTitle,
 } from '@gears-frontx/ui-kit';
 import {
+  domainChanged,
   domainMutate,
   errorMessage,
   invalidateDomainObjects,
@@ -37,6 +42,7 @@ import {
   useDomainQuery,
   useDomainTypes,
   useOrganization,
+  useStudioEventRefresh,
   type ScreenText,
   type TypeAbsence,
 } from '@constructor-studio/mfe-shared';
@@ -61,6 +67,9 @@ import styles from '../Screen.module.css';
 
 const errText = (e: unknown) => refusalText(e) ?? errorMessage(e);
 
+/** What the milestones are read again on: as `useDomainQuery` with `model`. */
+const MILESTONES_CHANGED = domainChanged([MILESTONE], { model: true });
+
 type ModelRead = { model: DomainModel } | { error: string } | null;
 
 export const TimelineScreen: React.FC<{
@@ -77,6 +86,11 @@ export const TimelineScreen: React.FC<{
   const [editing, setEditing] = useState<Milestone | 'new' | null>(null);
   const [removing, setRemoving] = useState<Milestone | null>(null);
   const [busy, setBusy] = useState(false);
+  /**
+   * A write refused because the type is not in use here, with the reads it
+   * was refused over: no more writes offered while they are what is shown.
+   */
+  const [refusal, setRefusal] = useState<{ absence: TypeAbsence; over: readonly unknown[] } | null>(null);
 
   // The model first: without the type there is nothing to ask for. One cached
   // read shared with every screen; the shell marks it stale when it changes.
@@ -103,6 +117,16 @@ export const TimelineScreen: React.FC<{
   const absent: TypeAbsence | null = readError ? typeAbsence(readError) : null;
   // The model may still list the type while the objects route already refuses it.
   const installed = declared && absent === null;
+  // A refusal holds over the reads it was refused on: another organization or
+  // project, or the model or the milestones read again with a new answer,
+  // lift it. So does the news the screen reads again on (the kit installed
+  // again), since that re-read may answer the very same.
+  const reads: readonly unknown[] = [orgId, projectId, types.data, milestones.data];
+  const refusedAs = refusal && refusal.over.every((r, i) => r === reads[i]) ? refusal.absence : null;
+  const refuse = (absence: TypeAbsence) => setRefusal({ absence, over: reads });
+  useStudioEventRefresh(MILESTONES_CHANGED, () => setRefusal(null));
+  /** Installed, and no write refused for the type: what offers the writes. */
+  const writable = installed && refusedAs === null;
   const items: Milestone[] | null = readError
     ? []
     : milestones.data
@@ -126,7 +150,9 @@ export const TimelineScreen: React.FC<{
       await domainMutate(orgId).fetch({ operations: [{ op: 'delete', id: m.id }] });
       reread();
     } catch (e) {
-      setWriteError(t('delete_failed', { error: errText(e) }));
+      const absence = typeAbsence(e);
+      if (absence) refuse(absence);
+      else setWriteError(t('delete_failed', { error: errText(e) }));
     } finally {
       setRemoving(null);
       setBusy(false);
@@ -180,14 +206,16 @@ export const TimelineScreen: React.FC<{
                     </span>
                   ))}
                 </span>
-                <span className={styles.actions}>
-                  <Button size="sm" variant="outline" onClick={() => setEditing(m)}>
-                    {t('edit')}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setRemoving(m)}>
-                    {t('delete')}
-                  </Button>
-                </span>
+                {writable && (
+                  <span className={styles.actions}>
+                    <Button size="sm" variant="outline" onClick={() => setEditing(m)}>
+                      {t('edit')}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setRemoving(m)}>
+                      {t('delete')}
+                    </Button>
+                  </span>
+                )}
               </li>
             </Fragment>
           );
@@ -211,7 +239,7 @@ export const TimelineScreen: React.FC<{
         ))
       }
       actions={
-        <Button onClick={() => setEditing('new')} disabled={!installed} data-timeline-add>
+        <Button onClick={() => setEditing('new')} disabled={!writable} data-timeline-add>
           {t('add_milestone')}
         </Button>
       }
@@ -221,11 +249,16 @@ export const TimelineScreen: React.FC<{
           {error}
         </p>
       )}
+      {installed && refusedAs && (
+        <p className={styles.muted} data-timeline-read-only={refusedAs.reason}>
+          {refusedAs.reason === 'dormant' ? t('milestone_type_dormant') : t('milestone_type_not_installed')}
+        </p>
+      )}
       {body()}
       {items && total > items.length && (
         <p className={styles.muted}>{t('milestones_incomplete', { count: MILESTONE_LIMIT })}</p>
       )}
-      {editing && orgId && installed && (
+      {editing && orgId && writable && (
         <MilestoneDialog
           t={t}
           container={container}
@@ -234,6 +267,10 @@ export const TimelineScreen: React.FC<{
           fields={fields}
           milestone={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
+          onTypeAbsent={(absence) => {
+            setEditing(null);
+            refuse(absence);
+          }}
           onSaved={() => {
             setEditing(null);
             setWriteError(null);

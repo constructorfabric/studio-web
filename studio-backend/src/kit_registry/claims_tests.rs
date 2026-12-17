@@ -20,7 +20,7 @@ fn declared() -> BTreeSet<(String, String)> {
     needs.extend(crate::components_catalog::declared_types());
     needs.extend(crate::organizations::declared_view_types());
     needs.extend(crate::product::declared_types());
-    needs.extend(crate::reports::declared_types());
+    needs.extend(org_reports_kit::declared_types());
     for kinds in [
         crate::connectors::gts::MODEL_KINDS,
         crate::environments::MODEL_KINDS,

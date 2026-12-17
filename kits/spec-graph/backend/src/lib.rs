@@ -56,7 +56,7 @@ use async_trait::async_trait;
 use axum::Router;
 use studio_kit_ports::claims::RouteClaims;
 use studio_kit_ports::mcp as mcp_port;
-use studio_kit_ports::{access, composition};
+use studio_kit_ports::{access, composition, gate};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
@@ -122,7 +122,7 @@ impl RestApiCapability for SpecGraphGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(gate::gate_api(router));
         }
         let cfg = self.config.get().cloned().unwrap_or_default();
         // A check or a review answers in seconds; a run is submitted and
@@ -145,7 +145,9 @@ impl RestApiCapability for SpecGraphGear {
                  the writes the Spec graph kit claims would go unchecked"
             )
         })?;
-        Ok(claims.with_claimed_routes(router, "studio-spec-graph"))
+        Ok(gate::gate_api(
+            claims.with_claimed_routes(router, "studio-spec-graph"),
+        ))
     }
 }
 

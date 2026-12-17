@@ -41,6 +41,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use axum::Router;
 use studio_kit_ports::composition;
+use studio_kit_ports::gate;
 use studio_kit_ports::mcp as mcp_port;
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
@@ -76,11 +77,13 @@ impl RestApiCapability for DependencyMapGear {
     ) -> anyhow::Result<Router> {
         // Its kit is switched off in this deployment: no routes.
         if !composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(gate::gate_api(router));
         }
         let state = Arc::new(rest::State::new(ctx.client_hub()));
         // Only reads: nothing for the kit registry's claimed-route check.
-        Ok(rest::register_routes(router, openapi, state))
+        Ok(gate::gate_api(rest::register_routes(
+            router, openapi, state,
+        )))
     }
 }
 

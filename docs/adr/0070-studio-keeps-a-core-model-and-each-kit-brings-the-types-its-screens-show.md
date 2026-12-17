@@ -436,9 +436,19 @@ and property marked by its `Layer`, and `DomainModel::contribute` brings in a ki
 layers from the marks of the one stored model today; when the layers are stored apart,
 only the core's side of the port changes.
 
+**Implemented** (2026-12-17, #1203, first slice): **one dormant refusal.** The rule and
+its two codes are the kit ports' `studio_kit_ports::model::TypeAbsence` (studio-kit-ports
+0.2.0), and the core answers it one way on every path that writes domain objects: the
+object routes and `/mutate`, the model's field edits (a dormant type is read-only for its
+administrator too), the domain-object port's writes, and a gear's trusted writes when it
+passes a person's write to a kit's own type on. A gear's writes of a gear's type (held or
+declared open) go on, as ADR-0071 §4 has it (§4). A kit's function gets it as `Refusal::TypeAbsent`; studio-mcp's tool text names the
+code and the kit; Project › Timeline turns read-only when a write is refused for it
+(`docs/design/studio-kits.md` §3.10).
+
 **Pending (#1203):** kit layers stored apart and the effective model computed from them,
-with a test that an upgrade of one kit leaves everything else untouched; one dormant
-refusal across the core and every MCP tool; kit data migrations.
+with a test that an upgrade of one kit leaves everything else untouched; kit data
+migrations; the generic screens beyond the Timeline told of a refused write.
 
 ## Consequences
 

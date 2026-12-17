@@ -13,6 +13,85 @@ kit pins too.
 
 ## [Unreleased]
 
+The next release raises the minor (0.3.0): `runtime::Refusal` gains a
+variant, `TypeAbsent`, and `Refusal` is not `#[non_exhaustive]`, so a kit
+matching it exhaustively has to add an arm. Everything else below is an
+addition: the new modules and the types moved from the core into them are
+new to a kit, and the one new trait method is provided. No pin changes.
+
+The dormant refusal, one across the core, every gear and every MCP tool
+(ADR-0070 Amendment 1, #1203):
+
+- `model::TypeAbsence` (`Dormant` and `NotInstalled`, each naming the type
+  and its kit) with its rule, `TypeAbsence::on_write` and
+  `TypeAbsence::on_read`, and `ModelType::write_refusal` and
+  `ModelType::read_refusal` over the effective model; the codes
+  `DOMAIN_TYPE_DORMANT` and `DOMAIN_TYPE_NOT_INSTALLED`.
+- `runtime::Refusal::TypeAbsent`: a kit's function hands the refusal back
+  and studio-kits answers it as the domain model does. A write the core
+  refuses for a dormant type now reaches a kit's function as this, no
+  longer as `Forbidden(DOMAIN_EDIT_REQUIRED)`. A new variant of a public
+  enum: a kit matching `Refusal` exhaustively adds an arm.
+
+For the Gitea kit's crate (`gitea-kit`, ADR-0090 §1, #1201): a source
+host's driver and the Git spaces it provisions, the connection records
+still the core's:
+
+- `git_host`: the Git-host driver port. `GitHostDriver`, a
+  `connectors::ProviderDriver` that also reads and writes repositories
+  (repositories, issues, pull requests, files, tree, branches, tags,
+  repositories created, CI runs, jobs, logs and artifacts, a file written, a
+  workflow started), each method provided with the core's default;
+  registered with `register_git_host` through the core's
+  `GitHostRegistrar`. What a source host answers, moved from the core's
+  driver contract (which re-exports each where it was): `RemoteRepo`,
+  `RemoteIssue`, `RemotePullRequest`, `RemoteFile`, `RemoteFileList`,
+  `RemoteFileText`, `RepoTree`, `RepoTreeEntry`, `WrittenFile`,
+  `CreatedRepository`, `RemoteWorkflowRun`, `RemoteWorkflowJob`,
+  `RemoteBuildArtifact`, `DownloadTarget`, `DownloadNeedsProxy`, and
+  `NumberRef` and `RefKind` (an issue's parent, moved from the core's
+  reference resolver).
+- `git_space::SpaceCatalogue` and `CatalogueConnection`: the core's
+  connection catalogue as a Git space provider writes through it, every
+  call as studio-connector (its ledger on the platform's root, the
+  platform's connections and secrets, an organization's name and
+  connections, an organization connection created, the organization a
+  caller reaches). Published on the ClientHub by the core's
+  studio-connector.
+- `org::OrgAuthority::may_administer_platform`: whether the caller is a
+  platform administrator, answered by the core's studio-user. A provided
+  method answering `false`, so an authority written before it still builds.
+
+New ports for the Reports kit's crate (`org-reports-kit`, #1201), all
+additions:
+
+- `roadmap`: the roadmap board as the components catalogue reads it, moved
+  from the core's `components_catalog` (which re-exports each item):
+  `RoadmapCatalog` (on the ClientHub, filled by the catalogue), `BoardSource`
+  (the core's `RoadmapSource`), `RoadmapFields` (its `stage` and
+  `commitment` now public), `UnreadBoard` and `unread_boards`,
+  `ComponentValues`, and the pure readings `readiness_of` with
+  `ReferenceReadinessDto`, `ReferenceDemandDto`, `ReferenceAxisDto`, and
+  `group_of`.
+- `objects`: an organization's domain objects as a gear keeps and mirrors
+  them, `OrgObjects` (`upsert`, `list`, `query`, `ensure_type`,
+  `put_objects`, `remove_objects`; on the ClientHub, filled by the core's
+  studio-domain-model); `TypeNeed`, `OwnedObject` and `StoredObject`, moved
+  from the core's `domain_model::port` (which re-exports them).
+- `git`: `RepositoryFiles` and `RepositoryFile`, one file read from a
+  repository through a tenant's connection (filled by the core's
+  studio-connector).
+- `org`: `AliasResolver` and `OrganizationRoster`, the people directory,
+  moved from the core's `user_profile` (which re-exports them; published
+  under `IDENTITY_INSTANCE_ID`).
+- `records`: `keeps_in_model`, whether a gear keeps a kind of its data in the
+  domain model (its `storage.<kind>` setting), and `StoreNotes`, where the
+  core notes it.
+- `gts_inventory`: `GtsSchemas` (collected, with `sets`), `entry`,
+  `TYPES_REGISTRY`, `GRAPH_STORAGE`, `BOOT_FAILS`, `WARN_AND_CONTINUE`: the
+  GTS documents a gear contributes to the offline inventory, moved from the
+  core's `gts_inventory` (which re-exports them).
+
 ## [0.2.0]
 
 The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor

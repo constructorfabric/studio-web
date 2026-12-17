@@ -1,5 +1,7 @@
 //! The Git-connections port a kit's crate uses (`studio_kit_ports::git`),
-//! over the one [`ConnectorService`] of the process.
+//! and the catalogue a Git space provider writes through
+//! (`studio_kit_ports::git_space::SpaceCatalogue`), over the one
+//! [`ConnectorService`] of the process.
 //!
 //! Published on the ClientHub beside the service, so a kit resolves it the
 //! way a core gear resolves `sdk::Connectors`: per use, `None` (an `Err`)
@@ -8,18 +10,72 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use studio_kit_ports::git::{GitConnection, GitConnections, GitSpace, GitSpaces};
-use studio_kit_ports::git_space::GitSpaceProvider;
+use studio_kit_ports::git::{
+    GitConnection, GitConnections, GitSpace, GitSpaces, RepositoryFile, RepositoryFiles,
+};
+use studio_kit_ports::git_space::{CatalogueConnection, GitSpaceProvider, SpaceCatalogue};
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use account_management_sdk::UpsertMetadataRequest;
+use gts::GtsTypeId;
+use toolkit_canonical_errors::CanonicalError;
+
 use super::driver::{ConnectionAuth, ConnectorDriver};
+use super::ownership::PLATFORM_ROOT_TENANT;
 use super::service::ConnectorService;
 
-/// Publish `service` as a kit's [`GitConnections`].
+/// Publish `service` as a kit's [`GitConnections`] and [`RepositoryFiles`].
 pub(super) fn publish(hub: &ClientHub, service: Arc<ConnectorService>) {
+    hub.register::<dyn RepositoryFiles>(Arc::new(ServiceFiles(Arc::clone(&service))));
     hub.register::<dyn GitConnections>(Arc::new(ServiceGit(service)));
+}
+
+/// One file read through a connection, for a kit (the Reports kit's plan).
+struct ServiceFiles(Arc<ConnectorService>);
+
+#[async_trait]
+impl RepositoryFiles for ServiceFiles {
+    async fn check_connection(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+    ) -> anyhow::Result<()> {
+        self.0
+            .named_or_default(ctx, tenant, connection_id, provider)
+            .await
+            .map(|_| ())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn read_file(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+        repository: &str,
+        git_ref: Option<&str>,
+        path: &str,
+    ) -> anyhow::Result<Option<RepositoryFile>> {
+        let repo = super::repository::Repository::open(
+            &self.0,
+            ctx,
+            tenant,
+            connection_id,
+            provider,
+            repository,
+            git_ref,
+        )
+        .await?;
+        Ok(repo.read_file(path).await?.map(|found| RepositoryFile {
+            text: found.text,
+            sha: found.sha,
+        }))
+    }
 }
 
 struct ServiceGit(Arc<ConnectorService>);
@@ -72,6 +128,7 @@ impl GitConnection for OpenGit {
 /// whichever kit provides them ([`GitSpaceProvider`], resolved per call): none
 /// is ready where no kit does.
 pub(super) fn publish_spaces(hub: &Arc<ClientHub>, service: Arc<ConnectorService>) {
+    hub.register::<dyn SpaceCatalogue>(Arc::new(ServiceCatalogue(Arc::clone(&service))));
     hub.register::<dyn GitSpaces>(Arc::new(ServiceSpaces {
         service,
         hub: Arc::clone(hub),
@@ -108,5 +165,143 @@ impl GitSpaces for ServiceSpaces {
             .driver_and_auth(&ctx, org, space.connection_id)
             .await?;
         Ok(Box::new(OpenGit { driver, auth }))
+    }
+}
+
+/// The catalogue a Git space provider writes through (ADR-0090 §1): the
+/// connection records, credstore and `url_guard` stay this gear's, and every
+/// call is made as this gear, after the provider checked the caller.
+struct ServiceCatalogue(Arc<ConnectorService>);
+
+fn catalogue_connection(c: super::service::Connection) -> CatalogueConnection {
+    CatalogueConnection {
+        id: c.id,
+        provider: c.provider,
+        label: c.label,
+        base_url: c.base_url,
+    }
+}
+
+#[async_trait]
+impl SpaceCatalogue for ServiceCatalogue {
+    async fn ledger(&self, type_id: &str) -> anyhow::Result<Option<(serde_json::Value, i64)>> {
+        let ctx = super::service::gear_context(PLATFORM_ROOT_TENANT)?;
+        match self
+            .0
+            .account_management()
+            .get_metadata(&ctx, PLATFORM_ROOT_TENANT, GtsTypeId::new(type_id))
+            .await
+        {
+            Ok(entry) => Ok(Some((entry.value, entry.version))),
+            Err(CanonicalError::NotFound { .. }) => Ok(None),
+            Err(e) => Err(anyhow::anyhow!("account-management: {e}")),
+        }
+    }
+
+    async fn keep_ledger(
+        &self,
+        type_id: &str,
+        value: serde_json::Value,
+        expected_version: Option<i64>,
+    ) -> anyhow::Result<()> {
+        let ctx = super::service::gear_context(PLATFORM_ROOT_TENANT)?;
+        let mut request = UpsertMetadataRequest::new(GtsTypeId::new(type_id), value);
+        if let Some(v) = expected_version {
+            request = request.with_expected_version(v);
+        }
+        self.0
+            .account_management()
+            .upsert_metadata(&ctx, PLATFORM_ROOT_TENANT, request)
+            .await
+            .map(|_| ())
+            .map_err(|e| anyhow::anyhow!("account-management: {e}"))
+    }
+
+    async fn platform_connections(&self) -> anyhow::Result<Vec<CatalogueConnection>> {
+        Ok(self
+            .0
+            .platform_connections()
+            .await?
+            .into_iter()
+            .map(catalogue_connection)
+            .collect())
+    }
+
+    async fn platform_connection(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<Option<(CatalogueConnection, String)>> {
+        Ok(self
+            .0
+            .platform_connection(id)
+            .await?
+            .map(|(c, auth)| (catalogue_connection(c), auth.token)))
+    }
+
+    async fn upsert_platform_connection(
+        &self,
+        id: Uuid,
+        provider: &str,
+        label: &str,
+        base_url: &str,
+        token: &str,
+    ) -> anyhow::Result<()> {
+        self.0
+            .upsert_platform_connection(id, provider, label, base_url, token)
+            .await
+            .map(|_| ())
+    }
+
+    async fn platform_secret(&self, reference: &str) -> anyhow::Result<Option<String>> {
+        self.0.platform_secret(reference).await
+    }
+
+    async fn keep_platform_secret(&self, reference: &str, value: &str) -> anyhow::Result<()> {
+        self.0.keep_platform_secret(reference, value).await
+    }
+
+    async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>> {
+        match self
+            .0
+            .account_management()
+            .get_tenant(&super::service::gear_context(org)?, org)
+            .await
+        {
+            Ok(t) => Ok(Some(t.name)),
+            Err(CanonicalError::NotFound { .. }) => Ok(None),
+            Err(e) => Err(anyhow::anyhow!("cannot read the organization: {e}")),
+        }
+    }
+
+    async fn organization_connections(
+        &self,
+        org: Uuid,
+    ) -> anyhow::Result<Vec<CatalogueConnection>> {
+        Ok(self
+            .0
+            .own_connections_of(org)
+            .await?
+            .into_iter()
+            .map(catalogue_connection)
+            .collect())
+    }
+
+    async fn create_organization_connection(
+        &self,
+        org: Uuid,
+        provider: &str,
+        label: &str,
+        base_url: &str,
+        token: &str,
+    ) -> anyhow::Result<Uuid> {
+        Ok(self
+            .0
+            .create_for_organization(org, provider, label, base_url, token)
+            .await?
+            .id)
+    }
+
+    async fn organization_of(&self, ctx: &SecurityContext, scope: Uuid) -> Option<Uuid> {
+        self.0.organization_of(ctx, scope).await
     }
 }
