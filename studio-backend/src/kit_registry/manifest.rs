@@ -1034,7 +1034,7 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // The installation's own Git (ADR-0090 §1): the Gitea driver and the
     // organizations' Git spaces; a base kit in both editions, which an
     // organization may remove for itself. Vendor code requires it. Its folder
-    // is `kits/gitea/`, its gear a module of this crate from there.
+    // is `kits/gitea/`, its gear the crate in `backend/` (gitea-kit).
     include_str!("../../../kits/gitea/kit.json"),
     // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
     // work on its vendor's code, and the vendor's product shared with

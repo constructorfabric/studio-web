@@ -29,18 +29,19 @@
 //!
 //! The ledger (settings and every request) is one account-management
 //! metadata row on the platform's root, [`GIT_SPACES_METADATA_TYPE`], written
-//! as studio-connector's service identity (the catalogue's client), only
-//! after its rules decided. Its id, the task type, the credstore keys and the
+//! as studio-connector's service identity through the core's catalogue
+//! (`studio_kit_ports::git_space::SpaceCatalogue`), only after its rules
+//! decided. Its id, the task type, the credstore keys and the
 //! connections are those ADR-0087 made (ADR-0090 §9): moving the code into
 //! the kit moved none of them.
 
 mod gitea_admin;
-pub mod model;
+mod model;
 mod prod;
 mod provider;
-pub mod seed;
-pub mod service;
-pub mod task;
+mod seed;
+mod service;
+mod task;
 
 #[cfg(test)]
 mod service_tests;
@@ -64,7 +65,7 @@ pub const PROVISIONER_SECRET_REF: &str = "studio-installation-git-provisioner";
 // anybody's own write. The ledger is written through studio-connector's
 // account-management client, as that gear.
 inventory::submit! {
-    crate::studio_authz_plugin::GearHeldMetadata {
+    studio_kit_ports::access::GearHeldMetadata {
         gear: "studio-connector",
         type_ids: &[GIT_SPACES_METADATA_TYPE],
     }
@@ -83,7 +84,7 @@ fn build(hub: Arc<ClientHub>) -> anyhow::Result<Arc<GitSpaceService>> {
         gitea_admin::http_client()?,
     ));
     let _ = runner.service.set(Arc::downgrade(&service));
-    crate::tasks::sdk::register(Arc::new(task::ProvisionTask(Arc::clone(&service))))?;
+    studio_kit_ports::tasks::register(Arc::new(task::ProvisionTask(Arc::clone(&service))))?;
     Ok(service)
 }
 

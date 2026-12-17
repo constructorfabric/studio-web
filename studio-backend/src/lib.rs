@@ -31,10 +31,6 @@ mod domain_model; // store the Studio domain model as GTS types in the graph; cr
 mod environments;
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
-// The Gitea kit's gear: the Gitea driver and Git spaces on Gitea, from the
-// kit's own folder (ADR-0090 §1, `kits_layout`).
-#[path = "../../kits/gitea/backend/gitea/mod.rs"]
-mod gitea;
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
 mod gts_inventory; // every GTS document the assembly registers, built offline for the drift test

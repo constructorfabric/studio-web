@@ -19,7 +19,7 @@
 //! order they go in is provider-independent — so the composition lives in the
 //! service, where it can be read and tested without a provider at all.
 
-use super::references::{NumberRef, ReferenceSyntax};
+use super::references::ReferenceSyntax;
 use super::url_guard::HostRule;
 use async_trait::async_trait;
 
@@ -33,6 +33,14 @@ pub fn platform_auth(options: &std::collections::BTreeMap<String, String>) -> bo
 
 pub use studio_kit_ports::connectors::{
     ConnectionAuth, ConnectorCategory, DriverCheck, DriverIdentity,
+};
+/// What a source host answers, moved to the Git-host driver port
+/// (`studio_kit_ports::git_host`) so a kit's crate brings a source host's
+/// driver (the Gitea kit's, ADR-0090 §1); re-exported where it always was.
+pub use studio_kit_ports::git_host::{
+    CreatedRepository, DownloadNeedsProxy, DownloadTarget, RemoteBuildArtifact, RemoteFile,
+    RemoteFileList, RemoteFileText, RemoteIssue, RemotePullRequest, RemoteRepo, RemoteWorkflowJob,
+    RemoteWorkflowRun, RepoTree, RepoTreeEntry, WrittenFile,
 };
 
 /// The credential one call is made with ([`ConnectorDriver::access_token`]).
@@ -48,80 +56,6 @@ pub struct SignedIn {
     pub stored: String,
     /// The credential the connection is tested with right away.
     pub token: String,
-}
-
-/// One repository as the provider describes it.
-#[derive(Debug, Clone)]
-pub struct RemoteRepo {
-    /// Provider-native id, stringified (GitLab numeric, GitHub node id).
-    pub id: String,
-    /// Short name — the default directory name inside a workspace.
-    pub name: String,
-    /// Namespaced path, e.g. `hypotheses/hypothesis-workspace`.
-    pub full_path: String,
-    /// HTTPS clone URL as advertised by the provider.
-    pub clone_url: String,
-    pub default_branch: Option<String>,
-    pub description: Option<String>,
-    /// `private` | `internal` | `public` when the provider reports it.
-    pub visibility: Option<String>,
-}
-
-/// One issue as the provider describes it. Provider-native ids are stringified
-/// so the ingest can key GTS instances on them stably across syncs.
-#[derive(Debug, Clone)]
-pub struct RemoteIssue {
-    /// Provider-native id, stringified.
-    pub id: String,
-    /// Human-facing number within the repository (`#42`).
-    pub number: i64,
-    pub title: String,
-    /// `open` | `closed` as the provider reports it.
-    pub state: String,
-    /// Login of the author, when the provider exposes it.
-    pub author: Option<String>,
-    pub body: Option<String>,
-    pub url: Option<String>,
-    /// RFC 3339 timestamps, passed through verbatim.
-    pub created_at: Option<String>,
-    pub updated_at: Option<String>,
-    pub labels: Vec<String>,
-    /// The work item this one is part of (a sub-issue's parent, an epic),
-    /// when the provider says.
-    pub parent: Option<NumberRef>,
-    /// The iteration it is planned into, by name: a milestone, a sprint, a
-    /// fix version.
-    pub iteration: Option<String>,
-}
-
-/// One file (or directory) entry in a repository tree, as the provider
-/// describes it. Produced from a recursive tree listing — no file content, just
-/// the shape of the repo — so the ingest can turn each path into a File node.
-#[derive(Debug, Clone)]
-pub struct RemoteFile {
-    /// Repo-relative path, e.g. `src/main.rs`.
-    pub path: String,
-    /// Provider blob/tree sha, stringified — the stable key for the GTS
-    /// instance (content-addressed, so it changes only when the file does).
-    pub sha: String,
-    /// `true` for a directory (tree), `false` for a file (blob).
-    pub is_dir: bool,
-    /// Size in bytes for blobs, when the provider reports it.
-    pub size: Option<i64>,
-}
-
-/// A repository's files as the provider listed them, and whether that is all
-/// of them.
-///
-/// The flag is what lets a sync forget a file the repository no longer has. A
-/// listing the provider cut short looks exactly like a repository that lost
-/// its tail, and forgetting on it would delete files that are still there, so
-/// a reader has to be able to tell the two apart.
-#[derive(Debug, Clone, Default)]
-pub struct RemoteFileList {
-    pub files: Vec<RemoteFile>,
-    /// Whether the provider truncated the tree for a very large repository.
-    pub truncated: bool,
 }
 
 /// A pull request opened for a published change — or the one that was already
@@ -142,84 +76,12 @@ pub struct CreatedIssue {
     pub url: Option<String>,
 }
 
-/// The result of writing one file into a repository.
-///
-/// Reported back so the caller can link to what it just published and can tell
-/// a first publish from a subsequent one without asking the provider again.
-#[derive(Debug, Clone)]
-pub struct WrittenFile {
-    /// Repo-relative path actually written.
-    pub path: String,
-    /// Branch the commit landed on, as the provider resolved it (the
-    /// repository default when the caller named none).
-    pub branch: Option<String>,
-    /// Blob sha after the write.
-    pub sha: String,
-    /// The commit the write produced, when the provider reports it.
-    pub commit: Option<String>,
-    /// Browser URL for the file, when the provider gives one.
-    pub url: Option<String>,
-    /// False when the file did not exist before this call.
-    pub updated: bool,
-}
-
-/// One text file read at a ref, and the blob it was.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoteFileText {
-    pub text: String,
-    /// Blob sha, when the provider reports it.
-    pub sha: Option<String>,
-}
-
 /// One file of a multi-file commit.
 #[derive(Debug, Clone)]
 pub struct FileToWrite {
     /// Repo-relative path.
     pub path: String,
     pub content: String,
-}
-
-/// A repository created through a connection.
-#[derive(Debug, Clone)]
-pub struct CreatedRepository {
-    /// `owner/name`.
-    pub full_name: String,
-    pub html_url: String,
-    pub default_branch: String,
-}
-
-/// One pull/merge request as the provider describes it.
-#[derive(Debug, Clone, Default)]
-pub struct RemotePullRequest {
-    pub id: String,
-    pub number: i64,
-    pub title: String,
-    /// `open` | `closed` | `merged`, normalized by the driver.
-    pub state: String,
-    pub author: Option<String>,
-    pub body: Option<String>,
-    pub url: Option<String>,
-    pub source_branch: Option<String>,
-    pub target_branch: Option<String>,
-    pub merged: bool,
-    pub created_at: Option<String>,
-    pub updated_at: Option<String>,
-    /// Whether the author marked it as not ready for review, or `None` when
-    /// the provider does not say.
-    pub draft: Option<bool>,
-    /// Logins asked to review it and not yet answered. GitHub drops a login
-    /// from this list when its review arrives and puts it back when review is
-    /// asked for again, so the list is "still owed", not "ever asked".
-    pub requested_reviewers: Vec<String>,
-    /// Teams asked to review it, by name, for the same reason: a team is
-    /// owed a review until one of its members gives it.
-    pub requested_teams: Vec<String>,
-    /// Logins it is assigned to.
-    pub assignees: Vec<String>,
-    /// The commit at the head of its source branch.
-    pub head_sha: Option<String>,
-    /// The commit its merge made on the target branch; `None` until merged.
-    pub merge_sha: Option<String>,
 }
 
 /// One reviewer's standing on a pull request: the last thing they said.
@@ -303,53 +165,6 @@ pub struct RemoteCommit {
     pub committed_at: Option<String>,
 }
 
-/// One CI run on a repository: one run of one workflow, on one commit
-/// (ADR-0045). Keyed by the provider's run id; a re-run is the same run with
-/// a higher `attempt`.
-#[derive(Debug, Clone, Default)]
-pub struct RemoteWorkflowRun {
-    pub id: i64,
-    /// The workflow's name (`Studio Delivery`).
-    pub workflow: String,
-    /// The workflow's file (`.github/workflows/studio-delivery.yml`).
-    pub workflow_path: Option<String>,
-    /// What the run shows as its title: the commit subject, a PR title.
-    pub title: Option<String>,
-    /// What started it: `push`, `pull_request`, `workflow_dispatch`, …
-    pub event: Option<String>,
-    pub branch: Option<String>,
-    pub sha: String,
-    /// `queued`, `in_progress`, `completed`, …
-    pub status: Option<String>,
-    /// For a completed run: `success`, `failure`, `cancelled`, `skipped`, …
-    pub conclusion: Option<String>,
-    /// Who started it.
-    pub actor: Option<String>,
-    pub url: Option<String>,
-    pub run_number: Option<i64>,
-    pub attempt: Option<i64>,
-    pub created_at: Option<String>,
-    pub started_at: Option<String>,
-    pub updated_at: Option<String>,
-}
-
-/// A file a CI run uploaded and kept: a build's output, retained by the
-/// provider until `expires_at`. The bytes stay with the provider.
-#[derive(Debug, Clone, Default)]
-pub struct RemoteBuildArtifact {
-    pub id: i64,
-    pub name: String,
-    pub size_in_bytes: Option<i64>,
-    /// The provider dropped it: listed, no longer downloadable.
-    pub expired: bool,
-    pub created_at: Option<String>,
-    pub expires_at: Option<String>,
-    /// The run that uploaded it ([`RemoteWorkflowRun::id`]).
-    pub run_id: Option<i64>,
-    pub branch: Option<String>,
-    pub sha: Option<String>,
-}
-
 /// A release of a repository: a tag with notes and the files attached to it.
 #[derive(Debug, Clone, Default)]
 pub struct RemoteRelease {
@@ -374,37 +189,6 @@ pub struct RemoteReleaseAsset {
     pub download_count: Option<i64>,
 }
 
-/// What a download link is asked for: a CI run's artifact or a release's
-/// asset, by the provider's id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DownloadTarget {
-    BuildArtifact(i64),
-    ReleaseAsset(i64),
-}
-
-/// Why a provider gives no download link for a file it does have: it serves
-/// the file itself rather than through a signed link (a GitLab with its
-/// artifacts on local storage). The caller then fetches it with
-/// [`ConnectorDriver::download`], on the connection's credential, and
-/// streams it on: the credential never reaches the browser.
-#[derive(Debug, Clone)]
-pub struct DownloadNeedsProxy {
-    pub provider: &'static str,
-}
-
-impl std::fmt::Display for DownloadNeedsProxy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} serves this file itself rather than through a signed link; Studio \
-             downloads it on the caller's behalf",
-            self.provider
-        )
-    }
-}
-
-impl std::error::Error for DownloadNeedsProxy {}
-
 /// One CI workflow of a repository: what the sync reads its runs by. Its
 /// name comes with every run.
 #[derive(Debug, Clone, Default)]
@@ -412,44 +196,6 @@ pub struct RemoteWorkflow {
     pub id: i64,
     /// `active`, or why it does not run (`disabled_manually`, …).
     pub state: Option<String>,
-}
-
-/// One job of a CI run's latest attempt (`build-backend`, `test-prototype`):
-/// what a run's single result does not say — which part of it failed, and at
-/// which step.
-#[derive(Debug, Clone, Default)]
-pub struct RemoteWorkflowJob {
-    pub id: i64,
-    pub name: String,
-    /// `queued`, `in_progress`, `completed`, …
-    pub status: Option<String>,
-    /// For a completed job: `success`, `failure`, `skipped`, …
-    pub conclusion: Option<String>,
-    /// The first step that failed, when one did.
-    pub failed_step: Option<String>,
-    pub started_at: Option<String>,
-    pub completed_at: Option<String>,
-    pub url: Option<String>,
-}
-
-/// A repository tree read at a ref, for the knowledge-graph sync.
-#[derive(Debug, Clone)]
-pub struct RepoTree {
-    /// The ref the tree was actually read at (default branch when none asked).
-    pub git_ref: String,
-    /// Every entry (files and directories) in the tree.
-    pub entries: Vec<RepoTreeEntry>,
-    /// Whether the provider truncated the tree for a very large repository.
-    pub truncated: bool,
-}
-
-/// One entry of a [`RepoTree`].
-#[derive(Debug, Clone)]
-pub struct RepoTreeEntry {
-    /// Repo-relative path.
-    pub path: String,
-    /// `true` for a directory (tree), `false` for a file (blob).
-    pub is_dir: bool,
 }
 
 /// A contributor to a repository, for the knowledge-graph sync.

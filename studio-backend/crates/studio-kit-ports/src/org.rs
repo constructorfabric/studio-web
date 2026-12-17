@@ -167,4 +167,14 @@ pub trait OrgAuthority: Send + Sync + 'static {
     async fn may_use(&self, ctx: &SecurityContext, org_id: Uuid, privilege: &str) -> bool {
         self.may_administer(ctx, org_id, privilege).await
     }
+
+    /// Is the caller a platform administrator: does their person hold a
+    /// membership of the platform's root? One spelling of the rule, the
+    /// core's studio-user's, for a kit deciding what only a platform
+    /// administrator may (a Git space's approval). Provided as `false`, so an
+    /// authority written before it still builds and admits nobody.
+    async fn may_administer_platform(&self, ctx: &SecurityContext) -> bool {
+        let _ = ctx;
+        false
+    }
 }

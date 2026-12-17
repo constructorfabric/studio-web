@@ -1,10 +1,9 @@
 # Gitea Connector Plugin: what Gearbox needs to place it in a product.
 #
-# Projected from #[toolkit::gear] in kits/gitea/backend/gitea/plugin/mod.rs, so not written here: the id,
-# the capabilities, the co-located dependencies. The Gitea kit's gear is a
-# module of the one cf-studio-backend crate, declared by `#[path]` from the
-# kit's folder (kits_layout); `attr` names the file the attribute is in, from
-# the crate's root.
+# Projected from #[toolkit::gear] in src/plugin/mod.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is in the Gitea
+# kit's own crate, gitea-kit (#1201); `attr` names the file the attribute is
+# in, from the crate's root.
 
 gear(
     maturity = "preview",
@@ -13,10 +12,10 @@ gear(
     category = "core-platform-integration",
     visibility = "internal",
     package = cargo(
-        crate_name = "cf-studio-backend",
-        lib = "cf_studio_backend",
-        path = "../../../../../studio-backend",
-        attr = "../kits/gitea/backend/gitea/plugin/mod.rs",
+        crate_name = "gitea-kit",
+        lib = "gitea_kit",
+        path = "../..",
+        attr = "src/plugin/mod.rs",
     ),
     implements = "cf.studio.connector.plugin.v1~",
     # The vendor studio-connector selects drivers by, and the priority among

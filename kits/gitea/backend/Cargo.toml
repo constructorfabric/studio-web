@@ -1,0 +1,50 @@
+# The Gitea kit's backend (ADR-0090 §1, #1201): the Gitea connector driver
+# with its CI half, the plugin gear `gitea-connector-plugin`, and the
+# organizations' Git spaces on the installation's Gitea.
+#
+# A crate of its own, as the other kits' are: it depends on the kits' ports
+# (`studio-kit-ports`) and on external crates only, never on
+# cf-studio-backend. Its driver is a source host through the Git-host driver
+# port (`studio_kit_ports::git_host`); its Git spaces fill the core's port
+# (`studio_kit_ports::git_space::GitSpaceProvider`) and write through the
+# core's connection catalogue (`git_space::SpaceCatalogue`), which stays the
+# core's. Until the kit has its own repository the Studio backend links it
+# by path (studio-backend/Cargo.toml, src/registered_gears.rs) and its
+# Cargo.lock records every version this crate resolves to. A path dependency
+# that is not a workspace member gets no dev-dependencies resolved, so what
+# its tests use (axum, for a fake Gitea) is a dependency here.
+[package]
+name = "gitea-kit"
+description = "Constructor Studio Gitea kit: the installation's own Git, its connector driver with Gitea Actions, and organizations' Git spaces"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "gitea_kit"
+doctest = false
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+hex = "0.4"
+inventory = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+# The gear its plugin gear depends on (`#[toolkit::gear(deps = [types_registry])]`
+# names it as a crate), at the version the Studio backend links.
+types_registry = { package = "cf-gears-types-registry", version = "=0.9.0" }

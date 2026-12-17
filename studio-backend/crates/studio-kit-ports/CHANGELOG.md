@@ -223,6 +223,35 @@ For the Project Git kit's crate (`project-git-kit`, the studio-git gear):
   `push_listeners`, who looks again at a project after a push.
 - `gate`: the one above; its users name `gate::gate_api`.
 
+For the Gitea kit's crate (`gitea-kit`, ADR-0090 §1, #1201): a source
+host's driver and the Git spaces it provisions, the connection records
+still the core's:
+
+- `git_host`: the Git-host driver port. `GitHostDriver`, a
+  `connectors::ProviderDriver` that also reads and writes repositories
+  (repositories, issues, pull requests, files, tree, branches, tags,
+  repositories created, CI runs, jobs, logs and artifacts, a file written, a
+  workflow started), each method provided with the core's default;
+  registered with `register_git_host` through the core's
+  `GitHostRegistrar`. What a source host answers, moved from the core's
+  driver contract (which re-exports each where it was): `RemoteRepo`,
+  `RemoteIssue`, `RemotePullRequest`, `RemoteFile`, `RemoteFileList`,
+  `RemoteFileText`, `RepoTree`, `RepoTreeEntry`, `WrittenFile`,
+  `CreatedRepository`, `RemoteWorkflowRun`, `RemoteWorkflowJob`,
+  `RemoteBuildArtifact`, `DownloadTarget`, `DownloadNeedsProxy`, and
+  `NumberRef` and `RefKind` (an issue's parent, moved from the core's
+  reference resolver).
+- `git_space::SpaceCatalogue` and `CatalogueConnection`: the core's
+  connection catalogue as a Git space provider writes through it, every
+  call as studio-connector (its ledger on the platform's root, the
+  platform's connections and secrets, an organization's name and
+  connections, an organization connection created, the organization a
+  caller reaches). Published on the ClientHub by the core's
+  studio-connector.
+- `org::OrgAuthority::may_administer_platform`: whether the caller is a
+  platform administrator, answered by the core's studio-user. A provided
+  method answering `false`, so an authority written before it still builds.
+
 ## [0.1.0]
 
 The first release (#1158, #1180, #1200). Pins `cf-gears-toolkit-security`

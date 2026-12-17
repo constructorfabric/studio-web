@@ -10,6 +10,11 @@
 //! span is not a mention, and a number nobody can place stays a mention the
 //! ingest leaves without an edge.
 
+/// An item named by its number and which kind it is: the Git-host driver
+/// port's (`studio_kit_ports::git_host`), where a source host's issue names
+/// its parent; re-exported here, where the resolver makes them.
+pub use studio_kit_ports::git_host::{NumberRef, RefKind};
+
 /// How a provider's text names an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReferenceSyntax {
@@ -42,39 +47,6 @@ impl Relation {
             Relation::Closes => "closes",
             Relation::References => "references",
         }
-    }
-}
-
-/// Which kind of item a mention names, where the syntax says.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RefKind {
-    /// The syntax does not say: on GitHub an issue and a pull request share
-    /// one sequence of numbers, so the number alone is the item.
-    #[default]
-    Any,
-    /// A work item (`#42` on GitLab).
-    Issue,
-    /// A change request (`!42` on GitLab).
-    ChangeRequest,
-}
-
-/// An item named by its number, in its repository, or in the one the text
-/// belongs to when `repo` is `None`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct NumberRef {
-    /// `owner/repo` (or `group/subgroup/repo`), as the text wrote it.
-    pub repo: Option<String>,
-    pub number: i64,
-    /// Whether the text said it is an issue or a change request.
-    pub kind: RefKind,
-}
-
-impl NumberRef {
-    /// Whether this names an item of `repo_full_path`.
-    pub fn is_in(&self, repo_full_path: &str) -> bool {
-        self.repo
-            .as_deref()
-            .is_none_or(|r| r.eq_ignore_ascii_case(repo_full_path))
     }
 }
 

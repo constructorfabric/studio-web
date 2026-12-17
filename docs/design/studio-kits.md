@@ -1330,27 +1330,39 @@ Product page's Gears composition overview stays `project-product`'s.
 
 ### 3.19 The Gitea kit
 
-ADR-0090 phase 2. `kits/gitea/`: `kit.json` and the gear module `gitea`
-(`backend/gitea/`, declared by `#[path]` in `lib.rs`: a module of
-cf-studio-backend from the kit's folder, `kits_layout`, not a crate of its
-own, because the driver contract and the connection catalogue it writes
-through are not ports yet). A base kit in both editions, at organization
+ADR-0090 phase 2. `kits/gitea/`: `kit.json` and the crate `gitea-kit`
+(`backend/`), on `studio-kit-ports` and external crates only, like the other
+kits' crates (#1201); the Studio backend links it by path. It reaches the
+core through three ports: its driver is a source host through the Git-host
+driver port (`studio_kit_ports::git_host::GitHostDriver`, registered with
+`register_git_host`, which studio-connector answers as one of its own
+source hosts, `connectors::plugin::KitGitHost`); what it writes into the
+core's catalogue goes through `git_space::SpaceCatalogue`; and whether the
+caller is a platform administrator is `org::OrgAuthority::
+may_administer_platform`. A base kit in both editions, at organization
 level, which an organization administrator may remove for that organization
 alone (`organization_removable`). It requires no kit; `vendor-code`
 requires it (ADR-0090 §2), so installing Vendor code where it does not apply
 is refused with `KIT_REQUIRES_KIT`, and removing it where Vendor code applies
 with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
 
-- **The plugin gear** `gitea-connector-plugin` (`plugin/`), registered as a
-  `KitGear` of `gitea`: it does not start where the kit is switched off. It
+- **The plugin gear** `gitea-connector-plugin` (`src/plugin/`), registered as
+  a `KitGear` of `gitea`: it does not start where the kit is switched off. It
   registers the Gitea driver (`driver.rs`, with its CI half) under
   studio-connector's plugin point, under the plugin id it always had
-  (`connectors::gts::GITEA_INSTANCE_ID`, ADR-0090 §9), and starts Git spaces.
+  (`gitea_kit::INSTANCE_ID`, equal to the core's
+  `connectors::gts::GITEA_INSTANCE_ID` by a test there, ADR-0090 §9), and
+  starts Git spaces.
 - **Git spaces behind a port**: `git_space/` is what a Git space is on Gitea
   (ADR-0087): the ledger row `cf.studio.connector.git_spaces.v1`, the
   `connector.git_space_provision` task, the Gitea admin calls, the seed of
   the installation Git from the deployment's Secret. It is published on the
-  ClientHub as `studio_kit_ports::git_space::GitSpaceProvider`. The core's
+  ClientHub as `studio_kit_ports::git_space::GitSpaceProvider`. The ledger,
+  the installation Git connection, the provisioning token and an
+  organization's connection are written through the core's catalogue
+  (`SpaceCatalogue`, published by studio-connector's `kit_git.rs`), as
+  studio-connector: the connection records, credstore and `url_guard` stay
+  the core's (ADR-0090 §1). The core's
   routes (`/studio-connector/v1/git-space*`), MCP tools (`git_space_*`),
   Inbox item and the Connections and Admin screens stay the core's and ask
   that port per call: with no provider, or where the provider's kit does not
@@ -1362,7 +1374,10 @@ with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
   the organization's `ci` setting (`organizations::ci`) names no kit; a value
   no linked kit brings is never available.
 - **What the core still names**: the plugin's GTS id and the source-host
-  driver ids (`connectors::source_driver_ids`), as for every source host.
+  driver ids (`connectors::source_driver_ids`), as for every source host,
+  and, in tests only, the crate (`gitea_kit::GiteaDriver` in the address
+  rules' test, `GIT_SPACES_METADATA_TYPE` in the gear-held documents'
+  tests, the id's equality).
 
 ### 3.20 The delivery kit's folder
 

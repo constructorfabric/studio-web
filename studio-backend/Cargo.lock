@@ -2701,6 +2701,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "gears-matcher-kit",
+ "gitea-kit",
  "gts",
  "hex",
  "http-body-util",
@@ -4009,6 +4010,30 @@ checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
 dependencies = [
  "color_quant",
  "weezl",
+]
+
+[[package]]
+name = "gitea-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "hex",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

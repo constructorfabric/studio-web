@@ -639,6 +639,12 @@ impl OrgAuthority for IdentityService {
     async fn may_dispose(&self, ctx: &SecurityContext, org_id: uuid::Uuid) -> bool {
         IdentityService::may_dispose(self, ctx, org_id).await
     }
+
+    async fn may_administer_platform(&self, ctx: &SecurityContext) -> bool {
+        IdentityService::is_platform_admin(self, &ctx.subject_id().to_string())
+            .await
+            .unwrap_or(false)
+    }
 }
 
 #[async_trait]
