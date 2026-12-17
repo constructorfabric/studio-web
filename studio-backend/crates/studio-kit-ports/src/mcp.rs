@@ -351,6 +351,31 @@ fn violations(v: &Value) -> Option<String> {
     (!said.is_empty()).then(|| said.join("; "))
 }
 
+/// A type not installed where the call acts (ADR-0070 §4): the not-found's
+/// resource is `DOMAIN_TYPE_NOT_INSTALLED:<kit>`, which its `detail` does not
+/// repeat. Said first, as `KIT_NOT_INSTALLED (kit k)` is, so an agent reads
+/// the code and the kit to install (`kits_describe`). A dormant type's
+/// refusal is a violation and says its code already.
+fn with_type_absence(body: &str, said: String) -> String {
+    const CODE: &str = crate::model::DOMAIN_TYPE_NOT_INSTALLED;
+    if said.contains(CODE) {
+        return said;
+    }
+    let Some(at) = body.find(&format!("{CODE}:")) else {
+        return said;
+    };
+    let kit: String = body[at + CODE.len() + 1..]
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if kit.is_empty() {
+        format!("{CODE}: {said}")
+    } else {
+        format!("{CODE} (kit {kit}): {said}")
+    }
+}
+
 /// A route's refusal, in the words the route used: a failed precondition's
 /// violations, else the problem's `detail` and its field violations when it
 /// has them, the body as it came otherwise.
@@ -379,6 +404,7 @@ fn refusal(status: u16, body: &str) -> String {
             )
         })
         .unwrap_or_else(|| body.trim().to_owned());
+    let said = with_type_absence(body, said);
     let mut said: String = said.chars().take(MAX_ERROR_CHARS).collect();
     if said.is_empty() {
         said = "no detail".to_owned();
@@ -743,6 +769,29 @@ mod tests {
             "Studio answered 502: gateway down"
         );
         assert_eq!(refusal(500, ""), "Studio answered 500: no detail");
+    }
+
+    #[test]
+    fn a_type_not_installed_says_its_code_and_kit_and_a_dormant_one_its_violation() {
+        let body = serde_json::json!({
+            "title": "Not Found",
+            "detail": "`report` comes with kit `org-reports`, which is not installed in this organization",
+            "context": {"resource_type": "DOMAIN_TYPE_NOT_INSTALLED:org-reports"}
+        });
+        assert_eq!(
+            refusal(404, &body.to_string()),
+            "Studio answered 404: DOMAIN_TYPE_NOT_INSTALLED (kit org-reports): `report` comes with \
+             kit `org-reports`, which is not installed in this organization"
+        );
+        let dormant = serde_json::json!({
+            "detail": "Operation precondition not met",
+            "context": {"violations": [{"type": "DOMAIN_TYPE_DORMANT", "subject": "org-reports",
+                "description": "`report` was left by kit `org-reports`"}]}
+        });
+        assert_eq!(
+            refusal(400, &dormant.to_string()),
+            "Studio answered 400: DOMAIN_TYPE_DORMANT: `report` was left by kit `org-reports`"
+        );
     }
 
     #[test]

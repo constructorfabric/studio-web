@@ -52,7 +52,7 @@ pub use super::installed::Refusal;
 /// The REST answer to a [`Refusal`], with the codes a client branches on:
 /// the one a kit's routes give, as studio-kits' own do.
 pub use super::rest::refused;
-use crate::domain_model::port::{DomainObjects, is_refusal, kit_entity_id};
+use crate::domain_model::port::{DomainObjects, is_refusal, kit_entity_id, type_absence};
 use crate::org_scope::OrgAccess;
 use studio_kit_ports::runtime as port;
 /// A started kit function's routes: the port's, so a function in the core
@@ -386,6 +386,7 @@ impl From<port::Refusal> for Refusal {
                 Self::Precondition(subject, detail, kind)
             }
             port::Refusal::Internal(e) => Self::Internal(e),
+            port::Refusal::TypeAbsent(absence) => Self::TypeAbsent(absence),
             // Answered already; never reached through `port_refused`.
             port::Refusal::Answered(e) => Self::Internal(anyhow::anyhow!("{e:?}")),
         }
@@ -404,6 +405,7 @@ fn to_port(r: Refusal) -> port::Refusal {
             port::Refusal::Precondition(subject, detail, kind)
         }
         Refusal::Internal(e) => port::Refusal::Internal(e),
+        Refusal::TypeAbsent(absence) => port::Refusal::TypeAbsent(absence),
         other => port::Refusal::Answered(refused(other)),
     }
 }
@@ -416,13 +418,26 @@ pub fn port_refused(r: port::Refusal) -> toolkit_canonical_errors::CanonicalErro
     }
 }
 
-/// A write the domain model refused: the PDP's refusal is a 403, anything
-/// else a failure.
+/// A write the domain model refused: a type not in use here (dormant, or
+/// its kit not installed) is the domain model's own refusal, the same code
+/// as over its REST and MCP (ADR-0070 Amendment 1); the PDP's refusal is a
+/// 403; anything else a failure.
 fn write_refusal(e: anyhow::Error) -> port::Refusal {
-    if is_refusal(&e) {
+    if let Some(absence) = type_absence(&e) {
+        port::Refusal::TypeAbsent(absence.clone())
+    } else if is_refusal(&e) {
         port::Refusal::Forbidden(port::DOMAIN_EDIT_REQUIRED)
     } else {
         port::Refusal::Internal(e)
+    }
+}
+
+/// A read the domain model refused for the type itself: its refusal, else a
+/// failure.
+fn read_refusal(e: anyhow::Error) -> port::Refusal {
+    match type_absence(&e) {
+        Some(absence) => port::Refusal::TypeAbsent(absence.clone()),
+        None => port::Refusal::Internal(e),
     }
 }
 
@@ -496,7 +511,7 @@ impl port::KitObjects for PortObjects {
                 &scope.project().to_string(),
             )
             .await
-            .map_err(port::Refusal::Internal)?;
+            .map_err(read_refusal)?;
         Ok(rows
             .into_iter()
             .map(|r| port::KitObject {

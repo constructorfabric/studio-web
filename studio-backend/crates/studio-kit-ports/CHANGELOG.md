@@ -83,6 +83,20 @@ The domain-model port (#1200), shaped for ADR-0070's layered model:
   layer of the installed version, exactly as its manifest records it, is
   brought in; anything else is refused with `KIT_LAYER_MISMATCH`.
 
+The dormant refusal, one across the core, every gear and every MCP tool
+(ADR-0070 Amendment 1, #1203):
+
+- `model::TypeAbsence` (`Dormant` and `NotInstalled`, each naming the type
+  and its kit) with its rule, `TypeAbsence::on_write` and
+  `TypeAbsence::on_read`, and `ModelType::write_refusal` and
+  `ModelType::read_refusal` over the effective model; the codes
+  `DOMAIN_TYPE_DORMANT` and `DOMAIN_TYPE_NOT_INSTALLED`.
+- `runtime::Refusal::TypeAbsent`: a kit's function hands the refusal back
+  and studio-kits answers it as the domain model does. A write the core
+  refuses for a dormant type now reaches a kit's function as this, no
+  longer as `Forbidden(DOMAIN_EDIT_REQUIRED)`. A new variant of a public
+  enum: a kit matching `Refusal` exhaustively adds an arm.
+
 For the Dependency map kit (#1220), which reads a project's repositories
 whole, not one file at a time:
 

@@ -980,6 +980,7 @@ async fn installed_entries(
 
 pub fn refused(refusal: Refusal) -> CanonicalError {
     match refusal {
+        Refusal::TypeAbsent(absence) => crate::domain_model::port::absence_problem(&absence),
         Refusal::Forbidden(reason) => KitRegistryError::permission_denied()
             .with_reason(reason)
             .create(),

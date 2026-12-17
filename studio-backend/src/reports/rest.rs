@@ -744,7 +744,12 @@ async fn sync_report_plan(
         .mirror(&ctx, k.id)
         .await
         .map(Json)
-        .map_err(|e| internal(format!("{e:#}")))
+        // A mirrored type not in use here is refused as the domain model
+        // refuses it (ADR-0070 §4), not as a failure.
+        .map_err(|e| match crate::domain_model::port::type_absence(&e) {
+            Some(absence) => crate::domain_model::port::absence_problem(absence),
+            None => internal(format!("{e:#}")),
+        })
 }
 
 async fn update_report_plan_lanes(

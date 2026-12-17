@@ -22,6 +22,7 @@ use std::sync::Arc;
 use axum::extract::{Path, Query};
 use axum::{Extension, Router};
 use serde_json::Value;
+use studio_kit_ports::model::{DOMAIN_TYPE_DORMANT, DOMAIN_TYPE_NOT_INSTALLED, TypeAbsence};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
@@ -79,17 +80,26 @@ fn access_problem(e: &anyhow::Error) -> Option<CanonicalError> {
         super::access::AccessError::Held(_) => StudioDomainModelError::permission_denied()
             .with_reason("DOMAIN_OBJECT_HELD_BY_GEAR")
             .create(),
-        e @ super::access::AccessError::Dormant { kit, .. } => {
-            StudioDomainModelError::failed_precondition()
-                .with_precondition_violation(kit.clone(), e.to_string(), "DOMAIN_TYPE_DORMANT")
-                .create()
-        }
-        e @ super::access::AccessError::NotInstalled { kit, .. } => {
-            StudioDomainModelError::not_found(e.to_string())
-                .with_resource(format!("DOMAIN_TYPE_NOT_INSTALLED:{kit}"))
-                .create()
-        }
+        super::access::AccessError::Absent(absence) => absence_problem(absence),
     })
+}
+
+/// The REST answer to a type not in use here (ADR-0070 §4, Amendment 1), the
+/// same from every gear that refuses it (`port::absence_problem`): a failed
+/// precondition with `DOMAIN_TYPE_DORMANT` naming the kit for a write to a
+/// dormant type, a not-found whose resource is `DOMAIN_TYPE_NOT_INSTALLED:<kit>`
+/// for a type the caller's organization does not have installed.
+pub fn absence_problem(absence: &TypeAbsence) -> CanonicalError {
+    match absence {
+        TypeAbsence::Dormant { kit, .. } => StudioDomainModelError::failed_precondition()
+            .with_precondition_violation(kit.clone(), absence.to_string(), DOMAIN_TYPE_DORMANT)
+            .create(),
+        TypeAbsence::NotInstalled { kit, .. } => {
+            StudioDomainModelError::not_found(absence.to_string())
+                .with_resource(format!("{DOMAIN_TYPE_NOT_INSTALLED}:{kit}"))
+                .create()
+        }
+    }
 }
 
 async fn require_model_authority(ctx: &SecurityContext, handle: &Handle) -> ApiResult<()> {
@@ -1227,9 +1237,11 @@ async fn add_field(
         )
         .await
         .map_err(|e| {
-            StudioDomainModelError::invalid_argument()
-                .with_constraint(format!("{e:#}"))
-                .create()
+            access_problem(&e).unwrap_or_else(|| {
+                StudioDomainModelError::invalid_argument()
+                    .with_constraint(format!("{e:#}"))
+                    .create()
+            })
         })?;
     let (entity, version) = entity;
     Ok(Json(AddFieldResponse { entity, version }))
@@ -1258,9 +1270,11 @@ async fn edit_field(
         )
         .await
         .map_err(|e| {
-            StudioDomainModelError::invalid_argument()
-                .with_constraint(format!("{e:#}"))
-                .create()
+            access_problem(&e).unwrap_or_else(|| {
+                StudioDomainModelError::invalid_argument()
+                    .with_constraint(format!("{e:#}"))
+                    .create()
+            })
         })?;
     Ok(Json(EditFieldResponse {
         entity: edited.entity,
@@ -1729,11 +1743,10 @@ async fn query_objects(
         .await
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
     {
-        let refused = anyhow::Error::from(super::access::AccessError::NotInstalled {
+        return Err(absence_problem(&TypeAbsence::NotInstalled {
             entity: query.type_ref.clone(),
             kit,
-        });
-        return Err(access_problem(&refused).expect("an access error"));
+        }));
     }
     // A type a kit left dormant is not installed for a member; an
     // administrator still reads its objects (ADR-0070 §4).
@@ -1744,11 +1757,10 @@ async fn query_objects(
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?
         && !may_edit_model(&ctx, &handle).await
     {
-        let refused = anyhow::Error::from(super::access::AccessError::NotInstalled {
+        return Err(absence_problem(&TypeAbsence::NotInstalled {
             entity: query.type_ref.clone(),
             kit,
-        });
-        return Err(access_problem(&refused).expect("an access error"));
+        }));
     }
     let outcome = handle.0.query(&ctx, &query).await.map_err(|e| match e {
         QueryError::Invalid(m) => bad(m),
@@ -1881,7 +1893,9 @@ pub fn register_routes(
              caller-chosen stable key. The registered graph type is open, so the \
              payload may carry fields the ontology has not (yet) declared. Answers 201; \
              `GET /objects` reads it back. The key makes a repeat converge on the same \
-             object, so a retried request answers 201 again rather than duplicating it.",
+             object, so a retried request answers 201 again rather than duplicating it. A type whose kit left it dormant is read-only: 400 `failed_precondition`, violation \
+             `DOMAIN_TYPE_DORMANT` naming the kit; a type that comes with a kit not installed \
+             here is 404 `DOMAIN_TYPE_NOT_INSTALLED:<kit>` (ADR-0070 §4).",
         )
         .tag("StudioDomainModel")
         .authenticated()
@@ -1900,6 +1914,7 @@ pub fn register_routes(
             "Created object ids",
         )
         .error_400(openapi)
+        .error_404(openapi)
         .error_403(openapi)
         .error_401(openapi)
         .error_500(openapi)
@@ -1997,7 +2012,9 @@ pub fn register_routes(
              anything is written; the graph has no transactions, so a failure part-way \
              is a 400 naming the operation, with the ones before it applied. A delete \
              marks the object, which leaves every read, and writing it again brings it \
-             back. Answers 200 with what each operation did.",
+             back. Answers 200 with what each operation did. A type whose kit left it dormant is read-only: 400 `failed_precondition`, violation \
+             `DOMAIN_TYPE_DORMANT` naming the kit; a type that comes with a kit not installed \
+             here is 404 `DOMAIN_TYPE_NOT_INSTALLED:<kit>` (ADR-0070 §4).",
         )
         .tag("StudioDomainModel")
         .authenticated()
@@ -2016,6 +2033,7 @@ pub fn register_routes(
             "What each operation did",
         )
         .error_400(openapi)
+        .error_404(openapi)
         .error_403(openapi)
         .error_401(openapi)
         .error_500(openapi)
@@ -2226,7 +2244,9 @@ pub fn register_routes(
             "Appends a field to a domain type's definition. Because the graph \
              type is open, this is a pure ontology edit — no migration and no \
              re-registration — and the new field is immediately available to \
-             new objects and to the regenerated frontend.",
+             new objects and to the regenerated frontend. A type whose kit left it dormant is read-only: 400 `failed_precondition`, violation \
+             `DOMAIN_TYPE_DORMANT` naming the kit; a type that comes with a kit not installed \
+             here is 404 `DOMAIN_TYPE_NOT_INSTALLED:<kit>` (ADR-0070 §4).",
         )
         .tag("StudioDomainModel")
         .authenticated()
@@ -2246,6 +2266,7 @@ pub fn register_routes(
             "The updated type definition",
         )
         .error_400(openapi)
+        .error_404(openapi)
         .error_403(openapi)
         .error_401(openapi)
         .error_500(openapi)
@@ -2296,7 +2317,9 @@ pub fn register_routes(
              them — pass `migrate: false` to take that on yourself. Only a \
              type's own fields can be edited: an inherited one belongs to the \
              base that declares it, and a relation is an edge rather than a \
-             payload field.",
+             payload field. A type whose kit left it dormant is read-only: 400 `failed_precondition`, violation \
+             `DOMAIN_TYPE_DORMANT` naming the kit; a type that comes with a kit not installed \
+             here is 404 `DOMAIN_TYPE_NOT_INSTALLED:<kit>` (ADR-0070 §4).",
         )
         .tag("StudioDomainModel")
         .authenticated()
@@ -2317,6 +2340,7 @@ pub fn register_routes(
             "The updated type, the version, and how many objects moved",
         )
         .error_400(openapi)
+        .error_404(openapi)
         .error_403(openapi)
         .error_401(openapi)
         .error_500(openapi)
