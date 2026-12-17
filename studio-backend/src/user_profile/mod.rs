@@ -1083,7 +1083,7 @@ impl RestApiCapability for StudioUserGear {
 
         let platform = self.platform.get().cloned().flatten();
         let router = rest::register_routes(router, openapi, service.clone());
-        Ok(crate::studio_session::gate_api(
+        Ok(studio_kit_ports::gate::gate_api(
             platform_rest::register_routes(router, openapi, service, platform),
         ))
     }

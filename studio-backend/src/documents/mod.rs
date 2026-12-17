@@ -311,18 +311,18 @@ impl RestApiCapability for StudioDocumentsGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+            return Ok(studio_kit_ports::gate::gate_api(router));
         }
         // Inert when no database was configured (see `init`): return the router
         // unchanged rather than failing the boot.
         let Some(service) = self.service.get().cloned() else {
             warn!("studio-documents: not initialized (no database) — no routes registered");
-            return Ok(crate::studio_session::gate_api(router));
+            return Ok(studio_kit_ports::gate::gate_api(router));
         };
         let router = rest::register_routes(router, openapi, service, ctx.client_hub());
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        Ok(crate::studio_session::gate_api(
+        Ok(studio_kit_ports::gate::gate_api(
             crate::kit_registry::port::with_claimed_routes(
                 router,
                 ctx.client_hub(),

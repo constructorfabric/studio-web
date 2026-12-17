@@ -305,7 +305,10 @@ Gitea kit's driver and Git spaces (`kits/gitea/`, `gitea-kit`, on the Git-host d
 and Git space catalogue ports); Delivery
 (`kits/delivery/`) and Reports (`kits/org-reports/`) have their folders, their gears
 still modules of the core (#1201).
-`studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; the MCP-registration port
+`studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; `shell-sdk-v0.1.0` was cut before
+the shell SDK package existed and published only `studio-mfe-shared` and
+`studio-frontx-template-shell`, so `shell-sdk-v0.1.1`, which CI tags when its bump merges, is the
+first to publish `@constructorfabric/studio-shell-sdk` (#1155). The MCP-registration port
 (`mcp::ToolSet`, `mcp::Instruction`) is in 0.1.0. The domain-model port
 (`studio_kit_ports::model`, #1252), the kit-runtime port and the project ports are in
 0.2.0, which CI tags when its release merges. The kit registry names no kit (#1198), and the core-kit allowlist is empty.

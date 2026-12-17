@@ -25,10 +25,9 @@ pub mod rest;
 pub mod sdk;
 pub mod service;
 
-/// The Construct Browser whole-Studio gate (`STUDIO_REQUIRES_CONSTRUCT`), for
-/// every gear to put on its router as the last thing its `register_rest` does.
-/// Exported here so no gear reaches into this gear's `device` module.
-pub use device::gate_api;
+// The Construct Browser whole-Studio gate (`STUDIO_REQUIRES_CONSTRUCT`) is
+// `device::gate_api`; every other gear, core or kit, reaches it through the
+// port `studio_kit_ports::gate::gate_api`, which `device` answers.
 
 // Contributed through studio-tasks' background-work port (ADR-0079 §4).
 inventory::submit! {

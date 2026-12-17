@@ -508,7 +508,7 @@ impl toolkit::contracts::RestApiCapability for StudioTasksGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        Ok(crate::studio_session::gate_api(rest::register_routes(
+        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router,
             openapi,
             self.service.get().cloned().flatten(),
