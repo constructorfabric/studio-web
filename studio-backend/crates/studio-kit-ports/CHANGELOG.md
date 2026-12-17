@@ -13,23 +13,10 @@ kit pins too.
 
 ## [Unreleased]
 
-Additions for the Gitea kit (ADR-0090 phase 2):
+## [0.2.0]
 
-- `git_space`: the Git space port. `GitSpaceProvider` (an organization's
-  status and request, the platform administrator's requests, decision and
-  settings, and the ready space), registered on the ClientHub by the kit that
-  provides Git spaces and asked by the core's Git space routes and tools;
-  `SpaceStatus`, `SpaceRequest`, `SpaceProgress`, `SpaceSettings`,
-  `SpaceInstallation`, `SpaceDecision`, `SpaceRefusal` and the request
-  statuses.
-- `org::OrganizationCi`: the `build_on` kind a project's build configuration
-  starts from, read from its organization's CI (ADR-0090 §4); filled by the
-  core's studio-organizations.
-
-## [0.2.0] - not yet tagged
-
-The next release, not tagged yet: it waits for the kits that need it to
-merge. A kit has to adapt to it, so the minor rises: the crate now pins
+The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor
+rises: the crate now pins
 `cf-gears-toolkit =0.16.0` (without default features) and
 `cf-gears-toolkit-canonical-errors =0.11.0`, the pins a kit gear has already.
 
@@ -163,8 +150,7 @@ repositories for the core's metrics board and the components catalogue:
   `ComponentDelivery`, `DeliveryQuery`, `DeliveryPage`, `DeliveryTotals`,
   `DeliveryPoint`, `PullRequestPage`, `PullRequestTotals` (published by the
   Insight kit, read by the components catalogue).
-- `gate`: `gate_api`, the installation's API gate a kit gear puts on its
-  router as the core's gears do, and the core's `ApiGate` hook.
+- `gate`: the one above.
 
 For the Specs kit's crate (`project-specs-kit`, #1201), whose
 studio-spec-quality runs the spec-quality detectors:
@@ -222,6 +208,19 @@ For the Project Git kit's crate (`project-git-kit`, the studio-git gear):
   `SyncUpstream` and `HeadsRefreshed`; `PushListener`, `Pushed` and
   `push_listeners`, who looks again at a project after a push.
 - `gate`: the one above; its users name `gate::gate_api`.
+
+Additions for the Gitea kit (ADR-0090 phase 2):
+
+- `git_space`: the Git space port. `GitSpaceProvider` (an organization's
+  status and request, the platform administrator's requests, decision and
+  settings, and the ready space), registered on the ClientHub by the kit that
+  provides Git spaces and asked by the core's Git space routes and tools;
+  `SpaceStatus`, `SpaceRequest`, `SpaceProgress`, `SpaceSettings`,
+  `SpaceInstallation`, `SpaceDecision`, `SpaceRefusal` and the request
+  statuses.
+- `org::OrganizationCi`: the `build_on` kind a project's build configuration
+  starts from, read from its organization's CI (ADR-0090 §4); filled by the
+  core's studio-organizations.
 
 ## [0.1.0]
 
