@@ -982,7 +982,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("../../../kits/org-costs/kit.json"),
     // `report` and the organization's Reports tab, moved out of the core
     // (ADR-0070 phase 5): declared with their existing ids. Its folder is
-    // `kits/org-reports/` (its screen; its gear is still `src/reports`).
+    // `kits/org-reports/`: its screen, and its gear, studio-reports, the
+    // crate in `backend/` (org-reports-kit).
     include_str!("../../../kits/org-reports/kit.json"),
     // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
     // (project-specs-kit); studio-documents is still this crate's.

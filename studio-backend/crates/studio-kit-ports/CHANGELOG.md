@@ -13,6 +13,36 @@ kit pins too.
 
 ## [Unreleased]
 
+New ports for the Reports kit's crate (`org-reports-kit`, #1201). All
+additions; a port written for 0.2.0 still builds:
+
+- `roadmap`: the roadmap board as the components catalogue reads it, moved
+  from the core's `components_catalog` (which re-exports each item):
+  `RoadmapCatalog` (on the ClientHub, filled by the catalogue), `BoardSource`
+  (the core's `RoadmapSource`), `RoadmapFields` (its `stage` and
+  `commitment` now public), `UnreadBoard` and `unread_boards`,
+  `ComponentValues`, and the pure readings `readiness_of` with
+  `ReferenceReadinessDto`, `ReferenceDemandDto`, `ReferenceAxisDto`, and
+  `group_of`.
+- `objects`: an organization's domain objects as a gear keeps and mirrors
+  them, `OrgObjects` (`upsert`, `list`, `query`, `ensure_type`,
+  `put_objects`, `remove_objects`; on the ClientHub, filled by the core's
+  studio-domain-model); `TypeNeed`, `OwnedObject` and `StoredObject`, moved
+  from the core's `domain_model::port` (which re-exports them).
+- `git`: `RepositoryFiles` and `RepositoryFile`, one file read from a
+  repository through a tenant's connection (filled by the core's
+  studio-connector).
+- `org`: `AliasResolver` and `OrganizationRoster`, the people directory,
+  moved from the core's `user_profile` (which re-exports them; published
+  under `IDENTITY_INSTANCE_ID`).
+- `records`: `keeps_in_model`, whether a gear keeps a kind of its data in the
+  domain model (its `storage.<kind>` setting), and `StoreNotes`, where the
+  core notes it.
+- `gts_inventory`: `GtsSchemas` (collected, with `sets`), `entry`,
+  `TYPES_REGISTRY`, `GRAPH_STORAGE`, `BOOT_FAILS`, `WARN_AND_CONTINUE`: the
+  GTS documents a gear contributes to the offline inventory, moved from the
+  core's `gts_inventory` (which re-exports them).
+
 ## [0.2.0]
 
 The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor

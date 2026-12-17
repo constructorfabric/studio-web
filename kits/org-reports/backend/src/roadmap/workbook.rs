@@ -13,7 +13,7 @@
 //! * the board's gears as the last sync stored them (`roadmap_item` nodes,
 //!   their `sheet`: every column's value as the board wrote it);
 //! * the board's plan (the team's `gears.yaml`, kept as text on the report's
-//!   source, [`crate::reports::gts::REPORT_SOURCE_TYPE`], and parsed into a
+//!   source, [`crate::gts::REPORT_SOURCE_TYPE`], and parsed into a
 //!   [`Plan`]): teams, people and power for the Gantt and People sheets, the
 //!   swimlane order, and the consumer-project columns;
 //! * today, which anchors both timelines and decides what is overdue.
@@ -24,10 +24,8 @@ use serde_json::{Map, Value as Json};
 use time::{Date, Duration, Month};
 
 use super::plan::{Plan, UNASSIGNED, hex};
-use crate::reports::definition::{
-    Definition, Key, Late, SheetDef, Sort, Source, TableDef, resolve,
-};
-use crate::reports::xlsx::{
+use crate::definition::{Definition, Key, Late, SheetDef, Sort, Source, TableDef, resolve};
+use crate::xlsx::{
     Align, Border, Cell, Font, Rule, Shape, Sheet, Side, Style, Value, col_name, workbook,
 };
 

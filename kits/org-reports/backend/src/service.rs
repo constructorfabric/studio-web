@@ -35,9 +35,9 @@ pub enum PlanEditError {
     Other(anyhow::Error),
 }
 use super::store::ReportStore;
-use crate::components_catalog::port::{BoardSource, RoadmapCatalog, RoadmapFields};
-use crate::domain_model::port::DomainObjects;
-use crate::scheduler::port::{ScheduleSpec, ScheduleView, Schedules};
+use studio_kit_ports::objects::OrgObjects;
+use studio_kit_ports::roadmap::{BoardSource, RoadmapCatalog, RoadmapFields};
+use studio_kit_ports::tasks::{ScheduleSpec, ScheduleView, Schedules};
 
 /// A report this deployment can draw.
 #[derive(Clone, Copy, Debug)]
@@ -71,7 +71,7 @@ pub type SchedulesLink = Arc<dyn Fn() -> Result<Arc<dyn Schedules>> + Send + Syn
 
 /// Where the domain model is reached, likewise: the plan's teams are mirrored
 /// into it (`mirror.rs`).
-pub type DomainLink = Arc<dyn Fn() -> Result<Arc<dyn DomainObjects>> + Send + Sync>;
+pub type DomainLink = Arc<dyn Fn() -> Result<Arc<dyn OrgObjects>> + Send + Sync>;
 
 /// Hourly, on the hour.
 pub const HOURLY: &str = "0 * * * *";

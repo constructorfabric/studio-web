@@ -1,5 +1,5 @@
 use super::*;
-use crate::reports::roadmap::plan::{Plan, parse};
+use crate::roadmap::plan::{Plan, parse};
 
 /// A made-up plan in `gears.yaml`'s shape: keys in an order no sort gives,
 /// a key this screen does not edit (`branches`), a need written as a

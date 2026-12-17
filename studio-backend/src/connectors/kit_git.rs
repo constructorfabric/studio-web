@@ -8,7 +8,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use studio_kit_ports::git::{GitConnection, GitConnections, GitSpace, GitSpaces};
+use studio_kit_ports::git::{
+    GitConnection, GitConnections, GitSpace, GitSpaces, RepositoryFile, RepositoryFiles,
+};
 use studio_kit_ports::git_space::GitSpaceProvider;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
@@ -17,9 +19,56 @@ use uuid::Uuid;
 use super::driver::{ConnectionAuth, ConnectorDriver};
 use super::service::ConnectorService;
 
-/// Publish `service` as a kit's [`GitConnections`].
+/// Publish `service` as a kit's [`GitConnections`] and [`RepositoryFiles`].
 pub(super) fn publish(hub: &ClientHub, service: Arc<ConnectorService>) {
+    hub.register::<dyn RepositoryFiles>(Arc::new(ServiceFiles(Arc::clone(&service))));
     hub.register::<dyn GitConnections>(Arc::new(ServiceGit(service)));
+}
+
+/// One file read through a connection, for a kit (the Reports kit's plan).
+struct ServiceFiles(Arc<ConnectorService>);
+
+#[async_trait]
+impl RepositoryFiles for ServiceFiles {
+    async fn check_connection(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+    ) -> anyhow::Result<()> {
+        self.0
+            .named_or_default(ctx, tenant, connection_id, provider)
+            .await
+            .map(|_| ())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn read_file(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        connection_id: Option<Uuid>,
+        provider: &str,
+        repository: &str,
+        git_ref: Option<&str>,
+        path: &str,
+    ) -> anyhow::Result<Option<RepositoryFile>> {
+        let repo = super::repository::Repository::open(
+            &self.0,
+            ctx,
+            tenant,
+            connection_id,
+            provider,
+            repository,
+            git_ref,
+        )
+        .await?;
+        Ok(repo.read_file(path).await?.map(|found| RepositoryFile {
+            text: found.text,
+            sha: found.sha,
+        }))
+    }
 }
 
 struct ServiceGit(Arc<ConnectorService>);

@@ -32,51 +32,16 @@ pub use super::kit_overlay::{
 use super::service::{DomainModelService, WriteOptions};
 use super::validate::ValidateMode;
 
-/// A type a gear needs in the model, with the fields it writes.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct TypeNeed {
-    /// The linked gear declaring this need, also for types it leaves open.
-    pub declared_by: String,
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    /// The type it extends, when it has to be created.
-    pub extends: Option<String>,
-    pub bucket: Option<String>,
-    /// `(name, type expression, description)` of each field.
-    pub fields: Vec<(String, String, String)>,
-    /// `(name, target entity, verb)` of each relation the type declares.
-    pub relations: Vec<(String, String, String)>,
-    /// The gear that keeps this type's objects: the generic object writes
-    /// refuse them (ADR-0066 §8a). `None` leaves the type open.
-    pub held_by: Option<String>,
-    /// Whether people search these records by meaning: a held type is not
-    /// embedded otherwise — an embedding costs memory and time on every
-    /// write, and a deployment or a budget is found by its fields.
-    pub searchable: bool,
-}
-
-/// One object a gear writes with its own id.
-#[derive(Clone, Debug)]
-pub struct OwnedObject {
-    pub id: String,
-    /// The tenant it belongs to (a project, a workspace); empty is the
-    /// organization.
-    pub scope: String,
-    pub payload: Value,
-}
+/// A type a gear needs in the model, one object a gear writes with its own
+/// id, and one stored object: the objects port's
+/// (`studio_kit_ports::objects`), so a kit's own crate names them too.
+pub use studio_kit_ports::objects::{OwnedObject, TypeNeed};
 
 /// What [`DomainObjects::retype_in`] stores: the payload, from what is
 /// stored now (`None`: nothing yet) and the entity the new type is.
 pub type Retype = Box<dyn FnOnce(Option<&Value>, &str) -> Value + Send>;
 
-/// One stored object.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StoredObject {
-    pub instance_id: String,
-    pub payload: Value,
-}
+pub use studio_kit_ports::objects::StoredObject;
 
 #[async_trait]
 pub trait DomainObjects: Send + Sync {
@@ -315,6 +280,58 @@ pub trait DomainObjects: Send + Sync {
         _limit: u32,
     ) -> anyhow::Result<Vec<(String, StoredObject)>> {
         Ok(Vec::new())
+    }
+}
+
+/// The objects port a kit's own crate reaches the model through
+/// (`studio_kit_ports::objects::OrgObjects`): this port, narrowed to what it
+/// offers there. Registered beside [`DomainObjects`] on the ClientHub.
+pub struct KitObjectsPort(pub Arc<dyn DomainObjects>);
+
+#[async_trait]
+impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
+    async fn upsert(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        key: &str,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        self.0.upsert(ctx, entity, key, payload).await
+    }
+
+    async fn list(&self, ctx: &SecurityContext, entity: &str) -> anyhow::Result<Vec<StoredObject>> {
+        self.0.list(ctx, entity).await
+    }
+
+    async fn query(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<StoredObject>, usize)> {
+        self.0.query(ctx, body).await
+    }
+
+    async fn ensure_type(&self, ctx: &SecurityContext, need: &TypeNeed) -> anyhow::Result<()> {
+        self.0.ensure_type(ctx, need).await
+    }
+
+    async fn put_objects(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        objects: Vec<OwnedObject>,
+    ) -> anyhow::Result<usize> {
+        self.0.put_objects(ctx, entity, objects).await
+    }
+
+    async fn remove_objects(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        ids: Vec<String>,
+    ) -> anyhow::Result<usize> {
+        self.0.remove_objects(ctx, entity, ids).await
     }
 }
 

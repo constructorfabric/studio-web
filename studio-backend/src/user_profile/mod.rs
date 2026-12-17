@@ -192,35 +192,10 @@ pub use service::Eviction;
 /// the hub's scope key and nothing more.
 pub use studio_kit_ports::org::IDENTITY_INSTANCE_ID;
 
-/// Read-only alias resolution for other gears in this assembly.
-///
-/// Deliberately narrow: a consumer may ask who a confirmed external identity
-/// belongs to and nothing else. Writing an attribution is a self-service act
-/// that needs the person's own `SecurityContext`, so it has no place on a
-/// gear-to-gear interface.
-#[async_trait]
-pub trait AliasResolver: Send + Sync + 'static {
-    /// Confirmed owners of `external_ids` for one `kind`, keyed by identifier.
-    ///
-    /// Identifiers with no confirmed alias are absent from the map; read that as
-    /// "nobody has proven this one". Claims and suggestions are never returned:
-    /// they attribute nothing, so a consumer must not be able to mistake one for
-    /// an attribution (ADR-0012).
-    async fn confirmed_owners(
-        &self,
-        kind: &str,
-        external_ids: &[String],
-    ) -> anyhow::Result<BTreeMap<String, String>>;
-
-    /// The other way round: the confirmed identities of one `kind` each of
-    /// `people` holds, keyed by person. A person holding none is absent.
-    /// Confirmed only, for the same reason.
-    async fn confirmed_identities(
-        &self,
-        kind: &str,
-        people: &[String],
-    ) -> anyhow::Result<BTreeMap<String, Vec<String>>>;
-}
+/// Read-only alias resolution for other gears in this assembly: the
+/// organization port's (`studio_kit_ports::org`), so a kit's own crate asks
+/// it too.
+pub use studio_kit_ports::org::AliasResolver;
 
 #[async_trait]
 impl AliasResolver for IdentityService {
@@ -682,31 +657,9 @@ pub struct SubjectMembership {
 /// `studio_kit_ports::overview`).
 pub use studio_kit_ports::overview::RosterMember;
 
-/// Who is in an organization, for a gear that has to count them.
-///
-/// Membership is the authority for who belongs (ADR-0011 §2), and this is the
-/// read of it that crosses a gear boundary. It hands out **active** members
-/// only: a suspended membership grants nothing while it stands, so a headcount
-/// that included it would count somebody who cannot open the project.
-///
-/// Deliberately not the members screen. That one returns names and emails and
-/// is gated on `people.view`; this one exists for a count, and the consumer is
-/// expected to reach `org_id` through its caller's tenant scope before asking
-/// (the rollup does, by reading the workspace's parent as that caller).
-#[async_trait]
-pub trait OrganizationRoster: Send + Sync + 'static {
-    /// The active members of `org_id`. An organization nobody belongs to
-    /// answers with an empty list, which is a real answer; a failed read is an
-    /// error, which is not.
-    async fn active_members(&self, org_id: uuid::Uuid) -> anyhow::Result<Vec<RosterMember>>;
-
-    /// The names the profiles of `people` (person ids from
-    /// [`Self::active_members`]) carry; a person whose profile has none is
-    /// absent. For a screen that says who, never an address.
-    async fn display_names(&self, _people: &[String]) -> anyhow::Result<BTreeMap<String, String>> {
-        Ok(BTreeMap::new())
-    }
-}
+/// Who is in an organization, for a gear that has to count them: the
+/// organization port's (`studio_kit_ports::org`).
+pub use studio_kit_ports::org::OrganizationRoster;
 
 #[async_trait]
 impl OrganizationRoster for IdentityService {

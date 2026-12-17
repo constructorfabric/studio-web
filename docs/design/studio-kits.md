@@ -1224,7 +1224,8 @@ for a digest until #1159. Three additions make that usable:
   a batch and its runs record through `spec_quality`),
   `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21),
   `kits/ide/backend` (studio-theia, the IDE kit),
-  `kits/project-git/backend` (studio-git, the Project Git kit);
+  `kits/project-git/backend` (studio-git, the Project Git kit),
+  `kits/org-reports/backend` (studio-reports, the Reports kit, §3.22);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1426,36 +1427,46 @@ Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
   vendor-code's is not; the check is a layer every later core gear puts on
   the shared router.
 
-### 3.22 The Reports kit, partly out of the core
+### 3.22 The Reports kit out of the core
 
-Issue #1201. `kits/org-reports/` holds the kit's `kit.json` and its screen,
+Issue #1201 (wave 3 of #1197). `kits/org-reports/`: `kit.json`, the
+`studio-reports` gear (`backend/`, the crate `org-reports-kit`) and
 `reports-mfe` (`mfe/`, Organization › Reports, built and tested with the
-shell SDK). Its gear, studio-reports, is still the core crate's module
-`src/reports` (listed in `assembly::core_kit_tests::KIT_GEARS`), because the
-core reaches it through more than the ports have yet. A crate of its own
-needs, beyond what the Costs kit added:
+shell SDK). The design of the gear itself is
+[`studio-reports.md`](studio-reports.md).
 
-- the components catalogue's roadmap board, as a port: `RoadmapCatalog`,
-  `unread_boards`, the board's card and readiness reading
-  (`components_catalog::{port, sdk, roadmap}`), which the Components kit
-  fills;
-- the scheduler for the hourly refresh (`studio_kit_ports::tasks::Schedules`
-  is there since the delivery kit, §3.20; the reports gear still names the
-  core's `scheduler::port`);
-- organization-level domain objects (`domain_model::port::DomainObjects`,
-  `OwnedObject`, `StoredObject`, `TypeNeed`) for the report sources, with
-  the graph-storage store they move from (`graph_error`, `gts_inventory`,
-  `artifact_ingest::sdk::without_nul`) and `model_metadata::keeps_in_model`;
-- the people directory (`user_profile::AliasResolver`,
-  `OrganizationRoster`) for the plan's people links;
-- the GitHub connection's file read (`connectors::sdk::Connectors`) for the
-  plan file;
-- `idempotency` (the refresh's key) and `org_scope` (as the Costs kit
-  answers it in its own crate).
-
-The tasks port (`studio_kit_ports::tasks`) and the claimed-route check are
-there already. Switching the kit off already keeps the core starting: the
-gear stands down (`composition::stands_down`).
+- **What the kit uses of the core**, all through `studio-kit-ports`
+  (beyond 0.2.0, the `[Unreleased]` section of its `CHANGELOG.md`):
+  - `roadmap`: the components catalogue's roadmap board, `RoadmapCatalog`
+    (filled by the catalogue on the ClientHub), `BoardSource` and
+    `RoadmapFields`, `unread_boards`, `ComponentValues`, and the pure readings
+    `readiness_of` (with `ReferenceReadinessDto` and its parts, one type and
+    so one OpenAPI schema name for the catalogue and the report) and
+    `group_of`; moved out of `components_catalog`, which re-exports them;
+  - `objects`: the organization's domain objects, `OrgObjects` (filled by
+    studio-domain-model beside its `DomainObjects`), for the `report-source`
+    objects the gear keeps and the plan's units, teams, people and
+    memberships it mirrors; `TypeNeed`, `OwnedObject` and `StoredObject`
+    moved out of `domain_model::port`;
+  - `records::keeps_in_model`: the `storage.sources` setting, noted with the
+    core's data places (`records::StoreNotes`);
+  - `git::RepositoryFiles`: the plan file read through the organization's
+    GitHub connection (filled by studio-connector);
+  - `org::AliasResolver` and `org::OrganizationRoster`: the plan's people
+    matched to Studio's (moved out of `user_profile`);
+  - `gts_inventory`: the report source's GTS documents in the offline
+    inventory (moved out of the core's `gts_inventory`, which collects them);
+  - `tasks` (the `reports.refresh` task, the queue and the hourly
+    `Schedules`), `claims::RouteClaims`, `gate::gate_api` and `composition`,
+    there already.
+- **Kept in the crate**: `?organization_id=` is resolved by the gear itself
+  through account-management (`org_scope.rs`), as the Costs kit does; the
+  `Idempotency-Key` rule is the core's, copied as the Specs kit's crate
+  copies it; graph-storage's legacy store of report sources is behind the
+  crate's `graph` feature, which the Studio backend's `graph` turns on.
+- **No MCP tools** are served for reports; the routes are the REST API every
+  agent reaches through studio-mcp's API port. Switching the kit off keeps
+  the core starting: the gear stands down (`composition::stands_down`).
 
 ## 4. Additional context
 

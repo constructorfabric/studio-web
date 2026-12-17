@@ -84,22 +84,6 @@ fn progress_is_read_the_way_the_board_writes_it() {
 }
 
 #[test]
-fn the_card_is_the_bold_lines_of_the_body() {
-    let body = "> mirrored\n\n**Description**: stores secrets\n**Is Plugin**: NO\n**Has Extension Points**: YES (types)\n**Other**: x\nprose **not**: this";
-    let card = crate::components_catalog::roadmap::card_of(body);
-    assert_eq!(
-        card.get("Description").map(String::as_str),
-        Some("stores secrets")
-    );
-    assert_eq!(card.get("Is Plugin").map(String::as_str), Some("NO"));
-    assert_eq!(
-        card.get("Has Extension Point").map(String::as_str),
-        Some("YES (types)")
-    );
-    assert_eq!(card.len(), 3);
-}
-
-#[test]
 fn milestones_read_as_months() {
     assert_eq!(milestone_month("26.09"), Some((2026, 9)));
     assert_eq!(milestone_month("Q3 2026"), Some((2026, 7)));

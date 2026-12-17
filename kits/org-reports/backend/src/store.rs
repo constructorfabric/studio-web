@@ -86,7 +86,7 @@ pub struct ModelStore {
 enum PortSource {
     Hub(std::sync::Arc<toolkit::client_hub::ClientHub>),
     #[cfg(test)]
-    Fixed(std::sync::Arc<dyn crate::domain_model::port::DomainObjects>),
+    Fixed(std::sync::Arc<dyn studio_kit_ports::objects::OrgObjects>),
 }
 
 const SOURCE_ENTITY: &str = "report-source";
@@ -145,7 +145,7 @@ impl ModelStore {
     #[cfg(test)]
     pub fn with_port(
         legacy: std::sync::Arc<dyn ReportStore>,
-        port: std::sync::Arc<dyn crate::domain_model::port::DomainObjects>,
+        port: std::sync::Arc<dyn studio_kit_ports::objects::OrgObjects>,
     ) -> Self {
         Self {
             legacy,
@@ -154,19 +154,17 @@ impl ModelStore {
         }
     }
 
-    fn port(&self) -> Option<std::sync::Arc<dyn crate::domain_model::port::DomainObjects>> {
+    fn port(&self) -> Option<std::sync::Arc<dyn studio_kit_ports::objects::OrgObjects>> {
         match &self.port {
-            PortSource::Hub(hub) => hub
-                .get::<dyn crate::domain_model::port::DomainObjects>()
-                .ok(),
+            PortSource::Hub(hub) => hub.get::<dyn studio_kit_ports::objects::OrgObjects>().ok(),
             #[cfg(test)]
             PortSource::Fixed(port) => Some(std::sync::Arc::clone(port)),
         }
     }
 
-    pub(super) fn need() -> crate::domain_model::port::TypeNeed {
+    pub(super) fn need() -> studio_kit_ports::objects::TypeNeed {
         let f = |n: &str, t: &str| (n.to_owned(), t.to_owned(), String::new());
-        crate::domain_model::port::TypeNeed {
+        studio_kit_ports::objects::TypeNeed {
             declared_by: "studio-reports".to_owned(),
             id: SOURCE_ENTITY.to_owned(),
             name: "Report Source".to_owned(),
@@ -194,7 +192,7 @@ impl ModelStore {
     async fn write(
         &self,
         ctx: &SecurityContext,
-        port: &dyn crate::domain_model::port::DomainObjects,
+        port: &dyn studio_kit_ports::objects::OrgObjects,
         source: &ReportSource,
     ) -> anyhow::Result<()> {
         let tenant = ctx.subject_tenant_id();
@@ -204,7 +202,7 @@ impl ModelStore {
         port.put_objects(
             ctx,
             SOURCE_ENTITY,
-            vec![crate::domain_model::port::OwnedObject {
+            vec![studio_kit_ports::objects::OwnedObject {
                 id: Self::object_id(tenant, &source.report),
                 scope: String::new(),
                 payload,
@@ -330,6 +328,53 @@ mod graph {
     /// report's source again in this organization.
     const DELETED_FIELD: &str = "_deleted";
 
+    /// A refusal from graph-storage, said in full: `CanonicalError`'s
+    /// `Display` followed by each field violation, where graph-storage puts
+    /// the real reason (the core's `graph_error::explain`).
+    fn explain(e: &toolkit_canonical_errors::CanonicalError) -> String {
+        let mut out = e.to_string();
+        let violations: Vec<String> = toolkit_canonical_errors::Problem::from_error(e)
+            .ok()
+            .and_then(|p| p.context.get("field_violations").cloned())
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .map(|v| {
+                let s = |k: &str| {
+                    v.get(k)
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                let reason = s("reason");
+                if reason.is_empty() {
+                    format!("{}: {}", s("field"), s("description"))
+                } else {
+                    format!("{}: {} ({reason})", s("field"), s("description"))
+                }
+            })
+            .collect();
+        if !violations.is_empty() {
+            out.push_str(&format!(" [{}]", violations.join("; ")));
+        }
+        out
+    }
+
+    /// The value without NUL characters, which PostgreSQL's `jsonb` refuses
+    /// (the core's `artifact_ingest::sdk::without_nul`).
+    fn without_nul(v: Value) -> Value {
+        match v {
+            Value::String(s) if s.contains('\0') => Value::String(s.replace('\0', "")),
+            Value::Array(a) => Value::Array(a.into_iter().map(without_nul).collect()),
+            Value::Object(m) => Value::Object(
+                m.into_iter()
+                    .map(|(k, v)| (k.replace('\0', ""), without_nul(v)))
+                    .collect(),
+            ),
+            other => other,
+        }
+    }
+
     pub struct GraphStore {
         client: Arc<dyn GraphStorageClientV1>,
         /// Tenants whose types are registered by this process. Per tenant,
@@ -384,9 +429,7 @@ mod graph {
             self.client
                 .register_types_with(ctx, batch, options)
                 .await
-                .map_err(|e| {
-                    anyhow!("register report types: {}", crate::graph_error::explain(&e))
-                })?;
+                .map_err(|e| anyhow!("register report types: {}", explain(&e)))?;
             if let Ok(mut r) = self.registered.lock() {
                 r.insert(tenant);
             }
@@ -399,7 +442,6 @@ mod graph {
             report: &str,
             payload: Value,
         ) -> anyhow::Result<()> {
-            use crate::artifact_ingest::sdk::without_nul;
             use graph_storage_sdk::models::{IngestOptions, IngestRequest, NodeSpec};
             self.ensure_types(ctx).await?;
             let node = NodeSpec {
@@ -425,9 +467,7 @@ mod graph {
                     },
                 )
                 .await
-                .map_err(|e| {
-                    anyhow!("graph-storage ingest: {}", crate::graph_error::explain(&e))
-                })?;
+                .map_err(|e| anyhow!("graph-storage ingest: {}", explain(&e)))?;
             Ok(())
         }
     }
@@ -501,9 +541,114 @@ mod graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+    use studio_kit_ports::objects::{OrgObjects, OwnedObject, StoredObject, TypeNeed};
 
     fn ctx(tenant: u128) -> SecurityContext {
-        crate::reports::test_ctx(tenant)
+        crate::test_ctx(tenant)
+    }
+
+    /// The model in memory, as far as this store uses it: objects by id, a
+    /// query by `id`, and a held type refused to a generic write -- the
+    /// model's own rule, which the core's tests hold it to.
+    #[derive(Default)]
+    struct Model {
+        objects: Mutex<HashMap<String, (String, Value)>>,
+        held: Mutex<HashMap<String, String>>,
+    }
+
+    #[async_trait]
+    impl OrgObjects for Model {
+        async fn upsert(
+            &self,
+            _ctx: &SecurityContext,
+            entity: &str,
+            key: &str,
+            payload: Value,
+        ) -> anyhow::Result<String> {
+            if let Some(gear) = self.held.lock().unwrap().get(entity) {
+                anyhow::bail!("`{entity}` objects are kept by {gear}");
+            }
+            self.objects
+                .lock()
+                .unwrap()
+                .insert(key.to_owned(), (entity.to_owned(), payload));
+            Ok(key.to_owned())
+        }
+
+        async fn list(
+            &self,
+            _ctx: &SecurityContext,
+            entity: &str,
+        ) -> anyhow::Result<Vec<StoredObject>> {
+            Ok(self
+                .objects
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(_, (e, _))| e == entity)
+                .map(|(id, (_, payload))| StoredObject {
+                    instance_id: id.clone(),
+                    payload: payload.clone(),
+                })
+                .collect())
+        }
+
+        async fn query(
+            &self,
+            _ctx: &SecurityContext,
+            body: Value,
+        ) -> anyhow::Result<(Vec<StoredObject>, usize)> {
+            let entity = body["type"].as_str().unwrap_or_default();
+            let id = body.pointer("/where/id/_eq").and_then(Value::as_str);
+            let rows: Vec<StoredObject> = self
+                .objects
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(i, (e, _))| e == entity && id.is_none_or(|id| id == i.as_str()))
+                .map(|(i, (_, payload))| StoredObject {
+                    instance_id: i.clone(),
+                    payload: payload.clone(),
+                })
+                .collect();
+            let n = rows.len();
+            Ok((rows, n))
+        }
+
+        async fn ensure_type(&self, _ctx: &SecurityContext, need: &TypeNeed) -> anyhow::Result<()> {
+            if let Some(gear) = &need.held_by {
+                self.held
+                    .lock()
+                    .unwrap()
+                    .insert(need.id.clone(), gear.clone());
+            }
+            Ok(())
+        }
+
+        async fn put_objects(
+            &self,
+            _ctx: &SecurityContext,
+            entity: &str,
+            objects: Vec<OwnedObject>,
+        ) -> anyhow::Result<usize> {
+            let n = objects.len();
+            let mut map = self.objects.lock().unwrap();
+            for o in objects {
+                map.insert(o.id, (entity.to_owned(), o.payload));
+            }
+            Ok(n)
+        }
+
+        async fn remove_objects(
+            &self,
+            _ctx: &SecurityContext,
+            _entity: &str,
+            ids: Vec<String>,
+        ) -> anyhow::Result<usize> {
+            let mut map = self.objects.lock().unwrap();
+            Ok(ids.iter().filter(|id| map.remove(*id).is_some()).count())
+        }
     }
 
     #[tokio::test]
@@ -515,7 +660,7 @@ mod tests {
             ..ReportSource::default()
         };
         legacy.put(&ctx(1), &old).await.unwrap();
-        let port = crate::domain_model::port::in_memory();
+        let port: std::sync::Arc<dyn OrgObjects> = std::sync::Arc::new(Model::default());
         let store = ModelStore::with_port(legacy.clone(), std::sync::Arc::clone(&port));
         assert_eq!(
             store.get(&ctx(1), "roadmap").await.unwrap(),
@@ -555,7 +700,7 @@ mod tests {
 
     #[test]
     fn a_plan_is_kept_compressed_and_reads_back_whole() {
-        use crate::reports::source::PlanSnapshot;
+        use crate::source::PlanSnapshot;
         // A plan the size the planning team's grows to, and then some.
         let text: String = (0..3000)
             .map(|i| format!("  user{i}: {{ team: t{}, power: 0.5 }}\n", i % 7))
@@ -619,120 +764,5 @@ mod tests {
                 .and_then(|s| s.board),
             Some("o/49".into())
         );
-    }
-}
-
-/// The graph-backed store against graph-storage itself, in process.
-#[cfg(all(test, feature = "graph"))]
-mod graph_tests {
-    use std::sync::Arc;
-
-    use graph_storage_sdk::models::TypeRegistration;
-    use serde_json::{Value, json};
-    use uuid::Uuid;
-
-    use super::super::gts;
-    use super::super::source::ReportSource;
-    use super::{GraphStore, ReportStore};
-    use crate::test_graph::{client, ctx};
-
-    fn source(board: &str) -> ReportSource {
-        ReportSource {
-            report: "roadmap".into(),
-            board: Some(board.into()),
-            ..ReportSource::default()
-        }
-    }
-
-    /// Deleting marks the source: the key stays writable, so the report can
-    /// be given a source again, which a deleted node's key never could.
-    #[tokio::test]
-    async fn a_deleted_source_can_be_saved_again() {
-        let store = GraphStore::new(client());
-        let ctx = ctx(Uuid::now_v7());
-        store.put(&ctx, &source("o/1")).await.unwrap();
-        store.delete(&ctx, "roadmap").await.unwrap();
-        assert_eq!(store.get(&ctx, "roadmap").await.unwrap(), None);
-        store
-            .delete(&ctx, "roadmap")
-            .await
-            .expect("deleting twice is fine");
-        store
-            .put(&ctx, &source("o/2"))
-            .await
-            .expect("the key is writable");
-        assert_eq!(
-            store.get(&ctx, "roadmap").await.unwrap(),
-            Some(source("o/2"))
-        );
-    }
-
-    /// Types are registered in each organization that writes, not once for
-    /// the process.
-    #[tokio::test]
-    async fn every_organization_gets_its_types() {
-        let store = GraphStore::new(client());
-        let (a, b) = (ctx(Uuid::now_v7()), ctx(Uuid::now_v7()));
-        store.put(&a, &source("a/1")).await.unwrap();
-        store
-            .put(&b, &source("b/1"))
-            .await
-            .expect("the second tenant writes");
-        assert_eq!(
-            store
-                .get(&b, "roadmap")
-                .await
-                .unwrap()
-                .and_then(|s| s.board),
-            Some("b/1".into())
-        );
-        assert_eq!(
-            store
-                .get(&a, "roadmap")
-                .await
-                .unwrap()
-                .and_then(|s| s.board),
-            Some("a/1".into())
-        );
-    }
-
-    /// A type stored under an older schema is updated in place, not refused:
-    /// under `Reject` every report write would fail after a schema change.
-    #[tokio::test]
-    async fn a_type_stored_under_another_schema_is_updated_not_refused() {
-        let client = client();
-        let ctx = ctx(Uuid::now_v7());
-        let mut older: Value = gts::graph_node_type_schemas().remove(0);
-        older["description"] = json!("Where a report reads from (as first registered).");
-        let type_id = gts::graph_type_id();
-        client
-            .register_types(
-                &ctx,
-                vec![TypeRegistration {
-                    type_id: type_id.clone(),
-                    schema: older,
-                }],
-            )
-            .await
-            .expect("the older schema registers");
-        assert!(
-            client
-                .register_types(
-                    &ctx,
-                    vec![TypeRegistration {
-                        type_id,
-                        schema: gts::graph_node_type_schemas().remove(0),
-                    }],
-                )
-                .await
-                .is_err(),
-            "the default refuses a changed schema"
-        );
-        let store = GraphStore::new(Arc::clone(&client));
-        store
-            .put(&ctx, &source("o/1"))
-            .await
-            .expect("the store updates it");
-        assert!(store.get(&ctx, "roadmap").await.unwrap().is_some());
     }
 }

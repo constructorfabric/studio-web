@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use studio_kit_ports::git::RepositoryFiles;
+use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::source::PlanFile;
-use crate::connectors::sdk::{ConnectorService, Connectors, Repository};
 
 /// A file's text and the blob it was.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,16 +42,17 @@ pub trait PlanReader: Send + Sync {
 }
 
 pub struct GitHubPlanReader {
-    connectors: Connectors,
+    hub: Arc<ClientHub>,
 }
 
 impl GitHubPlanReader {
-    pub fn new(connectors: Connectors) -> Self {
-        Self { connectors }
+    pub fn new(hub: Arc<ClientHub>) -> Self {
+        Self { hub }
     }
 
-    fn service(&self) -> Result<Arc<ConnectorService>> {
-        self.connectors.get().ok_or_else(|| {
+    /// The core's file read through a connection, resolved per use.
+    fn files(&self) -> Result<Arc<dyn RepositoryFiles>> {
+        self.hub.get::<dyn RepositoryFiles>().map_err(|_| {
             anyhow!("this deployment has no GitHub connector: upload the plan instead")
         })
     }
@@ -64,10 +66,9 @@ impl PlanReader for GitHubPlanReader {
         tenant: Uuid,
         connection_id: Option<Uuid>,
     ) -> Result<()> {
-        self.service()?
-            .named_or_default(ctx, tenant, connection_id, "github")
+        self.files()?
+            .check_connection(ctx, tenant, connection_id, "github")
             .await
-            .map(|_| ())
             .map_err(|e| anyhow!("the board cannot be read: {e:#}"))
     }
 
@@ -78,23 +79,24 @@ impl PlanReader for GitHubPlanReader {
         connection_id: Option<Uuid>,
         file: &PlanFile,
     ) -> Result<FileText> {
-        let service = self.service()?;
-        let repo = Repository::open(
-            &service,
-            ctx,
-            tenant,
-            connection_id,
-            "github",
-            &format!("{}/{}", file.owner, file.repo),
-            file.git_ref.as_deref(),
-        )
-        .await?;
-        let found = repo.read_file(&file.path).await?.ok_or_else(|| {
-            anyhow!(
-                "{} is not visible to this connection (no such file, or the token may not read that repository)",
-                file.display()
+        let found = self
+            .files()?
+            .read_file(
+                ctx,
+                tenant,
+                connection_id,
+                "github",
+                &format!("{}/{}", file.owner, file.repo),
+                file.git_ref.as_deref(),
+                &file.path,
             )
-        })?;
+            .await?
+            .ok_or_else(|| {
+                anyhow!(
+                    "{} is not visible to this connection (no such file, or the token may not read that repository)",
+                    file.display()
+                )
+            })?;
         Ok(FileText {
             text: found.text,
             sha: found.sha,

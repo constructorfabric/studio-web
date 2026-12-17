@@ -70,6 +70,9 @@ graph = [
     "dep:graph_storage_sdk",
     "graph_storage/onnx",
     "graph_storage/remote",
+    # The Reports kit's legacy store of report sources, moved into the model
+    # on first read.
+    "org-reports-kit/graph",
 ]
 github-mirror = ["dep:github_mirror"]
 
@@ -242,6 +245,8 @@ insight-kit = { path = "../kits/insight/backend" }
 project-specs-kit = { path = "../kits/project-specs/backend" }
 # The Costs kit's gear, studio-usage (#1201), the same way.
 org-costs-kit = { path = "../kits/org-costs/backend" }
+# The Reports kit's gear, studio-reports (#1201), the same way.
+org-reports-kit = { path = "../kits/org-reports/backend" }
 # The IDE kit's studio-theia gear (#1201), the same way; its code behind the
 # `theia-bridge` feature above, its registrations always.
 ide-kit = { path = "../kits/ide/backend" }

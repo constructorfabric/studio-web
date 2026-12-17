@@ -40,7 +40,7 @@
 //!
 //! ```ignore
 //! inventory::submit! {
-//!     crate::gts_inventory::GtsSchemas {
+//!     studio_kit_ports::gts_inventory::GtsSchemas {
 //!         gear: "studio-reports",
 //!         schemas: gts::inventory_entries,
 //!     }
@@ -57,36 +57,24 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-/// The platform types-registry — the catalog every gear registers into at
-/// `init`. Documents here are deliberately free-form (`type: object`): the
+/// The registries a document goes to and what a refusal does to the boot,
+/// the contributed sets and an entry's shape: the GTS-inventory port
+/// (`studio_kit_ports::gts_inventory`), so a kit's own crate contributes its
+/// documents as a core gear does.
+///
+/// [`TYPES_REGISTRY`] is the catalog every gear registers into at `init`;
+/// documents there are deliberately free-form (`type: object`): the
 /// `tenant_metadata` / `tenant_type` bases are closed envelopes, and under the
 /// GTS inclusion check a derived document that narrows one is refused.
-pub const TYPES_REGISTRY: &str = "types-registry";
-
-/// The graph-storage ontology — a second document set for the same logical
-/// types. Documents here must derive from one of the graph families: a type
-/// deriving straight from a base fixes no `family` and cannot be instantiated,
-/// and a free-form type has no chain to validate against at all.
-pub const GRAPH_STORAGE: &str = "graph-storage";
-
-/// What a refused registration does to the boot. Not cosmetic: it is the
-/// difference between a deployment that fails loudly and one that comes up
-/// with a silently missing type, and today it is not the same for every gear
-/// (`studio-documents` warns where the others abort). Recorded per document so
-/// the committed snapshot shows the inconsistency instead of hiding it.
-pub const BOOT_FAILS: &str = "boot_fails";
-pub const WARN_AND_CONTINUE: &str = "warn_and_continue";
-
-/// The documents a kit's gear registers, contributed to the inventory
-/// (ADR-0079 §4). `schemas` answers [`entry`] values.
-pub struct GtsSchemas {
-    /// The gear that registers them (each entry names it too).
-    #[allow(dead_code, reason = "named for readers of the registry")]
-    pub gear: &'static str,
-    pub schemas: fn() -> Vec<Value>,
-}
-
-inventory::collect!(GtsSchemas);
+/// [`GRAPH_STORAGE`] documents must derive from one of the graph families: a
+/// type deriving straight from a base fixes no `family` and cannot be
+/// instantiated. [`BOOT_FAILS`] and [`WARN_AND_CONTINUE`] are not cosmetic:
+/// they are the difference between a deployment that fails loudly and one
+/// that comes up with a silently missing type, recorded per document so the
+/// committed snapshot shows the inconsistency instead of hiding it.
+pub use studio_kit_ports::gts_inventory::{
+    BOOT_FAILS, GRAPH_STORAGE, GtsSchemas, TYPES_REGISTRY, WARN_AND_CONTINUE, entry,
+};
 
 /// A type a kit's gear names but the deployment profile declares (see
 /// [`config_declared_types`]), contributed the same way.
@@ -96,23 +84,6 @@ pub struct ProfileDeclaredType {
 }
 
 inventory::collect!(ProfileDeclaredType);
-
-/// One registered document, as the snapshot records it.
-pub fn entry(registry: &str, gear: &str, on_refusal: &str, schema: Value) -> Value {
-    let type_id = schema
-        .get("$id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .trim_start_matches("gts://")
-        .to_owned();
-    json!({
-        "registry": registry,
-        "gear": gear,
-        "type_id": type_id,
-        "on_refusal": on_refusal,
-        "schema": schema,
-    })
-}
 
 /// Every type schema the assembly registers, sorted by
 /// `(registry, gear, type_id)` so the snapshot is stable across runs.
@@ -125,7 +96,7 @@ pub fn schemas() -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
 
     // The kits' gears' documents, as each contributed them.
-    for set in inventory::iter::<GtsSchemas> {
+    for set in studio_kit_ports::gts_inventory::sets() {
         out.extend((set.schemas)());
     }
 

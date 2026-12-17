@@ -34,6 +34,7 @@ use ide_kit as _; // studio-theia: the bridge to a session's IDE (its gear behin
 use insight_kit as _; // studio-insight: the seam to Constructor Insight
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
 use org_costs_kit as _; // studio-usage: what model calls and IDE sessions use, and what it costs
+use org_reports_kit as _; // studio-reports: report definitions, sources and drawing (ADR-0033)
 use project_git_kit as _; // studio-git: the Git remote a desktop session clones from (ADR-0027)
 use project_lifecycle_kit as _; // the Project lifecycle kit's function, a project's phase, mounted on studio-kits (kit runtime)
 use project_specs_kit as _; // studio-spec-quality: the spec-quality detectors behind Studio's key
