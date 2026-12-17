@@ -6,10 +6,6 @@
   "name": "Specs",
   "description": "A project's specifications and their quality, and the document types a workspace offers.",
   "publisher": "Constructor Fabric",
-  "editions": [
-    "studio",
-    "glasshouse"
-  ],
   "levels": [
     "workspace",
     "project"

@@ -270,3 +270,51 @@ pub trait OrganizationRoster: Send + Sync + 'static {
         Ok(std::collections::BTreeMap::new())
     }
 }
+
+/// Turn the caller of a request into the canonical person behind them.
+///
+/// The one interface a Studio gear uses to answer "whose is this?" (ADR-0025).
+/// Before it existed, every gear that needed to record an actor reached for
+/// `ctx.subject_id()` — the *sign-in method*, not the person — so a human with
+/// two logins was two actors, and anything keyed that way (a personal
+/// connection's `created_by`, a document's author) stopped being theirs the
+/// moment they signed in the other way.
+///
+/// Takes a `SecurityContext` rather than a subject string on purpose: a gear can
+/// resolve **its own caller** and nobody else, so this cannot become a way to
+/// look up arbitrary people. Reading somebody else's records is a platform
+/// action and lives on the REST surface, behind its own authority gate.
+///
+/// Answered by the core's studio-user, published under
+/// [`IDENTITY_INSTANCE_ID`]; moved here from it (which re-exports it) for
+/// the delivery kit's crate (#1201).
+#[async_trait::async_trait]
+pub trait PersonResolver: Send + Sync + 'static {
+    /// The caller's canonical user id, provisioning a person the first time this
+    /// sign-in method is seen.
+    ///
+    /// Provisioning is safe here because the subject comes off a bearer the
+    /// platform has already authenticated — this is the same act `/me` performs,
+    /// made available to every gear instead of only to the profile screen.
+    async fn resolve_caller(&self, ctx: &SecurityContext) -> anyhow::Result<String>;
+
+    /// The person behind a sign-in method already recorded somewhere, or `None`
+    /// when no login knows it.
+    ///
+    /// The migration seam: a column that stores a token subject (`created_by`,
+    /// `requested_by`, an author id) can be read *as a person* through this
+    /// without being rewritten. Never provisions — nobody has authenticated a
+    /// subject read out of storage.
+    async fn resolve_recorded_subject(&self, subject: &str) -> anyhow::Result<Option<String>>;
+
+    /// The caller as [`Self::resolve_caller`] answers them, with the name
+    /// their profile carries (`None` when it carries none): what a record of
+    /// "who did this" shows a person instead of an id. Still the caller
+    /// only, never a lookup of somebody else.
+    async fn resolve_caller_named(
+        &self,
+        ctx: &SecurityContext,
+    ) -> anyhow::Result<(String, Option<String>)> {
+        Ok((self.resolve_caller(ctx).await?, None))
+    }
+}

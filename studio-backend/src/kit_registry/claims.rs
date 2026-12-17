@@ -77,6 +77,7 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "kits_describe",
     "kit_gdl",
     "kits_installed",
+    "kits_edition",
     "kits_inbox_sources",
     "kits_shelf",
     "kit_base_install",

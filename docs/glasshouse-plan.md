@@ -113,6 +113,10 @@ How it is kept (a proposal):
 - A kit that names no edition is `studio`, so no existing manifest has to
   change.
 - `editions`, not `labels`: the value switches a kit on, it is not a free tag.
+- *Superseded 2026-12-17 (#1222, ADR-0079 Amendment 2):* the edition's file,
+  `studio-backend/editions/<edition>.json`, now lists its kits (`required`,
+  `default`, `optional`); `editions` and `opt_in` left the built-in
+  `kit.json`s. The sets below did not change.
 
 ### The built-in kits
 

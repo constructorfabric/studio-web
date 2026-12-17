@@ -1,4 +1,33 @@
 {
   "edition": "studio",
-  "required_kits": []
+  "kits": {
+    "required": [],
+    "default": [
+      "assistant",
+      "components",
+      "delivery",
+      "dependency-map",
+      "gitea",
+      "ide",
+      "insight",
+      "org-costs",
+      "org-reports",
+      "project-domain-model",
+      "project-git",
+      "project-lifecycle",
+      "project-product",
+      "project-specs",
+      "project-tests",
+      "spec-mapping",
+      "studio-api-docs"
+    ],
+    "optional": [
+      "constructor-research",
+      "gears-matcher",
+      "gears-project",
+      "mna",
+      "quotas",
+      "spec-graph"
+    ]
+  }
 }

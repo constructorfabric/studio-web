@@ -92,6 +92,31 @@ export interface InstalledKit {
   required_by_edition?: string | null;
 }
 
+/** An edition's level for a kit (#1222): `required` (always on, not removed), `default` (a base kit of
+ *  every organization) or `optional` (installed only where somebody asks for it). */
+export type KitEditionLevel = 'required' | 'default' | 'optional';
+
+/** One kit of the deployment's edition (`KitEditionKitDto`). */
+export interface KitEditionKit {
+  slug: string;
+  name: string;
+  level: KitEditionLevel;
+  /** For a required kit: why the edition cannot run without it. */
+  reason?: string | null;
+  version_range?: string | null;
+  version?: string | null;
+  /** Whether this deployment runs it (a default or optional kit may be switched off). */
+  runs: boolean;
+}
+
+/** The deployment's edition and its kit set (`GET /studio-kits/v1/edition`, #1222). */
+export interface KitEdition {
+  edition: string;
+  levels: KitEditionLevel[];
+  kits: KitEditionKit[];
+  total: number;
+}
+
 export interface InstalledKits {
   organization_id: string;
   /** Set when the read named a project. */
@@ -316,6 +341,9 @@ export class KitsApiService extends BaseApiService {
   readonly describe = this.protocol(RestEndpointProtocol).queryWith<KitDetail, { slug: string }>(
     ({ slug }) => `/catalog/${encodeURIComponent(slug)}`
   );
+
+  /** The deployment's edition and each of its kits' level (#1222). */
+  readonly edition = this.protocol(RestEndpointProtocol).query<KitEdition>('/edition');
 
   readonly installed = this.protocol(RestEndpointProtocol).queryWith<InstalledKits, InstalledScope>(
     (scope) => `/installed-kits?${scopeQuery(scope)}`

@@ -41,10 +41,14 @@ This README is what you need to work in the directory.
   `platform`) and `assistant`
   (Studio AI, the chat panel the shell docks in its sidebar; no route, its
   permissions are studio-llm-proxy's client settings and chat completions) and
-  `constructor-research`. Every built-in kit is a base kit by default except
-  those whose `kit.json` says `"opt_in": true`: `constructor-research` and
-  `gears-matcher` apply only where an organization (or one project) installs
-  them (or a platform administrator makes one a base kit). The base kits whose
+  `constructor-research`. Which built-in kits a deployment has, and on what
+  level, is its edition's file, `studio-backend/editions/<edition>.json`
+  (#1222, `composition_editions.rs`): `required` and `default` kits are base
+  kits by default; `optional` ones (`constructor-research`, `gears-matcher`,
+  `mna`, ... in `studio`) apply only where an organization (or one project)
+  installs them (or a platform administrator makes one a base kit). A kit's
+  `kit.json` no longer says `editions` or `opt_in` for a built-in kit: a
+  linked kit that still does is warned about at start and not heeded. The base kits whose
   `kit.json` says `"organization_removable": true` (`spec-mapping`) an organization administrator
   may uninstall for that organization alone: its document's `removed_base`,
   taken back by installing the kit for it again (ADR-0074). A kit's manifest
@@ -146,10 +150,14 @@ This README is what you need to work in the directory.
   where a kit that still applies on that level requires it
   (`KIT_REQUIRED_BY`, one violation per requiring kit). Nothing is
   installed or uninstalled for the caller: the client offers both. A kit
-  the deployment's edition requires (`studio-backend/editions/<edition>.json`,
-  #1222) is refused the same way (`KIT_REQUIRED_BY_EDITION`, the edition as
-  the subject), and the catalogue and installed lists carry
-  `required_by_edition`. A
+  the deployment's edition requires (`kits.required` of
+  `studio-backend/editions/<edition>.json`, #1222) is refused the same way
+  (`KIT_REQUIRED_BY_EDITION`, the edition as the subject), and the catalogue
+  and installed lists carry `required_by_edition`. `GET
+  /studio-kits/v1/edition` (any signed-in user, `edition.rs`; MCP
+  `kits_edition`) answers the deployment's edition, its `levels` and every
+  kit its file lists with its `level`, a required kit's `reason` and
+  `version_range`, and whether the deployment `runs` it. A
   screen's `needs` is a domain type's GTS id
   (`gts.cf.studio.domain.<type>.v1~`, `manifest::needs_id_ok`); a bare
   entity id is refused when a manifest is read. The Tests tab's open pull
@@ -222,7 +230,7 @@ This README is what you need to work in the directory.
 
   `PUT` takes `{version?}` and answers the installation; `DELETE` answers 204.
   Each is also an MCP tool (`mcp.rs`): `kits_catalog`, `kits_describe`,
-  `kits_installed`, `kit_base_install`, `kit_base_uninstall`,
+  `kits_installed`, `kits_edition`, `kit_base_install`, `kit_base_uninstall`,
   `kit_organization_install`, `kit_organization_uninstall`,
   `kit_project_install`, `kit_project_uninstall`. The project-scoped
   `/projects/{project_id}/installations` routes (what the IDE materializes)
@@ -273,6 +281,8 @@ This README is what you need to work in the directory.
   check; no route calls them. Helm `backend.kitPlatformSources`.
 - Editions of shelf kits (#1157): a shelf kit's `editions` against
   `composition::edition()` (`edition_admits`; none named = every edition).
+  No edition's file can list a kit loaded at run time, so for a shelf kit
+  its own `editions` stays what decides; for a built-in kit it is ignored.
   Not added, not installed (`KIT_NOT_IN_EDITION`), not listed, no bundles.
 - `kit_api` (#1155): `manifest::KIT_API`, the kit API this Studio offers; a
   manifest naming a newer one does not read. How a kit is built, packed and

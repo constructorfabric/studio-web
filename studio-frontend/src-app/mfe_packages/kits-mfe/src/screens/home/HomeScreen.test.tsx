@@ -13,9 +13,18 @@ import { createMfeBridgeFixture } from '@frontx-test-utils/createMfeBridgeFixtur
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { useScreenTranslationsMock, useApiQueryMock, platformShelfMock, installedMock, refreshShelfKitMock, removeShelfKitMock } =
-  vi.hoisted(() => ({
+const {
+  useScreenTranslationsMock,
+  useApiQueryMock,
+  platformShelfMock,
+  installedMock,
+  refreshShelfKitMock,
+  removeShelfKitMock,
+  editionMock,
+} = vi.hoisted(() => ({
     useScreenTranslationsMock: vi.fn(),
+    // The deployment's edition (#1222); none unless a test says.
+    editionMock: vi.fn((): Promise<unknown> => Promise.resolve(null)),
     useApiQueryMock: vi.fn(),
     platformShelfMock: vi.fn(),
     installedMock: vi.fn(),
@@ -33,7 +42,10 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
       catalog: {},
       // Platform › Kits reads the platform's shelf (#1156); empty unless a test says.
       platformShelf: { fetch: () => platformShelfMock() },
+      // An organization's own shelf: empty here.
+      shelf: () => ({ fetch: () => Promise.resolve({ items: [], total: 0 }) }),
       installed: () => ({ fetch: () => installedMock() }),
+      edition: { fetch: () => editionMock() },
       refreshShelfKit: (slug: string, organizationId: string | null) => ({
         fetch: () => refreshShelfKitMock(slug, organizationId),
       }),
@@ -587,6 +599,45 @@ describe('Platform › Kits: the platform shelf (#1156)', () => {
     expect((within(sdlc).getByRole('button', { name: 'remove_base' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('shows each built-in kit\'s level in the deployment\'s edition, and keeps a required one (#1222)', async () => {
+    const BUILTIN_A = { ...SDLC, slug: 'guard', name: 'Guard', shelf: 'builtin' };
+    const BUILTIN_B = { ...SDLC, slug: 'extra', name: 'Extra', shelf: 'builtin' };
+    useApiQueryMock.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { total: 3, items: [BUILTIN_A, BUILTIN_B, OPS], details: [] },
+      refetch: catalogRefetch,
+    });
+    editionMock.mockResolvedValue({
+      edition: 'glasshouse',
+      levels: ['required', 'default', 'optional'],
+      total: 2,
+      kits: [
+        { slug: 'guard', name: 'Guard', level: 'required', reason: 'the guard keeps the code', runs: true },
+        { slug: 'extra', name: 'Extra', level: 'optional', reason: null, runs: true },
+      ],
+    });
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [{ kit_slug: 'guard', version: SDLC.default_version, shelf: 'builtin', kind: 'base', by_default: true }],
+    });
+    renderPlatform();
+    const guard = await rowOf('Guard');
+    await waitFor(() => expect(guard.querySelector('[data-kit-edition-level]')).toBeTruthy());
+    const level = guard.querySelector('[data-kit-edition-level]') as HTMLElement;
+    expect(level.getAttribute('data-kit-edition-level')).toBe('required');
+    expect(level.textContent).toBe('edition_level_required');
+    expect(level.getAttribute('title')).toBe('the guard keeps the code');
+    // Required by the edition: its base kit is not removed here.
+    const remove = await within(guard).findByRole('button', { name: 'remove_base' });
+    expect((remove as HTMLButtonElement).disabled).toBe(true);
+    const extra = await rowOf('Extra');
+    expect(extra.querySelector('[data-kit-edition-level]')?.getAttribute('data-kit-edition-level')).toBe('optional');
+    // A shelf kit is no kit of the edition.
+    const ops = await rowOf('Ops');
+    expect(ops.querySelector('[data-kit-edition-level]')).toBeNull();
+  });
+
   it('shows the refusal the gear answers', async () => {
     refreshShelfKitMock.mockRejectedValue(new Error('the repository cannot be read'));
     renderPlatform();
@@ -594,6 +645,86 @@ describe('Platform › Kits: the platform shelf (#1156)', () => {
     await waitFor(() => expect(ops.querySelector('[data-shelf-refresh]')).toBeTruthy());
     fireEvent.click(ops.querySelector('[data-shelf-refresh]') as HTMLElement);
     expect(await within(ops).findByText('the repository cannot be read')).toBeTruthy();
+  });
+});
+
+describe('Organization › Kits: a kit the edition requires (#1222)', () => {
+  /** SDLC and Ops, as the catalogue lists them; `required` names the ones the edition requires. */
+  const catalogWith = (...required: string[]) => {
+    const mark = <K extends { slug: string }>(k: K) =>
+      required.includes(k.slug) ? { ...k, required_by_edition: 'glasshouse' } : k;
+    useApiQueryMock.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { total: 2, items: [mark(SDLC), mark(OPS)], details: [SDLC_DETAIL, OPS_DETAIL] },
+      refetch: vi.fn().mockResolvedValue(undefined),
+    });
+  };
+  const installation = (slug: string, kind: 'base' | 'organization', extra: Record<string, unknown> = {}) => ({
+    kit_slug: slug,
+    version: 'v1',
+    shelf: 'official',
+    kind,
+    ...extra,
+  });
+
+  beforeEach(() => {
+    useScreenTranslationsMock.mockReturnValue({ t: Object.assign((key: string) => key, { count: (key: string) => key }), loading: false });
+    platformShelfMock.mockResolvedValue({ items: [], total: 0 });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const renderOrganization = () => {
+    const { bridge } = createMfeBridgeFixture({
+      domainId: TEST_DOMAIN_ID,
+      // The extension the shell mounted says the level.
+      instanceId: 'gts…~constructor_studio.kits.screens.organization.v1',
+      initialProperties: { [STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION]: { id: 'org-1', name: 'Acme' } as never },
+    });
+    render(<HomeScreen bridge={bridge} />);
+  };
+  const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!;
+  const removal = (row: HTMLElement) => row.querySelector('[data-kit-remove-organization]') as HTMLButtonElement | null;
+
+  it('offers no removal of a required base kit, saying the platform installs it', async () => {
+    catalogWith('ops');
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [
+        installation('sdlc', 'base', { removable_by_organization: true }),
+        installation('ops', 'base', { removable_by_organization: true, required_by_edition: 'glasshouse' }),
+      ],
+    });
+    renderOrganization();
+    const sdlc = await rowOf('SDLC');
+    const ops = await rowOf('Ops');
+    // A base kit it may uninstall for itself is offered, once what is installed is read.
+    await waitFor(() => expect(removal(sdlc)?.disabled).toBe(false));
+    expect(removal(ops)).toBeNull();
+    expect(within(ops).getByText('from_platform')).toBeTruthy();
+    expect(ops.querySelector('[data-kit-required-by-edition]')?.textContent).toBe('required_by_edition');
+    expect(sdlc.querySelector('[data-kit-required-by-edition]')).toBeNull();
+  });
+
+  it('removes its own installation of a required kit only while the base install keeps it', async () => {
+    catalogWith('sdlc', 'ops');
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [installation('sdlc', 'base', { required_by_edition: 'glasshouse' })],
+      organization: [installation('sdlc', 'organization'), installation('ops', 'organization')],
+    });
+    renderOrganization();
+    const sdlc = await rowOf('SDLC');
+    const ops = await rowOf('Ops');
+    await waitFor(() => expect(removal(sdlc)).not.toBeNull());
+    // The base install remains: the organization's own one may go.
+    expect(removal(sdlc)!.disabled).toBe(false);
+    // Its only installation: the server would refuse, so the button says why instead.
+    expect(removal(ops)!.disabled).toBe(true);
+    expect(removal(ops)!.getAttribute('title')).toBe('required_by_edition_reason');
   });
 });
 

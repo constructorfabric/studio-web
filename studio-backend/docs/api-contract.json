@@ -3503,6 +3503,21 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/edition",
+      "operation_id": "studio_kits.get_edition",
+      "tag": "StudioKits",
+      "summary": "The edition this deployment runs and its kits, by level",
+      "authenticated": true,
+      "responses": [
+        "KitEditionDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-kits/v1/inbox-sources",
       "operation_id": "studio_kits.list_inbox_sources",
       "tag": "StudioKits",

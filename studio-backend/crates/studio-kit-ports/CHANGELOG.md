@@ -138,6 +138,51 @@ additions:
   GTS documents a gear contributes to the offline inventory, moved from the
   core's `gts_inventory` (which re-exports them).
 
+New ports for the delivery kit's crate (`delivery-kit`, studio-environments
+and the Kubernetes connector plugin, #1201), all additions. The crate now
+also depends on `base64`, `hex` and `sha2`, and on `reqwest`'s `stream`:
+
+- `builds`: a project's build records, moved from the core
+  (`artifact_ingest::port`, which re-exports them): `BuildRecords`,
+  `BuildRecord`, `BuildPlace`, `BuildOutcome`, `BuildChart`; and a
+  pipeline's published images, `Published`, `PublishedImages`,
+  `publish_images_to` and `record_published`.
+- `path`: a project's delivery path, moved from the core (`project_path`,
+  which re-exports them): `DeliveryStep`, `DeliveryState`, `StageAction`
+  (with `StageAction::new`), `ProjectStageDto`, `ProjectStageActionDto`;
+  `DeliveryPath` (stages 5-9 from a kit's steps, filled by the core's
+  studio-organizations), `ProjectDeliveryStages` and `ProjectDeployments`
+  (a project's stages and deployments as the delivering kit says them).
+- `product`: `ProductDescriptions` (the product record, the saved and the
+  latest description with the refs a build takes, a gear's `config`, the
+  engine's pin; filled by the core's studio-product), `DescriptionRevision`,
+  `SavedDescription`, `SourceRefs` and `product_gdl_path`; `ProjectFiles`
+  with `DeclarationFile`, `PullRequestText` and `DeclarationWritten`, moved
+  from the core (`product::port`, which re-exports them).
+- `project`: `ProjectRepository` and `RepositoryTarget`, moved from the
+  core (`project_sources`); `SourceCheckouts` (a project's sources and this
+  server's checkout of each, filled by the core's studio-organizations),
+  `ProjectSourceEntry`, `CheckoutDir` and `description_home`.
+- `connectors`: `ConnectionCatalog` and `ConnectionInfo` (a connection
+  found, the caller's own, the ownership check, opened with its
+  credential; filled by the core's studio-connector), `RESEARCH_PROVIDER`
+  and `RESEARCH_KEY_LIFETIME_DAYS`.
+- `registry`: the container-registry client, moved from the core
+  (`connectors::registry`): `RegistryAccess` (now with `username()` and
+  `password()`), `same_registry`, `bearer_challenge`, `Oci`,
+  `RegistryCatalog`, `CatalogVersion`, `catalog_for`, `TokenScopes`,
+  `token_scopes`, `too_broad`.
+- `url_guard`: `check_url` and `allow_private_hosts`, moved from the core
+  (`connectors::url_guard`, which re-exports them).
+- `inbox`: the MCP `inbox` tool's sources, moved from the core
+  (`user_profile::port`, which re-exports them and keeps the ordering):
+  `InboxToolSource`, `InboxScope`, `ToolItemsFuture`, `tool_sources`,
+  `list_or_none`, `text`.
+- `org::PersonResolver`, moved from the core's studio-user (which
+  re-exports it).
+- `records::TenantMover`, `register` and `movers`: the start-up sweep into
+  the model, moved from the core (`model_sweep`, which re-exports them).
+
 ## [0.2.0]
 
 The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor
