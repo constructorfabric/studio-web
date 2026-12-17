@@ -13,8 +13,10 @@ beforeAll(() => {
   globalThis.PointerEvent ??= MouseEvent as unknown as typeof PointerEvent;
 });
 
-const { translations, service, scope, sendToHost, openProfileModelKeys } = vi.hoisted(() => ({
+const { translations, service, scope, sendToHost, openProfileModelKeys, poll } = vi.hoisted(() => ({
   translations: vi.fn(),
+  /** The tick the screen polls with while a build runs, `null` while it polls nothing. */
+  poll: { tick: null as (() => void) | null },
   scope: { project: 'p1' as string | null, workspace: { id: 'w1' } as { id: string } | null },
   service: {} as Record<string, unknown>,
   sendToHost: vi.fn(),
@@ -38,6 +40,9 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   sendToHost,
   openProfileModelKeys,
+  usePollWhileVisible: (fn: () => void, _ms: number, enabled = true) => {
+    poll.tick = enabled ? fn : null;
+  },
 }));
 
 import { IssuesScreen } from './IssuesScreen';
@@ -145,6 +150,8 @@ describe('IssuesScreen', () => {
   afterEach(() => {
     vi.clearAllMocks();
     delete service.keys;
+    delete service.buildState;
+    poll.tick = null;
   });
 
   it("says what stops a build and lists the server's queue with its status", async () => {
@@ -298,6 +305,51 @@ describe('IssuesScreen', () => {
     expect(document.querySelector('[data-build-line]')).toBeNull();
     fireEvent.click(document.querySelector('[data-model-key-add]')!);
     expect(openProfileModelKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it('while a build runs polls where it stands alone, and reads everything again once when it stops', async () => {
+    const running = { running: true, documents: 2, done: 1, candidates: 0, judged: 0 };
+    const servedModel = (build: typeof running) => ({
+      build,
+      documents: [{ path: 'docs/a.md', revision: 'r1', state: 'extracted', facts: 0, dropped: 0 }],
+      facts: [],
+      unread_documents: 0,
+    });
+    const modelFetch = vi.fn((_options?: { staleTime?: number }) => Promise.resolve(servedModel(running)));
+    const buildFetch = vi.fn(() => Promise.resolve({ ...running, done: 2 }));
+    const estimateFetch = vi.fn((_options?: { staleTime?: number }) => Promise.resolve({ documents: 0 }));
+    Object.assign(service, {
+      model: () => ({ fetch: modelFetch }),
+      buildState: () => ({ fetch: buildFetch }),
+      buildEstimate: () => ({ fetch: estimateFetch }),
+    });
+    render(<IssuesScreen bridge={bridge()} />);
+    await waitFor(() => expect(poll.tick).not.toBeNull());
+    expect(modelFetch).toHaveBeenCalledTimes(1);
+    // The first read shares an answer a few seconds old.
+    expect(modelFetch.mock.calls[0][0]?.staleTime).toBeGreaterThan(0);
+    expect(issues).toHaveBeenCalledTimes(1);
+
+    poll.tick?.();
+    await waitFor(() => expect(buildFetch).toHaveBeenCalledTimes(1));
+    // Still running: the model, the queue and the doc quality were not read again.
+    expect(modelFetch).toHaveBeenCalledTimes(1);
+    expect(issues).toHaveBeenCalledTimes(1);
+    expect(docQuality).toHaveBeenCalledTimes(1);
+    // Read once before the first answer said a build runs, and not while it does.
+    expect(estimateFetch).toHaveBeenCalledTimes(1);
+
+    buildFetch.mockResolvedValue({ ...running, running: false, done: 2 });
+    modelFetch.mockResolvedValue(servedModel({ ...running, running: false, done: 2 }));
+    poll.tick?.();
+    await waitFor(() => expect(modelFetch).toHaveBeenCalledTimes(2));
+    // Once it stopped: everything again, the model fresh.
+    expect(modelFetch.mock.calls[1][0]).toEqual({ staleTime: 0 });
+    await waitFor(() => expect(issues).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(poll.tick).toBeNull());
+    // The estimate the ended build changed is read fresh.
+    await waitFor(() => expect(estimateFetch).toHaveBeenCalledTimes(2));
+    expect(estimateFetch.mock.calls[1][0]).toEqual({ staleTime: 0 });
   });
 
   it('asks for a project when none is open', () => {

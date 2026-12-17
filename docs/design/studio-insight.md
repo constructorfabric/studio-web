@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-insight`. The product-level
 view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/insight/`](../../studio-backend/src/insight/).
+[`kits/insight/backend/`](../../kits/insight/backend/).
 
 ## Table of Contents
 
@@ -309,4 +309,4 @@ with their real answers, and how to check the wiring.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/insight/`](../../studio-backend/src/insight/)
+- **Code**: [`kits/insight/backend/`](../../kits/insight/backend/)

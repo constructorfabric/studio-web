@@ -13,11 +13,18 @@
 //!   without `docs/` (a build context that copied only this crate) builds
 //!   with an empty table and a warning: the gears are still listed, without
 //!   their purpose.
+//!
+//! It also writes which kit crates the binary links (`linked_kits.rs`, from
+//! `Cargo.toml`, `build/kit_crates.rs`), and the tables of which module uses
+//! which that the core's ratchets read.
 
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+
+#[path = "build/kit_crates.rs"]
+mod kit_crates;
 
 fn main() {
     println!("cargo::rerun-if-env-changed=STUDIO_BUILD_COMMIT");
@@ -83,6 +90,17 @@ fn main() {
             }
         }
     }
+    // The kit crates this crate depends on, by path or at a git tag (#1200):
+    // each linked, so what it registers is collected (src/registered_gears.rs).
+    let cargo_toml = Path::new(&manifest_dir).join("Cargo.toml");
+    println!("cargo::rerun-if-changed={}", cargo_toml.display());
+    let manifest = fs::read_to_string(&cargo_toml).expect("read Cargo.toml");
+    fs::write(
+        Path::new(&out_dir).join("linked_kits.rs"),
+        kit_crates::linked_kits_rs(&kit_crates::kit_crates(&manifest)),
+    )
+    .expect("write linked_kits.rs");
+
     let dirs = module_dirs(&src, &kits);
     fs::write(
         Path::new(&out_dir).join("gear_uses.rs"),
@@ -142,7 +160,7 @@ fn module_dirs(src: &Path, kits: &Path) -> Vec<(String, std::path::PathBuf)> {
 //
 // * `port`     — the other gear's `port` or `sdk` module;
 // * `surface`  — an item its `mod.rs` exports at the top (`crate::tasks::TaskQueue`);
-// * `internal` — one of its other modules (`crate::spec_quality::record`).
+// * `internal` — one of its other modules (`crate::documents::port`).
 //
 // Test code is left out: files named `*tests.rs`/`*_test.rs`, and a file from
 // its first `#[cfg(test)]` on.

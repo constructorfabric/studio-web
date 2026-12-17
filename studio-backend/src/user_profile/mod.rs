@@ -190,7 +190,7 @@ pub use service::Eviction;
 /// Not a plugin: nothing selects between implementations, so unlike
 /// `studio-credstore-pg` this is not published to the types-registry — the id is
 /// the hub's scope key and nothing more.
-pub const IDENTITY_INSTANCE_ID: &str = "cf.studio._.user_identity.v1~";
+pub use studio_kit_ports::org::IDENTITY_INSTANCE_ID;
 
 /// Read-only alias resolution for other gears in this assembly.
 ///
@@ -611,41 +611,9 @@ pub trait OrganizationReader: Send + Sync + 'static {
 }
 
 /// May the caller administer an organization: is one privilege theirs to use?
-///
-/// The administrative half of ADR-0019 §3, published so a gear other than this
-/// one asks the same question the same way, rather than re-deriving it from
-/// the access config and drifting from it. The answer is the platform
-/// administrator arm plus [`IdentityService::may_administer`]: ownership on any
-/// model, and the privilege on the roles model.
-///
-/// Never the PDP's to answer. On the `tenant` model its clamp admits every
-/// member, which is the widening this exists to prevent.
-#[async_trait]
-pub trait OrgAuthority: Send + Sync + 'static {
-    async fn may_administer(
-        &self,
-        ctx: &SecurityContext,
-        org_id: uuid::Uuid,
-        privilege: &str,
-    ) -> bool;
-
-    /// May the caller dispose of an organization — delete it, or hand it over?
-    /// Its owner, or a platform administrator; never a privilege (ADR-0019
-    /// §2). Asked here so a gear that disposes of organizations does not read
-    /// the access config itself (ADR-0040 §2).
-    async fn may_dispose(&self, ctx: &SecurityContext, org_id: uuid::Uuid) -> bool;
-
-    /// May the caller use what one member privilege names (`session.open`,
-    /// `document.edit`) in an organization? On the roles model the privilege
-    /// is needed, as for [`Self::may_administer`]; on the `tenant` model, which
-    /// has no roles to hold it by, every active member may (ADR-0082).
-    ///
-    /// The default is the stricter administrative answer, for a test double
-    /// that implements only that.
-    async fn may_use(&self, ctx: &SecurityContext, org_id: uuid::Uuid, privilege: &str) -> bool {
-        self.may_administer(ctx, org_id, privilege).await
-    }
-}
+/// The organization port's (`studio_kit_ports::org`), so a kit's gear asks the
+/// same question the same way; published under [`IDENTITY_INSTANCE_ID`].
+pub use studio_kit_ports::org::OrgAuthority;
 
 #[async_trait]
 impl OrgAuthority for IdentityService {
@@ -710,18 +678,9 @@ pub struct SubjectMembership {
     pub status: String,
 }
 
-/// One active member of an organization: the person, and every sign-in
-/// subject that is theirs.
-///
-/// The subjects are carried because an access-config grant names a token
-/// subject, not a person (`set_owner_grant`). Matching a grant against the
-/// person's whole set is what makes a person with two logins one head, not
-/// two, and a grant written through either login still theirs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RosterMember {
-    pub person: String,
-    pub subjects: Vec<String>,
-}
+/// One active member of an organization (the Overview port's,
+/// `studio_kit_ports::overview`).
+pub use studio_kit_ports::overview::RosterMember;
 
 /// Who is in an organization, for a gear that has to count them.
 ///

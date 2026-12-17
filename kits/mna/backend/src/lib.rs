@@ -30,6 +30,15 @@ use studio_kit_ports::runtime::{GEAR, KitFunction, KitHost, KitRoutes, ProjectAc
 use toolkit::api::OpenApiRegistry;
 use toolkit_canonical_errors::CanonicalError;
 
+// Its `kit.json`, which Studio reads as a built-in kit's: what a kit crate
+// taken as a git dependency pinned to a tag does to be one (#1200). Studio
+// compiles this kit's in too, so here it changes nothing yet.
+inventory::submit! {
+    studio_kit_ports::composition::LinkedKit {
+        kit_json: include_str!("../../kit.json"),
+    }
+}
+
 inventory::submit! {
     KitFunction {
         kit: SLUG,

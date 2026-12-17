@@ -10,6 +10,8 @@ date: 2026-12-16
 
 Status: **proposed** · Date: 2026-12-16 · Builds on ADR-0054 §7 (a build of the repository's own), ADR-0062 (a project's build and images are its own), ADR-0079 (the core knows no kit) and ADR-0088 (the dependency map)
 
+Tests follow the same pattern: [ADR-0091](0091-testing-is-a-kit-and-tests-run-on-ci-or-in-studios-pods.md) derives a test plan and chooses `run_on` as this record does `build_on`.
+
 ## Context and Problem Statement
 
 A project's Releases tab offered one way to set up a build without a

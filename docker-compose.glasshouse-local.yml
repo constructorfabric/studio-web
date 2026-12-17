@@ -41,7 +41,7 @@ services:
       # is the company's Git the IDE clones and pushes.
       STUDIO_SESSION_EXTRA_NETWORKS: ${GLASSHOUSE_KIND_NETWORK:-kind}
       # Token Factory staging (LiteLLM) as the installation's OpenAI-compatible
-      # gateway (studio-backend/src/llm_proxy/README.md) for the agents, chat and
+      # gateway (kits/assistant/backend/README.md) for the agents, chat and
       # the domain model; a member keeps their key as the profile entry
       # token-factory-key. Its staging certificate is accepted there only.
       STUDIO_LLM_GATEWAYS: '[{"id":"token-factory","displayName":"Token Factory","baseUrl":"${GLASSHOUSE_TOKEN_FACTORY_BASE_URL:-https://23.111.239.47/v1}","model":"${GLASSHOUSE_TOKEN_FACTORY_MODEL:-deepseek-v4.1-flash-1017}","insecureTls":true}]'

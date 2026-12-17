@@ -1,0 +1,75 @@
+//! studio-theia — backend-to-backend bridge to the per-session Theia node
+//! backend (ADR-0022). Publishes [`sdk::TheiaControlClientV1`] for
+//! studio→Theia control calls and mounts the Theia→studio event ingress.
+//!
+//! Phase 2: endpoint discovery resolves through [`discovery::StudioSessionResolver`]
+//! (studio-session control endpoint + per-session S2S token); the event ingress
+//! authenticates and republishes onto `studio-events`. Dormant
+//! unless `studio-theia.enabled = true`. See
+//! `docs/adr/0022-theia-backend-bridge.md` and
+//! `docs/theia-bridge-contract-v1.md`.
+//!
+//! The IDE kit's crate (`kits/ide/backend/`, ADR-0079 §7, #1201): it names
+//! the core only through `studio_kit_ports`. The gear's code is compiled with
+//! the `bridge` feature (the core's `theia-bridge`); the kit's registrations
+//! below always are.
+
+#[cfg(feature = "bridge")]
+pub mod audit;
+#[cfg(feature = "bridge")]
+pub mod commands;
+#[cfg(feature = "bridge")]
+pub mod config;
+#[cfg(feature = "bridge")]
+pub mod control_client;
+#[cfg(feature = "bridge")]
+pub mod discovery;
+#[cfg(feature = "bridge")]
+pub mod gear;
+#[cfg(feature = "bridge")]
+pub mod ide_bridge;
+#[cfg(feature = "bridge")]
+pub mod mcp;
+#[cfg(feature = "bridge")]
+pub mod rest;
+#[cfg(feature = "bridge")]
+pub mod sdk;
+#[cfg(feature = "bridge")]
+pub mod service;
+#[cfg(feature = "bridge")]
+pub mod sink;
+
+// The coding agent in a project's IDE session, for an agent outside Studio
+// (ADR-0082). Only where the bridge is linked: there is no agent to reach
+// without it.
+#[cfg(feature = "bridge")]
+inventory::submit! {
+    studio_kit_ports::mcp::ToolSet {
+        gear: "studio-theia",
+        order: 150,
+        tools: mcp::tools,
+    }
+}
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`studio_kit_ports::composition`, ADR-0079
+// §5), and the core lists no kit's domain.
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "studio-theia",
+        kit: "ide",
+    }
+}
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-theia") }
+
+// Comment threads waiting on someone are answered in the IDE, on the text each
+// is about: the status signal opens the IDE's tab while this kit runs.
+inventory::submit! {
+    studio_kit_ports::project::ProjectKitParts {
+        kit: "ide",
+        steps: &[],
+        signals: &[],
+        stages: &[],
+        opens: &[("threads-me", "ide")],
+    }
+}

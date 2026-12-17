@@ -1,6 +1,8 @@
 //! Connections, as MCP tools (`crate::mcp`): which a project may read its
-//! repositories through, and the repositories each reaches. Nothing here
-//! makes or changes a connection; a credential is never answered.
+//! repositories through, the repositories each reaches, the providers a
+//! connection can be made to, and making one -- with a pasted credential, or
+//! by starting a sign-in the person finishes in their browser (Constructor
+//! Research, ADR-0049). A credential goes in and is never answered.
 
 use serde_json::{Map, Value, json};
 
@@ -43,6 +45,81 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Read,
             experimental: false,
             run: Run::Custom(connection_repositories),
+        },
+        Tool {
+            name: "connection_providers",
+            description: "The providers this deployment can make a connection to (github, \
+                gitlab, kubernetes, registry, research…), each with what its form takes: \
+                `sign_in` when a connection is made by signing in \
+                (`connection_sign_in_start`), `pasted_key` when it takes a pasted credential \
+                (`connection_create`), the credential's label and hint, the default address, \
+                and who may hold one (`holder`). Constructor Research offers both, or only the \
+                pasted `rk-` key where the deployment has no sign-in to it.",
+            input_schema: || object(json!({}), &[]),
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-connector/v1/providers"),
+        },
+        Tool {
+            name: "connection_create",
+            description: "Make a connection with a pasted credential: a provider whose \
+                `pasted_key` is true (`connection_providers`). Studio checks the credential \
+                with the provider before it stores anything, keeps it in its credential store \
+                and never answers it. For Constructor Research the credential is the person's \
+                own access key (`rk-…`, made in Research) and the connection is theirs \
+                (`scope: personal`). Answers the account the credential belongs to. Ask your \
+                person for the credential; do not invent one.",
+            input_schema: || {
+                object(
+                    json!({
+                        "provider": { "type": "string", "description": "From `connection_providers`, e.g. `research`." },
+                        "label": { "type": "string", "description": "What the connection is called in the portal." },
+                        "token": { "type": "string", "description": "The credential (for `research`: an `rk-` access key). Stored, never answered." },
+                        "base_url": { "type": "string", "description": "The provider's address; absent: its default (for `research`, the deployment's Research)." },
+                        "scope": { "type": "string", "enum": ["personal", "workspace", "organization"],
+                            "description": "Whose it is; default `workspace`. A Research connection is `personal`." },
+                        "owner_tenant_id": { "type": "string", "description": "The organization, workspace or project it is attached to; absent: the caller's own." },
+                        "options": { "type": "object", "additionalProperties": { "type": "string" },
+                            "description": "The provider's options, as its form names them." }
+                    }),
+                    &["provider", "label", "token"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-connector/v1/connections",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "connection_sign_in_start",
+            description: "Start a connection made by signing in: a provider whose `sign_in` \
+                is true (`connection_providers`), such as Constructor Research. Answers \
+                `authorize_url`: give it to your person to open in their browser while signed \
+                in to the Studio portal; they sign in there, the portal's callback page \
+                finishes the connection, and it is theirs. You cannot finish it yourself. Then \
+                find it with `project_connections`. Valid for ten minutes.",
+            input_schema: || {
+                object(
+                    json!({
+                        "provider": { "type": "string", "description": "From `connection_providers`, e.g. `research`." },
+                        "label": { "type": "string", "description": "What the connection will be called in the portal." },
+                        "base_url": { "type": "string", "description": "The provider's address; absent: its default." },
+                        "scope": { "type": "string", "enum": ["personal", "workspace", "organization"],
+                            "description": "Whose it is; default `personal`." },
+                        "owner_tenant_id": { "type": "string", "description": "The tenant it is attached to; absent: the caller's own." },
+                        "redirect_uri": { "type": "string", "description": "The portal's callback page to come back to; absent: the deployment's default." }
+                    }),
+                    &["provider", "label"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-connector/v1/oauth/start",
+                query: &[],
+            },
         },
     ]
 }
@@ -110,6 +187,36 @@ fn connection_repositories(api: Api, mut args: Map<String, Value>) -> ToolFuture
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::sdk::{Method, request_of};
+
+    #[test]
+    fn a_research_connection_is_made_with_a_pasted_key_or_a_sign_in() {
+        let all = tools();
+        let r = request_of(&all, "connection_providers", json!({}));
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Get, "/studio-connector/v1/providers")
+        );
+        let key = json!({"provider": "research", "label": "My Research",
+                         "token": "rk-synthetic", "scope": "personal"});
+        let r = request_of(&all, "connection_create", key.clone());
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Post, "/studio-connector/v1/connections")
+        );
+        assert!(r.query.is_empty());
+        assert_eq!(r.body, key);
+        let sign_in = json!({"provider": "research", "label": "My Research"});
+        let r = request_of(&all, "connection_sign_in_start", sign_in.clone());
+        assert_eq!(
+            (r.method, r.path.as_str()),
+            (Method::Post, "/studio-connector/v1/oauth/start")
+        );
+        assert_eq!(r.body, sign_in);
+        let create = all.iter().find(|t| t.name == "connection_create").unwrap();
+        assert_eq!(create.effect, Effect::Write);
+        assert!(create.description.contains("never answers it"));
+    }
 
     #[test]
     fn a_connection_is_listed_without_its_credential() {

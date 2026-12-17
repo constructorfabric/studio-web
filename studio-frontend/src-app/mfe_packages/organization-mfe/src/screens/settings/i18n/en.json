@@ -69,5 +69,13 @@
   "holds_workspaces_one": "{count} workspace",
   "holds_workspaces_many": "{count} workspaces",
   "holds_projects_one": "{count} project",
-  "holds_projects_many": "{count} projects"
+  "holds_projects_many": "{count} projects",
+  "ci": "CI",
+  "ci_about": "Where the organization's builds and pipelines run. A project's build starts from it until its members choose otherwise.",
+  "ci_only_studio": "Builds run on Studio's own CI. Another CI can be chosen once a kit brings one to this organization (Gitea Actions comes with the Gitea kit).",
+  "ci_studio": "Studio CI",
+  "ci_gitea_actions": "Gitea Actions",
+  "ci_use": "Use {ci}",
+  "ci_needs_kit": "Needs the {kit} kit, which is not installed for this organization",
+  "ci_kept": "{ci} was chosen, but its kit is no longer installed: builds run on Studio CI until it is."
 }

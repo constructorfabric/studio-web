@@ -1,0 +1,14 @@
+{
+  "name": "studio-build-web.yml",
+  "path": ".gitea/workflows/studio-build-web.yml",
+  "sha": "a3c1f0e2b4d6c8e0f2a4b6c8d0e2f4a6b8c0d2e4",
+  "last_commit_sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "type": "file",
+  "size": 412,
+  "encoding": "base64",
+  "content": "bmFtZTogc3R1ZGlvLWJ1aWxkCg==",
+  "url": "http://gitea.acme.test/api/v1/repos/acme/storefront/contents/.gitea/workflows/studio-build-web.yml?ref=main",
+  "html_url": "http://gitea.acme.test/acme/storefront/src/branch/main/.gitea/workflows/studio-build-web.yml",
+  "git_url": "http://gitea.acme.test/api/v1/repos/acme/storefront/git/blobs/a3c1f0e2b4d6c8e0f2a4b6c8d0e2f4a6b8c0d2e4",
+  "download_url": "http://gitea.acme.test/acme/storefront/raw/branch/main/.gitea/workflows/studio-build-web.yml"
+}

@@ -57,8 +57,6 @@ pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
 }
 mod detach_task; // a source taken out of a project as one run (#1042)
 mod ingest_task;
-pub mod sdk;
-pub(crate) use ingest_task::{IngestPayload, TASK_TYPE as INGEST_TASK_TYPE};
 mod migrations;
 mod mirror_identity; // who the sync is to the GitHub mirror (#1094)
 mod mirror_sync;
@@ -73,6 +71,7 @@ mod pull_request_waits;
 mod read_access; // `/nodes` and `/runs` read what `domain.view` admits (ADR-0035)
 mod rest;
 mod row_signals; // its answer to the rollup counts port (ADR-0079)
+pub mod sdk;
 mod service;
 mod status_part; // its part of a project's status (ADR-0079)
 

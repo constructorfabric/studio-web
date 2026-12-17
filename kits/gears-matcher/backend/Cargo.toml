@@ -1,0 +1,30 @@
+# The Gears matcher kit's backend: the Studio side of the gears-matcher
+# service (ADR-0076, issue #1201).
+#
+# A crate of its own, as Vendor code's, Spec graph's and M&A due diligence's
+# are: it depends on the kits' ports (`studio-kit-ports`) and on external
+# crates only, never on cf-studio-backend, so it can move to the kit's own
+# repository and depend on the ports by a git tag. Until then the Studio
+# backend links it by path (studio-backend/Cargo.toml,
+# src/registered_gears.rs) and its Cargo.lock records every version this crate
+# resolves to.
+#
+# Not a gear yet: only the id mapping is here; the client of the service comes
+# later. The routes and tools the kit claims are studio-product's.
+[package]
+name = "gears-matcher-kit"
+description = "Constructor Studio Gears matcher kit: which Studio component a gears-matcher Gear id is"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "gears_matcher_kit"
+doctest = false
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

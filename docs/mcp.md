@@ -199,6 +199,9 @@ without the portal; each step is the REST route the portal calls for it.
 | | `project_source_detach` | *changes:* takes one repository out of the sources and forgets what was synced from it, as one run (`task_run` reads it) |
 | | `project_connections` | the connections the project can read through |
 | | `connection_repositories` | the repositories one connection reaches |
+| | `connection_providers` | the providers a connection can be made to, and whether each signs in (`sign_in`) or takes a pasted credential (`pasted_key`) |
+| | `connection_create` | *changes:* makes a connection with a pasted credential (for Constructor Research, the person's `rk-` key); the credential is never answered |
+| | `connection_sign_in_start` | *changes:* starts a connection made by signing in (Constructor Research); answers `authorize_url` for the person to open, and the portal finishes it |
 | Product | `product_description` | the latest description revision: text, number, `sources_lock` |
 | | `product_description_revisions` | the revisions, newest first, without text |
 | | `product_description_revision` | one revision with its text |
@@ -234,6 +237,8 @@ without the portal; each step is the REST route the portal calls for it.
 | Path | `project_path` | where the project stands from its product to running: each step's state, why, what is missing, the next action, a failure's cause |
 | Build | `build_setup` | what the project builds and where it goes, read from its repositories (ADR-0089): each part's recipe, evidence, toolchain, steps, output and what deploys it, a generated Dockerfile; and the build configuration (`build_on`, `publish_to`, per-part overrides); needs no environment |
 | | `build_setup_configure` | *changes:* replaces the build configuration: where builds run and publish, parts left out, answers, an edited generated Dockerfile |
+| | `organization_ci` | where the organization's builds and pipelines run ([ADR-0090](adr/0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md)): `studio` (Studio's BuildKit Job, the default) or `gitea-actions` (Gitea's own CI; needs the Gitea kit), what is in force, the `build_on` a project starts from, which values may be chosen |
+| | `organization_ci_set` | *changes:* chooses the organization's CI (its build administrators, a platform administrator); `gitea-actions` is refused with `KIT_NOT_INSTALLED` where the Gitea kit is not installed |
 | | `build_plan` | what a build would do and why it would be refused; starts nothing |
 | | `build_start` | *changes:* builds in an environment's cluster |
 | | `build_list` | the project's builds, newest first, with status and failure |
@@ -253,6 +258,9 @@ without the portal; each step is the REST route the portal calls for it.
 | | `project_deployment_status` | a deployment's state, why it failed, and `url`, where the application answers |
 | Research (Constructor Research kit) | `research_projects` | the Constructor Research projects a `research` sign-in may run products in; `KIT_NOT_INSTALLED` without the kit |
 | | `research_hardware` | the hardware a Research project's services may run on, trial ones marked |
+| | `research_environment_create` | *changes:* adds a `kind: research` environment, of a project (`project_id`) or of the organization (`organization_id`) |
+| | `research_environment_update` | *changes:* changes one; the whole environment is sent |
+| | `research_environment_test` | asks Research with the environment's connection what answers; a refusal says what to do (sign in again, the licence, the project's owner) |
 | Runs | `task_run` | the background run an import, build or deploy started |
 | | `task_retry` | *changes:* runs a failed or cancelled run again; a project's creation continues where it stopped |
 

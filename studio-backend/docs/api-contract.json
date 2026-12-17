@@ -3920,6 +3920,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-organizations/v1/ci",
+      "operation_id": "studio_organizations.get_organization_ci",
+      "tag": "StudioOrganizations",
+      "summary": "Where an organization's builds and pipelines run",
+      "authenticated": true,
+      "responses": [
+        "OrganizationCiDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-organizations/v1/logo",
       "operation_id": "studio_organizations.get_organization_logo",
       "tag": "StudioOrganizations",
@@ -9313,16 +9330,7 @@
     },
     {
       "method": "POST",
-      "path": "<dynamic@src/studio_session/rest.rs>",
-      "operation_id": "studio_session.ide_proxy.{}.{}getpost",
-      "tag": "StudioSessions",
-      "summary": "Reverse proxy to a Kubernetes IDE session",
-      "authenticated": false,
-      "errors": []
-    },
-    {
-      "method": "POST",
-      "path": "<dynamic@src/studio_theia/rest.rs>",
+      "path": "<dynamic@../kits/ide/backend/src/rest.rs>",
       "operation_id": "studio_theia.ingest_events",
       "tag": "StudioTheia",
       "summary": "Theia->studio S2S event ingress",
@@ -9331,6 +9339,15 @@
         "401",
         "500"
       ]
+    },
+    {
+      "method": "POST",
+      "path": "<dynamic@src/studio_session/rest.rs>",
+      "operation_id": "studio_session.ide_proxy.{}.{}getpost",
+      "tag": "StudioSessions",
+      "summary": "Reverse proxy to a Kubernetes IDE session",
+      "authenticated": false,
+      "errors": []
     },
     {
       "method": "PUT",
@@ -9966,6 +9983,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-organizations/v1/ci",
+      "operation_id": "studio_organizations.update_organization_ci",
+      "tag": "StudioOrganizations",
+      "summary": "Choose where an organization's builds and pipelines run",
+      "authenticated": true,
+      "request": "PutOrganizationCiRequest",
+      "responses": [
+        "OrganizationCiDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

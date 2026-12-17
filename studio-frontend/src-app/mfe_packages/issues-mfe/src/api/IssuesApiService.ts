@@ -68,6 +68,11 @@ export class IssuesApiService extends BaseApiService {
     ({ projectId }) => `${DOCS}?${q({ project_id: projectId })}`
   );
 
+  /** Where the running or last build stands, without the model: what the screen polls while one runs. */
+  readonly buildState = this.protocol(RestEndpointProtocol).queryWith<SpecModelBuild, { projectId: string }>(
+    ({ projectId }) => `${DOCS}/build?${q({ project_id: projectId })}`
+  );
+
   readonly issuesPage = this.protocol(RestEndpointProtocol).queryWith<
     SpecModelIssueRowList,
     { projectId: string; offset: number }

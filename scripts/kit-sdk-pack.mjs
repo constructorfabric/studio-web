@@ -15,22 +15,30 @@
 //   build/mf-gts`, which writes a bundle's `mfe-manifest.json`). Built first
 //   (`npm run build:package`), so studio-frontend's dependencies must be
 //   installed (`npm ci`).
+// - `constructor-studio-shell-sdk-<version>.tgz`: `@constructor-studio/
+//   shell-sdk`, the shared-dependency contract, the `studio` range of
+//   kit.json, and the build and test helpers (its README.md).
 // - `kit-sdk.json`: the contract a kit's bundle is built for. `kit_api` is the
-//   backend's `KIT_API` (`kit.json`'s `kit_api`); `shared` the modules the
-//   shell provides at run time, each at the version the portal is built with,
-//   which a kit must leave external (`rollupOptions.external`) and pin to the
-//   same version; `build` the build plugins the portal's MFEs use.
+//   backend's `KIT_API` (`kit.json`'s `kit_api`); `studio_version` the
+//   backend's version, which a kit's `studio` range must admit, and
+//   `studio_range` the range a kit built now names by default; `shared` the
+//   modules the shell provides at run time, each at the version the portal is
+//   built with, which a kit must leave external (`rollupOptions.external`) and
+//   pin to the same version, and `shared_ranges` the versions the shell admits
+//   of each (the shell SDK's contract); `build` the build plugins the portal's
+//   MFEs use.
 //
-// `--publish-as <version>` packs the two packages for GitHub Packages, which
+// `--publish-as <version>` packs the three packages for GitHub Packages, which
 // takes a package only under the scope of the repository's owner
 // (`--scope`, default `@constructorfabric`): `@constructor-studio/mfe-shared`
-// becomes `<scope>/studio-mfe-shared` and the portal's package
-// `<scope>/studio-frontx-template-shell`, both at <version>, with
+// becomes `<scope>/studio-mfe-shared`, `@constructor-studio/shell-sdk`
+// `<scope>/studio-shell-sdk` and the portal's package
+// `<scope>/studio-frontx-template-shell`, all at <version>, with
 // `publishConfig` pointing at npm.pkg.github.com. A kit installs them under
 // their usual names through npm aliases
 // (`"@constructor-studio/mfe-shared": "npm:<scope>/studio-mfe-shared@<version>"`),
 // so its sources import what the portal's MFEs import. `kit-sdk.json` then
-// carries `sdk_version` and `registry`: those two specs, which
+// carries `sdk_version` and `registry`: those specs, which
 // `kit-template-sync.mjs` writes into a kit's package.json, and mfe-shared's
 // own dependencies (`mfe_shared_dependencies`), so the sync can align them
 // without the tarball. The tag workflow `.github/workflows/shell-sdk-publish.yml`
@@ -45,13 +53,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const frontend = join(root, 'studio-frontend');
 const sharedPackage = join(frontend, 'src-app', 'mfe_packages', 'shared');
+const shellSdkPackage = join(frontend, 'src-app', 'mfe_packages', 'shell-sdk');
 
-/** The modules the shell provides a kit's bundle at run time: the list every
- *  portal MFE and the hello-kit example externalize. One list, which the
- *  shell's load-time check (`runtimeKits.ts`) and `kit-pack.mjs` read too. */
-export const SHARED_MODULES = JSON.parse(
-  readFileSync(join(frontend, 'src-app', 'app', 'mfe', 'kitSharedModules.json'), 'utf8'),
-);
+/** The shell SDK's shared-dependency contract: the modules the shell provides
+ *  a kit's bundle at run time, and the versions it admits of each. One list,
+ *  which the shell's load-time check (`kitShared.ts`), every MFE's build and
+ *  `kit-pack.mjs` read too. */
+const contract = await import(pathToFileURL(join(shellSdkPackage, 'contract.js')).href);
+const { defaultStudioRange } = await import(pathToFileURL(join(shellSdkPackage, 'studio-range.js')).href);
+export const SHARED_MODULES = [...contract.SHARED_MODULES];
+export const SHARED_RANGES = { ...contract.SHARED_SINGLETONS };
+
+/** The Studio packages a kit takes, by their names in this repository. */
+const MFE_SHARED = '@constructor-studio/mfe-shared';
+const SHELL_SDK = '@constructor-studio/shell-sdk';
 
 /** The portal itself, as a package: what carries the build plugin. */
 const TEMPLATE_SHELL = '@gears-frontx/frontx-template-shell';
@@ -70,6 +85,14 @@ function kitApi() {
   return Number(found[1]);
 }
 
+/** The backend's version (`cf-studio-backend`): what a kit's `studio` range is held against. */
+function studioVersion() {
+  const source = readFileSync(join(root, 'studio-backend', 'Cargo.toml'), 'utf8');
+  const found = /^\[package\][^[]*?^version\s*=\s*"([^"]+)"/ms.exec(source);
+  if (!found) throw new Error('no [package] version in studio-backend/Cargo.toml');
+  return found[1];
+}
+
 function installed(lock, name) {
   if (name === TEMPLATE_SHELL) {
     return JSON.parse(readFileSync(join(frontend, 'package.json'), 'utf8')).version;
@@ -85,7 +108,11 @@ const REPOSITORY = 'https://github.com/constructorfabric/studio-web.git';
 
 /** The published name of each package a kit takes from Studio. */
 export function publishedName(scope, name) {
-  const base = { '@constructor-studio/mfe-shared': 'studio-mfe-shared', [TEMPLATE_SHELL]: 'studio-frontx-template-shell' }[name];
+  const base = {
+    [MFE_SHARED]: 'studio-mfe-shared',
+    [SHELL_SDK]: 'studio-shell-sdk',
+    [TEMPLATE_SHELL]: 'studio-frontx-template-shell',
+  }[name];
   if (!base) throw new Error(`${name} is not an SDK package`);
   return `${scope}/${base}`;
 }
@@ -142,16 +169,27 @@ function main() {
   mkdirSync(out, { recursive: true });
 
   const lock = JSON.parse(readFileSync(join(frontend, 'package-lock.json'), 'utf8'));
+  const studio = studioVersion();
   const sdk = {
     kit_api: kitApi(),
+    studio_version: studio,
+    studio_range: defaultStudioRange(studio),
     shared: Object.fromEntries(SHARED_MODULES.map((m) => [m, installed(lock, m)])),
+    shared_ranges: SHARED_RANGES,
     build: Object.fromEntries(BUILD_PACKAGES.map((m) => [m, installed(lock, m)])),
     mfe_shared: publishAs ?? JSON.parse(readFileSync(join(sharedPackage, 'package.json'), 'utf8')).version,
+    shell_sdk: publishAs ?? JSON.parse(readFileSync(join(shellSdkPackage, 'package.json'), 'utf8')).version,
   };
+  for (const [module, version] of Object.entries(sdk.shared)) {
+    if (!contract.satisfies(version, SHARED_RANGES[module])) {
+      throw new Error(`the portal is built with ${module} ${version}, outside the contract's ${SHARED_RANGES[module]}`);
+    }
+  }
   if (publishAs) {
     sdk.sdk_version = publishAs;
     sdk.registry = {
-      '@constructor-studio/mfe-shared': aliasSpec(scope, '@constructor-studio/mfe-shared', publishAs),
+      [MFE_SHARED]: aliasSpec(scope, MFE_SHARED, publishAs),
+      [SHELL_SDK]: aliasSpec(scope, SHELL_SDK, publishAs),
       [TEMPLATE_SHELL]: aliasSpec(scope, TEMPLATE_SHELL, publishAs),
     };
     sdk.mfe_shared_dependencies = JSON.parse(readFileSync(join(sharedPackage, 'package.json'), 'utf8')).dependencies ?? {};
@@ -190,6 +228,7 @@ function main() {
 
   for (const [label, cwd, prepare] of [
     ['mfe-shared', sharedPackage, null],
+    ['shell-sdk', shellSdkPackage, null],
     ['build plugin', frontend, ['run', 'build:package']],
   ]) {
     if (prepare) run(prepare, cwd);

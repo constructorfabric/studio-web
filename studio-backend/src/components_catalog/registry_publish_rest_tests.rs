@@ -8,7 +8,7 @@ use axum::response::IntoResponse;
 use super::*;
 use crate::catalog_graph::MemorySink;
 use crate::components_catalog::registry::{EntryRecord, STATE_PUBLISHED, STATE_REGISTERED};
-use crate::llm_proxy::port::{
+use studio_kit_ports::models::{
     Completion, CompletionError, CompletionRequest, ModelInfo, ModelProviders,
 };
 

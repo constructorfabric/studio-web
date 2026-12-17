@@ -125,7 +125,8 @@ Until kit functions run in Studio's function runtime (ADR-0068 §9), the kit's
 function is compiled in (the crate `mna-kit`, `kits/mna/backend/`, #1201) and
 served on **studio-kits** through the kit-runtime port (ADR-0079;
 `studio_kit_ports::runtime`, answered by `kit_registry/runtime.rs`), as
-Project lifecycle's phase is (`src/project_lifecycle`): the gear that installs
+Project lifecycle's phase is (the crate `project-lifecycle-kit`,
+`kits/project-lifecycle/backend/`): the gear that installs
 a kit's model writes a built-in kit's types through the domain model's port. Every write is the
 domain model's, **as the caller**: the PDP's `domain.edit` decides (403
 `DOMAIN_EDIT_REQUIRED`). The kit claims its write routes and tools (ADR-0071),

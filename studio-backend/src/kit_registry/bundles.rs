@@ -110,6 +110,18 @@ pub trait BundleSource: Send + Sync {
     /// The packages `slug` has at `version` for `org`; empty when this source
     /// has none.
     async fn packages(&self, org: Uuid, slug: &str, version: &str) -> Result<Vec<String>>;
+    /// The packages `slug` has at `version` for `org` that this source does
+    /// not serve, and why: the kit is built for other Studio versions (#1200).
+    /// `None` when it serves them, or has none.
+    async fn refused(
+        &self,
+        org: Uuid,
+        slug: &str,
+        version: &str,
+    ) -> Result<Option<RefusedBundles>> {
+        let _ = (org, slug, version);
+        Ok(None)
+    }
     /// A kit this source keeps in a local directory: where it is and what
     /// its `kit.gdl` says. `None` for a kit it has not, and for a source
     /// that reads elsewhere.
@@ -237,6 +249,16 @@ pub struct LocalKit {
     pub kinds: Vec<String>,
 }
 
+/// A kit's packages a source does not serve, and why (#1200): an installed
+/// kit whose `studio` range no longer admits this Studio. Each is listed with
+/// `config` `None` and the reason as its `error`, which the shell shows as a
+/// tile in the screen's place (`docs/design/studio-kits.md` §3.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedBundles {
+    pub packages: Vec<String>,
+    pub reason: String,
+}
+
 /// One package of one kit, as the shell registers it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KitMfeManifest {
@@ -345,6 +367,36 @@ impl KitBundles {
         None
     }
 
+    /// The packages of `slug` at `version` that a source holds and does not
+    /// serve, each with the reason as its `error` and no `config` (#1200).
+    async fn refused_for(&self, org: Uuid, slug: &str, version: &str) -> Vec<KitMfeManifest> {
+        for source in self.sources() {
+            match source.refused(org, slug, version).await {
+                Ok(Some(refused)) => {
+                    return refused
+                        .packages
+                        .into_iter()
+                        .map(|package| KitMfeManifest {
+                            kit_slug: slug.to_owned(),
+                            version: version.to_owned(),
+                            package,
+                            // Not served, so nowhere.
+                            base_path: String::new(),
+                            config: None,
+                            error: Some(refused.reason.clone()),
+                        })
+                        .collect();
+                }
+                Ok(None) => {}
+                Err(error) => tracing::warn!(
+                    kit = %slug, %version, organization_id = %org,
+                    "studio-kits: a bundle source cannot say why a kit is not served: {error:#}"
+                ),
+            }
+        }
+        Vec::new()
+    }
+
     /// What proves a caller was shown `slug` at `version`.
     pub fn grant(&self, slug: &str, version: &str) -> String {
         self.sign(&format!("studio-kits/mfe\n{slug}\n{version}"))
@@ -420,6 +472,7 @@ impl KitBundles {
         let mut out = Vec::new();
         for (slug, version) in kits {
             let Some((source, packages)) = self.source_for(org, slug, version, None).await else {
+                out.extend(self.refused_for(org, slug, version).await);
                 continue;
             };
             // The tenant whose shelf holds the kit: the organization, or the

@@ -8,6 +8,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import vm from 'node:vm';
 
 const entrypoint = await readFile(new URL('./entrypoint.sh', import.meta.url), 'utf8');
 const match = entrypoint.match(/cat > \/tmp\/gate\.js <<'GATE'\r?\n([\s\S]*?)\r?\nGATE/);
@@ -84,6 +85,37 @@ try {
   const cookie = String(response.headers['set-cookie']).split(';', 1)[0];
   const shared = await request('/', { Cookie: `studio_session_token=${token}` });
   assert.equal(shared.response.statusCode, 403, 'the shared cookie name no longer opens a workspace session');
+  // The page a stale tab reloads onto: it waits for the portal in a frame and
+  // goes to the portal on its own.
+  assert.match(String(shared.response.headers['cache-control']), /no-store/);
+  assert.match(shared.body, /403 — session token required/);
+  assert.match(shared.body, /location\.replace\("\/"\)/);
+  new vm.Script(shared.body.match(/<script>([\s\S]*)<\/script>/)[1]);
+
+  // A stale cookie (the session was relaunched with a new token) is told
+  // apart from every other refusal, where the page can hear it.
+  const stale = `${cookie.split('=', 1)[0]}=a-token-from-before-the-relaunch`;
+  const expired = (answer, what) => {
+    assert.equal(answer.response.statusCode, 401, what);
+    assert.equal(answer.response.headers['x-studio-session'], 'expired', what);
+    assert.match(String(answer.response.headers['cache-control']), /no-store/, what);
+  };
+  expired(await request('/__studio_session_check__', { Cookie: stale }), 'the check, stale');
+  expired(await request('/__studio_session_check__'), 'the check, no cookie');
+  const polling = await request('/socket.io/?EIO=4&transport=polling&t=abc', { Cookie: stale });
+  expired(polling, 'socket.io polling');
+  assert.equal(JSON.parse(polling.body).error, 'session_expired');
+  const fresh = await request('/__studio_session_check__', { Cookie: cookie });
+  assert.equal(fresh.response.statusCode, 204, 'the check passes with the current cookie');
+  const watch = await request('/__studio_session_watch__.js');
+  assert.equal(watch.response.statusCode, 200, 'the watch script needs no cookie');
+  assert.match(String(watch.response.headers['content-type']), /javascript/);
+  assert.match(watch.body, /fetch\("__studio_session_check__"/);
+  assert.match(watch.body, /X-Studio-Session/);
+  assert.match(watch.body, /location\.replace\("\.\/"\)/);
+  assert.doesNotMatch(watch.body, new RegExp(token), 'the watch script holds no token');
+  new vm.Script(watch.body);
+  console.log('session gate tells a stale cookie apart and serves the watch script');
   const readiness = await request('/__studio_session_ready__');
   assert.equal(readiness.response.statusCode, 204);
 
@@ -100,8 +132,18 @@ try {
   // The control API needs no cookie (the IDE side checks its own token):
   // v1 goes to the IDE on 3004 as before, v2 to the control port the session
   // names (a VS Code session's studio-bridge extension), ADR-0080 §4.
+  const indexEncodings = [];
   const answering = (port, name) => {
     const server = http.createServer((req, res) => {
+      if (name === 'ide' && (req.url === '/' || req.url === '/index.html')) {
+        indexEncodings.push(req.headers['accept-encoding'] ?? null);
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ETag: '"theia"' });
+        return res.end('<!DOCTYPE html><html><head><title>Theia</title></head><body>ide</body></html>');
+      }
+      if (name === 'ide' && req.url === '/bundle.js') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript' });
+        return res.end('</head>');
+      }
       if (name === 'ide' && req.url === '/webview/service-worker.js') {
         res.writeHead(200, { 'Content-Type': 'text/javascript' });
         return res.end('self.addEventListener("fetch", () => {});');
@@ -131,6 +173,18 @@ try {
     const v2 = await request('/internal/ide/v2/getRuntimeStatus', { 'X-CFS-Ide-Token': 'abc' });
     assert.equal(v2.response.statusCode, 200);
     assert.deepEqual(JSON.parse(v2.body), { by: 'bridge', url: '/internal/ide/v2/getRuntimeStatus', token: 'abc' });
+    // Theia's index page takes the watch script, asked for uncompressed;
+    // nothing else is touched.
+    const index = await request('/', { Cookie: cookie, 'Accept-Encoding': 'gzip, br' });
+    assert.equal(index.response.statusCode, 200);
+    assert.equal(
+      index.body,
+      '<!DOCTYPE html><html><head><title>Theia</title><script src="__studio_session_watch__.js"></script></head><body>ide</body></html>',
+    );
+    assert.equal(Number(index.response.headers['content-length']), Buffer.byteLength(index.body));
+    assert.deepEqual(indexEncodings, [null], 'the index is asked for uncompressed');
+    const asset = await request('/bundle.js', { Cookie: cookie, 'Accept-Encoding': 'gzip' });
+    assert.equal(asset.body, '</head>', 'other responses pass through untouched');
     const page = await request('/internal/ide/v3/getRuntimeStatus');
     assert.equal(page.response.statusCode, 403, 'only the two control paths skip the cookie');
   } finally {
@@ -150,20 +204,22 @@ try {
   await new Promise((resolve) => upstream.listen(3004, '127.0.0.1', resolve));
   try {
     const denied = await new Promise((resolve, reject) => {
+      let answer = '';
       const client = net.connect(3003, '127.0.0.1', () => {
-        client.write('GET /services HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+        client.write(
+          'GET /socket.io/?EIO=4&transport=websocket HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\n' +
+            `Upgrade: websocket\r\nCookie: ${stale}\r\n\r\n`,
+        );
       });
-      client.on('error', (error) => {
-        if (error.code !== 'ECONNRESET') reject(error);
+      client.on('error', reject);
+      client.on('data', (chunk) => {
+        answer += chunk;
       });
-      client.once('data', () => {
-        client.destroy();
-        resolve(false);
-      });
-      client.once('close', () => resolve(true));
+      client.once('close', () => resolve(answer));
       client.setTimeout(5000, () => client.destroy(new Error('no upgrade response')));
     });
-    assert.ok(denied, 'upgrades still need a session cookie');
+    assert.match(denied, /^HTTP\/1\.1 401 /, 'upgrades still need a session cookie');
+    assert.match(denied, /X-Studio-Session: expired/, 'and a stale one is refused as expired');
     for (let round = 0; round < 5; round += 1) {
       const dropped = new Promise((resolve, reject) => {
         const client = net.connect(3003, '127.0.0.1', () => {

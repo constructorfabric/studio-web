@@ -50,6 +50,84 @@ export function isRunEnding(event: StudioEvent): event is StudioEvent<StudioRunE
 }
 
 /**
+ * Whether an event is a run's transition (queued, running, an ending) rather
+ * than one of its progress reports (`task.progress`): what changes which runs
+ * a list holds and in what state, where a progress report only moves a phase
+ * line. A run that reports several times a second would otherwise make a
+ * list read again every few hundred milliseconds.
+ */
+export function isRunTransition(event: StudioEvent): event is StudioEvent<StudioRunEvent> {
+  return isRunEvent(event) && event.kind !== 'task.progress';
+}
+
+/**
+ * The project a run event names, when it names one: `project_id` on the event
+ * or in its result. The task-run event itself carries no project today
+ * (studio-backend `tasks/dispatch.rs`); only a handler that puts `project_id`
+ * into its result (the gear match does) names one, so this is mostly null.
+ */
+export function runProjectId(event: StudioEvent): string | null {
+  const payload = event.payload as
+    | (Partial<StudioRunEvent> & { project_id?: unknown; result?: { project_id?: unknown } | null })
+    | null;
+  const id = payload?.project_id ?? payload?.result?.project_id;
+  return typeof id === 'string' && id ? id : null;
+}
+
+/**
+ * Studio's own housekeeping: task types whose successful ending changes
+ * nothing an organization's or a project's screen shows — the retention sweep
+ * of old runs (`tasks.retention_sweep`), the reap of idle sessions
+ * (`session.reap`), the notice delivered after a run (`notify.deliver`).
+ *
+ * Named by task type, not by who queued the run: the scheduler also queues
+ * work that does change a status — a scheduled `connector.graph_sync` or
+ * `artifact.ingest` — and its ending is as much news as one a person asked
+ * for, though `asked_by_person` is false on it. A housekeeping type missing
+ * here only costs a screen one read too many; a work type wrongly here would
+ * leave a status stale, so the list names only what is certainly housekeeping.
+ */
+export const HOUSEKEEPING_TASK_TYPES: readonly string[] = [
+  'tasks.retention_sweep',
+  'session.reap',
+  'notify.deliver',
+];
+
+/**
+ * Whether an event is the ending of a run that may have changed what an
+ * organization's screens show: {@link isRunEnding}, less the successful
+ * endings of Studio's housekeeping ({@link HOUSEKEEPING_TASK_TYPES}). A run
+ * the scheduler queued for real work (a scheduled sync) still counts:
+ * `asked_by_person` says who is waiting for the ending (the shell's bell,
+ * `completedRunOf`), not whether it changed anything. A failed or cancelled
+ * run is always news (the Overview counts failed runs of every type). The
+ * channel is the organization's own already (the shell holds one stream per
+ * organization on screen), so no other organization's run arrives here.
+ */
+export function isWorkRunEnding(event: StudioEvent): event is StudioEvent<StudioRunEvent> {
+  if (!isRunEnding(event)) return false;
+  const payload = event.payload as Partial<StudioRunEvent> | null;
+  if (payload?.state !== 'succeeded') return true;
+  return !HOUSEKEEPING_TASK_TYPES.includes(payload.task_type ?? '');
+}
+
+/**
+ * A matcher for the endings that may have moved one project's status: a
+ * {@link isWorkRunEnding} that names this project, or names none. Today
+ * almost every run names none ({@link runProjectId}), so in practice a
+ * project's screen reads again on any work run ending in the organization;
+ * only an ending that names another project is skipped. Do not rely on it for
+ * a per-project refresh until the run event carries its project.
+ */
+export function isRunEndingFor(projectId: string): (event: StudioEvent) => boolean {
+  return (event) => {
+    if (!isWorkRunEnding(event)) return false;
+    const project = runProjectId(event);
+    return project === null || project === projectId;
+  };
+}
+
+/**
  * A matcher for domain changes (ADR-0066, the prototype's `useDomainRefresh`):
  * objects of one of `types` were written, deleted or related
  * (`domain.objects_changed`), or — with `model` — the model itself changed

@@ -79,18 +79,18 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0065](0065-a-products-infra-services-are-said-by-its-description-and-placed-by-the-environment.md) | A product's infra services are said by its description and placed by the environment | proposed | 2026-11-05 |
 | [0066](0066-domain-objects-are-read-from-a-postgres-mirror-of-the-graph.md) | Domain objects are read from a Postgres mirror of the graph, and the domain query compiles to SQL over it | proposed | 2026-10-26 |
 | [0067](0067-a-domain-object-says-what-happened-to-it-and-kits-bring-the-rest.md) | A domain object says what happened to it, workflows react to that, and a kit brings the rest | proposed | 2026-10-27 |
-| [0068](0068-studio-is-a-shell-and-everything-inside-it-comes-from-kits.md) | Studio is a shell, and everything inside it comes from kits | proposed | 2026-11-06 |
+| [0068](0068-studio-is-a-shell-and-everything-inside-it-comes-from-kits.md) | Studio is a shell, and everything inside it comes from kits | accepted | 2026-11-06 |
 | [0069](0069-the-portal-shell-is-the-frontx-app-grown-to-the-prototypes-features-as-kits.md) | The portal's shell is the FrontX app, grown to the prototype's features as kits | proposed | 2026-11-06 |
-| [0070](0070-studio-keeps-a-core-model-and-each-kit-brings-the-types-its-screens-show.md) | Studio keeps a core model, and each kit brings the types its screens show | proposed | 2026-11-10 |
-| [0071](0071-a-kit-claims-its-gear-types-and-the-built-in-kits-are-cut-by-function.md) | A kit claims the gear types, tools and routes it stands for, and the built-in kits are cut by what they do | proposed | 2026-11-12 |
+| [0070](0070-studio-keeps-a-core-model-and-each-kit-brings-the-types-its-screens-show.md) | Studio keeps a core model, and each kit brings the types its screens show | accepted | 2026-11-10 |
+| [0071](0071-a-kit-claims-its-gear-types-and-the-built-in-kits-are-cut-by-function.md) | A kit claims the gear types, tools and routes it stands for, and the built-in kits are cut by what they do | accepted | 2026-11-12 |
 | [0072](0072-gears-matcher-is-a-kit-and-a-product-is-assembled-by-a-strategy.md) | The gears matcher is a kit of its own, and a product is assembled by a strategy | proposed | 2026-11-18 |
-| [0073](0073-a-project-type-is-a-kits-subtype-of-project.md) | A project type is a kit's subtype of Project | proposed | 2026-11-19 |
+| [0073](0073-a-project-type-is-a-kits-subtype-of-project.md) | A project type is a kit's subtype of Project | accepted | 2026-11-19 |
 | [0074](0074-spec-mapping-is-a-kit-and-strategies-come-from-kits.md) | Spec mapping is a kit too, and the assembly strategies come from the installed kits | proposed | 2026-11-19 |
 | [0075](0075-one-platform-release-pins-gears-rust-and-gearbox.md) | One platform release pins gears-rust and Gearbox | proposed | 2026-11-23 |
 | [0076](0076-the-gears-matcher-runs-as-a-python-service-beside-the-backend.md) | The gears-matcher runs as a Python service beside the backend, built and deployed with it | proposed | 2026-11-10 |
-| [0077](0077-a-kit-gear-runs-beside-studio-and-joins-it-through-the-directory.md) | A kit's gear runs beside Studio and joins it through the directory; an organization's kit code runs as its own service | proposed | 2026-11-23 |
+| [0077](0077-a-kit-gear-runs-beside-studio-and-joins-it-through-the-directory.md) | A kit's gear runs beside Studio and joins it through the directory; an organization's kit code runs as its own service | accepted | 2026-11-23 |
 | [0078](0078-gears-are-published-packages-and-a-platform-release-is-a-bom-version.md) | Gears are published packages; a platform release is a BOM version | proposed | 2026-11-23 |
-| [0079](0079-core-knows-no-kit-kits-contribute-through-core-ports.md) | The core knows no kit, and kits contribute to it through the core's ports | proposed | 2026-11-25 |
+| [0079](0079-core-knows-no-kit-kits-contribute-through-core-ports.md) | The core knows no kit, and kits contribute to it through the core's ports | accepted | 2026-11-25 |
 | [0080](0080-the-ide-is-a-kit-behind-a-core-port-theia-or-vs-code.md) | The IDE is a kit behind a core port, so a deployment runs Theia or VS Code | proposed | 2026-11-27 |
 | [0081](0081-platform-roles-grants-to-an-organization-and-accepted-terms.md) | The platform has roles of its own, grants resources to an organization, and asks people to accept its terms | proposed | 2026-11-27 |
 | [0082](0082-an-agent-outside-studio-asks-the-ide-agent.md) | An agent outside Studio asks the coding agent in a project's IDE session | proposed | 2026-12-03 |
@@ -99,6 +99,8 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0087](0087-an-organization-asks-for-a-git-space-and-studio-provisions-it.md) | An organization asks for a Git space in the installation Git, and Studio provisions it once a platform administrator approves | proposed | 2026-12-15 |
 | [0088](0088-a-projects-dependency-map-is-a-kit-read-from-its-own-repositories.md) | A project's dependency map is a kit of its own, read from the project's repositories and documents | proposed | 2026-12-15 |
 | [0089](0089-a-projects-build-is-derived-from-its-repositories.md) | A project's build is derived from its repositories: the plan is read, the build configuration is chosen | proposed | 2026-12-16 |
+| [0090](0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md) | Gitea is a kit, and an organization chooses its CI: Gitea Actions or Studio's own | proposed | 2026-12-16 |
+| [0091](0091-testing-is-a-kit-and-tests-run-on-ci-or-in-studios-pods.md) | Testing is a kit, and tests run on CI or in Studio's pods | proposed | 2026-12-16 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites

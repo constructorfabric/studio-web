@@ -831,3 +831,33 @@ fn every_builtin_kit_runs_in_this_studio() {
         );
     }
 }
+
+/// #1200: a kit crate's own `kit.json` (`studio_kit_ports::composition::LinkedKit`)
+/// joins the built-in kits after the listed ones, by slug; a slug the list
+/// already has is the same kit and is read once.
+#[test]
+fn a_linked_kit_crate_brings_its_kit_json() {
+    const LISTED: &str = r#"{"slug": "listed", "name": "Listed"}"#;
+    const PARTNER: &str = r#"{"slug": "partner", "name": "Partner", "studio": ">=0.1.0"}"#;
+    const ANOTHER: &str = r#"{"slug": "another", "name": "Another"}"#;
+    const AGAIN: &str = r#"{"slug": "listed", "name": "Listed again"}"#;
+    let index = with_linked(&[LISTED], [PARTNER, AGAIN, ANOTHER, PARTNER]);
+    assert_eq!(
+        index.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(),
+        ["listed", "another", "partner"]
+    );
+    assert_eq!(index[0].1, LISTED);
+    // M&A due diligence's crate registers its own, as a kit at a git tag
+    // would; Studio lists it once.
+    assert!(
+        studio_kit_ports::composition::linked_kits().any(|body| body.contains(r#""slug": "mna""#)),
+        "mna-kit registers its kit.json"
+    );
+    assert_eq!(
+        builtin_manifests_ref()
+            .iter()
+            .filter(|m| m.slug == "mna")
+            .count(),
+        1
+    );
+}

@@ -35,6 +35,14 @@ struct Fake {
     image_blips: bool,
     /// The project's deployments, off in a new Research project.
     deployment_enabled: bool,
+    /// Whether the member owns the project: only its owner may turn its
+    /// deployments on.
+    owner: bool,
+    /// The member's tenant lacks the Research licence: every key call is
+    /// refused 403, as Research does.
+    unlicensed: bool,
+    /// What a refused token is answered (empty: nothing).
+    unauthorized_body: &'static str,
     /// A service started fails instead of running.
     crashes: bool,
     /// A service starting stays starting, as one whose container crashes
@@ -69,6 +77,9 @@ impl Default for Fake {
             image_ends: "done",
             image_blips: false,
             deployment_enabled: false,
+            owner: true,
+            unlicensed: false,
+            unauthorized_body: "",
             crashes: false,
             stuck: false,
             service_logs: Vec::new(),
@@ -128,7 +139,14 @@ async fn handle(
     f.auth.push(seen);
     f.calls.push(format!("{method} {path}"));
     if auth != format!("Bearer {}", f.token) {
-        return (StatusCode::UNAUTHORIZED, "").into_response();
+        return (StatusCode::UNAUTHORIZED, f.unauthorized_body).into_response();
+    }
+    if f.unlicensed && path.starts_with(ACCOUNT) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "detail": { "msg": "Insufficient permission", "error_code": 20005 } })),
+        )
+            .into_response();
     }
     let json_body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
 
@@ -216,9 +234,19 @@ async fn handle(
             "id": p, "name": "ML team", "deployment_enabled": f.deployment_enabled
         }))
         .into_response(),
-        ("PATCH", ["projects", p]) => {
-            f.bodies.push((format!("PATCH {p}"), json_body.clone()));
-            if let Some(on) = json_body["deployment_enabled"].as_bool() {
+        // As Research (HYP-3135): a key turns deployments on with this
+        // route, and only the project's owner may.
+        ("POST", ["projects", p, "deployment"]) => {
+            f.bodies.push((format!("DEPLOYMENT {p}"), json_body.clone()));
+            if !f.owner {
+                return (
+                    StatusCode::MISDIRECTED_REQUEST,
+                    [("x-rp-error-code", "40005")],
+                    Json(json!({ "detail": { "msg": "You are not owner of project", "error_code": 40005 } })),
+                )
+                    .into_response();
+            }
+            if let Some(on) = json_body["enabled"].as_bool() {
                 f.deployment_enabled = on;
             }
             Json(json!({ "id": p, "deployment_enabled": f.deployment_enabled })).into_response()
@@ -735,7 +763,7 @@ async fn an_application_is_reconciled_service_by_service() {
     assert_eq!(
         sent,
         [
-            "PATCH p1",
+            "DEPLOYMENT p1",
             "STOP s-web",
             "PATCH s-web",
             "START s-web",
@@ -744,7 +772,11 @@ async fn an_application_is_reconciled_service_by_service() {
         ],
         "deployments turned on, and a running service changed while stopped"
     );
-    assert_eq!(f.bodies[0].1, json!({ "deployment_enabled": true }));
+    assert_eq!(f.bodies[0].1, json!({ "enabled": true }));
+    assert!(
+        !f.calls.contains(&format!("PATCH {ACCOUNT}/projects/p1")),
+        "no key may PATCH a project"
+    );
     assert_eq!(
         f.bodies[4].1["ports"],
         json!([{ "number": 8087, "expose_to_internet": false }])
@@ -1279,4 +1311,136 @@ async fn a_call_research_never_answers_ends_instead_of_holding_the_run() {
     let e = research.service("s1").await.unwrap_err().to_string();
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(e.contains("did not answer within"), "{e}");
+}
+
+#[tokio::test]
+async fn deployments_are_turned_on_by_the_owner_with_researchs_own_route() {
+    let (url, seen) = serve(Fake::default()).await;
+    api(&url).enable_deployment("p1").await.unwrap();
+    let f = seen.lock().unwrap();
+    assert!(f.deployment_enabled);
+    assert!(
+        f.calls
+            .contains(&format!("POST {ACCOUNT}/projects/p1/deployment")),
+        "{:?}",
+        f.calls
+    );
+    assert_eq!(
+        f.bodies,
+        [("DEPLOYMENT p1".to_owned(), json!({ "enabled": true }))]
+    );
+}
+
+#[tokio::test]
+async fn deployments_already_on_are_left_alone() {
+    let (url, seen) = serve(Fake {
+        deployment_enabled: true,
+        ..Fake::default()
+    })
+    .await;
+    api(&url).enable_deployment("p1").await.unwrap();
+    assert!(seen.lock().unwrap().bodies.is_empty());
+}
+
+#[tokio::test]
+async fn a_collaborator_is_told_to_ask_the_owner_to_turn_deployments_on() {
+    let (url, seen) = serve(Fake {
+        owner: false,
+        ..Fake::default()
+    })
+    .await;
+    let e = api(&url)
+        .enable_deployment("p1")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains(DEPLOYMENT_OWNER_ONLY), "{e}");
+    assert!(e.contains("in ML team"), "names the project: {e}");
+    assert!(e.contains("You are not owner of project"), "{e}");
+    assert!(!seen.lock().unwrap().deployment_enabled);
+}
+
+#[tokio::test]
+async fn a_tenant_without_the_research_licence_is_told_what_it_needs() {
+    let (url, _) = serve(Fake {
+        unlicensed: true,
+        ..Fake::default()
+    })
+    .await;
+    let e = api(&url).projects().await.unwrap_err().to_string();
+    assert!(e.contains("Insufficient permission"), "{e}");
+    assert!(e.contains(NEEDS_LICENCE), "{e}");
+    assert!(e.contains("Research.API"), "{e}");
+}
+
+#[tokio::test]
+async fn a_key_the_gateway_refuses_says_the_gateways_words() {
+    let (url, _) = serve(Fake {
+        unauthorized_body: r#"{"code":401,"message":"Access key expired"}"#,
+        ..Fake::default()
+    })
+    .await;
+    let research = ResearchApi::new(reqwest::Client::new(), &url, "rk-stale".into());
+    let e = research.projects().await.unwrap_err().to_string();
+    assert!(e.starts_with(SIGN_IN_AGAIN), "{e}");
+    assert!(e.contains("Access key expired"), "{e}");
+}
+
+#[test]
+fn refusals_a_person_can_act_on_say_what_to_do() {
+    use reqwest::StatusCode as S;
+    // The owner's running services limit (HYP-3311), by its code.
+    let limit = r#"{"detail":{"msg":"Running services limit reached (3 of 3) for the project owner. Stop a running service or ask an administrator to raise the limit.","error_code":230006,"info":{"limit":3,"running":3}}}"#;
+    let said = refusal_text(
+        "starting service web",
+        S::MISDIRECTED_REQUEST,
+        error_code(None, limit),
+        limit,
+    );
+    assert!(said.contains("(3 of 3)"), "{said}");
+    assert!(said.ends_with(RUNNING_LIMIT), "{said}");
+    // A run duration a trial owner may not pick.
+    let trial = r#"{"detail":{"msg":"Invalid parameters","error_code":10001,"info":{"details":"Run duration is not available for a trial project owner"}}}"#;
+    let said = refusal_text(
+        "making service web",
+        S::MISDIRECTED_REQUEST,
+        error_code(None, trial),
+        trial,
+    );
+    assert!(said.ends_with(RUN_DURATION), "{said}");
+    // The gateway's own 403, `{"code", "message"}`, with a code in a string.
+    let gateway = r#"{"code":"403","message":"Forbidden"}"#;
+    assert_eq!(error_code(None, gateway), Some(403));
+    let said = refusal_text(
+        "the projects",
+        S::FORBIDDEN,
+        error_code(None, gateway),
+        gateway,
+    );
+    assert_eq!(
+        said,
+        format!("Constructor Research refused the projects: Forbidden; {NEEDS_LICENCE}")
+    );
+    // Research's header wins over the body.
+    assert_eq!(error_code(Some("40005"), limit), Some(40005));
+    // Not owner, on any route.
+    let not_owner = r#"{"detail":{"msg":"You are not owner of project","error_code":40005}}"#;
+    let said = refusal_text(
+        "removing the desk",
+        S::MISDIRECTED_REQUEST,
+        error_code(None, not_owner),
+        not_owner,
+    );
+    assert!(said.ends_with(OWNER_ONLY), "{said}");
+    // Anything else stays Research's words alone.
+    let other = r#"{"detail":{"msg":"Image not found","error_code":110001}}"#;
+    assert_eq!(
+        refusal_text(
+            "the image",
+            S::MISDIRECTED_REQUEST,
+            error_code(None, other),
+            other
+        ),
+        "Constructor Research refused the image: Image not found"
+    );
 }

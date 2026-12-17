@@ -1193,8 +1193,10 @@ mod tests {
                 "spec-mapping",
                 "spec-graph",
                 "mna",
+                "gitea",
                 "vendor-code",
                 "assistant",
+                "insight",
                 "project-git"
             ]
         );

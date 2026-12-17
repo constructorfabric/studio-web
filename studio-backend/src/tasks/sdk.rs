@@ -15,8 +15,7 @@
 //! the gear.
 
 pub use super::registry::{
-    EndedByQueue, SyncReporter, TaskContext, TaskHandler, TaskOutcome, handler, known_task_types,
-    register,
+    SyncReporter, TaskContext, TaskHandler, TaskOutcome, handler, known_task_types, register,
 };
 pub use super::service::NewRun;
 pub use super::{PlatformSchedule, ScheduleSet, contributed_schedules};

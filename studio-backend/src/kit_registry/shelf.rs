@@ -70,17 +70,21 @@ pub const KIT_STUDIO_INCOMPATIBLE: &str = "KIT_STUDIO_INCOMPATIBLE";
 /// The refusal for a shelf kit `manifest` built for other Studio versions
 /// than this one, if it was.
 pub fn studio_refusal(manifest: &KitManifest) -> Option<Refusal> {
+    studio_refusal_reason(manifest)
+        .map(|why| Refusal::Precondition("kit", why, KIT_STUDIO_INCOMPATIBLE))
+}
+
+/// Why a kit `manifest` built for other Studio versions than this one does
+/// not run here, if it was: what [`studio_refusal`] says, and what the shell
+/// shows in its screens' place when the kit was installed before (#1200).
+pub fn studio_refusal_reason(manifest: &KitManifest) -> Option<String> {
     let range = manifest.studio.as_deref()?;
     (!super::manifest::studio_admits(Some(range))).then(|| {
-        Refusal::Precondition(
-            "kit",
-            format!(
-                "`{}` is built for Studio {range}, and this Studio is {}: install a version of \
-                 the kit built for it",
-                manifest.slug,
-                super::manifest::STUDIO_VERSION
-            ),
-            KIT_STUDIO_INCOMPATIBLE,
+        format!(
+            "`{}` is built for Studio {range}, and this Studio is {}: install a version of \
+             the kit built for it",
+            manifest.slug,
+            super::manifest::STUDIO_VERSION
         )
     })
 }

@@ -1486,6 +1486,7 @@ request	PUT /studio-organizations/v1/access-grants	scope_type	String	required
 request	PUT /studio-organizations/v1/access-grants	subject_id	String	required
 request	PUT /studio-organizations/v1/access-grants	subject_name	String	optional
 request	PUT /studio-organizations/v1/access-grants	subject_type	String	required
+request	PUT /studio-organizations/v1/ci	ci	String	required
 request	PUT /studio-organizations/v1/logo	content_type	String	required
 request	PUT /studio-organizations/v1/logo	data	String	required
 request	PUT /studio-organizations/v1/name	name	String	required
@@ -3689,6 +3690,11 @@ response	GET /studio-documents/v1/spec-pipeline	items.bound.conforms	bool	option
 response	GET /studio-documents/v1/spec-pipeline	items.bound.id	String	always
 response	GET /studio-documents/v1/spec-pipeline	items.bound.name	String	always
 response	GET /studio-documents/v1/spec-pipeline	items.bound.status	String	optional
+response	GET /studio-documents/v1/spec-pipeline	items.history	Vec<{}>	always
+response	GET /studio-documents/v1/spec-pipeline	items.history.conforms	bool	optional
+response	GET /studio-documents/v1/spec-pipeline	items.history.id	String	always
+response	GET /studio-documents/v1/spec-pipeline	items.history.name	String	always
+response	GET /studio-documents/v1/spec-pipeline	items.history.status	String	optional
 response	GET /studio-documents/v1/spec-pipeline	items.proposed	Vec<{}>	always
 response	GET /studio-documents/v1/spec-pipeline	items.proposed.conforms	bool	optional
 response	GET /studio-documents/v1/spec-pipeline	items.proposed.id	String	always
@@ -4094,6 +4100,7 @@ response	GET /studio-environments/v1/build-setup	build.web.resources.memory_limi
 response	GET /studio-environments/v1/build-setup	build.web.resources.memory_request	String	optional
 response	GET /studio-environments/v1/build-setup	build.web.run_as_user	u32	optional
 response	GET /studio-environments/v1/build-setup	build.web.writable_paths	Vec<String>	optional
+response	GET /studio-environments/v1/build-setup	build_on_default	String	always
 response	GET /studio-environments/v1/build-setup	configuration	{}	always
 response	GET /studio-environments/v1/build-setup	configuration.build_on	{}	optional
 response	GET /studio-environments/v1/build-setup	configuration.build_on.environment_id	Uuid	optional
@@ -6007,6 +6014,13 @@ response	GET /studio-organizations/v1/access-config	version	i64	always
 response	GET /studio-organizations/v1/capabilities	decides_requests	bool	always
 response	GET /studio-organizations/v1/capabilities	organization_creation	String	always
 response	GET /studio-organizations/v1/capabilities	self_service	bool	always
+response	GET /studio-organizations/v1/ci	build_on	String	always
+response	GET /studio-organizations/v1/ci	ci	String	always
+response	GET /studio-organizations/v1/ci	effective_ci	String	always
+response	GET /studio-organizations/v1/ci	options	Vec<{}>	always
+response	GET /studio-organizations/v1/ci	options.available	bool	always
+response	GET /studio-organizations/v1/ci	options.ci	String	always
+response	GET /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	GET /studio-organizations/v1/logo	content_type	String	always
 response	GET /studio-organizations/v1/logo	data	String	always
 response	GET /studio-organizations/v1/logo	digest	String	always
@@ -6249,6 +6263,7 @@ response	GET /studio-organizations/v1/rollups	items.specs	u32	optional
 response	GET /studio-organizations/v1/rollups	items.specs_authored	u32	optional
 response	GET /studio-organizations/v1/rollups	items.specs_checked	u32	optional
 response	GET /studio-organizations/v1/rollups	items.specs_failing	u32	optional
+response	GET /studio-organizations/v1/rollups	items.specs_history	u32	optional
 response	GET /studio-organizations/v1/rollups	items.team	u32	optional
 response	GET /studio-organizations/v1/rollups	total	u32	always
 response	GET /studio-organizations/v1/vendor	vendor	bool	always
@@ -10764,6 +10779,7 @@ response	PUT /studio-environments/v1/build-setup/configuration	build.web.resourc
 response	PUT /studio-environments/v1/build-setup/configuration	build.web.resources.memory_request	String	optional
 response	PUT /studio-environments/v1/build-setup/configuration	build.web.run_as_user	u32	optional
 response	PUT /studio-environments/v1/build-setup/configuration	build.web.writable_paths	Vec<String>	optional
+response	PUT /studio-environments/v1/build-setup/configuration	build_on_default	String	always
 response	PUT /studio-environments/v1/build-setup/configuration	configuration	{}	always
 response	PUT /studio-environments/v1/build-setup/configuration	configuration.build_on	{}	optional
 response	PUT /studio-environments/v1/build-setup/configuration	configuration.build_on.environment_id	Uuid	optional
@@ -11130,6 +11146,13 @@ response	PUT /studio-organizations/v1/access-grants	scope_type	String	always
 response	PUT /studio-organizations/v1/access-grants	subject_id	String	always
 response	PUT /studio-organizations/v1/access-grants	subject_name	String	always
 response	PUT /studio-organizations/v1/access-grants	subject_type	String	always
+response	PUT /studio-organizations/v1/ci	build_on	String	always
+response	PUT /studio-organizations/v1/ci	ci	String	always
+response	PUT /studio-organizations/v1/ci	effective_ci	String	always
+response	PUT /studio-organizations/v1/ci	options	Vec<{}>	always
+response	PUT /studio-organizations/v1/ci	options.available	bool	always
+response	PUT /studio-organizations/v1/ci	options.ci	String	always
+response	PUT /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	PUT /studio-organizations/v1/logo	content_type	String	always
 response	PUT /studio-organizations/v1/logo	data	String	always
 response	PUT /studio-organizations/v1/logo	digest	String	always
@@ -11820,6 +11843,7 @@ route	GET /studio-mcp/v1/oauth-protected-resource
 route	GET /studio-organizations/v1/access-catalogue
 route	GET /studio-organizations/v1/access-config
 route	GET /studio-organizations/v1/capabilities
+route	GET /studio-organizations/v1/ci
 route	GET /studio-organizations/v1/logo
 route	GET /studio-organizations/v1/metrics
 route	GET /studio-organizations/v1/organization-requests
@@ -12140,8 +12164,8 @@ route	POST /studio-vendor-code/v1/shares/{}/decline
 route	POST /studio-vendor-code/v1/shares/{}/revoke
 route	POST /studio-vendor-code/v1/shares/{}/versions
 route	POST /studio-vendor-code/v1/snapshots
+route	POST <dynamic@../kits/ide/backend/src/rest.rs>
 route	POST <dynamic@src/studio_session/rest.rs>
-route	POST <dynamic@src/studio_theia/rest.rs>
 route	PUT /studio-components-catalog/v1/field-schemas/{}
 route	PUT /studio-components-catalog/v1/platform/curators
 route	PUT /studio-components-catalog/v1/platform/pins
@@ -12177,6 +12201,7 @@ route	PUT /studio-kits/v1/project-kits/{}
 route	PUT /studio-kits/v1/project-phase
 route	PUT /studio-organizations/v1/access-config
 route	PUT /studio-organizations/v1/access-grants
+route	PUT /studio-organizations/v1/ci
 route	PUT /studio-organizations/v1/logo
 route	PUT /studio-organizations/v1/name
 route	PUT /studio-organizations/v1/project-types

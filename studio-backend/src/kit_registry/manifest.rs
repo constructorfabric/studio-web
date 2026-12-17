@@ -561,9 +561,9 @@ fn builtin_strategies() -> &'static [(String, String, bool)] {
     static STRATEGIES: std::sync::OnceLock<Vec<(String, String, bool)>> =
         std::sync::OnceLock::new();
     STRATEGIES.get_or_init(|| {
-        BUILTIN_MANIFESTS
+        builtin_index()
             .iter()
-            .filter_map(|body| {
+            .filter_map(|(_, body)| {
                 let raw: KitManifest =
                     serde_json::from_str(body).expect("a built-in kit.json reads");
                 let s = raw.assembly_strategy?;
@@ -972,23 +972,31 @@ pub use crate::domain_model::port::kit_type_gts;
 /// (`project_type_kits`). A kit's slug is in its `kit.json` alone: the
 /// registry names no built-in kit (`assembly::core_kit_tests`).
 const BUILTIN_MANIFESTS: &[&str] = &[
-    // Phases, milestones, risks and the project's Timeline.
-    include_str!("builtin/project-lifecycle.kit.json"),
+    // Phases, milestones, risks and the project's Timeline. Its folder is
+    // `kits/project-lifecycle/`; its function is the crate in `backend/`
+    // there (project-lifecycle-kit), on the kit-runtime port.
+    include_str!("../../../kits/project-lifecycle/kit.json"),
     include_str!("builtin/project-tests.kit.json"),
-    include_str!("builtin/org-costs.kit.json"),
+    // What an organization's model calls and IDE sessions cost: its gear,
+    // studio-usage, is the crate in `kits/org-costs/backend/`.
+    include_str!("../../../kits/org-costs/kit.json"),
     // `report` and the organization's Reports tab, moved out of the core
-    // (ADR-0070 phase 5): declared with their existing ids.
-    include_str!("builtin/org-reports.kit.json"),
-    include_str!("builtin/project-specs.kit.json"),
+    // (ADR-0070 phase 5): declared with their existing ids. Its folder is
+    // `kits/org-reports/` (its screen; its gear is still `src/reports`).
+    include_str!("../../../kits/org-reports/kit.json"),
+    // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
+    // (project-specs-kit); studio-documents is still this crate's.
+    include_str!("../../../kits/project-specs/kit.json"),
     // The API reference: a screen and the route it reads.
     include_str!("builtin/studio-api-docs.kit.json"),
     // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
-    // out of the shell (ADR-0079); a base kit by default.
-    include_str!("builtin/ide.kit.json"),
+    // out of the shell (ADR-0079); a base kit by default. Its folder is
+    // `kits/ide/` (the studio-theia gear, the crate ide-kit).
+    include_str!("../../../kits/ide/kit.json"),
     include_str!("builtin/components.kit.json"),
     // From a build to a running environment (ADR-0071 §6): org-infrastructure
-    // and product-releases' Releases, merged.
-    include_str!("builtin/delivery.kit.json"),
+    // and product-releases' Releases, merged. Its folder is `kits/delivery/`.
+    include_str!("../../../kits/delivery/kit.json"),
     // A project's dependency map, read from its own repositories and
     // documents (#1220): out of project-product, which requires it; in both
     // editions, a base kit. Its folder is `kits/dependency-map/`.
@@ -1000,14 +1008,15 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // The project types come in the wizard's order: Gears, Constructor
     // Research, M&A due diligence, Vendor code.
     include_str!("builtin/gears-project.kit.json"),
-    include_str!("builtin/constructor-research.kit.json"),
+    // Its folder is `kits/constructor-research/` (the Research emulator).
+    include_str!("../../../kits/constructor-research/kit.json"),
     // An organization within the platform's limits (ADR-0085): fills the
     // core's admission port; opt-in, extends Costs.
     include_str!("builtin/quotas.kit.json"),
     // What the gears-matcher service reads in a project's specifications
     // (ADR-0072): the gear-match screens, routes, tools and Inbox source,
-    // out of project-product; opt-in.
-    include_str!("builtin/gears-matcher.kit.json"),
+    // out of project-product; opt-in. Its folder is `kits/gears-matcher/`.
+    include_str!("../../../kits/gears-matcher/kit.json"),
     // studio-spec-mapping's plan and the `spec_mapping` assembly strategy
     // (ADR-0074), out of project-domain-model (tools) and project-product
     // (the decision route); a base kit by default, which an organization
@@ -1022,30 +1031,66 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // a deal is a project of this type; its function is the crate in
     // `kits/mna/backend/` (mna-kit), on the kit-runtime port.
     include_str!("../../../kits/mna/kit.json"),
+    // The installation's own Git (ADR-0090 §1): the Gitea driver and the
+    // organizations' Git spaces; a base kit in both editions, which an
+    // organization may remove for itself. Vendor code requires it. Its folder
+    // is `kits/gitea/`, its gear a module of this crate from there.
+    include_str!("../../../kits/gitea/kit.json"),
     // Glasshouse's project types (`docs/glasshouse-plan.md`): a company's
     // work on its vendor's code, and the vendor's product shared with
     // companies (ADR-0073 Amendment 3: two types in one kit; the vendor's is
     // `granted`, offered where a platform administrator granted it).
     include_str!("../../../kits/vendor-code/kit.json"),
-    include_str!("builtin/assistant.kit.json"),
-    include_str!("builtin/project-git.kit.json"),
+    // Its folder is `kits/assistant/` (studio-llm-proxy and the model
+    // providers' drivers).
+    include_str!("../../../kits/assistant/kit.json"),
+    // What moved in an organization's repositories, from Constructor
+    // Insight (ADR-0079 §7): studio-insight, the crate in
+    // `kits/insight/backend/` (insight-kit).
+    include_str!("../../../kits/insight/kit.json"),
+    // Its folder is `kits/project-git/` (the studio-git gear).
+    include_str!("../../../kits/project-git/kit.json"),
 ];
 
-/// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order.
-/// The slug is read without the manifest's checks, which themselves read
-/// the built-in kits ([`builtin_strategies`]).
+/// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order,
+/// then each kit crate's own (`studio_kit_ports::composition::LinkedKit`)
+/// that the list does not have ([`with_linked`]). The slug is read without
+/// the manifest's checks, which themselves read the built-in kits
+/// ([`builtin_strategies`]).
 fn builtin_index() -> &'static [(String, &'static str)] {
     static INDEX: std::sync::OnceLock<Vec<(String, &'static str)>> = std::sync::OnceLock::new();
     INDEX.get_or_init(|| {
-        BUILTIN_MANIFESTS
-            .iter()
-            .map(|body| {
-                let raw: KitManifest =
-                    serde_json::from_str(body).expect("a built-in kit.json reads");
-                (raw.slug, *body)
-            })
-            .collect()
+        with_linked(
+            BUILTIN_MANIFESTS,
+            studio_kit_ports::composition::linked_kits(),
+        )
     })
+}
+
+/// `listed` with each slug, then every `linked` manifest whose slug is not
+/// listed, by slug (#1200). A kit crate linked as a git dependency pinned to
+/// a tag brings its `kit.json` this way, and is a built-in kit from then on:
+/// `vendor.studio.kits` switches it like any other (`crate::composition`).
+/// A linked manifest of a listed slug is the same kit, compiled in twice.
+pub(crate) fn with_linked(
+    listed: &[&'static str],
+    linked: impl IntoIterator<Item = &'static str>,
+) -> Vec<(String, &'static str)> {
+    let slug_of = |body: &str| -> String {
+        let raw: KitManifest = serde_json::from_str(body).expect("a built-in kit.json reads");
+        raw.slug
+    };
+    let mut out: Vec<(String, &'static str)> =
+        listed.iter().map(|body| (slug_of(body), *body)).collect();
+    let mut extra: Vec<(String, &'static str)> = linked
+        .into_iter()
+        .map(|body| (slug_of(body), body))
+        .filter(|(slug, _)| !out.iter().any(|(s, _)| s == slug))
+        .collect();
+    extra.sort_by(|a, b| a.0.cmp(&b.0));
+    extra.dedup_by(|a, b| a.0 == b.0);
+    out.extend(extra);
+    out
 }
 
 /// Every built-in kit's `kit.json`, read and checked once, in the order the
@@ -1077,6 +1122,20 @@ pub(crate) fn builtin_manifest_ref(slug: &str) -> Option<&'static KitManifest> {
 /// a caller that only looks at them.
 pub(crate) fn builtin_manifests_ref() -> &'static [KitManifest] {
     builtin_read()
+}
+
+/// The built-in kits whose `studio` range does not admit this Studio, sorted.
+/// Only a kit crate taken at a tag built for another Studio can be one (#1200):
+/// the kits in this repository are built with it
+/// (`every_builtin_kit_runs_in_this_studio`).
+pub(crate) fn builtin_outside_studio_range() -> Vec<String> {
+    let mut out: Vec<String> = builtin_read()
+        .iter()
+        .filter(|m| !studio_admits(m.studio.as_deref()))
+        .map(|m| m.slug.clone())
+        .collect();
+    out.sort();
+    out
 }
 
 /// The editions built-in kit `slug` runs in. A kit with no compiled-in

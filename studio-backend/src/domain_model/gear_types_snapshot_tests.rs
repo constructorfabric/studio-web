@@ -32,8 +32,10 @@ fn declared() -> Vec<TypeNeed> {
         crate::environments::MODEL_KINDS,
         crate::kit_registry::service::MODEL_KINDS,
         crate::organizations::project_types::MODEL_KINDS,
-        crate::usage::MODEL_KINDS,
-    ] {
+    ]
+    .into_iter()
+    .chain(crate::model_metadata::kit_kinds())
+    {
         needs.extend(crate::model_metadata::declared_types(kinds));
     }
     needs.sort_by(|a, b| (&a.declared_by, &a.id).cmp(&(&b.declared_by, &b.id)));

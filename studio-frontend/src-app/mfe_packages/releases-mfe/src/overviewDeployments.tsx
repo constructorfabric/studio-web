@@ -14,7 +14,7 @@ import { Badge } from '@gears-frontx/ui-kit';
 import {
   agoText,
   anchorKitThemeOnShadowHost,
-  isRunEnding,
+  isRunEndingFor,
   openScreen,
   OverviewSideNote,
   OverviewSideSection,
@@ -44,7 +44,7 @@ export function OverviewDeployments({ projectId }: { projectId: string }) {
     apiRegistry.getService(ReleasesApiService).projectPath({ projectId, include: 'targets,deployments' }),
     { staleTime: DEPLOYS_FRESH_MS }
   );
-  useStudioEventRefresh(isRunEnding, () => void read.refetch());
+  useStudioEventRefresh(isRunEndingFor(projectId), () => void read.refetch());
   if (loading || !read.data) return null;
   const rows = environmentDeploys(read.data);
   return (

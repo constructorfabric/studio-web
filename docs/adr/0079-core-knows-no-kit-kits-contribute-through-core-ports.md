@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-11-25
 ---
 
@@ -8,7 +8,7 @@ date: 2026-11-25
 
 **ID**: `cpt-studio-adr-core-knows-no-kit`
 
-Status: **proposed** · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
+Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
 
 ## Table of Contents
 
@@ -25,6 +25,7 @@ Status: **proposed** · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-
   - [6. Partner kits are services beside Studio](#6-partner-kits-are-services-beside-studio)
   - [7. Where today's gears go](#7-where-todays-gears-go)
 - [Migration order](#migration-order)
+- [Amendment 1: accepted, with the kit decisions of 2026-12-15](#amendment-1-accepted-with-the-kit-decisions-of-2026-12-15)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 
@@ -104,7 +105,8 @@ kit's gear registers in its own module, so adding a kit changes no core file.
 | **API domains** | the first path segment of its REST API, for the API-contract lint | ported: kits register `ApiDomain` (inventory); `api_contract::DOMAINS` lists only the core's |
 | **Command line** | a `studio-backend` subcommand that runs before the configuration is read | ported: kits register `CliCommand` (inventory): the build Job's steps, `research-emulator` |
 | **Catalogue model types** | the model types its catalogue node types become | ported: `HeldNodeTypes.entities` (inventory, studio-product's two) |
-| **Kit runtime** | a built-in kit's function: its routes on studio-kits, what it registers on the hub | ported: `project_lifecycle` registers `KitFunction` (inventory, `kit_registry/runtime.rs`) and reads the kits and the project's object through `KitRuntime`; `mna`, a crate of its own, registers the port's `studio_kit_ports::runtime::KitFunction` and reads its kit's state in a project through `KitObjects` (#1201); studio-kits mounts a function's routes only where its `kit.json` claims them (a write in its `gears`, a read in `permissions.reads`) and refuses to start otherwise |
+| **Kit runtime** | a built-in kit's function: its routes on studio-kits, what it registers on the hub | ported: `mna` and `project-lifecycle`, each a crate of its own, register the port's `studio_kit_ports::runtime::KitFunction` and read their kit's state in a project (and, for a project's phase, an organization's projects) through `KitObjects` (#1201); the core's own `KitFunction` (`kit_registry/runtime.rs`) has no registration left; studio-kits mounts a function's routes only where its `kit.json` claims them (a write in its `gears`, a read in `permissions.reads`) and refuses to start otherwise |
+| **Domain model** | its layer of an organization's model (ADR-0070), and a read of the effective model | ported: `studio_kit_ports::model::DomainModel` on the ClientHub, filled by studio-kits (#1200): the effective model with every piece marked by its layer, and a kit's layer brought in only as its installed version's manifest records it |
 
 In process a port is a static registration (`inventory`); for a kit's gear
 beside Studio it is the directory (ADR-0077 §6).
@@ -198,14 +200,18 @@ By folder under `studio-backend/src/`:
   `studio_theia` (ide), `gears_matcher` (gears-matcher: the Studio side of
   the gears-matcher service, ADR-0076; its routes and tools are claimed in
   studio-product), `research_emulator` (constructor-research: the stand-in
-  for Constructor Research, ADR-0049, contributed as a `CliCommand`), and
-  `project_lifecycle` (project-lifecycle), a built-in kit's function on the
-  kit-runtime port.
+  for Constructor Research, ADR-0049, contributed as a `CliCommand`).
 - **Kits in their own folder** (`kits/<slug>/`: `kit.json`, `backend/` a
   crate of its own on `studio-kit-ports`, `mfe/`): `vendor-code`
-  (studio-vendor-code), `spec-graph` (studio-spec-graph) and `mna` (the
+  (studio-vendor-code), `spec-graph` (studio-spec-graph), `mna` (the
   built-in kit's function on the kit-runtime port, the crate `mna-kit`,
-  #1201).
+  #1201) and `project-lifecycle` (the same, the crate
+  `project-lifecycle-kit`, #1201; no MFE of its own: its screens are the
+  shell's).
+  `delivery` (#1201) is in its folder too (`kits/delivery/`: `kit.json`,
+  `mfe/` with `infrastructure-mfe`), its gear studio-environments still a
+  module of this crate under `backend/environments/` (declared by `#[path]`)
+  until the ports it still lacks exist (studio-kits.md §3.20).
 
 Each kit is described by its built-in `kit.json` (`kit_registry/builtin/`, or
 `kits/<slug>/kit.json` for a kit in its own folder: screens, model, inbox,
@@ -251,6 +257,61 @@ MCP tools, claims), and reaches the core only through the ports of §4.
    (`project::ProjectConfigs`, a project's owner and sources;
    `project::SourceHistory`, a source's authors from this server's checkout),
    each taking a caller and ids, so ADR-0070's layers fit behind them.
+   Done for Project lifecycle too (#1201): `kits/project-lifecycle/backend/`
+   is the crate `project-lifecycle-kit`, and no built-in kit's function is
+   left in the core. The ports grew `runtime::KitObjects::projects_where`
+   (an organization's project objects whose kit field holds one of some
+   values, for every project's phase) and `project::ProjectPhases`, moved
+   from the core, which the kit registers and studio-organizations' rollups
+   read.
+
+   Under way for the delivery kit (#1201): `kits/delivery/` holds its
+   `kit.json`, its MFE and studio-environments, still a module of the core
+   crate. The ports grew `composition::kit_on`, `claims::KitGate` (whether a
+   kit applies where a call acts, and the one `KIT_NOT_INSTALLED` answer) and
+   the schedules port (`tasks::Schedules`); the gear names the core's
+   composition, tasks, schedules, MCP and kit gate only through them. The
+   rest it still names is listed in studio-kits.md §3.20.
+
+## Amendment 1: accepted, with the kit decisions of 2026-12-15
+
+Date: 2026-12-16 · Epic #1197 (wave 0) · #1200, #1201, #1202 · Accepts this record.
+Narrows §6 and adds to §7.
+
+- **§6, narrowed** (decision 1). A partner's kit with a backend runs beside Studio only
+  as a platform kit: a platform administrator installs it, and one shared instance
+  serves the installation (ADR-0077 Amendment 1). A kit an organization adds for itself
+  ships no backend until per-organization backends are taken up.
+- **§4's ports are the published contract** (decision 2). `studio-kit-ports` is released
+  as a tag of this repository, `studio-kit-ports-v<version>`, and a kit in its own
+  repository depends on it as a git dependency pinned to that tag. Semver as Cargo reads
+  0.x: a change a kit must adapt to raises the minor, an addition or a fix the patch (the
+  crate's `CHANGELOG.md`). The shell's side is the shell SDK on GitHub Packages
+  (`shell-sdk-v<version>`), and `kit.json` names the Studio range. No registry.
+- **The ports are shaped for layers** (decision 3). Every port takes a caller and ids and
+  names no store, so ADR-0070's layered model (Amendment 1 there) fits behind them; a kit
+  contributes its model as its own layer through the domain-model port.
+- **§7, added.** `dependency-map` is a kit in its own folder too: `kits/dependency-map/`,
+  the crate in `backend/` on `studio-kit-ports` (ADR-0088, #1220).
+
+**Implemented** (2026-12-16): migration steps 1–5; step 6 for Vendor code
+(self-contained since #1199), Spec graph (#1180), M&A due diligence and Dependency map;
+Gears matcher (`kits/gears-matcher/`) and Insight (`kits/insight/`, a kit.json of its
+own now) are crates on the ports too, and so is Specs' `spec_quality`
+(`kits/project-specs/`; its `documents` is still `src/`'s), the IDE kit's studio-theia
+(`kits/ide/`, `ide-kit`), Project Git's studio-git (`kits/project-git/`,
+`project-git-kit`) and Costs' studio-usage (`kits/org-costs/`, `org-costs-kit`); Delivery
+(`kits/delivery/`) and Reports (`kits/org-reports/`) have their folders, their gears
+still modules of the core (#1201).
+`studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; the MCP-registration port
+(`mcp::ToolSet`, `mcp::Instruction`) is in 0.1.0. The domain-model port
+(`studio_kit_ports::model`, #1252), the kit-runtime port and the project ports are in
+0.2.0, which is not tagged yet. The kit registry names no kit (#1198), and the core-kit allowlist is empty.
+
+**Pending:** a kit crate taken as a git dependency pinned to a tag and switched on by
+`vendor.studio.kits`, and the Studio range checked at load (#1200, #1155); built-in kits
+out of `studio-backend/src/` and `mfe_packages`, one per change (#1201); a kit gear
+beside Studio (#1202).
 
 ## Consequences
 

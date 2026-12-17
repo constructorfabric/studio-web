@@ -18,6 +18,8 @@ pub(crate) mod blocks;
 pub(crate) use access_grants::{
     ChangeError as AccessChangeError, save_document as save_access_document,
 };
+/// The organization's CI: Studio's own or Gitea Actions (ADR-0090).
+pub mod ci;
 mod creation;
 /// The project creation port: kits' steps and fields of a new project (ADR-0079).
 mod creation_port;
@@ -36,6 +38,9 @@ mod project_create_rest;
 pub mod project_types;
 /// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod vendor;
+/// The organization's CI choice only this gear writes, for the PDP's
+/// gear-held list.
+pub use ci::CI_METADATA_TYPE;
 /// The logo document only this gear writes, for the PDP's gear-held list.
 pub use logo::LOGO_METADATA_TYPE;
 /// The subject the organization gear acts as (its project creation run, the logo).
@@ -207,7 +212,13 @@ impl Gear for StudioOrganizationsGear {
                 Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::ProjectConfigs>
             );
         ctx.client_hub()
-            .register::<dyn studio_kit_ports::project::SourceHistory>(sources);
+            .register::<dyn studio_kit_ports::project::SourceHistory>(
+                Arc::clone(&sources) as Arc<dyn studio_kit_ports::project::SourceHistory>
+            );
+        // Its Git sources as Studio's Git remote serves them, for the Project
+        // Git kit's crate (#1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::git::ProjectRemotes>(sources);
         // A project's home repository and its files, for a gear that builds
         // or reads the project's code (the delivery kit's own build): the
         // core's, so no kit's gear has to run for it (#1199).
@@ -243,6 +254,15 @@ impl Gear for StudioOrganizationsGear {
                 ctx.client_hub()
                     .register::<dyn studio_kit_ports::org::OrganizationVendors>(Arc::new(
                         vendor::Vendors(Arc::clone(&am)),
+                    ));
+                // The build place an organization's CI starts a project's
+                // build configuration from, for the delivery kit (ADR-0090 §4).
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::org::OrganizationCi>(Arc::new(
+                        ci::CiReader {
+                            am: Arc::clone(&am),
+                            hub: ctx.client_hub(),
+                        },
                     ));
                 // What a kit's own crate keeps on an organization, and what it
                 // may know of one (ADR-0086's project shares).
@@ -306,6 +326,7 @@ impl RestApiCapability for StudioOrganizationsGear {
                         .client_hub()
                         .get::<dyn crate::kit_registry::port::ProjectPhases>()
                         .ok(),
+                    kept: crate::flight_cache::FlightCache::new(rollups::ROLLUPS_KEPT_FOR),
                 })
             });
         if sources.is_none() {

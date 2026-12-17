@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 
 use super::super::oauth::{OAuthClient, Pkce};
 use super::*;
-use crate::research_emulator::{Timings, spawn_for_tests};
+use constructor_research_kit::{Timings, spawn_for_tests};
 
 const CALLBACK: &str = "https://studio.example/connections/oauth/callback";
 
@@ -41,6 +41,11 @@ fn never() -> bool {
 /// Sign in the way a member does (Studio's authorize URL, the emulator's
 /// form, Studio's code exchange), then make the access key Studio keeps.
 async fn signed_in(url: &str) -> ResearchApi {
+    signed_in_as(url, "ann@example.com", "Ann").await
+}
+
+/// [`signed_in`] as another member.
+async fn signed_in_as(url: &str, email: &str, first_name: &str) -> ResearchApi {
     let oauth = OAuthClient {
         authorize_url: format!("{url}/idp/connect/authorize"),
         token_url: format!("{url}/idp/connect/token"),
@@ -64,8 +69,8 @@ async fn signed_in(url: &str) -> ResearchApi {
         .query_pairs()
         .into_owned()
         .collect();
-    form.push(("email".into(), "ann@example.com".into()));
-    form.push(("first_name".into(), "Ann".into()));
+    form.push(("email".into(), email.into()));
+    form.push(("first_name".into(), first_name.into()));
     form.push(("last_name".into(), "Lee".into()));
     let back = browser
         .post(&oauth.authorize_url)
@@ -476,17 +481,85 @@ async fn a_project_whose_deployment_is_off_says_so_and_refuses_to_build_on_the_e
         "{refused:#}"
     );
 
-    // Turned on (as a deploy does), it is on again.
+    // Turned on (as a deploy does), it is on again: with the route a key
+    // may call, by the project's owner.
     api.enable_deployment(&p.id).await.unwrap();
     assert_eq!(
         api.projects().await.unwrap()[0].deployment_enabled,
         Some(true)
     );
+    assert!(
+        emu.off_list_calls().is_empty(),
+        "Studio called something a key may not: {:?}",
+        emu.off_list_calls()
+    );
+}
+
+#[tokio::test]
+async fn a_collaborator_is_told_to_ask_the_owner_to_turn_deployments_on_on_the_emulator() {
+    let (url, emu) = spawn_for_tests(instant()).await;
+    let ann = signed_in(&url).await;
+    let bob = signed_in_as(&url, "bob@example.com", "Bob").await;
+    let p = ann.projects().await.unwrap()[0].clone();
+    let bob_id = bob.me().await.unwrap().id;
+    {
+        let mut st = emu.state_for_tests();
+        let project = st.projects.get_mut(&p.id).unwrap();
+        project.deployment_enabled = false;
+        project.collaborators.push(bob_id);
+    }
+    assert!(
+        bob.projects().await.unwrap().iter().any(|x| x.id == p.id),
+        "a collaborator sees the project"
+    );
+
+    let refused = bob.enable_deployment(&p.id).await.unwrap_err().to_string();
+    assert!(refused.contains(DEPLOYMENT_OWNER_ONLY), "{refused}");
+    assert!(refused.contains(&p.name), "{refused}");
+    assert_eq!(
+        ann.projects().await.unwrap()[0].deployment_enabled,
+        Some(false)
+    );
+    // The owner may.
+    ann.enable_deployment(&p.id).await.unwrap();
+    assert!(
+        emu.off_list_calls().is_empty(),
+        "{:?}",
+        emu.off_list_calls()
+    );
+}
+
+#[tokio::test]
+async fn a_key_is_refused_a_route_research_keeps_from_keys_and_without_the_licence() {
+    let (url, emu) = spawn_for_tests(instant()).await;
+    let api = signed_in(&url).await;
+    let p = api.projects().await.unwrap()[0].clone();
+
+    // What Studio sent before HYP-3135: a key may not PATCH a project.
+    let key = api.token();
+    let patched = reqwest::Client::new()
+        .patch(format!("{url}/api/platform-account/v1/projects/{}", p.id))
+        .header("X-Research-AccessKey", format!("Bearer {key}"))
+        .json(&serde_json::json!({ "deployment_enabled": true }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(patched.status(), 403);
+    assert_eq!(
+        emu.off_list_calls(),
+        [format!("PATCH /api/platform-account/v1/projects/{}", p.id)]
+    );
+
+    // A tenant without the Research licence: every key call is refused.
+    let me = api.me().await.unwrap().id;
+    emu.state_for_tests().users.get_mut(&me).unwrap().licensed = false;
+    let refused = api.projects().await.unwrap_err().to_string();
+    assert!(refused.contains(NEEDS_LICENCE), "{refused}");
 }
 
 /// How many files went up to the desk (the desk's lock, written again by
 /// every attempt, is not one), and how many images Research was asked for.
-fn uploads_and_builds(emu: &crate::research_emulator::Shared) -> (usize, usize) {
+fn uploads_and_builds(emu: &constructor_research_kit::Shared) -> (usize, usize) {
     let st = emu.state_for_tests();
     let puts = st
         .calls
@@ -941,5 +1014,49 @@ async fn each_image_of_a_build_says_what_research_says_of_it_on_the_emulator() {
             .unwrap_or_default()
             .contains(NOT_REACHED),
         "{s:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_owners_running_services_limit_says_what_to_do_on_the_emulator() {
+    let (url, emu) = spawn_for_tests(instant()).await;
+    let api = signed_in(&url).await;
+    let p = api.projects().await.unwrap()[0].id.clone();
+    let small = smallest(&api.hardware(&p).await.unwrap()).unwrap().clone();
+    let work = tree("FROM rust:1.97\nCMD [\"api\"]\n");
+    let built = api
+        .build_in_desk(
+            &p,
+            &work,
+            "research-lim",
+            &api_image(),
+            FAST,
+            &quiet,
+            &never,
+        )
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&work);
+    emu.state_for_tests().running_limit = Some(0);
+
+    let body = ServiceBody {
+        name: "api".into(),
+        image_id: built[0].id.clone(),
+        hardware_configuration_id: small.id,
+        volumes: vec![],
+        ports: vec![],
+        environment_variables: vec![],
+    };
+    let refused = api
+        .put_application(&p, "env-dev", &[body], FAST, &quiet)
+        .await
+        .unwrap_err();
+    let refused = format!("{refused:#}");
+    assert!(refused.contains("(0 of 0)"), "{refused}");
+    assert!(refused.contains(RUNNING_LIMIT), "{refused}");
+    assert!(
+        emu.off_list_calls().is_empty(),
+        "{:?}",
+        emu.off_list_calls()
     );
 }

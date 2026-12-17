@@ -87,7 +87,7 @@ This table maps non-functional requirements from PRD to specific design/architec
 | `cpt-studio-nfr-credential-isolation` | No secret in a session, a browser or a response | `cpt-studio-component-llm-proxy`, `cpt-studio-component-connector`, `cpt-studio-component-session` | The proxy attaches the provider key server-side; connections return the credstore reference; the session receives Git credentials through an inline credential helper | `test-theia-session-gate` job (`theia/docker/git-credentials.test.mjs`) and `test-backend` in `studio-delivery.yml` |
 | `cpt-studio-nfr-tenant-isolation` | Every allow stays in the caller's tenant subtree | `cpt-studio-component-authz-plugin` | The tenant clamp is AND-ed with every role-path allow | Unit tests in `studio-backend/src/studio_authz_plugin/mod.rs` |
 | `cpt-studio-nfr-durable-work` | Runs, schedules, events and credentials survive a restart | `cpt-studio-component-tasks`, `cpt-studio-component-scheduler`, `cpt-studio-component-events`, `cpt-studio-component-credstore-pg` | Each keeps its state in its own PostgreSQL database | Store tests against the shared test PostgreSQL (`test_pg.rs`), e.g. `credstore_pg/store_tests.rs`, `studio_events/store_tests.rs` |
-| `cpt-studio-nfr-session-bounds` | Four-hour lifetime, bounded ports | `cpt-studio-component-session` | `reap_task.rs` collects expired sessions; the Docker driver allocates from the configured port range | `test-backend` job |
+| `cpt-studio-nfr-session-bounds` | Twelve-hour cap, idle stop, bounded ports | `cpt-studio-component-session` | `reap_task.rs` collects expired sessions; the Docker driver allocates from the configured port range | `test-backend` job |
 | `cpt-studio-nfr-list-pagination` | One paging contract | `cpt-studio-component-api-contract` | `pagination.rs` parses `offset`/`limit` for every list | `api_contract` drift test |
 
 #### Key ADRs
@@ -328,7 +328,7 @@ The IDE is a running container with a checkout, credentials and an agent runtime
 
 ##### Responsibility scope
 
-`studio-backend/src/studio_session/`: launch, list, reach and stop sessions (`/studio-session/v1/sessions`), lease desktop sessions (`/studio-session/v1/desktop-sessions`, ADR-0027), proxy the IDE for the Kubernetes driver (`/studio-session/v1/ide/{id}/…`), reap after four hours or, with `theia_control_enabled`, after `idle_session_secs` idle (15 min by default) as a scheduled `session.reap` run, wait for a launch to be ready as a `session.await_ready` run, adopt sessions by label after a restart, mint the gate token and the S2S token. Drivers `docker.rs` and `k8s.rs`.
+`studio-backend/src/studio_session/`: launch, list, reach and stop sessions (`/studio-session/v1/sessions`), lease desktop sessions (`/studio-session/v1/desktop-sessions`, ADR-0027), proxy the IDE for the Kubernetes driver (`/studio-session/v1/ide/{id}/…`), reap after twelve hours, or after `idle_session_secs` (15 min by default) without a browser as the IDE proxy or, with `ide_control_enabled`, the session reports it, as a scheduled `session.reap` run, wait for a launch to be ready as a `session.await_ready` run, adopt sessions by label after a restart, mint the gate token and the S2S token. Drivers `docker.rs` and `k8s.rs`.
 
 ##### Responsibility boundaries
 
@@ -355,7 +355,7 @@ The portal needs a session's repositories, operations and status from outside th
 
 ##### Responsibility scope
 
-`studio-backend/src/studio_theia/`: `TheiaControlClientV1` on the ClientHub, portal REST under `/studio-theia/v1/workspaces/{workspace_id}/…`, the event ingress at `/studio-theia/v1/events`, and session discovery through `StudioSessionResolver`. Built with the `theia-bridge` feature; the default event sink, `StudioEventsSink`, republishes what the IDE posts onto `studio-events` as `theia.<kind>`; `theia-event-broker` swaps it for the event-broker sink.
+`kits/ide/backend/` (the IDE kit's crate `ide-kit`): `TheiaControlClientV1` on the ClientHub, portal REST under `/studio-theia/v1/workspaces/{workspace_id}/…`, the event ingress at `/studio-theia/v1/events`, and session discovery through `StudioSessionResolver`. Built with the `theia-bridge` feature; the default event sink, `StudioEventsSink`, republishes what the IDE posts onto `studio-events` as `theia.<kind>`; `theia-event-broker` swaps it for the event-broker sink.
 
 ##### Responsibility boundaries
 
@@ -381,7 +381,7 @@ Theia AI speaks the OpenAI protocol to any base URL; pointing it at a provider d
 
 ##### Responsibility scope
 
-`studio-backend/src/llm_proxy/`: `/studio-llm/v1/chat/completions`, `/studio-llm/v1/models` and `/studio-llm/v1/client-config` forward verbatim to the configured OpenAI-compatible upstream with the key from config, streaming through; `/studio-llm/v1/providers/{provider}/{*rest}` carries the agents' calls (Anthropic, OpenAI) on the caller's own credstore key, private first and shared second (ADR-0030). It is the only Studio code that calls a model provider: other gears use its `ModelProviders` port (ADR-0039). Linked into every build.
+`kits/assistant/backend/`: `/studio-llm/v1/chat/completions`, `/studio-llm/v1/models` and `/studio-llm/v1/client-config` forward verbatim to the configured OpenAI-compatible upstream with the key from config, streaming through; `/studio-llm/v1/providers/{provider}/{*rest}` carries the agents' calls (Anthropic, OpenAI) on the caller's own credstore key, private first and shared second (ADR-0030). It is the only Studio code that calls a model provider: other gears use its `ModelProviders` port (ADR-0039). Linked into every build.
 
 ##### Responsibility boundaries
 
@@ -500,7 +500,7 @@ The external detectors authenticate with a shared secret that must not reach cal
 
 ##### Responsibility scope
 
-`studio-backend/src/spec_quality/`: the passthrough at `/studio-spec-quality/v1` (`analyze/{purpose,bloat,leak,traceability}`, `analyze-batch`, `health`, `status`, `capabilities`) and interpreted verdicts at `/studio-spec-quality/v1/verdicts`; the wait for a result is a `studio-tasks` run.
+`kits/project-specs/backend/` (the Specs kit's crate, studio-spec-quality): the passthrough at `/studio-spec-quality/v1` (`analyze/{purpose,bloat,leak,traceability}`, `analyze-batch`, `health`, `status`, `capabilities`) and interpreted verdicts at `/studio-spec-quality/v1/verdicts`; the wait for a result is a `studio-tasks` run.
 
 ##### Responsibility boundaries
 
@@ -813,7 +813,7 @@ An organization asked what its models and IDE sessions cost it (issue #781).
 
 ##### Responsibility scope
 
-`studio-backend/src/usage/`: what studio-llm-proxy and studio-session record with the platform's `usage-collector`, an organization's price list, and `/studio-usage/v1/{prices,costs}`.
+`kits/org-costs/backend/` (the Costs kit's crate, `org-costs-kit`): what studio-llm-proxy and studio-session record with the platform's `usage-collector`, an organization's price list, and `/studio-usage/v1/{prices,costs}`.
 
 ##### Responsibility boundaries
 
@@ -906,7 +906,7 @@ Constructor Insight is a separate product; one gear is the assembly's only place
 
 ##### Responsibility scope
 
-`studio-backend/src/insight/`: `/studio-insight/v1/{health,query,pull,push}` and `/studio-insight/v1/components/{metrics,pull-requests}` over Insight's `POST /api/sql/query`; `InsightClient` and `port::ComponentDelivery` on the ClientHub.
+`kits/insight/backend/` (the Insight kit's crate): `/studio-insight/v1/{health,query,pull,push}` and `/studio-insight/v1/components/{metrics,pull-requests}` over Insight's `POST /api/sql/query`; `InsightClient` and `port::ComponentDelivery` on the ClientHub.
 
 ##### Responsibility boundaries
 
@@ -928,7 +928,7 @@ A desktop session must not hold a source host's token, so its clones need a remo
 
 ##### Responsibility scope
 
-`studio-backend/src/git_proxy/`: list a workspace's Git sources (`/studio-git/v1/sources`) and relay Git smart-HTTP (`/studio-git/v1/workspaces/{workspace_id}/sources/{source}/{info/refs,git-upload-pack,git-receive-pack}`), authenticating the member through `authn_resolver` and attaching the source's credstore token upstream; a push that goes through queues the source's `artifact.ingest` run.
+`kits/project-git/backend/` (the Project Git kit's crate): list a workspace's Git sources (`/studio-git/v1/sources`) and relay Git smart-HTTP (`/studio-git/v1/workspaces/{workspace_id}/sources/{source}/{info/refs,git-upload-pack,git-receive-pack}`), authenticating the member through `authn_resolver` and attaching the source's credstore token upstream; a push that goes through queues the source's `artifact.ingest` run.
 
 ##### Responsibility boundaries
 
@@ -1150,7 +1150,7 @@ Credentials, files, per-user settings and usage metering are platform services.
 
 ##### Responsibility scope
 
-`credstore` with `static_credstore_plugin` (displaced by `cpt-studio-component-credstore-pg` at a lower priority value), `file_storage` (with the S3 data-plane sidecar on Kubernetes), `simple_user_settings`, and `usage_collector` with Studio's `postgres-usage-collector-plugin` (`studio-backend/plugins/`, the published TimescaleDB plugin's code on a plain table until the shared Postgres can have TimescaleDB): studio-llm-proxy records every model call there and studio-session every running session, through `studio-backend/src/usage` (issue #781).
+`credstore` with `static_credstore_plugin` (displaced by `cpt-studio-component-credstore-pg` at a lower priority value), `file_storage` (with the S3 data-plane sidecar on Kubernetes), `simple_user_settings`, and `usage_collector` with Studio's `postgres-usage-collector-plugin` (`studio-backend/plugins/`, the published TimescaleDB plugin's code on a plain table until the shared Postgres can have TimescaleDB): studio-llm-proxy records every model call there and studio-session every running session, through the core's metering port (`studio-backend/src/metering.rs`), whose recorder the Costs kit's crate `kits/org-costs/backend` registers (issues #781, #1201).
 
 ##### Responsibility boundaries
 
@@ -1618,7 +1618,7 @@ All inter-gear communication goes through SDK clients on the ClientHub or plugin
 | `studio-session` | `StudioSessionDiscoveryClientV1` | Endpoint and token discovery for the Theia bridge |
 | `studio-theia` | `TheiaControlClientV1` | Control calls into a session, including kit installs |
 | `event-broker` | `event-broker-sdk` | Forwarded Theia events, only with the `theia-event-broker` feature |
-| `studio-llm-proxy` | `llm_proxy::port::ModelProviders` | The Anthropic and OpenAI connector drivers' key test (ADR-0039) |
+| `studio-llm-proxy` | `studio_kit_ports::models::ModelProviders` | The Anthropic and OpenAI connector drivers' key test (ADR-0039) |
 
 **Dependency Rules** (per project conventions):
 - No circular dependencies

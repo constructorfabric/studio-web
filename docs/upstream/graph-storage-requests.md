@@ -682,6 +682,56 @@ refused node's size.
 
 ---
 
+## 13. Let a walk over many seeds succeed, and say why it failed when it does
+
+*Added 2026-12-16, from a read regression on a Studio stand. Against
+`cf-gears-graph-storage` 0.4.2.*
+
+**Today.** The read model's fill walks every object's edges, 250 seeds per
+`traverse`. On a tenant of 130 000 objects every fill failed with
+`traverse: unknown: internal error`, and the gear's own log line was no better:
+`unexpected graph-storage failure detail=internal error`. Postgres logged
+nothing. The tenant stayed on the slow graph path for good.
+
+Two things in the gear are behind it:
+
+- **The cause is dropped.** `api/rest/error.rs::unexpected` logs
+  `logged(error)`, the `Display` of `DomainError::Internal`, which is the fixed
+  text `internal error`. The `detail` field holds the real cause (a
+  `ScopeError`'s text from `infra/engine.rs::scope_error`, a driver error) and
+  never reaches a log. *Need:* log `detail` (bounded and escaped by `logged`
+  as now), and keep the public answer as it is.
+- **A wide hop builds a statement Postgres cannot take.** `infra/engine.rs::
+  live_edges` reads up to `traversal_max_edges_scanned` + 1 edges (100 001
+  by default) and then resolves their endpoints with one
+  `node.id IN ($1 … $N)`: up to twice that many ids. Postgres binds at most
+  65 535 parameters per statement, so a hop around a few hubs fails before
+  `traversal_max_nodes` is ever applied, and the failure is the `unknown`
+  above. *Need:* bind id lists as one array (`= ANY($1::bigint[])`), which
+  also gives `pg_stat_statements` one entry instead of one per list length
+  (on the stand 2 674 entries and 38 MB of statement text came from
+  graph-storage's `IN` lists alone), or chunk them; and apply the node budget
+  before resolving endpoints, so the walk is truncated, as documented,
+  rather than failed.
+
+**One deadline for everything.** `deadline_interactive_secs` (10 s) bounds every
+operation, ingest included (`domain/service.rs::authorize_any`). An embedded
+ingest batch on a slow disk took 16 s and failed with `deadline_exceeded`,
+after it may have committed. *Need:* a separate `deadline_ingest_secs` (or a
+caller-supplied deadline) for writes.
+
+**What we did in the meantime.** The fill walks a chunk the graph fails on
+again in halves, down to one seed, and lists a single seed's edges page by page
+(`domain_model/store.rs::read_whole`). A write that runs out of time is written
+again in halves (`domain_model/service.rs::upsert_in_halves`), and the read
+model reads the written objects back instead of withdrawing the tenant.
+
+**How we would know it works.** A `traverse` of 250 seeds whose edges touch
+more than 65 535 distinct nodes answers a truncated walk, not `unknown`; an
+`Internal` failure's log line names its cause.
+
+---
+
 ## What we are not asking for
 
 **GTS major versions of a type** (`requirement.v2~` alongside `v1~`). We looked
@@ -711,6 +761,7 @@ sooner.
 | 10 | `discriminator` on traversed edges | landed in 0.3, with a filter | nothing |
 | 11 | Per-seed filter, limit and count on a traversal | one `max_nodes` for the request | every neighbour fetched to show five per parent |
 | 12 | Metrics per operation, payload size and pool | none; logs only | a read regression took an afternoon of log grepping to locate |
+| 13 | A wide walk succeeds; an internal failure logs its cause; an ingest deadline | `unknown: internal error`, cause dropped; one 10 s deadline | a stand's read model could not be filled at all |
 
 Items 1 and 2 are small and independent — a per-item report and one integer.
 Item 3 is the structural one and is best decided alongside `#4619`. Item 4 is

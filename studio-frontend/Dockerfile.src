@@ -12,6 +12,9 @@ WORKDIR /src/studio-frontend
 # be present before install.
 COPY studio-frontend/ ./
 COPY kits/ ../kits/
+# The Studio version the shell holds a kit's `studio` range against
+# (vite.config.ts, `studioVersion`): the backend's own.
+COPY studio-backend/Cargo.toml ../studio-backend/Cargo.toml
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 RUN npm run build
 

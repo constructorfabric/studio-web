@@ -1,0 +1,67 @@
+{
+  "name": "@constructor-studio/shell-sdk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "What a kit's micro-frontend takes from the Studio shell beside mfe-shared: the shared-dependency contract, the kit.json studio range, and the build and test helpers. Published on a tag shell-sdk-v* as @constructorfabric/studio-shell-sdk.",
+  "files": [
+    "*.js",
+    "*.d.ts",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./contract": {
+      "types": "./contract.d.ts",
+      "default": "./contract.js"
+    },
+    "./studio-range": {
+      "types": "./studio-range.d.ts",
+      "default": "./studio-range.js"
+    },
+    "./vite": {
+      "types": "./vite.d.ts",
+      "default": "./vite.js"
+    },
+    "./vitest": {
+      "types": "./vitest.d.ts",
+      "default": "./vitest.js"
+    },
+    "./testing": {
+      "types": "./testing.d.ts",
+      "default": "./testing.js"
+    }
+  },
+  "peerDependencies": {
+    "@gears-frontx/react": ">=0.2.0-0 <0.3.0",
+    "@testing-library/react": "^16.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "jsdom": "^26.0.0",
+    "vitest": "^4.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gears-frontx/react": {
+      "optional": true
+    },
+    "@testing-library/react": {
+      "optional": true
+    },
+    "@vitejs/plugin-react": {
+      "optional": true
+    },
+    "jsdom": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vitest --run --passWithNoTests=false"
+  }
+}

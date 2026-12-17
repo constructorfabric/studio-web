@@ -15,7 +15,7 @@ export const MFE_PACKAGES_DIR = join(process.cwd(), 'src-app/mfe_packages');
 const VITE_CLI = join(process.cwd(), 'node_modules', 'vite', 'bin', 'vite.js');
 
 // Packages to skip (shared libraries, hidden dirs)
-const EXCLUDED_PACKAGES = new Set(['shared']);
+const EXCLUDED_PACKAGES = new Set(['shared', 'shell-sdk']);
 
 export interface MfeInfo {
   name: string;

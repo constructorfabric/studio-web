@@ -153,6 +153,9 @@ pub fn api_allowed(required: bool, path: &str, headers: &HeaderMap) -> bool {
     !is_browser(ua) || is_construct_browser(ua)
 }
 
+// The same check for a kit's own crate (`studio_kit_ports::gate`).
+inventory::submit! { studio_kit_ports::gate::ApiGate { gate: gate_api } }
+
 /// `router` behind the installation-wide check when this installation has
 /// it on ([`requires_construct_everywhere`]), unchanged otherwise. Put on a
 /// gear's router as the last thing its `register_rest` does.

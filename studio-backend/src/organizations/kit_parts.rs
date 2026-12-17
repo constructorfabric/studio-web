@@ -23,33 +23,9 @@
 //! core's (`status.rs`, `project_path.rs`); a part no kit claims is the
 //! shell's own.
 
-/// The parts of a project's status and path one kit owns.
-pub struct ProjectKitParts {
-    /// The kit (`project-specs`), as `kit_registry` lists it.
-    pub kit: &'static str,
-    /// Steps of the status path done in its tab (`types`, `model`).
-    pub steps: &'static [&'static str],
-    /// Signals read for it, by key (`stuck`, `specs`).
-    pub signals: &'static [&'static str],
-    /// Stages of the delivery path (`project_path.rs`) shown in its tab.
-    pub stages: &'static [PathStage],
-    /// The project tab a step or signal opens, by its id or key, where the
-    /// kit's screen holds it: `("kind", "components")`. A kit may name a
-    /// tab for a part it does not own (the IDE answers comment threads).
-    pub opens: &'static [(&'static str, &'static str)],
-}
-
-/// A stage of the delivery path, as the kit whose tab holds it says it.
-pub struct PathStage {
-    /// The stage (`documents`, `build`): one of `project_path::STAGES`.
-    pub id: &'static str,
-    /// Its title (`Domain model`).
-    pub title: &'static str,
-    /// The project tab that holds its evidence (`releases`).
-    pub tab: &'static str,
-}
-
-inventory::collect!(ProjectKitParts);
+// The parts are the project port's (`studio_kit_ports::project`), which a
+// kit's crate registers too; re-exported here, where the core named them.
+pub use studio_kit_ports::project::{PathStage, ProjectKitParts};
 
 fn registered() -> impl Iterator<Item = &'static ProjectKitParts> {
     inventory::iter::<ProjectKitParts>.into_iter()

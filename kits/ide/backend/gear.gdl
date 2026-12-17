@@ -1,0 +1,21 @@
+# Studio Theia Bridge: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/gear.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the IDE kit's own
+# crate, ide-kit, beside this file (#1201); `attr` names the file the
+# attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Theia Bridge",
+    description = "The backend-to-backend bridge to the Theia node backend of an IDE session (ADR-0022), linked with the theia-bridge feature.",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "ide-kit",
+        lib = "ide_kit",
+        path = ".",
+        attr = "src/gear.rs",
+        features = ["bridge"],
+    ),
+)

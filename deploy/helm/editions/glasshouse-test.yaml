@@ -4,7 +4,7 @@
 # `helm rollback` across a backend migration (that file, section 5).
 backend:
   # Virtuozzo Token Factory staging (LiteLLM), an OpenAI-compatible gateway
-  # (src/llm_proxy/README.md). The id stays token-factory: existing
+  # (kits/assistant/backend/README.md). The id stays token-factory: existing
   # connections and the profile entry token-factory-key keep working. The
   # staging address has no trusted certificate yet: insecureTls accepts it
   # there only. A member with a key for it gets OpenCode (and Codex without

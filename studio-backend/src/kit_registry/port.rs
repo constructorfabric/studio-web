@@ -10,9 +10,10 @@
 //!   what a gear asks before it does what only a kit brings (ADR-0070 §7,
 //!   decision 5: `KIT_NOT_INSTALLED`). Each gear names the kit it asks for
 //!   itself: the registry names no kit.
-//! - [`ProjectPhases`]: every project's phase in an organization (Project
-//!   lifecycle) -- what studio-organizations' rollups carry on a project's
-//!   row, so the projects list shows it without a request per row.
+//! - [`ProjectPhases`]: every project's phase in an organization (the kit
+//!   keeping it registers it) -- what studio-organizations' rollups carry on
+//!   a project's row, so the projects list shows it without a request per
+//!   row.
 
 use std::sync::Arc;
 
@@ -21,9 +22,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 pub use super::claims::{Claims, builtin_gear_claims};
-pub use super::gate::{
-    KIT_NOT_INSTALLED, KitRefusal, require_kit, sync_wanted, tool_refusal, with_claimed_routes,
-};
+pub use super::gate::{KitRefusal, require_kit, sync_wanted, tool_refusal, with_claimed_routes};
 use super::installed::{KitInstaller, Refusal};
 /// A kit's passport (`kit.gdl`), which the component catalogue reads too.
 pub(crate) use super::kit_gdl;
@@ -321,18 +320,7 @@ impl KitPresence for InstalledKits {
     }
 }
 
-/// Every project's phase in an organization: the projects of
-/// Project lifecycle's lifecycle (`project.phase`, ADR-0068 §7). The kit's
-/// function registers it on the hub, started through the
+/// Every project's phase in an organization: the port's (#1201), which the
+/// kit keeping a project's phase registers on the hub, started through the
 /// kit-runtime port (ADR-0079).
-#[async_trait]
-pub trait ProjectPhases: Send + Sync + 'static {
-    /// The phase of each project of `org` that has one, by project id; `None`
-    /// where Project lifecycle does not apply to `org`. The caller acts in
-    /// `org` and has been shown to reach it.
-    async fn phases_in(
-        &self,
-        ctx: &SecurityContext,
-        org: Uuid,
-    ) -> anyhow::Result<Option<std::collections::HashMap<Uuid, String>>>;
-}
+pub use studio_kit_ports::project::ProjectPhases;

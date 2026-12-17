@@ -27,7 +27,7 @@ use toolkit_canonical_errors::CanonicalError;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::llm_proxy::port::CompletionRequest;
+use studio_kit_ports::models::CompletionRequest;
 
 /// The metadata type the explanations are kept under, on the organization.
 pub const EXPLANATIONS_METADATA_TYPE: &str =

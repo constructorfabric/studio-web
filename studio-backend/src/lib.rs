@@ -25,10 +25,16 @@ mod database_bootstrap; // config-discovered PostgreSQL provisioning + migration
 mod derived_view; // what a gear computes from a project's synced repositories, kept until they move
 mod documents; // document management: types + templates + section-checklist validation
 mod domain_model; // store the Studio domain model as GTS types in the graph; create/extend objects
-mod environments; // studio-environments: an organization's deployment environments and deploys (ADR-0043)
+// studio-environments: an organization's deployment environments and deploys
+// (ADR-0043), the delivery kit's gear in its folder (kits/delivery/, #1201).
+#[path = "../../kits/delivery/backend/environments/mod.rs"]
+mod environments;
+mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
-mod gears_matcher; // the gears-matcher on the Studio side: the id mapping so far (ADR-0071)
-mod git_proxy; // studio-git: the Git remote a desktop session clones from (ADR-0027)
+// The Gitea kit's gear: the Gitea driver and Git spaces on Gitea, from the
+// kit's own folder (ADR-0090 §1, `kits_layout`).
+#[path = "../../kits/gitea/backend/gitea/mod.rs"]
+mod gitea;
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
 mod gts_inventory; // every GTS document the assembly registers, built offline for the drift test
@@ -38,7 +44,6 @@ mod ide_theia; // the ide-theia kit's runtime: the Theia session image (ADR-0080
 mod ide_vscode; // the ide-vscode kit's runtime: openvscode-server with the studio-bridge extension (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
-mod insight; // integration seam to Constructor Insight (external decision-intelligence service)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
@@ -47,7 +52,6 @@ mod model_sweep; // moves every tenant's records into (or back out of) the domai
 // keycloak-idp-plugin is the official cf-gears-keycloak-idp-plugin (linked in
 // registered_gears.rs). The former in-crate implementation was removed once the
 // official plugin went green — see docs/keycloak-idp-migration.md.
-mod llm_proxy; // studio-llm-proxy: Studio's one way out to a model provider (ADR-0039); always linked
 mod mcp; // studio-mcp: Studio's functions as MCP tools for a developer's own agent (docs/mcp.md)
 mod notify; // studio-notify: durable delivery queue for notifications (toolkit-db outbox)
 mod object_store; // the file-storage gear over REST: the bytes there, a reference here
@@ -60,24 +64,18 @@ mod plural; // "1 document", "2 documents": a count with its noun, never "docume
 mod presence; // studio-presence: who is in Studio now, and a note to reach them
 mod product; // studio-product: a project's product, its gear repository, and the Gearbox engine
 mod project_checkout; // a project's one checkout of each source, as the last sync left it: a core port the syncing kit fills
-mod project_lifecycle; // Project lifecycle's function, a project's phase: a kit gear on the kit-runtime port (ADR-0079)
 mod project_path; // a project's one path, sources to running product: the stages every tab draws
 mod project_sources; // a project's repositories: one record, project.config sources[]
 mod quotas; // studio-quotas: the quotas kit's gear, counting an organization's resources (ADR-0085)
 mod registered_gears;
 mod reports; // studio-reports: report definitions, sources and drawing (ADR-0033)
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
-mod research_emulator; // `research-emulator`: a stand-in for Constructor Research until Studio can reach one (ADR-0049)
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
 mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
-mod spec_quality; // studio-spec-quality: authenticated wrapper over the external spec-quality detector service
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
 mod studio_events; // studio-events: the assembly's one push channel to the portal (SSE + replay)
 mod studio_session; // Studio's own gear: per-workspace Theia IDE containers
-// The IDE kit's gear is behind `theia-bridge`; the module always is, for the
-// kit's registrations (`studio_theia/mod.rs`).
-mod studio_theia; // ADR-0022: backend-to-backend bridge to the Theia node backend (opt-in)
 mod tasks; // studio-tasks: durable background runs (queue + history + cancel)
 #[cfg(test)]
 mod test_env; // one lock for the process environment, shared by every test that sets a variable
@@ -86,7 +84,6 @@ mod test_graph; // the graph-storage gear in process, over its in-memory store
 #[cfg(test)]
 mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
-mod usage; // studio-usage: what model calls and IDE sessions use (usage-collector), and what it costs
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
 
 use std::path::{Path, PathBuf};
@@ -188,20 +185,9 @@ enum Commands {
 }
 
 /// A command a kit's gear brings to the `studio-backend` command line, the
-/// command-line port (ADR-0079 §4): registered in the gear's own module with
-/// `inventory::submit! { crate::CliCommand { … } }`. It runs before the
-/// configuration is read: no profile, no database, no listener (the build
-/// Job's steps).
-pub(crate) struct CliCommand {
-    /// Where it is listed among the kits' commands, lowest first.
-    pub order: u16,
-    /// The command as clap reads it: its name, arguments and help.
-    pub command: fn() -> clap::Command,
-    /// Run it with what was parsed.
-    pub run: fn(&clap::ArgMatches) -> Result<()>,
-}
-
-inventory::collect!(CliCommand);
+/// command-line port (ADR-0079 §4): `studio_kit_ports::cli::CliCommand`,
+/// re-exported where it was.
+pub(crate) use studio_kit_ports::cli::CliCommand;
 
 /// The `studio-backend` command line: parse it and run what it asks for.
 pub async fn run_cli() -> Result<()> {
@@ -512,7 +498,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 26] = [
+    const REST_MODULES: [(&str, &str); 27] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
@@ -523,20 +509,33 @@ mod operation_docs_tests {
         ),
         ("connectors", include_str!("connectors/rest.rs")),
         ("documents", include_str!("documents/rest.rs")),
-        ("git_proxy", include_str!("git_proxy/rest.rs")),
         ("domain_model", include_str!("domain_model/rest.rs")),
         (
             "identity_directory",
             include_str!("identity_directory/rest.rs"),
         ),
-        ("insight", include_str!("insight/rest.rs")),
+        (
+            "insight-kit",
+            include_str!("../../kits/insight/backend/src/rest.rs"),
+        ),
         ("kit_registry", include_str!("kit_registry/rest.rs")),
-        ("llm_proxy", include_str!("llm_proxy/rest.rs")),
+        (
+            "assistant-kit",
+            include_str!("../../kits/assistant/backend/src/rest.rs"),
+        ),
         (
             "mna-kit",
             include_str!("../../kits/mna/backend/src/rest.rs"),
         ),
         ("notify", include_str!("notify/rest.rs")),
+        (
+            "org-costs-kit",
+            include_str!("../../kits/org-costs/backend/src/rest.rs"),
+        ),
+        (
+            "project-lifecycle-kit",
+            include_str!("../../kits/project-lifecycle/backend/src/rest.rs"),
+        ),
         ("product", include_str!("product/rest.rs")),
         ("reports", include_str!("reports/rest.rs")),
         ("scheduler", include_str!("scheduler/rest.rs")),
@@ -548,12 +547,21 @@ mod operation_docs_tests {
             "dependency-map-kit",
             include_str!("../../kits/dependency-map/backend/src/rest.rs"),
         ),
-        ("spec_quality", include_str!("spec_quality/rest.rs")),
+        (
+            "project-specs-kit",
+            include_str!("../../kits/project-specs/backend/src/rest.rs"),
+        ),
+        (
+            "ide-kit",
+            include_str!("../../kits/ide/backend/src/rest.rs"),
+        ),
         ("studio_session", include_str!("studio_session/rest.rs")),
-        ("studio_theia", include_str!("studio_theia/rest.rs")),
         ("tasks", include_str!("tasks/rest.rs")),
-        ("usage", include_str!("usage/rest.rs")),
         ("user_profile", include_str!("user_profile/rest.rs")),
+        (
+            "project-git-kit",
+            include_str!("../../kits/project-git/backend/src/rest.rs"),
+        ),
         (
             "vendor-code-kit",
             include_str!("../../kits/vendor-code/backend/src/rest.rs"),

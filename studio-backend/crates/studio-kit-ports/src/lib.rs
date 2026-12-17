@@ -10,7 +10,12 @@
 //! - [`audit`]: who did what ([`audit::AuditEvent`]), kept by the audit
 //!   kit's [`audit::AuditRecorder`];
 //! - [`claims`]: the core's check of a kit's claimed write routes
-//!   ([`claims::RouteClaims`]);
+//!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
+//!   ([`claims::KitGate`]);
+//! - [`cli`]: a `studio-backend` subcommand a kit brings
+//!   ([`cli::CliCommand`]), run before the configuration is read;
+//! - [`clones`]: how a clone or fetch of a project's source went
+//!   ([`clones::CloneOutcomes`]);
 //! - [`composition`]: which kit a gear belongs to ([`composition::KitGear`]),
 //!   the API domain it serves ([`composition::ApiDomain`]), and whether it
 //!   starts in this deployment ([`composition::gear_on`],
@@ -18,22 +23,71 @@
 //! - [`tasks`]: the background-work contract (a [`tasks::TaskHandler`] and
 //!   its process-wide registry) and the queue's client traits
 //!   ([`tasks::TaskQueue`], [`tasks::RecentRuns`]) as the ClientHub has them;
+//! - [`connectors`]: the connector-driver port -- a kit's driver of a
+//!   provider ([`connectors::ProviderDriver`], [`connectors::register_drivers`])
+//!   and the model-provider keys a caller reaches through AI connections
+//!   ([`connectors::ModelKeys`]);
+//! - [`gate`]: the installation's trusted-device check on a gear's API
+//!   ([`gate::gate_api`]);
+//! - [`events`]: a studio event ([`events::StudioEvent`]) and the
+//!   `studio-events` channel it is published on
+//!   ([`events::StudioEventPublisher`]);
+//! - [`delivery`]: delivery figures per component of a repository
+//!   ([`delivery::ComponentDelivery`]), answered by the kit that analyses
+//!   repositories, asked by a catalogue;
 //! - [`git`]: the Git connections a kit reads and writes repositories
 //!   through ([`git::GitConnections`]), published on the ClientHub by the
-//!   core's studio-connector;
+//!   core's studio-connector; a project's sources as Studio's Git remote
+//!   serves them ([`git::ProjectRemotes`]) and who hears a push
+//!   ([`git::PushListener`]);
+//! - [`git_space`]: an organization's Git space on the installation's Git,
+//!   as the core's Connections and Admin screens ask for it
+//!   ([`git_space::GitSpaceProvider`]), provided by a kit (Gitea's,
+//!   ADR-0090 §1);
+//! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
+//!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
+//!   ([`ide::StudioSessionDiscoveryClientV1`]);
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
-//! - [`org`]: a caller acting in an organization, and whether an
-//!   organization is a vendor ([`org::OrganizationVendors`]);
+//! - [`metering`]: the cost-metering port -- what a gear meters
+//!   ([`metering::UsageRecord`]), the handle it records through
+//!   ([`metering::Usage`]), the recorder a use goes to
+//!   ([`metering::UsageRecorder`]), and an organization's spend as the costs
+//!   kit says it ([`metering::CostMeter`]);
+//! - [`metrics`]: the repository half of an organization's metrics board
+//!   ([`metrics::RepositoryMetricsSource`]), said by the kit that analyses
+//!   repositories;
+//! - [`model`]: the domain-model port -- an organization's effective model
+//!   as a kit reads it, every piece marked with its layer
+//!   ([`model::DomainModel::effective`]), and a kit's own layer brought in
+//!   step ([`model::DomainModel::contribute`]), shaped for ADR-0070's
+//!   layers;
+//! - [`models`]: the model-provider port -- Studio's one way out to a model
+//!   provider ([`models::ModelProviders`]), and the model names a session's
+//!   agents ask for ([`models::SessionModelNames`]);
+//! - [`org`]: a caller acting in an organization, whether an
+//!   organization is a vendor ([`org::OrganizationVendors`]), the build
+//!   place its CI starts a project from ([`org::OrganizationCi`]), its
+//!   projects ([`org::ProjectsOf`]) and who may administer it
+//!   ([`org::OrgAuthority`]);
+//! - [`overview`]: the Overview port -- a block a kit puts on an
+//!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
 //! - [`records`]: documents a gear keeps on a tenant, as itself
-//!   ([`records::KitRecords`]);
+//!   ([`records::KitRecords`]), or through account-management with their
+//!   records kept as domain objects ([`records::client_for`]);
 //! - [`project`]: a project as a kit reads it -- whether the caller reaches
 //!   it ([`project::ProjectReach`]), its sources and their synced files
 //!   ([`project::ProjectSources`]), its configuration
-//!   ([`project::ProjectConfigs`]) and its sources' history
-//!   ([`project::SourceHistory`]);
+//!   ([`project::ProjectConfigs`]), its sources' history
+//!   ([`project::SourceHistory`]), every project's phase in an
+//!   organization ([`project::ProjectPhases`]), and which kit owns which
+//!   part of its status and path ([`project::ProjectKitParts`]);
+//! - [`spec_quality`]: the spec-quality port -- the batch analysis a Specs
+//!   gear queues and what it records ([`spec_quality::RecordSpec`]), and the
+//!   seams the run records through ([`spec_quality::AnalysisRecorder`],
+//!   [`spec_quality::SpecFindingWriter`]);
 //! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
 //!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
 //!   state in a project ([`runtime::KitObjects`]).
@@ -50,14 +104,28 @@
 pub mod access;
 pub mod audit;
 pub mod claims;
+pub mod cli;
+pub mod clones;
 pub mod composition;
+pub mod connectors;
+pub mod delivery;
+pub mod events;
+pub mod gate;
 pub mod git;
+pub mod git_space;
+pub mod ide;
 pub mod mcp;
+pub mod metering;
+pub mod metrics;
+pub mod model;
+pub mod models;
 pub mod org;
+pub mod overview;
 pub mod pagination;
 pub mod project;
 pub mod records;
 pub mod runtime;
+pub mod spec_quality;
 pub mod tasks;
 
 /// This crate's version, the `<version>` of its release tag

@@ -112,11 +112,19 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "project_create_status",
     "organization_vendor",
     "organization_vendor_set",
+    // An organization's CI (ADR-0090): the core's, like the vendor flag.
+    "organization_ci",
+    "organization_ci_set",
     // A project's sources and the connections they are read through.
     "project_sources",
     "project_sources_set",
     "project_connections",
     "connection_repositories",
+    // Making a connection: a pasted credential, or a sign-in the person
+    // finishes in the portal (ADR-0049).
+    "connection_providers",
+    "connection_create",
+    "connection_sign_in_start",
     // studio-connector: an organization's Git space in the installation Git
     // (ADR-0087), the platform's core, not a kit's.
     "git_space_status",

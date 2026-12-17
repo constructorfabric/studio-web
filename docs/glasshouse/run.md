@@ -2,10 +2,10 @@
 
 One runbook for both places. The demo flow and Studio's code path are the
 same in both: Studio builds the project in a Kubernetes Job
-(`studio-backend/src/environments/build.rs`: prepare, rootless BuildKit,
+(`kits/delivery/backend/environments/build.rs`: prepare, rootless BuildKit,
 publish; an optional BuildKit cache claim) and deploys the build with helm
 into an environment of kind `kubernetes`, reached through an organization
-connection (`studio-backend/src/environments/README.md`). There is no Docker
+connection (`kits/delivery/backend/environments/README.md`). There is no Docker
 environment kind. What differs is only where the cluster, the registry and
 Studio itself run:
 
@@ -145,7 +145,7 @@ bash scripts/glasshouse/local-cluster.sh gitea down     # keeps the data; --purg
   connection "glasshouse (local Gitea)" from `gitea.env` and prints its id
   (`GITEA_CONNECTION`). By hand: Connections › Add › Gitea, Server URL
   `http://glasshouse-gitea:3000`, the token from `gitea.env`.
-- **What the driver does** (`connectors/gitea.rs`): the test (`/api/v1/user`),
+- **What the driver does** (the Gitea kit's `kits/gitea/backend/gitea/driver.rs`): the test (`/api/v1/user`),
   the repositories the token reaches (`/repos/search`), clone URLs built from
   the connection's address (not Gitea's `ROOT_URL`, which is the host's),
   git with the token as `oauth2`'s password, an empty repository in an

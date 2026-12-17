@@ -268,8 +268,8 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       # `--features theia-bridge` on the two gates that judge code, not just on
-      # the one that compiles it. `studio_theia` is behind that feature, so on
-      # default features the module is not built at all: it was neither linted
+      # the one that compiles it. The IDE kit's studio-theia is behind that feature, so
+      # on default features its gear is not built at all: it was neither linted
       # nor tested here, and its two tests had never run in CI. The feature only
       # adds a module, so this set is a superset of the default one -- one
       # command covers both, and it is also what the compose stack builds for
@@ -281,11 +281,14 @@ jobs:
       - name: Build
         run: cargo build --locked --features theia-bridge,github-mirror
       - name: Test
-        run: cargo test --locked --features theia-bridge,github-mirror --lib
+        # The IDE kit's crate is tested here, not with the kits below: its gear
+        # is behind `ide-kit/bridge`, which this crate's `theia-bridge` turns on,
+        # and cargo refuses `--features` for a package outside the workspace.
+        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit
       # A kit's own crate and the ports keep their tests (#1158); `cargo test`
       # above runs only this crate's.
       - name: Test the kit crates
-        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit
+        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p project-git-kit
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt
@@ -404,6 +407,13 @@ jobs:
       # The shell SDK as packages: the manifest each is published with and
       # how a kit's package.json names a published SDK (#1155).
       - run: node --test scripts/kit-sdk.test.mjs
+      # The shell SDK's shared-dependency contract, held at build: the shell
+      # and every MFE package stay inside its ranges, every Module Federation
+      # build leaves exactly its singletons external, and a kit's MFE reaches
+      # nothing in the portal's folder (#1155).
+      - run: node --test scripts/shared-contract.test.mjs
+      # A repository file a kit's MFE keeps as a copy stays that file.
+      - run: node --test scripts/kit-copies.test.mjs
       # Glasshouse demo B: push, build in Studio, deploy that build, through
       # the session's delegation helper only (docs/glasshouse/demo-b.md).
       - run: node --test scripts/glasshouse/gear-demo-ship.test.mjs

@@ -26,10 +26,23 @@ use usage_collector as _;
 // Kits whose backend is a crate of its own (ADR-0079, #1158), linked by path
 // until it is published from the kit's repository. The crate names the core
 // only through `studio_kit_ports`.
+use assistant_kit as _; // studio-llm-proxy and the model providers' connector drivers
+use constructor_research_kit as _; // `research-emulator`: a stand-in for Constructor Research (command-line port)
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
+use gears_matcher_kit as _; // the Gears matcher kit's Studio side: the id mapping so far
+use ide_kit as _; // studio-theia: the bridge to a session's IDE (its gear behind `theia-bridge`)
+use insight_kit as _; // studio-insight: the seam to Constructor Insight
 use mna_kit as _; // the M&A due diligence kit's function, mounted on studio-kits (kit runtime)
+use org_costs_kit as _; // studio-usage: what model calls and IDE sessions use, and what it costs
+use project_git_kit as _; // studio-git: the Git remote a desktop session clones from (ADR-0027)
+use project_lifecycle_kit as _; // the Project lifecycle kit's function, a project's phase, mounted on studio-kits (kit runtime)
+use project_specs_kit as _; // studio-spec-quality: the spec-quality detectors behind Studio's key
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository
+// Every kit crate Cargo.toml depends on, the ones above and any taken as a git
+// dependency pinned to a tag (#1200): `build.rs` writes one `use` per crate
+// (`build/kit_crates.rs`), so adding a kit to the build is one Cargo.toml line.
+include!(concat!(env!("OUT_DIR"), "/linked_kits.rs"));
 
 // Dev auth plugins (static tokens; swap for OIDC plugins in production)
 use oidc_authn_plugin as _; // real login (config/oidc.yaml profile)
@@ -78,3 +91,8 @@ use graph_storage as _;
 
 #[cfg(feature = "github-mirror")]
 use github_mirror as _;
+
+// How `build.rs` finds the kit crates, tested here (it runs no tests itself).
+#[cfg(test)]
+#[path = "../build/kit_crates.rs"]
+mod kit_crates;

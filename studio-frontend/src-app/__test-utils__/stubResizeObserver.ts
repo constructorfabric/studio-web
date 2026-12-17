@@ -1,8 +1,3 @@
-/** jsdom has no ResizeObserver; charts, cmdk and the kit's table measure with one. */
-export function stubResizeObserver(): void {
-  globalThis.ResizeObserver ??= class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
-}
+// In the shell SDK, where a kit's tests take it from too
+// (`@constructor-studio/shell-sdk/testing`).
+export { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';

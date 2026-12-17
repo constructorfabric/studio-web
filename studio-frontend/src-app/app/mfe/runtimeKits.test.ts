@@ -7,6 +7,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MfeRegistry } from '@gears-frontx/react';
+import { SHARED_SINGLETONS } from '@constructor-studio/shell-sdk';
 import type { KitMfeManifest } from '@/app/api/InstalledKitsApiService';
 
 const { forgetLoadedRemote } = vi.hoisted(() => ({ forgetLoadedRemote: vi.fn(() => true) }));
@@ -251,8 +252,8 @@ describe('RuntimeKits: the shared modules a kit was built against (#1155)', () =
     expect(ids()).toEqual([]);
     const [failure] = checked.failures();
     expect(failure).toMatchObject({ key: 'alpha/main', kit: 'alpha', version: '1.0.0' });
-    expect(failure.reason).toContain('react 18.3.1 (this Studio runs 19.2.4)');
-    expect(failure.reason).toContain('kit SDK');
+    expect(failure.reason).toContain(`react 18.3.1 (this Studio takes ${SHARED_SINGLETONS.react}, runs 19.2.4)`);
+    expect(failure.reason).toContain('shell SDK');
   });
 
   it('refuses a 0.x module at another minor', async () => {
@@ -279,5 +280,32 @@ describe('RuntimeKits: the shared modules a kit was built against (#1155)', () =
     await checked.sync([upgrade], ORIGIN);
     expect(ids()).toEqual([SCREEN_ID]);
     expect(checked.failures()[0]).toMatchObject({ version: '1.1.0' });
+  });
+});
+
+describe('RuntimeKits: the Studio a kit was built for (#1155, #1200)', () => {
+  const SCREEN_ID = 'gts.frontx.mfes.ext.extension.v1~example.alpha.screens.main.v1';
+
+  /** `alpha` built for Studio `range`, recorded inside its mfe-manifest.json. */
+  const builtFor = (range: string): KitMfeManifest => {
+    const item = pkg('alpha', '1.0.0');
+    return { ...item, config: { ...(item.config as object), kit_studio: range } };
+  };
+
+  it('refuses a kit built for another Studio, on the tile, and registers nothing', async () => {
+    const checked = new RuntimeKits(registry as unknown as MfeRegistry, undefined, '0.2.0');
+    await checked.sync([builtFor('^0.1')], ORIGIN);
+    expect(ids()).toEqual([]);
+    const [failure] = checked.failures();
+    expect(failure).toMatchObject({ key: 'alpha/main', kit: 'alpha', version: '1.0.0' });
+    expect(failure.reason).toContain('is built for Studio ^0.1');
+    expect(failure.reason).toContain('this Studio is 0.2.0');
+  });
+
+  it('registers a kit whose range admits the Studio this shell is', async () => {
+    const checked = new RuntimeKits(registry as unknown as MfeRegistry, undefined, '0.1.4');
+    await checked.sync([builtFor('^0.1')], ORIGIN);
+    expect(ids()).toEqual([SCREEN_ID]);
+    expect(checked.failures()).toEqual([]);
   });
 });

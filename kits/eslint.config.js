@@ -17,8 +17,9 @@ export default [
       ? { ...config, files: config.files.map((f) => f.replace(PORTAL_MFES, '*/mfe/')) }
       : config,
   ),
-  // A kit's MFE imports no other MFE and no core code but mfe-shared (by its
-  // package name) and the portal's test utilities.
+  // A kit's MFE imports no other MFE and no core code: only the shell SDK's
+  // packages (@constructor-studio/mfe-shared, @constructor-studio/shell-sdk),
+  // by name, as it would from its own repository.
   {
     files: ['*/mfe/**/*.{ts,tsx}'],
     rules: {
@@ -29,7 +30,12 @@ export default [
             {
               regex: '(^|/)studio-frontend/|^(\\.\\./){3,}',
               message:
-                "KIT BOUNDARY: a kit's MFE does not reach into the portal's or another kit's folder. Use @constructor-studio/mfe-shared.",
+                "KIT BOUNDARY: a kit's MFE does not reach into the portal's or another kit's folder. Use @constructor-studio/mfe-shared or @constructor-studio/shell-sdk.",
+            },
+            {
+              regex: '^@frontx-test-utils/',
+              message:
+                "KIT BOUNDARY: the portal's test utilities are not a kit's. Use @constructor-studio/shell-sdk/testing.",
             },
             ...KIT_BOUNDARY.filter((p) => p.regex.startsWith('^@')),
           ],

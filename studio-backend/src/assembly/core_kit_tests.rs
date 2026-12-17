@@ -39,31 +39,24 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
     ("aliases.rs", "project-product"),
 ];
 
-/// The folders under `src/` that are kits' gears (ADR-0079 §7), and the two
-/// kits' modules the ADR's list predates: `gears_matcher` (the gears-matcher
-/// kit's client of its service, ADR-0076) and `research_emulator` (the
-/// constructor-research kit's stand-in for Constructor Research, ADR-0049); and
-/// the built-in kit's function on the kit-runtime port still in this crate,
-/// `project_lifecycle` (Project lifecycle). M&A due diligence's is a crate of
-/// its own (`kits/mna/backend/`, #1201).
+/// The folders under `src/` that are kits' gears (ADR-0079 §7). The built-in
+/// kits' functions on the kit-runtime port and the kits moved out of
+/// `src/` are crates of their own (`kits/mna/backend/`,
+/// `kits/project-lifecycle/backend/`, `kits/constructor-research/backend/`,
+/// `kits/assistant/backend/`, `kits/gears-matcher/backend/`,
+/// `kits/insight/backend/`, `kits/project-specs/backend/`,
+/// `kits/org-costs/backend/`, `kits/ide/backend/`, `kits/project-git/backend/`,
+/// #1201).
 const KIT_GEARS: &[&str] = &[
     "artifact_ingest",
     "components_catalog",
     "documents",
     "environments",
-    "gears_matcher",
-    "git_proxy",
-    "insight",
-    "llm_proxy",
+    "gitea",
     "product",
-    "project_lifecycle",
     "quotas",
     "reports",
-    "research_emulator",
     "spec_mapping",
-    "spec_quality",
-    "studio_theia",
-    "usage",
 ];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");
@@ -146,7 +139,21 @@ fn a_kit_crate_names_only_the_ports() {
         .skip(1)
         .filter(|b| crate::kits_layout::is_kit_crate(b))
         .collect();
-    for kit in ["vendor-code", "spec-graph", "mna", "dependency-map"] {
+    for kit in [
+        "vendor-code",
+        "spec-graph",
+        "mna",
+        "dependency-map",
+        "project-lifecycle",
+        "constructor-research",
+        "assistant",
+        "gears-matcher",
+        "insight",
+        "project-specs",
+        "org-costs",
+        "ide",
+        "project-git",
+    ] {
         assert!(
             crates.iter().any(|b| b.ends_with(format!("{kit}/backend"))),
             "kits/{kit}/backend is a crate of its own"
@@ -295,7 +302,7 @@ fn the_scanner_sees_references_between_modules() {
         table.iter().any(|(f, t)| *f == from && *t == to)
     };
     assert!(
-        has(MODULE_REFS, "documents", "spec_quality"),
+        has(MODULE_REFS, "documents", "artifact_ingest"),
         "build.rs read no module references"
     );
     // A path after the file's first `#[cfg(test)]` that is not test code.
@@ -310,7 +317,7 @@ fn the_scanner_sees_references_between_modules() {
     );
     // A gear's REST path in a string (a kit's gear naming a core gear's).
     assert!(
-        has(MODULE_NAME_REFS, "spec_quality", "tasks"),
+        has(MODULE_NAME_REFS, "documents", "tasks"),
         "build.rs read no gear names in strings"
     );
     // A kit's slug in a string.

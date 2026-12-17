@@ -25,13 +25,31 @@
 //! among them) waiting forever on a worker that never registered. The file is
 //! Theia's own static shell, the same bytes in every session and public in the
 //! npm package, and the session's gate still decides whether it is served.
+//!
+//! ## Connections
+//!
+//! Every request goes out on one pooled client ([`upstream_client`]), so a page
+//! load's hundreds of assets and socket.io's polls reuse kept-alive
+//! connections to the session instead of opening one each. A websocket is
+//! spliced by [`splice`]: when either side fails, or no byte moves for
+//! `ide_proxy_ws_idle_secs`, or one side stops reading for that long, both
+//! sides are closed. Each request and open websocket is also recorded in the
+//! session's [`super::presence::BrowserPresence`], which the reaper reads.
+
+use std::io;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Extension, Path, Request};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::rt::{TokioExecutor, TokioTimer};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::driver::SessionAddress;
@@ -54,6 +72,24 @@ fn strip_hop_by_hop(headers: &mut header::HeaderMap) {
     for name in HOP_BY_HOP {
         headers.remove(name);
     }
+}
+
+/// How long a kept-alive connection to a session waits in the pool. Under the
+/// session gate's own keep-alive (Node's default, 5 s), so the pool lets go of
+/// a connection before the gate closes it under a request.
+const POOL_IDLE: Duration = Duration::from_secs(4);
+
+/// The one client every proxied request goes out on, for its connection pool.
+/// A client per request (as before) opened a new TCP connection for every
+/// asset and every socket.io poll.
+fn upstream_client() -> &'static Client<HttpConnector, Body> {
+    static CLIENT: LazyLock<Client<HttpConnector, Body>> = LazyLock::new(|| {
+        Client::builder(TokioExecutor::new())
+            .pool_timer(TokioTimer::new())
+            .pool_idle_timeout(POOL_IDLE)
+            .build_http()
+    });
+    &CLIENT
 }
 
 /// `/studio-session/v1/ide/{id}` — the workspace root (empty rest).
@@ -102,6 +138,10 @@ async fn proxy(
         Some(SessionAddress::Service { host, port }) => (host, port),
         _ => return (StatusCode::NOT_FOUND, "no such IDE session").into_response(),
     };
+    // A browser is on this session: the reaper does not stop it as idle.
+    let presence = std::sync::Arc::clone(svc.presence());
+    presence.touch(id, super::service::now_secs());
+    let ws_idle = svc.proxy_ws_idle();
 
     let query = req
         .uri()
@@ -164,8 +204,7 @@ async fn proxy(
     }
     let forwarded = Request::from_parts(parts, body);
 
-    let client: Client<_, Body> = Client::builder(TokioExecutor::new()).build_http();
-    let mut upstream_resp = match client.request(forwarded).await {
+    let mut upstream_resp = match upstream_client().request(forwarded).await {
         Ok(r) => r.map(Body::new),
         Err(_e) => {
             // Do not log the URI: the first IDE navigation carries the
@@ -181,18 +220,17 @@ async fn proxy(
 
     if upstream_resp.status() == StatusCode::SWITCHING_PROTOCOLS {
         // Splice the two upgraded connections together and stream bytes both
-        // ways until either side closes.
+        // ways until both sides close, either fails, or the pair stalls.
         let upstream_on_upgrade = hyper::upgrade::on(&mut upstream_resp);
         if let Some(client_on_upgrade) = client_on_upgrade {
             tokio::spawn(async move {
                 match tokio::try_join!(client_on_upgrade, upstream_on_upgrade) {
                     Ok((client_io, upstream_io)) => {
-                        let mut client_io = hyper_util::rt::TokioIo::new(client_io);
-                        let mut upstream_io = hyper_util::rt::TokioIo::new(upstream_io);
-                        if let Err(e) =
-                            tokio::io::copy_bidirectional(&mut client_io, &mut upstream_io).await
-                        {
-                            tracing::debug!("studio-session: IDE ws proxy closed: {e}");
+                        let _attached = presence.attach(id, super::service::now_secs());
+                        let client_io = hyper_util::rt::TokioIo::new(client_io);
+                        let upstream_io = hyper_util::rt::TokioIo::new(upstream_io);
+                        if let Err(e) = splice(client_io, upstream_io, ws_idle).await {
+                            tracing::debug!(%id, "studio-session: IDE ws proxy closed: {e}");
                         }
                     }
                     Err(e) => tracing::warn!("studio-session: IDE ws upgrade failed: {e}"),
@@ -215,10 +253,310 @@ async fn proxy(
     upstream_resp.into_response()
 }
 
+/// Stamps the moment bytes last moved, in milliseconds since `start`.
+fn stamp(moved: &AtomicU64, start: Instant) {
+    let elapsed = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    moved.fetch_max(elapsed, Ordering::Relaxed);
+}
+
+/// One direction of a spliced pair: read, write it on, until end of stream.
+/// A write that stays blocked for `idle` (the far side stopped reading) is an
+/// error, which closes the pair.
+async fn pump<R, W>(
+    mut from: R,
+    mut to: W,
+    idle: Option<Duration>,
+    moved: &AtomicU64,
+    start: Instant,
+) -> io::Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let n = from.read(&mut buf).await?;
+        if n == 0 {
+            // Half-close, as `copy_bidirectional` does: the other direction
+            // may still have bytes to deliver.
+            let _ = to.shutdown().await;
+            return Ok(());
+        }
+        stamp(moved, start);
+        let write = async {
+            to.write_all(&buf[..n]).await?;
+            to.flush().await
+        };
+        match idle {
+            Some(limit) => tokio::time::timeout(limit, write).await.map_err(|_| {
+                io::Error::new(io::ErrorKind::TimedOut, "the peer stopped reading")
+            })??,
+            None => write.await?,
+        }
+        stamp(moved, start);
+    }
+}
+
+/// Bytes both ways between the browser's and the session's halves of one
+/// upgraded connection, until both ends have closed.
+///
+/// Returns early, closing BOTH sides (they are dropped with the returned
+/// future), when either direction fails, when one side does not take a write
+/// for `idle`, or when no byte moves either way for `idle`. `copy_bidirectional`
+/// did none of that: a browser that stopped reading left the pair open with
+/// megabytes queued and the session's FIN stuck behind them. `None` never
+/// times out.
+async fn splice<A, B>(a: A, b: B, idle: Option<Duration>) -> io::Result<()>
+where
+    A: AsyncRead + AsyncWrite + Unpin,
+    B: AsyncRead + AsyncWrite + Unpin,
+{
+    let (a_read, a_write) = tokio::io::split(a);
+    let (b_read, b_write) = tokio::io::split(b);
+    let start = Instant::now();
+    let moved = AtomicU64::new(0);
+    let there = pump(a_read, b_write, idle, &moved, start);
+    let back = pump(b_read, a_write, idle, &moved, start);
+    tokio::pin!(there, back);
+    let (mut there_done, mut back_done) = (false, false);
+    while !(there_done && back_done) {
+        let quiet = async {
+            let Some(limit) = idle else {
+                return std::future::pending::<()>().await;
+            };
+            loop {
+                let deadline = start + Duration::from_millis(moved.load(Ordering::Relaxed)) + limit;
+                if Instant::now() >= deadline {
+                    return;
+                }
+                tokio::time::sleep_until(deadline).await;
+            }
+        };
+        tokio::select! {
+            done = &mut there, if !there_done => {
+                done?;
+                there_done = true;
+            }
+            done = &mut back, if !back_done => {
+                done?;
+                back_done = true;
+            }
+            () = quiet => {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "no traffic either way"));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::device_check_exempt;
+    use super::{device_check_exempt, splice, upstream_client};
     use axum::http::Method;
+    use std::io;
+    use std::pin::Pin;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll};
+    use std::time::Duration;
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf, duplex};
+
+    const IDLE: Option<Duration> = Some(Duration::from_millis(200));
+    const LONG: Duration = Duration::from_secs(5);
+
+    #[tokio::test]
+    async fn bytes_pass_both_ways_until_both_ends_close() {
+        let (mut browser, a) = duplex(64 * 1024);
+        let (b, mut session) = duplex(64 * 1024);
+        let pair = tokio::spawn(splice(a, b, IDLE));
+
+        browser.write_all(b"ping").await.unwrap();
+        let mut got = [0u8; 4];
+        session.read_exact(&mut got).await.unwrap();
+        assert_eq!(&got, b"ping");
+        session.write_all(b"pong").await.unwrap();
+        browser.read_exact(&mut got).await.unwrap();
+        assert_eq!(&got, b"pong");
+
+        // The browser closes first; the session still gets to answer.
+        browser.shutdown().await.unwrap();
+        let mut rest = Vec::new();
+        assert_eq!(
+            session.read_to_end(&mut rest).await.unwrap(),
+            0,
+            "the half-close arrives"
+        );
+        session.write_all(b"bye").await.unwrap();
+        drop(session);
+        let mut tail = Vec::new();
+        browser.read_to_end(&mut tail).await.unwrap();
+        assert_eq!(tail, b"bye");
+        let done = tokio::time::timeout(LONG, pair).await.unwrap().unwrap();
+        assert!(done.is_ok(), "{done:?}");
+    }
+
+    /// The stand's case: the browser stops reading, the session keeps writing.
+    #[tokio::test]
+    async fn a_side_that_stops_reading_closes_both() {
+        let (mut browser, a) = duplex(4 * 1024);
+        let (b, mut session) = duplex(4 * 1024);
+        let pair = tokio::spawn(splice(a, b, IDLE));
+        let writer = tokio::spawn(async move {
+            let chunk = [7u8; 1024];
+            while session.write_all(&chunk).await.is_ok() {
+                // Keeps the session side busy, as Theia was.
+            }
+        });
+
+        let done = tokio::time::timeout(LONG, pair).await.unwrap().unwrap();
+        assert_eq!(done.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        tokio::time::timeout(LONG, writer)
+            .await
+            .expect("the session side is closed too")
+            .unwrap();
+        let mut drained = Vec::new();
+        tokio::time::timeout(LONG, browser.read_to_end(&mut drained))
+            .await
+            .expect("the browser side reaches its end")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_pair_quiet_for_too_long_is_closed() {
+        let (mut browser, a) = duplex(1024);
+        let (b, mut session) = duplex(1024);
+        let pair = tokio::spawn(splice(a, b, IDLE));
+        let done = tokio::time::timeout(LONG, pair).await.unwrap().unwrap();
+        assert_eq!(done.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let mut buf = [0u8; 1];
+        assert_eq!(browser.read(&mut buf).await.unwrap(), 0);
+        assert_eq!(session.read(&mut buf).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn traffic_keeps_a_pair_open_past_the_idle_limit() {
+        let (mut browser, a) = duplex(1024);
+        let (b, mut session) = duplex(1024);
+        let pair = tokio::spawn(splice(a, b, IDLE));
+        for _ in 0..6 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            browser.write_all(b"2").await.unwrap();
+            let mut got = [0u8; 1];
+            session.read_exact(&mut got).await.unwrap();
+        }
+        assert!(
+            !pair.is_finished(),
+            "600 ms of pings outlast a 200 ms limit"
+        );
+        pair.abort();
+    }
+
+    #[tokio::test]
+    async fn no_limit_never_times_out() {
+        let (_browser, a) = duplex(1024);
+        let (b, _session) = duplex(1024);
+        let pair = tokio::spawn(splice(a, b, None));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(!pair.is_finished());
+        pair.abort();
+    }
+
+    /// A socket that fails on its first read (a reset), and takes any write.
+    struct Reset;
+
+    impl AsyncRead for Reset {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()))
+        }
+    }
+
+    impl AsyncWrite for Reset {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn an_error_on_one_side_closes_the_other() {
+        let (b, mut session) = duplex(1024);
+        let done = tokio::time::timeout(LONG, splice(Reset, b, None))
+            .await
+            .unwrap();
+        assert_eq!(done.unwrap_err().kind(), io::ErrorKind::ConnectionReset);
+        let mut buf = [0u8; 1];
+        assert_eq!(
+            session.read(&mut buf).await.unwrap(),
+            0,
+            "the session side is closed"
+        );
+    }
+
+    /// Two requests in a row reuse one connection to the session.
+    #[tokio::test]
+    async fn requests_share_a_pooled_connection() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&accepted);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                count.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut seen = Vec::new();
+                    let mut buf = [0u8; 1024];
+                    loop {
+                        let Ok(n) = socket.read(&mut buf).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        seen.extend_from_slice(&buf[..n]);
+                        while let Some(end) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
+                            seen.drain(..end + 4);
+                            let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+                            if socket.write_all(reply).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        for _ in 0..3 {
+            let req = axum::http::Request::get(format!("http://{addr}/asset"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let resp = upstream_client().request(req).await.unwrap();
+            assert_eq!(resp.status(), 200);
+            let body = http_body_util::BodyExt::collect(resp.into_body())
+                .await
+                .unwrap();
+            assert_eq!(&body.to_bytes()[..], b"ok");
+            // The finished connection goes back to the pool on its own task.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            accepted.load(Ordering::SeqCst),
+            1,
+            "one connection for three requests"
+        );
+    }
 
     #[test]
     fn only_the_webview_worker_script_skips_the_device_check() {

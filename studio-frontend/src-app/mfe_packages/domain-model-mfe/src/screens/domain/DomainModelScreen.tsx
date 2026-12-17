@@ -15,7 +15,7 @@
  * one, the browser's identical FNV-64 otherwise.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@gears-frontx/ui-kit';
 import {
   isNoKeyRefusal,
@@ -123,17 +123,21 @@ export function DomainModelScreen() {
   /** When the model was last read: the build's ETA is counted from it (no clock read while drawing). */
   const [readAt, setReadAt] = useState(0);
 
-  /** Every state change in a callback of the reads: an effect may call it. */
-  const load = useCallback((): Promise<void> => {
+  /**
+   * Every state change in a callback of the reads: an effect may call it.
+   * `fresh`: ask the server again rather than share an answer a few seconds
+   * old (after a write, once a build ended).
+   */
+  const load = useCallback((fresh = false): Promise<void> => {
     // A backend from before fact reviews answers 404: nothing is reviewed.
     void dmApi
       .specModelReviews(projectId)
       .then((r) => setReviews(r.items))
       .catch(() => setReviews([]));
     return Promise.all([
-      dmApi.specModel(projectId),
+      dmApi.specModel(projectId, fresh),
       // A backend from before the glossary answers 404: the model still shows.
-      dmApi.glossary(projectId).catch(() => ({ items: [] as GlossaryEntry[], total: 0 })),
+      dmApi.glossary(projectId, fresh).catch(() => ({ items: [] as GlossaryEntry[], total: 0 })),
     ]).then(
       ([m, g]) => {
         setModel(m);
@@ -249,19 +253,54 @@ export function DomainModelScreen() {
     };
   }, [view, related, projectId]);
 
-  // While a build runs, read again until it stops.
+  // While a build runs, ask where it stands — `GET …/build`, not the model,
+  // its reviews and glossary, each a read of the model store — and read them
+  // all again once, when it stops. A backend from before the build route
+  // answers 404: the whole model is read, as before.
   const running = model?.build.running ?? false;
+  // One end-of-build read at a time: `running` stays true until it lands,
+  // and a tick meanwhile would start another.
+  const ending = useRef(false);
+  const readAfterBuild = useCallback(() => {
+    if (ending.current) return;
+    ending.current = true;
+    void load(true).finally(() => {
+      ending.current = false;
+    });
+  }, [load]);
+  const pollBuild = useCallback(() => {
+    if (ending.current) return;
+    dmApi.specModelBuild(projectId).then(
+      (build) => {
+        if (!build.running) {
+          readAfterBuild();
+          return;
+        }
+        setModel((m) => (m ? { ...m, build } : m));
+        setReadAt(Date.now());
+      },
+      () => readAfterBuild()
+    );
+  }, [projectId, readAfterBuild]);
   // Not while the tab is hidden: shown again, it reads at once.
-  usePollWhileVisible(() => void load(), POLL_MS, running);
+  usePollWhileVisible(pollBuild, POLL_MS, running);
 
   // What the next build would read and how long it should take, read again
-  // whenever a build stops. A backend from before the estimate answers 404.
+  // whenever a build stops — then fresh, the build having changed it. A
+  // backend from before the estimate answers 404.
   const [estimate, setEstimate] = useState<SpecModelBuildEstimate | null>(null);
+  const wasRunning = useRef(false);
   useEffect(() => {
-    if (running) return;
+    if (running) {
+      wasRunning.current = true;
+      return;
+    }
     let live = true;
+    // Fresh only right after a build stopped, not on a project switch.
+    const fresh = wasRunning.current;
+    wasRunning.current = false;
     dmApi
-      .specModelBuildEstimate(projectId)
+      .specModelBuildEstimate(projectId, undefined, fresh)
       .then((e) => live && setEstimate(e))
       .catch(() => live && setEstimate(null));
     return () => {
@@ -274,7 +313,7 @@ export function DomainModelScreen() {
     try {
       const key = modelKeys ? keyToSend(modelKeys, chosenKey) : undefined;
       await (key ? dmApi.startSpecModelBuild(projectId, path, key) : dmApi.startSpecModelBuild(projectId, path));
-      await load();
+      await load(true);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -285,7 +324,7 @@ export function DomainModelScreen() {
   const decideTerm = async (key: string, decision: { name: string | null; alias_of: string | null }) => {
     try {
       await dmApi.decideGlossaryEntry(projectId, key, decision);
-      setGlossary((await dmApi.glossary(projectId)).items);
+      setGlossary((await dmApi.glossary(projectId, true)).items);
     } catch (e) {
       setError(errText(e));
     }
@@ -423,7 +462,7 @@ export function DomainModelScreen() {
             correctionWrite(keyOf(f), f.source.path, revisionOf(f.source.path), value),
           ]);
           // The server shows a correction in place of the value read: read the model again.
-          await load();
+          await load(true);
         } catch (e) {
           setError(errText(e));
         }
@@ -710,13 +749,13 @@ export function DomainModelScreen() {
             onUpload={async (name, content) => {
               await dmApi.uploadSpecModelSource(projectId, name, content);
               await rereadUploads();
-              await load();
+              await load(true);
             }}
             onRemove={async (u) => {
               try {
                 await dmApi.removeSpecModelUpload(projectId, u.id);
                 await rereadUploads();
-                await load();
+                await load(true);
               } catch (e) {
                 setError(errText(e));
               }

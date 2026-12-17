@@ -559,6 +559,56 @@ fn an_overview_past_its_minute_is_read_again() {
     assert_eq!(answers.get(ORG, ADA), None);
 }
 
+#[tokio::test]
+async fn concurrent_requests_for_one_overview_share_one_read() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let answers = std::sync::Arc::new(Answers::<u32>::default());
+    let reads = std::sync::Arc::new(AtomicUsize::new(0));
+    let calls = (0..8).map(|_| {
+        let answers = std::sync::Arc::clone(&answers);
+        let reads = std::sync::Arc::clone(&reads);
+        async move {
+            answers
+                .get_or_compute(ORG, ADA, || async move {
+                    reads.fetch_add(1, Ordering::SeqCst);
+                    // Long enough that every caller arrives while it runs.
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    Ok::<_, ()>(7)
+                })
+                .await
+        }
+    });
+    for answer in futures_util::future::join_all(calls).await {
+        assert_eq!(answer, Ok(7));
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn concurrent_requests_of_two_callers_read_on_their_own() {
+    let answers = Answers::<u32>::default();
+    let (ada, bob) = tokio::join!(
+        answers.get_or_compute(ORG, ADA, || async { Ok::<_, ()>(1) }),
+        answers.get_or_compute(ORG, BOB, || async { Ok::<_, ()>(2) }),
+    );
+    assert_eq!((ada, bob), (Ok(1), Ok(2)));
+}
+
+#[tokio::test]
+async fn an_overview_that_failed_is_not_kept() {
+    let answers = Answers::<u32>::default();
+    let failed = answers
+        .get_or_compute(ORG, ADA, || async { Err::<u32, _>("gear timeout") })
+        .await;
+    assert_eq!(failed, Err("gear timeout"));
+    assert_eq!(answers.get(ORG, ADA), None);
+    let read = answers
+        .get_or_compute(ORG, ADA, || async { Ok::<_, &str>(7) })
+        .await;
+    assert_eq!(read, Ok(7));
+    assert_eq!(answers.get(ORG, ADA), Some(7));
+}
+
 /// The Workspaces tree's project rows say each project's phase, from the
 /// same rollup rows; a phase never moves the score.
 #[test]

@@ -1,0 +1,25 @@
+# LLM Gateway Connector Plugin: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/plugins/llm_gateway/mod.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is in the assistant
+# kit's own crate, assistant-kit (#1201); `attr` names the file the attribute
+# is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "LLM Gateway Connector Plugin",
+    description = "The assistant kit's model-gateway driver: an installation's own LLM endpoint speaking Anthropic's or OpenAI's API, at hosts the installation names, registered under studio-connector's connector plugin point (ADR-0079).",
+    category = "core-platform-integration",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "assistant-kit",
+        lib = "assistant_kit",
+        path = "../../..",
+        attr = "src/plugins/llm_gateway/mod.rs",
+    ),
+    implements = "cf.studio.connector.plugin.v1~",
+    # The vendor studio-connector selects drivers by, the priority among
+    # drivers of one vendor, the gateway's hosts (STUDIO_LLM_GATEWAY_HOSTS
+    # wins) and the name the picker shows.
+    config_schema = config(rust = "Config", exposes = ["vendor", "priority", "hosts", "label"]),
+)

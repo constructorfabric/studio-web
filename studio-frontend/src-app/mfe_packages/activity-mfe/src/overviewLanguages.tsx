@@ -16,7 +16,7 @@ import React from 'react';
 import { apiRegistry, useApiQuery, useSharedProperty, useTranslation } from '@gears-frontx/react';
 import {
   anchorKitThemeOnShadowHost,
-  isRunEnding,
+  isRunEndingFor,
   OverviewSideNote,
   OverviewSideSection,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
@@ -83,7 +83,7 @@ export function OverviewLanguages({ projectId }: { projectId: string }) {
   const read = useApiQuery(apiRegistry.getService(SourceLanguagesApiService).languages({ projectId }), {
     staleTime: LANGUAGES_FRESH_MS,
   });
-  useStudioEventRefresh(isRunEnding, () => void read.refetch());
+  useStudioEventRefresh(isRunEndingFor(projectId), () => void read.refetch());
   // Nothing to say before the answer, on an error (the Sources tab says
   // what is wrong with a repository), or without repositories.
   if (loading || !read.data || read.data.items.length === 0) return null;

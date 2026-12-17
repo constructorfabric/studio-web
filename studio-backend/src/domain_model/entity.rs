@@ -63,6 +63,9 @@ pub mod edge {
         /// written without one.
         #[sea_orm(primary_key, auto_increment = false)]
         pub relation: String,
+        /// When the row was last written: a live write's clock, or a fill's
+        /// stamp. A fill keeps rows newer than its stamp (`m0003`).
+        pub updated_at_ms: i64,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter)]

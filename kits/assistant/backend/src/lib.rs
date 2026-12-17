@@ -1,0 +1,92 @@
+//! studio-llm-proxy — Studio's one way out to a model provider, on a person's
+//! key.
+//!
+//! The agents in an IDE session (Claude Code, Codex) and the IDE's built-in
+//! chat (Theia AI) reach their providers through this gear, under the Studio
+//! gateway (`/studio-llm/v1/*`), authenticated with the member's own Studio
+//! token. The call leaves with that member's key — their profile key, else an
+//! AI connection they reach ([`keys`]) — so no provider key ever enters the
+//! IDE container, and Studio holds none of its own.
+//!
+//! It is also Studio's one way out to a model provider (ADR-0039): another
+//! gear that needs a provider takes [`port::ModelProviders`] from the
+//! ClientHub rather than calling one itself.
+//!
+//! The assistant kit's crate (`kits/assistant/backend/`, ADR-0079 §7,
+//! #1201): it names the core only through `studio_kit_ports` -- the
+//! model-provider port it fills (`models`), the connector-driver port its
+//! drivers and a member's AI connection keys come through (`connectors`), the
+//! cost-metering port its calls are recorded through (`metering`), and the
+//! installation's device gate on its routes (`gate`).
+
+pub mod config;
+/// The model providers' connector drivers, contributed through
+/// studio-connector's driver port (ADR-0079).
+mod connector_drivers;
+pub mod gateway;
+#[cfg(test)]
+mod gateway_tests;
+/// The installation's OpenAI-compatible gateways, configured as data
+/// (`STUDIO_LLM_GATEWAYS`).
+pub mod gateways;
+pub mod gear;
+pub mod keys;
+pub mod port;
+pub mod providers;
+pub mod rest;
+pub mod session_models;
+pub mod usage_tap;
+
+// One module per plugin gear: `#[toolkit::gear]` aliases its dependencies at
+// module scope, so two gears in one module collide (see connectors/plugin.rs).
+/// Anthropic — the credential `@theia/ai-claude-code` authenticates with. Its
+/// key test goes out through this gear's provider layer.
+#[path = "plugins/anthropic/mod.rs"]
+mod anthropic_connector_plugin;
+/// A model gateway at the installation's hosts, speaking Anthropic's or
+/// OpenAI's API ([`gateway`]).
+#[path = "plugins/llm_gateway/mod.rs"]
+mod llm_gateway_connector_plugin;
+/// OpenAI — what `@theia/ai-codex` uses.
+#[path = "plugins/openai/mod.rs"]
+mod openai_connector_plugin;
+/// The installation's own OpenAI-compatible gateways ([`gateways`]), each as
+/// an AI connection of provider `<id>`: the proxy's provider of that name, on
+/// a key an owner stores once for the organization.
+#[path = "plugins/openai_gateway/mod.rs"]
+mod openai_gateway_connector_plugin;
+
+// The kit this gear belongs to, and the API domain it serves: which kits
+// start is the deployment's choice (`studio_kit_ports::composition`,
+// ADR-0079 §5), and the core lists no kit's domain.
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "studio-llm-proxy",
+        kit: "assistant",
+    }
+}
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "anthropic-connector-plugin",
+        kit: "assistant",
+    }
+}
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "openai-connector-plugin",
+        kit: "assistant",
+    }
+}
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "llm-gateway-connector-plugin",
+        kit: "assistant",
+    }
+}
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "openai-gateway-connector-plugin",
+        kit: "assistant",
+    }
+}
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-llm") }

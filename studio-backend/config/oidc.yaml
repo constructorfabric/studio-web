@@ -329,6 +329,18 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.ci.v1~"
+          # An organization's CI, Studio's own or Gitea Actions (ADR-0090).
+          # Written only by studio-organizations for its administrator or a platform administrator
+          # (the PDP refuses anybody else's write), on the organization; not
+          # inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio organization CI choice (free-form until gears issue #4)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.product.gear_explanations.v1~"
           # Gears in plain words, per organization. Written only by studio-product.
           "$schema": "http://json-schema.org/draft-07/schema#"
@@ -1000,7 +1012,7 @@ gears:
   # Anthropic's or OpenAI's API. Offered only when it has hosts:
   # STUDIO_LLM_GATEWAY_HOSTS (Helm backend.llmGateway.hosts) replaces `hosts`.
   # A host on a private network also goes into studio-connector's
-  # private_hosts. See src/llm_proxy/README.md.
+  # private_hosts. See kits/assistant/backend/README.md.
   llm-gateway-connector-plugin:
     config:
       vendor: "constructorfabric"
@@ -1011,7 +1023,7 @@ gears:
   # The installation's own OpenAI-compatible gateways, each an AI connection
   # of provider <id>: offered only when STUDIO_LLM_GATEWAYS configures any
   # (Helm backend.llmGateways); each pinned to its host, its key used as a
-  # member's profile key `<id>-key` is. See src/llm_proxy/README.md.
+  # member's profile key `<id>-key` is. See kits/assistant/backend/README.md.
   openai-gateway-connector-plugin:
     config:
       vendor: "constructorfabric"
@@ -1081,7 +1093,7 @@ gears:
   # Every call goes out on the CALLER's key: their profile key, else an AI
   # connection they reach (personal, workspace, organization). No key lives
   # here and none is seeded from the environment. `providers` (defaults in
-  # src/llm_proxy/providers.rs) may override a provider's chat_model.
+  # kits/assistant/backend/src/providers.rs) may override a provider's chat_model.
   studio-llm-proxy:
     config: {}
 

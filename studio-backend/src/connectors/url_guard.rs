@@ -118,23 +118,9 @@ pub(crate) fn allow_private_hosts(hosts: &[String]) {
     }
 }
 
-/// What a URL is allowed to point at.
-pub(crate) enum HostRule {
-    /// Exactly these hosts, or a subdomain of one. For a provider with no
-    /// self-hosted form, anything else is a typo at best.
-    OneOf(&'static [&'static str]),
-    /// Any public host: the provider can be self-hosted, so the deployment's
-    /// own installation is the normal case.
-    AnyPublic,
-    /// A container registry: [`HostRule::AnyPublic`], and over `http://`
-    /// exactly the `host:port` a local stand lists in
-    /// `STUDIO_PLAIN_HTTP_REGISTRIES` (its anonymous registry, no TLS).
-    Registry,
-    /// A self-hostable git host: [`HostRule::AnyPublic`], and over `http://`
-    /// exactly the `host:port` a local stand lists in
-    /// `STUDIO_PLAIN_HTTP_GIT_HOSTS` (its Gitea, no TLS).
-    GitHost,
-}
+/// What a URL is allowed to point at: the connector-driver port's
+/// (`studio_kit_ports::connectors::HostRule`).
+pub(crate) use studio_kit_ports::connectors::HostRule;
 
 /// Validate a URL that arrived as configuration, and return it parsed.
 ///

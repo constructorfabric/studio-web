@@ -1,0 +1,55 @@
+# The Project Git kit's backend: the studio-git gear, the Git remote a desktop
+# session clones from (ADR-0027, ADR-0079 §7, #1201).
+#
+# A crate of its own, as the other kits' are: it depends on the kits' ports
+# (`studio-kit-ports`) and on external crates only, never on
+# cf-studio-backend. Until the kit has its own repository the Studio backend
+# links it by path (studio-backend/Cargo.toml, src/registered_gears.rs) and
+# its Cargo.lock records every version this crate resolves to. A path
+# dependency that is not a workspace member gets no dev-dependencies resolved,
+# so what its tests use is a dependency here.
+#
+# The kit's other gear, artifact-ingest (the sync), is still a module of the
+# core's crate; this one reaches it only through the ports (the task queue,
+# clone status, the project's checkout through `git::ProjectRemotes`).
+[package]
+name = "project-git-kit"
+description = "Constructor Studio Project Git kit: the Git remote a desktop session clones from and pushes to"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "project_git_kit"
+doctest = false
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+futures-util = "0.3"
+inventory = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros"] }
+tracing = "0.1"
+utoipa = "5"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+# The gears `studio-git` names in its `deps` (it needs all three at init), at
+# the versions the Studio backend links.
+account_management = { package = "cf-gears-account-management", version = "=0.16.0" }
+authn_resolver = { package = "cf-gears-authn-resolver", version = "=0.3.5" }
+credstore = { package = "cf-gears-credstore", version = "=0.9.0" }
+account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
+authn-resolver-sdk = { package = "cf-gears-authn-resolver-sdk", version = "=0.3.46" }
+credstore-sdk = { package = "cf-gears-credstore-sdk", version = "=0.2.27" }
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }

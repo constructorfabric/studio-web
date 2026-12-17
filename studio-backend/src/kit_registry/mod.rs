@@ -21,10 +21,13 @@ mod manifest;
 mod mcp;
 #[cfg(test)]
 mod mna_kit_tests;
+mod model_port; // the domain-model kit port (studio_kit_ports::model), published on the ClientHub
 mod models;
 mod owners;
 mod platform_sources;
 pub mod port;
+#[cfg(test)]
+mod project_lifecycle_kit_tests; // Project lifecycle's crate over this registry's kit-runtime port (#1201)
 mod project_types;
 mod requires;
 mod rest;
@@ -38,7 +41,7 @@ pub(crate) mod testing; // an installer over memory, for a kit function's tests 
 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
 // The editions a built-in kit runs in, read by the composition switch.
-pub(crate) use manifest::builtin_editions;
+pub(crate) use manifest::{STUDIO_VERSION, builtin_editions, builtin_outside_studio_range};
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The kit library, and installing kits for everyone or one organization.
 inventory::submit! {
@@ -130,6 +133,15 @@ impl Gear for StudioKitsGear {
             .register::<dyn port::KitPresence>(Arc::new(port::InstalledKits::new(Arc::clone(
                 &installer,
             ))) as Arc<dyn port::KitPresence>);
+        // An organization's effective model and a kit's layer of it, for a
+        // kit whose backend is a crate of its own (studio_kit_ports::model,
+        // ADR-0070): published at init, beside the other kit ports.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::model::DomainModel>(Arc::new(model_port::PortModel {
+                installer: Arc::clone(&installer),
+                access: access.clone(),
+            })
+                as Arc<dyn studio_kit_ports::model::DomainModel>);
         // The claimed write routes' check, for a kit whose backend is a crate
         // of its own (studio_kit_ports::claims): published at init, so it is
         // there for every gear's REST phase.
@@ -138,6 +150,12 @@ impl Gear for StudioKitsGear {
                 ctx.client_hub(),
             ))
                 as Arc<dyn studio_kit_ports::claims::RouteClaims>);
+        // Whether a kit applies where a call acts, for the same crates.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::claims::KitGate>(Arc::new(gate::HubKitGate(
+                ctx.client_hub(),
+            ))
+                as Arc<dyn studio_kit_ports::claims::KitGate>);
         // The built-in kits' functions (ADR-0068 §9), each registered in its
         // own module through the kit-runtime port (ADR-0079): started here,
         // their routes mounted in `register_rest`. This gear names none.

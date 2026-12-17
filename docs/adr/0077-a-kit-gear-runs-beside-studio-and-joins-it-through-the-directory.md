@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-11-23
 ---
 
@@ -8,7 +8,7 @@ date: 2026-11-23
 
 **ID**: `cpt-studio-adr-kit-gears-at-runtime`
 
-Status: **proposed** · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
+Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
 
 ## Table of Contents
 
@@ -26,6 +26,7 @@ Status: **proposed** · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-
   - [7. An organization's kit runs code as its own service, by contract](#7-an-organizations-kit-runs-code-as-its-own-service-by-contract)
   - [8. WebAssembly and rebuilding keep their place](#8-webassembly-and-rebuilding-keep-their-place)
 - [Phases](#phases)
+- [Amendment 1: accepted for platform kits only; organizations' backends deferred](#amendment-1-accepted-for-platform-kits-only-organizations-backends-deferred)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -214,6 +215,37 @@ ADR-0074 C is generalised from strategies to any kit route:
 | 5 | WebAssembly functions behind the same check (ADR-0068 phase 8) | 3 |
 | 6 | Remote plugins and token exchange, when the platform has them | upstream |
 
+## Amendment 1: accepted for platform kits only; organizations' backends deferred
+
+Date: 2026-12-16 · Epic #1197 (decision 1 of 2026-12-15) · #1202 · Accepts this record
+for §1's platform row, answers open questions 1 and 2, and defers §7 and phase 4.
+
+Before the first external installation, the scope is:
+
+- **Only the platform runs a kit's backend gear.** A platform administrator installs it,
+  and one shared instance serves the whole installation (§1's first row, §4). This
+  answers open question 1 (platform-tier kits only) and open question 2 (one shared
+  instance). An organization's install switches what the kit contributes on or off and
+  never starts a process, as §4 says.
+- **An organization's kit has no backend of its own.** It ships micro-frontends, a model
+  overlay, MCP tools and declarative parts only. A kit an organization adds that declares
+  a backend (`run_gears`, or code of its own to run) is refused.
+- **Per-organization backends are deferred.** §1's second row and §7 (`kit-service/v1`,
+  an organization's code as its own service) are not built before the first external
+  installation; phase 4 waits. They are deferred, not dropped.
+- The platform kits planned on this scope: Gitea (ADR-0090 §1) and Tests (ADR-0091),
+  each a gear run once beside Studio and installed by a platform administrator.
+
+**Implemented** (2026-12-16): nothing of the joined gear yet. A kit's backend runs only
+at platform level, linked into Studio's build (§8's rebuilding path): `kits/vendor-code`,
+`kits/spec-graph`, `kits/mna` and `kits/dependency-map` are crates on `studio-kit-ports`
+(ADR-0079 Amendment 1), which is what a kit gear beside Studio will build against.
+
+**Pending (#1202):** phase 1, the pilot `kit-project-lifecycle-phase`; phase 2, Dev/Test;
+phase 3, the kit egress check; a platform administrator installing and removing a kit
+gear, and an organization's kit with a backend refused; upgrade and rollback with trust
+from #1159 and #1009. Open questions 3 to 7 stay open.
+
 ## Consequences
 
 - Good: a platform kit's gear ships, upgrades and rolls back without a
@@ -247,9 +279,10 @@ image digest the same before install, after install and after uninstall:
 
 ## Open questions
 
-1. Only platform-tier kits may run a joined gear (recommended), or also
-   organizations?
-2. One shared instance per platform (recommended), or per organization?
+1. ~~Only platform-tier kits may run a joined gear (recommended), or also
+   organizations?~~ Platform-tier kits only: Amendment 1.
+2. ~~One shared instance per platform (recommended), or per organization?~~ One shared
+   instance: Amendment 1.
 3. Accept the person's token in Constructor's kit gears until the egress check
    (phase 3), or build the check first?
 4. Where platform kit gear images live: the cluster's registry or ghcr.

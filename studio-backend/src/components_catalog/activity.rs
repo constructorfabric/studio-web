@@ -246,9 +246,9 @@ pub fn previous_window(days: u32) -> (String, String) {
 /// `index_of`.
 #[must_use]
 pub fn pull_requests_by_gear(
-    pr_pages: &[crate::insight::port::PullRequestPage],
+    pr_pages: &[studio_kit_ports::delivery::PullRequestPage],
 ) -> (
-    std::collections::HashMap<String, crate::insight::port::PullRequestTotals>,
+    std::collections::HashMap<String, studio_kit_ports::delivery::PullRequestTotals>,
     bool,
 ) {
     let mut by_gear = std::collections::HashMap::new();
@@ -272,7 +272,7 @@ pub struct GearActivity {
     pub lines_removed: i64,
     pub authors: u64,
     /// Absent when the repository has no pull requests touching this gear.
-    pub pull_requests: Option<crate::insight::port::PullRequestTotals>,
+    pub pull_requests: Option<studio_kit_ports::delivery::PullRequestTotals>,
     /// Ascending by date, gaps filled with zeros.
     pub points: Vec<ActivityPoint>,
 }
@@ -294,8 +294,8 @@ pub struct ActivityPoint {
 /// different fact from the question not being asked.
 #[must_use]
 pub fn index_of(
-    pages: &[crate::insight::port::DeliveryPage],
-    pr_pages: &[crate::insight::port::PullRequestPage],
+    pages: &[studio_kit_ports::delivery::DeliveryPage],
+    pr_pages: &[studio_kit_ports::delivery::PullRequestPage],
 ) -> (Vec<GearActivity>, bool, Option<(String, String)>) {
     let mut out: Vec<GearActivity> = Vec::new();
     let mut truncated = false;
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn previous_pull_requests_are_indexed_by_gear_across_repositories() {
-        let row = |component: &str, merged: u64| crate::insight::port::PullRequestTotals {
+        let row = |component: &str, merged: u64| studio_kit_ports::delivery::PullRequestTotals {
             component: component.to_owned(),
             open: 0,
             merged,
@@ -438,11 +438,11 @@ mod tests {
             authors: 1,
         };
         let pages = vec![
-            crate::insight::port::PullRequestPage {
+            studio_kit_ports::delivery::PullRequestPage {
                 truncated: false,
                 totals: vec![row("file-parser", 3)],
             },
-            crate::insight::port::PullRequestPage {
+            studio_kit_ports::delivery::PullRequestPage {
                 truncated: true,
                 totals: vec![row("llm-gateway", 5)],
             },
@@ -455,8 +455,8 @@ mod tests {
         assert!(truncated);
         assert!(!by_gear.contains_key("content-policy"));
     }
-    use crate::insight::port::{DeliveryPage, DeliveryPoint, DeliveryTotals};
     use serde_json::json;
+    use studio_kit_ports::delivery::{DeliveryPage, DeliveryPoint, DeliveryTotals};
 
     // ---- naming a repository --------------------------------------------
 
@@ -715,9 +715,9 @@ mod tests {
     fn a_pull_request_for_a_gear_that_did_not_move_is_dropped() {
         // Its commits are older than the window, so there is nothing to attach
         // it to — and this answer exists for a gear that moved.
-        let prs = [crate::insight::port::PullRequestPage {
+        let prs = [studio_kit_ports::delivery::PullRequestPage {
             truncated: false,
-            totals: vec![crate::insight::port::PullRequestTotals {
+            totals: vec![studio_kit_ports::delivery::PullRequestTotals {
                 component: "ghost".to_owned(),
                 open: 1,
                 merged: 0,
@@ -741,7 +741,7 @@ mod tests {
         let (_, truncated, _) = index_of(&[capped], &[]);
         assert!(truncated);
 
-        let prs = [crate::insight::port::PullRequestPage {
+        let prs = [studio_kit_ports::delivery::PullRequestPage {
             truncated: true,
             totals: Vec::new(),
         }];

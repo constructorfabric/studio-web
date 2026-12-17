@@ -1,0 +1,21 @@
+# Studio Spec Quality: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/gear.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the Specs kit's
+# own crate, project-specs-kit, beside this file (#1201); `attr` names the
+# file the attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Spec Quality",
+    description = "A thin, authenticated wrapper over the external spec-quality service (the detector API whose Swagger lives at the configured base_url/docs).",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "project-specs-kit",
+        lib = "project_specs_kit",
+        path = ".",
+        attr = "src/gear.rs",
+    ),
+    docs = docs(design = "../../../docs/design/studio-spec-quality.md"),
+)

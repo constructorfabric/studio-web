@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use super::{
     Composition, EDITION_GLASSHOUSE, EDITION_STUDIO, EDITIONS, KitGear, edition_from_vendor,
-    edition_kits, from_vendor, gear_on, gears_off, kit_available, kit_editions, kit_of, kit_on,
-    known_kits, with,
+    edition_kits, from_vendor, from_vendor_outside, gear_on, gears_off, kit_available,
+    kit_editions, kit_of, kit_on, known_kits, with,
 };
 
 /// Each kit gear and the kit it belongs to (ADR-0079 §7).
@@ -33,6 +33,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-dependency-map", "dependency-map"),
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
+    ("gitea-connector-plugin", "gitea"),
     ("studio-product", "project-product"),
     ("studio-components-catalog", "components"),
     ("studio-reports", "org-reports"),
@@ -158,12 +159,14 @@ fn enabled_lists_the_only_kits_that_run() {
 /// The built-in kits that run in Glasshouse (`docs/glasshouse-plan.md`,
 /// "Editions"): the demo's -- a company's project on its vendor's code,
 /// its specs, domain model and spec graph, the IDE, builds and deploys.
-const GLASSHOUSE_KITS: [&str; 11] = [
+const GLASSHOUSE_KITS: [&str; 12] = [
     "assistant",
     "delivery",
     // A project's map from its own repositories (#1220): an existing
     // product's repositories, and the vendor's code a company works on.
     "dependency-map",
+    // The installation's own Git, where a vendor's snapshots land (ADR-0090).
+    "gitea",
     "ide",
     "org-costs",
     "project-domain-model",
@@ -693,4 +696,23 @@ fn vendor_code_builds_without_project_product() {
         assert!(super::kits_of("studio-organizations").is_empty());
         assert!(gear_on("studio-organizations"));
     });
+}
+
+/// #1200: a linked kit whose `kit.json` `studio` range does not admit this
+/// Studio (a kit crate taken at a tag built for another) does not run, even
+/// where the setting names it; the others run as the setting says.
+#[test]
+fn a_linked_kit_built_for_another_studio_does_not_run() {
+    let outside = vec!["mna".to_owned()];
+    for section in [
+        None,
+        Some(json!({ "kits": { "enabled": ["mna", "project-git"] } })),
+    ] {
+        let composition = from_vendor_outside(section.as_ref(), &outside).unwrap();
+        assert!(!composition.kit_on("mna"), "{section:?}");
+        assert!(composition.off().contains(&"mna".to_owned()));
+        assert!(composition.kit_on("project-git"), "{section:?}");
+    }
+    // In this build every linked kit is built for this Studio.
+    assert!(crate::kit_registry::builtin_outside_studio_range().is_empty());
 }

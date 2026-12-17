@@ -19,59 +19,12 @@ use uuid::Uuid;
 
 use super::service::SessionService;
 
-/// Error returned by discovery lookups.
-pub type StudioSessionError = toolkit_canonical_errors::CanonicalError;
-
-/// The internal IDE control endpoint for one live session (ADR-0022).
-#[derive(Debug, Clone)]
-pub struct IdeControlEndpoint {
-    /// The studio-session id backing this endpoint.
-    pub session_id: Uuid,
-    /// Base URL studio-backend dials, e.g. `http://127.0.0.1:41007`.
-    pub base_url: String,
-    /// Per-session S2S token to present on the runtime's control header.
-    pub token: String,
-    /// The IDE the session runs (ADR-0080): the control path under
-    /// `base_url`, the header `token` goes on, and what it can be asked.
-    pub runtime: &'static crate::ide_runtime::IdeRuntime,
-}
-
-/// Trusted session coordinates recovered from a per-session S2S control
-/// token. The token is the credential (256 random bits, minted per session),
-/// so this is the primitive the bridge's event ingress uses to MINT a
-/// tenant-scoped identity instead of trusting the forwarded request body.
-#[derive(Debug, Clone, Copy)]
-pub struct SessionIdentity {
-    pub session_id: Uuid,
-    pub tenant_id: Uuid,
-    pub workspace_id: Uuid,
-    /// The session's IDE runtime id (ADR-0080); `None` for a desktop lease,
-    /// which is the desktop app's, and for a runtime this build lacks.
-    pub ide: Option<&'static str>,
-}
-
-/// Object-safe discovery client (version 1): resolve a workspace to its live
-/// session's IDE control endpoint under the caller's identity.
-#[async_trait]
-pub trait StudioSessionDiscoveryClientV1: Send + Sync {
-    /// Resolve the IDE control endpoint for the caller's live session on
-    /// `workspace_id`. `Ok(None)` when the bridge is disabled or there is no
-    /// live session for that `(tenant, workspace)`.
-    async fn resolve_ide_control(
-        &self,
-        ctx: &SecurityContext,
-        workspace_id: Uuid,
-    ) -> Result<Option<IdeControlEndpoint>, StudioSessionError>;
-
-    /// Reverse-resolve a per-session S2S control token to its owning session's
-    /// trusted coordinates. Unauthenticated by design — the token IS the
-    /// credential. `Ok(None)` when no live session carries that token
-    /// (rotated, stopped, forged, or the bridge is disabled).
-    async fn resolve_control_token(
-        &self,
-        token: &str,
-    ) -> Result<Option<SessionIdentity>, StudioSessionError>;
-}
+// The discovery contract is the IDE port's (`studio_kit_ports::ide`), which
+// the IDE kit's crate names; re-exported here, where the core always named it.
+pub use studio_kit_ports::ide::{
+    DesktopSessionsClientV1, IdeControlEndpoint, SessionIdentity, StudioSessionDiscoveryClientV1,
+    StudioSessionError,
+};
 
 /// In-process implementation backed by the live [`SessionService`] registry.
 pub struct StudioSessionDiscoveryLocalClient {
@@ -103,13 +56,10 @@ impl StudioSessionDiscoveryClientV1 for StudioSessionDiscoveryLocalClient {
 }
 
 /// The model names a session's agents ask for when their calls go out on a
-/// model gateway with an allow-list: `ANTHROPIC_MODEL=…`,
-/// `STUDIO_CODEX_MODEL=…`. Contributed by the kit that proxies model calls;
-/// absent, a session sets none. Only names, never a key.
-#[async_trait]
-pub trait SessionModelNames: Send + Sync {
-    async fn model_env(&self, ctx: &SecurityContext, workspace_id: Uuid) -> Vec<String>;
-}
+/// model gateway with an allow-list: the model-provider port's
+/// (`studio_kit_ports::models`), contributed by the kit that proxies model
+/// calls; absent, a session sets none.
+pub use studio_kit_ports::models::SessionModelNames;
 
 /// The sessions of a project that is being deleted, for studio-organizations:
 /// every IDE session of it ends before its tenant goes, so nothing keeps
@@ -139,22 +89,6 @@ impl ProjectSessionsClientV1 for ProjectSessionsLocalClient {
     async fn end_project_sessions(&self, project_id: Uuid) -> anyhow::Result<usize> {
         self.service.end_all_of(project_id).await
     }
-}
-
-/// The desktop sessions (ADR-0027 §4–5), for the bridge: a desktop posts its
-/// events, and the portal sends it commands, under the member's own token and
-/// the lease's id — no S2S token exists for a session the backend never
-/// launched. Registered whether or not container sessions are enabled, since a
-/// lease needs no driver.
-#[async_trait]
-pub trait DesktopSessionsClientV1: Send + Sync {
-    /// The trusted coordinates of the live desktop session `id`, when the
-    /// caller holds it. `None` for an ended lease and for somebody else's.
-    async fn resolve_own_desktop_session(
-        &self,
-        ctx: &SecurityContext,
-        id: Uuid,
-    ) -> Option<SessionIdentity>;
 }
 
 /// In-process implementation over the gear's lease registry.
