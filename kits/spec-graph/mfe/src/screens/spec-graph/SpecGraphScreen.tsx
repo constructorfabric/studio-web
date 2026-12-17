@@ -122,8 +122,15 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   const [error, setError] = useState<string | null>(null);
   // The graph's ontology with the project's counts: how many nodes it holds, read again after a run.
   const [ontology, setOntology] = useState<Ontology | null>(null);
+  const [ontologyError, setOntologyError] = useState<string | null>(null);
+  // a build asked with the setup that did not start (the setup itself was saved)
+  const [buildError, setBuildError] = useState<string | null>(null);
   const [graphRead, setGraphRead] = useState(0);
-  const graphChanged = useCallback(() => setGraphRead((n) => n + 1), []);
+  // a finished run changes the graph and the findings both: Now and Stored read again too
+  const graphChanged = useCallback(() => {
+    setGraphRead((n) => n + 1);
+    setAsked((n) => n + 1);
+  }, []);
   const nodes = ontology?.counts ? Object.values(ontology.counts).reduce((a, b) => a + b, 0) : null;
 
   useEffect(() => {
@@ -132,8 +139,16 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
     api
       .ontology({ projectId })
       .fetch({ staleTime: 0 })
-      .then((r) => live && setOntology(r.answer))
-      .catch(() => live && setOntology(null));
+      .then((r) => {
+        if (!live) return;
+        setOntology(r.answer);
+        setOntologyError(null);
+      })
+      .catch((e: unknown) => {
+        if (!live) return;
+        setOntology(null);
+        setOntologyError(message(e));
+      });
     return () => {
       live = false;
     };
@@ -193,25 +208,32 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   const current = result && result.view === view ? result : null;
   const docs = current?.docs ?? null;
 
+  // a failed decision is the row's to say (it keeps its buttons): it is not caught here
   const decide = async (f: Finding, decision: Decision) => {
-    try {
-      await api.decide(projectId, f.id).fetch({ decision, rule: f.rule });
-      // Left out at once; the next read says what holds.
-      setResult((r) =>
-        r && r.docs
-          ? { ...r, docs: without(r.docs, f.id), dismissed: r.dismissed + (decision === 'dismissed' ? 1 : 0) }
-          : r
-      );
-    } catch (e) {
-      setError(message(e));
-    }
+    await api.decide(projectId, f.id).fetch({ decision, rule: f.rule });
+    // Left out at once; the next read says what holds.
+    setResult((r) =>
+      r && r.docs
+        ? { ...r, docs: without(r.docs, f.id), dismissed: r.dismissed + (decision === 'dismissed' ? 1 : 0) }
+        : r
+    );
   };
 
   if (!setup) {
     return error ? <p className={styles.error}>{error}</p> : <Skeleton className={styles.skeleton} />;
   }
   if (!setup.registered) {
-    return <SetupForm projectId={projectId} t={t} proposed={setup.proposed_scope} onDone={setSetup} />;
+    return (
+      <SetupForm
+        projectId={projectId}
+        t={t}
+        proposed={setup.proposed_scope}
+        onDone={(p, e) => {
+          setSetup(p);
+          setBuildError(e ?? null);
+        }}
+      />
+    );
   }
   if (editing) {
     return (
@@ -220,8 +242,9 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
         scope={setup.project?.scope}
         t={t}
         onCancel={() => setEditing(false)}
-        onDone={(p) => {
+        onDone={(p, e) => {
           setSetup(p);
+          setBuildError(e ?? null);
           setEditing(false);
           setAsked((n) => n + 1);
         }}
@@ -309,6 +332,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           </Button>
         </div>
       </header>
+      {buildError && <p className={styles.error}>{buildError}</p>}
       <GraphStatus projectId={projectId} nodes={nodes} onChanged={graphChanged} t={t} />
       {/* the graph view says what each of its modes shows */}
       {view !== 'graph' && (
@@ -343,7 +367,19 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           t={t}
         />
       )}
-      {view === 'ontology' && (ontology ? <OntologyView ontology={ontology} t={t} /> : <Skeleton className={styles.skeleton} />)}
+      {view === 'ontology' &&
+        (ontology ? (
+          <OntologyView ontology={ontology} t={t} />
+        ) : ontologyError ? (
+          <div className={styles.rowActions}>
+            <p className={styles.error}>{ontologyError}</p>
+            <Button size="sm" variant="outline" onClick={() => setGraphRead((n) => n + 1)}>
+              {t('refresh')}
+            </Button>
+          </div>
+        ) : (
+          <Skeleton className={styles.skeleton} />
+        ))}
       {view === 'quality' && <QualityView key={graphRead} projectId={projectId} t={t} />}
       {error && <p className={styles.error}>{error}</p>}
       {findingsView && busy && !docs && <Skeleton className={styles.skeleton} />}
@@ -445,7 +481,8 @@ const SetupForm: React.FC<{
   t: Text;
   /** A first set-up: the scope the repository's CyPilot registry proposes, else the backend's default. */
   proposed?: string;
-  onDone: (p: SpecGraphProject) => void;
+  /** The setup is saved; `buildError` when the build asked with it did not start. */
+  onDone: (p: SpecGraphProject, buildError?: string) => void;
   onCancel?: () => void;
 }> = ({ projectId, scope, t, proposed, onDone, onCancel }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
@@ -482,8 +519,10 @@ const SetupForm: React.FC<{
     setError(null);
     try {
       const done = await api.setup(projectId).fetch({ scope: scopeOf(docs) });
-      if (buildNow) await startBuild(api, projectId, build);
-      onDone(done);
+      // the setup holds whatever the build does: a build that did not start is said beside the bar
+      let buildError: string | undefined;
+      if (buildNow) await startBuild(api, projectId, build).catch((err: unknown) => (buildError = message(err)));
+      onDone(done, buildError);
     } catch (err) {
       setError(message(err));
     } finally {

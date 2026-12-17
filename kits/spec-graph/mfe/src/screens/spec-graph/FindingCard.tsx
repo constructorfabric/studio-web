@@ -8,6 +8,7 @@
 
 import React, { useState } from 'react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
+import { refusalText } from '@constructor-studio/mfe-shared';
 import type { Decision, Finding, Verdict } from '../../api/types';
 import { place } from '../../model/findings';
 import { findingNode } from '../../model/graph';
@@ -15,6 +16,8 @@ import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
+
+const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
 
 export const FindingRow: React.FC<{
   path: string | null;
@@ -36,21 +39,32 @@ export const FindingRow: React.FC<{
   const [verdict, setVerdict] = useState<Verdict>('not');
   const [note, setNote] = useState('');
   const [labelled, setLabelled] = useState<Verdict | null>(null);
+  // a decision or a label that did not save: said here, the controls stay to try again
+  const [failed, setFailed] = useState<string | null>(null);
   const label = async () => {
     setDeciding(true);
+    setFailed(null);
     try {
       await onLabel(f, verdict, note.trim());
       setLabelled(verdict);
       setLabelling(false);
+    } catch (e) {
+      setFailed(message(e));
     } finally {
       setDeciding(false);
     }
   };
   const act = async (d: Decision) => {
     setDeciding(true);
-    await onDecide(f, d);
-    setDone(d);
-    setDeciding(false);
+    setFailed(null);
+    try {
+      await onDecide(f, d);
+      setDone(d);
+    } catch (e) {
+      setFailed(message(e));
+    } finally {
+      setDeciding(false);
+    }
   };
   return (
     <div className={styles.finding} data-gate={f.gate}>
@@ -139,6 +153,11 @@ export const FindingRow: React.FC<{
             {t('label_cancel')}
           </Button>
         </form>
+      )}
+      {failed && (
+        <p className={styles.error} role="alert">
+          {failed}
+        </p>
       )}
     </div>
   );

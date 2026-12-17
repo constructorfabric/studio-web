@@ -157,6 +157,8 @@ export const GraphCanvas: React.FC<{
     const ink = getComputedStyle(el).color || '#0f172a';
     let r: Sigma<NodeAttrs, EdgeAttrs> | null = null;
     let live = true;
+    // the label pass's refresh, put off to the next frame: cancelled with the renderer
+    let pending = 0;
     // loaded when a picture is drawn: the tab opens without it, and it touches WebGL as it loads
     void import('sigma')
       .then(({ default: SigmaClass }) => {
@@ -241,7 +243,6 @@ export const GraphCanvas: React.FC<{
         };
         const same = (a: Set<string> | null, b: Set<string> | null) =>
           a === b || (!!a && !!b && a.size === b.size && [...a].every((k) => b.has(k)));
-        let pending = 0;
         let far = ratioRef.current > 0.5;
         // recount the labels to show; true when they changed
         const recount = () => {
@@ -258,7 +259,9 @@ export const GraphCanvas: React.FC<{
           if (recount() || nowFar !== far) {
             far = nowFar;
             cancelAnimationFrame(pending);
-            pending = requestAnimationFrame(() => s.refresh({ skipIndexation: true }));
+            pending = requestAnimationFrame(() => {
+              if (live) s.refresh({ skipIndexation: true });
+            });
           }
         };
         spreadRef.current = () => void recount();
@@ -292,6 +295,7 @@ export const GraphCanvas: React.FC<{
       .catch(() => undefined);
     return () => {
       live = false;
+      cancelAnimationFrame(pending);
       spreadRef.current = () => undefined;
       apartRef.current = null;
       focusApartRef.current = null;

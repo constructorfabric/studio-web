@@ -12,7 +12,7 @@
  * started elsewhere, or before a reload, is picked up and followed.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
@@ -79,6 +79,8 @@ export const GraphStatus: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
+  // the runs as last read: a job whose read fails keeps them (a failed read is not "no runs")
+  const known = useRef(runs);
   const fetchRuns = useCallback(async () => {
     const [index, prepare, contradictions, realization] = await Promise.all(
       JOBS.map((job) =>
@@ -86,40 +88,43 @@ export const GraphStatus: React.FC<{
           .runs({ projectId, job })
           .fetch({ staleTime: 0 })
           .then((r) => r.items)
-          .catch(() => [] as Run[]),
+          .catch(() => known.current[job]),
       ),
     );
     return { index, prepare, contradictions, realization };
   }, [api, projectId]);
+  // Every read, the poll's or after a cancel, says when a run it saw going has ended: the graph changed.
   const read = useCallback(async () => {
+    const before = Object.values(known.current).flat();
     const now = await fetchRuns();
+    known.current = now;
     setRuns(now);
+    const after = Object.values(now).flat();
+    if (before.some((b) => !ended(b) && after.some((a) => a.id === b.id && ended(a)))) onChanged();
     return now;
-  }, [fetchRuns]);
+  }, [fetchRuns, onChanged]);
 
   useEffect(() => {
     let live = true;
-    fetchRuns().then((now) => live && setRuns(now));
+    fetchRuns().then((now) => {
+      if (!live) return;
+      known.current = now;
+      setRuns(now);
+    });
     return () => {
       live = false;
     };
   }, [fetchRuns]);
 
-  // While a run goes on, read it every few seconds; when it ends, the graph changed.
+  // While a run goes on, read it every few seconds.
   const going = [...runs.index, ...runs.prepare, ...runs.contradictions, ...runs.realization].find((r) => !ended(r));
   useEffect(() => {
     if (!going) return undefined;
     const id = window.setTimeout(() => {
-      void read().then((now) => {
-        const still = [...now.index, ...now.prepare, ...now.contradictions, ...now.realization].find(
-          (r) => r.id === going.id,
-        );
-        if (still && ended(still)) onChanged();
-        setTick((n) => n + 1);
-      });
+      void read().then(() => setTick((n) => n + 1));
     }, 4000);
     return () => window.clearTimeout(id);
-  }, [going, read, onChanged, tick]);
+  }, [going, read, tick]);
 
   const cancel = async (r: Run) => {
     setError(null);
@@ -141,9 +146,11 @@ export const GraphStatus: React.FC<{
     try {
       if (job === 'index') await startBuild(api, projectId, build);
       else await api.startRun(projectId).fetch({ job });
-      await read();
     } catch (e) {
       setError(message(e));
+    } finally {
+      // what was accepted before a failure is followed all the same
+      await read();
     }
   };
 

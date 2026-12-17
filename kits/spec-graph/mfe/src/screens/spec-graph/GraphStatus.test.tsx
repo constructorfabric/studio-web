@@ -55,5 +55,46 @@ describe('GraphStatus', () => {
       { job: 'realization', params: {} },
     ]);
   });
+
+  it('a cancel that ends the run says the graph changed', async () => {
+    const running = { id: 'r1', job: 'index', state: 'running', error: null, result: null, progress: null };
+    let cancelled = false;
+    Object.assign(service, {
+      runs: ({ job }: { job: string }) => ({
+        fetch: () =>
+          Promise.resolve({ items: job === 'index' ? [{ ...running, state: cancelled ? 'cancelled' : 'running' }] : [], total: 0 }),
+      }),
+      cancelRun: () => ({
+        fetch: () => {
+          cancelled = true;
+          return Promise.resolve({});
+        },
+      }),
+    });
+    const onChanged = vi.fn();
+    render(<GraphStatus projectId="p1" nodes={10} onChanged={onChanged} t={t} />);
+    fireEvent.click(await screen.findByText('run_cancel'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('a failed read keeps the runs it knew, and the build stays unavailable while one goes on', async () => {
+    const running = { id: 'r1', job: 'index', state: 'running', error: null, result: null, progress: null };
+    let reads = 0;
+    Object.assign(service, {
+      runs: ({ job }: { job: string }) => ({
+        fetch: () => {
+          if (job !== 'index') return Promise.resolve({ items: [], total: 0 });
+          reads += 1;
+          return reads === 1 ? Promise.resolve({ items: [running], total: 1 }) : Promise.reject(new Error('down'));
+        },
+      }),
+      startRun: () => ({ fetch: () => Promise.reject(new Error('busy')) }),
+    });
+    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
+    expect(await screen.findByText('run_cancel')).toBeTruthy();
+    // a later read fails: the run is still shown as going
+    await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 6000 });
+    expect(screen.getByText('run_cancel')).toBeTruthy();
+  }, 10000);
 });
 

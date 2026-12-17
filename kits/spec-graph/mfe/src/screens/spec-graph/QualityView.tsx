@@ -9,7 +9,7 @@
  *   block, which takes enough labels and a lower bound over the threshold.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
@@ -99,13 +99,20 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
   const [rule, setRule] = useState<string | null>(null);
   const [read, setRead] = useState(0);
   const [saving, setSaving] = useState<string | null>(null);
+  // the overrides as last stored: a save builds on the previous one's list, not on a read still on its way
+  const stored = useRef<NonNullable<Calibration['overrides']> | null>(null);
   useEffect(() => {
     let live = true;
     Promise.all([
       api.metrics({ projectId }).fetch({ staleTime: 0 }),
       api.calibration({ projectId }).fetch({ staleTime: 0 }),
     ])
-      .then(([m, c]) => live && setData({ m: m.answer, c: c.answer }))
+      .then(([m, c]) => {
+        if (!live) return;
+        stored.current = c.answer.overrides ?? [];
+        setData({ m: m.answer, c: c.answer });
+        setError(null);
+      })
       .catch((e: unknown) => live && setError(message(e)));
     return () => {
       live = false;
@@ -114,12 +121,14 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
 
   // the project's choice for one rule: the suggested gate, or back to the rule as built
   const choose = async (name: string, gate: 'block' | 'advise' | null) => {
-    if (!data) return;
+    if (!data || saving) return;
     setSaving(name);
     setError(null);
     try {
-      const others = (data.c.overrides ?? []).filter((o) => o.rule !== name);
-      await api.setRules(projectId).fetch({ rules: gate ? [...others, { rule: name, gate }] : others });
+      const others = (stored.current ?? data.c.overrides ?? []).filter((o) => o.rule !== name);
+      const rules = gate ? [...others, { rule: name, gate }] : others;
+      await api.setRules(projectId).fetch({ rules });
+      stored.current = rules;
       setRead((n) => n + 1);
     } catch (e) {
       setError(message(e));
@@ -128,7 +137,8 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
     }
   };
 
-  if (error) return <p className={styles.error}>{error}</p>;
+  // a failed read has nothing to show; a failed save keeps the table, so the choice can be made again
+  if (error && !data) return <p className={styles.error}>{error}</p>;
   if (!data) return <Skeleton className={styles.skeleton} />;
   const { m, c } = data;
   const req = m.requirements_p1;
@@ -165,6 +175,7 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
           <p className={styles.muted}>
             {t('quality_rules_hint', { min: c.threshold.min_labels, lower: pct(c.threshold.min_precision_lower) })}
           </p>
+          {error && <p className={styles.error}>{error}</p>}
           <table className={styles.table}>
             <thead>
               <tr>
@@ -221,7 +232,7 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={saving === r.rule}
+                          disabled={saving !== null}
                           // back to blocking: drop the project's override (the rule blocks as built)
                           onClick={() =>
                             void choose(
@@ -241,7 +252,7 @@ export const QualityView: React.FC<{ projectId: string; t: Text }> = ({ projectI
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={saving === r.rule}
+                          disabled={saving !== null}
                           onClick={() => void choose(r.rule, null)}
                         >
                           {t('quality_reset')}

@@ -14,7 +14,7 @@
  * the first index run the graph is empty, and the view says so.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
@@ -79,6 +79,8 @@ export const GraphView: React.FC<{
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // a failed search, said in every mode (the error above is the centred node's read, in Neighbours)
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [mode, setMode] = useState<GraphMode>('neighbours');
   const [depth, setDepth] = useState(DEPTH.start);
   const [fold, setFold] = useState(true);
@@ -167,18 +169,20 @@ export const GraphView: React.FC<{
     try {
       const r = await api.search(projectId).fetch({ query: query.trim(), limit: 10 });
       setHits(Array.isArray(r.answer) ? r.answer : (r.answer.hits ?? []));
-      setError(null);
+      setSearchError(null);
     } catch (err) {
-      setError(message(err));
+      setSearchError(message(err));
     }
   };
 
   const shown = centred && centred.key === current ? centred : null;
+  const pic = picture && picture.ask === ask ? picture : null;
+  const source = pic?.picture ?? null;
+  // one drawn picture per source and fold: a new object each render would rebuild the canvas and its camera
+  const drawn = useMemo(() => (source ? (fold ? foldSections(source) : source) : null), [source, fold]);
   if (empty) {
     return <p className={styles.muted}>{t('graph_empty')}</p>;
   }
-  const pic = picture && picture.ask === ask ? picture : null;
-  const drawn = pic?.picture ? (fold ? foldSections(pic.picture) : pic.picture) : null;
   const centreKey = current && fold && drawn ? (drawn.nodes.some((n) => n.key === current) ? current : `doc:${documentOf(current) ?? ''}`) : current ?? undefined;
   return (
     <>
@@ -233,6 +237,7 @@ export const GraphView: React.FC<{
           </Button>
         )}
       </form>
+      {searchError && <p className={styles.error}>{searchError}</p>}
       {hits && (
         <div className={styles.hits}>
           {hits.length === 0 && <span className={styles.muted}>{t('nothing')}</span>}

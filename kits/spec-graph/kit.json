@@ -104,6 +104,8 @@
       "GET /studio-spec-graph/v1/findings",
       "GET /studio-spec-graph/v1/runs/{run_id}",
       "GET /studio-spec-graph/v1/calibration",
+      "GET /studio-spec-graph/v1/profile",
+      "GET /studio-spec-graph/v1/rules",
       "POST /studio-spec-graph/v1/graph/search",
       "GET /studio-spec-graph/v1/graph/node",
       "GET /studio-spec-graph/v1/graph/neighbors",
@@ -124,6 +126,9 @@
       "POST /studio-spec-graph/v1/runs/{run_id}/cancel",
       "POST /studio-spec-graph/v1/findings/{fingerprint}/decision",
       "PUT /studio-spec-graph/v1/findings/{fingerprint}/label",
+      "PUT /studio-spec-graph/v1/profile",
+      "PUT /studio-spec-graph/v1/rules",
+      "POST /studio-spec-graph/v1/profile/infer",
       "POST /studio-documents/v1/project-domain-model/findings/{fingerprint}/decision"
     ]
   },
@@ -156,7 +161,10 @@
         "POST /studio-spec-graph/v1/runs",
         "POST /studio-spec-graph/v1/runs/{run_id}/cancel",
         "POST /studio-spec-graph/v1/findings/{fingerprint}/decision",
-        "PUT /studio-spec-graph/v1/findings/{fingerprint}/label"
+        "PUT /studio-spec-graph/v1/findings/{fingerprint}/label",
+        "PUT /studio-spec-graph/v1/profile",
+        "PUT /studio-spec-graph/v1/rules",
+        "POST /studio-spec-graph/v1/profile/infer"
       ]
     }
   ]

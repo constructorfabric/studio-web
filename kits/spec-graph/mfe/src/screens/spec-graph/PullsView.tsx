@@ -109,12 +109,22 @@ export const PullsView: React.FC<{
     };
   }, [api, projectId]);
 
+  // Leaving the view stops following a run here; the review itself goes on in the service.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   /** Follow a model run to its end, showing its stage as it goes. */
   const follow = async (pull: OpenPullRequest, first: Run) => {
     let run = first;
     setPending({ pull, model: true, run });
     for (let i = 0; i < MAX_WAITS && !ended(run); i += 1) {
       run = (await api.run({ projectId, runId: run.id }).fetch({ staleTime: 0 })).run;
+      if (!mounted.current) return;
       setPending({ pull, model: true, run });
     }
     if (run.state !== 'succeeded' || !run.result) {
