@@ -55,5 +55,20 @@
   "build_on_choice_hint": "An environment is chosen on the Build tab, with the plan's parts.",
   "build_open": "Open Build",
   "build_read_failed": "The project's build configuration could not be read.",
-  "build_save_failed": "Could not change where the project builds. {reason}"
+  "build_save_failed": "Could not change where the project builds. {reason}",
+  "kits_title": "Kits",
+  "kits_open": "Open Kits",
+  "kits_from_base": "Platform",
+  "kits_from_organization": "Organization",
+  "kits_from_project": "This project",
+  "kits_tabs": "Adds: {tabs}",
+  "kits_no_tabs": "Adds no tab to a project",
+  "kits_locked_required": "The organization's edition requires it, so it stays on.",
+  "kits_locked_organization": "The organization installed it for all its projects; it is removed under Organization › Kits.",
+  "kits_locked_base": "The platform installed it for every organization.",
+  "kits_turn_on": "Turn {name} on for this project",
+  "kits_turn_off": "Turn {name} off for this project",
+  "kits_change_failed": "Could not change {name}. {reason}",
+  "kits_read_failed": "The project's kits could not be read.",
+  "kits_none": "No kit applies to this project, and none can be installed for it."
 }

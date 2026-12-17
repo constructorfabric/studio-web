@@ -6,7 +6,9 @@
  *   `/studio-organizations/v1/project-settings`);
  * - where its builds run: the organization's CI (`organization_ci`,
  *   ADR-0090) and the project's build configuration (`build_setup`,
- *   `build_setup_configure`, ADR-0089; the Delivery kit's studio-environments).
+ *   `build_setup_configure`, ADR-0089; the Delivery kit's studio-environments);
+ * - the kits that apply to it (`kits_installed`, `kits_catalog`,
+ *   `kit_project_install`, `kit_project_uninstall`: studio-kits).
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
@@ -74,6 +76,49 @@ export interface BuildSetup {
   build_on_default?: string;
 }
 
+/** One installation (`InstalledKitDto`), as Settings reads it. */
+export interface InstalledKit {
+  kit_slug: string;
+  version: string;
+  /** `base` (the platform's), `organization`, or `project` (this project's own). */
+  kind: 'base' | 'organization' | 'project';
+  /**
+   * A kit the organization's edition requires: never turned off. Absent from a
+   * server before editions' required kits (#1222).
+   */
+  required?: boolean;
+  available_in_deployment?: boolean;
+}
+
+/** `GET /studio-kits/v1/installed-kits?project_id=`. */
+export interface InstalledKits {
+  base: InstalledKit[];
+  organization: InstalledKit[];
+  project?: InstalledKit[];
+  effective: InstalledKit[];
+}
+
+/** A screen a kit brings. */
+export interface KitScreen {
+  kind: 'tab' | 'section';
+  level: string;
+  label: string;
+}
+
+/** What Settings reads of a catalogue entry: its name, where it may be installed, the tabs it adds. */
+export interface CatalogKit {
+  slug: string;
+  name: string;
+  /** The levels the kit places screens on; `project` among them makes it installable for one project. */
+  levels?: string[];
+  available_in_deployment?: boolean;
+}
+
+export interface CatalogPage {
+  items: CatalogKit[];
+  details?: { kit: CatalogKit; contents: { screens: KitScreen[]; model?: { tabs: { level: string; label: string }[] } } }[] | null;
+}
+
 const project = (projectId: string) => new URLSearchParams({ project_id: projectId }).toString();
 
 export class ProjectSettingsApiService extends BaseApiService {
@@ -104,6 +149,27 @@ export class ProjectSettingsApiService extends BaseApiService {
     return this.rest.mutation<BuildSetup, BuildConfiguration>(
       'PUT',
       `/studio-environments/v1/build-setup/configuration?${project(projectId)}`
+    );
+  }
+
+  readonly installedKits = this.protocol(RestEndpointProtocol).queryWith<InstalledKits, { projectId: string }>(
+    ({ projectId }) => `/studio-kits/v1/installed-kits?${project(projectId)}`
+  );
+
+  /** The whole catalogue with what each kit brings: the gear pages at 200, and holds far fewer. */
+  readonly kitCatalog = this.protocol(RestEndpointProtocol).query<CatalogPage>('/studio-kits/v1/catalog?limit=200&include=contents');
+
+  installKit(slug: string, projectId: string) {
+    return this.rest.mutation<InstalledKit, Record<string, never>>(
+      'PUT',
+      `/studio-kits/v1/project-kits/${encodeURIComponent(slug)}?${project(projectId)}`
+    );
+  }
+
+  removeKit(slug: string, projectId: string) {
+    return this.rest.mutation<void, void>(
+      'DELETE',
+      `/studio-kits/v1/project-kits/${encodeURIComponent(slug)}?${project(projectId)}`
     );
   }
 

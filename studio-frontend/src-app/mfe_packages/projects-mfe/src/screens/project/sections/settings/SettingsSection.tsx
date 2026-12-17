@@ -2,7 +2,8 @@
  * Project › Settings: one card per setting, each reading and changing it
  * through the route its studio-mcp tool calls (General: `project_settings`;
  * Repositories: `project_sources`; CI and build: `organization_ci`,
- * `build_setup`; the danger zone: deleting the project).
+ * `build_setup`; Kits: `kits_installed`; the danger zone: deleting the
+ * project).
  */
 
 import React from 'react';
@@ -11,6 +12,7 @@ import { SectionSkeleton } from '../../../../components/SectionStates';
 import { GeneralSettings } from './GeneralSettings';
 import { RepositoriesSettings } from './RepositoriesSettings';
 import { CiSettings } from './CiSettings';
+import { KitsSettings } from './KitsSettings';
 import { DangerZone } from './DangerZone';
 import styles from './SettingsSection.module.css';
 
@@ -31,6 +33,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({ projectId, pro
       <GeneralSettings key={projectId} projectId={projectId} onRenamed={onRenamed} />
       <RepositoriesSettings projectId={projectId} />
       <CiSettings projectId={projectId} />
+      <KitsSettings projectId={projectId} />
       <DangerZone key={`danger-${projectId}`} name={projectName} remove={remove} onDeleted={onDeleted} />
     </div>
   );

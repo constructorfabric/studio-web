@@ -55,5 +55,20 @@
   "build_on_choice_hint": "تُختار البيئة في علامة تبويب البناء مع أجزاء الخطة.",
   "build_open": "فتح البناء",
   "build_read_failed": "تعذّرت قراءة إعدادات بناء المشروع.",
-  "build_save_failed": "تعذّر تغيير مكان بناء المشروع. {reason}"
+  "build_save_failed": "تعذّر تغيير مكان بناء المشروع. {reason}",
+  "kits_title": "العُدد",
+  "kits_open": "فتح العُدد",
+  "kits_from_base": "المنصة",
+  "kits_from_organization": "المؤسسة",
+  "kits_from_project": "هذا المشروع",
+  "kits_tabs": "يضيف: {tabs}",
+  "kits_no_tabs": "لا يضيف أي علامة تبويب إلى المشروع",
+  "kits_locked_required": "يتطلبه إصدار المؤسسة، لذا يبقى مفعّلًا.",
+  "kits_locked_organization": "ثبّتته المؤسسة لكل مشاريعها؛ ويُزال من المؤسسة › العُدد.",
+  "kits_locked_base": "ثبّتته المنصة لكل المؤسسات.",
+  "kits_turn_on": "تفعيل {name} لهذا المشروع",
+  "kits_turn_off": "إيقاف {name} لهذا المشروع",
+  "kits_change_failed": "تعذّر تغيير {name}. {reason}",
+  "kits_read_failed": "تعذّرت قراءة عُدد المشروع.",
+  "kits_none": "لا تنطبق أي عدة على هذا المشروع، ولا يمكن تثبيت أي عدة له."
 }
