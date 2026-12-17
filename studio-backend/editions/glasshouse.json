@@ -6,6 +6,11 @@
         "slug": "assistant",
         "version": "^0.1",
         "reason": "Glasshouse guards the vendor's code in prompts and audits every model conversation through the assistant's request hook."
+      },
+      {
+        "slug": "audit",
+        "version": "^0.1",
+        "reason": "Glasshouse guarantees the audit: its store keeps every gear's events in each organization's append-only chain, and without it a gated action is refused and the deployment does not start (ADR-0092)."
       }
     ],
     "default": [
@@ -23,5 +28,8 @@
       "spec-graph",
       "vendor-code"
     ]
-  }
+  },
+  "guarantees": [
+    "audit"
+  ]
 }

@@ -9,7 +9,8 @@
 //!   "kits": {
 //!     "required": [ { "slug": "…", "version": "^0.1", "reason": "…" } ],
 //!     "default":  [ "…" ],
-//!     "optional": [ "…" ] } }
+//!     "optional": [ "…" ] },
+//!   "guarantees": [ "audit" ] }
 //! ```
 //!
 //! - **required**: always on. The composition refuses to start without it
@@ -21,6 +22,11 @@
 //!   remove one its `kit.json` says is `organization_removable` (ADR-0074).
 //! - **optional**: on, but a base kit of no organization until somebody
 //!   installs it (ADR-0068 §7; what `opt_in` in a `kit.json` said before).
+//!
+//! `guarantees` (ADR-0092 D2) names what the core guarantees where the edition
+//! runs, in words of the core's ([`GUARANTEES`]), never a kit's slug: `audit`,
+//! a gated action whose audit event is not kept is refused, and the start
+//! fails with no audit recorder. Absent, the edition guarantees nothing.
 //!
 //! A built-in kit no level of the deployment's edition lists is not part of
 //! it: it does not run. The slugs are data: the core names no kit. A kit's own
@@ -44,12 +50,20 @@ const EDITION_MANIFESTS: [(&str, &str); 2] = [
     ),
 ];
 
+/// The words an edition's `guarantees` may say: what the core guarantees
+/// (ADR-0092 D2).
+pub const GUARANTEES: [&str; 1] = [studio_kit_ports::audit::GUARANTEE];
+
 /// `editions/<edition>.json`, as written.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditionManifest {
     pub edition: String,
     pub kits: EditionKits,
+    /// What the core guarantees where this edition runs, from
+    /// [`GUARANTEES`]; none when absent.
+    #[serde(default)]
+    pub guarantees: Vec<String>,
 }
 
 /// An edition's kits, by level.
@@ -173,6 +187,17 @@ pub(crate) fn read_edition_manifest(
             "{file}: `edition` is `{}`, not the file's `{edition}`",
             m.edition
         ));
+    }
+    let mut said = BTreeSet::new();
+    for word in &m.guarantees {
+        if !GUARANTEES.contains(&word.as_str()) {
+            return Err(format!(
+                "{file}: `{word}` is no guarantee; the guarantees are {GUARANTEES:?}"
+            ));
+        }
+        if !said.insert(word.as_str()) {
+            return Err(format!("{file}: the guarantee `{word}` is said twice"));
+        }
     }
     let listed = m.levels();
     let mut seen = BTreeSet::new();
@@ -317,6 +342,49 @@ pub fn required_kits_for_test(slugs: &[&str]) -> RequiredReset {
         .collect();
     REQUIRED_OVERRIDE.with(|o| *o.borrow_mut() = Some(kits));
     RequiredReset
+}
+
+#[cfg(test)]
+thread_local! {
+    static GUARANTEED_OVERRIDE: std::cell::RefCell<Option<Vec<String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Puts the edition's own guarantees back on this thread when dropped.
+#[cfg(test)]
+pub struct GuaranteesReset;
+
+#[cfg(test)]
+impl Drop for GuaranteesReset {
+    fn drop(&mut self) {
+        GUARANTEED_OVERRIDE.with(|o| *o.borrow_mut() = None);
+    }
+}
+
+/// Use `words` as the deployment's edition's guarantees on this thread until
+/// the answer is dropped (across a current-thread test runtime's awaits too).
+#[cfg(test)]
+pub fn guarantees_for_test(words: &[&str]) -> GuaranteesReset {
+    let words = words.iter().map(|w| (*w).to_owned()).collect();
+    GUARANTEED_OVERRIDE.with(|o| *o.borrow_mut() = Some(words));
+    GuaranteesReset
+}
+
+/// What this deployment's edition guarantees, from its file.
+pub fn guarantees() -> Vec<String> {
+    #[cfg(test)]
+    if let Some(words) = GUARANTEED_OVERRIDE.with(|o| o.borrow().clone()) {
+        return words;
+    }
+    edition_manifest(&super::edition())
+        .map(|m| m.guarantees.clone())
+        .unwrap_or_default()
+}
+
+/// Whether this deployment's edition guarantees `word`: what
+/// `studio_kit_ports::composition::guaranteed` answers.
+pub fn guaranteed(word: &str) -> bool {
+    guarantees().iter().any(|w| w == word)
 }
 
 /// What this deployment's edition says of kit `slug`, when it requires it.

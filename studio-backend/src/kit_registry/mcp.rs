@@ -128,7 +128,8 @@ pub fn tools() -> Vec<Tool> {
                 why), `default` (a base kit of every organization; a deployment may switch it \
                 off) and `optional` (installed only where somebody asks for it). Each kit says \
                 whether this deployment `runs` it. A built-in kit the edition does not list is \
-                not part of it.",
+                not part of it. `guarantees` says what the core guarantees there: `audit`, a gated \
+                action whose audit event is not kept is refused with `AUDIT_UNAVAILABLE`.",
             input_schema: || object(json!({}), &[]),
             effect: Effect::Read,
             experimental: false,

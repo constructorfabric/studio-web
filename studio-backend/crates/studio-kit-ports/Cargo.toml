@@ -63,7 +63,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
-tokio = { version = "1", features = ["sync", "rt", "time"] }
+# `macros`, `net` and `io-util` for this crate's own tests: studio-backend is
+# no workspace, so a path dependency it tests (`cargo test -p
+# studio-kit-ports`) may have no dev-dependencies.
+tokio = { version = "1", features = ["sync", "rt", "time", "macros", "net", "io-util"] }
 tokio-util = "0.7"
 # The kit-runtime port (#1201): a kit function's routes are registered in the
 # OpenAPI registry and its refusals answered as canonical errors, and it is
@@ -75,4 +78,5 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 tracing = "0.1"
 utoipa = "5"
-uuid = { version = "1", features = ["serde", "v4"] }
+# v7: an audit event's id, which sorts by time (ADR-0092 D3).
+uuid = { version = "1", features = ["serde", "v4", "v7"] }

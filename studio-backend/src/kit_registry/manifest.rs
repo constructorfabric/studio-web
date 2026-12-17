@@ -1044,6 +1044,10 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("../../../kits/insight/kit.json"),
     // Its folder is `kits/project-git/` (the studio-git gear).
     include_str!("../../../kits/project-git/kit.json"),
+    // The audit trail (ADR-0092): its gear, studio-audit, is the crate in
+    // `kits/audit/backend/` (audit-kit), the recorder the core's guarantee
+    // needs. Required in Glasshouse, a base kit in Studio.
+    include_str!("../../../kits/audit/kit.json"),
 ];
 
 /// Each built-in `kit.json` with its slug, in [`BUILTIN_MANIFESTS`]' order,

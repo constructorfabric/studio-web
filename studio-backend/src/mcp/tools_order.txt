@@ -181,5 +181,6 @@ studio-kits mna_findings
 studio-kits mna_finding_upsert
 studio-kits mna_risks
 studio-kits mna_risk_upsert
+studio-audit audit_status
 studio-theia ide_agent_ask
 studio-theia ide_agent_wait

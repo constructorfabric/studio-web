@@ -785,6 +785,21 @@ gears:
         acquire_timeout: "10s"
         idle_timeout: "5m"
 
+  # ── studio-audit (the audit trail, ADR-0092) ──
+  # The audit kit's store: each organization's append-only chain of events,
+  # `studio_audit` on the compose server, created by `backend-bootstrap` from
+  # docker.yaml like the databases above. Two connections: a gated action's
+  # write and the buffer's flush.
+  studio-audit:
+    database:
+      server: "pg_main"
+      dbname: "studio_audit"
+      pool:
+        max_conns: 2
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+
   graph-storage:
     database:
       server: "pg_main"

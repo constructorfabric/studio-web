@@ -170,6 +170,7 @@ them, `vendor-code`, started).
 
 - `mna` and `org-reports` in Glasshouse: yes or no.
 - Whether `audit` is also `studio`.
+  [ADR-0092](adr/0092-the-core-guarantees-the-audit-and-the-audit-kit-keeps-it.md) (proposed) answers: the core guarantees the audit, the `audit` kit keeps it, `glasshouse` requires it and `studio` lists it as default (design and steps: `docs/design/studio-kits.md` §3.26).
 
 ## User stories: the first walk (2026-11-27)
 

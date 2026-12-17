@@ -317,7 +317,9 @@ ports version), Delivery's studio-environments with its Kubernetes connector plu
 (`kits/delivery/`, `delivery-kit`, on the builds, path, product, registry and inbox
 ports of the unreleased ports version) and Spec mapping's studio-spec-mapping
 (`kits/spec-mapping/`, `spec-mapping-kit`, on the catalogue, document-capability and
-reading-hook ports of the unreleased ports version) (#1201).
+reading-hook ports of the unreleased ports version) (#1201); the Audit kit's studio-audit
+(`kits/audit/`, `audit-kit`, the recorder of the audit port, ADR-0092) is a crate on the
+ports from its start.
 `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; `shell-sdk-v0.1.0` was cut before
 the shell SDK package existed and published only `studio-mfe-shared` and
 `studio-frontx-template-shell`, so `shell-sdk-v0.1.1`, which CI tags when its bump merges, is the

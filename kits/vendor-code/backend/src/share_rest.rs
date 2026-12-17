@@ -23,7 +23,7 @@ use toolkit::client_hub::ClientScope;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::AuditRecorder;
+use studio_kit_ports::audit::Audit;
 use studio_kit_ports::git::GitSpaces;
 use studio_kit_ports::mcp::api_as;
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
@@ -81,7 +81,7 @@ fn ports(st: &State, headers: &HeaderMap) -> Result<Ports, CanonicalError> {
         directory: hub
             .get::<dyn OrganizationDirectory>()
             .map_err(|_| unavailable("organizations are not available in this deployment"))?,
-        audit: hub.get::<dyn AuditRecorder>().ok(),
+        audit: Audit::new(Arc::clone(hub)),
         artifacts: Arc::new(CallerArtifacts {
             api: api_as(headers.get(axum::http::header::AUTHORIZATION).cloned()),
             sources: hub.get::<dyn ProjectSources>().ok(),
@@ -915,7 +915,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
              parts given (repositories, `specifications`, and `dependency-map` where the \
              dependency-map kit answers for the project, 400 `PART_NOT_OFFERED` otherwise). The \
              invitation reaches the company's owners' Inbox. Nothing is copied until a version is \
-             published.",
+             published. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the step (ADR-0092): nothing changed.",
         )
         .tag("StudioVendorCode")
         .authenticated()
@@ -928,6 +930,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::get("/studio-vendor-code/v1/shares")
@@ -1013,7 +1016,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
              `vendor_code.snapshot` run into the company organization's Git space (or the \
              repository the part names while the company has none). Answers 202 with the version \
              `publishing`; it becomes `published` when every part is copied, `failed` when one is \
-             not, and does not change after. One version at a time (400 `VERSION_PUBLISHING`); refused after revoke (400 `SHARE_REVOKED`).",
+             not, and does not change after. One version at a time (400 `VERSION_PUBLISHING`); refused after revoke (400 `SHARE_REVOKED`). \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the step (ADR-0092): nothing changed.",
         )
         .tag("StudioVendorCode")
         .authenticated()
@@ -1031,6 +1036,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::get("/studio-vendor-code/v1/shares/{share_id}/versions")
@@ -1071,7 +1077,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .summary("Revoke a project share")
         .description(
             "No version is published after; a pending invitation leaves the company's Inbox. \
-             What the company already received stays with it (ADR-0086 §7). Vendor side only.",
+             What the company already received stays with it (ADR-0086 §7). Vendor side only. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the step (ADR-0092): nothing changed.",
         )
         .tag("StudioVendorCode")
         .authenticated()
@@ -1085,6 +1093,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/accept")
@@ -1093,7 +1102,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .description(
             "An owner of the company organization accepts an invited share (403 `NOT_AN_OWNER` \
              for anybody else; 400 `SHARE_ANSWERED` or `SHARE_REVOKED` once it was answered or revoked). The linked \"Work on vendor \
-             code\" project is made by the company side's step (#1216).",
+             code\" project is made by the company side's step (#1216). \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the step (ADR-0092): nothing changed.",
         )
         .tag("StudioVendorCode")
         .authenticated()
@@ -1107,6 +1118,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/decline")

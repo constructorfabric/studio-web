@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::{AuditEvent, AuditRecorder};
+use studio_kit_ports::audit::{Audit as AuditHandle, AuditEvent, AuditRecorder, Outcome};
 use studio_kit_ports::git::{GitConnection, GitSpace, GitSpaces};
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::project::{
@@ -245,7 +245,7 @@ fn world(map: bool, space: bool) -> World {
             records: records.clone(),
             vendors: Arc::new(Vendors),
             directory: Arc::new(Directory),
-            audit: Some(audit.clone()),
+            audit: AuditHandle::fixed(audit.clone()),
             artifacts: Arc::new(Parts {
                 map,
                 broken: HashSet::new(),
@@ -329,12 +329,58 @@ async fn a_vendor_starts_a_share_and_the_company_owner_finds_the_invitation() {
     assert_eq!(seen, Seen::Company);
     let (_, seen) = w.ports.find(&vendor(), share.id, None).await.unwrap();
     assert_eq!(seen, Seen::Vendor);
-    assert_eq!(actions(&w), ["project_share.started"]);
-    let event = &w.audit.0.lock().unwrap()[0];
+    // Written ahead, then done (ADR-0092 D6).
+    assert_eq!(
+        actions(&w),
+        ["project_share.started", "project_share.started"]
+    );
+    let events = w.audit.0.lock().unwrap().clone();
+    assert_eq!(
+        events.iter().map(|e| e.outcome).collect::<Vec<_>>(),
+        [Outcome::Attempted, Outcome::Done]
+    );
+    assert_eq!(events[1].refers_to, Some(events[0].id));
+    let event = &events[0];
     assert_eq!(event.actor, VENDOR_MEMBER);
     assert_eq!(event.tenant, VENDOR);
     assert_eq!(event.detail["company_organization_id"], json!(COMPANY));
     assert_eq!(event.detail["share_id"], json!(share.id));
+    // The company reads the vendor's step too.
+    assert_eq!(event.parties, [COMPANY]);
+}
+
+/// Fails every event: the audit's store is down.
+struct Down;
+
+#[async_trait]
+impl AuditRecorder for Down {
+    async fn record(&self, _ctx: &SecurityContext, _: Vec<AuditEvent>) -> anyhow::Result<()> {
+        anyhow::bail!("the audit store is down")
+    }
+}
+
+/// ADR-0092 D2: under the guarantee a share whose start is not kept is not
+/// started, and says why; without it the share starts.
+#[tokio::test]
+async fn a_share_the_guaranteed_audit_cannot_keep_is_not_started() {
+    let mut w = world(false, true);
+    w.ports.audit = AuditHandle::fixed(Arc::new(Down)).guaranteed(true);
+    let refused = w
+        .ports
+        .start(&vendor(), PROJECT, COMPANY, vec![specs()])
+        .await;
+    let Err(Denied::Unavailable(why)) = refused else {
+        panic!("not refused for the audit");
+    };
+    assert!(why.starts_with("AUDIT_UNAVAILABLE"), "{why}");
+    assert!(w.ports.received(&owner(), None).await.unwrap().is_empty());
+
+    w.ports.audit = AuditHandle::fixed(Arc::new(Down)).guaranteed(false);
+    w.ports
+        .start(&vendor(), PROJECT, COMPANY, vec![specs()])
+        .await
+        .unwrap();
+    assert_eq!(w.ports.received(&owner(), None).await.unwrap().len(), 1);
 }
 
 #[tokio::test]

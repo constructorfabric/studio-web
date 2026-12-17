@@ -1,0 +1,70 @@
+# The audit kit's backend: studio-audit, the store that keeps the events
+# every gear writes through the audit port (ADR-0092 D7, D8, D17).
+#
+# A crate of its own, as the other kits' are: it depends on the kits' ports
+# (`studio-kit-ports`) and on external crates only, never on
+# cf-studio-backend. The Studio backend links it by path
+# (studio-backend/Cargo.toml, src/registered_gears.rs), in process (ADR-0077
+# Amendment 2 decision 11): it fills a ClientHub port, the recorder, which
+# the core's guarantee needs at boot (ADR-0092 D2). A path dependency that is
+# not a workspace member gets no dev-dependencies resolved, so what its tests
+# use is a dependency here; its tests on PostgreSQL take a throwaway server
+# behind `test-support`, which the Studio backend turns on (as the delivery
+# kit's).
+[package]
+name = "audit-kit"
+description = "Constructor Studio audit kit: the append-only store of the audit's events, a hash chain per organization, and the recorder that fills the audit port"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "audit_kit"
+doctest = false
+
+[features]
+# The store tests' throwaway PostgreSQL (`src/test_pg.rs`). Cargo takes no
+# `--features` for a package outside the workspace, so the Studio backend
+# turns it on from its dev-dependencies.
+test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+# The chain (ADR-0092 D8): SHA-256 over the previous hash and the event.
+hex = "0.4"
+inventory = "0.3"
+sha2 = "0.10"
+# The store, on the gear's own database: entities and migrations as the
+# core's gears write them (the same features as studio-backend's).
+sea-orm = { version = "2.0", default-features = false, features = [
+    "runtime-tokio",
+    "with-uuid",
+    "with-time",
+    "with-json",
+    "macros",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
+tokio-util = "0.7"
+tracing = "0.1"
+utoipa = "5"
+uuid = { version = "1", features = ["serde", "v4", "v7"] }
+
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+
+# `test-support` only: one PostgreSQL per test process (`src/test_pg.rs`).
+testcontainers = { version = "0.23", optional = true }
+testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
+libc = { version = "0.2", optional = true }
+tokio-postgres = { version = "0.7", optional = true }

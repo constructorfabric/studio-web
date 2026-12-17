@@ -66,6 +66,11 @@ fn refused(refusal: Refusal) -> CanonicalError {
                 "TERMS_VERSION_STALE",
             )
             .create(),
+        // ADR-0092 D2: the edition guarantees the audit and the change's
+        // event was not kept, so nothing changed.
+        Refusal::AuditUnavailable(unavailable) => CanonicalError::service_unavailable()
+            .with_detail(unavailable.detail())
+            .create(),
         Refusal::Internal(e) => internal(&e),
     }
 }
@@ -519,7 +524,9 @@ pub fn register_routes(
             .summary("Give a person exactly these platform roles")
             .description(
                 "Replaces the person's platform roles; `[]` takes every one. For a platform \
-                 administrator. Audited.",
+                 administrator. Audited. \
+                 503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could \
+                 not keep the change (ADR-0092): nothing changed.",
             )
             .tag("StudioUser")
             .authenticated()
@@ -579,7 +586,9 @@ pub fn register_routes(
             .summary("Grant a platform resource to an organization")
             .description(
                 "`(kind, resource, organization)`; granting it again answers the first grant. \
-                 For a platform administrator or an account manager. Audited.",
+                 For a platform administrator or an account manager. Audited. \
+                 503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could \
+                 not keep the change (ADR-0092): nothing changed.",
             )
             .tag("StudioUser")
             .authenticated()
@@ -601,7 +610,9 @@ pub fn register_routes(
             .summary("Take a grant back")
             .description(
                 "For a platform administrator or an account manager. The audit keeps that it \
-                 existed.",
+                 existed. \
+                 503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could \
+                 not keep the change (ADR-0092): nothing changed.",
             )
             .tag("StudioUser")
             .authenticated()
@@ -644,7 +655,9 @@ pub fn register_routes(
             .description(
                 "Each publication is a new version; nothing is edited in place. Everybody the \
                  audience covers has the new version pending until they accept it. For a \
-                 platform administrator or an operator. Audited.",
+                 platform administrator or an operator. Audited. \
+                 503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could \
+                 not keep the change (ADR-0092): nothing changed.",
             )
             .tag("StudioUser")
             .authenticated()
@@ -691,7 +704,9 @@ pub fn register_routes(
             .description(
                 "Only the latest version is accepted; an older one answers \
                  `TERMS_VERSION_STALE` with the latest. For a member of the organization the \
-                 audience applies to. Audited.",
+                 audience applies to. Audited. \
+                 503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could \
+                 not keep the change (ADR-0092): nothing changed.",
             )
             .tag("StudioUser")
             .authenticated()

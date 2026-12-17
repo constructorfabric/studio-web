@@ -47,6 +47,10 @@ pub struct KitEditionDto {
     /// edition and does not run.
     pub kits: Vec<KitEditionKitDto>,
     pub total: u32,
+    /// What the core guarantees where this edition runs, as its file says
+    /// (ADR-0092 D2): `audit`, a gated action whose audit event is not kept
+    /// is refused with `AUDIT_UNAVAILABLE`. Empty: nothing guaranteed.
+    pub guarantees: Vec<String>,
 }
 
 /// The edition `edition`'s kit set, each kit's state read through `runs`.
@@ -84,6 +88,7 @@ pub(crate) fn edition_dto(
             .collect(),
         total: u32::try_from(kits.len()).unwrap_or(u32::MAX),
         kits,
+        guarantees: manifest.guarantees.clone(),
     })
 }
 
@@ -105,7 +110,8 @@ pub(super) fn register_edition_route(router: Router, openapi: &dyn OpenApiRegist
              `default` (a base kit of every organization; a deployment may switch it off) or \
              `optional` (installed only where somebody asks for it). `runs` says whether this \
              deployment runs the kit. A built-in kit the edition does not list is not part of \
-             it.",
+             it. `guarantees` is what the core guarantees there (ADR-0092): `audit`, a gated \
+             action whose audit event is not kept is refused with `AUDIT_UNAVAILABLE`.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -134,6 +140,12 @@ mod tests {
         assert_eq!(dto.edition, "glasshouse");
         assert_eq!(dto.levels, ["required", "default", "optional"]);
         assert_eq!(dto.total as usize, dto.kits.len());
+        assert_eq!(
+            dto.guarantees,
+            composition::edition_manifest(composition::EDITION_GLASSHOUSE)
+                .unwrap()
+                .guarantees
+        );
         let assistant = &dto.kits[0];
         assert_eq!(
             (assistant.slug.as_str(), assistant.level.as_str()),
@@ -166,6 +178,7 @@ mod tests {
     fn studio_requires_nothing_and_lists_its_optional_kits() {
         let dto = edition_dto(composition::EDITION_STUDIO, &|_| true).unwrap();
         assert!(dto.kits.iter().all(|k| k.level != "required"));
+        assert!(dto.guarantees.is_empty(), "Studio guarantees nothing");
         assert!(
             dto.kits
                 .iter()

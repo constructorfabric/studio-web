@@ -4,6 +4,7 @@
     "required": [],
     "default": [
       "assistant",
+      "audit",
       "components",
       "delivery",
       "dependency-map",

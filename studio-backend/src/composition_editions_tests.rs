@@ -37,16 +37,25 @@ fn every_edition_has_a_file_that_reads() {
     assert!(required_kits_of(EDITION_STUDIO).unwrap().is_empty());
 }
 
-/// The issue's first box: Glasshouse names the kit its protection goes
-/// through, with the reason a refusal shows.
+/// The issue's first box: Glasshouse names the kits its protection goes
+/// through, each with the reason a refusal shows; the audit's kit with the
+/// guarantee it keeps (ADR-0092).
 #[test]
 fn glasshouse_requires_the_kit_its_protection_goes_through() {
     let required = required_kits_of(EDITION_GLASSHOUSE).unwrap();
     assert_eq!(
         required.iter().map(|r| r.slug.as_str()).collect::<Vec<_>>(),
-        ["assistant"]
+        ["assistant", "audit"]
     );
-    assert!(required[0].reason.as_deref().is_some_and(|r| !r.is_empty()));
+    assert!(
+        required
+            .iter()
+            .all(|r| r.reason.as_deref().is_some_and(|r| !r.is_empty()))
+    );
+    assert_eq!(
+        edition_manifest(EDITION_GLASSHOUSE).unwrap().guarantees,
+        [studio_kit_ports::audit::GUARANTEE]
+    );
 }
 
 #[test]
@@ -76,6 +85,39 @@ fn the_levels_and_a_required_kit_s_range_are_read() {
             .slugs()
             .is_empty()
     );
+}
+
+/// ADR-0092 D2: an edition's file says what the core guarantees there; a
+/// file that says nothing guarantees nothing.
+#[test]
+fn the_guarantees_are_read_and_absent_is_none() {
+    let m = read(json!({ "edition": "glasshouse", "kits": {}, "guarantees": ["audit"] })).unwrap();
+    assert_eq!(m.guarantees, ["audit"]);
+    let m = read(json!({ "edition": "glasshouse", "kits": {} })).unwrap();
+    assert!(m.guarantees.is_empty());
+    assert_eq!(GUARANTEES, [studio_kit_ports::audit::GUARANTEE]);
+}
+
+/// Studio guarantees nothing; the deployment's answer follows its edition's
+/// file, and a test may say otherwise.
+#[test]
+fn the_deployment_is_guaranteed_what_its_edition_says() {
+    assert!(
+        edition_manifest(EDITION_STUDIO)
+            .unwrap()
+            .guarantees
+            .is_empty()
+    );
+    for edition in EDITIONS {
+        let _e = edition_for_test(edition);
+        let said = edition_manifest(edition).unwrap().guarantees.clone();
+        assert_eq!(guarantees(), said, "{edition}");
+        assert_eq!(guaranteed("audit"), said.iter().any(|w| w == "audit"));
+    }
+    let _g = guarantees_for_test(&["audit"]);
+    assert!(guaranteed("audit"));
+    // And the ports answer the same, through the core's submission.
+    assert!(studio_kit_ports::composition::guaranteed("audit"));
 }
 
 #[test]
@@ -128,6 +170,19 @@ fn a_file_that_says_something_wrong_is_refused_saying_what() {
             json!({ "edition": "glasshouse",
                 "kits": { "required": [{ "slug": "guard", "version": "^0.1" }] } }),
             "outside the required",
+        ),
+        // ADR-0092 D2: a guarantee is a word of the core's, said once.
+        (
+            json!({ "edition": "glasshouse", "kits": {}, "guarantees": ["guard"] }),
+            "no guarantee",
+        ),
+        (
+            json!({ "edition": "glasshouse", "kits": {}, "guarantees": ["audit", "audit"] }),
+            "said twice",
+        ),
+        (
+            json!({ "edition": "glasshouse", "kits": {}, "guarantees": "audit" }),
+            "does not read",
         ),
     ];
     for (body, says) in cases {
@@ -190,6 +245,7 @@ fn glasshouse_does_not_start_without_its_required_kit() {
         json!({ "edition": "glasshouse", "disabled": "ide, assistant" }),
         json!({ "edition": "glasshouse", "enabled": ["ide"] }),
         json!({ "edition": "glasshouse", "enabled": "none" }),
+        json!({ "edition": "glasshouse", "enabled": ["ide", "audit"] }),
     ] {
         let err = from_vendor(Some(&vendor(kits.clone()))).unwrap_err();
         let said = err.to_string();
@@ -198,11 +254,18 @@ fn glasshouse_does_not_start_without_its_required_kit() {
             "{kits}: {said}"
         );
     }
-    // With it, and in Studio without it, the start goes on.
+    // The audit's kit likewise (ADR-0092): its guarantee needs its recorder.
+    let err = from_vendor(Some(&vendor(
+        json!({ "edition": "glasshouse", "disabled": ["audit"] }),
+    )))
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("audit") && err.contains("glasshouse"), "{err}");
+    // With them, and in Studio without them, the start goes on.
     assert!(from_vendor(Some(&vendor(json!({ "edition": "glasshouse" })))).is_ok());
     assert!(
         from_vendor(Some(&vendor(
-            json!({ "edition": "glasshouse", "enabled": ["ide", "assistant"] })
+            json!({ "edition": "glasshouse", "enabled": ["ide", "assistant", "audit"] })
         )))
         .is_ok()
     );

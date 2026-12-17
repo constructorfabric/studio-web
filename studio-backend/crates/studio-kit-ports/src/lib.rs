@@ -7,8 +7,11 @@
 //! - [`access`]: a service identity a gear vouches for in the PDP
 //!   ([`access::ServiceRule`]), and the metadata types only a gear writes
 //!   ([`access::GearHeldMetadata`]);
-//! - [`audit`]: who did what ([`audit::AuditEvent`]), kept by the audit
-//!   kit's [`audit::AuditRecorder`];
+//! - [`audit`]: who did what ([`audit::AuditEvent`]), written through one
+//!   handle ([`audit::Audit`]) as each gear's catalogue declares it
+//!   ([`audit::AuditAction`]), with what the request said
+//!   ([`audit::RequestFacts`]), and kept by the audit kit's
+//!   [`audit::AuditRecorder`];
 //! - [`builds`]: a project's build records ([`builds::BuildRecords`],
 //!   [`builds::BuildRecord`]), kept by the delivery kit, and a pipeline's
 //!   published images handed to it ([`builds::record_published`]);
@@ -35,8 +38,9 @@
 //!   and the model-provider keys a caller reaches through AI connections
 //!   ([`connectors::ModelKeys`]), and every tenant's connections as a kit
 //!   reads and checks them ([`connectors::ConnectionCatalog`]);
-//! - [`gate`]: the installation's trusted-device check on a gear's API
-//!   ([`gate::gate_api`]);
+//! - [`gate`]: the layer on a gear's API ([`gate::gate_api`]): the
+//!   installation's trusted-device check and the request's facts the audit
+//!   reads;
 //! - [`events`]: a studio event ([`events::StudioEvent`]) and the
 //!   `studio-events` channel it is published on
 //!   ([`events::StudioEventPublisher`]);
@@ -91,7 +95,8 @@
 //!   projects ([`org::ProjectsOf`]), who may administer it, or the
 //!   platform ([`org::OrgAuthority`]), who is in it
 //!   ([`org::OrganizationRoster`]), whose a confirmed external identity
-//!   is ([`org::AliasResolver`]) and the person behind a caller
+//!   is ([`org::AliasResolver`]), the organization a tenant belongs to
+//!   ([`org::OrganizationOf`]) and the person behind a caller
 //!   ([`org::PersonResolver`]);
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
