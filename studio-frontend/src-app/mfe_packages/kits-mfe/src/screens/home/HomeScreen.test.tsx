@@ -551,6 +551,42 @@ describe('Platform › Kits: the platform shelf (#1156)', () => {
     expect(ops.querySelector('[data-shelf-remove]')).toBeNull();
   });
 
+  it('marks a kit the edition requires and offers no removal of it, saying why (#1222)', async () => {
+    useApiQueryMock.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        total: 2,
+        items: [SDLC, { ...OPS, required_by_edition: 'glasshouse' }],
+        details: [SDLC_DETAIL, OPS_DETAIL],
+      },
+      refetch: catalogRefetch,
+    });
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [
+        { kit_slug: 'sdlc', version: SDLC.default_version, shelf: 'builtin', kind: 'base', by_default: true },
+        {
+          kit_slug: 'ops',
+          version: OPS.default_version,
+          shelf: 'platform',
+          kind: 'base',
+          by_default: false,
+          required_by_edition: 'glasshouse',
+        },
+      ],
+    });
+    renderPlatform();
+    const ops = await rowOf('Ops');
+    const sdlc = await rowOf('SDLC');
+    const remove = await within(ops).findByRole('button', { name: 'remove_base' });
+    expect((remove as HTMLButtonElement).disabled).toBe(true);
+    expect(remove.getAttribute('title')).toBe('required_by_edition_reason');
+    expect(ops.querySelector('[data-kit-required-by-edition]')?.textContent).toBe('required_by_edition');
+    expect(sdlc.querySelector('[data-kit-required-by-edition]')).toBeNull();
+    expect((within(sdlc).getByRole('button', { name: 'remove_base' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('shows the refusal the gear answers', async () => {
     refreshShelfKitMock.mockRejectedValue(new Error('the repository cannot be read'));
     renderPlatform();

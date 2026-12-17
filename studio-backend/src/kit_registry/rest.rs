@@ -11,8 +11,8 @@ use uuid::Uuid;
 use super::bundles::{KitBundles, KitMfeManifest};
 use super::contents::{KitDetail, KitNamed};
 use super::installed::{
-    BASE_KIT, InstalledKit, KIT_REQUIRED_BY, KIT_REQUIRES_KIT, KitInstaller, NOT_A_PROJECT_KIT,
-    ORGANIZATION_KIT, Refusal,
+    BASE_KIT, InstalledKit, KIT_REQUIRED_BY, KIT_REQUIRED_BY_EDITION, KIT_REQUIRES_KIT,
+    KitInstaller, NOT_A_PROJECT_KIT, ORGANIZATION_KIT, Refusal,
 };
 use super::models::{KIT_MODEL_CONFLICT, MODEL_KIT_NOT_FOR_PROJECT};
 use super::service::{
@@ -75,6 +75,10 @@ pub struct KitDto {
     /// gears start nothing and its routes answer `KIT_NOT_INSTALLED`, so it
     /// cannot be used or installed here. Every other kit is `true`.
     pub available_in_deployment: bool,
+    /// The edition this deployment runs, when it cannot run without the kit
+    /// (#1222, `editions/<edition>.json`): such a kit is not uninstalled
+    /// (`KIT_REQUIRED_BY_EDITION`). Null for every other kit.
+    pub required_by_edition: Option<String>,
 }
 
 /// A catalogue entry for a caller in `org`, with where its bundled icon is
@@ -539,6 +543,7 @@ impl From<KitDescriptor> for KitDto {
         let available_in_deployment = crate::composition::kit_available(&value.slug);
         Self {
             available_in_deployment,
+            required_by_edition: crate::composition::required_by_edition(&value.slug),
             kind: kind.kind.to_owned(),
             brings: kind.brings.iter().map(|b| (*b).to_owned()).collect(),
             slug: value.slug,
@@ -808,6 +813,9 @@ pub struct InstalledKitDto {
     /// `KitDto.available_in_deployment`: `false` for a kit the deployment's
     /// composition switched off, whose screens the shell does not show.
     pub available_in_deployment: bool,
+    /// As `KitDto.required_by_edition`: the edition that cannot run without
+    /// the kit, which is then not uninstalled; null otherwise.
+    pub required_by_edition: Option<String>,
 }
 
 /// A retired kit slug a document named, and what it is now (ADR-0071 §8).
@@ -926,6 +934,7 @@ impl From<InstalledKit> for InstalledKitDto {
         Self {
             removable_by_organization,
             available_in_deployment: crate::composition::kit_available(&value.kit_slug),
+            required_by_edition: crate::composition::required_by_edition(&value.kit_slug),
             kit_slug: value.kit_slug,
             version: value.version,
             shelf: value.shelf,
@@ -1114,6 +1123,24 @@ pub fn refused(refusal: Refusal) -> CanonicalError {
                 .collect(),
             KIT_REQUIRED_BY,
         ),
+        // The edition as the subject (#1222): no kit a client could
+        // uninstall first lifts it.
+        Refusal::RequiredByEdition {
+            kit,
+            edition,
+            reason,
+        } => KitRegistryError::failed_precondition()
+            .with_precondition_violation(
+                edition.clone(),
+                match reason {
+                    Some(why) => format!(
+                        "the {edition} edition requires `{kit}`, so it stays installed: {why}"
+                    ),
+                    None => format!("the {edition} edition requires `{kit}`, so it stays installed"),
+                },
+                KIT_REQUIRED_BY_EDITION,
+            )
+            .create(),
         Refusal::Precondition(subject, detail, kind) => KitRegistryError::failed_precondition()
             .with_precondition_violation(subject, detail, kind)
             .create(),

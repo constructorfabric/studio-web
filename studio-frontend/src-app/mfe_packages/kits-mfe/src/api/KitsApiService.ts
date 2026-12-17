@@ -44,6 +44,11 @@ export interface CatalogKit {
    * from a backend before it: it runs.
    */
   available_in_deployment?: boolean;
+  /**
+   * The edition this deployment runs, when it cannot run without the kit (#1222): such a kit is
+   * not removed (`KIT_REQUIRED_BY_EDITION`). Null or absent for every other kit.
+   */
+  required_by_edition?: string | null;
 }
 
 /** The kit types, strongest first. */
@@ -83,6 +88,8 @@ export interface InstalledKit {
   removable_by_organization?: boolean;
   /** Whether this deployment runs the kit (ADR-0079 §5), as `CatalogKit.available_in_deployment`. */
   available_in_deployment?: boolean;
+  /** As `CatalogKit.required_by_edition`: the edition that cannot run without the kit. */
+  required_by_edition?: string | null;
 }
 
 export interface InstalledKits {

@@ -638,3 +638,75 @@ async fn a_platform_kits_screens_are_served_under_one_grant_to_every_organizatio
     assert_eq!(file.status(), 200);
     assert_eq!(file.text().await.unwrap(), MFE_MANIFEST);
 }
+
+/// #1222: over REST (and so through `kit_base_uninstall`, which calls it),
+/// a kit the deployment's edition requires is not removed, the refusal names
+/// the edition, and the catalogue and the installed list say which kit it is.
+#[tokio::test]
+async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
+    let _glasshouse = crate::composition::edition_for_test("glasshouse");
+    let stand = Stand::new();
+    let http = reqwest::Client::new();
+    let platform = stand
+        .serve_as(caller(PLATFORM_ADMIN, PLATFORM_TENANT))
+        .await;
+    let refused = http
+        .delete(format!("{platform}/studio-kits/v1/base-kits/assistant"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), 400);
+    let body: Value = refused.json().await.unwrap();
+    assert_eq!(
+        violations(&body),
+        [(
+            "KIT_REQUIRED_BY_EDITION".to_owned(),
+            "glasshouse".to_owned()
+        )],
+        "{body}"
+    );
+    assert!(body.to_string().contains("`assistant`"), "{body}");
+
+    let org = stand.serve_as(caller(ADMIN, ORG)).await;
+    let installed: Value = http
+        .get(format!("{org}/studio-kits/v1/installed-kits"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for kit in installed["base"].as_array().unwrap() {
+        let expected = if kit["kit_slug"] == "assistant" {
+            json!("glasshouse")
+        } else {
+            Value::Null
+        };
+        assert_eq!(kit["required_by_edition"], expected, "{kit}");
+    }
+    assert!(
+        installed["base"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["kit_slug"] == "assistant")
+    );
+    let catalog: Value = http
+        .get(format!(
+            "{org}/studio-kits/v1/catalog?shelf=builtin&limit=100"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let marked: Vec<&str> = catalog["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|k| !k["required_by_edition"].is_null())
+        .map(|k| k["slug"].as_str().unwrap())
+        .collect();
+    assert_eq!(marked, ["assistant"], "{catalog}");
+}

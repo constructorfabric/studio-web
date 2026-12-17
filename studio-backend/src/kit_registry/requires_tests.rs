@@ -322,3 +322,60 @@ async fn uninstalling_a_kit_another_still_needs_is_refused_naming_it() {
         Err(Refusal::RequiresKits { .. })
     ));
 }
+
+/// #1222: a kit the deployment's edition requires is not uninstalled, as a
+/// base kit nor by an organization for itself, and the refusal names the
+/// edition and its reason; in another edition the same uninstalls go.
+#[tokio::test]
+async fn uninstalling_a_kit_the_edition_requires_is_refused_naming_the_edition() {
+    let installer = installer();
+    let platform = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    let admin = caller(ORG_ADMIN, ORG);
+    {
+        let _glasshouse = crate::composition::edition_for_test("glasshouse");
+        match installer.uninstall_base(&platform, "assistant").await {
+            Err(Refusal::RequiredByEdition {
+                kit,
+                edition,
+                reason,
+            }) => {
+                assert_eq!(kit, "assistant");
+                assert_eq!(edition, "glasshouse");
+                assert!(reason.is_some_and(|r| !r.is_empty()));
+            }
+            other => panic!("{other:?}"),
+        }
+        let installed = installer.installed(&admin, ORG).await.unwrap();
+        assert!(installed.base.iter().any(|k| k.kit_slug == "assistant"));
+    }
+    // A base kit an organization may remove for itself (ADR-0074), once the
+    // edition requires it.
+    {
+        let _required = crate::composition::required_kits_for_test(&["gitea"]);
+        assert!(matches!(
+            installer.uninstall_for_organization(&admin, ORG, "gitea").await,
+            Err(Refusal::RequiredByEdition { ref kit, .. }) if kit == "gitea"
+        ));
+        // Its own record of a kit that stays a base kit may go: the kit
+        // still applies.
+        installer
+            .install_for_organization(&admin, ORG, "gitea", None)
+            .await
+            .unwrap();
+        installer
+            .uninstall_for_organization(&admin, ORG, "gitea")
+            .await
+            .unwrap();
+        let installed = installer.installed(&admin, ORG).await.unwrap();
+        assert!(installed.effective.iter().any(|k| k.kit_slug == "gitea"));
+    }
+    // Studio requires neither.
+    installer
+        .uninstall_for_organization(&admin, ORG, "gitea")
+        .await
+        .unwrap();
+    installer
+        .uninstall_base(&platform, "assistant")
+        .await
+        .unwrap();
+}

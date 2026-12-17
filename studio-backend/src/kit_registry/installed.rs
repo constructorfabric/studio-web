@@ -215,6 +215,14 @@ pub enum Refusal {
         kit: String,
         by: Vec<String>,
     },
+    /// 400 `failed_precondition` (`KIT_REQUIRED_BY_EDITION`): the edition
+    /// this deployment runs cannot run without the kit being uninstalled
+    /// (#1222): `kit`, the `edition`, and the manifest's `reason`.
+    RequiredByEdition {
+        kit: String,
+        edition: String,
+        reason: Option<String>,
+    },
     Internal(anyhow::Error),
 }
 
@@ -281,6 +289,9 @@ impl std::fmt::Display for Refusal {
             Self::RequiredBy { kit, by } => {
                 write!(f, "{} still require `{kit}`", by.join(", "))
             }
+            Self::RequiredByEdition { kit, edition, .. } => {
+                write!(f, "the {edition} edition requires `{kit}`")
+            }
             Self::Internal(error) => write!(f, "{error:#}"),
         }
     }
@@ -302,6 +313,9 @@ pub const KIT_REQUIRES_KIT: &str = "KIT_REQUIRES_KIT";
 /// The `failed_precondition` kind for uninstalling a kit another kit that
 /// still applies requires (ADR-0071 §5).
 pub const KIT_REQUIRED_BY: &str = "KIT_REQUIRED_BY";
+/// The `failed_precondition` kind for uninstalling a kit the deployment's
+/// edition requires (#1222, `crate::composition::required_kit`).
+pub const KIT_REQUIRED_BY_EDITION: &str = "KIT_REQUIRED_BY_EDITION";
 
 /// Where the documents are kept.
 #[async_trait]

@@ -40,7 +40,9 @@ pub fn tools() -> Vec<Tool> {
                 in its bundle, `mfe/<package>/<file>.svg`, served at `icon_url`), and its \
                 `kind`: `runtime` (its own code runs in Studio: bundles, functions, a service), \
                 `gears` (built on Studio's gears), `model` (types and rules only) or `material` \
-                (files for a checkout only), with every tier it `brings`. Optionally one shelf.",
+                (files for a checkout only), with every tier it `brings`. `required_by_edition` names \
+                the edition this deployment runs when it cannot run without the kit (such a kit \
+                is not uninstalled), null otherwise. Optionally one shelf.",
             input_schema: || {
                 object(
                     json!({
@@ -105,7 +107,8 @@ pub fn tools() -> Vec<Tool> {
                 organization for itself), `project` (installed for that project alone; empty \
                 without `project_id`) and `effective` (all together, one entry per kit at the \
                 newest version). Each entry carries the kit's `icon` and, for a bundled one, \
-                its `icon_url`.",
+                its `icon_url`, and `required_by_edition`: the edition that cannot run without \
+                the kit, which is then not uninstalled.",
             input_schema: || {
                 object(
                     json!({ "organization_id": organization_id(), "project_id": project_id() }),
@@ -138,7 +141,8 @@ pub fn tools() -> Vec<Tool> {
             name: "kit_base_uninstall",
             description: "Stop a kit being installed for every organization. Platform \
                 administrators only. A built-in kit stays removed until it is installed again; \
-                organizations that installed the kit themselves keep it. Ask your person first.",
+                organizations that installed the kit themselves keep it. A kit the deployment's \
+                edition requires is refused (`KIT_REQUIRED_BY_EDITION`). Ask your person first.",
             input_schema: || object(json!({ "kit_slug": kit_slug() }), &["kit_slug"]),
             effect: Effect::Destructive,
             experimental: true,
@@ -170,7 +174,8 @@ pub fn tools() -> Vec<Tool> {
             name: "kit_organization_uninstall",
             description: "Uninstall a kit the organization installed for itself. Its \
                 administrators only. A base kit cannot be uninstalled by an organization \
-                (refused with `BASE_KIT`). Ask your person first.",
+                (refused with `BASE_KIT`), nor a kit the deployment's edition requires \
+                (`KIT_REQUIRED_BY_EDITION`). Ask your person first.",
             input_schema: || {
                 object(
                     json!({ "organization_id": organization_id(), "kit_slug": kit_slug() }),
@@ -530,5 +535,35 @@ mod tests {
             r.query,
             vec![("organization_id".to_owned(), "o-1".to_owned())]
         );
+    }
+
+    fn tool(name: &str) -> super::Tool {
+        tools().into_iter().find(|t| t.name == name).unwrap()
+    }
+
+    /// #1222: an agent removes a kit through the same REST route a person
+    /// does, so it gets the same refusal, and is told of it and of the flag.
+    #[test]
+    fn the_tools_say_a_kit_the_edition_requires_stays() {
+        assert!(matches!(
+            tool("kit_base_uninstall").run,
+            crate::mcp::sdk::Run::Delete("/studio-kits/v1/base-kits/{kit_slug}")
+        ));
+        assert!(matches!(
+            tool("kit_organization_uninstall").run,
+            crate::mcp::sdk::Run::Delete("/studio-kits/v1/organization-kits/{kit_slug}")
+        ));
+        for name in ["kit_base_uninstall", "kit_organization_uninstall"] {
+            assert!(
+                tool(name).description.contains("KIT_REQUIRED_BY_EDITION"),
+                "{name}"
+            );
+        }
+        for name in ["kits_catalog", "kits_installed"] {
+            assert!(
+                tool(name).description.contains("required_by_edition"),
+                "{name}"
+            );
+        }
     }
 }

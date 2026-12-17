@@ -5425,6 +5425,7 @@ response	GET /studio-kits/v1/catalog	details.kit.manifest_path	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.name	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.publisher	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.repository_url	String	optional
+response	GET /studio-kits/v1/catalog	details.kit.required_by_edition	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.shelf	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.slug	String	optional
 response	GET /studio-kits/v1/catalog	details.kit.source	String	optional
@@ -5455,6 +5456,7 @@ response	GET /studio-kits/v1/catalog	items.manifest_path	String	always
 response	GET /studio-kits/v1/catalog	items.name	String	always
 response	GET /studio-kits/v1/catalog	items.publisher	String	always
 response	GET /studio-kits/v1/catalog	items.repository_url	String	always
+response	GET /studio-kits/v1/catalog	items.required_by_edition	String	optional
 response	GET /studio-kits/v1/catalog	items.shelf	String	always
 response	GET /studio-kits/v1/catalog	items.slug	String	always
 response	GET /studio-kits/v1/catalog	items.source	String	always
@@ -5552,6 +5554,7 @@ response	GET /studio-kits/v1/catalog/{}	kit.manifest_path	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.name	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.publisher	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.repository_url	String	always
+response	GET /studio-kits/v1/catalog/{}	kit.required_by_edition	String	optional
 response	GET /studio-kits/v1/catalog/{}	kit.shelf	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.slug	String	always
 response	GET /studio-kits/v1/catalog/{}	kit.source	String	always
@@ -5594,6 +5597,7 @@ response	GET /studio-kits/v1/installed-kits	base.installed_by	String	optional
 response	GET /studio-kits/v1/installed-kits	base.kind	String	always
 response	GET /studio-kits/v1/installed-kits	base.kit_slug	String	always
 response	GET /studio-kits/v1/installed-kits	base.removable_by_organization	bool	always
+response	GET /studio-kits/v1/installed-kits	base.required_by_edition	String	optional
 response	GET /studio-kits/v1/installed-kits	base.retired	bool	always
 response	GET /studio-kits/v1/installed-kits	base.shelf	String	always
 response	GET /studio-kits/v1/installed-kits	base.version	String	always
@@ -5607,6 +5611,7 @@ response	GET /studio-kits/v1/installed-kits	effective.installed_by	String	option
 response	GET /studio-kits/v1/installed-kits	effective.kind	String	always
 response	GET /studio-kits/v1/installed-kits	effective.kit_slug	String	always
 response	GET /studio-kits/v1/installed-kits	effective.removable_by_organization	bool	always
+response	GET /studio-kits/v1/installed-kits	effective.required_by_edition	String	optional
 response	GET /studio-kits/v1/installed-kits	effective.retired	bool	always
 response	GET /studio-kits/v1/installed-kits	effective.shelf	String	always
 response	GET /studio-kits/v1/installed-kits	effective.version	String	always
@@ -5620,6 +5625,7 @@ response	GET /studio-kits/v1/installed-kits	organization.installed_by	String	opt
 response	GET /studio-kits/v1/installed-kits	organization.kind	String	always
 response	GET /studio-kits/v1/installed-kits	organization.kit_slug	String	always
 response	GET /studio-kits/v1/installed-kits	organization.removable_by_organization	bool	always
+response	GET /studio-kits/v1/installed-kits	organization.required_by_edition	String	optional
 response	GET /studio-kits/v1/installed-kits	organization.retired	bool	always
 response	GET /studio-kits/v1/installed-kits	organization.shelf	String	always
 response	GET /studio-kits/v1/installed-kits	organization.version	String	always
@@ -5634,6 +5640,7 @@ response	GET /studio-kits/v1/installed-kits	project.installed_by	String	optional
 response	GET /studio-kits/v1/installed-kits	project.kind	String	always
 response	GET /studio-kits/v1/installed-kits	project.kit_slug	String	always
 response	GET /studio-kits/v1/installed-kits	project.removable_by_organization	bool	always
+response	GET /studio-kits/v1/installed-kits	project.required_by_edition	String	optional
 response	GET /studio-kits/v1/installed-kits	project.retired	bool	always
 response	GET /studio-kits/v1/installed-kits	project.shelf	String	always
 response	GET /studio-kits/v1/installed-kits	project.version	String	always
@@ -5809,6 +5816,7 @@ response	GET /studio-kits/v1/organization-shelf	items.kit.manifest_path	String	a
 response	GET /studio-kits/v1/organization-shelf	items.kit.name	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.publisher	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.repository_url	String	always
+response	GET /studio-kits/v1/organization-shelf	items.kit.required_by_edition	String	optional
 response	GET /studio-kits/v1/organization-shelf	items.kit.shelf	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.slug	String	always
 response	GET /studio-kits/v1/organization-shelf	items.kit.source	String	always
@@ -5920,6 +5928,7 @@ response	GET /studio-kits/v1/platform-shelf	items.kit.manifest_path	String	alway
 response	GET /studio-kits/v1/platform-shelf	items.kit.name	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.publisher	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.repository_url	String	always
+response	GET /studio-kits/v1/platform-shelf	items.kit.required_by_edition	String	optional
 response	GET /studio-kits/v1/platform-shelf	items.kit.shelf	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.slug	String	always
 response	GET /studio-kits/v1/platform-shelf	items.kit.source	String	always
@@ -9279,6 +9288,7 @@ response	POST /studio-kits/v1/organization-shelf	kit.manifest_path	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.name	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.publisher	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.repository_url	String	always
+response	POST /studio-kits/v1/organization-shelf	kit.required_by_edition	String	optional
 response	POST /studio-kits/v1/organization-shelf	kit.shelf	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.slug	String	always
 response	POST /studio-kits/v1/organization-shelf	kit.source	String	always
@@ -9388,6 +9398,7 @@ response	POST /studio-kits/v1/organization-shelf/preview	kit.manifest_path	Strin
 response	POST /studio-kits/v1/organization-shelf/preview	kit.name	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.publisher	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.repository_url	String	always
+response	POST /studio-kits/v1/organization-shelf/preview	kit.required_by_edition	String	optional
 response	POST /studio-kits/v1/organization-shelf/preview	kit.shelf	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.slug	String	always
 response	POST /studio-kits/v1/organization-shelf/preview	kit.source	String	always
@@ -9497,6 +9508,7 @@ response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.manifest_path	St
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.name	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.publisher	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.repository_url	String	always
+response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.required_by_edition	String	optional
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.shelf	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.slug	String	always
 response	POST /studio-kits/v1/organization-shelf/{}/refresh	kit.source	String	always
@@ -9606,6 +9618,7 @@ response	POST /studio-kits/v1/platform-shelf	kit.manifest_path	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.name	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.publisher	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.repository_url	String	always
+response	POST /studio-kits/v1/platform-shelf	kit.required_by_edition	String	optional
 response	POST /studio-kits/v1/platform-shelf	kit.shelf	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.slug	String	always
 response	POST /studio-kits/v1/platform-shelf	kit.source	String	always
@@ -9715,6 +9728,7 @@ response	POST /studio-kits/v1/platform-shelf/preview	kit.manifest_path	String	al
 response	POST /studio-kits/v1/platform-shelf/preview	kit.name	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.publisher	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.repository_url	String	always
+response	POST /studio-kits/v1/platform-shelf/preview	kit.required_by_edition	String	optional
 response	POST /studio-kits/v1/platform-shelf/preview	kit.shelf	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.slug	String	always
 response	POST /studio-kits/v1/platform-shelf/preview	kit.source	String	always
@@ -9824,6 +9838,7 @@ response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.manifest_path	String
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.name	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.publisher	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.repository_url	String	always
+response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.required_by_edition	String	optional
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.shelf	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.slug	String	always
 response	POST /studio-kits/v1/platform-shelf/{}/refresh	kit.source	String	always
@@ -11071,6 +11086,7 @@ response	PUT /studio-kits/v1/base-kits/{}	installed_by	String	optional
 response	PUT /studio-kits/v1/base-kits/{}	kind	String	always
 response	PUT /studio-kits/v1/base-kits/{}	kit_slug	String	always
 response	PUT /studio-kits/v1/base-kits/{}	removable_by_organization	bool	always
+response	PUT /studio-kits/v1/base-kits/{}	required_by_edition	String	optional
 response	PUT /studio-kits/v1/base-kits/{}	retired	bool	always
 response	PUT /studio-kits/v1/base-kits/{}	shelf	String	always
 response	PUT /studio-kits/v1/base-kits/{}	version	String	always
@@ -11112,6 +11128,7 @@ response	PUT /studio-kits/v1/organization-kits/{}	installed_by	String	optional
 response	PUT /studio-kits/v1/organization-kits/{}	kind	String	always
 response	PUT /studio-kits/v1/organization-kits/{}	kit_slug	String	always
 response	PUT /studio-kits/v1/organization-kits/{}	removable_by_organization	bool	always
+response	PUT /studio-kits/v1/organization-kits/{}	required_by_edition	String	optional
 response	PUT /studio-kits/v1/organization-kits/{}	retired	bool	always
 response	PUT /studio-kits/v1/organization-kits/{}	shelf	String	always
 response	PUT /studio-kits/v1/organization-kits/{}	version	String	always
@@ -11124,6 +11141,7 @@ response	PUT /studio-kits/v1/project-kits/{}	installed_by	String	optional
 response	PUT /studio-kits/v1/project-kits/{}	kind	String	always
 response	PUT /studio-kits/v1/project-kits/{}	kit_slug	String	always
 response	PUT /studio-kits/v1/project-kits/{}	removable_by_organization	bool	always
+response	PUT /studio-kits/v1/project-kits/{}	required_by_edition	String	optional
 response	PUT /studio-kits/v1/project-kits/{}	retired	bool	always
 response	PUT /studio-kits/v1/project-kits/{}	shelf	String	always
 response	PUT /studio-kits/v1/project-kits/{}	version	String	always

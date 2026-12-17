@@ -145,7 +145,11 @@ This README is what you need to work in the directory.
   `KIT_REQUIRES_KIT`, one violation per missing kit); each uninstall refuses
   where a kit that still applies on that level requires it
   (`KIT_REQUIRED_BY`, one violation per requiring kit). Nothing is
-  installed or uninstalled for the caller: the client offers both. A
+  installed or uninstalled for the caller: the client offers both. A kit
+  the deployment's edition requires (`studio-backend/editions/<edition>.json`,
+  #1222) is refused the same way (`KIT_REQUIRED_BY_EDITION`, the edition as
+  the subject), and the catalogue and installed lists carry
+  `required_by_edition`. A
   screen's `needs` is a domain type's GTS id
   (`gts.cf.studio.domain.<type>.v1~`, `manifest::needs_id_ok`); a bare
   entity id is refused when a manifest is read. The Tests tab's open pull

@@ -245,9 +245,10 @@ fn the_glasshouse_edition_runs_its_kits_only() {
     assert!(c2.kit_on("ide"));
     assert!(!c2.kit_on("org-costs"));
     assert!(!c2.kit_on("org-reports"));
-    // A list names kits of any edition, on purpose.
+    // A list names kits of any edition, on purpose; the kits the edition
+    // requires among them (#1222, `composition_editions_tests`).
     let c3 = from_vendor(Some(&vendor(
-        json!({ "edition": "glasshouse", "enabled": ["ide", "org-reports"] }),
+        json!({ "edition": "glasshouse", "enabled": ["ide", "org-reports", "assistant"] }),
     )))
     .unwrap();
     assert!(c3.kit_on("org-reports"));
