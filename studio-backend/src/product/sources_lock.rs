@@ -306,16 +306,9 @@ pub fn plan(
         .collect()
 }
 
-/// How a build takes each project source (ADR-0060 §3).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourceRefs {
-    /// The ref the home repository is cloned at.
-    pub home: Option<String>,
-    /// `(description source id, ref)` for each `git(...)` source that is a
-    /// project's repository: fetched at this ref instead of the `rev` the
-    /// description names.
-    pub git: Vec<(String, String)>,
-}
+/// How a build takes each project source (ADR-0060 §3): the ports' type
+/// (`studio_kit_ports::product`), which the delivery kit's crate builds with.
+pub use studio_kit_ports::product::SourceRefs;
 
 /// The refs a build takes: a dev build each project source's branch, a
 /// protected one the lock's commits. `Err` names what a protected build is

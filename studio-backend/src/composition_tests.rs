@@ -716,3 +716,59 @@ fn a_linked_kit_built_for_another_studio_does_not_run() {
     // In this build every linked kit is built for this Studio.
     assert!(crate::kit_registry::builtin_outside_studio_range().is_empty());
 }
+
+/// Glasshouse (a vendor's code never leaves): Claude Code gets the specs, the
+/// findings, the domain model and the ship tools; no tool that answers a file
+/// of the repository (the product description, a gear's GDL) is served.
+#[test]
+fn glasshouse_serves_specs_domain_model_and_shipping_but_no_repository_file() {
+    let glasshouse = from_vendor(Some(&json!({ "kits": { "edition": "glasshouse" } }))).unwrap();
+    let names: Vec<&str> = with(glasshouse, || {
+        crate::mcp::tools().iter().map(|t| t.name).collect()
+    });
+    for kept in [
+        // The Studio domain model (the shell's).
+        "domain_model_types",
+        "domain_type",
+        "domain_model_query",
+        // Project model (project-domain-model).
+        "project_capabilities",
+        "project_requirements",
+        "project_domain_model_issues",
+        "project_domain_model_readiness",
+        "project_domain_model_facts",
+        "project_domain_model_build",
+        "project_domain_model_build_status",
+        "project_domain_model_coverage",
+        "project_domain_model_doc_quality",
+        "project_domain_model_fact_review",
+        "project_domain_model_finding_decide",
+        // Specs (project-specs) and the spec graph (spec-graph).
+        "spec_check",
+        "spec_check_result",
+        "review_requests",
+        "review_verdict",
+        "spec_graph_check",
+        "spec_graph_findings",
+        "spec_graph_search",
+        // Shipping (delivery).
+        "project_build_start",
+        "project_build_status",
+        "project_deploy",
+        "project_deployment_status",
+        "deploy_targets",
+    ] {
+        assert!(names.contains(&kept), "{kept} is not served in Glasshouse");
+    }
+    for gone in [
+        "gdl_file",
+        "product_description",
+        "product_description_revision",
+        "product_description_revisions",
+        "product_description_outline",
+        "project_findings",
+        "project_plan",
+    ] {
+        assert!(!names.contains(&gone), "{gone} is served in Glasshouse");
+    }
+}

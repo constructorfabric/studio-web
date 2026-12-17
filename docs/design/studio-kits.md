@@ -915,9 +915,9 @@ and routes, is still studio-environments'.
 | Part | What | Where |
 |---|---|---|
 | tab | Organization › Constructor Research (`/constructor-research`): the member's own sign-in, the steps sign in → connect a Research project → build and deploy from Releases, and each Research environment with its project and hardware, Test, Change and what each project runs there (status, logs, address) | `infrastructure-mfe` (the delivery kit's package, `kits/delivery/mfe`), second entry `./researchLifecycle` |
-| function | the gate: studio-environments asks studio-kits (`KitGate`, `studio_kit_ports::claims`) before it adds or changes a Research environment, lists a connection's Research projects or hardware, or starts a build, deploy or rollback to Research; without the kit, 400 `failed_precondition` `KIT_NOT_INSTALLED` naming the kit, studio-kits' one shared answer (ADR-0071 §4) | `kits/delivery/backend/environments/service.rs` `require_research_kit` → `KitGate::require`, which studio-kits answers with `kit_registry::port::require_kit` |
+| function | the gate: studio-environments asks studio-kits (`KitGate`, `studio_kit_ports::claims`) before it adds or changes a Research environment, lists a connection's Research projects or hardware, or starts a build, deploy or rollback to Research; without the kit, 400 `failed_precondition` `KIT_NOT_INSTALLED` naming the kit, studio-kits' one shared answer (ADR-0071 §4) | `kits/delivery/backend/src/service.rs` `require_research_kit` → `KitGate::require`, which studio-kits answers with `kit_registry::port::require_kit` |
 | inbox-source | `deploy-failed` and `sign-in-expires`, both of kind `endpoint` (§3.11) | `GET /studio-environments/v1/research/inbox/deploys`, `…/research/inbox/sign-in` |
-| mcp-tool | `research_projects`, `research_hardware`, `research_environment_create`, `research_environment_update`, `research_environment_test`; the build and deploy themselves are `build_start` and `deploy_request` on a Research environment | `kits/delivery/backend/environments/mcp.rs` |
+| mcp-tool | `research_projects`, `research_hardware`, `research_environment_create`, `research_environment_update`, `research_environment_test`; the build and deploy themselves are `build_start` and `deploy_request` on a Research environment | `kits/delivery/backend/src/mcp.rs` |
 | permissions | the routes its screen and its Inbox sources call (`kit.json`) | |
 
 **Where the gate looks.** A request about a project -- a build, a deploy, a
@@ -1224,7 +1224,9 @@ for a digest until #1159. Three additions make that usable:
   a batch and its runs record through `spec_quality`),
   `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21),
   `kits/ide/backend` (studio-theia, the IDE kit),
-  `kits/project-git/backend` (studio-git, the Project Git kit);
+  `kits/project-git/backend` (studio-git, the Project Git kit),
+  `kits/delivery/backend` (studio-environments and the Kubernetes connector
+  plugin, the delivery kit, §3.20);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1369,28 +1371,75 @@ with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
 Builds, releases and environments (slug `delivery`, #1201) lives in
 `kits/delivery/`: its `kit.json` (compiled in by path), its gear
 studio-environments with the Kubernetes connector plugin
-(`backend/environments/`) and the Infrastructure screen, `infrastructure-mfe`
+(`backend/`, the crate `delivery-kit`) and the Infrastructure screen, `infrastructure-mfe`
 (`mfe/`, built and tested with the shell SDK). The same gear and package also
 serve the `constructor-research` kit (its Research environments, routes and
 the package's second entry, `./researchLifecycle`) and `project-product`
 (it reads the infra plans); both name them in their own `kit.json`, and the
 gate on Research work is `studio_kit_ports::claims::KitGate`.
 
-The backend is still a module of `cf-studio-backend`, declared from `lib.rs`
-by `#[path]` (`kits_layout`), as `spec-graph` and `vendor-code` were before
-their crates. It already reaches the core's composition, tasks, schedules,
-MCP, metadata types, pagination, organization scope and kit gate through
-`studio_kit_ports`. What it still names of the core, and so what keeps it
-from being a crate of its own, is the next step's list: the build records and
-product checkout (`artifact_ingest::port`), the connectors (`Connectors`,
-driver holders, `git_checkout`, the Research API), the product's
-description and gear configurations (`product::port`, `product::sdk`), a
-project's sources and path (`project_sources`, `project_path`), metadata
-documents and the tenant sweep (`model_metadata`, `model_sweep`), the
-organization scope extractor and membership (`org_scope::OrgCtx`,
-`studio_session`), the organization and user ports (`organizations`,
-`user_profile`), the catalogue's variables (`components_catalog::port`), and
-small helpers (`plural`, `ttl_cache`, `idempotency`).
+The backend is the crate `delivery-kit` in `kits/delivery/backend/` (#1201,
+wave 3): it depends on `studio-kit-ports` and external crates only, the
+Studio backend links it by path (`Cargo.toml`, `registered_gears.rs`), and
+`assembly::core_kit_tests` holds it to that. Its gears' `gear.gdl` name the
+crate (`backend/gear.gdl`, `src/plugins/kubernetes/gear.gdl`).
+
+- **What it reaches the core through**, all `studio-kit-ports` 0.2.0:
+  composition, tasks, schedules, MCP, metadata types, pagination, route
+  claims and the kit gate as before, and now:
+  - `builds`: the build records (`BuildRecords`, `BuildRecord`,
+    `BuildOutcome`, moved from `artifact_ingest::port`, which re-exports
+    them), and a pipeline's published images, which studio-artifact-ingest
+    hands over with `record_published` and the kit answers
+    (`PublishedImages`, set with `publish_images_to`);
+  - `path`: the delivery path's types (`DeliveryStep`, `StageAction`,
+    `ProjectStageDto`, moved from `project_path`). Stages 5-9 stay the
+    core's: the kit hands its steps to `DeliveryPath`, which the core's
+    studio-organizations answers from the product record and the CI runs.
+    The kit registers `ProjectDeliveryStages` and `ProjectDeployments`; the
+    core's own status contributor (`organizations::delivery_port`) reads
+    them into a project's status, so the status shapes stay the core's;
+  - `product`: the description Studio keeps (`ProductDescriptions`: the
+    product record, the saved and latest description with the refs a build
+    takes, a gear's `config`, the engine's pin) and a file written into the
+    project's repository (`ProjectFiles`, moved from `product::port`);
+  - `project`: `ProjectRepository` (moved from `project_sources`) and
+    `SourceCheckouts`, the project's sources and this server's checkout of
+    each, which the kit reads with local `git` (`checkout.rs`, `git.rs`);
+  - `connectors::ConnectionCatalog` (find, the caller's own, the ownership
+    check, open with the credential) and `git::GitConnections` for a
+    clone; the Kubernetes driver is a `ProviderDriver` registered with
+    `register_driver`;
+  - `registry` and `url_guard`: the registry client (`RegistryAccess`,
+    `Oci`, the catalogues, token scopes), moved from `connectors::registry`
+    with the URL guard it checks every address with; the core's registry
+    driver stays and uses them;
+  - `inbox::InboxToolSource` (moved from `user_profile::port`),
+    `org::PersonResolver` (moved from `user_profile`), `records::ModelKinds`
+    with `client_for` for its documents kept in the model, and
+    `records::TenantMover` with `register` for the start-up sweep (moved
+    from `model_sweep`).
+- **Thin adapters left in the core**, because what is behind them is the
+  core's store or parser: `product::port::Descriptions`
+  (`ProductDescriptions` over `ProjectProducts` and the description
+  parsers), `project_sources::HubSourceCheckouts` (`SourceCheckouts` over
+  the recorded sources and `ProjectCheckout`), `connectors::kit_git`'s
+  `ServiceCatalog` (`ConnectionCatalog` over the connector service) and
+  `organizations::delivery_port` (`DeliveryPath`, and the status part).
+- **Copied, not ported**: small pure helpers a port would only wrap -- the
+  passport rules a service's `service.gdl` follows (`service_rules.rs`),
+  the working-copy commands (`git.rs`), `plural`, `ttl_cache`, the
+  `Idempotency-Key` parameter, the `?organization_id=` extractor and
+  `organization_of` (`org_scope.rs`, as the Costs kit's), and the test
+  PostgreSQL (`test_pg.rs`, behind the `test-support` feature, which the
+  Studio backend's dev-dependencies turn on: the kit is tested in the same
+  `cargo test` as the core).
+- **The Research API client** (`research_api.rs`) moved with the kit. The
+  core's Research connector keeps only its sign-in calls
+  (`connectors::research_account`); the Research emulator test stays in the
+  core and names the kit's client.
+- The routes are behind the installation's trusted-device check
+  (`studio_kit_ports::gate::gate_api`), as every kit crate's.
 
 ### 3.21 The Costs kit out of the core
 

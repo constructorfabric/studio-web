@@ -293,6 +293,12 @@ impl RestApiCapability for StudioProductGear {
         ctx.client_hub().register::<dyn port::ProjectProducts>(
             Arc::clone(&service) as Arc<dyn port::ProjectProducts>
         );
+        // The same, as a kit's crate reads it (the delivery kit's, #1201).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::product::ProductDescriptions>(Arc::new(
+                port::Descriptions(Arc::clone(&service) as Arc<dyn port::ProjectProducts>),
+            )
+                as Arc<dyn studio_kit_ports::product::ProductDescriptions>);
         // Writing into a project's repository the way it takes changes, for
         // the documents gear's domain model (docs/project-domain-model.md).
         ctx.client_hub()

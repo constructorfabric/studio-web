@@ -20,6 +20,7 @@ mod builds; // builds the IDE reports, and Build in CI (ADR-0045)
 mod ci_runs;
 mod clone_status; // whether each project source could be cloned, and why not (#1071)
 mod comment_threads;
+mod delivery_path; // stages 5-9 from a delivering kit's steps (studio_kit_ports::path)
 mod entity;
 mod graph;
 #[cfg(feature = "graph")]
@@ -572,6 +573,12 @@ impl RestApiCapability for StudioArtifactIngestGear {
             // CI runs and review waits, for the stage gates (#782).
             ctx.client_hub()
                 .register::<dyn port::DeliveryEvidence>(service.clone());
+            // Stages 5-9 of a project's path from a delivering kit's steps,
+            // the build stage falling back to those runs (#1201).
+            ctx.client_hub()
+                .register::<dyn studio_kit_ports::path::DeliveryPath>(Arc::new(
+                    delivery_path::HubDeliveryPath(ctx.client_hub()),
+                ));
             // A project's builds by id, for the gear that deploys them (ADR-0048).
             ctx.client_hub()
                 .register::<dyn port::BuildRecords>(service.clone());

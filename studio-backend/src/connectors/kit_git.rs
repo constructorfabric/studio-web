@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use studio_kit_ports::connectors::{ConnectionCatalog, ConnectionInfo};
 use studio_kit_ports::git::{GitConnection, GitConnections, GitSpace, GitSpaces};
 use studio_kit_ports::git_space::GitSpaceProvider;
 use toolkit::client_hub::ClientHub;
@@ -17,9 +18,77 @@ use uuid::Uuid;
 use super::driver::{ConnectionAuth, ConnectorDriver};
 use super::service::ConnectorService;
 
-/// Publish `service` as a kit's [`GitConnections`].
+/// Publish `service` as a kit's [`GitConnections`] and [`ConnectionCatalog`].
 pub(super) fn publish(hub: &ClientHub, service: Arc<ConnectorService>) {
+    hub.register::<dyn ConnectionCatalog>(Arc::new(ServiceCatalog(Arc::clone(&service))));
     hub.register::<dyn GitConnections>(Arc::new(ServiceGit(service)));
+}
+
+/// The catalogue as a kit's crate reads it: the connection functions every
+/// core gear calls (`sdk::connection_by_id`, `own_connection`, `check_owned`,
+/// `ConnectorService::driver_and_auth`), over the service's own
+/// account-management client.
+struct ServiceCatalog(Arc<ConnectorService>);
+
+fn info(located: Uuid, c: &super::service::Connection) -> ConnectionInfo {
+    ConnectionInfo {
+        id: c.id,
+        provider: c.provider.clone(),
+        label: c.label.clone(),
+        scope: c.scope.clone(),
+        base_url: c.base_url.clone(),
+        created_at_epoch_secs: c.created_at_epoch_secs,
+        located,
+        holder: super::service::holder_of_row(c, located),
+    }
+}
+
+#[async_trait]
+impl ConnectionCatalog for ServiceCatalog {
+    async fn find(&self, ctx: &SecurityContext, from: Uuid, id: Uuid) -> Option<ConnectionInfo> {
+        super::service::connection_by_id(self.0.am().as_ref(), ctx, from, id)
+            .await
+            .map(|(at, c)| info(at, &c))
+    }
+
+    async fn own(
+        &self,
+        ctx: &SecurityContext,
+        from: &[Uuid],
+        provider: &str,
+    ) -> Option<ConnectionInfo> {
+        super::service::own_connection(self.0.am().as_ref(), ctx, from, provider)
+            .await
+            .map(|(at, c)| info(at, &c))
+    }
+
+    async fn check_owned(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+        tenant: Uuid,
+        holder: Option<Uuid>,
+    ) -> Result<(), String> {
+        super::service::check_owned(self.0.am().as_ref(), ctx, scope, tenant, holder)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn open(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        id: Uuid,
+    ) -> anyhow::Result<(ConnectionInfo, ConnectionAuth)> {
+        let (_, auth, c) = self.0.driver_and_auth(ctx, tenant, id).await?;
+        // `driver_and_auth` found it from `tenant` without saying where.
+        let located = if c.owner_tenant_id.is_nil() {
+            tenant
+        } else {
+            c.owner_tenant_id
+        };
+        Ok((info(located, &c), auth))
+    }
 }
 
 struct ServiceGit(Arc<ConnectorService>);

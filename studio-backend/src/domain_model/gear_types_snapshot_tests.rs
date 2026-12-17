@@ -29,7 +29,6 @@ fn declared() -> Vec<TypeNeed> {
     needs.extend(crate::reports::declared_types());
     for kinds in [
         crate::connectors::gts::MODEL_KINDS,
-        crate::environments::MODEL_KINDS,
         crate::kit_registry::service::MODEL_KINDS,
         crate::organizations::project_types::MODEL_KINDS,
     ]

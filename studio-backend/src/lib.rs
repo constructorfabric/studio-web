@@ -25,10 +25,6 @@ mod database_bootstrap; // config-discovered PostgreSQL provisioning + migration
 mod derived_view; // what a gear computes from a project's synced repositories, kept until they move
 mod documents; // document management: types + templates + section-checklist validation
 mod domain_model; // store the Studio domain model as GTS types in the graph; create/extend objects
-// studio-environments: an organization's deployment environments and deploys
-// (ADR-0043), the delivery kit's gear in its folder (kits/delivery/, #1201).
-#[path = "../../kits/delivery/backend/environments/mod.rs"]
-mod environments;
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
 // The Gitea kit's gear: the Gitea driver and Git spaces on Gitea, from the
@@ -498,7 +494,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 27] = [
+    const REST_MODULES: [(&str, &str); 28] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
@@ -561,6 +557,10 @@ mod operation_docs_tests {
         (
             "project-git-kit",
             include_str!("../../kits/project-git/backend/src/rest.rs"),
+        ),
+        (
+            "delivery-kit",
+            include_str!("../../kits/delivery/backend/src/rest.rs"),
         ),
         (
             "vendor-code-kit",

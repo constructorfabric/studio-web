@@ -209,9 +209,9 @@ By folder under `studio-backend/src/`:
   `project-lifecycle-kit`, #1201; no MFE of its own: its screens are the
   shell's).
   `delivery` (#1201) is in its folder too (`kits/delivery/`: `kit.json`,
-  `mfe/` with `infrastructure-mfe`), its gear studio-environments still a
-  module of this crate under `backend/environments/` (declared by `#[path]`)
-  until the ports it still lacks exist (studio-kits.md §3.20).
+  `mfe/` with `infrastructure-mfe`, and studio-environments with the
+  Kubernetes connector plugin as the crate `delivery-kit` in `backend/`,
+  studio-kits.md §3.20).
 
 Each kit is described by its built-in `kit.json` (`kit_registry/builtin/`, or
 `kits/<slug>/kit.json` for a kit in its own folder: screens, model, inbox,
@@ -265,13 +265,19 @@ MCP tools, claims), and reaches the core only through the ports of §4.
    from the core, which the kit registers and studio-organizations' rollups
    read.
 
-   Under way for the delivery kit (#1201): `kits/delivery/` holds its
-   `kit.json`, its MFE and studio-environments, still a module of the core
-   crate. The ports grew `composition::kit_on`, `claims::KitGate` (whether a
-   kit applies where a call acts, and the one `KIT_NOT_INSTALLED` answer) and
-   the schedules port (`tasks::Schedules`); the gear names the core's
-   composition, tasks, schedules, MCP and kit gate only through them. The
-   rest it still names is listed in studio-kits.md §3.20.
+   Done for the delivery kit (#1201): `kits/delivery/` holds its `kit.json`,
+   its MFE and studio-environments with the Kubernetes connector plugin, the
+   crate `delivery-kit`. The ports grew `composition::kit_on`,
+   `claims::KitGate` (whether a kit applies where a call acts, and the one
+   `KIT_NOT_INSTALLED` answer) and the schedules port (`tasks::Schedules`),
+   then the build records (`builds`), the delivery path (`path`), the
+   product's description (`product`), the registry client and URL guard
+   (`registry`, `url_guard`), the connection catalogue
+   (`connectors::ConnectionCatalog`), a project's source checkouts
+   (`project::SourceCheckouts`), the Inbox's tool sources (`inbox`), the
+   person resolver (`org::PersonResolver`) and the start-up sweep
+   (`records::TenantMover`). Thin core adapters answer them: the core keeps
+   the stores and parsers behind them (studio-kits.md §3.20).
 
 ## Amendment 1: accepted, with the kit decisions of 2026-12-15
 
@@ -300,9 +306,10 @@ Gears matcher (`kits/gears-matcher/`) and Insight (`kits/insight/`, a kit.json o
 own now) are crates on the ports too, and so is Specs' `spec_quality`
 (`kits/project-specs/`; its `documents` is still `src/`'s), the IDE kit's studio-theia
 (`kits/ide/`, `ide-kit`), Project Git's studio-git (`kits/project-git/`,
-`project-git-kit`) and Costs' studio-usage (`kits/org-costs/`, `org-costs-kit`); Delivery
-(`kits/delivery/`) and Reports (`kits/org-reports/`) have their folders, their gears
-still modules of the core (#1201).
+`project-git-kit`), Costs' studio-usage (`kits/org-costs/`, `org-costs-kit`) and
+Delivery's studio-environments with its Kubernetes connector plugin (`kits/delivery/`,
+`delivery-kit`); Reports (`kits/org-reports/`) has its folder, its gear still a module
+of the core (#1201).
 `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; the MCP-registration port
 (`mcp::ToolSet`, `mcp::Instruction`) is in 0.1.0. The domain-model port
 (`studio_kit_ports::model`, #1252), the kit-runtime port and the project ports are in
