@@ -7,6 +7,10 @@
 //! offer to install or uninstall both; nothing is installed or uninstalled
 //! on the caller's behalf.
 //!
+//! A kit the deployment's edition requires (#1222, `editions/<edition>.json`)
+//! is refused the same way, as `KIT_REQUIRED_BY_EDITION`, wherever an
+//! uninstall would leave it not applying.
+//!
 //! Where: a base kit's requirements are met by base kits (they apply to
 //! every organization); an organization's by its base and own kits; a
 //! project's by what applies to it. An uninstall is checked on the level it
@@ -75,6 +79,14 @@ impl KitInstaller {
     ) -> Result<(), Refusal> {
         if requirement_met(after, slug) {
             return Ok(());
+        }
+        // The deployment's edition first (#1222): no kit lifts that.
+        if let Some(required) = crate::composition::required_kit(slug) {
+            return Err(Refusal::RequiredByEdition {
+                kit: slug.to_owned(),
+                edition: crate::composition::edition(),
+                reason: required.reason,
+            });
         }
         let mut by = Vec::new();
         for kit in after {

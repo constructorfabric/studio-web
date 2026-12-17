@@ -71,6 +71,13 @@ pub const EDITION_GLASSHOUSE: &str = "glasshouse";
 /// Every edition this binary knows.
 pub const EDITIONS: [&str; 2] = [EDITION_STUDIO, EDITION_GLASSHOUSE];
 
+// What each edition requires (#1222): `editions/<edition>.json`.
+#[path = "composition_editions.rs"]
+mod editions;
+#[cfg(test)]
+pub use editions::required_kits_for_test;
+pub use editions::{required_by_edition, required_kit, required_kits_of};
+
 /// Which kits run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Composition {
@@ -242,6 +249,21 @@ fn from_vendor_outside(section: Option<&Value>, outside: &[String]) -> Result<Co
         .into_iter()
         .filter(|k| !disabled.contains(k) && !outside.contains(k))
         .collect();
+    // An edition does not start without the kits it requires (#1222): a
+    // Glasshouse with its protection switched off must not run quietly.
+    let missing: Vec<String> = required_kits_of(&edition)
+        .map_err(|e| anyhow::anyhow!(e))?
+        .into_iter()
+        .map(|r| r.slug)
+        .filter(|k| !on.contains(k))
+        .collect();
+    if !missing.is_empty() {
+        bail!(
+            "the {edition} edition requires the kits {missing:?} (editions/{edition}.json), which \
+             vendor.{VENDOR}.kits switches off or which are built for another Studio; switch \
+             them on, or deploy another edition"
+        );
+    }
     Ok(if on == known {
         Composition::All
     } else {

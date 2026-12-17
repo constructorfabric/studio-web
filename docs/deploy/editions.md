@@ -24,6 +24,12 @@ IDE session image: `cf-studio-theia` for `studio`, `cf-studio-theia-glasshouse`
   replaces `values-test-glasshouse.yaml` (same render, checked with `helm
   template`). DEV has no file of its own.
 
+An edition may require kits (`studio-backend/editions/<edition>.json`,
+`docs/design/studio-kits.md` §3.25): `glasshouse` requires `assistant`. A
+backend whose `STUDIO_KITS_DISABLED` names a required kit, or whose
+`STUDIO_KITS_ENABLED` list leaves one out, does not start and says which kit;
+the deploy's rollout then fails instead of running the edition unprotected.
+
 `bash deploy/helm/edition-values.sh <dev|test> <studio|glasshouse>` prints
 the `-f` arguments; the workflow uses it, and so should a hand deploy.
 

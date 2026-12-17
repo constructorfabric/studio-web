@@ -1694,7 +1694,7 @@ takes 3.25 first.)
   organization has unless somebody removes it. `version` is optional, a
   semver range in Cargo's syntax held against the kit's own `kit.json`
   `version`; `reason` is the sentence a refusal and a screen show.
-- Read and checked once (`composition::edition_manifests`): an unknown field,
+- Read and checked once (`composition_editions.rs`): an unknown field,
   an edition the build does not know, a file named for another edition, a
   slug twice, a slug no built-in kit has, a kit of another edition, an opt-in
   kit, a range that does not read or does not admit the kit's version, each
