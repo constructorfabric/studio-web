@@ -259,9 +259,8 @@ project-git-kit = { path = "../kits/project-git/backend" }
 #   studio-kit-ports = { path = "crates/studio-kit-ports" }
 # Then `cargo update -p partner-kit` records it in Cargo.lock.
 rust_decimal = "1.39"
-# Reading the collector's sums (studio-usage costs): its query is OData, its
-# instants chrono, its sums BigDecimal.
-toolkit_odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
+# Dates in connector payloads and the domain model's queries; the domain
+# model's decimal sums.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 bigdecimal = "0.4"
 

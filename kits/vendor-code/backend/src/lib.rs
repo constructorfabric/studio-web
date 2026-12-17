@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::Router;
-use studio_kit_ports::{access, composition, mcp as mcp_port, tasks};
+use studio_kit_ports::{access, composition, gate, mcp as mcp_port, tasks};
 use toolkit::api::OpenApiRegistry;
 use toolkit::contracts::RestApiCapability;
 use toolkit::{Gear, GearCtx};
@@ -82,13 +82,15 @@ impl RestApiCapability for VendorCodeGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !composition::gear_on(Self::MODULE_NAME) {
-            return Ok(router);
+            return Ok(gate::gate_api(router));
         }
         let state = Arc::new(rest::State {
             hub: ctx.client_hub(),
         });
         let router = share_rest::register_routes(router, openapi);
-        Ok(rest::register_routes(router, openapi, state))
+        Ok(gate::gate_api(rest::register_routes(
+            router, openapi, state,
+        )))
     }
 }
 
