@@ -66,6 +66,9 @@ studio-organizations organization_vendor
 studio-organizations organization_vendor_set
 studio-organizations organization_ci
 studio-organizations organization_ci_set
+studio-organizations project_settings
+studio-organizations project_settings_set
+studio-organizations project_archive_set
 studio-user inbox
 studio-user me_inbox
 studio-user inbox_mark

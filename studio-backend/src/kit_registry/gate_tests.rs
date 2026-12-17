@@ -311,3 +311,109 @@ async fn an_opted_in_sync_skips_without_its_kit_and_resumes_after_an_install() {
         None
     );
 }
+
+/// Projects archived, by id.
+struct Archived(BTreeSet<Uuid>);
+
+#[async_trait]
+impl crate::organizations::sdk::archive::ProjectArchive for Archived {
+    async fn archived(&self, project: Uuid) -> bool {
+        self.0.contains(&project)
+    }
+    fn changed(&self) {}
+}
+
+#[tokio::test]
+async fn a_write_to_an_archived_project_answers_project_archived_in_any_gear() {
+    let hub = Arc::new(ClientHub::new());
+    hub.register::<dyn crate::organizations::sdk::archive::ProjectArchive>(Arc::new(Archived(
+        BTreeSet::from([PROJECT]),
+    )));
+    let app = Router::new()
+        .route(
+            "/studio-sample/v1/things",
+            put(|| async { "written" })
+                .get(|| async { "read" })
+                .post(|| async { "posted" }),
+        )
+        .route(
+            "/studio-sample/v1/projects/{id}/things",
+            put(|| async { "written" }),
+        )
+        .route(
+            "/studio-organizations/v1/project-archive",
+            put(|| async { "restored" }),
+        );
+    // Two gears' layers on one router: the project is looked at once.
+    let app = with_claimed_routes(app, Arc::clone(&hub), "studio-sample");
+    let app = with_claimed_routes(app, hub, "studio-other").layer(axum::Extension(caller()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::new();
+
+    let reason = |body: &Value| {
+        let violation = &body["context"]["violations"][0];
+        violation
+            .get("type_")
+            .or_else(|| violation.get("type"))
+            .cloned()
+    };
+    // Named in the query.
+    let refused = http
+        .put(format!(
+            "{origin}/studio-sample/v1/things?project_id={PROJECT}"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let body: Value = refused.json().await.unwrap();
+    assert_eq!(reason(&body), Some(json!("PROJECT_ARCHIVED")), "{body}");
+    assert_eq!(
+        body["context"]["violations"][0]["subject"],
+        PROJECT.to_string()
+    );
+    // Named in the path.
+    let refused = http
+        .put(format!(
+            "{origin}/studio-sample/v1/projects/{PROJECT}/things"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    // Named in the body, which still arrives whole elsewhere.
+    let refused = http
+        .post(format!("{origin}/studio-sample/v1/things"))
+        .json(&json!({ "project_id": PROJECT }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let other = http
+        .post(format!("{origin}/studio-sample/v1/things"))
+        .json(&json!({ "project_id": ELSEWHERE }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(other.text().await.unwrap(), "posted");
+    // A read, and restoring it, still answer.
+    let read = http
+        .get(format!(
+            "{origin}/studio-sample/v1/things?project_id={PROJECT}"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(read.text().await.unwrap(), "read");
+    let restored = http
+        .put(format!(
+            "{origin}/studio-organizations/v1/project-archive?project_id={PROJECT}"
+        ))
+        .json(&json!({ "archived": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(restored.text().await.unwrap(), "restored");
+}

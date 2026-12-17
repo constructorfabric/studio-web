@@ -34,6 +34,7 @@ import { initDocumentUploadEffects } from './effects/documentUploadEffects';
 import { ArtifactIngestApiService } from './api/ArtifactIngestApiService';
 import { DocumentsApiService } from './api/DocumentsApiService';
 import { SpecQualityApiService } from './api/SpecQualityApiService';
+import { ProjectSettingsApiService } from './api/ProjectSettingsApiService';
 import { ProjectDeliveryApiService, ProjectPhaseApiService, ProjectStatusApiService } from './api/ProjectStatusApiService';
 import {
   ConnectorsApiService,
@@ -56,6 +57,7 @@ apiRegistry.register(ConnectorsApiService);
 apiRegistry.register(ArtifactIngestApiService);
 apiRegistry.register(DocumentsApiService);
 apiRegistry.register(SpecQualityApiService);
+apiRegistry.register(ProjectSettingsApiService);
 apiRegistry.register(ProjectStatusApiService);
 apiRegistry.register(ProjectPhaseApiService);
 // studio-environments: the path's stages 5-9, read only from a status without `stages`.

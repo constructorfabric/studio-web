@@ -8,6 +8,10 @@ pub(crate) use super::rollups::{
     ORGANIZATION_TENANT_TYPE, PROJECT_TENANT_TYPE, WORKSPACE_TENANT_TYPE,
 };
 
+/// An archived project, for the layer every gear's router carries and for
+/// studio-mcp: whether a request writes to one, and the refusal it answers.
+pub(crate) use super::archive;
+
 /// The organization a project or workspace hangs under (project → workspace →
 /// organization), read as the caller, so a caller learns nothing about an
 /// organization their scope does not reach. `None` when any step fails or no

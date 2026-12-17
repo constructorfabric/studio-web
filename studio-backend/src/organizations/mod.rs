@@ -12,6 +12,8 @@
 //! resumed (see `service`).
 
 mod access_grants;
+/// An archived project: read only, restorable, refused writes.
+pub mod archive;
 /// The core's Overview port: kits' blocks on an organization's Overview (ADR-0079).
 pub(crate) mod blocks;
 #[cfg(test)]
@@ -40,9 +42,14 @@ mod metrics;
 mod overview;
 pub(crate) mod project_create;
 mod project_create_rest;
+/// A project's own settings: name, description, icon.
+pub mod project_settings;
+mod project_settings_rest;
 pub mod project_types;
 /// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod vendor;
+/// The archive row only this gear writes, for the PDP's gear-held list.
+pub use archive::ARCHIVE_METADATA_TYPE;
 /// The organization's CI choice only this gear writes, for the PDP's
 /// gear-held list.
 pub use ci::CI_METADATA_TYPE;
@@ -275,6 +282,12 @@ impl Gear for StudioOrganizationsGear {
                             hub: ctx.client_hub(),
                         },
                     ));
+                // Whether a project is archived, for every gear's router and
+                // studio-mcp to refuse a write to it.
+                ctx.client_hub()
+                    .register::<dyn archive::ProjectArchive>(Arc::new(
+                        archive::ArchiveReader::new(Arc::clone(&am)),
+                    ));
                 // What a kit's own crate keeps on an organization, and what it
                 // may know of one (ADR-0086's project shares).
                 ctx.client_hub()
@@ -412,6 +425,16 @@ impl RestApiCapability for StudioOrganizationsGear {
                 hub: ctx.client_hub(),
             });
         let router = project_create_rest::register(router, openapi, creations);
+        let settings = ctx
+            .client_hub()
+            .get::<dyn AccountManagementClient>()
+            .ok()
+            .map(|am| project_settings_rest::SettingsApi {
+                am,
+                archive: ctx.client_hub().get::<dyn archive::ProjectArchive>().ok(),
+                service: service.clone(),
+            });
+        let router = project_settings_rest::register(router, openapi, settings);
         let router = rest::register_routes(
             router, openapi, service, creation, sources, overview, metrics, access,
         );

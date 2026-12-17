@@ -37,6 +37,22 @@
   min-width: 0;
 }
 
+.nameText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.description {
+  min-width: 0;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rowGlyph {
   display: inline-flex;
   flex: none;

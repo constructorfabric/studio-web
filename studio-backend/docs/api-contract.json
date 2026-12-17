@@ -4053,6 +4053,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-organizations/v1/project-settings",
+      "operation_id": "studio_organizations.get_project_settings",
+      "tag": "StudioOrganizations",
+      "summary": "A project's own settings",
+      "authenticated": true,
+      "responses": [
+        "ProjectSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-organizations/v1/project-status",
       "operation_id": "studio_organizations.get_project_status",
       "tag": "StudioOrganizations",
@@ -10094,6 +10111,44 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-organizations/v1/project-archive",
+      "operation_id": "studio_organizations.update_project_archive",
+      "tag": "StudioOrganizations",
+      "summary": "Archive a project, or restore it",
+      "authenticated": true,
+      "request": "PutProjectArchiveRequest",
+      "responses": [
+        "ProjectArchiveDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-organizations/v1/project-settings",
+      "operation_id": "studio_organizations.update_project_settings",
+      "tag": "StudioOrganizations",
+      "summary": "Change a project's own settings",
+      "authenticated": true,
+      "request": "PutProjectSettingsRequest",
+      "responses": [
+        "ProjectSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
