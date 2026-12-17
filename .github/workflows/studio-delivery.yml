@@ -216,6 +216,7 @@ jobs:
               - 'keycloak/Dockerfile'
               - 'scripts/check-keycloak-build-options.sh'
               - 'scripts/helm-rollback-is-safe.sh'
+              - 'scripts/check-chart-routes.sh'
               - '.github/workflows/studio-delivery.yml'
             # Narrower than `deployment` on purpose: a Grafana board is the
             # one thing under deploy/ that can be shipped on its own, to a
@@ -572,6 +573,14 @@ jobs:
               echo "ok  $env/$edition"
             done
           done
+
+      # The Gateway API routes (httpRoute, keycloak.httpRoute) stand in for the
+      # Ingresses on a cluster whose entry point is a Gateway, so they must route
+      # every host and path the same way; a difference is a path that works on
+      # one cluster and 404s on the other. Also the routes' refusals (no
+      # parentRefs, no hostname) and Keycloak's inherited parentRefs.
+      - name: Chart HTTPRoutes route what the Ingresses route
+        run: bash scripts/check-chart-routes.sh
 
       # The session registry is process-local, so IDE sessions and a second
       # backend replica cannot both be asked for. The chart refuses to render

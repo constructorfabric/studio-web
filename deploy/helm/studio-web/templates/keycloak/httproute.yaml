@@ -1,0 +1,15 @@
+{{- /* The Gateway API counterpart of keycloak/ingress.yaml: keycloak.hostname with
+       keycloak.relativePath (studio-web.keycloakRoutes). Its parentRefs default to
+       httpRoute.parentRefs. */}}
+{{- $route := .Values.httpRoute | default dict }}
+{{- $own := .Values.keycloak.httpRoute | default dict }}
+{{- if and .Values.keycloak.enabled .Values.keycloak.hostname $own.enabled }}
+{{- include "studio-web.httpRoute" (dict
+      "root" .
+      "name" (printf "%s-keycloak" (include "studio-web.fullname" .))
+      "component" "keycloak"
+      "what" "keycloak.httpRoute"
+      "routes" (include "studio-web.keycloakRoutes" . | fromJson)
+      "parentRefs" ($own.parentRefs | default $route.parentRefs)
+      "annotations" $own.annotations) }}
+{{- end }}

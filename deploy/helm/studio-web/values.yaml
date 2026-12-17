@@ -840,6 +840,40 @@ ingress:
   annotations: {}
   tls: []
 
+# Gateway API (gateway.networking.k8s.io/v1 HTTPRoute), for a cluster whose
+# entry point is a Gateway rather than an ingress controller. The route sends
+# the same hosts and paths to the same Services as the Ingress above (one
+# helper renders both, studio-web.portalRoutes): every host of
+# `global.hostname` and `global.customDomains`, /api/file-storage-data when
+# backend.fileStorage is on, researchEmulator.path when the emulator is on,
+# /cf, then /. Independent of `ingress.enabled`: both on is a migration window
+# in which either entry point serves the release, and DNS decides which one
+# gets the traffic; turn the Ingress off afterwards (and keycloak.ingress).
+# deploy/README.md "Gateway API".
+httpRoute:
+  enabled: false
+  # The Gateway listener(s) the route attaches to; required when enabled (the
+  # chart refuses to render without one). TLS terminates at that listener, so
+  # the route carries no `tls`, and the listener's allowedRoutes must admit
+  # this release's namespace. For example:
+  #   parentRefs:
+  #     - name: example-gateway
+  #       namespace: envoy-gateway-system
+  #       sectionName: https
+  parentRefs: []
+  annotations: {}
+  # Gateway API `timeouts` (request, backendRequest) on every rule, as the
+  # HTTPRoute spells them; empty leaves the gateway's defaults. The portal
+  # holds some responses open as long as a tab is open: the events stream
+  # (SSE, /cf/studio-events/v1/stream) and the IDE's WebSocket. A gateway that
+  # bounds a request's total time (Envoy's own route default is 15 s) cuts
+  # them, so where it does, set `request: "0s"` (no limit, per the Gateway API
+  # spec). Idle timeouts, body size and buffering are not route fields: they
+  # are gateway policy (deploy/README.md "Gateway API").
+  #   timeouts:
+  #     request: "0s"
+  timeouts: {}
+
 serviceAccount:
   create: true
   name: ""
@@ -952,9 +986,20 @@ keycloak:
       requests: { cpu: 50m, memory: 256Mi }
       limits: { cpu: 500m, memory: 512Mi }
   # IdP host ingress: cert-manager annotations + TLS come from the override.
+  # `enabled: false` drops it (on a cluster served by keycloak.httpRoute only);
+  # `ingress.enabled` does not reach it.
   ingress:
+    enabled: true
     annotations: {}
     tls: []
+  # The IdP host as a Gateway API HTTPRoute: keycloak.hostname with
+  # relativePath, to the Keycloak Service, like the ingress above (both may be
+  # on). Empty parentRefs: httpRoute.parentRefs. Rendered only where the
+  # ingress would be (keycloak.enabled and a hostname).
+  httpRoute:
+    enabled: false
+    parentRefs: []
+    annotations: {}
   resources:
     requests: { cpu: 200m, memory: 512Mi }
     # 500m, measured: a 24-hour peak of 0.010 CPU, so this is still fifty times
