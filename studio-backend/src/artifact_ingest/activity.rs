@@ -997,12 +997,12 @@ mod tests {
 
     #[test]
     fn a_comment_is_hung_on_its_pull_request_with_its_title_and_repository() {
-        let pulls = [node(
+        let pulls = [finding(
             "pr1",
             json!({ "repo": "r1", "number": 42, "title": "Add the parser", "url": "https://git.example/g/app/pull/42", "state": "closed", "merged": true }),
         )];
         let repos = [finding("r1", json!({ "full_path": "g/app" }))];
-        let comments = [node(
+        let comments = [finding(
             "c1",
             json!({ "repo": "r1", "target_number": 42, "title": "Looks good", "author": "ann",
                     "url": "https://git.example/g/app/pull/42#issuecomment-1" }),
