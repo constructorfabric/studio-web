@@ -8,7 +8,7 @@ date: 2026-11-25
 
 **ID**: `cpt-studio-adr-core-knows-no-kit`
 
-Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
 
 ## Table of Contents
 
@@ -26,6 +26,7 @@ Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-25 · Builds on 
   - [7. Where today's gears go](#7-where-todays-gears-go)
 - [Migration order](#migration-order)
 - [Amendment 1: accepted, with the kit decisions of 2026-12-15](#amendment-1-accepted-with-the-kit-decisions-of-2026-12-15)
+- [Amendment 2: the edition's file owns its kit set](#amendment-2-the-editions-file-owns-its-kit-set)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 
@@ -155,6 +156,8 @@ names kits of any edition, on purpose. Every kit that predates editions is
 `studio`'s, so a deployment that names no edition runs what it ran before. An
 edition the build does not know stops the boot. Why: Glasshouse is a Studio
 installation with its own set of kits (`docs/glasshouse-plan.md`).
+*Superseded by Amendment 2:* the edition's file, not each kit, names an
+edition's kits.
 
 How it is held:
 
@@ -312,6 +315,37 @@ still modules of the core (#1201).
 `vendor.studio.kits`, and the Studio range checked at load (#1200, #1155); built-in kits
 out of `studio-backend/src/` and `mfe_packages`, one per change (#1201); a kit gear
 beside Studio (#1202).
+
+## Amendment 2: the edition's file owns its kit set
+
+Date: 2026-12-17 · Epic #1197 · #1222 · Replaces §5's "Editions (amended 2026-11-27)".
+
+- **One source.** An edition's kits are its file,
+  `studio-backend/editions/<edition>.json`, compiled into the backend:
+  `{ "edition", "kits": { "required": [{slug, version?, reason?}], "default": [slugs],
+  "optional": [slugs] } }`. A built-in kit the file does not list is not part of the
+  edition and does not run. The slugs are data; the core still names no kit.
+- **Levels.** `required`: always on; the boot stops if the deployment switches it off and
+  an uninstall that would stop it applying is refused (`KIT_REQUIRED_BY_EDITION`).
+  `default`: a base kit of every organization; a deployment may switch it off. `optional`:
+  on, a base kit of no organization until somebody installs it (what `opt_in` said).
+- **The kit no longer decides.** `editions` and `opt_in` leave the built-in kits'
+  `kit.json`. A linked kit (a crate at a tag) that still carries them is read, warned
+  about at start, and not heeded. A shelf kit, loaded at run time and listed by no
+  edition's file, keeps its own `editions` as the only filter (`KIT_NOT_IN_EDITION`).
+- **The deployment narrows, never adds.** `vendor.studio.kits.edition` selects the file;
+  `disabled` switches `default` or `optional` kits off and refuses a `required` one;
+  `enabled` keeps `all`, `none` and a list, but a list may name only the edition's own
+  kits. A Helm edition overlay sets only `edition`.
+- **Readable.** `GET /studio-kits/v1/edition` and the MCP tool `kits_edition` answer the
+  edition, its levels and each kit's level and state; the Kits screens show the level.
+
+Why: three places said what an edition is (each `kit.json`, Helm values, the first
+slice's required-kits file); a kit could place itself in an edition and a deployment
+could add a kit to one. The edition is the product, so the edition says what it holds,
+reviewed in one file with each Studio release. The resolved kit set of each edition did
+not change (`composition_editions_tests`, against a fixture computed from the old
+`kit.json` values). Design: `docs/design/studio-kits.md` §3.25.
 
 ## Consequences
 
