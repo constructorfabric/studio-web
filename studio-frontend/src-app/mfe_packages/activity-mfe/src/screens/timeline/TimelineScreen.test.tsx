@@ -179,6 +179,54 @@ describe('Project › Timeline', () => {
     expect((document.getElementById('attr-name') as HTMLInputElement).value).toBe('Beta');
   });
 
+  // An administrator still reads a dormant type's objects; nobody writes them.
+  const dormantWrite = () =>
+    Object.assign(new Error('Request failed with status code 400'), {
+      response: {
+        status: 400,
+        data: {
+          context: {
+            violations: [
+              { type: 'DOMAIN_TYPE_DORMANT', subject: 'project-lifecycle', description: '`milestone` was left by kit' },
+            ],
+          },
+        },
+      },
+    });
+
+  it('turns read-only, in its own words, when a save is refused because the type is dormant', async () => {
+    serve(WITH_MILESTONE, [{ id: 'a', value: { name: 'Alpha', target_at: '2999-01-01T00:00:00Z' } }], () =>
+      Promise.reject(dormantWrite())
+    );
+    render(<TimelineScreen projectId="p1" t={t} container={container} />);
+    await waitFor(() => screen.getByText('Alpha'));
+    fireEvent.click(screen.getByText('edit'));
+    fireEvent.change(document.getElementById('attr-name')!, { target: { value: 'Alpha 2' } });
+    fireEvent.click(document.querySelector('[data-milestone-save]')!);
+    await waitFor(() => expect(document.querySelector('[data-timeline-read-only="dormant"]')).not.toBeNull());
+    expect(document.querySelector('[data-timeline-read-only]')?.textContent).toBe('milestone_type_dormant');
+    expect(document.querySelector('[data-milestone-dialog]')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // What was read stays; what would write is gone.
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.queryByText('edit')).toBeNull();
+    expect((document.querySelector('[data-timeline-add]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('turns read-only when a delete is refused because the type is dormant', async () => {
+    serve(WITH_MILESTONE, [{ id: 'a', value: { name: 'Alpha', target_at: '2999-01-01T00:00:00Z' } }], () =>
+      Promise.reject(dormantWrite())
+    );
+    render(<TimelineScreen projectId="p1" t={t} container={container} />);
+    await waitFor(() => screen.getByText('Alpha'));
+    fireEvent.click(screen.getByText('delete'));
+    const confirm = [...document.querySelectorAll('[data-timeline-delete] button')].find((b) => b.textContent === 'delete')!;
+    fireEvent.click(confirm);
+    await waitFor(() => expect(document.querySelector('[data-timeline-read-only="dormant"]')).not.toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('delete')).toBeNull();
+  });
+
   it('deletes a milestone once asked', async () => {
     serve(WITH_MILESTONE, [{ id: 'a', value: { name: 'Alpha', target_at: '2999-01-01T00:00:00Z' } }]);
     render(<TimelineScreen projectId="p1" t={t} container={container} />);
