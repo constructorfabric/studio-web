@@ -248,15 +248,6 @@ impl AliasResolver for IdentityService {
 /// action and lives on the REST surface, behind its own authority gate.
 pub use studio_kit_ports::org::PersonResolver;
 
-/// The person behind a caller, as the audit's recorder asks it (ADR-0092
-/// D3): [`PersonResolver::resolve_caller`], behind the kits' port.
-#[async_trait]
-impl studio_kit_ports::org::CallerPerson for IdentityService {
-    async fn person_of(&self, ctx: &SecurityContext) -> anyhow::Result<String> {
-        IdentityService::resolve_caller(self, ctx).await
-    }
-}
-
 #[async_trait]
 impl PersonResolver for IdentityService {
     async fn resolve_caller(&self, ctx: &SecurityContext) -> anyhow::Result<String> {
@@ -838,13 +829,6 @@ impl Gear for StudioUserGear {
                 ClientScope::gts_id(IDENTITY_INSTANCE_ID),
                 people,
             );
-            // The same, as a kit's crate asks it: the audit's person.
-            let person: Arc<dyn studio_kit_ports::org::CallerPerson> = svc.clone();
-            ctx.client_hub()
-                .register_scoped::<dyn studio_kit_ports::org::CallerPerson>(
-                    ClientScope::gts_id(IDENTITY_INSTANCE_ID),
-                    person,
-                );
             let assignments: Arc<dyn AssignmentRecorder> = svc.clone();
             ctx.client_hub().register_scoped::<dyn AssignmentRecorder>(
                 ClientScope::gts_id(IDENTITY_INSTANCE_ID),

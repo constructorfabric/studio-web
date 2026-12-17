@@ -92,9 +92,8 @@
 //!   platform ([`org::OrgAuthority`]), who is in it
 //!   ([`org::OrganizationRoster`]), whose a confirmed external identity
 //!   is ([`org::AliasResolver`]), the organization a tenant belongs to
-//!   ([`org::OrganizationOf`]), the person behind a caller
-//!   ([`org::PersonResolver`]) and the same as the audit's recorder asks it
-//!   ([`org::CallerPerson`]);
+//!   ([`org::OrganizationOf`]) and the person behind a caller
+//!   ([`org::PersonResolver`]);
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;

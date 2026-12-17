@@ -62,8 +62,8 @@ step 1 of `docs/design/studio-kits.md` §3.26):
   passes on what the request being served said, with its correlation id.
 - `org::OrganizationOf`: the organization a tenant belongs to, read as
   Studio, published by the core's studio-organizations.
-- `org::CallerPerson`: the canonical person behind a caller, published
-  by the core's studio-user under `org::IDENTITY_INSTANCE_ID`.
+- The recorder names the event's person through `org::PersonResolver`
+  (`resolve_caller`), below.
 
 The dormant refusal, one across the core, every gear and every MCP tool
 (ADR-0070 Amendment 1, #1203):

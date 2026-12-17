@@ -2147,7 +2147,9 @@ code by a change or two; step 4's test reads the source, not the file.
    step 2 turns the gated ones to `Gated` as it moves them to `attempt`; a
    writer that breaks its declaration panics in a debug build (every test)
    and is logged in a release one; the portal's channel header comes from
-   the MFEs' shared REST transport (`authTransportCore.ts`).
+   the MFEs' shared REST transport (`authTransportCore.ts`); the person port
+   is `org::PersonResolver`, which the delivery kit's crate moved into the
+   ports meanwhile (#1201).
 2. *The guarantee.* `guarantees` in the edition file, read and checked by
    `composition_editions.rs` and shown by `GET /studio-kits/v1/edition`
    (the read #1222 adds; this step follows it); the boot check; `AUDIT_UNAVAILABLE` in `docs/errors-catalog.md`; today's gated

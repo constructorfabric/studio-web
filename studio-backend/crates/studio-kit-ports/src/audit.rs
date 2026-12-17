@@ -132,7 +132,7 @@ impl Channel {
 ///
 /// Made with [`AuditEvent::new`] and its builders; the handle fills what the
 /// request says ([`RequestFacts`]) when it records it. The recorder adds the
-/// organization (`org::OrganizationOf`) and the person (`org::CallerPerson`)
+/// organization (`org::OrganizationOf`) and the person (`org::PersonResolver`)
 /// when it keeps it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[non_exhaustive]
