@@ -33,6 +33,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
       catalog: {},
       // Platform › Kits reads the platform's shelf (#1156); empty unless a test says.
       platformShelf: { fetch: () => platformShelfMock() },
+      // An organization's own shelf: empty here.
+      shelf: () => ({ fetch: () => Promise.resolve({ items: [], total: 0 }) }),
       installed: () => ({ fetch: () => installedMock() }),
       refreshShelfKit: (slug: string, organizationId: string | null) => ({
         fetch: () => refreshShelfKitMock(slug, organizationId),
@@ -594,6 +596,86 @@ describe('Platform › Kits: the platform shelf (#1156)', () => {
     await waitFor(() => expect(ops.querySelector('[data-shelf-refresh]')).toBeTruthy());
     fireEvent.click(ops.querySelector('[data-shelf-refresh]') as HTMLElement);
     expect(await within(ops).findByText('the repository cannot be read')).toBeTruthy();
+  });
+});
+
+describe('Organization › Kits: a kit the edition requires (#1222)', () => {
+  /** SDLC and Ops, as the catalogue lists them; `required` names the ones the edition requires. */
+  const catalogWith = (...required: string[]) => {
+    const mark = <K extends { slug: string }>(k: K) =>
+      required.includes(k.slug) ? { ...k, required_by_edition: 'glasshouse' } : k;
+    useApiQueryMock.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { total: 2, items: [mark(SDLC), mark(OPS)], details: [SDLC_DETAIL, OPS_DETAIL] },
+      refetch: vi.fn().mockResolvedValue(undefined),
+    });
+  };
+  const installation = (slug: string, kind: 'base' | 'organization', extra: Record<string, unknown> = {}) => ({
+    kit_slug: slug,
+    version: 'v1',
+    shelf: 'official',
+    kind,
+    ...extra,
+  });
+
+  beforeEach(() => {
+    useScreenTranslationsMock.mockReturnValue({ t: Object.assign((key: string) => key, { count: (key: string) => key }), loading: false });
+    platformShelfMock.mockResolvedValue({ items: [], total: 0 });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const renderOrganization = () => {
+    const { bridge } = createMfeBridgeFixture({
+      domainId: TEST_DOMAIN_ID,
+      // The extension the shell mounted says the level.
+      instanceId: 'gts…~constructor_studio.kits.screens.organization.v1',
+      initialProperties: { [STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION]: { id: 'org-1', name: 'Acme' } as never },
+    });
+    render(<HomeScreen bridge={bridge} />);
+  };
+  const rowOf = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!;
+  const removal = (row: HTMLElement) => row.querySelector('[data-kit-remove-organization]') as HTMLButtonElement | null;
+
+  it('offers no removal of a required base kit, saying the platform installs it', async () => {
+    catalogWith('ops');
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [
+        installation('sdlc', 'base', { removable_by_organization: true }),
+        installation('ops', 'base', { removable_by_organization: true, required_by_edition: 'glasshouse' }),
+      ],
+    });
+    renderOrganization();
+    const sdlc = await rowOf('SDLC');
+    const ops = await rowOf('Ops');
+    // A base kit it may uninstall for itself is offered, once what is installed is read.
+    await waitFor(() => expect(removal(sdlc)?.disabled).toBe(false));
+    expect(removal(ops)).toBeNull();
+    expect(within(ops).getByText('from_platform')).toBeTruthy();
+    expect(ops.querySelector('[data-kit-required-by-edition]')?.textContent).toBe('required_by_edition');
+    expect(sdlc.querySelector('[data-kit-required-by-edition]')).toBeNull();
+  });
+
+  it('removes its own installation of a required kit only while the base install keeps it', async () => {
+    catalogWith('sdlc', 'ops');
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [installation('sdlc', 'base', { required_by_edition: 'glasshouse' })],
+      organization: [installation('sdlc', 'organization'), installation('ops', 'organization')],
+    });
+    renderOrganization();
+    const sdlc = await rowOf('SDLC');
+    const ops = await rowOf('Ops');
+    await waitFor(() => expect(removal(sdlc)).not.toBeNull());
+    // The base install remains: the organization's own one may go.
+    expect(removal(sdlc)!.disabled).toBe(false);
+    // Its only installation: the server would refuse, so the button says why instead.
+    expect(removal(ops)!.disabled).toBe(true);
+    expect(removal(ops)!.getAttribute('title')).toBe('required_by_edition_reason');
   });
 });
 

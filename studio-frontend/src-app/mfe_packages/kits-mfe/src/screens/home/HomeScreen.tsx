@@ -530,7 +530,17 @@ function KitControls({
             organization &&
             (own || (base?.removable_by_organization && !requiredBy) ? (
               // Its own installation, or a base kit it may uninstall for itself (ADR-0074).
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => onRemove(organization.id)} data-kit-remove-organization>
+              // A kit the edition requires: never the base install. Its own installation
+              // stays removable while the base install keeps the kit applying; as the only
+              // one, the server refuses its removal (`check_required_by`): disabled, saying why.
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy || (!!requiredBy && !base)}
+                title={requiredBy && !base ? requiredWhy : undefined}
+                onClick={() => onRemove(organization.id)}
+                data-kit-remove-organization
+              >
                 {t('remove_from', { organization: name })}
               </Button>
             ) : base ? (
