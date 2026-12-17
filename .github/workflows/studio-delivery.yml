@@ -325,6 +325,11 @@ jobs:
       # build produces.
       - name: Build
         run: npm run build
+      # Vite builds without type-checking: every MFE package, a kit's
+      # (../kits/<slug>/mfe) included, runs its own `tsc --noEmit` here, one
+      # at a time: some thirty tsc processes at once would not fit a runner.
+      - name: Type-check MFEs
+        run: npm run type-check:mfe
       - name: Test
         run: npm test
       # A picture of each of the portal's own screens into the dist/ it ships
