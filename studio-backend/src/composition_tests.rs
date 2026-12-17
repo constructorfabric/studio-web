@@ -686,8 +686,10 @@ fn vendor_code_builds_without_project_product() {
             "{gear} registers for the vendor-code kit: {kits:?}"
         );
     }
+    // Vendor code is Glasshouse's; the edition requires `assistant` (#1222).
     let only = from_vendor(Some(&vendor(json!({
-        "enabled": ["vendor-code", "delivery", "project-git"]
+        "edition": "glasshouse",
+        "enabled": ["assistant", "vendor-code", "delivery", "project-git"]
     }))))
     .unwrap();
     assert!(only.kit_on("vendor-code") && !only.kit_on("project-product"));
