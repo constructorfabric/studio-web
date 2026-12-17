@@ -1,5 +1,9 @@
 # space-mfe
 
+The IDE kit's screen (`ide`), in the kit's own folder (`kits/ide/mfe`,
+issue #1201). It has no code of its own to share: it names the shell SDK only
+because every kit MFE does.
+
 The editor screen: a frame package (ADR-0021) at the project level, the
 project's **IDE** tab (`presentation.route: '/space'`). The shell mounts it when
 the address names `screen=space`: from the tab, on the project's workspace, or
