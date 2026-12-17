@@ -29,6 +29,8 @@ mod delivery_port;
 mod events;
 /// Which kit owns which part of a project's status and path (ADR-0079).
 pub(crate) mod kit_parts;
+/// A project a kit creates as Studio (ADR-0086 Amendment 1).
+mod kit_project_create;
 pub(crate) mod kit_records; // the kits' records and organization directory (studio_kit_ports)
 pub mod logo;
 mod mcp;
@@ -282,6 +284,15 @@ impl Gear for StudioOrganizationsGear {
                 ctx.client_hub()
                     .register::<dyn studio_kit_ports::org::OrganizationDirectory>(Arc::new(
                         kit_records::Directory {
+                            am: Arc::clone(&am),
+                            hub: ctx.client_hub(),
+                        },
+                    ));
+                // A project a kit's gear creates as Studio: the Vendor code
+                // kit's company project of a share (ADR-0086 Amendment 1).
+                ctx.client_hub()
+                    .register::<dyn studio_kit_ports::project::ProjectCreation>(Arc::new(
+                        kit_project_create::KitProjectCreation {
                             am: Arc::clone(&am),
                             hub: ctx.client_hub(),
                         },

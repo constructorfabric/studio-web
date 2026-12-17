@@ -1,88 +1,147 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectSource } from '@constructor-studio/mfe-shared';
-import type { VendorSnapshot } from '../api/types';
-import { isProductSnapshot, productRepositories, shareRef, sharedCompanies } from './sharedWith';
-import { publishBody, EMPTY_DRAFT } from './snapshots';
+import type { ProjectShare, SharePlan } from '../api/types';
+import {
+  companyShares,
+  nameOk,
+  planOptions,
+  productRepositories,
+  rowViews,
+  shareProjectBody,
+  shareRepositories,
+  shareable,
+} from './sharedWith';
 
-const repo = (full_path: string, connection_id = 'gh', branch?: string): ProjectSource => ({
-  connection_id,
-  full_path,
-  clone_url: `https://github.com/${full_path}.git`,
-  ...(branch ? { branch } : {}),
-});
-
-const snapshot = (over: Partial<VendorSnapshot>): VendorSnapshot => ({
-  run_id: 'r',
-  status: 'succeeded',
-  source_connection_id: 'gh',
-  source_repository: 'frontend/learn',
-  git_ref: 'main',
-  target_tenant: 'acme',
-  target_connection_id: 'gitea',
-  target_repository: 'glasshouse/learn',
-  label: 'Learn',
+const plan = (over: Partial<SharePlan> = {}): SharePlan => ({
+  project_id: 'p1',
+  company_organization_id: 'c1',
+  company_name: 'Northwind',
+  git_space_owner: 'northwind',
+  rows: [
+    { connection_id: 'gh', full_path: 'acme/web/shop', git_ref: 'develop', name: 'web-shop', target_repository: 'northwind/web-shop' },
+    { connection_id: 'gh', full_path: 'acme/billing/core', git_ref: 'main', name: 'core', target_repository: 'northwind/core' },
+  ],
+  share_id: null,
+  share_state: null,
   private: true,
-  requested_by: 'me',
-  created_at: '2026-12-01T10:00:00Z',
+  product_name: null,
+  offered: ['specifications'],
+  selected: [],
   ...over,
 });
 
-describe("a vendor's project's repositories", () => {
-  it('are the Sources with a connection and a path, each once', () => {
-    expect(
-      productRepositories({
-        sources: [repo('frontend/learn'), repo('Frontend/Learn/'), repo('backend/learn-api'), { ...repo('x/y'), connection_id: '' }],
-      }).map((r) => r.full_path)
-    ).toEqual(['frontend/learn', 'backend/learn-api']);
-    expect(productRepositories(null)).toEqual([]);
-  });
-
-  it('are shared at their branch, else main', () => {
-    expect(shareRef(repo('a/b', 'gh', 'develop'))).toBe('develop');
-    expect(shareRef(repo('a/b', 'gh', '  '))).toBe('main');
-    expect(shareRef(repo('a/b'))).toBe('main');
-  });
+const share = (over: Partial<ProjectShare> = {}): ProjectShare => ({
+  id: 's1',
+  side: 'vendor',
+  vendor_organization_id: 'v1',
+  project_id: 'p1',
+  company_organization_id: 'c1',
+  company_name: 'Northwind',
+  state: 'accepted',
+  parts: [
+    { kind: 'repository', repository: 'acme/web', git_ref: 'main', name: 'web' },
+    { kind: 'repository', repository: 'acme/docs', git_ref: 'main', name: 'docs' },
+    { kind: 'specifications' },
+  ],
+  invited_by: 'u1',
+  invited_at: '2026-12-01T10:00:00Z',
+  updated_at: '2026-12-02T10:00:00Z',
+  whole_project: true,
+  private: true,
+  newest_version: {
+    number: 2,
+    state: 'failed',
+    created_at: '2026-12-02T10:00:00Z',
+    parts: [
+      {
+        kind: 'repository',
+        state: 'copied',
+        source_repository: 'acme/web',
+        target_repository: 'northwind/web',
+        commit: 'abc',
+        branch: 'vendor',
+      },
+      { kind: 'specifications', state: 'copied' },
+    ],
+  },
+  ...over,
 });
 
-describe("a vendor's project's snapshots", () => {
-  const repos = [repo('frontend/learn')];
-
-  it('are those naming the project, or naming none from one of its repositories through the same connection', () => {
-    expect(isProductSnapshot(snapshot({ project_id: 'p1', source_repository: 'other/repo' }), 'p1', repos)).toBe(true);
-    expect(isProductSnapshot(snapshot({ project_id: 'p2' }), 'p1', repos)).toBe(false);
-    expect(isProductSnapshot(snapshot({}), 'p1', repos)).toBe(true);
-    expect(isProductSnapshot(snapshot({ source_connection_id: 'gl' }), 'p1', repos)).toBe(false);
-    expect(isProductSnapshot(snapshot({ source_repository: 'frontend/other' }), 'p1', repos)).toBe(false);
+describe('Shared with: a whole project', () => {
+  it('keeps the repositories Sources attached through a connection, once each, in order', () => {
+    const repos = productRepositories({
+      sources: [
+        { connection_id: 'gh', full_path: 'acme/web', clone_url: '' },
+        { connection_id: '', full_path: 'acme/loose', clone_url: '' },
+        { connection_id: 'gh', full_path: 'ACME/web/', clone_url: '' },
+        { connection_id: 'gh', full_path: 'acme/api', clone_url: '' },
+      ],
+    });
+    expect(repos.map((r) => r.full_path)).toEqual(['acme/web', 'acme/api']);
   });
 
-  it('group by company repository, newest first, with the newest delivered one', () => {
-    const rows = sharedCompanies(
-      [
-        snapshot({ run_id: 'a1', created_at: '2026-12-01T10:00:00Z', commit: 'c1' }),
-        snapshot({ run_id: 'a2', created_at: '2026-12-03T10:00:00Z', status: 'failed', commit: null }),
-        snapshot({ run_id: 'b1', target_tenant: 'globex', target_repository: 'glasshouse/learn', created_at: '2026-12-02T10:00:00Z', commit: 'c2' }),
-        snapshot({ run_id: 'x', project_id: 'other' }),
-      ],
-      'p1',
-      repos
+  it('checks every row: a name is one segment, two rows never share one, a ref is a ref', () => {
+    expect(nameOk('web-shop')).toBe(true);
+    for (const bad of ['', 'a/b', '-x', '.x', 'a b']) expect(nameOk(bad)).toBe(false);
+    const p = plan();
+    expect(rowViews(p, {}).map((r) => [r.target, r.problem])).toEqual([
+      ['northwind/web-shop', null],
+      ['northwind/core', null],
+    ]);
+    const views = rowViews(p, { 'acme/billing/core': { name: 'WEB-SHOP' }, 'acme/web/shop': { gitRef: '-x' } });
+    expect(views.map((r) => r.problem)).toEqual(['duplicate', 'duplicate']);
+    expect(rowViews(p, { 'acme/web/shop': { gitRef: '-x' } })[0].problem).toBe('ref');
+    expect(rowViews(p, { 'acme/web/shop': { name: 'a/b' } })[0].problem).toBe('name');
+    expect(shareable(p, {})).toBe(true);
+    expect(shareable(p, { 'acme/web/shop': { name: '' } })).toBe(false);
+    // No Git space, no rows: nothing to share into or from.
+    expect(shareable(plan({ git_space_owner: null }), {})).toBe(false);
+    expect(shareable(plan({ rows: [] }), {})).toBe(false);
+  });
+
+  it('sends only the rows changed, the artifacts offered and the options', () => {
+    const p = plan();
+    expect(shareProjectBody(p, {}, planOptions(p))).toEqual({
+      project_id: 'p1',
+      company_organization_id: 'c1',
+      artifacts: [],
+      private: true,
+    });
+    const body = shareProjectBody(
+      p,
+      { 'acme/billing/core': { name: ' billing ' }, 'acme/web/shop': { gitRef: 'develop' } },
+      { artifacts: ['specifications', 'dependency-map'], private: false, productName: ' Shop ' }
     );
-    expect(rows.map((r) => [r.targetTenant, r.latest.run_id, r.delivered?.run_id, r.count])).toEqual([
-      ['acme', 'a2', 'a1', 2],
-      ['globex', 'b1', 'b1', 1],
+    expect(body).toEqual({
+      project_id: 'p1',
+      company_organization_id: 'c1',
+      repositories: [{ full_path: 'acme/billing/core', name: 'billing' }],
+      // The map is not offered by this project: not sent.
+      artifacts: ['specifications'],
+      private: false,
+      product_name: 'Shop',
+    });
+    // Shared again: the live share's options are where the dialog starts.
+    expect(planOptions(plan({ share_id: 's1', private: false, product_name: 'Shop', selected: ['specifications'] }))).toEqual({
+      artifacts: ['specifications'],
+      private: false,
+      productName: 'Shop',
+    });
+  });
+
+  it("lists a company's repositories from its newest version, then those selected since", () => {
+    const rows = shareRepositories(share());
+    expect(rows).toEqual([
+      { source: 'acme/web', target: 'northwind/web', state: 'copied', commit: 'abc', branch: 'vendor', error: null },
+      { source: 'acme/docs', target: null, state: 'none', commit: null, branch: null, error: null },
     ]);
   });
 
-  it('are published with the project recorded', () => {
-    const draft = {
-      ...EMPTY_DRAFT,
-      sourceConnectionId: 'gh',
-      sourceRepository: 'frontend/learn',
-      gitRef: 'main',
-      targetOrgId: 'acme',
-      targetConnectionId: 'gitea',
-      targetRepository: 'glasshouse/learn',
-    };
-    expect(publishBody(draft, 'vendor', 'p1').project_id).toBe('p1');
-    expect('project_id' in publishBody(draft, 'vendor')).toBe(false);
+  it('keeps one entry per company: its live share before an ended one', () => {
+    const entries = companyShares([
+      share({ id: 'old', state: 'revoked', invited_at: '2026-12-03T00:00:00Z' }),
+      share({ id: 'live' }),
+      share({ id: 'other', company_organization_id: 'c2', updated_at: '2026-12-05T00:00:00Z' }),
+    ]);
+    expect(entries.map((s) => s.id)).toEqual(['other', 'live']);
   });
 });

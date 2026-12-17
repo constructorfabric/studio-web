@@ -33,6 +33,7 @@ Status: **proposed** · Date: 2026-12-15 · Builds on ADR-0073 Amendment 4 (a ve
   - [The kit boundary](#the-kit-boundary)
   - [Migration from today's Shared with](#migration-from-todays-shared-with)
   - [What this costs](#what-this-costs)
+- [Amendment 1: one Share project copies every repository and makes the company's project with its map](#amendment-1-one-share-project-copies-every-repository-and-makes-the-companys-project-with-its-map)
 - [Open questions](#open-questions)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -327,6 +328,71 @@ in projects where the kit is installed.
   cannot create the company's repositories in its own space.
 - Shared with's UI and its tests are rewritten; the snapshot run is reused as the code part.
 
+## Amendment 1: one Share project copies every repository and makes the company's project with its map
+
+Date: 2026-12-17 · Product owner's feedback on Shared with: the tab still shared one
+repository at a time ("each company's repository holds a snapshot of one of the product's
+repositories"), and nothing appeared on the company's side. Sharing is of the **whole
+project**, and the company gets a **project with the vendor project's map**.
+
+1. **The unit is the project.** "Share project" (`POST /studio-vendor-code/v1/project-shares`,
+   MCP `project_share_project`) shares every repository of the project's Sources, in the
+   project's order, with one company organization, and publishes the share's next version at
+   once: one share and one version per click, never one repository. Such a share is marked
+   `whole_project`: each later publication reads the project's Sources again, so a repository
+   added to the project later joins the next version; one removed from the project leaves the
+   selection, and the company keeps its copy (§6). The specifications and the dependency map
+   stay optional parts beside the repositories (§4). The request also carries the product's
+   name (the snapshot commit's subject; the project's name when absent), whether a repository
+   the share makes is private (default yes), and per row the ref copied (the source's branch
+   in Sources, else `main`). The single-repository dialog is gone from
+   Shared with; `POST /snapshots` stays for Organization › Vendor snapshots for one release, as
+   the migration says.
+2. **The target is the company organization, chosen once.** Every repository goes into the
+   company's Git space (`GitSpaces`, ADR-0087). The vendor chooses the company, not where each
+   repository lives; per row it may only rename.
+3. **Naming rule.** Each vendor repository `owner/…/name` becomes `<space owner>/<name>`:
+   its last segment, so the company project's checkout directories (derived from the last
+   segment, `project_sources::checkout_dir`) are the vendor's. Two repositories with the same
+   last segment are told apart by their path flattened without the vendor's top group
+   (`billing/core` → `billing-core`), then `-2`, `-3`. Every row is editable before sharing
+   (one path segment: letters, digits, `.`, `_`, `-`); two rows may not name one repository.
+   `GET /studio-vendor-code/v1/share-plan` (MCP `project_share_plan`) answers the rows with
+   their proposed names, the company's Git space, and the live share with that company if
+   there is one, so the dialog and an agent start from the same proposal.
+4. **A target that exists.** A repository the share's snapshot finds there already is used
+   only when its history is a snapshot of **the same vendor repository** (the
+   `Vendor-Snapshot-Repository` trailer on `vendor`'s tip, else on `main`'s newest snapshot):
+   then the new snapshot goes on `vendor` over it, as §6 says. Any other repository is not
+   written: that row fails with `TARGET_TAKEN` and the version fails with it; the vendor
+   renames the row and shares again. A row whose snapshot is already there (same source
+   commit) is not made again, so sharing again is idempotent per repository.
+5. **The company's project, with the map.** Once the share is accepted (§5, unchanged: an
+   owner of the company accepts) and a version is published, Studio creates the company's
+   project in the company organization's first workspace: type "Work on vendor code"
+   (`project_type_kit` `vendor-code`), named as the vendor's project, its owner the company
+   owner who accepted, its Sources the company's repositories in the vendor project's order
+   (the map: the same repositories, in the same order, checked out into the same directories),
+   and the fields `share`, `vendor_organization` and `share_version`; the dependency-map kit is
+   asked for when the share holds the map, so the company's map is read from its own copies.
+   It is made through a new core port, `studio_kit_ports::project::ProjectCreation`
+   (`ensure_project`): the core's project creation run, as Studio, under an id the share
+   chooses (`linked_project_id`, derived from the share), so asking again makes no second
+   project. Each later published version runs it again: a repository that joined is added to
+   the project's Sources; nothing is removed.
+6. **Sharing again.** "Share again" on a company is the same Share project: the live share's
+   repositories are read from the project again, the names it already has are kept, a new
+   repository gets a proposed name, and the next version is published. Every repository is
+   snapshotted again; an unchanged one is a no-op (4).
+7. **Permissions.** Unchanged on the vendor's side (the vendor flag and the caller's access to
+   the project). The company's project is created as Studio, never as the vendor: the
+   company's acceptance is its consent, and the project is created only after it.
+8. **Shared with** lists one entry per company: the share's state, the company's project once
+   made, and its newest version with each repository's row (vendor repository → company
+   repository, copying, copied with its commit, or failed with why).
+
+Not changed: invitation and acceptance (§5), versions as copies (§3), revocation (§7).
+
 ## Open questions
 
 1. **What stays with the company after revocation.** Recommendation: copies already
@@ -341,6 +407,14 @@ in projects where the kit is installed.
 3. **A company that declines and is invited again**: allowed, as a new share, unless the
    company's owner blocks the vendor. Whether a block exists is left for when it is asked
    for.
+4. **Create the company's project without its acceptance** (Amendment 1). The feedback
+   asks that sharing creates the project at the company; this amendment keeps §5's acceptance
+   and creates it the moment the company's owner accepts (or when the first version lands,
+   if they accepted earlier). If the company should get it with no answer at all, §5's
+   rejected option comes back and needs the owner's decision.
+5. **Flags of the map** (Amendment 1). The company's Sources keep the vendor's order and
+   directories, not each source's `gears_here`, `publish_here` and `share_mode`; carrying
+   them needs the creation port to take them.
 
 ## More Information
 
@@ -356,7 +430,13 @@ in projects where the kit is installed.
 
 ## Traceability
 
-- Code (today): `kits/vendor-code/backend/src/rest.rs`, `task.rs`, `snapshot.rs`;
+- Code (Amendment 1): `kits/vendor-code/backend/src/share.rs` (`proposed_names`,
+  `whole_project_parts`), `service.rs` (`plan`, `share_project`, `ensure_linked`),
+  `share_rest.rs` (`share-plan`, `project-shares`), `mcp.rs`, `snapshot.rs` (`strict`);
+  `studio-backend/crates/studio-kit-ports/src/project.rs` (`ProjectCreation`),
+  `studio-backend/src/organizations/kit_project_create.rs`;
+  `kits/vendor-code/mfe/src/screens/shared-with/`
+- Code (before): `kits/vendor-code/backend/src/rest.rs`, `task.rs`, `snapshot.rs`;
   `kits/vendor-code/mfe/src/model/sharedWith.ts`; `kits/vendor-code/kit.json`
 - Builds on: ADR-0073 (Amendments 3 and 4), ADR-0079, ADR-0070
 - Plan: [`docs/glasshouse-plan.md`](../glasshouse-plan.md), [`docs/glasshouse/learn-demo.md`](../glasshouse/learn-demo.md) ("Vendor snapshot")

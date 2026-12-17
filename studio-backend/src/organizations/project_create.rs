@@ -282,7 +282,7 @@ pub enum StepError {
 }
 
 impl StepError {
-    fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         match self {
             StepError::Retry(t) | StepError::Fail(t) => t,
         }

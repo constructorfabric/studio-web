@@ -32,7 +32,7 @@ time = { version = "0.3", features = ["serde", "serde-well-known"] }
 tokio = { version = "1", features = ["rt", "macros"] }
 tracing = "0.1"
 utoipa = "5"
-uuid = { version = "1", features = ["serde", "v4"] }
+uuid = { version = "1", features = ["serde", "v4", "v5"] }
 
 account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }

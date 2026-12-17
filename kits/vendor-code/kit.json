@@ -181,6 +181,14 @@
   ],
   "mcp_tools": [
     {
+      "name": "project_share_plan",
+      "description": "What sharing a vendor's whole project with a company proposes"
+    },
+    {
+      "name": "project_share_project",
+      "description": "Share a vendor's whole project with a company organization"
+    },
+    {
       "name": "project_share_start",
       "description": "Share a vendor's project with a company organization"
     },
@@ -233,11 +241,13 @@
       "GET /studio-vendor-code/v1/shares/{share_id}/versions",
       "GET /studio-vendor-code/v1/share-invitations",
       "GET /studio-vendor-code/v1/share-inbox",
+      "GET /studio-vendor-code/v1/share-plan",
       "GET /studio-documents/v1/spec-rows"
     ],
     "writes": [
       "POST /studio-vendor-code/v1/snapshots",
       "POST /studio-vendor-code/v1/shares",
+      "POST /studio-vendor-code/v1/project-shares",
       "PUT /studio-vendor-code/v1/shares/{share_id}/parts",
       "POST /studio-vendor-code/v1/shares/{share_id}/versions",
       "POST /studio-vendor-code/v1/shares/{share_id}/revoke",
@@ -249,6 +259,8 @@
     {
       "gear": "studio-vendor-code",
       "mcp_tools": [
+        "project_share_plan",
+        "project_share_project",
         "project_share_start",
         "project_share_list",
         "project_share_get",

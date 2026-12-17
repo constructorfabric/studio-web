@@ -59,7 +59,15 @@ pub struct Request<'a> {
     pub label: &'a str,
     /// The target repository was made in this run.
     pub created: bool,
+    /// A repository that was there already is written only when its last
+    /// snapshot is of the same vendor repository (ADR-0086 Amendment 1): a
+    /// share never takes over a repository that holds anything else.
+    pub strict: bool,
 }
+
+/// The refusal of a target that holds no snapshot of the same vendor
+/// repository, for a client to branch on.
+pub const TARGET_TAKEN: &str = "TARGET_TAKEN";
 
 /// What was published.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -298,6 +306,16 @@ pub fn publish(work: &Path, req: &Request<'_>) -> anyhow::Result<Published> {
             &["log", "-1", "--format=%B", parent],
             "reading a commit",
         )?;
+        if req.strict
+            && branch == VENDOR
+            && trailer(&body, TRAILER_REPOSITORY) != Some(req.source_repository)
+        {
+            bail!(
+                "{TARGET_TAKEN}: the company's repository is there already and holds no snapshot \
+                 of {}; choose another name for it",
+                req.source_repository
+            );
+        }
         if trailer(&body, TRAILER_COMMIT) == Some(source_commit.as_str())
             && trailer(&body, TRAILER_REPOSITORY) == Some(req.source_repository)
         {
@@ -416,6 +434,7 @@ mod tests {
             },
             label: "Learn",
             created,
+            strict: false,
         }
     }
 
@@ -486,6 +505,39 @@ mod tests {
         assert_eq!(sh(target, &["rev-list", "--count", "main"]), "2");
         // The tree is the vendor's alone: the README is gone.
         assert_eq!(sh(target, &["ls-tree", "--name-only", "main"]), "app.txt");
+    }
+
+    #[test]
+    fn a_strict_snapshot_never_takes_over_a_repository_that_holds_something_else() {
+        let root = dir("strict");
+        let v = remote(&vendor(&root.0));
+        let t = remote(&bare(&root.0, "company.git"));
+        // The company's own repository, no snapshot in it.
+        let c = root.0.join("own");
+        sh(&root.0, &["clone", "--quiet", t.as_str(), "own"]);
+        std::fs::write(c.join("ours.txt"), "ours\n").unwrap();
+        sh(&c, &["add", "."]);
+        sh(&c, &["commit", "--quiet", "-m", "ours"]);
+        sh(&c, &["push", "--quiet", "origin", "HEAD:main"]);
+        let mut strict = request(&v, "v1", &t, false);
+        strict.strict = true;
+        let err = publish(&root.0.join("w1"), &strict).unwrap_err();
+        assert!(format!("{err:#}").contains(TARGET_TAKEN), "{err:#}");
+        let target = Path::new(&t);
+        assert!(sh(target, &["branch", "--list", "vendor"]).is_empty());
+
+        // A repository whose snapshot is of the same vendor repository takes the next one.
+        let t2 = remote(&bare(&root.0, "ours.git"));
+        publish(&root.0.join("w2"), &request(&v, "v1", &t2, true)).unwrap();
+        let mut again = request(&v, "main", &t2, false);
+        again.strict = true;
+        assert_eq!(publish(&root.0.join("w3"), &again).unwrap().branch, VENDOR);
+        // ... and one of another vendor repository does not.
+        let mut other = request(&v, "main", &t2, false);
+        other.strict = true;
+        other.source_repository = "backend/learn";
+        let err = publish(&root.0.join("w4"), &other).unwrap_err();
+        assert!(format!("{err:#}").contains(TARGET_TAKEN), "{err:#}");
     }
 
     #[test]

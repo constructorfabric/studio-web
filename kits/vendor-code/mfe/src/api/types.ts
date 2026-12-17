@@ -69,3 +69,114 @@ export interface SnapshotAccepted {
 export interface MembershipList {
   items: { org_id: string }[];
 }
+
+/** `ProjectShareCopiedPartDto`: what a version copied of one part. */
+export interface ShareCopiedPart {
+  /** `repository` | `specifications` | `dependency-map`. */
+  kind: string;
+  /** `copying` | `copied` | `failed`. */
+  state: string;
+  source_repository?: string | null;
+  git_ref?: string | null;
+  source_commit?: string | null;
+  target_repository?: string | null;
+  branch?: string | null;
+  commit?: string | null;
+  run_id?: string | null;
+  artifact_id?: string | null;
+  content_hash?: string | null;
+  files?: number | null;
+  error?: string | null;
+}
+
+/** `ProjectShareVersionDto`. */
+export interface ShareVersion {
+  number: number;
+  /** `publishing` | `published` | `failed`. */
+  state: string;
+  created_at: string;
+  finished_at?: string | null;
+  parts: ShareCopiedPart[];
+  error?: string | null;
+}
+
+/** `ProjectSharePartDto`: one part of a share's selection. */
+export interface SharePart {
+  kind: string;
+  repository?: string | null;
+  git_ref?: string | null;
+  name?: string | null;
+}
+
+/** `ProjectShareDto` (ADR-0086, Amendment 1): a vendor's project shared with one company. */
+export interface ProjectShare {
+  id: string;
+  side: 'vendor' | 'company';
+  vendor_organization_id: string;
+  vendor_name?: string | null;
+  project_id?: string | null;
+  project_name?: string | null;
+  company_organization_id: string;
+  company_name?: string | null;
+  /** `invited` | `accepted` | `declined` | `revoked`. */
+  state: string;
+  parts: SharePart[];
+  latest_version?: number | null;
+  invited_by: string;
+  invited_at: string;
+  answered_at?: string | null;
+  revoked_at?: string | null;
+  /** The company's "Work on vendor code" project, once made. */
+  linked_project_id?: string | null;
+  linked_version?: number | null;
+  updated_at: string;
+  whole_project: boolean;
+  private: boolean;
+  product_name?: string | null;
+  newest_version?: ShareVersion | null;
+}
+
+export interface ProjectShareList {
+  items: ProjectShare[];
+  total: number;
+}
+
+/** `ProjectSharePlanRowDto`: a repository of the project and the company repository it goes to. */
+export interface SharePlanRow {
+  connection_id: string;
+  full_path: string;
+  git_ref: string;
+  name: string;
+  target_repository?: string | null;
+}
+
+/** `ProjectSharePlanDto`: what Share project proposes for a project and a company. */
+export interface SharePlan {
+  project_id: string;
+  company_organization_id: string;
+  company_name: string;
+  git_space_owner?: string | null;
+  rows: SharePlanRow[];
+  share_id?: string | null;
+  share_state?: string | null;
+  private: boolean;
+  product_name?: string | null;
+  offered: string[];
+  selected: string[];
+}
+
+/** `ProjectShareProjectRequest`: only the rows changed from the plan. */
+export interface ShareProjectBody {
+  project_id: string;
+  company_organization_id: string;
+  repositories?: { full_path: string; name?: string; git_ref?: string }[];
+  artifacts?: string[];
+  private?: boolean;
+  product_name?: string;
+}
+
+/** `ProjectShareProjectDto`. */
+export interface ShareProjectAccepted {
+  share: ProjectShare;
+  version: ShareVersion;
+}

@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use studio_kit_ports::git::{GitConnections, GitSpaces};
 use studio_kit_ports::org::acting_in_org;
+use studio_kit_ports::project::ProjectCreation;
 use studio_kit_ports::records::KitRecords;
 use studio_kit_ports::tasks::{EndedByQueue, TaskContext, TaskHandler, TaskOutcome};
 
@@ -97,6 +98,7 @@ pub fn copied_of(outcome: &TaskOutcome) -> Option<CopiedPart> {
                 target_repository: text("target_repository"),
                 branch: text("branch"),
                 commit: text("commit"),
+                clone_url: text("clone_url"),
                 ..CopiedPart::default()
             })
         }
@@ -156,12 +158,15 @@ impl TaskHandler for SnapshotTask {
             }
         };
         let outcome = self.snapshot(ctx, &p).await;
-        if let (Some(link), Some(copied)) = (&p.share, copied_of(&outcome))
-            && let Err(e) = self.report(link, copied).await
-        {
-            return TaskOutcome::Retry(format!(
-                "the share version could not record the snapshot: {e}"
-            ));
+        if let (Some(link), Some(copied)) = (&p.share, copied_of(&outcome)) {
+            if let Err(e) = self.report(link, copied).await {
+                return TaskOutcome::Retry(format!(
+                    "the share version could not record the snapshot: {e}"
+                ));
+            }
+            // The last part of a version settles it: once published and
+            // accepted, the company's project is made or extended.
+            self.link(link).await;
         }
         outcome
     }
@@ -185,6 +190,28 @@ impl TaskHandler for SnapshotTask {
 }
 
 impl SnapshotTask {
+    /// Make or extend the company's project of the share, when its newest
+    /// published version is not in it yet. Its failure is logged, not the
+    /// run's: the next version, or the acceptance, asks again.
+    async fn link(&self, link: &ShareLink) {
+        let (Ok(records), Ok(creation)) = (
+            self.hub.get::<dyn KitRecords>(),
+            self.hub.get::<dyn ProjectCreation>(),
+        ) else {
+            return;
+        };
+        if let Err(e) = super::service::ensure_linked(
+            records.as_ref(),
+            creation.as_ref(),
+            link.vendor_organization_id,
+            link.share_id,
+        )
+        .await
+        {
+            tracing::warn!(share = %link.share_id, version = link.version, "studio-vendor-code: the company's project was not made: {e:?}");
+        }
+    }
+
     /// Record a snapshot's outcome on its share version. A version settled
     /// already (a retry of a run whose outcome was recorded) is left as it is.
     async fn report(&self, link: &ShareLink, copied: CopiedPart) -> Result<(), String> {
@@ -325,6 +352,8 @@ impl SnapshotTask {
         ))
         .await;
         let work = scratch.0.join("work");
+        let strict = p.share.is_some();
+        let clone_url = dst_url.clone();
         let (label, git_ref, source_repository) = (
             p.label.clone(),
             p.git_ref.clone(),
@@ -348,6 +377,9 @@ impl SnapshotTask {
                     },
                     label: &label,
                     created,
+                    // A share's snapshot never takes over a repository that
+                    // holds something else (ADR-0086 Amendment 1).
+                    strict,
                 },
             )
         })
@@ -386,6 +418,7 @@ impl SnapshotTask {
                 "created_repository": created,
                 "already_published": published.already,
                 "company": p.company,
+                "clone_url": clone_url,
             }),
         )
     }

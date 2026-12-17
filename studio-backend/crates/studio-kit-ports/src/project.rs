@@ -151,6 +151,83 @@ pub trait ProjectConfigs: Send + Sync + 'static {
         ctx: &SecurityContext,
         project_id: Uuid,
     ) -> Result<Option<ProjectConfig>, String>;
+
+    /// The project's Git sources with the connection each is read through,
+    /// in the project's order, read with `ctx` (ADR-0086 Amendment 1: a
+    /// vendor's whole project, shared). `Ok(vec![])` when it has none. A
+    /// port that predates it answers none (0.3.0).
+    async fn source_connections(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+    ) -> Result<Vec<SourceConnection>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// One of a project's Git sources with its connection, as
+/// [`ProjectConfigs::source_connections`] lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceConnection {
+    /// `owner/repo` (or a GitLab group path) on the provider.
+    pub full_path: String,
+    /// The connection it is read through; `None` when the entry names none.
+    pub connection_id: Option<Uuid>,
+    /// The branch it is checked out at; the repository's default when `None`.
+    pub branch: Option<String>,
+}
+
+/// One repository of a project a kit creates: [`NewProject::sources`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewProjectSource {
+    /// The connection it is read through, one the organization reaches.
+    pub connection_id: Uuid,
+    /// `owner/repo` (or a GitLab group path) on the provider.
+    pub full_path: String,
+    /// What the project's sessions clone: no credential in it.
+    pub clone_url: String,
+    /// The branch to check out; the repository's default when `None`.
+    pub branch: Option<String>,
+}
+
+/// A project a kit creates in an organization, as Studio, with no person
+/// behind the request (ADR-0086 Amendment 1: the company's project of a
+/// vendor's share). The kit has decided before that it may.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewProject {
+    /// The organization it is created in: in its first workspace.
+    pub organization_id: Uuid,
+    /// Chosen by the kit: the same id is the same project, so asking again
+    /// brings the one made before up to this one rather than making another.
+    pub project_id: Uuid,
+    pub name: String,
+    /// Recorded as who asked (the creation's author).
+    pub asked_by: Uuid,
+    /// Who owns it (`project.config` `owner_id`); `asked_by` when `None`.
+    pub owner_id: Option<Uuid>,
+    /// Its type: the kit that defines it and the subtype's GTS id
+    /// (ADR-0073).
+    pub project_type_kit: Option<String>,
+    pub project_type_id: Option<String>,
+    /// Further `project.config` fields, the kit's own (a status already
+    /// there is kept).
+    pub fields: serde_json::Map<String, serde_json::Value>,
+    /// Its repositories, in order: each added once, none removed.
+    pub sources: Vec<NewProjectSource>,
+    /// Kits it asks for, by slug.
+    pub kits: Vec<String>,
+}
+
+/// Creating a project for a kit (ADR-0086 Amendment 1). Filled by the core
+/// (studio-organizations), over its project creation run: as Studio, step by
+/// step, resumable.
+#[async_trait]
+pub trait ProjectCreation: Send + Sync + 'static {
+    /// Create `project`, or bring the project made before under its id up to
+    /// it (its sources and kits added, its fields set): one creation run,
+    /// queued. Answers the run's id. `Err` when the organization has no
+    /// workspace, or the run could not be queued.
+    async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid>;
 }
 
 /// The history of a project's sources, from this server's checkout of each

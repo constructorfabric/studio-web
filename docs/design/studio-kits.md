@@ -392,6 +392,20 @@ organization: "Work on vendor code" and "Existing product" (a project on the
 organization's existing repositories: a plain create, then connect the
 repositories, check the specs, build the domain model, open the IDE).
 
+Shared with shares the **whole project** with a company organization (ADR-0086
+Amendment 1): `GET /studio-vendor-code/v1/share-plan` (MCP `project_share_plan`)
+proposes a company repository for every repository of the project's Sources
+(`<space owner>/<last segment>`, flattened where two collide, editable per row),
+and `POST /studio-vendor-code/v1/project-shares` (MCP `project_share_project`)
+starts the share, or reuses the live one with that company, and publishes the
+next version: a snapshot run per repository into the company's Git space, a
+target that holds no snapshot of the same vendor repository refused
+`TARGET_TAKEN`. Once the company's owner accepted and a version is published,
+the kit creates the company's "Work on vendor code" project with the same
+repositories in the same order through the core's
+`studio_kit_ports::project::ProjectCreation` port, under an id derived from
+the share, and extends it with each later version's new repositories.
+
 An organization's own kit can be a project type too (ADR-0073 Amendment 2).
 An organization's project types are the built-in ones plus the kits it
 installed from its shelf whose overlay derives a subtype of Project

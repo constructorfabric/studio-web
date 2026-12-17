@@ -47,6 +47,8 @@ studio-spec-graph spec_graph_neighbors
 studio-spec-graph spec_graph_metrics
 studio-dependency-map dependency_map
 studio-dependency-map dependency_map_node
+studio-vendor-code project_share_plan
+studio-vendor-code project_share_project
 studio-vendor-code project_share_start
 studio-vendor-code project_share_list
 studio-vendor-code project_share_get
