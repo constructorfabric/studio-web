@@ -1664,6 +1664,136 @@ through the same routes the tools call; no step has a screen without a tool.
 - *A gear per kit is operations*: a pod, a database and a registry pull
   each, and a platform release bump rebuilds every gear (decision 6).
 
+### 3.25 An edition's required kits
+
+Issue #1222 (under #1197). Glasshouse's protection (the guardrail on the
+vendor's code and the audit of every model conversation, through
+`assistant`'s request hook, `docs/glasshouse-plan.md`) is kit work, and a kit
+can be removed or switched off. This section is how an edition names the kits
+it cannot run without, and what Studio does about them at install, remove and
+load. (Numbered 3.25: §3.24 is held for the MFE ownership table in flight on
+2026-12-17; the number shifts if that one lands under another or a section
+takes 3.25 first.)
+
+**Where an edition declares them.** In an edition manifest beside the backend,
+`studio-backend/editions/<edition>.json`, compiled in like a built-in
+`kit.json`:
+
+```json
+{
+  "edition": "glasshouse",
+  "required_kits": [
+    { "slug": "assistant", "version": "^0.1",
+      "reason": "Glasshouse audits every model conversation and guards the vendor's code through its request hook." }
+  ]
+}
+```
+
+- `slug` names a built-in kit of that edition (its `kit.json` `editions`
+  lists it) that is a base kit by default (not `opt_in`): the kit every
+  organization has unless somebody removes it. `version` is optional, a
+  semver range in Cargo's syntax held against the kit's own `kit.json`
+  `version`; `reason` is the sentence a refusal and a screen show.
+- Read and checked once (`composition::edition_manifests`): an unknown field,
+  an edition the build does not know, a file named for another edition, a
+  slug twice, a slug no built-in kit has, a kit of another edition, an opt-in
+  kit, a range that does not read or does not admit the kit's version, each
+  stop the build's tests and the boot. Every edition in
+  `composition::EDITIONS` has a manifest; `studio`'s requires nothing.
+- *Why not in `kit.json`* (a kit saying `required_in: ["glasshouse"]`): a kit
+  could then make itself impossible to remove, and a kit crate linked by tag
+  would decide that for the installation. The edition is what is protected,
+  so the edition says it; the core still names no kit (the slugs are data).
+- *Why not in Helm values*: a deployment could drop the requirement, which is
+  what the issue is about. Changing what an edition requires is a Studio
+  release, reviewed with the edition.
+
+**At install.** Nothing changes: a required kit is a base kit by default, so
+it applies to every organization from the first start. Recommended: no
+auto-install on an organization's install. A required kit an old root
+document lists in `removed_builtin` (removed before it was required) is put
+back by the gear at start, as `install_base_as_gear` does for platform
+sources, audited as `kit.installed` by the gear; until that step lands, the
+load check below reports it.
+
+**At remove.** Refused while the deployment runs the edition, with a
+`failed_precondition` of kind `KIT_REQUIRED_BY_EDITION`, one violation whose
+subject is the edition and whose description names the kit and the reason.
+Nothing is removed. Where:
+
+| Act | Refused |
+|---|---|
+| `DELETE /base-kits/{kit_slug}` (`kit_base_uninstall`) | always, for a required kit |
+| `DELETE /organization-kits/{kit_slug}` (`kit_organization_uninstall`) | when the uninstall would leave the kit not applying to the organization: a required kit that is also `organization_removable`. Removing the organization's own record of a kit that stays a base kit is allowed. A non-removable base kit keeps its `BASE_KIT` refusal. |
+| `DELETE /platform-shelf/{kit_slug}` | not reachable yet: a required kit is built-in (a later step lets a platform shelf kit be required) |
+| `vendor.studio.kits` (`disabled` naming it, `enabled` listing kits without it, `none`) | the boot stops, naming the kit and the edition |
+
+The check sits in the installer's uninstall check (`requires.rs`), so REST,
+MCP (which calls REST) and the screens get the same answer.
+
+**At load.** The composition (`composition::configure`) refuses to start an
+edition whose required kit does not run: switched off by the setting, or a
+linked kit crate built for another Studio (`studio` range, dormant). The
+error names the kits. Recommended: fail the boot rather than start and report
+not ready, because a running Glasshouse without its protection kit is what
+must not happen, and a boot failure is seen by the deploy job (`helm --wait`)
+at once. A required kit missing at run time (the `removed_builtin` case
+above) does not stop the process; the protected routes then fail closed
+through the request hook's own rule (#1223).
+
+**What the screens and MCP show.**
+
+- `KitDto` (`kits_catalog`, `kits_describe`) and `InstalledKitDto`
+  (`kits_installed`) carry `required_by_edition`: the edition that requires
+  the kit in this deployment, or null.
+- Platform › Kits: a "Required by <edition>" badge, with the reason as its
+  title, and the base kit's remove button disabled with the same title.
+  Organization › Kits: the badge; a required removable base kit offers no
+  remove. The shelf controls are unchanged.
+- MCP: `kit_base_uninstall` and `kit_organization_uninstall` say they are
+  refused with `KIT_REQUIRED_BY_EDITION`; `kits_catalog` and `kits_installed`
+  say what `required_by_edition` means.
+
+**Open questions, with the recommended answers**
+
+1. *Version ranges.* Allowed, optional. A built-in kit is built with Studio,
+   so its range is a test, not a run-time check; it becomes one once a
+   platform shelf kit can be required (step 3).
+2. *Refuse or auto-install a missing one.* Refuse removal; restore a built-in
+   one at start (step 2); never install on an organization's behalf.
+3. *Can a platform administrator override it?* No. The platform
+   administrator deploys the edition; running Glasshouse without its
+   protection means deploying `studio`, or a Studio release that changes the
+   manifest.
+4. *Which kits Glasshouse requires now.* `assistant` (the request hook the
+   guardrail and the audit go through); `audit` and the guardrail kit join
+   once they exist. `vendor-code` is opt-in by design (an organization picks
+   its project types), so it is not required.
+5. *Not ready instead of a boot failure.* Not ready keeps a pod that cannot
+   serve and hides the reason in a probe; the boot error is in the log and
+   the deploy fails. Readiness stays as it is.
+
+**Steps**
+
+1. *The manifest, the remove refusal, the flag* (this slice): the edition
+   manifests read and checked; `KIT_REQUIRED_BY_EDITION` on base and
+   organization uninstall; the boot refusal; `required_by_edition` in the
+   catalogue and the installed list; the badge and the disabled remove on
+   the Kits screens. Acceptance: manifest, composition, installer, REST and
+   screen tests; Glasshouse declares `assistant`.
+2. *Restore at start and a read of the edition*: the gear puts a required
+   built-in kit back into the root document at start; `GET
+   /studio-kits/v1/edition` and the MCP tool `kits_edition` answer the
+   edition, its required kits, their reasons and whether each applies.
+3. *A platform shelf kit as a required kit* (the protection kit as a kit
+   gear, §3.23): a required slug may name a platform shelf kit; the range is
+   checked at shelf add and refresh; `kit_platform_shelf_remove` is refused
+   with the same kind; the kit is installed as a base kit at start from
+   `STUDIO_KIT_PLATFORM_SOURCES`.
+4. *Docs*: ADR-0079 amended (editions name their required kits),
+   `docs/glasshouse-plan.md` updated, `audit` added to Glasshouse's
+   manifest when the kit exists.
+
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the
