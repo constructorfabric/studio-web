@@ -77,6 +77,9 @@ pub mod drivers {
     /// a model gateway's asks for its API flavour and its model allow-list.
     #[allow(unused_imports)]
     pub use super::super::driver::{FieldKind, FormField, Holder};
+    /// Named by no gear of this crate since the Gitea and delivery kits'
+    /// drivers moved to their own crates (#1201); kept for a plugin gear.
+    #[allow(unused_imports)]
     pub use super::super::plugin::register_driver;
 
     /// A driver instance id a kit's plugin gear registers its driver under,
