@@ -6,7 +6,6 @@
   "description": "Compose a product from Gears, configure its components and ship it through Releases.",
   "publisher": "Constructor Fabric",
   "icon": "lucide:boxes",
-  "opt_in": true,
   "levels": ["project"],
   "requires": ["project-product", "delivery"],
   "model": {

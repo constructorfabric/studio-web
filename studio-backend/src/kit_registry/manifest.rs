@@ -100,10 +100,13 @@ pub struct KitManifest {
     pub version: Option<String>,
     #[serde(default)]
     pub levels: Vec<String>,
-    /// The editions of Studio this kit runs in (`studio`, `glasshouse`): a
-    /// deployment of one edition starts the built-in kits that name it
-    /// ([`crate::composition`]). None named reads as `studio`
-    /// ([`KitManifest::editions`]).
+    /// The editions of Studio a **shelf** kit runs in (`studio`,
+    /// `glasshouse`): one whose editions do not include the deployment's is
+    /// not added, listed or loaded (`KIT_NOT_IN_EDITION`); none named runs in
+    /// every edition. Deprecated for a built-in kit (#1222): the edition's
+    /// file (`studio-backend/editions/<edition>.json`) owns its kit set, so a
+    /// built-in kit's `editions` is read, not heeded, and warned about at
+    /// start (`composition::legacy_kit_fields`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editions: Vec<String>,
     /// The kit API it was built for ([`KIT_API`]); absent reads as 1.
@@ -128,11 +131,10 @@ pub struct KitManifest {
     /// ([`kit_icon`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
-    /// A built-in kit that is **not** a base kit by default (ADR-0068 §7:
-    /// "installed only where someone asks for them"): an organization
-    /// installs it for itself, or a platform administrator makes it a base
-    /// kit for every organization; until then it is in the library and
-    /// applies nowhere. Read only for a built-in kit: any other kit applies
+    /// Deprecated (#1222): whether a built-in kit is a base kit by default
+    /// is its level in the edition's file (`optional`: installed only where
+    /// someone asks for it, ADR-0068 §7). Read, not heeded, and warned about
+    /// at start (`composition::legacy_kit_fields`); any other kit applies
     /// only where it is installed anyway.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opt_in: bool,
@@ -352,16 +354,6 @@ impl ProjectSubtype {
 }
 
 impl KitManifest {
-    /// The editions this kit runs in, as written, or `studio` when it names
-    /// none: every kit that predates editions is Studio's.
-    pub fn editions(&self) -> Vec<String> {
-        if self.editions.is_empty() {
-            vec![crate::composition::EDITION_STUDIO.to_owned()]
-        } else {
-            self.editions.clone()
-        }
-    }
-
     /// The kit's first project type, when it is a project-type kit: its
     /// overlay declares a type of its own that `extends` `project`. A kit is
     /// a project type by its model, not by a flag.
@@ -1137,15 +1129,6 @@ pub(crate) fn builtin_outside_studio_range() -> Vec<String> {
         .collect();
     out.sort();
     out
-}
-
-/// The editions built-in kit `slug` runs in. A kit with no compiled-in
-/// `kit.json` (a kit known only by its gear) is Studio's.
-pub(crate) fn builtin_editions(slug: &str) -> Vec<String> {
-    builtin_manifest(slug).map_or_else(
-        || vec![crate::composition::EDITION_STUDIO.to_owned()],
-        |m| m.editions(),
-    )
 }
 
 pub(crate) fn project_type_kit(slug: &str) -> Option<KitManifest> {

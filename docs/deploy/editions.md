@@ -15,20 +15,38 @@ IDE session image: `cf-studio-theia` for `studio`, `cf-studio-theia-glasshouse`
 | `studio` | `deploy/helm/values-<env>.example.yaml` (what it was before editions) |
 | `glasshouse` | the above + [`editions/glasshouse.yaml`](../../deploy/helm/editions/glasshouse.yaml) + `editions/glasshouse-<env>.yaml` when it exists |
 
-- `editions/glasshouse.yaml`: what every environment needs: the kits
-  (`edition: glasshouse`, `enabled: all`), IDE sessions on, the glasshouse
-  session image, the IDE only in Construct Browser.
+- `editions/glasshouse.yaml`: what every environment needs: the edition
+  (`backend.kits.edition: glasshouse`, nothing else about kits), IDE sessions
+  on, the glasshouse session image, the IDE only in Construct Browser.
 - [`editions/glasshouse-test.yaml`](../../deploy/helm/editions/glasshouse-test.yaml):
   what only TEST needs: the image TEST pulls, pre-pull, egress on 443, session
   size within `studio-test`'s LimitRange, a 30Gi workspace, BuildKit size. It
   replaces `values-test-glasshouse.yaml` (same render, checked with `helm
   template`). DEV has no file of its own.
 
-An edition may require kits (`studio-backend/editions/<edition>.json`,
-`docs/design/studio-kits.md` §3.25): `glasshouse` requires `assistant`. A
-backend whose `STUDIO_KITS_DISABLED` names a required kit, or whose
-`STUDIO_KITS_ENABLED` list leaves one out, does not start and says which kit;
-the deploy's rollout then fails instead of running the edition unprotected.
+## The edition's kits
+
+An edition's kit set is not in Helm. It is the edition's file in the backend
+image, `studio-backend/editions/<edition>.json` (`docs/design/studio-kits.md`
+§3.25), the single source of which built-in kits the edition has and on what
+level:
+
+| Level | What it means | What a deployment may do |
+|---|---|---|
+| `required` | always on; an organization cannot remove it (`KIT_REQUIRED_BY_EDITION`) | nothing: `STUDIO_KITS_DISABLED` naming it, or a `STUDIO_KITS_ENABLED` list leaving it out, stops the backend, which says which kit; the rollout then fails instead of running the edition unprotected |
+| `default` | on, a base kit of every organization | switch it off with `backend.kits.disabled` (`STUDIO_KITS_DISABLED`) |
+| `optional` | on, installed only where somebody asks for it | switch it off the same way |
+
+A built-in kit the edition's file does not list is not part of the edition
+and does not run; no value adds it (`STUDIO_KITS_ENABLED` naming one stops
+the backend). `STUDIO_KITS_ENABLED` stays for `all` (the default) and for a
+deployment that runs fewer kits than its edition: `none`, or a list of the
+edition's kits. Changing an edition's kits is a Studio release, reviewed with
+the edition's file. `glasshouse` requires `assistant`.
+
+What the deployment runs, each kit with its level and whether it runs:
+`GET /studio-kits/v1/edition` (MCP `kits_edition`), and the level badge on
+the Kits screens.
 
 `bash deploy/helm/edition-values.sh <dev|test> <studio|glasshouse>` prints
 the `-f` arguments; the workflow uses it, and so should a hand deploy.

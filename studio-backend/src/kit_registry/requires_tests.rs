@@ -93,14 +93,16 @@ fn installer() -> KitInstaller {
 }
 
 /// An edition runs what its kits require: a kit whose `requires` names a kit
-/// outside one of its editions would run there with that kit's gear stopped.
+/// outside its edition would run there with that kit's gear stopped. The
+/// edition's file is refused for it (`composition_editions.rs`); this holds
+/// every edition this build has.
 #[test]
 fn every_built_in_kit_s_requires_run_in_its_editions() {
     for m in builtin_manifests() {
-        for edition in m.editions() {
+        for edition in crate::composition::kit_editions(&m.slug) {
             for r in &m.requires {
                 assert!(
-                    crate::kit_registry::builtin_editions(r).contains(&edition),
+                    crate::composition::kit_editions(r).contains(&edition),
                     "{} runs in {edition} and requires {r}, which does not",
                     m.slug
                 );

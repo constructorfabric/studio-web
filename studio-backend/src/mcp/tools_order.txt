@@ -148,6 +148,7 @@ studio-kits kits_catalog
 studio-kits kits_describe
 studio-kits kit_gdl
 studio-kits kits_installed
+studio-kits kits_edition
 studio-kits kit_base_install
 studio-kits kit_base_uninstall
 studio-kits kit_organization_install

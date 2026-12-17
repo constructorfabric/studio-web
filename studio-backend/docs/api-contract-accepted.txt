@@ -5572,6 +5572,17 @@ response	GET /studio-kits/v1/catalog/{}	origin.provider	String	optional
 response	GET /studio-kits/v1/catalog/{}	origin.refreshed_at	String	optional
 response	GET /studio-kits/v1/catalog/{}	origin.repository	String	optional
 response	GET /studio-kits/v1/catalog/{}	source_manifest	String	optional
+response	GET /studio-kits/v1/edition	edition	String	always
+response	GET /studio-kits/v1/edition	kits	Vec<{}>	always
+response	GET /studio-kits/v1/edition	kits.level	String	always
+response	GET /studio-kits/v1/edition	kits.name	String	always
+response	GET /studio-kits/v1/edition	kits.reason	String	optional
+response	GET /studio-kits/v1/edition	kits.runs	bool	always
+response	GET /studio-kits/v1/edition	kits.slug	String	always
+response	GET /studio-kits/v1/edition	kits.version	String	optional
+response	GET /studio-kits/v1/edition	kits.version_range	String	optional
+response	GET /studio-kits/v1/edition	levels	Vec<String>	always
+response	GET /studio-kits/v1/edition	total	u32	always
 response	GET /studio-kits/v1/inbox-sources	items	Vec<{}>	always
 response	GET /studio-kits/v1/inbox-sources	items.destination	{}	optional
 response	GET /studio-kits/v1/inbox-sources	items.destination.mcp_tool	String	optional
@@ -11834,6 +11845,7 @@ route	GET /studio-kits/v1/catalog/{}
 route	GET /studio-kits/v1/catalog/{}/archive
 route	GET /studio-kits/v1/catalog/{}/kit.gdl
 route	GET /studio-kits/v1/catalog/{}/manifest
+route	GET /studio-kits/v1/edition
 route	GET /studio-kits/v1/inbox-sources
 route	GET /studio-kits/v1/installed-kits
 route	GET /studio-kits/v1/kits/{}/{}/mfe/{}/{}/{}
