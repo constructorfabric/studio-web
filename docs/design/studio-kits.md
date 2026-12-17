@@ -2128,7 +2128,7 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-vendor-code` | studio-vendor-code (`vendor-code`) | 8 | 8: `project_share.started`, `.selection_changed`, `.version_published`, `.revoked`, `.accepted`, `.declined`, and Share project's `.project_shared` and `.company_project` (ADR-0086 Amendment 1), noted | `snapshots` (code published into a company's repository) | none |
 | `studio-git` | studio-git (`project-git`) | 2 | 0 | `git-receive-pack` (a push into Studio's remote) | `git-upload-pack` (a fetch) |
 | `studio-usage` | studio-usage (`org-costs`) | 2 | 0 | `prices` | none |
-| `studio-reports`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-insight` | their kits' gears (studio-spec-mapping is a core module its kit claims) | 9, 8, 3, 5, 5 | 0 | none | runs and analyses sent as `POST`, listed in step 4 |
+| `studio-reports`, `studio-spec-graph`, `studio-spec-mapping`, `studio-spec-quality`, `studio-insight` | their kits' gears | 9, 8, 3, 5, 5 | 0 | none | runs and analyses sent as `POST`, listed in step 4 |
 | **Total** | | **about 330** | **20** | | |
 
 Outside REST: a background run acts as its gear's service subject (channel
