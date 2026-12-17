@@ -1457,6 +1457,32 @@ The tasks port (`studio_kit_ports::tasks`) and the claimed-route check are
 there already. Switching the kit off already keeps the core starting: the
 gear stands down (`composition::stands_down`).
 
+### 3.23 Whose each portal MFE is
+
+Issue #1201. Every package left in `studio-frontend/src-app/mfe_packages/`,
+by the kit whose `kit.json` screen names it (the builtin ones are
+`studio-backend/src/kit_registry/builtin/<slug>.kit.json`). A kit's MFE
+moves to `kits/<slug>/mfe` once its kit has a folder there, the package
+reaches only the shell SDK, and the folder holds one package. Moved in
+wave 3: `document-types-mfe` (`project-specs`), `project-templates-mfe`
+(`project-lifecycle`), `space-mfe` (`ide`), beside the earlier `costs-mfe`,
+`reports-mfe` and `infrastructure-mfe`.
+
+| Package | Whose | Why it has not moved |
+|---|---|---|
+| `assistant-mfe` | `assistant` | moves with the shell SDK's 0.1.1 (separate change) |
+| `releases-mfe` | `delivery` | `kits/delivery/mfe` is `infrastructure-mfe`; a kit folder holds one MFE package, so it needs the two merged or a layout for a second package |
+| `tests-mfe` | `project-tests`, the testing kit (ADR-0091, `kits/tests/`) | the kit's `kit.json` is still builtin; its folder needs `kit_registry/manifest.rs` to read it there |
+| `domain-model-mfe`, `issues-mfe` | `project-domain-model` | builtin `kit.json` (as above) |
+| `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
+| `components-mfe` | `components` | builtin `kit.json` |
+| `api-docs-mfe` | `studio-api-docs` | builtin `kit.json` |
+| `activity-mfe` | core; hosts `project-git`'s Activity and `project-lifecycle`'s Timeline, and the Overview's widgets | two kits' tabs and core widgets in one package: split first |
+| `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out |
+| `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
+| `shared` (`mfe-shared`), `shell-sdk` | core | the SDK a kit MFE builds on |
+| `_blank-mfe`, `_iframe-fixture` | core | the scaffold and a test fixture |
+
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the
