@@ -19,7 +19,8 @@ mfe(
     mounts = ["/space"],
 
     # No `frontx`: it pins no @gears-frontx/react (its package.json has only
-    # vite and typescript); it is a plain page the shell frames.
+    # vite, typescript and the shell SDK every kit MFE names); it is a plain
+    # page the shell frames.
 
     # The permissions its screen needs: none, it calls no gear.
     roles = [],

@@ -47,7 +47,7 @@ import reducer, {
 } from '@/app/slices/editorSessionSlice';
 import { createEditorSession, isEditorFrame } from './editorSessionEffects';
 
-/** `space-mfe`'s entry (`src-app/mfe_packages/space-mfe/mfe.json`), the editor's frame. */
+/** `space-mfe`'s entry (`kits/ide/mfe/mfe.json`, the IDE kit's), the editor's frame. */
 const EDITOR_FRAME_ENTRY =
   'gts.frontx.mfes.mfe.entry.v1~constructor_studio.mfes.mfe.entry_iframe.v1~constructor_studio.space.mfe.main.v1';
 
@@ -1418,7 +1418,7 @@ describe('createEditorSession', () => {
     });
 
     it("attaches to the entry space-mfe declares, by the editor's frame-url property and not by its id", () => {
-      const manifest = join(dirname(fileURLToPath(import.meta.url)), '../../mfe_packages/space-mfe/mfe.json');
+      const manifest = join(dirname(fileURLToPath(import.meta.url)), '../../../../kits/ide/mfe/mfe.json');
       const { entries } = JSON.parse(readFileSync(manifest, 'utf-8')) as { entries: { id: string; urlProperty?: string }[] };
 
       expect(entries.filter(isEditorFrame).map((declared) => declared.id)).toEqual([EDITOR_FRAME_ENTRY]);
