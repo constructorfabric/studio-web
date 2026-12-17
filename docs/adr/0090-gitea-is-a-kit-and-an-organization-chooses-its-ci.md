@@ -250,7 +250,7 @@ Gitea 28.4, so it could not be done through MCP.
 ## Traceability
 
 - Code (phase 1): the Gitea driver's CI half, now
-  `kits/gitea/backend/gitea/driver.rs` (was `connectors/gitea.rs`), its
+  `kits/gitea/backend/src/driver.rs` (was `connectors/gitea.rs`), its
   `driver_tests.rs` and `testdata/` (Gitea 28 replies);
   `studio-backend/src/organizations/ci.rs` (the setting and its rules),
   `ci_tests.rs`, `rest.rs` (`/studio-organizations/v1/ci`), `mcp.rs`
@@ -263,16 +263,27 @@ Gitea 28.4, so it could not be done through MCP.
     `kits/vendor-code/kit.json` requires it (§2): the existing `requires`
     rules refuse Vendor code where it does not apply (`KIT_REQUIRES_KIT`)
     and its removal where Vendor code still applies (`KIT_REQUIRED_BY`).
-  - `kits/gitea/backend/gitea/`: the kit's gear module, declared by `#[path]`
-    in `lib.rs` (`kits_layout`). `plugin/` is the plugin gear
+  - `kits/gitea/backend/`: the kit's crate `gitea-kit` (#1201; a gear
+    module declared by `#[path]` in phase 2, its own crate since), on
+    `studio-kit-ports` only. `src/plugin/` is the plugin gear
     `gitea-connector-plugin` (a `KitGear` of `gitea`, the same GTS id, §9),
     which registers the driver and starts Git spaces; `git_space/` is the
     Git space on Gitea moved out of studio-connector (ledger, provisioning
     task, Gitea admin calls, the seed from the deployment's Secret), its
     ledger row, task type and credstore keys unchanged (§9);
-    `git_space/provider.rs` publishes it as the port. `mod.rs` submits
+    `git_space/provider.rs` publishes it as the port. `lib.rs` submits
     `CiKit { ci: "gitea-actions", kit: "gitea" }`, so `organizations::ci`
     names no kit.
+  - The ports the crate reaches the core through
+    (`studio-backend/crates/studio-kit-ports/`, 0.2.0): `git_host.rs`, the
+    Git-host driver port (`GitHostDriver`, `register_git_host`, and what a
+    source host answers, moved from `connectors/driver.rs`), which
+    `connectors/plugin.rs` answers as `KitGitHost`, so the connector
+    contract (`ConnectorDriver`) stays the core's; `git_space.rs`'s
+    `SpaceCatalogue`, the catalogue the kit writes the ledger and its
+    connections through as studio-connector (`connectors/kit_git.rs`), so
+    the connection records stay the core's (§1); and
+    `org::OrgAuthority::may_administer_platform`.
   - `studio-backend/crates/studio-kit-ports/src/git_space.rs`: the port
     `GitSpaceProvider` the core's Git space routes and tools ask
     (`connectors/git_space/rest.rs`; `available: false` without a provider
@@ -287,9 +298,9 @@ Gitea 28.4, so it could not be done through MCP.
     `screens/settings/SettingsScreen.tsx` `CiControl`, `model.ts` `ciRow`),
     offered only where a kit brings another CI or one was chosen; the same
     as `organization_ci` and `organization_ci_set` (§8).
-  - Not in phase 2: the kit's own chart (`kits/gitea/deploy/`, §1), and a
-    crate of its own for the kit's backend, which waits for the driver
-    contract and the connection catalogue to be ports. The Connections and
+  - Not in phase 2: the kit's own chart (`kits/gitea/deploy/`, §1). The
+    crate of its own for the kit's backend came after it (#1201), once the
+    driver and the connection catalogue had ports. The Connections and
     Admin screens read the port through the core's unchanged routes; the
     progress field the screens show keeps its ADR-0087 wire name,
     `gitea_org`.

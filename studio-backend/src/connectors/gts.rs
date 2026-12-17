@@ -39,7 +39,10 @@ pub const CONNECTOR_PLUGIN_TYPE: &str =
 pub const GITLAB_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitlab_connector.v1";
 pub const GITHUB_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.github_connector.v1";
 pub const BITBUCKET_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.bitbucket_connector.v1";
-/// A self-hosted Gitea: the installation's own Git (Glasshouse).
+/// A self-hosted Gitea: the installation's own Git (Glasshouse). Its driver
+/// is the Gitea kit's crate (`gitea-kit`), which registers under this id
+/// through the Git-host driver port; the core keeps it to look a source host
+/// up by (`source_driver_ids`).
 pub const GITEA_INSTANCE_ID: &str =
     "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitea_connector.v1";
 // A kit's driver names its own instance id, beside its driver, and submits it
@@ -260,4 +263,14 @@ pub(crate) fn graph_type_schemas() -> Vec<serde_json::Value> {
     .into_iter()
     .map(|(leaf, family, search)| schema_of(leaf, family, search))
     .collect()
+}
+
+#[cfg(test)]
+mod gitea_kit_id_tests {
+    /// The Gitea kit's driver registers under the id the core looks a source
+    /// host up by: one string, said in two crates.
+    #[test]
+    fn the_gitea_kit_registers_under_the_core_s_id() {
+        assert_eq!(gitea_kit::INSTANCE_ID, super::GITEA_INSTANCE_ID);
+    }
 }
