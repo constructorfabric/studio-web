@@ -12,6 +12,6 @@
   "devDependencies": {
     "vite": "6.4.3",
     "typescript": "5.4.2",
-    "@constructor-studio/shell-sdk": "0.1.0"
+    "@constructor-studio/shell-sdk": "0.1.1"
   }
 }
