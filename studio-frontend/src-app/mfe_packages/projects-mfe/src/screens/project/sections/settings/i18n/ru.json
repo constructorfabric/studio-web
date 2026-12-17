@@ -29,5 +29,9 @@
   "saved": "Настройки сохранены.",
   "save_failed": "Не удалось сохранить настройки. {reason}",
   "general_read_failed": "Не удалось прочитать настройки проекта.",
-  "retry": "Повторить"
+  "retry": "Повторить",
+  "repositories_title": "Репозитории",
+  "repositories_open_sources": "Открыть «Источники»",
+  "repositories_none": "У проекта пока нет репозиториев.",
+  "repositories_branch": "Ветка {branch}"
 }

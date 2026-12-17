@@ -29,5 +29,9 @@
   "saved": "Settings saved.",
   "save_failed": "Could not save the settings. {reason}",
   "general_read_failed": "Could not read the project's settings.",
-  "retry": "Try again"
+  "retry": "Try again",
+  "repositories_title": "Repositories",
+  "repositories_open_sources": "Open Sources",
+  "repositories_none": "This project has no repositories yet.",
+  "repositories_branch": "Branch {branch}"
 }

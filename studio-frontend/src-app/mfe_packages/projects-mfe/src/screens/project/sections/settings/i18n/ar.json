@@ -29,5 +29,9 @@
   "saved": "تم حفظ الإعدادات.",
   "save_failed": "تعذّر حفظ الإعدادات. {reason}",
   "general_read_failed": "تعذّرت قراءة إعدادات المشروع.",
-  "retry": "إعادة المحاولة"
+  "retry": "إعادة المحاولة",
+  "repositories_title": "المستودعات",
+  "repositories_open_sources": "فتح المصادر",
+  "repositories_none": "لا توجد مستودعات لهذا المشروع بعد.",
+  "repositories_branch": "الفرع {branch}"
 }
