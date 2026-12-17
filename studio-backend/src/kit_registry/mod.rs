@@ -40,10 +40,11 @@ mod sweep;
 pub(crate) mod testing; // an installer over memory, for a kit function's tests // M&A due diligence's crate over this registry's kit-runtime port (#1201)
 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
-// The editions a built-in kit runs in, read by the composition switch.
-pub(crate) use manifest::{STUDIO_VERSION, builtin_editions, builtin_outside_studio_range};
-// What an edition's manifest checks its required kits against (#1222).
-pub(crate) use manifest::builtin_manifest;
+// What the composition switch reads of the built-in kits.
+pub(crate) use manifest::{STUDIO_VERSION, builtin_outside_studio_range};
+// What an edition's file checks its kits against, and the built-in kits
+// whose `kit.json` still says `editions` or `opt_in` (#1222).
+pub(crate) use manifest::{builtin_manifest, builtin_manifests_ref};
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The kit library, and installing kits for everyone or one organization.
 inventory::submit! {

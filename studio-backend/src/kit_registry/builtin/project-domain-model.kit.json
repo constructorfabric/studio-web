@@ -6,10 +6,6 @@
   "name": "Project model",
   "description": "What a project's documents say the application is, and the open questions they leave to decide (not the Studio domain model).",
   "publisher": "Constructor Fabric",
-  "editions": [
-    "studio",
-    "glasshouse"
-  ],
   "levels": [
     "project"
   ],
