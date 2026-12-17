@@ -55,6 +55,7 @@ import {
   SUMMARY_DAYS,
   countOf,
   dayOf,
+  isFailed,
   isKindChoice,
   isMergeRequest,
   keptEvents,
@@ -172,18 +173,20 @@ const KindTag: React.FC<{ row: ActivityThread; t: ScreenText }> = ({ row, t }) =
 /** A document's number and title, linked to it where it lives. */
 const DocumentName: React.FC<{ doc: ActivityDocument; fallback: string }> = ({ doc, fallback }) => {
   const number = numberOf(doc);
-  const title = doc.title || fallback;
+  // A target the sync did not keep has a number and no title: the number says it.
+  const title = doc.title || (number ? '' : fallback);
   const text = (
     <>
-      {number && <span className={styles.docNumber}>{number}</span>} <span className={styles.docTitle}>{title}</span>
+      {number && <span className={styles.docNumber}>{number}</span>}
+      {title && <span className={styles.docTitle}>{title}</span>}
     </>
   );
   return doc.url ? (
-    <a className={styles.docLink} href={doc.url} target="_blank" rel="noreferrer noopener" title={title} data-activity-document={doc.id}>
+    <a className={styles.docLink} href={doc.url} target="_blank" rel="noreferrer noopener" title={title || number} data-activity-document={doc.id}>
       {text}
     </a>
   ) : (
-    <span className={styles.docLink} title={title} data-activity-document={doc.id}>
+    <span className={styles.docLink} title={title || number} data-activity-document={doc.id}>
       {text}
     </span>
   );
@@ -445,7 +448,7 @@ const ThreadEvents: React.FC<{ row: ActivityThread; t: ScreenText; language: str
             <span className={styles.said}>
               <b>{e.subject}</b>
               {e.severity && (
-                <Badge variant={e.severity === 'high' ? 'danger' : 'outline'} className={styles.state}>
+                <Badge variant={isFailed(e) ? 'danger' : 'outline'} className={styles.state}>
                   {e.severity}
                 </Badge>
               )}

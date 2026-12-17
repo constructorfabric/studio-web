@@ -3,6 +3,7 @@ import type { ActivityDocument, ActivityEvent } from '../api/types';
 import {
   countOf,
   dayOf,
+  isFailed,
   isMergeRequest,
   keptEvents,
   numberOf,
@@ -118,6 +119,13 @@ describe('threadsOf: one row per document per day', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ kind: 'check', people: ['leak', 'purpose'], failed: 1, document: null });
     expect(rows[0].events).toHaveLength(2);
+  });
+
+  it('counts a failed gate as failed, and a clean or some verdict not', () => {
+    expect(isFailed({ severity: 'gate-failed' })).toBe(true);
+    expect(isFailed({ severity: 'high' })).toBe(true);
+    expect(isFailed({ severity: 'some' })).toBe(false);
+    expect(isFailed({ severity: null })).toBe(false);
   });
 
   it('names the document of a day with one check', () => {

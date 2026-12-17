@@ -225,7 +225,7 @@ fn fold_activity(feed: &Value, filter: &ActivityFilter, limit: usize) -> Value {
             let b = group["bot_events"].as_u64().unwrap_or(0) + 1;
             group.insert("bot_events".to_owned(), json!(b));
         }
-        if e["severity"].as_str() == Some("high") {
+        if matches!(e["severity"].as_str(), Some("high" | "gate-failed")) {
             group.insert("failed_checks".to_owned(), json!(true));
         }
         if let (Some(by), Some(people)) = (e["by"].as_str(), group.get_mut("people"))

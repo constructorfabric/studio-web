@@ -130,6 +130,15 @@ describe('Project › Activity', () => {
     expect(screen.getByText('“words of c2”')).toBeTruthy();
   });
 
+  it('names a target the sync did not keep by its number, linked to its page', async () => {
+    const kept = { id: 'r1#9', kind: 'issue', number: 9, url: 'https://git.example/g/app/issues/9', repo: 'g/app' };
+    service.activity = feed([comment('c1', { subject: '#9', document_id: 'r1#9', text: 'hello' })], [kept]);
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    const number = await screen.findByText('#9');
+    expect(number.closest('a')?.getAttribute('href')).toBe('https://git.example/g/app/issues/9');
+    expect(screen.getByText('tag_issue')).toBeTruthy();
+  });
+
   it('hides comments by bots until Show bots is on, and marks them', async () => {
     service.activity = feed([onPr('c2', 'ci-bot', { by_bot: true }), comment('c1', { subject: '#9', document_id: null, by: 'project_1_bot_x', by_bot: true })], [pr]);
     render(<ActivityScreen projectId="p1" t={t} language="en" />);

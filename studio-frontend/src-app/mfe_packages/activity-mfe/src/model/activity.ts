@@ -28,6 +28,11 @@ export const PEOPLE_SHOWN = 3;
 /** The window the summary above the table covers, in days. */
 export const SUMMARY_DAYS = 7;
 
+/** The severities a detector writes for a verdict that failed (the gear's `FAILING_SEVERITIES`). */
+export function isFailed(e: Pick<ActivityEvent, 'severity'>): boolean {
+  return e.severity === 'high' || e.severity === 'gate-failed';
+}
+
 export function isKindChoice(value: unknown): value is KindChoice {
   return value === 'comment' || value === 'check' || value === 'all';
 }
@@ -48,7 +53,7 @@ export interface ActivityThread {
   bots: string[];
   /** Its newest event's time. */
   latest: string | null;
-  /** How many of its checks failed (`severity` high). */
+  /** How many of its checks failed ([`isFailed`]). */
   failed: number;
 }
 
@@ -114,7 +119,7 @@ export function threadsOf(
     }
     row.events.push(e);
     if (recordedAt(e) > recordedAt({ recorded: row.latest })) row.latest = e.recorded ?? null;
-    if (e.severity === 'high') row.failed++;
+    if (isFailed(e)) row.failed++;
     if (!row.people.includes(e.by)) row.people.push(e.by);
     if (e.by_bot && !row.bots.includes(e.by)) row.bots.push(e.by);
   }
@@ -206,7 +211,7 @@ export function summaryOf(
     if (recordedAt(e) < since) continue;
     if (e.kind === 'check') {
       out.checks++;
-      if (e.severity === 'high') out.failed++;
+      if (isFailed(e)) out.failed++;
       continue;
     }
     if (e.by_bot) continue;
