@@ -1421,6 +1421,38 @@ pub struct ActivityEventDto {
     pub recorded: Option<String>,
     /// The detector's own word for how it went, when there is one.
     pub severity: Option<String>,
+    /// The `id` of the entry of `documents` it happened to: the pull request,
+    /// issue or document a screen folds its events under. Null only for a
+    /// comment that names no repository and number.
+    pub document_id: Option<String>,
+    /// `by` is an automation account (a CI bot, an app, a project access
+    /// token), read off its login. Always false for a check.
+    pub by_bot: bool,
+    /// A comment's opening words.
+    pub text: Option<String>,
+    /// Where the comment is on its provider.
+    pub url: Option<String>,
+}
+
+/// What the feed's events happened to, once each.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ActivityDocumentDto {
+    /// What `document_id` names.
+    pub id: String,
+    /// `pull_request` (a merge request too), `issue`, `item` (a comment's
+    /// target the sync did not keep, of a kind its address does not say) or
+    /// `document` (a project document a check was run on).
+    pub kind: String,
+    /// The provider's number, for a pull request or issue.
+    pub number: Option<i64>,
+    pub title: Option<String>,
+    /// Where it is on its provider.
+    pub url: Option<String>,
+    /// The repository's path on its provider.
+    pub repo: Option<String>,
+    /// `open`, `closed`, `merged`, … as the provider says it.
+    pub state: Option<String>,
 }
 
 #[derive(Debug)]
@@ -1428,6 +1460,8 @@ pub struct ActivityEventDto {
 pub struct ActivityFeedListDto {
     pub items: Vec<ActivityEventDto>,
     pub total: u32,
+    /// Every document an item names, once.
+    pub documents: Vec<ActivityDocumentDto>,
 }
 
 /// GET /studio-artifact-ingest/v1/source-activity — a week per repository.
@@ -1509,30 +1543,69 @@ async fn activity_feed(
     // The names the bindings gave these files are best-effort on purpose:
     // losing them leaves rows reading by path, which is worse than a name and
     // very much better than no feed.
-    let (findings, comments, names) = tokio::join!(
+    //
+    // The pull requests, issues and repositories name what each comment is
+    // on; losing them leaves comments reading by number, as before.
+    let (findings, comments, names, pulls, issues, repos) = tokio::join!(
         scoped_entries(service, &ctx, "spec_finding", project_id),
         scoped_entries(service, &ctx, "comment", project_id),
         ingest.binding_names(&ctx, project_id),
+        scoped_entries(service, &ctx, "pull_request", project_id),
+        scoped_entries(service, &ctx, "issue", project_id),
+        scoped_entries(service, &ctx, "repo", project_id),
     );
     let (findings, comments) = (findings?, comments?);
+    let (pulls, issues, repos) = (
+        pulls.unwrap_or_default(),
+        issues.unwrap_or_default(),
+        repos.unwrap_or_default(),
+    );
     let name_of = |id: &str| names.get(id).cloned();
 
-    let items: Vec<ActivityEventDto> =
-        super::activity::activity_feed(&findings, &comments, &name_of)
-            .into_iter()
-            .map(|e| ActivityEventDto {
-                id: e.id,
-                kind: e.kind.as_str().to_owned(),
-                event: e.event,
-                subject: e.subject,
-                by: e.by,
-                recorded: e.recorded,
-                severity: e.severity,
-            })
-            .collect();
+    let feed = super::activity::activity_feed_with_documents(
+        &findings,
+        &comments,
+        &name_of,
+        super::activity::FeedSources {
+            pulls: &pulls,
+            issues: &issues,
+            repos: &repos,
+        },
+    );
+    let items: Vec<ActivityEventDto> = feed
+        .events
+        .into_iter()
+        .map(|e| ActivityEventDto {
+            id: e.id,
+            kind: e.kind.as_str().to_owned(),
+            event: e.event,
+            subject: e.subject,
+            by: e.by,
+            recorded: e.recorded,
+            severity: e.severity,
+            document_id: e.document,
+            by_bot: e.by_bot,
+            text: e.text,
+            url: e.url,
+        })
+        .collect();
+    let documents = feed
+        .documents
+        .into_iter()
+        .map(|d| ActivityDocumentDto {
+            id: d.id,
+            kind: d.kind.as_str().to_owned(),
+            number: d.number,
+            title: d.title,
+            url: d.url,
+            repo: d.repo,
+            state: d.state,
+        })
+        .collect();
     Ok(Json(ActivityFeedListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
         items,
+        documents,
     }))
 }
 
@@ -2476,7 +2549,12 @@ pub fn register_routes(
              A check is named by the document it is about: the binding's name first, then the \
              node's own path, then its id. A row naming an opaque id is still a row somebody can \
              chase, and dropping it would hide a check that really happened. When the documents \
-             gear is not here the names are simply absent and rows read by path.",
+             gear is not here the names are simply absent and rows read by path.\n\n\
+             Each item names what it happened to by `document_id`, an entry of `documents` \
+             (sent once however many items name it): a comment's pull request or issue -- its \
+             number, title, state, address and repository -- and a check's document. `by_bot` \
+             marks an automation account (a CI bot, an app, a project access token), read off \
+             its login; a comment carries its opening words as `text` and its address as `url`.",
         )
         .tag("StudioArtifactIngest")
         .authenticated()

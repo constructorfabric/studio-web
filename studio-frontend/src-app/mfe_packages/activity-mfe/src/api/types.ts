@@ -15,12 +15,35 @@ export interface ActivityEvent {
   recorded?: string | null;
   /** The detector's own word for how it went, when there is one. */
   severity?: string | null;
+  /** The entry of the feed's `documents` it happened to. */
+  document_id?: string | null;
+  /** `by` is an automation account: a CI bot, an app, a project access token. */
+  by_bot?: boolean;
+  /** A comment's opening words. */
+  text?: string | null;
+  /** Where the comment is on its provider. */
+  url?: string | null;
+}
+
+/** What an event happened to (`ActivityDocumentDto`): sent once per feed. */
+export interface ActivityDocument {
+  id: string;
+  /** A merge request is a `pull_request`; `item` is a target the sync did not keep. */
+  kind: 'pull_request' | 'issue' | 'item' | 'document';
+  number?: number | null;
+  title?: string | null;
+  url?: string | null;
+  /** The repository's path on its provider (`group/repo`). */
+  repo?: string | null;
+  state?: string | null;
 }
 
 /** `GET /studio-artifact-ingest/v1/activity` (`ActivityFeedListDto`). */
 export interface ActivityFeed {
   items: ActivityEvent[];
   total: number;
+  /** Absent from a server older than the field. */
+  documents?: ActivityDocument[];
 }
 
 /** One object of `POST /studio-domain-model/v1/query`. */

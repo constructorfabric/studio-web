@@ -183,6 +183,139 @@ pub struct ActivityEvent {
     pub recorded: Option<String>,
     /// The detector's own word for how it went, when there is one.
     pub severity: Option<String>,
+    /// The [`ActivityDocument`] it happened to, by its `id`: what a screen
+    /// folds a document's events under. `None` only for a comment that names
+    /// neither a repository and number nor anything else to hang it on.
+    pub document: Option<String>,
+    /// `by` is an automation account ([`is_bot_login`]): a CI bot, an app, a
+    /// project access token. Always `false` for a check: a detector is the
+    /// product's own, and its kind already says so.
+    pub by_bot: bool,
+    /// A comment's opening words (the node's 80-character snippet).
+    pub text: Option<String>,
+    /// Where the comment is on its provider.
+    pub url: Option<String>,
+}
+
+/// What a document is, as the feed tells them apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentKind {
+    /// A pull request, or GitLab's merge request.
+    PullRequest,
+    Issue,
+    /// A comment's target the sync did not keep, and whose address does not
+    /// say which of the two it is.
+    Item,
+    /// A project document a check was run on.
+    Document,
+}
+
+impl DocumentKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DocumentKind::PullRequest => "pull_request",
+            DocumentKind::Issue => "issue",
+            DocumentKind::Item => "item",
+            DocumentKind::Document => "document",
+        }
+    }
+}
+
+/// What the events of the feed happened to, once each: the feed's events
+/// name one by `id`, so its title is sent once however many comments it has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityDocument {
+    /// The node's instance id; for a target the sync did not keep,
+    /// `<repository node>#<number>`.
+    pub id: String,
+    pub kind: DocumentKind,
+    /// The provider's number (`#42`, `!42`), for a pull request or issue.
+    pub number: Option<i64>,
+    pub title: Option<String>,
+    /// Where it is on its provider.
+    pub url: Option<String>,
+    /// The repository's path on its provider (`group/repo`).
+    pub repo: Option<String>,
+    /// `open`, `closed`, `merged`, … as the provider says it.
+    pub state: Option<String>,
+}
+
+/// The feed: its events, newest first, and the documents they name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActivityFeed {
+    pub events: Vec<ActivityEvent>,
+    pub documents: Vec<ActivityDocument>,
+}
+
+/// The project's pull requests, issues and repositories, which name what a
+/// comment is on: each `(instance id, value)` as the graph holds it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FeedSources<'a> {
+    pub pulls: &'a [(String, Value)],
+    pub issues: &'a [(String, Value)],
+    pub repos: &'a [(String, Value)],
+}
+
+/// An account that is automation rather than a person, read off its login.
+///
+/// The providers' own conventions: GitHub apps are `name[bot]`, GitLab's
+/// project and group access tokens are `project_<n>_bot_<hash>` and
+/// `group_<n>_bot_<hash>`, and everyone else spells it as a `bot` word of its
+/// own (`ci-bot`, `bot_release`). A few well-known automations carry no such
+/// word. A login is only a hint, so this errs towards a person: `abbot` and
+/// `robotics` are not bots.
+#[must_use]
+pub fn is_bot_login(login: &str) -> bool {
+    const KNOWN: [&str; 8] = [
+        "dependabot",
+        "renovate",
+        "renovatebot",
+        "github-actions",
+        "gitlab-ci",
+        "mergify",
+        "codecov",
+        "sonarcloud",
+    ];
+    let lower = login.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    if lower.ends_with("[bot]") || KNOWN.contains(&lower.as_str()) {
+        return true;
+    }
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| word == "bot" || word == "bots")
+}
+
+/// Which of a pull request and an issue a comment's own address says it is
+/// on: GitHub writes `/pull/42#…` or `/issues/42#…`, GitLab
+/// `/-/merge_requests/42#note_…` or `/-/issues/42#note_…`.
+fn kind_in_url(url: &str) -> Option<DocumentKind> {
+    if url.contains("/pull/") || url.contains("/merge_requests/") {
+        Some(DocumentKind::PullRequest)
+    } else if url.contains("/issues/") || url.contains("/work_items/") {
+        Some(DocumentKind::Issue)
+    } else {
+        None
+    }
+}
+
+/// A comment's address without its anchor: the page of what it is on.
+fn page_of(url: &str) -> String {
+    url.split('#').next().unwrap_or(url).to_owned()
+}
+
+/// Pull requests or issues by their repository and number.
+fn by_number(nodes: &[(String, Value)]) -> HashMap<(&str, i64), (&str, &Value)> {
+    nodes
+        .iter()
+        .filter_map(|(id, v)| {
+            let repo = field_str(v, "repo")?;
+            let number = v.get("number").and_then(Value::as_i64)?;
+            Some(((repo, number), (id.as_str(), v)))
+        })
+        .collect()
 }
 
 /// One feed out of findings and comments, newest first.
@@ -197,7 +330,33 @@ pub fn activity_feed(
     comments: &[(String, Value)],
     name_of: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<ActivityEvent> {
+    activity_feed_with_documents(findings, comments, name_of, FeedSources::default()).events
+}
+
+/// [`activity_feed`], with what each event happened to: a comment is hung on
+/// the pull request or issue of its repository and number — the one its own
+/// address names where the provider numbers the two apart (GitLab), else the
+/// pull request, else the issue — and a check on its document. A comment
+/// whose target the sync did not keep still gets a document, from its
+/// repository, number and address, so its events still fold together and
+/// still link somewhere.
+#[must_use]
+pub fn activity_feed_with_documents(
+    findings: &[(String, Value)],
+    comments: &[(String, Value)],
+    name_of: &dyn Fn(&str) -> Option<String>,
+    sources: FeedSources<'_>,
+) -> ActivityFeed {
     let mut out: Vec<ActivityEvent> = Vec::with_capacity(findings.len() + comments.len());
+    let mut documents: BTreeMap<String, ActivityDocument> = BTreeMap::new();
+
+    let repo_path: HashMap<&str, &str> = sources
+        .repos
+        .iter()
+        .filter_map(|(id, v)| Some((id.as_str(), field_str(v, "full_path")?)))
+        .collect();
+    let pulls = by_number(sources.pulls);
+    let issues = by_number(sources.issues);
 
     for (id, value) in findings {
         let subject = field_str(value, "subject");
@@ -207,6 +366,18 @@ pub fn activity_feed(
             .or_else(|| path.map(leaf))
             .or_else(|| subject.map(str::to_owned))
             .unwrap_or_else(|| id.clone());
+        let document = subject.map_or_else(|| format!("finding:{id}"), str::to_owned);
+        documents
+            .entry(document.clone())
+            .or_insert_with(|| ActivityDocument {
+                id: document.clone(),
+                kind: DocumentKind::Document,
+                number: None,
+                title: Some(named.clone()),
+                url: None,
+                repo: None,
+                state: None,
+            });
         out.push(ActivityEvent {
             id: id.clone(),
             kind: EventKind::Check,
@@ -215,11 +386,62 @@ pub fn activity_feed(
             by: field_str(value, "detector").unwrap_or("Studio").to_owned(),
             recorded: field_str(value, "recorded_at").map(str::to_owned),
             severity: field_str(value, "severity").map(str::to_owned),
+            document: Some(document),
+            by_bot: false,
+            text: None,
+            url: None,
         });
     }
 
     for (id, value) in comments {
         let number = value.get("target_number").and_then(Value::as_i64);
+        let repo = field_str(value, "repo");
+        let url = field_str(value, "url");
+        let by = field_str(value, "author").unwrap_or("unknown").to_owned();
+        let document = match (repo, number) {
+            (Some(repo), Some(n)) => {
+                let key = (repo, n);
+                let hint = url.and_then(kind_in_url);
+                let found = match hint {
+                    Some(DocumentKind::PullRequest) => {
+                        pulls.get(&key).map(|f| (DocumentKind::PullRequest, f))
+                    }
+                    Some(DocumentKind::Issue) => issues.get(&key).map(|f| (DocumentKind::Issue, f)),
+                    _ => None,
+                }
+                .or_else(|| pulls.get(&key).map(|f| (DocumentKind::PullRequest, f)))
+                .or_else(|| issues.get(&key).map(|f| (DocumentKind::Issue, f)));
+                let repo_name = repo_path.get(repo).map(|p| (*p).to_owned());
+                let doc = match found {
+                    Some((kind, (node, v))) => ActivityDocument {
+                        id: (*node).to_owned(),
+                        kind,
+                        number: Some(n),
+                        title: field_str(v, "title").map(str::to_owned),
+                        url: field_str(v, "url").map(str::to_owned),
+                        repo: repo_name,
+                        state: if v.get("merged").and_then(Value::as_bool) == Some(true) {
+                            Some("merged".to_owned())
+                        } else {
+                            field_str(v, "state").map(str::to_owned)
+                        },
+                    },
+                    None => ActivityDocument {
+                        id: format!("{repo}#{n}"),
+                        kind: hint.unwrap_or(DocumentKind::Item),
+                        number: Some(n),
+                        title: None,
+                        url: url.map(page_of),
+                        repo: repo_name,
+                        state: None,
+                    },
+                };
+                let doc_id = doc.id.clone();
+                documents.entry(doc_id.clone()).or_insert(doc);
+                Some(doc_id)
+            }
+            _ => None,
+        };
         out.push(ActivityEvent {
             id: id.clone(),
             kind: EventKind::Comment,
@@ -231,11 +453,15 @@ pub fn activity_feed(
                     .map(str::to_owned)
                     .unwrap_or_else(|| id.clone()),
             },
-            by: field_str(value, "author").unwrap_or("unknown").to_owned(),
+            by_bot: is_bot_login(&by),
+            by,
             recorded: field_str(value, "created_at")
                 .or_else(|| field_str(value, "updated_at"))
                 .map(str::to_owned),
             severity: None,
+            document,
+            text: field_str(value, "title").map(str::to_owned),
+            url: url.map(str::to_owned),
         });
     }
 
@@ -253,7 +479,10 @@ pub fn activity_feed(
             _ => a.id.cmp(&b.id),
         }
     });
-    out
+    ActivityFeed {
+        events: out,
+        documents: documents.into_values().collect(),
+    }
 }
 
 // ── one project's row ────────────────────────────────────────────────────────
@@ -762,6 +991,167 @@ mod tests {
         );
         assert_eq!(out[0].subject, "On the design");
         assert_eq!(out[0].by, "unknown");
+    }
+
+    // ---- what each event happened to ---------------------------------------
+
+    #[test]
+    fn a_comment_is_hung_on_its_pull_request_with_its_title_and_repository() {
+        let pulls = [node(
+            "pr1",
+            json!({ "repo": "r1", "number": 42, "title": "Add the parser", "url": "https://git.example/g/app/pull/42", "state": "closed", "merged": true }),
+        )];
+        let repos = [finding("r1", json!({ "full_path": "g/app" }))];
+        let comments = [node(
+            "c1",
+            json!({ "repo": "r1", "target_number": 42, "title": "Looks good", "author": "ann",
+                    "url": "https://git.example/g/app/pull/42#issuecomment-1" }),
+        )];
+        let feed = activity_feed_with_documents(
+            &[],
+            &comments,
+            &nothing_named,
+            FeedSources {
+                pulls: &pulls,
+                issues: &[],
+                repos: &repos,
+            },
+        );
+        let event = &feed.events[0];
+        assert_eq!(event.document.as_deref(), Some("pr1"));
+        assert_eq!(event.text.as_deref(), Some("Looks good"));
+        assert!(!event.by_bot);
+        assert_eq!(feed.documents.len(), 1);
+        let doc = &feed.documents[0];
+        assert_eq!(doc.kind, DocumentKind::PullRequest);
+        assert_eq!(doc.number, Some(42));
+        assert_eq!(doc.title.as_deref(), Some("Add the parser"));
+        assert_eq!(doc.repo.as_deref(), Some("g/app"));
+        assert_eq!(doc.state.as_deref(), Some("merged"), "a merged one says so");
+    }
+
+    #[test]
+    fn where_issues_and_merge_requests_share_numbers_the_address_decides() {
+        let pulls = [finding(
+            "mr5",
+            json!({ "repo": "r1", "number": 5, "title": "MR five" }),
+        )];
+        let issues = [finding(
+            "is5",
+            json!({ "repo": "r1", "number": 5, "title": "Issue five" }),
+        )];
+        let comments = [
+            finding(
+                "c1",
+                json!({ "repo": "r1", "target_number": 5, "url": "https://git.example/g/app/-/issues/5#note_1" }),
+            ),
+            finding(
+                "c2",
+                json!({ "repo": "r1", "target_number": 5, "url": "https://git.example/g/app/-/merge_requests/5#note_2" }),
+            ),
+            finding("c3", json!({ "repo": "r1", "target_number": 5 })),
+        ];
+        let feed = activity_feed_with_documents(
+            &[],
+            &comments,
+            &nothing_named,
+            FeedSources {
+                pulls: &pulls,
+                issues: &issues,
+                repos: &[],
+            },
+        );
+        let doc_of = |id: &str| {
+            feed.events
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .document
+                .clone()
+                .unwrap()
+        };
+        assert_eq!(doc_of("c1"), "is5");
+        assert_eq!(doc_of("c2"), "mr5");
+        assert_eq!(doc_of("c3"), "mr5", "no address: the pull request first");
+        assert_eq!(feed.documents.len(), 2, "each document once");
+    }
+
+    #[test]
+    fn a_target_the_sync_did_not_keep_still_folds_and_links() {
+        let comments = [
+            finding(
+                "c1",
+                json!({ "repo": "r1", "target_number": 7, "url": "https://git.example/g/app/issues/7#issuecomment-1" }),
+            ),
+            finding(
+                "c2",
+                json!({ "repo": "r1", "target_number": 7, "url": "https://git.example/g/app/issues/7#issuecomment-2" }),
+            ),
+        ];
+        let feed =
+            activity_feed_with_documents(&[], &comments, &nothing_named, FeedSources::default());
+        assert_eq!(feed.events[0].document, feed.events[1].document);
+        let doc = &feed.documents[0];
+        assert_eq!(doc.id, "r1#7");
+        assert_eq!(doc.kind, DocumentKind::Issue);
+        assert_eq!(
+            doc.url.as_deref(),
+            Some("https://git.example/g/app/issues/7")
+        );
+        assert_eq!(doc.title, None);
+    }
+
+    #[test]
+    fn a_check_is_hung_on_the_document_it_checked() {
+        let feed = activity_feed_with_documents(
+            &[finding(
+                "f1",
+                json!({ "subject": "n1", "detector": "leak" }),
+            )],
+            &[],
+            &|id| (id == "n1").then(|| "prd.md".to_owned()),
+            FeedSources::default(),
+        );
+        assert_eq!(feed.events[0].document.as_deref(), Some("n1"));
+        assert_eq!(feed.documents[0].kind, DocumentKind::Document);
+        assert_eq!(feed.documents[0].title.as_deref(), Some("prd.md"));
+        assert!(!feed.events[0].by_bot, "a detector is the product's own");
+    }
+
+    #[test]
+    fn automation_accounts_are_told_from_people() {
+        for bot in [
+            "ci-bot",
+            "release_bot",
+            "project_49_bot_0a1b2c3d",
+            "group_7_bot_ffff",
+            "helper[bot]",
+            "dependabot",
+            "Renovate",
+            "github-actions",
+        ] {
+            assert!(is_bot_login(bot), "{bot} is a bot");
+        }
+        for person in ["ann", "abbot", "robotics", "bottle-ann", "", "unknown"] {
+            assert!(!is_bot_login(person), "{person} is not a bot");
+        }
+    }
+
+    #[test]
+    fn a_bot_comment_says_so() {
+        let feed = activity_feed(
+            &[],
+            &[finding(
+                "c1",
+                json!({ "target_number": 1, "author": "ci-bot" }),
+            )],
+            &nothing_named,
+        );
+        assert!(feed[0].by_bot);
+        assert_eq!(
+            feed[0].document, None,
+            "no repository: nothing to hang it on"
+        );
     }
 
     #[test]

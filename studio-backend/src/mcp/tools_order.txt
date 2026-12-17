@@ -142,6 +142,7 @@ studio-environments project_build_status
 studio-environments project_deploy
 studio-environments project_deployment_status
 studio-artifact-ingest build_list
+studio-artifact-ingest project_activity
 studio-tasks task_run
 studio-tasks task_retry
 studio-kits kits_catalog

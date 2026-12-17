@@ -33,15 +33,188 @@
 
 .runToggle {
   cursor: pointer;
-  margin-inline-start: var(--space-2);
+  flex: none;
 }
 
 .runList {
   margin: 0;
-  padding-inline-start: var(--space-6);
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--space-1);
+}
+
+/* ── Activity: a row is what happened to one document on one day ── */
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.headline,
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.meta {
+  color: var(--muted-foreground);
+  font-size: var(--text-meta-size);
+}
+
+.kindTag {
+  flex: none;
+  min-width: 3.25rem;
+  justify-content: center;
+}
+
+.docLink {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+a.docLink:hover .docTitle,
+a.docLink:focus-visible .docTitle {
+  text-decoration: underline;
+}
+
+.docNumber {
+  flex: none;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.docTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.state {
+  flex: none;
+}
+
+.repo {
+  flex: none;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.said {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.personName {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person[data-activity-bot] .personName {
+  color: var(--muted-foreground);
+}
+
+.botTag {
+  flex: none;
+  font-size: var(--text-micro-size);
+}
+
+.when {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.event {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 12rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The last week, above the list. */
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+  margin-block-end: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.summaryBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.summaryTitle {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  font-weight: 500;
+}
+
+.summaryFigure {
+  margin: 0;
+  font-size: var(--text-heading-2-size);
+  font-weight: 600;
+}
+
+.summaryList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.summaryList li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .timeline {

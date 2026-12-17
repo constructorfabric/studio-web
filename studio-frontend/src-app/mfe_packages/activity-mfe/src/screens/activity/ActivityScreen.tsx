@@ -1,22 +1,24 @@
 /**
- * Project › Activity, the prototype's `activity-view.tsx`: a header (what is
- * kept is its "about" line; how many comments and checks are its chips), the
- * kinds as a one-choice filter — Comments first when there are any, since a
- * check is a machine's and a comment a person's — and the list of Event /
- * Document / By / Recorded. A run of the same check one after another (a
- * sync that checked every document) is one row, "220 documents", which opens
- * to its events in place, under that row.
+ * Project › Activity: what happened in the project, readable at a glance.
  *
- * The By column writes the detector that made a check — `leak`, `purpose`,
- * `bloat` — where the product writes "Studio". One read
- * (`GET /studio-artifact-ingest/v1/activity`): the ordering, the naming and
- * the two kinds are the gear's (`artifact_ingest/activity.rs`). It needs no
- * other kit: nothing here is project-lifecycle's.
+ * A header (its "about" line; how many comments and checks are its chips), a
+ * summary of the last week — comments and checks, the most discussed
+ * documents, the most active people — and the list, one row per thing that
+ * happened to one document on one day: "12 comments on !10415 Add the parser"
+ * in `g/app`, who took part, when. A row opens in place to its events, each
+ * comment with its opening words and a link to it. A day's checks are one row
+ * ("220 documents checked"), as the prototype's run was.
+ *
+ * Comments by automation accounts (CI bots, apps, project access tokens) are
+ * left out unless "Show bots" is on: on a busy repository they were most of
+ * the rows. The folding is `model/activity.ts`; the documents' titles, the
+ * bot flag and the comments' words are the gear's
+ * (`GET /studio-artifact-ingest/v1/activity`, `artifact_ingest/activity.rs`),
+ * which also serves the same read to agents (MCP `project_activity`).
  *
  * The list is the kit's DataGrid, the way Specs draws its list (#1076):
- * search, the kind filter, header sort, pages, its own empty states. The
- * search, the kind and the sort live in the address (`act.`), as the
- * prototype's lists did (the shared list state).
+ * search, the kind and bots filters, header sort, pages, its own empty
+ * states. The search, the kind and the sort live in the address (`act.`).
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -24,6 +26,7 @@ import { apiRegistry } from '@gears-frontx/react';
 import {
   Badge,
   filterTagGroup,
+  filterToggle,
   useDataGrid,
   type DataGridFiltersPluginApi,
   type DataGridLoadContext,
@@ -44,17 +47,26 @@ import {
   writeGridAddress,
 } from '@constructor-studio/mfe-shared/grid';
 import { ActivityApiService } from '../../api/ActivityApiService';
-import type { ActivityEvent } from '../../api/types';
+import type { ActivityDocument, ActivityEvent } from '../../api/types';
 import {
   KIND_CHOICES,
+  PEOPLE_SHOWN,
   RUN_SHOWN,
+  SUMMARY_DAYS,
   countOf,
+  dayOf,
   isKindChoice,
+  isMergeRequest,
+  keptEvents,
+  numberOf,
   recordedAt,
-  rowsFor,
+  repoName,
   searchText,
   shownKind,
-  type ActivityRow,
+  summaryOf,
+  threadsOf,
+  type ActivitySummary,
+  type ActivityThread,
   type KindChoice,
 } from '../../model/activity';
 import { PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
@@ -66,6 +78,8 @@ const errText = (e: unknown) => refusalText(e) ?? errorMessage(e);
 const ADDRESS_PREFIX = 'act.';
 /** The kind filter's key, in the grid and in the address (`act.f.kind`). */
 const KIND_FILTER = 'kind';
+/** The "Show bots" toggle's key. */
+const BOTS_FILTER = 'bots';
 const ADDRESS_FILTERS = [KIND_FILTER] as const;
 
 /** "3 h ago", in the screen's language; the full instant is on hover. */
@@ -82,6 +96,24 @@ export function relTime(iso: string | null | undefined, language: string, now = 
   return new Date(at).toLocaleDateString(language);
 }
 
+/** "today", "yesterday", or the date, in the screen's language. */
+export function dayLabel(iso: string | null | undefined, language: string, now = Date.now()): string {
+  const day = dayOf(iso);
+  if (!day) return '—';
+  const today = dayOf(new Date(now).toISOString());
+  const yesterday = dayOf(new Date(now - 86_400_000).toISOString());
+  const rtf = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+  if (day === today) return rtf.format(0, 'day');
+  if (day === yesterday) return rtf.format(-1, 'day');
+  const at = new Date(Date.parse(iso ?? ''));
+  const sameYear = at.getFullYear() === new Date(now).getFullYear();
+  return at.toLocaleDateString(language, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+function clock(iso: string, language: string): string {
+  return new Date(Date.parse(iso)).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+}
+
 function When({ iso, language }: { iso: string | null | undefined; language: string }) {
   const at = Date.parse(iso ?? '');
   return (
@@ -91,38 +123,109 @@ function When({ iso, language }: { iso: string | null | undefined; language: str
   );
 }
 
-const LOCAL_OPTIONS = {
-  search: searchText,
-  compare: {
-    event: (a: ActivityRow, b: ActivityRow) => a.event.localeCompare(b.event),
-    by: (a: ActivityRow, b: ActivityRow) => a.by.localeCompare(b.by),
-    recorded: (a: ActivityRow, b: ActivityRow) => recordedAt(a) - recordedAt(b),
-  },
-};
-
-/** The kind the grid's filter holds; none chosen is everything. */
+/** The kind filter's choice; none chosen is everything. */
 export function kindOf(filters: DataGridLoadContext['filters']): KindChoice {
   const chosen = tagGroupChoice(filters?.[KIND_FILTER]);
   return isKindChoice(chosen) ? chosen : 'all';
 }
 
+/** Whether "Show bots" is on. */
+export function botsShown(filters: DataGridLoadContext['filters']): boolean {
+  return filters?.[BOTS_FILTER]?.value === true;
+}
+
+const LOCAL_OPTIONS = {
+  search: searchText,
+  compare: {
+    when: (a: ActivityThread, b: ActivityThread) => recordedAt({ recorded: a.latest }) - recordedAt({ recorded: b.latest }),
+  },
+};
+
 interface ActivityCells {
   t: ScreenText;
   language: string;
-  /** The run opened to its events, under its row. */
+  /** The row opened to its events, under it. */
   opened: string | null;
   toggle: (id: string) => void;
 }
 
 const [ActivityCellsProvider, useActivityCells] = createGridCells<ActivityCells>('Activity');
 
-const EventCell: React.FC<{ item: ActivityRow }> = ({ item }) => {
+/** "PR", "MR", "Issue", "Doc": what a row is about, at the start of its line. */
+const KindTag: React.FC<{ row: ActivityThread; t: ScreenText }> = ({ row, t }) => {
+  const doc = row.document;
+  const key =
+    row.kind === 'check'
+      ? 'tag_check'
+      : isMergeRequest(doc)
+        ? 'tag_merge_request'
+        : doc
+          ? `tag_${doc.kind}`
+          : 'tag_comment';
+  return (
+    <Badge variant="outline" className={styles.kindTag} data-activity-kind={doc?.kind ?? row.kind}>
+      {t(key)}
+    </Badge>
+  );
+};
+
+/** A document's number and title, linked to it where it lives. */
+const DocumentName: React.FC<{ doc: ActivityDocument; fallback: string }> = ({ doc, fallback }) => {
+  const number = numberOf(doc);
+  const title = doc.title || fallback;
+  const text = (
+    <>
+      {number && <span className={styles.docNumber}>{number}</span>} <span className={styles.docTitle}>{title}</span>
+    </>
+  );
+  return doc.url ? (
+    <a className={styles.docLink} href={doc.url} target="_blank" rel="noreferrer noopener" title={title} data-activity-document={doc.id}>
+      {text}
+    </a>
+  ) : (
+    <span className={styles.docLink} title={title} data-activity-document={doc.id}>
+      {text}
+    </span>
+  );
+};
+
+const WhatCell: React.FC<{ item: ActivityThread }> = ({ item }) => {
   const { t, opened, toggle } = useActivityCells();
   const open = opened === item.id;
+  const n = item.events.length;
+  const doc = item.document;
+  const checks = item.kind === 'check';
+  const newest = item.events[0];
+  const repo = repoName(doc?.repo);
+  const said = !checks ? item.events.find((e) => e.text)?.text : null;
   return (
-    <span data-activity-row={item.id}>
-      {item.event}
-      {item.items && (
+    <div className={styles.thread} data-activity-row={item.id}>
+      <div className={styles.headline}>
+        <KindTag row={item} t={t} />
+        {doc ? (
+          <DocumentName doc={doc} fallback={newest.subject} />
+        ) : checks ? (
+          <span className={styles.docTitle}>{t.count('checks_run', new Set(item.events.map((e) => e.subject)).size)}</span>
+        ) : (
+          <span className={styles.docTitle}>{newest.subject}</span>
+        )}
+        {doc?.state && doc.kind !== 'document' && (
+          <Badge variant="secondary" className={styles.state}>
+            {doc.state}
+          </Badge>
+        )}
+        {item.failed > 0 && (
+          <Badge variant="danger" className={styles.state}>
+            {t.count('failed_count', item.failed)}
+          </Badge>
+        )}
+      </div>
+      <div className={styles.meta}>
+        {repo && (
+          <span className={styles.repo} title={doc?.repo ?? undefined}>
+            {repo}
+          </span>
+        )}
         <Badge
           variant="outline"
           className={styles.runToggle}
@@ -139,28 +242,60 @@ const EventCell: React.FC<{ item: ActivityRow }> = ({ item }) => {
           }}
           data-activity-run-toggle
         >
-          ×{item.items.length} {open ? '▴' : '▾'}
+          {checks ? t.count('checks', n) : t.count('comments', n)} {open ? '▴' : '▾'}
         </Badge>
-      )}
-      {item.severity === 'high' && (
-        <Badge variant="danger" className={styles.runToggle}>
-          {item.severity}
-        </Badge>
+        {said && (
+          <span className={styles.said} title={said}>
+            “{said}”
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** One name, cut short with the whole of it on hover; a bot says so. */
+const Person: React.FC<{ name: string; bot: boolean; t: ScreenText }> = ({ name, bot, t }) => (
+  <span className={styles.person} data-activity-bot={bot || undefined}>
+    <span className={styles.personName} title={name}>
+      {name}
+    </span>
+    {bot && (
+      <Badge variant="secondary" className={styles.botTag}>
+        {t('bot')}
+      </Badge>
+    )}
+  </span>
+);
+
+const PeopleCell: React.FC<{ item: ActivityThread }> = ({ item }) => {
+  const { t } = useActivityCells();
+  const shown = item.people.slice(0, PEOPLE_SHOWN);
+  const rest = item.people.slice(PEOPLE_SHOWN);
+  return (
+    <span className={styles.people}>
+      {shown.map((p) => (
+        <Person key={p} name={p} bot={item.bots.includes(p)} t={t} />
+      ))}
+      {rest.length > 0 && (
+        <span className={styles.sub} title={rest.join(', ')}>
+          {t('people_more', { count: rest.length })}
+        </span>
       )}
     </span>
   );
 };
 
-const DocumentCell: React.FC<{ item: ActivityRow }> = ({ item }) => {
-  const { t } = useActivityCells();
-  return <span>{item.items ? t.count('run_documents', item.items.length) : item.subject}</span>;
-};
-
-const ByCell: React.FC<{ item: ActivityRow }> = ({ item }) => <span className={styles.sub}>{item.by}</span>;
-
-const RecordedCell: React.FC<{ item: ActivityRow }> = ({ item }) => {
+const WhenCell: React.FC<{ item: ActivityThread }> = ({ item }) => {
   const { language } = useActivityCells();
-  return <When iso={item.recorded} language={language} />;
+  const at = Date.parse(item.latest ?? '');
+  if (Number.isNaN(at)) return <span className={styles.sub}>—</span>;
+  return (
+    <span className={styles.when} title={new Date(at).toLocaleString(language)}>
+      <span>{dayLabel(item.latest, language)}</span>
+      <span className={styles.sub}>{clock(item.latest as string, language)}</span>
+    </span>
+  );
 };
 
 const ActivityEmpty: React.FC = () => {
@@ -193,38 +328,51 @@ const DefaultKind: React.FC<{ kind: KindChoice }> = ({ kind }) => {
   return null;
 };
 
-const ActivityGrid: React.FC<{ events: ActivityEvent[]; t: ScreenText; language: string }> = ({
-  events,
-  t,
-  language,
-}) => {
+interface Feed {
+  events: ActivityEvent[];
+  documents: Map<string, ActivityDocument>;
+}
+
+const ActivityGrid: React.FC<{ feed: Feed; t: ScreenText; language: string }> = ({ feed, t, language }) => {
   const [opened, setOpened] = useState<string | null>(null);
-  const [shown, setShown] = useState<ActivityRow[]>([]);
-  const current = useRef(events);
+  const [shown, setShown] = useState<ActivityThread[]>([]);
+  const current = useRef(feed);
   useLayoutEffect(() => {
-    current.current = events;
+    current.current = feed;
   });
-  // The rows depend on the kind (a run folds within it), so `load` makes them from the events each time.
+  // The folding depends on the kind and the bots, not on the search or the
+  // page: kept per choice, so paging tens of thousands of events folds them once.
+  const folded = useRef(new Map<string, { feed: Feed; rows: ActivityThread[] }>());
   const load = useCallback(async (context: DataGridLoadContext) => {
     writeGridAddress(context, ADDRESS_PREFIX, ADDRESS_FILTERS);
-    const kept = shownRows(rowsFor(current.current, kindOf(context.filters)), context, LOCAL_OPTIONS);
+    const kind = kindOf(context.filters);
+    const bots = botsShown(context.filters);
+    const key = `${kind}|${bots}`;
+    let cached = folded.current.get(key);
+    if (!cached || cached.feed !== current.current) {
+      const { events, documents } = current.current;
+      cached = { feed: current.current, rows: threadsOf(keptEvents(events, kind, bots), documents) };
+      folded.current.set(key, cached);
+    }
+    const kept = shownRows(cached.rows, context, LOCAL_OPTIONS);
     context.signal?.throwIfAborted();
     setShown(kept);
     return pageOfRows(kept, context);
   }, []);
-  const reloadBridge = useLocalGridReload(events);
+  const reloadBridge = useLocalGridReload(feed);
 
-  const columns = useMemo<DataGridTableColumn<ActivityRow>[]>(
+  const columns = useMemo<DataGridTableColumn<ActivityThread>[]>(
     () => [
-      { id: 'event', label: t('col_event'), component: EventCell },
-      { id: 'document', label: t('col_document'), component: DocumentCell },
-      { id: 'by', label: t('col_by'), component: ByCell, width: 160 },
-      { id: 'recorded', label: t('col_recorded'), component: RecordedCell, width: 160 },
+      { id: 'what', label: t('col_what'), component: WhatCell },
+      { id: 'people', label: t('col_people'), component: PeopleCell, width: 240 },
+      { id: 'when', label: t('col_when'), component: WhenCell, width: 128 },
     ],
     [t]
   );
+  const { events } = feed;
   const comments = countOf(events, 'comment');
   const checks = countOf(events, 'check');
+  const botComments = useMemo(() => events.filter((e) => e.by_bot).length, [events]);
   const filters = useMemo(
     () => [
       filterTagGroup({
@@ -239,29 +387,30 @@ const ActivityGrid: React.FC<{ events: ActivityEvent[]; t: ScreenText; language:
               : t('kind_with_count', { label: t(`kind_${k}`), count: k === 'comment' ? comments : checks }),
         })),
       }),
+      filterToggle({ id: BOTS_FILTER, label: t('show_bots', { count: botComments }) }),
     ],
-    [t, comments, checks]
+    [t, comments, checks, botComments]
   );
   const cells = useMemo<ActivityCells>(
     () => ({ t, language, opened, toggle: (id) => setOpened((was) => (was === id ? null : id)) }),
     [t, language, opened]
   );
-  // A run opens in place under its row, while it is on the page the grid shows.
-  const run = opened ? shown.find((row) => row.id === opened && row.items) : undefined;
+  // A row opens in place under itself, while it is on the page the grid shows.
+  const row = opened ? shown.find((r) => r.id === opened) : undefined;
   const close = useCallback(() => setOpened(null), []);
   const detail = useMemo(
     () => ({
-      openId: run?.id ?? null,
+      openId: row?.id ?? null,
       onClose: close,
-      label: (row: ActivityRow) => row.event,
-      render: (row: ActivityRow) => <RunEvents row={row} t={t} language={language} />,
+      label: (r: ActivityThread) => r.document?.title ?? r.events[0]?.subject ?? r.id,
+      render: (r: ActivityThread) => <ThreadEvents row={r} t={t} language={language} />,
     }),
-    [run, close, t, language]
+    [row, close, t, language]
   );
 
   return (
     <ActivityCellsProvider value={cells}>
-      <ListGrid<ActivityRow>
+      <ListGrid<ActivityThread>
         name="activity"
         label={t('activity_title')}
         columns={columns}
@@ -269,8 +418,8 @@ const ActivityGrid: React.FC<{ events: ActivityEvent[]; t: ScreenText; language:
         search={t('search')}
         filters={filters}
         empty={ActivityEmpty}
-        unsortable={['document']}
-        minWidth="48rem"
+        unsortable={['what', 'people']}
+        minWidth="40rem"
         detail={detail}
       >
         <GridAddress prefix={ADDRESS_PREFIX} filterKeys={ADDRESS_FILTERS} />
@@ -283,25 +432,82 @@ const ActivityGrid: React.FC<{ events: ActivityEvent[]; t: ScreenText; language:
 
 ActivityGrid.displayName = 'ActivityGrid';
 
-/** A run's events, open under its row. */
-const RunEvents: React.FC<{ row: ActivityRow; t: ScreenText; language: string }> = ({ row, t, language }) => {
-  const items = row.items ?? [];
+/** A row's events, open under it: who, when, and what they said or found. */
+const ThreadEvents: React.FC<{ row: ActivityThread; t: ScreenText; language: string }> = ({ row, t, language }) => {
+  const items = row.events;
   return (
-    <>
-      <p className={styles.muted}>
-        <b>{row.event}</b> · {t.count('run_documents', items.length)}
-      </p>
-      <ul className={styles.runList} data-activity-run>
-        {items.slice(0, RUN_SHOWN).map((i) => (
-          <li key={i.id}>
-            <b>{i.subject}</b> <span className={styles.sub}>{i.by}</span> <When iso={i.recorded} language={language} />
-          </li>
-        ))}
-        {items.length > RUN_SHOWN && (
-          <li className={styles.sub}>{t('run_more', { count: items.length - RUN_SHOWN })}</li>
-        )}
-      </ul>
-    </>
+    <ul className={styles.runList} data-activity-run>
+      {items.slice(0, RUN_SHOWN).map((e) => (
+        <li key={e.id} className={styles.event}>
+          <When iso={e.recorded} language={language} />
+          <Person name={e.by} bot={!!e.by_bot} t={t} />
+          {e.kind === 'check' ? (
+            <span className={styles.said}>
+              <b>{e.subject}</b>
+              {e.severity && (
+                <Badge variant={e.severity === 'high' ? 'danger' : 'outline'} className={styles.state}>
+                  {e.severity}
+                </Badge>
+              )}
+            </span>
+          ) : (
+            <span className={styles.said} title={e.text ?? undefined}>
+              {e.text ? `“${e.text}”` : t('no_text')}
+            </span>
+          )}
+          {e.url && (
+            <a className={styles.sub} href={e.url} target="_blank" rel="noreferrer noopener">
+              {t('open_comment')}
+            </a>
+          )}
+        </li>
+      ))}
+      {items.length > RUN_SHOWN && <li className={styles.sub}>{t('run_more', { count: items.length - RUN_SHOWN })}</li>}
+    </ul>
+  );
+};
+
+/** The last week at a glance: what happened, on what, by whom. People only. */
+const Summary: React.FC<{ summary: ActivitySummary; t: ScreenText }> = ({ summary, t }) => {
+  if (summary.comments === 0 && summary.checks === 0) return null;
+  return (
+    <section className={styles.summary} aria-label={t('summary_title', { days: SUMMARY_DAYS })} data-activity-summary>
+      <div className={styles.summaryBlock}>
+        <h3 className={styles.summaryTitle}>{t('summary_title', { days: SUMMARY_DAYS })}</h3>
+        <p className={styles.summaryFigure}>
+          {t.count('comments', summary.comments)} · {t.count('checks', summary.checks)}
+        </p>
+        {summary.failed > 0 && <p className={styles.error}>{t.count('failed_count', summary.failed)}</p>}
+      </div>
+      {summary.documents.length > 0 && (
+        <div className={styles.summaryBlock}>
+          <h3 className={styles.summaryTitle}>{t('summary_documents')}</h3>
+          <ol className={styles.summaryList}>
+            {summary.documents.map(({ item, count }) => (
+              <li key={item.id}>
+                <DocumentName doc={item} fallback={numberOf(item) || item.id} />
+                <span className={styles.sub}>{count}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {summary.people.length > 0 && (
+        <div className={styles.summaryBlock}>
+          <h3 className={styles.summaryTitle}>{t('summary_people')}</h3>
+          <ol className={styles.summaryList}>
+            {summary.people.map(({ item, count }) => (
+              <li key={item}>
+                <span className={styles.personName} title={item}>
+                  {item}
+                </span>
+                <span className={styles.sub}>{count}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </section>
   );
 };
 
@@ -310,7 +516,7 @@ export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; langua
   t,
   language,
 }) => {
-  const [events, setEvents] = useState<ActivityEvent[] | null>(null);
+  const [feed, setFeed] = useState<Feed | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Bumped by Try again: the same read, once more.
@@ -321,20 +527,25 @@ export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; langua
       .getService(ActivityApiService)
       .activity({ projectId })
       .fetch()
-      .then((feed) => {
+      .then((answer) => {
         if (!alive) return;
         setError(null);
-        setEvents(feed.items ?? []);
+        setFeed({
+          events: answer.items ?? [],
+          documents: new Map((answer.documents ?? []).map((d) => [d.id, d])),
+        });
       })
       .catch((e: unknown) => {
         if (!alive) return;
         setError(errText(e));
-        setEvents([]);
+        setFeed({ events: [], documents: new Map() });
       });
     return () => {
       alive = false;
     };
   }, [projectId, attempt]);
+
+  const summary = useMemo(() => (feed ? summaryOf(feed.events, feed.documents) : null), [feed]);
 
   return (
     <ProjectPage
@@ -342,14 +553,14 @@ export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; langua
       help={t('activity_about')}
       helpLabel={t('help_label')}
       chips={
-        events &&
+        feed &&
         !error && (
           <>
             <Badge variant="secondary" data-activity-count="comment">
-              {t.count('comments', countOf(events, 'comment'))}
+              {t.count('comments', countOf(feed.events, 'comment'))}
             </Badge>
             <Badge variant="secondary" data-activity-count="check">
-              {t.count('checks', countOf(events, 'check'))}
+              {t.count('checks', countOf(feed.events, 'check'))}
             </Badge>
           </>
         )
@@ -357,10 +568,13 @@ export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; langua
     >
       {error ? (
         <GridFailed message={t('activity_failed', { error })} retry={t('retry')} onRetry={() => setAttempt((n) => n + 1)} />
-      ) : events === null ? (
+      ) : feed === null ? (
         <PageLoading label={t('loading')} />
       ) : (
-        <ActivityGrid events={events} t={t} language={language} />
+        <>
+          {summary && <Summary summary={summary} t={t} />}
+          <ActivityGrid feed={feed} t={t} language={language} />
+        </>
       )}
     </ProjectPage>
   );
