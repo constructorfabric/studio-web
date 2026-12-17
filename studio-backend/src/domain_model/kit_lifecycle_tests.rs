@@ -34,6 +34,7 @@ use crate::kit_registry::service::{
     KitDescriptor, SHELF_BUILTIN, builtin_catalogue, is_opt_in_builtin, official_catalogue,
 };
 use crate::org_scope::OrgCtx;
+use studio_kit_ports::model::TypeAbsence;
 
 const ORG: Uuid = Uuid::from_u128(0x0c31d);
 const PROJECT: Uuid = Uuid::from_u128(0x9a0e);
@@ -572,7 +573,7 @@ async fn a_legacy_organization_keeps_its_moved_objects_dormant_until_the_kit_ado
         // Written by nobody.
         let refused = org.create(t, "new").await.unwrap_err();
         assert!(
-            matches!(access_error(&refused), Some(AccessError::Dormant { kit: k, .. }) if k == kit),
+            matches!(access_error(&refused), Some(AccessError::Absent(TypeAbsence::Dormant { kit: k, .. })) if k == kit),
             "{t}: {refused:#}"
         );
         let (status, body) = org.mutate_upsert(ADMIN, t, "new").await.unwrap_err();

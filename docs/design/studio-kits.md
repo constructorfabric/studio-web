@@ -551,10 +551,42 @@ ADR-0070's phases:
   the same treatment at type and field level (`core_layer`), with a one-way
   migration and its equality check; kit types' entity attributes remain
   (#1032, with #1000).
-- The domain model's object routes refuse a write to a dormant type
-  (`DOMAIN_TYPE_DORMANT`) and answer `DOMAIN_TYPE_NOT_INSTALLED` for one whose
-  kit is gone (#1033); the same refusal across every gear and MCP tool, and
-  screens told, wait for the layered model (ADR-0070 Amendment 1, #1203).
+- **Dormant is enforced, with one refusal** (ADR-0070 Amendment 1, #1203).
+  The rule and its codes are the kit ports' `studio_kit_ports::model::TypeAbsence`
+  (`TypeAbsence::on_write`, `on_read`; `ModelType::write_refusal` over the
+  effective model): a person's write to a dormant type is refused with
+  `DOMAIN_TYPE_DORMANT` naming the kit (400 `failed_precondition`), a type
+  not installed for the caller answers `DOMAIN_TYPE_NOT_INSTALLED:<kit>`
+  (404), and reinstalling the kit makes the same objects writable again.
+  The core answers it one way (`domain_model::port::absence_problem`) on
+  every path that writes domain objects: `POST /objects`, `POST /mutate`
+  (also for a type the running core moved to a kit not installed here,
+  which no longer reads as "unknown"), `POST /relations`, the model's field
+  edits (`add_field`, `edit_field`: a dormant type is read-only for its
+  administrator too; removing a field or the type stays possible), the
+  port's generic writes (`upsert`, `upsert_in`, `delete`, `retype_in`), and
+  a gear's trusted writes (`put_objects`, `check_put`, `claim`,
+  `remove_objects`, `link_objects`) when the gear passes a person's write
+  to a kit's own type on as that person. A gear's writes of a gear's type
+  (one it holds, or declared open: `meta.origin = "gear"`) go on, as does
+  a gear acting as itself: its sync is not the kit's (ADR-0070 §4, ADR-0071
+  §4). A kit's function
+  gets it as `runtime::Refusal::TypeAbsent` (before, a dormant write reached
+  it as `Forbidden(DOMAIN_EDIT_REQUIRED)`), and studio-kits answers it as
+  the domain model does; studio-reports' plan sync, the tenant documents
+  kept in the model and the build reads pass it on unchanged. studio-mcp
+  says it in the tool's text: `DOMAIN_TYPE_DORMANT: …` from the violation,
+  `DOMAIN_TYPE_NOT_INSTALLED (kit k): …` from the not-found, as
+  `KIT_NOT_INSTALLED (kit k)` is said. The MCP tools themselves write no
+  objects (`domain_model/mcp.rs` offers model edits and reads only); their field
+  edits and `domain_model_query` carry the refusal through the same routes.
+  **Screens:** the shared `typeAbsence` reads both; Project › Timeline turns
+  read-only in its own words when a save or a delete is refused for it (an
+  administrator still reads a dormant type's objects), as it already did
+  when the read was refused. Still to come with #1203: the kit layers stored
+  apart, the effective model computed from them, and kit data migrations;
+  and the generic screens a kit's types are shown in beyond the Timeline
+  and Admin › Studio domain model.
 - A field a kit added to another type, or that an upgrade drops, is taken out
   of the model (its values stay in the objects' payloads) rather than kept
   dormant; only the fields of a kept kit type stay, marked.

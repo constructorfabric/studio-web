@@ -158,6 +158,30 @@ async fn check(
                     cause: e,
                 })?
             {
+                // A type whose kit is not installed here says which kit
+                // brings it (ADR-0070 §6), as `POST /objects` does.
+                if let Some(kit) =
+                    service
+                        .absent_kit(ctx, type_ref)
+                        .await
+                        .map_err(|e| MutateError::Failed {
+                            index: i,
+                            applied: 0,
+                            cause: e,
+                        })?
+                {
+                    return Err(MutateError::Failed {
+                        index: i,
+                        applied: 0,
+                        cause: super::access::AccessError::Absent(
+                            studio_kit_ports::model::TypeAbsence::NotInstalled {
+                                entity: type_ref.clone(),
+                                kit,
+                            },
+                        )
+                        .into(),
+                    });
+                }
                 return Err(MutateError::Invalid(format!(
                     "operation {i}: unknown domain type `{type_ref}`"
                 )));

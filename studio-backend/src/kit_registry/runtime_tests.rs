@@ -551,3 +551,43 @@ fn no_two_kit_functions_share_a_kit_or_an_order() {
         );
     }
 }
+
+/// A type the domain model refuses as not in use here reaches a kit's
+/// function as its own refusal and is answered as the domain model answers
+/// it (ADR-0070 Amendment 1), not as a missing `domain.edit`.
+#[tokio::test]
+async fn a_dormant_type_reaches_a_kit_function_as_the_domain_models_refusal() {
+    use axum::response::IntoResponse;
+    use http_body_util::BodyExt;
+    use studio_kit_ports::model::TypeAbsence;
+
+    let dormant = TypeAbsence::Dormant {
+        entity: "project-lifecycle-phase".into(),
+        kit: SLUG.into(),
+    };
+    let refused = anyhow::Error::from(crate::domain_model::port::AccessError::Absent(
+        dormant.clone(),
+    ));
+    let answered = match write_refusal(refused) {
+        port::Refusal::TypeAbsent(a) => {
+            assert_eq!(a, dormant);
+            port_refused(port::Refusal::TypeAbsent(a))
+        }
+        other => panic!("{other:?}"),
+    };
+    let response = answered.into_response();
+    assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let body = String::from_utf8_lossy(&body);
+    assert!(
+        body.contains("DOMAIN_TYPE_DORMANT") && body.contains(SLUG),
+        "{body}"
+    );
+
+    // The PDP's refusal stays what it was.
+    let denied = anyhow::Error::from(crate::domain_model::port::AccessError::Denied);
+    assert!(matches!(
+        write_refusal(denied),
+        port::Refusal::Forbidden(port::DOMAIN_EDIT_REQUIRED)
+    ));
+}
