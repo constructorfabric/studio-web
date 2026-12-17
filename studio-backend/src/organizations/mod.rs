@@ -35,6 +35,9 @@ mod metrics;
 mod overview;
 pub(crate) mod project_create;
 mod project_create_rest;
+/// A project's own settings: name, description, icon.
+pub mod project_settings;
+mod project_settings_rest;
 pub mod project_types;
 /// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod vendor;
@@ -392,6 +395,12 @@ impl RestApiCapability for StudioOrganizationsGear {
                 hub: ctx.client_hub(),
             });
         let router = project_create_rest::register(router, openapi, creations);
+        let settings = ctx
+            .client_hub()
+            .get::<dyn AccountManagementClient>()
+            .ok()
+            .map(|am| project_settings_rest::SettingsApi { am });
+        let router = project_settings_rest::register(router, openapi, settings);
         let router = rest::register_routes(
             router, openapi, service, creation, sources, overview, metrics, access,
         );

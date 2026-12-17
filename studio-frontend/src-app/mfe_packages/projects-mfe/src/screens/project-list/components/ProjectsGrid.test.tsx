@@ -221,6 +221,16 @@ describe('ProjectsGrid rows', () => {
     expect(document.querySelector('[data-project-phase="none"]')?.textContent).toBe('—');
   });
 
+  it('draws the icon and the description Settings › General chose, and finds a project by its description', async () => {
+    scope.projects = [PROJECT, tenant('other')];
+    await mount({ proj: { id: 'proj', name: 'proj', kind: 'project', brief: 'Sample billing work', icon_glyph: 'rocket', icon_color: 'blue' } });
+    await screen.findByText('other');
+    expect(document.querySelector('[data-project-icon="rocket:blue"]')).toBeTruthy();
+    expect(document.querySelector('[data-project-description]')?.textContent).toBe('Sample billing work');
+    const { PROJECT_GRID_OPTIONS } = await import('./ProjectsGrid');
+    expect(PROJECT_GRID_OPTIONS.search({ ...PROJECT, phase: null, description: 'Sample billing work' })).toContain('billing');
+  });
+
   it('offers no phase filter while no project has a phase', async () => {
     await mount();
     await screen.findByText('proj');

@@ -42,13 +42,15 @@ import { useWorkspaceProjects } from '../../../shared/workspaceProjects';
 import { useProjectConfig } from '../../../shared/useProjectConfig';
 import { useProjectListText } from '../../../i18n';
 import { OwnerInline } from './OwnerInline';
+import { ProjectIcon } from '../../../components/ProjectIcon';
+import { projectIcon, type ProjectIconChoice } from '../../../model/projectIcon';
 import { ProjectStatusInline } from './StatusInline';
 import type { ProjectRollup } from '../../../api/ProjectStatusApiService';
 import { PROJECT_PHASES, phaseLabel, phaseRank, phaseVariant } from '../../../shared/projectPhase';
 import styles from '../ProjectListScreen.module.css';
 
-/** A project of the list: its tenant, and the phase its rollup row says (`null` for none). */
-export type ProjectRow = Tenant & { phase: string | null };
+/** A project of the list: its tenant, and the phase, description and icon its rollup row says (`null` for none). */
+export type ProjectRow = Tenant & { phase: string | null; description?: string | null; icon?: ProjectIconChoice | null };
 
 /** The phase filter's key in the grid's filters, and its choice for a project with no phase. */
 export const PHASE_FILTER_KEY = 'phase';
@@ -62,7 +64,7 @@ export function keepsProject(row: ProjectRow, filters: Record<string, unknown>):
 
 /** How the grid searches, filters and sorts the projects in memory. */
 export const PROJECT_GRID_OPTIONS = {
-  search: (row: ProjectRow) => row.name,
+  search: (row: ProjectRow) => (row.description ? `${row.name} ${row.description}` : row.name),
   filter: keepsProject,
   compare: {
     project: (a: ProjectRow, b: ProjectRow) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
@@ -94,10 +96,21 @@ const [ProjectCellsProvider, useProjectCells] = createGridCells<ProjectCells>('P
  */
 const ProjectCell: React.FC<{ item: ProjectRow }> = ({ item }) => (
   <span className={styles.nameCell} data-project-row={item.id}>
-    <span className={styles.rowGlyph} aria-hidden>
-      <FileSpreadsheet size={16} strokeWidth={1.3} />
+    {item.icon ? (
+      <ProjectIcon icon={item.icon} size="small" />
+    ) : (
+      <span className={styles.rowGlyph} aria-hidden>
+        <FileSpreadsheet size={16} strokeWidth={1.3} />
+      </span>
+    )}
+    <span className={styles.nameText}>
+      <span className={styles.name}>{item.name}</span>
+      {item.description && (
+        <span className={styles.description} title={item.description} data-project-description>
+          {item.description}
+        </span>
+      )}
     </span>
-    <span className={styles.name}>{item.name}</span>
   </span>
 );
 
@@ -221,7 +234,16 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
   const [deleting, setDeleting] = useState<ProjectRow | null>(null);
   // The phase rides on the row, so the filter and the sort read it; the rollup arriving reloads the grid.
   const rows = useMemo<ProjectRow[]>(
-    () => projects.map((project) => ({ ...project, phase: rollups[project.id]?.phase ?? null })),
+    () =>
+      projects.map((project) => {
+        const rollup = rollups[project.id];
+        return {
+          ...project,
+          phase: rollup?.phase ?? null,
+          description: rollup?.brief ?? null,
+          icon: projectIcon(rollup?.icon_glyph, rollup?.icon_color),
+        };
+      }),
     [projects, rollups]
   );
   const { load, shown, reloadBridge } = useLocalGridLoad(rows, PROJECT_GRID_OPTIONS);
