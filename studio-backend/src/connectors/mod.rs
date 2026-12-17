@@ -472,7 +472,7 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
         // providing kit's, asked per call through its port.
         let router = git_space::rest::register_routes(router, openapi, ctx.client_hub());
 
-        Ok(crate::studio_session::gate_api(rest::register_routes(
+        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router,
             openapi,
             self.service.get().cloned(),

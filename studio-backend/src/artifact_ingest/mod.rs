@@ -374,7 +374,7 @@ impl RestApiCapability for StudioArtifactIngestGear {
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
-            return Ok(crate::studio_session::gate_api(router));
+            return Ok(studio_kit_ports::gate::gate_api(router));
         }
         // Resolve the source connector drivers by the same ClientHub ids the
         // connector gear uses. A provider whose plugin is not linked is skipped.
@@ -611,7 +611,7 @@ impl RestApiCapability for StudioArtifactIngestGear {
         );
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        Ok(crate::studio_session::gate_api(
+        Ok(studio_kit_ports::gate::gate_api(
             crate::kit_registry::port::with_claimed_routes(
                 router,
                 ctx.client_hub(),
