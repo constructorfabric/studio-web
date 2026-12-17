@@ -1491,7 +1491,8 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
 | Egress check | `permissions.reads` and `permissions.writes` in `kit.json`, checked against claims and Inbox sources; the installation's API gate as a router layer (`studio_session::gate_api`) | The check itself: a gear's platform-plane identity mapped to its kit and held to its `permissions` on Studio's routes; the NetworkPolicy |
 | Upgrade and rollback | A shelf kit is pinned to a `kit-dist` commit; versions a refresh replaces are kept for installations elsewhere | An image digest on the installation, the previous digest kept, a rollback act, the migration rule, signatures (#1159, #1009) |
 
-**Open decisions** (each with the recommended answer; step 0 records them)
+**Decisions** (1–11 decided as recommended, by ADR-0077 Amendment 2 of
+2026-12-17; 12 waits for an ADR of its own)
 
 1. *Pilot slug and gear id.* `run_gears` ids are `kit-<slug>-<name>`; the
    built-in `project-lifecycle` keeps its in-process path for comparison,
@@ -1552,7 +1553,7 @@ steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
 7 needs 6 (decision 5); 8 needs 7; 9 needs 8.
 
 0. *ADR-0077 Amendment 2* (docs only): decisions 1–11 above, the `run_gears`
-   id rule, deployment by the kit's CI image. Acceptance: `check-docs`
+   id rule, deployment by the kit's CI image. **Done** (2026-12-17). Acceptance: `check-docs`
    passes; the amendment answers open questions 3, 4 and 6. Touches
    `docs/adr/0077-…`, `kit-gears-at-runtime.md` §6.3–§6.5, §9.
 1. *`run_gears` in the manifest.* Read and checked (id rule, routes under
