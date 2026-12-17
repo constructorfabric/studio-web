@@ -29,6 +29,7 @@ import {
   type CatalogKit,
   type InstalledKits,
   type KitDetail,
+  type KitEdition,
   type ScreenPreview,
 } from '../../api/KitsApiService';
 import { KitDetailView, contentsSummary, type KitPageContext } from './KitDetailView';
@@ -138,6 +139,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
   const publishedProject = useSharedProperty(STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, { bridge });
   const projectId = scope === 'project' && typeof publishedProject === 'string' && publishedProject ? publishedProject : null;
   const [installed, setInstalled] = useState<InstalledKits | null>(null);
+  /** The deployment's edition (#1222): each built-in kit's level in it, by slug. */
+  const [edition, setEdition] = useState<KitEdition | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ slug: string; text: string } | null>(null);
@@ -169,6 +172,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
       alive = false;
     };
   }, [api, orgId, projectId, scope, tick]);
+
+  // The edition is the deployment's: read once.
+  useEffect(() => {
+    let alive = true;
+    api.edition
+      .fetch({})
+      .then(
+        (r) => alive && setEdition(r ?? null),
+        () => alive && setEdition(null)
+      );
+    return () => {
+      alive = false;
+    };
+  }, [api]);
 
   // The shelf this level manages: the organization's own kits on an
   // organization's or a project's Kits tab, the platform's (#1156) on
@@ -244,6 +261,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ bridge }) => {
     <KitControls
       scope={scope}
       kit={kit}
+      edition={edition}
       installed={installed}
       organization={organization ?? null}
       busy={busy === kit.slug}
@@ -434,6 +452,7 @@ type Text = ReturnType<typeof useHomeTranslations>['t'];
 function KitControls({
   scope,
   kit,
+  edition,
   installed,
   organization,
   busy,
@@ -451,6 +470,8 @@ function KitControls({
 }: {
   scope: KitScope;
   kit: CatalogKit;
+  /** The deployment's edition, when read: the kit's level in it. */
+  edition: KitEdition | null;
   installed: InstalledKits | null;
   organization: { id: string; name: string } | null;
   busy: boolean;
@@ -481,8 +502,18 @@ function KitControls({
   const notHere = offHere ? t('not_in_deployment_reason') : undefined;
   // A kit the deployment's edition cannot run without (#1222): it is not removed, and the
   // server refuses it anyway (`KIT_REQUIRED_BY_EDITION`).
-  const requiredBy = kit.required_by_edition ?? base?.required_by_edition ?? null;
+  // Its level in the deployment's edition (#1222): a built-in kit the edition lists.
+  const inEdition = edition?.kits.find((k) => k.slug === kit.slug && kit.shelf === 'builtin') ?? null;
+  const requiredBy =
+    kit.required_by_edition ??
+    base?.required_by_edition ??
+    (inEdition?.level === 'required' ? edition?.edition ?? null : null);
   const requiredWhy = requiredBy ? t('required_by_edition_reason', { edition: requiredBy }) : undefined;
+  const levelWhy = inEdition
+    ? inEdition.level === 'required'
+      ? inEdition.reason || requiredWhy
+      : t(`edition_level_${inEdition.level}_reason`, { edition: edition?.edition ?? '' })
+    : undefined;
   return (
     <>
       <div className={styles.badges}>
@@ -492,10 +523,20 @@ function KitControls({
             {t('not_in_deployment')}
           </Badge>
         )}
-        {requiredBy && (
-          <Badge variant="info" title={requiredWhy} data-kit-required-by-edition>
-            {t('required_by_edition', { edition: requiredBy })}
+        {inEdition ? (
+          <Badge
+            variant={inEdition.level === 'required' ? 'info' : 'outline'}
+            title={levelWhy}
+            data-kit-edition-level={inEdition.level}
+          >
+            {t(`edition_level_${inEdition.level}`)}
           </Badge>
+        ) : (
+          requiredBy && (
+            <Badge variant="info" title={requiredWhy} data-kit-required-by-edition>
+              {t('required_by_edition', { edition: requiredBy })}
+            </Badge>
+          )
         )}
         {base && (
           <Badge variant="success" dot>
