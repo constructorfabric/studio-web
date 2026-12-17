@@ -57,6 +57,9 @@ vi.mock('../../shared/useArtifactImport', () => ({
   useArtifactImport: () => ({ isFirstImport: false, start: vi.fn() }),
 }));
 vi.mock('../../shared/useSourcesSync', () => ({ useSourcesSync: vi.fn() }));
+vi.mock('../../shared/useProjectSettings', () => ({
+  useProjectSettings: () => ({ settings: null, loading: false, failed: false, retry: vi.fn(), save: vi.fn(), setArchived: vi.fn() }),
+}));
 vi.mock('../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
 vi.mock('./sections/ArtifactsSection', () => ({ ArtifactsSection: () => null }));
 vi.mock('./sections/specs/SpecsSection', () => ({ SpecsSection: () => null }));

@@ -1,5 +1,6 @@
 /**
- * Settings' danger zone: delete the project, after its name is typed back.
+ * Settings' danger zone: what the section puts first (archiving the project),
+ * then deleting it, after its name is typed back.
  * What goes and what stays is said in the dialog; who may is the gear's to
  * say (an administrator of the organization), and its refusal is shown there.
  */
@@ -14,7 +15,9 @@ export const DangerZone: React.FC<{
   name: string;
   remove: () => Promise<unknown>;
   onDeleted: () => void;
-}> = ({ name, remove, onDeleted }) => {
+  /** Rows shown above deleting: archiving the project. */
+  children?: React.ReactNode;
+}> = ({ name, remove, onDeleted, children }) => {
   const t = useProjectText();
   const container = useRef<HTMLDivElement>(null);
   const [asking, setAsking] = useState(false);
@@ -32,6 +35,7 @@ export const DangerZone: React.FC<{
       <Card className={styles.danger} data-project-danger>
         <CardContent className={styles.card}>
           <h3 className={styles.dangerTitle}>{t('danger_zone')}</h3>
+          {children}
           <div className={styles.dangerRow}>
             <div>
               <div className={styles.dangerName}>{t('delete_project')}</div>

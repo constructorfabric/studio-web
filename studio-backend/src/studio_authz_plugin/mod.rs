@@ -1007,6 +1007,9 @@ inventory::submit! {
             // An organization's CI: its administrator's, checked against
             // the kits that apply (ADR-0090).
             crate::organizations::CI_METADATA_TYPE,
+            // Whether a project is archived: its organization's
+            // administrator's, as deleting it is.
+            crate::organizations::ARCHIVE_METADATA_TYPE,
             // Base kits (on the root) and an organization's kits (ADR-0069 §4).
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ],
@@ -1920,6 +1923,7 @@ mod tests {
             crate::organizations::LOGO_METADATA_TYPE,
             crate::organizations::VENDOR_METADATA_TYPE,
             crate::organizations::CI_METADATA_TYPE,
+            crate::organizations::ARCHIVE_METADATA_TYPE,
             gitea_kit::GIT_SPACES_METADATA_TYPE,
             crate::product::EXPLANATIONS_METADATA_TYPE,
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,

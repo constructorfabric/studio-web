@@ -231,6 +231,18 @@ describe('ProjectsGrid rows', () => {
     expect(PROJECT_GRID_OPTIONS.search({ ...PROJECT, phase: null, description: 'Sample billing work' })).toContain('billing');
   });
 
+  it('hides an archived project until the archive filter asks for it, and marks it then', async () => {
+    scope.projects = [PROJECT, tenant('other')];
+    await mount({ proj: { id: 'proj', name: 'proj', kind: 'project', archived: true } });
+    await screen.findByText('other');
+    const { keepsProject } = await import('./ProjectsGrid');
+    const archived = { ...PROJECT, phase: null, archived: true };
+    expect(keepsProject(archived, {})).toBe(false);
+    expect(keepsProject(archived, { archive: { value: ['archived'] } })).toBe(true);
+    expect(keepsProject({ ...PROJECT, phase: null }, {})).toBe(true);
+    expect(screen.queryByText('proj')).toBeNull();
+  });
+
   it('offers no phase filter while no project has a phase', async () => {
     await mount();
     await screen.findByText('proj');

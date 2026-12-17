@@ -145,3 +145,11 @@
   font-size: var(--text-body-size);
   line-height: var(--text-body-line-height);
 }
+
+.archived {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  color: var(--warning);
+}

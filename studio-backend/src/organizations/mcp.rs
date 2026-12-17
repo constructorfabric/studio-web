@@ -1,4 +1,4 @@
-//! A project's status, its creation and its own settings, as MCP tools
+//! A project's status, its creation, its own settings and its archive, as MCP tools
 //! (`crate::mcp`).
 
 use serde_json::json;
@@ -229,6 +229,30 @@ pub fn tools() -> Vec<Tool> {
             experimental: true,
             run: Run::Put {
                 path: "/studio-organizations/v1/project-settings",
+                query: &["project_id"],
+            },
+        },
+        Tool {
+            name: "project_archive_set",
+            description: "Archive a project (`archived: true`) or restore it (`archived: \
+                false`). An archived project stays as it is but is read only: every write \
+                that names it, through any tool or screen, answers `PROJECT_ARCHIVED` until \
+                it is restored, and its workspace's list hides it by default (the rollup's \
+                `archived`). Only an administrator of its organization may. \
+                `project_settings` says whether it is archived now.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "archived": { "type": "boolean" }
+                    }),
+                    &["project_id", "archived"],
+                )
+            },
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-organizations/v1/project-archive",
                 query: &["project_id"],
             },
         },

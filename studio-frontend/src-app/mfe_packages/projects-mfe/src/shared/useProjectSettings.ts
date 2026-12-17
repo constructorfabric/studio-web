@@ -1,7 +1,8 @@
 /**
- * A project's own settings (`project_settings`), and saving a change of them
- * (`project_settings_set`): the read Project › Settings' General card shows,
- * read again after each save.
+ * A project's own settings (`project_settings`), saving a change of them
+ * (`project_settings_set`), and archiving or restoring the project
+ * (`project_archive_set`): the read Project › Settings shows, read again
+ * after each change.
  */
 
 import { useCallback } from 'react';
@@ -19,6 +20,8 @@ export interface ProjectSettingsState {
   retry: () => void;
   /** Save `change`; rejects with the server's refusal. */
   save: (change: ProjectSettingsChange) => Promise<ProjectSettings>;
+  /** Archive the project (`true`) or restore it; rejects with the server's refusal. */
+  setArchived: (archived: boolean) => Promise<void>;
 }
 
 export function useProjectSettings(projectId: string): ProjectSettingsState {
@@ -35,11 +38,20 @@ export function useProjectSettings(projectId: string): ProjectSettingsState {
     [api, cache, projectId]
   );
 
+  const setArchived = useCallback(
+    async (archived: boolean) => {
+      await api.setArchived(projectId).fetch({ archived });
+      void cache.invalidate(api.settings({ projectId }));
+    },
+    [api, cache, projectId]
+  );
+
   return {
     settings: data ?? null,
     loading: isLoading,
     failed: isError,
     retry: () => void refetch(),
     save,
+    setArchived,
   };
 }

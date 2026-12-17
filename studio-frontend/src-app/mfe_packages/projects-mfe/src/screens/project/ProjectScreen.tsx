@@ -29,6 +29,7 @@ import { SettingsSection } from './sections/settings/SettingsSection';
 import { SourcesActions } from './sections/sources/SourcesActions';
 import { SpecsActions } from './sections/specs/SpecsActions';
 import { UploadDocumentsButton } from './upload/UploadDocumentsButton';
+import { useProjectSettings } from '../../shared/useProjectSettings';
 
 /** A section's buttons in the project header, given the open project. */
 const SECTION_ACTIONS: Partial<
@@ -105,6 +106,8 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
   const section = useAppSelector((state) => state[NAV_SLICE_KEY].section);
 
   const { org } = useOrganization();
+  // An archived project is read only: nothing is imported or synced into it.
+  const archived = useProjectSettings(projectId).settings?.archived === true;
   const { workspace } = useWorkspace();
   const {
     total: artifactCount,
@@ -174,7 +177,7 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
       actions={actions()}
       section={section}
     >
-      {org && (
+      {org && !archived && (
         <ImportWatch
           projectId={projectId}
           orgId={org.id}

@@ -9,6 +9,9 @@
  * The phase (Project lifecycle) comes with the rollup the list already reads
  * (`/rollups?workspace_id=`, its `phase`): read-only here, moved on the
  * project's Overview, where its lifecycle's moves are offered.
+ *
+ * An archived project (the rollup's `archived`) is not listed until the
+ * archive filter asks for it, and is marked when it is.
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
@@ -49,15 +52,32 @@ import type { ProjectRollup } from '../../../api/ProjectStatusApiService';
 import { PROJECT_PHASES, phaseLabel, phaseRank, phaseVariant } from '../../../shared/projectPhase';
 import styles from '../ProjectListScreen.module.css';
 
-/** A project of the list: its tenant, and the phase, description and icon its rollup row says (`null` for none). */
-export type ProjectRow = Tenant & { phase: string | null; description?: string | null; icon?: ProjectIconChoice | null };
+/** A project of the list: its tenant, and the phase, description, icon and archive its rollup row says (`null` for none). */
+export type ProjectRow = Tenant & {
+  phase: string | null;
+  description?: string | null;
+  icon?: ProjectIconChoice | null;
+  archived?: boolean;
+};
 
 /** The phase filter's key in the grid's filters, and its choice for a project with no phase. */
 export const PHASE_FILTER_KEY = 'phase';
 export const NO_PHASE = 'none';
 
-/** Whether a project passes the phase filter: any chosen phase, or every project with none chosen. */
+/** The archive filter's key, and its one choice: show the archived projects too. */
+export const ARCHIVE_FILTER_KEY = 'archive';
+export const SHOW_ARCHIVED = 'archived';
+
+/**
+ * Whether a project passes the filters: an archived one only when the
+ * archive filter asks for it, then any chosen phase, or every project with
+ * none chosen.
+ */
 export function keepsProject(row: ProjectRow, filters: Record<string, unknown>): boolean {
+  if (row.archived) {
+    const archive = listChoices(filters[ARCHIVE_FILTER_KEY] as { value?: unknown } | undefined);
+    if (!archive.includes(SHOW_ARCHIVED)) return false;
+  }
   const chosen = listChoices(filters[PHASE_FILTER_KEY] as { value?: unknown } | undefined);
   return chosen.length === 0 || chosen.includes(row.phase ?? NO_PHASE);
 }
@@ -95,7 +115,7 @@ const [ProjectCellsProvider, useProjectCells] = createGridCells<ProjectCells>('P
  * type registry puts nothing else under one, so there are no container rows.
  */
 const ProjectCell: React.FC<{ item: ProjectRow }> = ({ item }) => (
-  <span className={styles.nameCell} data-project-row={item.id}>
+  <span className={styles.nameCell} data-project-row={item.id} data-project-archived={item.archived ? true : undefined}>
     {item.icon ? (
       <ProjectIcon icon={item.icon} size="small" />
     ) : (
@@ -104,7 +124,9 @@ const ProjectCell: React.FC<{ item: ProjectRow }> = ({ item }) => (
       </span>
     )}
     <span className={styles.nameText}>
-      <span className={styles.name}>{item.name}</span>
+      <span className={styles.name}>
+        {item.name} {item.archived && <ArchivedBadge />}
+      </span>
       {item.description && (
         <span className={styles.description} title={item.description} data-project-description>
           {item.description}
@@ -113,6 +135,15 @@ const ProjectCell: React.FC<{ item: ProjectRow }> = ({ item }) => (
     </span>
   </span>
 );
+
+const ArchivedBadge: React.FC = () => {
+  const { t } = useProjectCells();
+  return (
+    <Badge variant="secondary" data-project-archived-badge>
+      {t('archived_badge')}
+    </Badge>
+  );
+};
 
 /** The project's phase as a badge in the lifecycle's colour; a dash where it has none. */
 const PhaseCell: React.FC<{ item: ProjectRow }> = ({ item }) => {
@@ -242,6 +273,7 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
           phase: rollup?.phase ?? null,
           description: rollup?.brief ?? null,
           icon: projectIcon(rollup?.icon_glyph, rollup?.icon_color),
+          archived: rollup?.archived === true,
         };
       }),
     [projects, rollups]
@@ -278,20 +310,34 @@ export const ProjectsGrid: React.FC<ProjectsGridProps> = ({ rollups = NO_ROLLUPS
     .filter((phase): phase is string => !!phase && !(PROJECT_PHASES as readonly string[]).includes(phase))
     .sort();
   const choicesKey = [...known, ...other, ...(rows.some((row) => !row.phase) ? [NO_PHASE] : [])].join(',');
+  // The archive filter is there while some project is archived: hidden until it is asked for.
+  const anyArchived = rows.some((row) => row.archived);
   const filters = useMemo<DataGridFilterEntity[] | undefined>(() => {
     const choices = choicesKey ? choicesKey.split(',') : [];
-    if (!choices.some((choice) => choice !== NO_PHASE)) return undefined;
-    return [
-      filterTagGroup({
-        id: PHASE_FILTER_KEY,
-        label: t('col_phase'),
-        options: choices.map((value) => ({
-          value,
-          label: value === NO_PHASE ? t('phase_none') : phaseLabel(value, t),
-        })),
-      }),
-    ];
-  }, [t, choicesKey]);
+    const entities: DataGridFilterEntity[] = [];
+    if (choices.some((choice) => choice !== NO_PHASE)) {
+      entities.push(
+        filterTagGroup({
+          id: PHASE_FILTER_KEY,
+          label: t('col_phase'),
+          options: choices.map((value) => ({
+            value,
+            label: value === NO_PHASE ? t('phase_none') : phaseLabel(value, t),
+          })),
+        })
+      );
+    }
+    if (anyArchived) {
+      entities.push(
+        filterTagGroup({
+          id: ARCHIVE_FILTER_KEY,
+          label: t('filter_archive'),
+          options: [{ value: SHOW_ARCHIVED, label: t('filter_show_archived') }],
+        })
+      );
+    }
+    return entities.length > 0 ? entities : undefined;
+  }, [t, choicesKey, anyArchived]);
 
   const emptyNote = !org ? t('empty_no_org') : !workspace ? t('empty_no_workspace') : t('empty_hint');
   const cells = useMemo<ProjectCells>(

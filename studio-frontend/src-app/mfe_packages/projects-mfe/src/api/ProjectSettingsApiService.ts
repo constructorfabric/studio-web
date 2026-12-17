@@ -25,6 +25,20 @@ export interface ProjectSettings {
   /** Every glyph and colour an icon may take. */
   glyphs: string[];
   colors: string[];
+  /**
+   * Archived: read only, every write that names it refused with
+   * `PROJECT_ARCHIVED` until it is restored. Absent from a server before
+   * archiving.
+   */
+  archived?: boolean;
+}
+
+/** `PUT /studio-organizations/v1/project-archive`'s answer. */
+export interface ProjectArchive {
+  project_id: string;
+  archived: boolean;
+  changed_at: string | null;
+  changed_by: string | null;
 }
 
 /** A change of the settings: each field left out stays as it is. */
@@ -170,6 +184,14 @@ export class ProjectSettingsApiService extends BaseApiService {
     return this.rest.mutation<void, void>(
       'DELETE',
       `/studio-kits/v1/project-kits/${encodeURIComponent(slug)}?${project(projectId)}`
+    );
+  }
+
+  /** Archive the project or restore it (`project_archive_set`). */
+  setArchived(projectId: string) {
+    return this.rest.mutation<ProjectArchive, { archived: boolean }>(
+      'PUT',
+      `/studio-organizations/v1/project-archive?${project(projectId)}`
     );
   }
 

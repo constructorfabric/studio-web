@@ -1,5 +1,6 @@
-//! HTTP surface of a project's own settings (`project_settings`): what
-//! Project › Settings shows and the `project_settings` MCP tools answer.
+//! HTTP surface of a project's own settings (`project_settings`) and its
+//! archive (`archive`): what Project › Settings shows and the
+//! `project_settings` and `project_archive_set` MCP tools answer.
 
 use std::sync::Arc;
 
@@ -11,15 +12,22 @@ use toolkit::api::{OpenApiRegistry, OperationBuilder};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use super::archive;
 use super::project_settings::{
     COLORS, GLYPHS, ProjectSettings, SettingsChange, SettingsError, checked, read, write,
 };
 use super::rest::OrganizationError;
+use super::service::OrganizationService;
 
 /// What the routes read and write through.
 #[derive(Clone)]
 pub struct SettingsApi {
     pub am: Arc<dyn AccountManagementClient>,
+    /// Told when a project is archived or restored here, so this replica's
+    /// routers stop answering what they kept.
+    pub archive: Option<Arc<dyn archive::ProjectArchive>>,
+    /// Who may archive a project: its organization's administrators.
+    pub service: Option<Arc<OrganizationService>>,
 }
 
 /// A project's own settings.
@@ -40,6 +48,29 @@ pub struct ProjectSettingsDto {
     pub glyphs: Vec<String>,
     /// Every colour an icon may take.
     pub colors: Vec<String>,
+    /// Archived: read only, every write that names it refused with
+    /// `PROJECT_ARCHIVED` until it is restored (`project_archive_set`).
+    pub archived: bool,
+}
+
+/// Archive a project, or restore it.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct PutProjectArchiveRequest {
+    /// `true` archives it, `false` restores it.
+    pub archived: bool,
+}
+
+/// Whether a project is archived, as kept.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectArchiveDto {
+    pub project_id: String,
+    pub archived: bool,
+    /// RFC 3339, when it was last archived or restored; null when never.
+    pub changed_at: Option<String>,
+    /// The subject who did it; null when never.
+    pub changed_by: Option<String>,
 }
 
 /// A change of a project's settings: each field left out stays as it is.
@@ -79,7 +110,11 @@ pub(super) fn project_of(query: &ProjectSettingsQuery) -> ApiResult<Uuid> {
         })
 }
 
-pub(super) fn settings_dto(project: Uuid, settings: ProjectSettings) -> ProjectSettingsDto {
+pub(super) fn settings_dto(
+    project: Uuid,
+    settings: ProjectSettings,
+    archived: bool,
+) -> ProjectSettingsDto {
     let (icon_glyph, icon_color) = match settings.icon {
         Some((glyph, color)) => (Some(glyph), Some(color)),
         None => (None, None),
@@ -92,7 +127,18 @@ pub(super) fn settings_dto(project: Uuid, settings: ProjectSettings) -> ProjectS
         icon_color,
         glyphs: GLYPHS.iter().map(|g| (*g).to_owned()).collect(),
         colors: COLORS.iter().map(|c| (*c).to_owned()).collect(),
+        archived,
     }
+}
+
+/// Whether the caller's project is archived; a row that cannot be read
+/// answers 500 rather than "not archived", which the screen would offer
+/// writes on.
+async fn archived_as(api: &SettingsApi, ctx: &SecurityContext, project: Uuid) -> ApiResult<bool> {
+    archive::read_as(api.am.as_ref(), ctx, project)
+        .await
+        .map(|row| row.archived)
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())
 }
 
 pub(super) fn configured(api: Option<SettingsApi>) -> ApiResult<SettingsApi> {
@@ -124,7 +170,8 @@ async fn get_project_settings(
     let settings = read(&api.am, &ctx, project)
         .await
         .map_err(|e| refused(e, project))?;
-    Ok(Json(settings_dto(project, settings)))
+    let archived = archived_as(&api, &ctx, project).await?;
+    Ok(Json(settings_dto(project, settings, archived)))
 }
 
 async fn put_project_settings(
@@ -152,7 +199,48 @@ async fn put_project_settings(
     let settings = write(&api.am, &ctx, project, &change)
         .await
         .map_err(|e| refused(e, project))?;
-    Ok(Json(settings_dto(project, settings)))
+    Ok(Json(settings_dto(project, settings, false)))
+}
+
+async fn put_project_archive(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(api): Extension<Option<SettingsApi>>,
+    Query(query): Query<ProjectSettingsQuery>,
+    Json(request): Json<PutProjectArchiveRequest>,
+) -> ApiResult<JsonBody<ProjectArchiveDto>> {
+    let api = configured(api)?;
+    let project = project_of(&query)?;
+    // The caller must reach it: 404 before anything is said about rights.
+    read(&api.am, &ctx, project)
+        .await
+        .map_err(|e| refused(e, project))?;
+    let Some(service) = api.service.as_ref() else {
+        return Err(CanonicalError::service_unavailable()
+            .with_detail("studio-organizations is not configured, so no project is archived")
+            .create());
+    };
+    if !service.may_restructure(&ctx, project).await {
+        return Err(OrganizationError::permission_denied()
+            .with_reason("ORG_ADMIN_REQUIRED")
+            .create());
+    }
+    let row = archive::write(&api.am, project, request.archived, ctx.subject_id())
+        .await
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
+    if let Some(reader) = &api.archive {
+        reader.changed();
+    }
+    tracing::info!(
+        project = %project,
+        archived = row.archived,
+        "studio-organizations: project archive changed"
+    );
+    Ok(Json(ProjectArchiveDto {
+        project_id: project.to_string(),
+        archived: row.archived,
+        changed_at: row.changed_at,
+        changed_by: row.changed_by,
+    }))
 }
 
 pub fn register(router: Router, openapi: &dyn OpenApiRegistry, api: Option<SettingsApi>) -> Router {
@@ -200,6 +288,33 @@ pub fn register(router: Router, openapi: &dyn OpenApiRegistry, api: Option<Setti
             StatusCode::OK,
             "The settings as kept",
         )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::put("/studio-organizations/v1/project-archive")
+        .operation_id("studio_organizations.set_project_archive")
+        .summary("Archive a project, or restore it")
+        .description(
+            "`archived: true` archives the project: it stays as it is, hidden from its \
+             workspace's default list (the rollup's `archived`), and every write that names it \
+             -- in any Studio gear and through studio-mcp -- answers 400 `PROJECT_ARCHIVED` \
+             until `archived: false` restores it. Deleting it stays possible. Only an \
+             administrator of its organization (`people.manage`, as deleting it) may: 403 \
+             `ORG_ADMIN_REQUIRED` otherwise; 404 for a project the caller does not reach. \
+             Setting what is already so changes nothing.",
+        )
+        .tag("StudioOrganizations")
+        .authenticated()
+        .require_license_features::<super::rest::License>([])
+        .query_param_typed("project_id", true, "The project", "string")
+        .json_request::<PutProjectArchiveRequest>(openapi, "Archived or not")
+        .handler(put_project_archive)
+        .json_response_with_schema::<ProjectArchiveDto>(openapi, StatusCode::OK, "As kept")
         .error_400(openapi)
         .error_401(openapi)
         .error_403(openapi)

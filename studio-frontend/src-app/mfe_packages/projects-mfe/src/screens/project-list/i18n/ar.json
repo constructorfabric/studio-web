@@ -56,5 +56,8 @@
   "delete_type_name": "اكتب اسم المشروع، “{name}”، للتأكيد.",
   "deleting": "جارٍ الحذف…",
   "cancel": "إلغاء",
-  "close": "إغلاق"
+  "close": "إغلاق",
+  "filter_archive": "الأرشيف",
+  "filter_show_archived": "إظهار المؤرشفة",
+  "archived_badge": "مؤرشف"
 }

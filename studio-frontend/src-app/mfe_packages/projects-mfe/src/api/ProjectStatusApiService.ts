@@ -155,6 +155,8 @@ export interface ProjectRollup {
   /** The icon chosen in Settings › General; both null when none was. */
   icon_glyph?: string | null;
   icon_color?: string | null;
+  /** Archived (Settings › Danger zone): read only, and hidden from the list unless asked for. */
+  archived?: boolean | null;
 }
 
 /**

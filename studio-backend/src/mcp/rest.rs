@@ -145,7 +145,7 @@ async fn send_message(
     let api = Api::new(state.client.clone(), &state.api_url, Some(auth))
         .acting_for(ctx.subject_id().to_string(), Arc::clone(&state.limits));
     let gate = KitGate {
-        hub: Arc::clone(&state.hub),
+        state: Arc::clone(&state),
         ctx,
     };
     match protocol::handle_body(&body, &state.tools, &api, &gate).await {
@@ -156,11 +156,17 @@ async fn send_message(
 
 /// The kits' gate for this caller: a tool a kit claims answers
 /// `KIT_NOT_INSTALLED` where that kit does not apply to the project or
-/// organization its arguments name (studio-kits' one shared check).
+/// organization its arguments name (studio-kits' one shared check). A tool
+/// that is not a read, called with an archived project's `project_id`,
+/// answers `PROJECT_ARCHIVED` (`organizations::archive`) -- also for a tool
+/// that writes account-management directly, which no gear's router sees.
 struct KitGate {
-    hub: Arc<toolkit::client_hub::ClientHub>,
+    state: Arc<McpState>,
     ctx: toolkit_security::SecurityContext,
 }
+
+/// The tools an archived project still takes: restoring it.
+const TAKEN_WHEN_ARCHIVED: [&str; 1] = ["project_archive_set"];
 
 #[async_trait::async_trait]
 impl protocol::Gate for KitGate {
@@ -169,9 +175,40 @@ impl protocol::Gate for KitGate {
         tool: &str,
         args: &serde_json::Map<String, serde_json::Value>,
     ) -> Option<String> {
-        crate::kit_registry::port::tool_refusal(&self.hub, &self.ctx, tool, args)
+        if let Some(why) = self.archived(tool, args).await {
+            return Some(why);
+        }
+        crate::kit_registry::port::tool_refusal(&self.state.hub, &self.ctx, tool, args)
             .await
             .map(|refusal| refusal.tool_text())
+    }
+}
+
+impl KitGate {
+    async fn archived(
+        &self,
+        tool: &str,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<String> {
+        use crate::organizations::sdk::archive::{ProjectArchive, tool_text};
+        if TAKEN_WHEN_ARCHIVED.contains(&tool) {
+            return None;
+        }
+        let writes = self
+            .state
+            .tools
+            .iter()
+            .find(|t| t.name == tool)
+            .is_some_and(|t| t.effect != super::sdk::Effect::Read);
+        if !writes {
+            return None;
+        }
+        let project = args
+            .get("project_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|raw| uuid::Uuid::parse_str(raw.trim()).ok())?;
+        let reader = self.state.hub.get::<dyn ProjectArchive>().ok()?;
+        reader.archived(project).await.then(|| tool_text(project))
     }
 }
 
