@@ -3,25 +3,20 @@
  * "Connect a cluster" shows the manifest a cluster's administrator applies
  * once. The prototype imported the repository's file at build time; this
  * package keeps a copy, because a kit's MFE builds from its own folder
- * (in the kit's own repository, it has no deploy/). The copy
- * must be the repository's file, byte for byte: a changed bootstrap is copied
- * here in the same change.
+ * (in the kit's own repository, it has no deploy/). That the copy is the
+ * repository's file, byte for byte, is held outside the kit, by
+ * scripts/kit-copies.test.mjs: a kit's MFE reaches nothing out of its folder.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COPY = path.join(here, 'bootstrap.yaml');
-const SOURCE = path.resolve(here, '../../../../../deploy/k8s/studio-environments/bootstrap.yaml');
 
 describe('the bootstrap manifest', () => {
-  it.skipIf(!existsSync(SOURCE))('is the repository’s deploy/k8s/studio-environments/bootstrap.yaml', () => {
-    expect(readFileSync(COPY, 'utf8').replace(/\r\n/g, '\n')).toBe(readFileSync(SOURCE, 'utf8').replace(/\r\n/g, '\n'));
-  });
-
   it('gives the deployer account its rights and says how to read its token', () => {
     const text = readFileSync(COPY, 'utf8');
     expect(text).toMatch(/kind:\s*ServiceAccount/);

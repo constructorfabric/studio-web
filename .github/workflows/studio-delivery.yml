@@ -412,6 +412,8 @@ jobs:
       # build leaves exactly its singletons external, and a kit's MFE reaches
       # nothing in the portal's folder (#1155).
       - run: node --test scripts/shared-contract.test.mjs
+      # A repository file a kit's MFE keeps as a copy stays that file.
+      - run: node --test scripts/kit-copies.test.mjs
       # Glasshouse demo B: push, build in Studio, deploy that build, through
       # the session's delegation helper only (docs/glasshouse/demo-b.md).
       - run: node --test scripts/glasshouse/gear-demo-ship.test.mjs
