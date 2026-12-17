@@ -72,12 +72,12 @@ pub const EDITIONS: [&str; 2] = [EDITION_STUDIO, EDITION_GLASSHOUSE];
 // Each edition's kit set (#1222): `editions/<edition>.json`.
 #[path = "composition_editions.rs"]
 mod editions;
-#[cfg(test)]
-pub use editions::required_kits_for_test;
 pub use editions::{
-    EditionManifest, KitLevel, edition_kits, edition_manifest, is_opt_in, kit_editions, kit_level,
-    legacy_kit_fields, required_by_edition, required_kit, required_kits_of,
+    KitLevel, edition_manifest, is_opt_in, legacy_kit_fields, required_by_edition, required_kit,
+    required_kits_of,
 };
+#[cfg(test)]
+pub use editions::{edition_kits, kit_editions, required_kits_for_test};
 
 /// Which kits run.
 #[derive(Clone, Debug, PartialEq, Eq)]

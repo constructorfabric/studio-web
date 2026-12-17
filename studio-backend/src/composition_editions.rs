@@ -191,10 +191,9 @@ pub(crate) fn read_edition_manifest(
     // A kit of the edition whose `requires` names a kit outside it would run
     // there with that kit's gear stopped.
     for (slug, level) in &listed {
-        let facts = kit(slug).unwrap_or(KitFacts {
-            version: None,
-            requires: Vec::new(),
-        });
+        let Some(facts) = kit(slug) else {
+            continue;
+        };
         for r in &facts.requires {
             if !seen.contains(r.as_str()) {
                 return Err(format!(
@@ -268,6 +267,7 @@ pub fn required_kits_of(edition: &str) -> Result<Vec<RequiredKit>, String> {
 }
 
 /// The kits `edition` lists on any level, sorted: the edition's kit set.
+#[cfg(test)]
 pub fn edition_kits(edition: &str) -> BTreeSet<String> {
     edition_manifest(edition)
         .map(EditionManifest::slugs)
@@ -275,6 +275,7 @@ pub fn edition_kits(edition: &str) -> BTreeSet<String> {
 }
 
 /// The editions that list kit `slug`, in [`EDITIONS`]' order.
+#[cfg(test)]
 pub fn kit_editions(slug: &str) -> Vec<String> {
     edition_manifests()
         .unwrap_or_default()
