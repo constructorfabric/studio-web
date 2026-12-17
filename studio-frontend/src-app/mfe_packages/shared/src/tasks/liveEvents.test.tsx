@@ -60,7 +60,11 @@ describe('run matchers for screens', () => {
   it.each([
     ['a run somebody asked for', { task_type: 'connector.graph_sync', asked_by_person: true }, true],
     ['a backend that does not say who asked', { task_type: 'catalog.sync' }, true],
-    ["Studio's own run that succeeded", { task_type: 'notify.deliver', asked_by_person: false }, false],
+    ["Studio's housekeeping that succeeded", { task_type: 'notify.deliver', asked_by_person: false }, false],
+    ['the retention sweep that succeeded', { task_type: 'tasks.retention_sweep', asked_by_person: false }, false],
+    ['the reap of idle sessions that succeeded', { task_type: 'session.reap', asked_by_person: false }, false],
+    ['a scheduled sync that succeeded', { task_type: 'connector.graph_sync', asked_by_person: false }, true],
+    ['a scheduled ingest that succeeded', { task_type: 'artifact.ingest', asked_by_person: false }, true],
     ["Studio's own run that failed", { task_type: 'notify.deliver', asked_by_person: false, state: 'failed' }, true],
     ["Studio's own run that was cancelled", { task_type: 'session.reap', asked_by_person: false, state: 'cancelled' }, true],
     ['a run that has not ended', { task_type: 'connector.graph_sync', state: 'running' }, false],
@@ -82,6 +86,7 @@ describe('run matchers for screens', () => {
     expect(mine(run({ task_type: 'artifact.ingest', project_id: 'p2' }))).toBe(false);
     expect(mine(run({ task_type: 'artifact.ingest' }))).toBe(true);
     expect(mine(run({ task_type: 'notify.deliver', asked_by_person: false }))).toBe(false);
+    expect(mine(run({ task_type: 'connector.graph_sync', asked_by_person: false }))).toBe(true);
     expect(mine(run({ state: 'running', project_id: 'p1' }, 'task.progress'))).toBe(false);
   });
 });

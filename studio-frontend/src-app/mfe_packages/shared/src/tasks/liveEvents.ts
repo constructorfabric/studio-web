@@ -75,22 +75,40 @@ export function runProjectId(event: StudioEvent): string | null {
 }
 
 /**
+ * Studio's own housekeeping: task types whose successful ending changes
+ * nothing an organization's or a project's screen shows — the retention sweep
+ * of old runs (`tasks.retention_sweep`), the reap of idle sessions
+ * (`session.reap`), the notice delivered after a run (`notify.deliver`).
+ *
+ * Named by task type, not by who queued the run: the scheduler also queues
+ * work that does change a status — a scheduled `connector.graph_sync` or
+ * `artifact.ingest` — and its ending is as much news as one a person asked
+ * for, though `asked_by_person` is false on it. A housekeeping type missing
+ * here only costs a screen one read too many; a work type wrongly here would
+ * leave a status stale, so the list names only what is certainly housekeeping.
+ */
+export const HOUSEKEEPING_TASK_TYPES: readonly string[] = [
+  'tasks.retention_sweep',
+  'session.reap',
+  'notify.deliver',
+];
+
+/**
  * Whether an event is the ending of a run that may have changed what an
  * organization's screens show: {@link isRunEnding}, less the successful
- * endings of Studio's own work — a run the scheduler or the worker queued
- * itself (`asked_by_person === false`, set by the backend on every ending):
- * a notice delivered after every run a person asked for, the sweeps, the reap
- * of idle sessions. The same field `completedRunOf` (the shell's bell) reads.
- * A failed or cancelled run is always news (the Overview counts failed runs of
- * every type), and so is an ending from a backend that does not say who asked.
- * The channel is the organization's own already (the shell holds one stream
- * per organization on screen), so no other organization's run arrives here.
+ * endings of Studio's housekeeping ({@link HOUSEKEEPING_TASK_TYPES}). A run
+ * the scheduler queued for real work (a scheduled sync) still counts:
+ * `asked_by_person` says who is waiting for the ending (the shell's bell,
+ * `completedRunOf`), not whether it changed anything. A failed or cancelled
+ * run is always news (the Overview counts failed runs of every type). The
+ * channel is the organization's own already (the shell holds one stream per
+ * organization on screen), so no other organization's run arrives here.
  */
 export function isWorkRunEnding(event: StudioEvent): event is StudioEvent<StudioRunEvent> {
   if (!isRunEnding(event)) return false;
   const payload = event.payload as Partial<StudioRunEvent> | null;
   if (payload?.state !== 'succeeded') return true;
-  return payload.asked_by_person !== false;
+  return !HOUSEKEEPING_TASK_TYPES.includes(payload.task_type ?? '');
 }
 
 /**
