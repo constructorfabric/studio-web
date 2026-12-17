@@ -1,5 +1,9 @@
 # document-types-mfe — Workspace › Document types
 
+The Specs kit's screen, in the kit's own folder (`kits/project-specs/mfe`,
+issue #1201): it imports only the shell SDK's packages and builds and tests
+with the shell SDK's helpers.
+
 Templates, section checklists and rules for the documents of every project in
 a workspace. Carried over from the prototype (ADR-0069 §5) into the built-in
 kit `project-specs` (ADR-0068 §7).
