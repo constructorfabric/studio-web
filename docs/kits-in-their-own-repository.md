@@ -92,7 +92,7 @@ A kit's `mfe/package.json` pins the shared modules to the versions in
 `.github/workflows/shell-sdk-publish.yml`. CI cuts the tag: a merge to main
 that raises `version` in `mfe_packages/shell-sdk/package.json` to one with no
 tag yet is tagged by `.github/workflows/release-tags.yml`, which then runs
-the publish. The publish packs both packages with
+the publish. The publish packs the three packages with
 `kit-sdk-pack.mjs --publish-as <version>` and publishes them to GitHub
 Packages, and the release of the same name carries `kit-sdk.json` and the
 tarballs. GitHub Packages takes an npm package only under its repository
@@ -101,7 +101,7 @@ owner's scope, so the packages are published as
 | Published | Imported as |
 |---|---|
 | `@constructorfabric/studio-mfe-shared` | `@constructor-studio/mfe-shared` |
-| `@constructorfabric/studio-shell-sdk` (from 0.2.0) | `@constructor-studio/shell-sdk` |
+| `@constructorfabric/studio-shell-sdk` (from 0.1.1) | `@constructor-studio/shell-sdk` |
 | `@constructorfabric/studio-frontx-template-shell` | `@gears-frontx/frontx-template-shell` |
 
 and a kit names them by npm alias, so its sources import what the portal's

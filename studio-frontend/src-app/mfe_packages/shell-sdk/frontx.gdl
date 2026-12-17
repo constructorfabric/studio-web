@@ -9,5 +9,5 @@ gdl_version = "1.5"
 library(
     # Who it is: package.json's name and version.
     name = "@constructor-studio/shell-sdk",
-    version = "0.1.0",
+    version = "0.1.1",
 )
