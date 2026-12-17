@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-12-17
 ---
 
@@ -8,7 +8,7 @@ date: 2026-12-17
 
 **ID**: `cpt-studio-adr-audit-core-guarantee-kit-keeps`
 
-Status: **proposed** (D1 decided 2026-12-17; D2 to D17 proposed, each to be approved on its own) · Date: 2026-12-17 · Builds on ADR-0079 (the core knows no kit; the audit port of §4), ADR-0081 (platform roles, grants and accepted terms: "every change is audited"), ADR-0086 (a vendor shares a project with a company; both sides see the share's events), ADR-0025 (the person is the key), ADR-0039 (one way out to model providers), ADR-0042 (the PDP reasons inside one tenant subtree), ADR-0077 (a kit gear beside Studio; Amendment 2 decision 11) and ADR-0090 (a kit brings a connection's driver) · Design: [`docs/design/studio-kits.md`](../design/studio-kits.md) §3.26
+Status: **accepted** (2026-12-17: D1 decided; D2 to D17 approved by the owner, each on its own) · Date: 2026-12-17 · Builds on ADR-0079 (the core knows no kit; the audit port of §4), ADR-0081 (platform roles, grants and accepted terms: "every change is audited"), ADR-0086 (a vendor shares a project with a company; both sides see the share's events), ADR-0025 (the person is the key), ADR-0039 (one way out to model providers), ADR-0042 (the PDP reasons inside one tenant subtree), ADR-0077 (a kit gear beside Studio; Amendment 2 decision 11) and ADR-0090 (a kit brings a connection's driver) · Design: [`docs/design/studio-kits.md`](../design/studio-kits.md) §3.26
 
 Numbered 0092 as the next free number on 2026-12-17; it may be renumbered at merge.
 
@@ -122,8 +122,9 @@ Of the about 330 mutating REST operations the assembly declares
 
 ## Decision Outcome
 
-Each decision says what is chosen, the main alternatives and why. D1 is
-decided; D2 to D17 are proposals, approved one by one.
+Each decision says what is chosen, the main alternatives and why. D1 was
+decided on 2026-12-17; D2 to D17 were approved by the owner on 2026-12-17,
+one by one.
 
 ### D1. Core or kit: split (decided 2026-12-17)
 

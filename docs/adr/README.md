@@ -101,7 +101,7 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0089](0089-a-projects-build-is-derived-from-its-repositories.md) | A project's build is derived from its repositories: the plan is read, the build configuration is chosen | proposed | 2026-12-16 |
 | [0090](0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md) | Gitea is a kit, and an organization chooses its CI: Gitea Actions or Studio's own | proposed | 2026-12-16 |
 | [0091](0091-testing-is-a-kit-and-tests-run-on-ci-or-in-studios-pods.md) | Testing is a kit, and tests run on CI or in Studio's pods | proposed | 2026-12-16 |
-| [0092](0092-the-core-guarantees-the-audit-and-the-audit-kit-keeps-it.md) | The core guarantees the audit, and the `audit` kit keeps, reads and exports it | proposed | 2026-12-17 |
+| [0092](0092-the-core-guarantees-the-audit-and-the-audit-kit-keeps-it.md) | The core guarantees the audit, and the `audit` kit keeps, reads and exports it | accepted | 2026-12-17 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites

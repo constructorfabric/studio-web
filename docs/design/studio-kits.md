@@ -1880,11 +1880,11 @@ through the request hook's own rule (#1223).
 ### 3.26 The audit kit and the core's audit guarantee
 
 [ADR-0092](../adr/0092-the-core-guarantees-the-audit-and-the-audit-kit-keeps-it.md)
-(proposed), for the Glasshouse plan's A5 and WP10 (`docs/glasshouse-plan.md`):
+(accepted), for the Glasshouse plan's A5 and WP10 (`docs/glasshouse-plan.md`):
 "an append-only trail of actions and AI conversations per company; SIEM
 export", viewing in P2. D1 (the split) was decided on 2026-12-17; D2 to D17
-are recommended here and approved one by one, as ADR-0077 Amendment 2 recorded
-§3.23's. This section is what exists, the decisions in one line each, the
+were approved by the owner one by one on 2026-12-17, as ADR-0077 Amendment 2
+recorded §3.23's. This section is what exists, the decisions in one line each, the
 event, the coverage inventory, the order of the work and its risks. The
 reasons and the alternatives are in the ADR. (Numbered 3.26 as the next free
 number on 2026-12-17; a section added meanwhile takes 3.26 and this one moves
@@ -1902,7 +1902,7 @@ up.)
 | Read and export | none | the kit's routes, tools, drivers and screens (D12 to D14) |
 | The IDE session's entries | its commits and pushes come in on the bridge and are republished on the push channel (`theia.audit`, `ide.audit`, `kits/ide/backend/src/sink.rs`) | recorded through the port (D10) |
 
-**Decisions** (D1 decided 2026-12-17; D2 to D17 recommended)
+**Decisions** (D1 decided 2026-12-17; D2 to D17 approved 2026-12-17)
 
 1. *Core or kit* (decided): split. The core owns the port, the event's shape,
    the fail-closed rule in an edition that requires the audit, and who may
@@ -2026,8 +2026,9 @@ code by a change or two; step 4's test reads the source, not the file.
 3 go in order; after 3, steps 4, 5, 6 and 7 can go in parallel; 8 and 9 need
 7; 10 needs 5 and 7.
 
-0. *ADR-0092 and this section* (docs only). Acceptance: `check-docs` passes;
-   D1 recorded as decided, D2 to D17 approved one by one and the ADR says so.
+0. *ADR-0092 and this section* (docs only). Done 2026-12-17: `check-docs`
+   passes; D1 recorded as decided, D2 to D17 approved by the owner one by one
+   on 2026-12-17, and ADR-0092 is accepted and says so.
 1. *The event, the one handle, the catalogue* (`studio-kit-ports` 0.3.0, the
    minor already planned). `AuditEvent` `#[non_exhaustive]` with D3's fields;
    `Audit` with `attempt`, the outcome and `note` in the ports crate;
