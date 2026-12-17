@@ -26,19 +26,51 @@ function sharedVersions(): Record<string, string> {
 }
 
 /**
+ * The `version` of a Cargo manifest's `[package]` table: its lines read one by
+ * one from the `[package]` header to the next table header, so a key above
+ * `version` with an array or a `[` in a comment does not hide it. Null when the
+ * table has no literal version (`version.workspace = true`, say).
+ */
+function cargoPackageVersion(source: string): string | null {
+  let inPackage = false;
+  for (const raw of source.split(/\r?\n/)) {
+    const line = raw.trim();
+    // A table header (`[package]`, `[dependencies]`, `[[bin]]`) is a whole
+    // line of a bare dotted name in brackets, a comment after it at most; a
+    // line of a multi-line array (`["a", "b"],`) is not one.
+    const header = /^\[\[?\s*([A-Za-z0-9_.-]+)\s*\]\]?\s*(#.*)?$/.exec(line);
+    if (header) {
+      inPackage = header[1] === 'package' && !line.startsWith('[[');
+      continue;
+    }
+    if (!inPackage) continue;
+    const found = /^version\s*=\s*"([^"]+)"/.exec(line);
+    if (found) return found[1];
+  }
+  return null;
+}
+
+/**
  * The Studio version this shell is built with: studio-backend's own (its
  * `Cargo.toml`), which a kit's `studio` range is held against at load
  * (`src-app/app/mfe/kitStudio.ts`). Null when the backend's manifest is not
- * beside this folder; the shell then does not check the range.
+ * beside this folder; the shell then does not check the range. A manifest that
+ * is there but whose version cannot be read is said aloud, since the shell
+ * would otherwise stop checking every kit's range in silence.
  */
 function studioVersion(): string | null {
+  const manifest = path.resolve(__dirname, '..', 'studio-backend', 'Cargo.toml');
+  let source: string;
   try {
-    const source = readFileSync(path.resolve(__dirname, '..', 'studio-backend', 'Cargo.toml'), 'utf8');
-    const found = /^\[package\][^[]*?^version\s*=\s*"([^"]+)"/ms.exec(source);
-    return found ? found[1] : null;
+    source = readFileSync(manifest, 'utf8');
   } catch {
     return null;
   }
+  const version = cargoPackageVersion(source);
+  if (version === null) {
+    console.warn(`vite.config: no [package] version read from ${manifest}; kits' studio ranges will not be checked`);
+  }
+  return version;
 }
 
 /**
