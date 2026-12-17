@@ -1421,7 +1421,7 @@ pub struct ActivityEventDto {
     pub recorded: Option<String>,
     /// The detector's own word for how it went, when there is one.
     pub severity: Option<String>,
-    /// The `id` of the entry of `documents` it happened to: the pull request,
+    /// The `id` of the entry of `included.documents` it happened to: the pull request,
     /// issue or document a screen folds its events under. Null only for a
     /// comment that names no repository and number.
     pub document_id: Option<String>,
@@ -1455,13 +1455,21 @@ pub struct ActivityDocumentDto {
     pub state: Option<String>,
 }
 
+/// What the feed's items refer to, sent beside them once each.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ActivityFeedIncludedDto {
+    /// Every document an item names by `document_id`, once.
+    pub documents: Vec<ActivityDocumentDto>,
+}
+
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct ActivityFeedListDto {
     pub items: Vec<ActivityEventDto>,
     pub total: u32,
-    /// Every document an item names, once.
-    pub documents: Vec<ActivityDocumentDto>,
+    /// What the items refer to: their documents.
+    pub included: ActivityFeedIncludedDto,
 }
 
 /// GET /studio-artifact-ingest/v1/source-activity — a week per repository.
@@ -1605,7 +1613,7 @@ async fn activity_feed(
     Ok(Json(ActivityFeedListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
         items,
-        documents,
+        included: ActivityFeedIncludedDto { documents },
     }))
 }
 
@@ -2550,7 +2558,7 @@ pub fn register_routes(
              node's own path, then its id. A row naming an opaque id is still a row somebody can \
              chase, and dropping it would hide a check that really happened. When the documents \
              gear is not here the names are simply absent and rows read by path.\n\n\
-             Each item names what it happened to by `document_id`, an entry of `documents` \
+             Each item names what it happened to by `document_id`, an entry of `included.documents` \
              (sent once however many items name it): a comment's pull request or issue -- its \
              number, title, state, address and repository -- and a check's document. `by_bot` \
              marks an automation account (a CI bot, an app, a project access token), read off \

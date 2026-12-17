@@ -175,7 +175,7 @@ impl ActivityFilter {
 /// The feed (`GET /activity`) folded by document, the most recently active
 /// first: what the Activity screen shows as a document's row.
 fn fold_activity(feed: &Value, filter: &ActivityFilter, limit: usize) -> Value {
-    let documents: std::collections::HashMap<&str, &Value> = feed["documents"]
+    let documents: std::collections::HashMap<&str, &Value> = feed["included"]["documents"]
         .as_array()
         .map(|all| {
             all.iter()
@@ -261,7 +261,7 @@ fn fold_activity(feed: &Value, filter: &ActivityFilter, limit: usize) -> Value {
 
 /// One document's events, newest first, as the feed has them.
 fn document_events(feed: &Value, filter: &ActivityFilter, document: &str, limit: usize) -> Value {
-    let doc = feed["documents"]
+    let doc = feed["included"]["documents"]
         .as_array()
         .and_then(|all| all.iter().find(|d| d["id"] == document))
         .cloned()
@@ -373,11 +373,11 @@ mod tests {
 
     fn feed() -> Value {
         json!({
-            "documents": [
+            "included": { "documents": [
                 {"id": "pr1", "kind": "pull_request", "number": 10, "title": "Add the parser", "repo": "g/app"},
                 {"id": "is2", "kind": "issue", "number": 11, "title": "Crash on start", "repo": "g/app"},
                 {"id": "doc", "kind": "document", "title": "prd.md"}
-            ],
+            ] },
             "items": [
                 {"id": "c5", "kind": "comment", "by": "ann", "by_bot": false, "document_id": "pr1",
                  "recorded": "2026-12-16T10:00:00Z", "text": "Thanks"},

@@ -27,7 +27,7 @@ const t = Object.assign(
 
 const feed = (items: unknown[] | Error, documents: unknown[] = []) => () => ({
   fetch: () =>
-    items instanceof Error ? Promise.reject(items) : Promise.resolve({ items, total: items.length, documents }),
+    items instanceof Error ? Promise.reject(items) : Promise.resolve({ items, total: items.length, included: { documents } }),
 });
 
 const check = (id: string, subject = `doc-${id}.md`) => ({

@@ -15,7 +15,7 @@ export interface ActivityEvent {
   recorded?: string | null;
   /** The detector's own word for how it went, when there is one. */
   severity?: string | null;
-  /** The entry of the feed's `documents` it happened to. */
+  /** The entry of the feed's `included.documents` it happened to. */
   document_id?: string | null;
   /** `by` is an automation account: a CI bot, an app, a project access token. */
   by_bot?: boolean;
@@ -42,8 +42,8 @@ export interface ActivityDocument {
 export interface ActivityFeed {
   items: ActivityEvent[];
   total: number;
-  /** Absent from a server older than the field. */
-  documents?: ActivityDocument[];
+  /** What the items refer to; absent from a server older than the field. */
+  included?: { documents?: ActivityDocument[] };
 }
 
 /** One object of `POST /studio-domain-model/v1/query`. */

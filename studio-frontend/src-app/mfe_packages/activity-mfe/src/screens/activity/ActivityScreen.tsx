@@ -535,7 +535,7 @@ export const ActivityScreen: React.FC<{ projectId: string; t: ScreenText; langua
         setError(null);
         setFeed({
           events: answer.items ?? [],
-          documents: new Map((answer.documents ?? []).map((d) => [d.id, d])),
+          documents: new Map((answer.included?.documents ?? []).map((d) => [d.id, d])),
         });
       })
       .catch((e: unknown) => {
