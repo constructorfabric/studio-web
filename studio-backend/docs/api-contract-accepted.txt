@@ -5573,6 +5573,7 @@ response	GET /studio-kits/v1/catalog/{}	origin.refreshed_at	String	optional
 response	GET /studio-kits/v1/catalog/{}	origin.repository	String	optional
 response	GET /studio-kits/v1/catalog/{}	source_manifest	String	optional
 response	GET /studio-kits/v1/edition	edition	String	always
+response	GET /studio-kits/v1/edition	guarantees	Vec<String>	always
 response	GET /studio-kits/v1/edition	kits	Vec<{}>	always
 response	GET /studio-kits/v1/edition	kits.level	String	always
 response	GET /studio-kits/v1/edition	kits.name	String	always
