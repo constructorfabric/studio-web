@@ -40,11 +40,10 @@ backend:
       dbname: dbname
   autoscaling:
     enabled: false
-  # The Glasshouse kits (ADR-0079 §5).
+  # The Glasshouse edition (ADR-0079 §5); its kits are its file in the image
+  # (studio-backend/editions/glasshouse.json).
   kits:
     edition: glasshouse
-    enabled: all
-    disabled: []
   telemetry:
     metrics: true
     tracing: false

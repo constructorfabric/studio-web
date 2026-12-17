@@ -47,7 +47,7 @@ What `kit.json` says beyond a built-in kit's:
 | Field | Meaning |
 |---|---|
 | `kit_api` | The kit API it was built for: `kit-sdk.json`'s `kit_api`. Absent means 1. Studio refuses a newer one. |
-| `editions` | The editions it runs in. Absent means every edition (§5). |
+| `editions` | The editions it runs in, for a kit added to a shelf. Absent means every edition (§5). Ignored for a kit linked into Studio's build (§5). |
 | `studio` | The Studio versions it was built for, a semver range in Cargo's syntax (`"^0.1"`, `">=0.1.0, <0.3.0"`). Absent means every version. A Studio outside it refuses the kit (`KIT_STUDIO_INCOMPATIBLE`, §6). |
 | `mfe` | Leave it out. The pack writes it from what it packs. |
 
@@ -246,7 +246,14 @@ A shelf kit's `editions` follow the deployment's edition
 - It shows no screens.
 - A kit that names no editions runs in every edition.
 
-Built-in kits keep their own rule: none named means `studio` only.
+A kit linked into Studio's build (a crate pinned to a tag, or a kit of this
+repository) is a built-in kit, and an edition's file
+(`studio-backend/editions/<edition>.json`, ADR-0079 Amendment 2) decides
+whether it is part of the edition and on what level (`required`, `default`,
+`optional`). Its own `editions` and `opt_in` are **deprecated**: still read,
+so an older kit's `kit.json` loads, but not heeded, and the backend warns at
+start naming the kit. Drop them from such a kit; to put it in an edition, add
+its slug to that edition's file in a Studio release.
 
 ## 6. What is checked, and when
 

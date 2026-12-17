@@ -120,6 +120,21 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Get("/studio-kits/v1/installed-kits"),
         },
         Tool {
+            name: "kits_edition",
+            description: "The edition this deployment runs (`studio` or `glasshouse`) and its \
+                kit set, by level, as the edition's file says (the single source of an edition's \
+                kits): `required` (always on; removing it is refused with \
+                `KIT_REQUIRED_BY_EDITION`, and a deployment cannot switch it off; `reason` says \
+                why), `default` (a base kit of every organization; a deployment may switch it \
+                off) and `optional` (installed only where somebody asks for it). Each kit says \
+                whether this deployment `runs` it. A built-in kit the edition does not list is \
+                not part of it.",
+            input_schema: || object(json!({}), &[]),
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-kits/v1/edition"),
+        },
+        Tool {
             name: "kit_base_install",
             description: "Install a kit for EVERY organization, as a base kit. Platform \
                 administrators only. Installing it again changes its version. Ask your person \
@@ -564,6 +579,21 @@ mod tests {
                 tool(name).description.contains("required_by_edition"),
                 "{name}"
             );
+        }
+    }
+
+    /// #1222: an agent reads the edition's kit set through the same route
+    /// the Kits screens do.
+    #[test]
+    fn kits_edition_reads_the_edition_route() {
+        let t = tool("kits_edition");
+        assert!(matches!(
+            t.run,
+            crate::mcp::sdk::Run::Get("/studio-kits/v1/edition")
+        ));
+        assert!(matches!(t.effect, crate::mcp::sdk::Effect::Read));
+        for level in ["required", "default", "optional"] {
+            assert!(t.description.contains(level), "{level}");
         }
     }
 }

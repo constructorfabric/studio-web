@@ -3,7 +3,6 @@
   "slug": "constructor-research",
   "version": "0.1.0",
   "icon": "lucide:atom",
-  "opt_in": true,
   "name": "Constructor Research",
   "description": "Build a project's product in Constructor Research and run it there as one of its applications: the Research projects, their hardware, and the deploys, rollbacks and addresses of what runs there. For the whole organization, or for one project.",
   "publisher": "Constructor Fabric",

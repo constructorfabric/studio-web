@@ -1,10 +1,27 @@
 {
   "edition": "glasshouse",
-  "required_kits": [
-    {
-      "slug": "assistant",
-      "version": "^0.1",
-      "reason": "Glasshouse guards the vendor's code in prompts and audits every model conversation through the assistant's request hook."
-    }
-  ]
+  "kits": {
+    "required": [
+      {
+        "slug": "assistant",
+        "version": "^0.1",
+        "reason": "Glasshouse guards the vendor's code in prompts and audits every model conversation through the assistant's request hook."
+      }
+    ],
+    "default": [
+      "delivery",
+      "dependency-map",
+      "gitea",
+      "ide",
+      "org-costs",
+      "project-domain-model",
+      "project-git",
+      "project-specs",
+      "project-tests"
+    ],
+    "optional": [
+      "spec-graph",
+      "vendor-code"
+    ]
+  }
 }
