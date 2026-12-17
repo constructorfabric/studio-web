@@ -3262,10 +3262,16 @@ mod base_url_rule_tests {
     use crate::connectors::driver::ConnectorDriver;
     use crate::connectors::github::GitHubDriver;
     use crate::connectors::gitlab::GitLabDriver;
-    use crate::gitea::driver::GiteaDriver;
+    use gitea_kit::GiteaDriver;
 
     fn http() -> reqwest::Client {
         reqwest::Client::new()
+    }
+
+    /// The Gitea kit's driver as it is registered: through the Git-host
+    /// driver port.
+    fn gitea() -> crate::connectors::plugin::KitGitHost {
+        crate::connectors::plugin::KitGitHost(std::sync::Arc::new(GiteaDriver::new(http())))
     }
 
     fn drivers() -> Vec<Box<dyn ConnectorDriver>> {
@@ -3273,7 +3279,9 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())),
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
-            Box::new(GiteaDriver::new(http())),
+            // The Gitea kit's, through the Git-host driver port, as it is
+            // registered.
+            Box::new(gitea()),
         ]
     }
 
@@ -3389,7 +3397,7 @@ mod base_url_rule_tests {
             Box::new(GitHubDriver::new(http())) as Box<dyn ConnectorDriver>,
             Box::new(GitLabDriver::new(http())),
             Box::new(BitbucketDriver::new(http())),
-            Box::new(GiteaDriver::new(http())),
+            Box::new(gitea()),
         ] {
             assert!(
                 resolve_base_url(driver.as_ref(), Some("https://git.constr.dev")).is_ok(),
@@ -3399,12 +3407,37 @@ mod base_url_rule_tests {
         }
     }
 
+    /// What the Gitea kit's driver leaves to the contract's defaults, as it is
+    /// registered: no pull request offered, no numeric workflow listed (a
+    /// Gitea workflow's id is its file name, so runs are read
+    /// repository-wide), and an empty issue page that ends the listing.
+    #[tokio::test]
+    async fn the_gitea_kit_s_driver_keeps_the_contract_s_defaults() {
+        let d = gitea();
+        let auth = crate::connectors::driver::ConnectionAuth {
+            base_url: "https://git.example.org".into(),
+            token: "t".into(),
+        };
+        assert!(!d.supports_pull_requests());
+        assert!(
+            d.list_workflows(&auth, "acme/storefront")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let (issues, more) = d
+            .list_issue_page(&auth, "glasshouse/learn", None, 1, 50)
+            .await
+            .unwrap();
+        assert!(issues.is_empty() && !more);
+    }
+
     /// A Gitea is the installation's own: any public host, its default
     /// passes, and plain http only where a stand lists it (never here, where
     /// `STUDIO_PLAIN_HTTP_GIT_HOSTS` is unset).
     #[test]
     fn a_gitea_connection_is_self_hosted_and_never_plain_http_unlisted() {
-        let driver = GiteaDriver::new(http());
+        let driver = gitea();
         assert_eq!(
             resolve_base_url(&driver, None).unwrap(),
             "https://gitea.com"

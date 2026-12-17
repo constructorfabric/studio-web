@@ -8,10 +8,10 @@ use serde::Deserialize;
 use toolkit::Gear;
 use toolkit::context::GearCtx;
 
-use crate::connectors::gts::GITEA_INSTANCE_ID;
-use crate::connectors::sdk::drivers::{ConnectorDriver, http_client, register_driver};
+use studio_kit_ports::git_host::{GitHostDriver, register_git_host};
 
 use super::driver::GiteaDriver;
+use super::{INSTANCE_ID, http_client};
 
 /// This driver's section: the vendor studio-connector selects drivers by, and
 /// its priority among them. Each driver keeps its own, because Gearbox reads a
@@ -49,12 +49,12 @@ impl Gear for GiteaConnectorPlugin {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start,
         // and the core answers that there is no installation Git.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         let cfg: Config = ctx.config_or_default()?;
-        let driver: Arc<dyn ConnectorDriver> = Arc::new(GiteaDriver::new(http_client()?));
-        register_driver(ctx, GITEA_INSTANCE_ID, &cfg.vendor, cfg.priority, driver).await?;
+        let driver: Arc<dyn GitHostDriver> = Arc::new(GiteaDriver::new(http_client()?));
+        register_git_host(ctx, INSTANCE_ID, &cfg.vendor, cfg.priority, driver).await?;
         // Git spaces (ADR-0087): the provider the core's routes ask, its
         // provisioning task, and the installation Git from the deployment's
         // Secret, seeded once studio-connector serves its catalogue.

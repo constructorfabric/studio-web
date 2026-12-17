@@ -25,7 +25,7 @@ use toolkit::context::GearCtx;
 use tracing::{info, warn};
 use types_registry_sdk::{RegisterResult, TypesRegistryClient};
 
-use super::driver::ConnectorDriver;
+use super::driver::{ConnectionAuth, ConnectorDriver};
 use super::gts::plugin_registration;
 
 /// Shared registration path: publish the instance document, then expose the
@@ -192,6 +192,329 @@ inventory::submit! {
     studio_kit_ports::connectors::DriverRegistrar { register: register_kit_drivers }
 }
 
+/* ── A kit's crate's source host (the Git-host driver port) ── */
+
+/// A kit's [`studio_kit_ports::git_host::GitHostDriver`] as one of this
+/// gear's source hosts (the Gitea kit's, ADR-0090 §1): what it says is
+/// forwarded, everything else is the driver contract's default.
+pub(crate) struct KitGitHost(pub(crate) Arc<dyn studio_kit_ports::git_host::GitHostDriver>);
+
+#[async_trait::async_trait]
+impl ConnectorDriver for KitGitHost {
+    fn provider(&self) -> &'static str {
+        self.0.provider()
+    }
+
+    fn display_name(&self) -> &'static str {
+        self.0.display_name()
+    }
+
+    fn default_base_url(&self) -> &'static str {
+        self.0.default_base_url()
+    }
+
+    fn base_url_rule(&self) -> super::url_guard::HostRule {
+        self.0.base_url_rule()
+    }
+
+    fn category(&self) -> super::driver::ConnectorCategory {
+        self.0.category()
+    }
+
+    fn credential_label(&self) -> &'static str {
+        self.0.credential_label()
+    }
+
+    fn credential_hint(&self) -> &'static str {
+        self.0.credential_hint()
+    }
+
+    fn check_options(
+        &self,
+        base_url: &str,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+        self.0.check_options(base_url, options)
+    }
+
+    fn form_fields(&self) -> Vec<super::driver::FormField> {
+        self.0.form_fields()
+    }
+
+    async fn test(
+        &self,
+        auth: &super::driver::ConnectionAuth,
+    ) -> anyhow::Result<super::driver::DriverIdentity> {
+        self.0.test(auth).await
+    }
+
+    async fn test_with_options(
+        &self,
+        auth: &super::driver::ConnectionAuth,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<super::driver::DriverIdentity> {
+        self.0.test_with_options(auth, options).await
+    }
+
+    async fn list_repositories(
+        &self,
+        auth: &ConnectionAuth,
+        search: Option<&str>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteRepo>> {
+        self.0.list_repositories(auth, search, limit).await
+    }
+
+    async fn list_issues(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteIssue>> {
+        self.0
+            .list_issues(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_pull_requests(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        since: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemotePullRequest>> {
+        self.0
+            .list_pull_requests(auth, repo_full_path, since, page, per_page)
+            .await
+    }
+
+    async fn list_files(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<super::driver::RemoteFileList> {
+        self.0.list_files(auth, repo_full_path, git_ref).await
+    }
+
+    fn clone_url(&self, base_url: &str, repo_full_path: &str) -> anyhow::Result<String> {
+        self.0.clone_url(base_url, repo_full_path)
+    }
+
+    fn clone_credentials<'a>(&self, token: &'a str) -> (&'static str, &'a str) {
+        self.0.clone_credentials(token)
+    }
+
+    async fn repo_tree(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<super::driver::RepoTree> {
+        self.0.repo_tree(auth, repo_full_path, git_ref).await
+    }
+
+    async fn read_file(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<Option<super::driver::RemoteFileText>> {
+        self.0.read_file(auth, repo_full_path, path, git_ref).await
+    }
+
+    async fn read_file_bytes(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        path: &str,
+        git_ref: Option<&str>,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        self.0
+            .read_file_bytes(auth, repo_full_path, path, git_ref)
+            .await
+    }
+
+    async fn list_tags(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<String>> {
+        self.0.list_tags(auth, repo_full_path, page, per_page).await
+    }
+
+    async fn default_branch(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+    ) -> anyhow::Result<String> {
+        self.0.default_branch(auth, repo_full_path).await
+    }
+
+    async fn branch_head(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        branch: &str,
+    ) -> anyhow::Result<Option<String>> {
+        self.0.branch_head(auth, repo_full_path, branch).await
+    }
+
+    async fn branches_with_prefix(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        prefix: &str,
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        self.0
+            .branches_with_prefix(auth, repo_full_path, prefix)
+            .await
+    }
+
+    async fn create_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<super::driver::CreatedRepository> {
+        self.0
+            .create_repository(auth, owner, is_org, name, private)
+            .await
+    }
+
+    async fn list_workflow_runs(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: Option<i64>,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteWorkflowRun>> {
+        self.0
+            .list_workflow_runs(auth, repo_full_path, workflow, page, per_page)
+            .await
+    }
+
+    async fn list_workflow_jobs(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        run_id: i64,
+    ) -> anyhow::Result<Vec<super::driver::RemoteWorkflowJob>> {
+        self.0
+            .list_workflow_jobs(auth, repo_full_path, run_id)
+            .await
+    }
+
+    async fn workflow_job_log(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        job_id: i64,
+    ) -> anyhow::Result<String> {
+        self.0.workflow_job_log(auth, repo_full_path, job_id).await
+    }
+
+    async fn list_build_artifacts(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> anyhow::Result<Vec<super::driver::RemoteBuildArtifact>> {
+        self.0
+            .list_build_artifacts(auth, repo_full_path, page, per_page)
+            .await
+    }
+
+    async fn download_link(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        target: super::driver::DownloadTarget,
+    ) -> anyhow::Result<String> {
+        self.0.download_link(auth, repo_full_path, target).await
+    }
+
+    async fn download(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        target: super::driver::DownloadTarget,
+    ) -> anyhow::Result<reqwest::Response> {
+        self.0.download(auth, repo_full_path, target).await
+    }
+
+    async fn put_file(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        branch: Option<&str>,
+        path: &str,
+        content: &str,
+        message: &str,
+    ) -> anyhow::Result<super::driver::WrittenFile> {
+        self.0
+            .put_file(auth, repo_full_path, branch, path, content, message)
+            .await
+    }
+
+    async fn dispatch_workflow(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        workflow: &str,
+        git_ref: &str,
+    ) -> anyhow::Result<()> {
+        self.0
+            .dispatch_workflow(auth, repo_full_path, workflow, git_ref)
+            .await
+    }
+
+    async fn create_empty_repository(
+        &self,
+        auth: &ConnectionAuth,
+        owner: Option<&str>,
+        is_org: bool,
+        name: &str,
+        private: bool,
+    ) -> anyhow::Result<super::driver::CreatedRepository> {
+        self.0
+            .create_empty_repository(auth, owner, is_org, name, private)
+            .await
+    }
+}
+
+/// How a kit's crate registers its Git-host driver: as this module's own
+/// source hosts are.
+fn register_kit_git_host<'a>(
+    ctx: &'a GearCtx,
+    instance_id: &'a str,
+    vendor: &'a str,
+    priority: i16,
+    driver: Arc<dyn studio_kit_ports::git_host::GitHostDriver>,
+) -> studio_kit_ports::connectors::Registering<'a> {
+    Box::pin(register_driver(
+        ctx,
+        instance_id,
+        vendor,
+        priority,
+        Arc::new(KitGitHost(driver)),
+    ))
+}
+
+inventory::submit! {
+    studio_kit_ports::git_host::GitHostRegistrar { register: register_kit_git_host }
+}
+
 /// Reused by every plugin that calls its provider itself: a plain HTTPS
 /// client. Source hosts and chat platforms are public endpoints with ordinary
 /// certificates (model providers are reached through studio-llm-proxy, not
@@ -221,8 +544,10 @@ mod github_plugin;
 #[path = "plugins/bitbucket/mod.rs"]
 mod bitbucket_plugin;
 
-// Gitea's driver is the Gitea kit's (ADR-0090 §1): `crate::gitea`, from the
-// kit's folder, registered under the id it always had (`gts::GITEA_INSTANCE_ID`).
+// Gitea's driver is the Gitea kit's (ADR-0090 §1): the crate `gitea-kit`
+// (`kits/gitea/backend`), through the Git-host driver port
+// (`studio_kit_ports::git_host`, answered by `KitGitHost` above), registered
+// under the id it always had (`gts::GITEA_INSTANCE_ID`).
 
 // The model providers' drivers (Anthropic, OpenAI) are the assistant kit's,
 // in its own crate, through the connector-driver port

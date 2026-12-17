@@ -13,6 +13,39 @@ kit pins too.
 
 ## [Unreleased]
 
+All additions, so the next release is a patch: the new module and the
+types moved from the core into it are new to a kit, and the one new trait
+method is provided. No pin changes.
+
+For the Gitea kit's crate (`gitea-kit`, ADR-0090 §1, #1201): a source
+host's driver and the Git spaces it provisions, the connection records
+still the core's:
+
+- `git_host`: the Git-host driver port. `GitHostDriver`, a
+  `connectors::ProviderDriver` that also reads and writes repositories
+  (repositories, issues, pull requests, files, tree, branches, tags,
+  repositories created, CI runs, jobs, logs and artifacts, a file written, a
+  workflow started), each method provided with the core's default;
+  registered with `register_git_host` through the core's
+  `GitHostRegistrar`. What a source host answers, moved from the core's
+  driver contract (which re-exports each where it was): `RemoteRepo`,
+  `RemoteIssue`, `RemotePullRequest`, `RemoteFile`, `RemoteFileList`,
+  `RemoteFileText`, `RepoTree`, `RepoTreeEntry`, `WrittenFile`,
+  `CreatedRepository`, `RemoteWorkflowRun`, `RemoteWorkflowJob`,
+  `RemoteBuildArtifact`, `DownloadTarget`, `DownloadNeedsProxy`, and
+  `NumberRef` and `RefKind` (an issue's parent, moved from the core's
+  reference resolver).
+- `git_space::SpaceCatalogue` and `CatalogueConnection`: the core's
+  connection catalogue as a Git space provider writes through it, every
+  call as studio-connector (its ledger on the platform's root, the
+  platform's connections and secrets, an organization's name and
+  connections, an organization connection created, the organization a
+  caller reaches). Published on the ClientHub by the core's
+  studio-connector.
+- `org::OrgAuthority::may_administer_platform`: whether the caller is a
+  platform administrator, answered by the core's studio-user. A provided
+  method answering `false`, so an authority written before it still builds.
+
 ## [0.2.0]
 
 The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor

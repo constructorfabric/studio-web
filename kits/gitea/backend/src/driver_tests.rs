@@ -10,7 +10,8 @@ use axum::http::{HeaderMap, Method, Response, Uri};
 use serde_json::{Value, json};
 
 use super::GiteaDriver;
-use crate::connectors::driver::{ConnectionAuth, ConnectorDriver};
+use studio_kit_ports::connectors::{ConnectionAuth, ProviderDriver};
+use studio_kit_ports::git_host::GitHostDriver;
 
 /// One request the fake saw.
 #[derive(Clone, Debug)]
@@ -412,11 +413,13 @@ async fn issues_and_pull_requests_are_none_rather_than_a_failed_sync() {
     let (base, seen) = fake(|_| None).await;
     let d = driver();
     let a = auth(&base);
-    let (issues, more) = d
-        .list_issue_page(&a, "glasshouse/learn", None, 1, 50)
-        .await
-        .unwrap();
-    assert!(issues.is_empty() && !more);
+    // The core's `list_issue_page` reads this, and stops: an empty page.
+    assert!(
+        d.list_issues(&a, "glasshouse/learn", None, 1, 50)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(
         d.list_pull_requests(&a, "glasshouse/learn", None, 1, 50)
             .await
@@ -427,7 +430,8 @@ async fn issues_and_pull_requests_are_none_rather_than_a_failed_sync() {
         calls(&seen).is_empty(),
         "nothing is asked of Gitea for them"
     );
-    assert!(!d.supports_pull_requests());
+    // That it offers no pull request is the core contract's default
+    // (`supports_pull_requests`), held by the core's test of `KitGitHost`.
 }
 
 /* ── The CI half: Gitea Actions (ADR-0090), on Gitea 28.4's replies ── */
@@ -460,14 +464,9 @@ async fn runs_are_read_repository_wide_in_gitea_s_pages_and_name_their_workflow_
     .await;
     let d = driver();
     let a = auth(&base);
-    // A workflow's id is its file name in Gitea: none is listed, so the sync
-    // reads runs repository-wide.
-    assert!(
-        d.list_workflows(&a, "acme/storefront")
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    // A workflow's id is its file name in Gitea: none is listed (the core
+    // contract's default `list_workflows`, held by the core's test of
+    // `KitGitHost`), so the sync reads runs repository-wide.
 
     let runs = d
         .list_workflow_runs(&a, "acme/storefront", None, 2, 100)
@@ -598,7 +597,7 @@ async fn artifacts_are_all_on_page_one_and_carry_their_run_and_commit() {
 
 #[tokio::test]
 async fn an_artifact_has_no_browser_link_and_studio_follows_gitea_s_redirect_itself() {
-    use crate::connectors::driver::{DownloadNeedsProxy, DownloadTarget};
+    use studio_kit_ports::git_host::{DownloadNeedsProxy, DownloadTarget};
 
     // Somebody else's storage: fetched without the token.
     let (elsewhere, elsewhere_seen) = fake(|c| match c.path.as_str() {
@@ -838,7 +837,7 @@ fn stand_gitea() -> Option<(String, String)> {
 }
 
 /// Against the stand's Gitea: `bash scripts/glasshouse/local-cluster.sh
-/// gitea up`, then `cargo test -p cf-studio-backend --lib gitea -- --ignored`.
+/// gitea up`, then `cargo test -p gitea-kit -- --ignored`.
 /// Makes two repositories in the organization `glasshouse` and deletes them.
 #[tokio::test]
 #[ignore = "needs the local stand's Gitea (local-cluster.sh gitea up)"]

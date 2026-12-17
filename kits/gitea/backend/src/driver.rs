@@ -17,7 +17,7 @@
 //! keeps to:
 //!
 //! - a workflow's id is its file name (`build.yml`), not a number, so the
-//!   contract's numeric [`ConnectorDriver::list_workflows`] lists none and the
+//!   contract's numeric `list_workflows` lists none and the
 //!   sync reads runs repository-wide, as for any driver that lists no
 //!   workflows; a run names its workflow as `build.yml@refs/heads/main`;
 //! - the artifacts list has no pages: it is all on page 1;
@@ -44,13 +44,14 @@ use serde::de::DeserializeOwned;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 
-use crate::connectors::driver::{
-    ConnectionAuth, ConnectorCategory, ConnectorDriver, CreatedRepository, DownloadNeedsProxy,
-    DownloadTarget, DriverIdentity, RemoteBuildArtifact, RemoteFile, RemoteFileList,
-    RemoteFileText, RemoteIssue, RemotePullRequest, RemoteRepo, RemoteWorkflowJob,
-    RemoteWorkflowRun, RepoTree, RepoTreeEntry, WrittenFile,
+use studio_kit_ports::connectors::{
+    ConnectionAuth, ConnectorCategory, DriverIdentity, HostRule, ProviderDriver,
 };
-use crate::connectors::sdk::drivers::HostRule;
+use studio_kit_ports::git_host::{
+    CreatedRepository, DownloadNeedsProxy, DownloadTarget, GitHostDriver, RemoteBuildArtifact,
+    RemoteFile, RemoteFileList, RemoteFileText, RemoteIssue, RemotePullRequest, RemoteRepo,
+    RemoteWorkflowJob, RemoteWorkflowRun, RepoTree, RepoTreeEntry, WrittenFile,
+};
 
 /// Entries per page of a tree; Gitea caps a page at its own maximum anyway.
 const TREE_PAGE: u32 = 1000;
@@ -648,7 +649,7 @@ fn refusal_text(status: StatusCode, body: &str) -> String {
 }
 
 #[async_trait]
-impl ConnectorDriver for GiteaDriver {
+impl ProviderDriver for GiteaDriver {
     fn provider(&self) -> &'static str {
         "gitea"
     }
@@ -686,7 +687,10 @@ impl ConnectorDriver for GiteaDriver {
             checks: Vec::new(),
         })
     }
+}
 
+#[async_trait]
+impl GitHostDriver for GiteaDriver {
     async fn list_repositories(
         &self,
         auth: &ConnectionAuth,

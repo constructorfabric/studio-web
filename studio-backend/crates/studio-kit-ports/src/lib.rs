@@ -40,10 +40,14 @@
 //!   core's studio-connector; a project's sources as Studio's Git remote
 //!   serves them ([`git::ProjectRemotes`]) and who hears a push
 //!   ([`git::PushListener`]);
+//! - [`git_host`]: the Git-host driver port -- a kit's driver of a source
+//!   host ([`git_host::GitHostDriver`], [`git_host::register_git_host`]) and
+//!   what such a host answers ([`git_host::RemoteRepo`], ...);
 //! - [`git_space`]: an organization's Git space on the installation's Git,
 //!   as the core's Connections and Admin screens ask for it
 //!   ([`git_space::GitSpaceProvider`]), provided by a kit (Gitea's,
-//!   ADR-0090 §1);
+//!   ADR-0090 §1), and the core's connection catalogue the provider writes
+//!   through ([`git_space::SpaceCatalogue`]);
 //! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
 //!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
 //!   ([`ide::StudioSessionDiscoveryClientV1`]);
@@ -69,8 +73,8 @@
 //! - [`org`]: a caller acting in an organization, whether an
 //!   organization is a vendor ([`org::OrganizationVendors`]), the build
 //!   place its CI starts a project from ([`org::OrganizationCi`]), its
-//!   projects ([`org::ProjectsOf`]) and who may administer it
-//!   ([`org::OrgAuthority`]);
+//!   projects ([`org::ProjectsOf`]) and who may administer it, or the
+//!   platform ([`org::OrgAuthority`]);
 //! - [`overview`]: the Overview port -- a block a kit puts on an
 //!   organization's Overview ([`overview::OverviewBlock`]);
 //! - [`pagination`]: the `?offset=&limit=` pair every list takes;
@@ -112,6 +116,7 @@ pub mod delivery;
 pub mod events;
 pub mod gate;
 pub mod git;
+pub mod git_host;
 pub mod git_space;
 pub mod ide;
 pub mod mcp;

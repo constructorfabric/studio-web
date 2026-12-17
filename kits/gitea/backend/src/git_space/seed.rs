@@ -27,7 +27,7 @@ use super::PROVISIONER_SECRET_REF;
 use super::gitea_admin::{GiteaAdmin, PROVISIONER_TOKEN_SCOPES};
 use super::model::{Installation, SOURCE_DEPLOYMENT_SECRET};
 use super::service::{GitSpaceService, PROVIDER};
-use crate::connectors::sdk::ConnectorService;
+use studio_kit_ports::git_space::SpaceCatalogue;
 
 /// The seeded connection's id: the same at every start, so a start replaces
 /// it rather than adding another.
@@ -157,20 +157,20 @@ pub enum Seeded {
 
 /// Apply the Secret once.
 pub async fn seed_once(
-    connectors: &ConnectorService,
+    catalogue: &dyn SpaceCatalogue,
     git_spaces: &GitSpaceService,
     http: &reqwest::Client,
     cfg: &SeedConfig,
 ) -> anyhow::Result<Seeded> {
     let hash = cfg.hash();
     let current = git_spaces.installation_setting().await?;
-    let present = connectors
+    let present = catalogue
         .platform_connections()
         .await?
         .iter()
         .any(|c| c.id == SEEDED_CONNECTION_ID);
     let provisioner_kept = !cfg.has_provisioner()
-        || connectors
+        || catalogue
             .platform_secret(PROVISIONER_SECRET_REF)
             .await
             .ok()
@@ -184,7 +184,7 @@ pub async fn seed_once(
     {
         return Ok(Seeded::Unchanged);
     }
-    connectors
+    catalogue
         .upsert_platform_connection(
             SEEDED_CONNECTION_ID,
             PROVIDER,
@@ -195,7 +195,7 @@ pub async fn seed_once(
         .await?;
     let provisioner = match provisioner_token(http, cfg).await? {
         Some(token) => {
-            connectors
+            catalogue
                 .keep_platform_secret(PROVISIONER_SECRET_REF, &token)
                 .await?;
             true
@@ -241,9 +241,9 @@ pub fn spawn(hub: std::sync::Arc<ClientHub>, git_spaces: std::sync::Arc<GitSpace
         };
         const ATTEMPTS: u32 = 30;
         for attempt in 1..=ATTEMPTS {
-            let attempt_result = match hub.get::<ConnectorService>() {
-                Ok(connectors) => seed_once(&connectors, &git_spaces, &http, &cfg).await,
-                Err(_) => Err(anyhow::anyhow!("studio-connector has not started")),
+            let attempt_result = match super::prod::catalogue(&hub) {
+                Ok(catalogue) => seed_once(catalogue.as_ref(), &git_spaces, &http, &cfg).await,
+                Err(e) => Err(e),
             };
             match attempt_result {
                 Ok(Seeded::Applied) => {

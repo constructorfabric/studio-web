@@ -142,11 +142,11 @@ mod tests {
     fn a_gear_holds_only_the_types_it_registered() {
         assert!(held_by(
             "studio-connector",
-            crate::gitea::git_space::GIT_SPACES_METADATA_TYPE
+            gitea_kit::GIT_SPACES_METADATA_TYPE
         ));
         assert!(!held_by(
             "studio-vendor-code",
-            crate::gitea::git_space::GIT_SPACES_METADATA_TYPE
+            gitea_kit::GIT_SPACES_METADATA_TYPE
         ));
         assert!(held_by(
             "studio-vendor-code",

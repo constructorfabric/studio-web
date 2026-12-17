@@ -394,8 +394,9 @@ the providers it links.
 `plugin.rs`, one gear per provider, each in a child module because two gears
 in one module that both depend on `types_registry` emit the same alias and
 fail to compile: `github-connector-plugin`, `gitlab-connector-plugin`,
-`bitbucket-connector-plugin`, `gitea-connector-plugin` (the Gitea kit's, from
-`kits/gitea/backend/gitea/plugin/`, ADR-0090 §1), `slack-connector-plugin`,
+`bitbucket-connector-plugin`, `gitea-connector-plugin` (the Gitea kit's, in
+its own crate `gitea-kit`, `kits/gitea/backend/src/plugin/`, ADR-0090 §1),
+`slack-connector-plugin`,
 `slack-webhook-connector-plugin`, `zulip-connector-plugin`,
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
 `discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,
@@ -414,7 +415,11 @@ gear looks for beside its own. The model providers' drivers
 kit's, in its own crate (`kits/assistant/backend/`): it reaches this gear
 through `studio_kit_ports::connectors` (a `ProviderDriver`, registered with
 `register_drivers`, which `plugin.rs` answers as one of its own drivers; a
-member's AI connection keys through `ModelKeys`). They have no account endpoint, so their `test()` lists
+member's AI connection keys through `ModelKeys`). The Gitea kit's crate
+brings a source host the same way, through `studio_kit_ports::git_host` (a
+`GitHostDriver`, a `ProviderDriver` that also reads and writes
+repositories, registered with `register_git_host`, which `plugin.rs`
+answers as `KitGitHost`). The model providers have no account endpoint, so their `test()` lists
 models and reports what the key can reach. Every driver also describes the
 form a connection is made with (`form_fields`, `holder`, `holder_fixed`),
 which `GET /providers` returns as `fields`, `holder` and `holder_fixed`, so a
@@ -632,7 +637,8 @@ Inbox item and the catalogue the space's connection is written to, and asks
 everything else. The Gitea kit (`kits/gitea/`) provides it: the ledger,
 provisioning through Gitea's admin API, and the seed of the installation Git
 from the deployment's Secret, all written through this gear's catalogue and
-identity, so the ledger row, the task type and the credstore keys are the
+identity (`studio_kit_ports::git_space::SpaceCatalogue`, which `kit_git.rs`
+publishes), so the ledger row, the task type and the credstore keys are the
 ones ADR-0087 made. Without a provider (the kit switched off) the status
 answers `available: false`; where the kit does not apply to an organization
 the status says so too and a request is refused with `KIT_NOT_INSTALLED`.
