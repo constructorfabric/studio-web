@@ -32,6 +32,7 @@ fn finished() -> PathFacts {
             bound: 75,
             needs_review: 0,
             not_scanned: 0,
+            history: 0,
         }),
         model: Some(ModelFacts {
             documents: 75,
@@ -103,6 +104,7 @@ fn the_steps_word_what_is_left() {
         bound: 74,
         needs_review: 1,
         not_scanned: 0,
+        history: 0,
     });
     let s = &project_path(&f)[1];
     assert_eq!(
@@ -113,6 +115,38 @@ fn the_steps_word_what_is_left() {
             "specs"
         )
     );
+
+    // History (an OpenSpec archive) is told apart and is not a document to type.
+    let mut f = finished();
+    f.specs = Some(SpecQueues {
+        bound: 75,
+        needs_review: 0,
+        not_scanned: 0,
+        history: 140,
+    });
+    let s = &project_path(&f)[1];
+    assert_eq!(
+        (s.state, s.status.as_str()),
+        (
+            StepState::Done,
+            "75 of 75 documents typed. 140 kept as history."
+        )
+    );
+
+    // Only history: nothing current to type, and the history is still named.
+    let mut f = finished();
+    f.specs = Some(SpecQueues {
+        bound: 0,
+        needs_review: 0,
+        not_scanned: 0,
+        history: 3,
+    });
+    let s = &project_path(&f)[1];
+    assert_eq!(
+        s.status.as_str(),
+        "No current documents yet, only 3 kept as history. Sync a repository or write one."
+    );
+    assert_ne!(s.state, StepState::Done);
 
     let mut f = finished();
     f.findings = Some(FindingFacts { open: 2, high: 1 });
@@ -220,6 +254,7 @@ fn path() -> PathFacts {
             bound: 10,
             needs_review: 0,
             not_scanned: 0,
+            history: 0,
         }),
         model: Some(ModelFacts {
             documents: 10,

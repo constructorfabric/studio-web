@@ -1,89 +1,20 @@
 //! A Git space: an organization's own place in the installation Git, asked
-//! for by its owner and made by Studio once a platform administrator
-//! approves (ADR-0087).
+//! for by its owner and made once a platform administrator approves
+//! (ADR-0087).
 //!
-//! The platform connects its installation Git once: from the deployment's
-//! Secret at every start ([`seed`]), or by picking a root Gitea connection in
-//! Admin. An organization's owner asks for a space (Organization › Settings ›
-//! Connections, or the `git_space_request` tool); the request waits in Admin ›
-//! Git spaces and in the platform administrator's Inbox. A platform
-//! administrator may also create one for any organization, owned or not,
-//! approved at once (Amendment 1). Approving it queues a `connector.git_space_provision` run ([`task`]) that makes, through
-//! Gitea's API:
+//! The core keeps what a person and an agent reach: the routes ([`rest`]),
+//! the MCP tools ([`mcp`]) and the platform administrator's Inbox item
+//! ([`inbox`]), each the same on any Git host. What a space is on the host,
+//! and how it is made, is the providing kit's (ADR-0090 §1): every route asks
+//! the [`GitSpaceProvider`] a kit's gear registered on the ClientHub (the
+//! Gitea kit's today), and answers that there is no installation Git where
+//! none did, or where its kit does not apply to the organization. The core
+//! names no kit.
 //!
-//! 1. a private organization named after the Studio organization;
-//! 2. a restricted service user, a member of nothing else;
-//! 3. a team with write on every repository of the organization, which may
-//!    create repositories in it, and the user in it;
-//! 4. a token of that user's (`write:repository`, `write:organization`,
-//!    `read:user`), which becomes the organization's own organization-level
-//!    Gitea connection, stored like any connection.
-//!
-//! Each step is recorded on the request as it is done and checked against
-//! Gitea before it is done again, so a retry continues where an attempt
-//! stopped, and a name taken by somebody else is skipped for the next one.
-//!
-//! The ledger (settings and every request) is one account-management
-//! metadata row on the platform's root, [`GIT_SPACES_METADATA_TYPE`],
-//! written only by this gear, as itself, after its rules decided.
+//! [`GitSpaceProvider`]: studio_kit_ports::git_space::GitSpaceProvider
 
-mod gitea_admin;
 mod inbox;
 pub(crate) mod mcp;
-pub mod model;
-mod prod;
 pub mod rest;
-pub mod seed;
-pub mod service;
-pub mod task;
-
-#[cfg(test)]
-mod service_tests;
-
-use std::sync::{Arc, OnceLock};
-
-use toolkit::client_hub::ClientHub;
 
 pub use inbox::{SOURCE as INBOX_SOURCE, pending as pending_requests, title as inbox_title};
-use service::GitSpaceService;
-
-use super::service::ConnectorService;
-
-/// The ledger's metadata type, on the platform's root.
-pub const GIT_SPACES_METADATA_TYPE: &str =
-    "gts.cf.core.am.tenant_metadata.v1~cf.studio.connector.git_spaces.v1~";
-
-/// The credstore reference of the admin-scoped token provisioning uses,
-/// held by the platform's root.
-pub const PROVISIONER_SECRET_REF: &str = "studio-installation-git-provisioner";
-
-// Only this gear writes the ledger: the PDP refuses anybody's own write.
-inventory::submit! {
-    crate::studio_authz_plugin::GearHeldMetadata {
-        gear: "studio-connector",
-        type_ids: &[GIT_SPACES_METADATA_TYPE],
-    }
-}
-
-/// The service over the real ports, its provisioning task registered.
-pub fn build(
-    connectors: &Arc<ConnectorService>,
-    hub: Arc<ClientHub>,
-) -> anyhow::Result<Arc<GitSpaceService>> {
-    let runner = Arc::new(prod::QueueRunner {
-        hub: Arc::clone(&hub),
-        service: OnceLock::new(),
-    });
-    let service = Arc::new(GitSpaceService::new(
-        Arc::new(prod::ServiceBacking(Arc::clone(connectors))),
-        Arc::new(prod::HubAuthority {
-            hub,
-            connectors: Arc::clone(connectors),
-        }),
-        runner.clone(),
-        gitea_admin::http_client()?,
-    ));
-    let _ = runner.service.set(Arc::downgrade(&service));
-    crate::tasks::sdk::register(Arc::new(task::ProvisionTask(Arc::clone(&service))))?;
-    Ok(service)
-}

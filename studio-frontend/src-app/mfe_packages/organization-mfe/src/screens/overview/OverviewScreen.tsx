@@ -30,7 +30,7 @@ import {
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import {
   AccountsApiService,
-  isRunEnding,
+  isWorkRunEnding,
   KitContentSlot,
   openPlace,
   openScreen,
@@ -129,7 +129,7 @@ function OrganizationOverview({
   const read = useApiQuery(apiRegistry.getService(OverviewApiService).overview({ organizationId }));
   // A run that ended (a sync, a report, a build) may change what needs
   // attention: read again, from the organization on screen's live channel.
-  useStudioEventRefresh(isRunEnding, () => void read.refetch());
+  useStudioEventRefresh(isWorkRunEnding, () => void read.refetch());
   const o: OrgOverview | undefined = read.data;
   // The name is the tenant's, the read Settings refetches after a rename: the
   // overview's own copy is as old as the overview and stays until a reload.

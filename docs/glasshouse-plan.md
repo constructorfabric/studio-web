@@ -71,7 +71,7 @@ organization's registry and per-organization budgets.
 
 | Kit (gear) | What it gains |
 |---|---|
-| `ide` (`studio_theia`) | A locked profile: terminal, file export, extension marketplace and SSH off; a watermark with name and time. The agent runs in a separate sandbox pod. |
+| `ide` (studio-theia, `kits/ide/backend`) | A locked profile: terminal, file export, extension marketplace and SSH off; a watermark with name and time. The agent runs in a separate sandbox pod. |
 | `project-git` (`git_proxy`) | The Git broker becomes the only way to the code: no token in the session, rights down to the feature branch. The companies' copies live in the Glasshouse Git, reached through the `gitlab` connection (see "Studio does not host Git"). |
 | `assistant` (`llm_proxy`) | A guardrail that recognises the vendor's code in prompts; every conversation recorded into `audit`. |
 | `delivery` (`environments`) | A staging per company, asleep nights and weekends. Release signing, vendor approval, publishing to the CT installer as a channel. |
@@ -355,6 +355,12 @@ LLM provider (OP-2).
 
 ## Decision: Studio does not host Git (2026-11-27)
 
+> Amended 2026-12-16 by
+> [ADR-0090](adr/0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md):
+> the installation Git (Gitea, ADR-0087) is a kit, Vendor code depends on it,
+> and an organization chooses its CI (Studio's build Job or Gitea Actions).
+> Studio still does not host Git: the kit runs Gitea beside Studio.
+
 Studio does not become a Git host. The code lives in a Git server the
 organization runs, and Studio works with it through a connection, as it works
 with GitHub and GitLab today. This holds for both editions.
@@ -385,11 +391,16 @@ with GitHub and GitLab today. This holds for both editions.
   only Studio's connection merges, and it merges only what passed the company's
   review rules and the merge queue (DV-18, DV-19). The merge queue is Studio's,
   in `project-git`.
-- **Builds are Studio's (decided 2026-11-27).** CI runs as Studio's builds
-  (ADR-0062) in the company's zone, not on the Git server's runners. Studio
-  already places, meters and audits its builds; runners would be one more system
-  to lock down. A push to a feature fork or a merge request starts a Studio
-  build, which counts in the company's CI runner-minutes.
+- **Builds are Studio's (decided 2026-11-27; reversed 2026-12-16, see
+  [ADR-0090](adr/0090-gitea-is-a-kit-and-an-organization-chooses-its-ci.md)).**
+  ~~CI runs as Studio's builds (ADR-0062) in the company's zone, not on the Git
+  server's runners.~~ The product owner decided on 2026-12-16 that Gitea is a
+  kit (Vendor code depends on it) and that an organization chooses its CI, an
+  organization setting: `studio` (the default: Studio's BuildKit build Job, as
+  before) or `gitea-actions` (Gitea's own CI, on per-organization runners in
+  job-pod mode, which the Gitea kit provisions). Studio still places, meters and
+  audits what runs; a runner's minutes count in the company's CI
+  runner-minutes either way.
 - **What Studio gains.** Nothing here is Glasshouse-only: a self-hosted GitLab,
   acting on a person's behalf, a merge queue and review rules enforced by Studio
   serve any organization that connects its own Git.

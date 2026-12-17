@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -8,7 +8,7 @@ date: 2026-11-10
 
 **ID**: `cpt-studio-adr-domain-model-split`
 
-Status: **proposed** · Date: 2026-11-10 · Builds on ADR-0066 (Studio's own model, gear-held types), ADR-0067 §6 (a kit brings the rest), ADR-0068 (Studio is a shell; kits), ADR-0069 §4 (base kits) · Amends ADR-0068 §8 (the kit namespace is for new types only) and refines ADR-0067 §6 (what "kept, marked as left by the kit" means) · Issue constructorfabric/studio-web#1025, part of #998; ties in with #1000, #1002 and #1004
+Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-10 · Builds on ADR-0066 (Studio's own model, gear-held types), ADR-0067 §6 (a kit brings the rest), ADR-0068 (Studio is a shell; kits), ADR-0069 §4 (base kits) · Amends ADR-0068 §8 (the kit namespace is for new types only) and refines ADR-0067 §6 (what "kept, marked as left by the kit" means) · Issue constructorfabric/studio-web#1025, part of #998; ties in with #1000, #1002 and #1004
 
 ## Table of Contents
 
@@ -28,6 +28,7 @@ Status: **proposed** · Date: 2026-11-10 · Builds on ADR-0066 (Studio's own mod
   - [6. When a type is absent](#6-when-a-type-is-absent)
   - [7. Decisions on the first draft's open questions (2026-11-10)](#7-decisions-on-the-first-drafts-open-questions-2026-11-10)
 - [Phases](#phases)
+- [Amendment 1: accepted; the layered model, dormant enforcement and kit data migrations](#amendment-1-accepted-the-layered-model-dormant-enforcement-and-kit-data-migrations)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -400,6 +401,44 @@ unchanged until phase 5.
 | 8 | [#1037](https://github.com/constructorfabric/studio-web/issues/1037) | The `assistant` built-in kit, with `model`, `tool` and `message` | 4 |
 | 9 | [#1038](https://github.com/constructorfabric/studio-web/issues/1038) | `gears` and the numbered `kit.packages_*` relations leave the seed; existing `gears` objects go dormant | 4 |
 | 10 | [#1039](https://github.com/constructorfabric/studio-web/issues/1039) | The Inbox's `review-requests` source and the remaining status signals carry their kit (§6) | 5, #1005 |
+
+## Amendment 1: accepted; the layered model, dormant enforcement and kit data migrations
+
+Date: 2026-12-16 · Epic #1197 (decision 3 of 2026-12-15) · #1203, #1200 · Accepts this
+record, keeps §5's layered effective model as the target, and adds kit data migrations.
+
+Decision 3 of 2026-12-15 keeps this record's model and schedules what is left of it:
+
+- **Layered.** An organization's effective model is the core and one layer per kit that
+  applies there, under the organization's own edits (§5). Upgrading a kit replaces only
+  that kit's layer; the core's layer, the other kits' layers and the organization's edits
+  stay as they are.
+- **Dormant is enforced.** A type of a kit that is no longer installed is dormant (§4):
+  reads stay possible, writes are refused by the core and by its MCP tools with one error
+  code, and reinstalling the kit brings the type back.
+- **Kit data migrations.** A kit version may declare migrations of its own objects from
+  earlier versions (in `kit.json` or its model package). They run once per organization
+  on upgrade and are recorded; a failed one leaves the previous version installed. This
+  answers ADR-0068 open question 3 as to who runs a migration and when; its form is
+  settled in #1203.
+- **When.** After the kit contract (wave 2 of #1197). The ports are designed for it now:
+  a kit contributes its model as its own layer, never as edits to the core's.
+
+**Implemented** (2026-12-16): phases 1–10 (#1030–#1039) are closed. Studio's own types
+compose as a pinned core layer under the organization's overrides; a kit's types are still
+copied into the organization's stored model, marked with their origin, with pinned
+property layers (`docs/design/studio-kits.md` §3.10). The domain model's object routes
+answer `DOMAIN_TYPE_DORMANT` and `DOMAIN_TYPE_NOT_INSTALLED` (#1033). The domain-model
+port `studio_kit_ports::model` (#1200, merged in #1252; part of studio-kit-ports 0.2.0,
+not tagged yet): `DomainModel::effective` reads an organization's model with every type
+and property marked by its `Layer`, and `DomainModel::contribute` brings in a kit's
+`KitLayer` of the installed version only (`KIT_LAYER_MISMATCH` otherwise). It reads the
+layers from the marks of the one stored model today; when the layers are stored apart,
+only the core's side of the port changes.
+
+**Pending (#1203):** kit layers stored apart and the effective model computed from them,
+with a test that an upgrade of one kit leaves everything else untouched; one dormant
+refusal across the core and every MCP tool; kit data migrations.
 
 ## Consequences
 

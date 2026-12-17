@@ -74,9 +74,9 @@ impl Catalog {
     /// which gear initialized first. Absent when studio-insight is not part of
     /// the assembly, which is a 503 rather than an empty chart — a screen that
     /// cannot ask must not draw zeros.
-    fn delivery(&self) -> ApiResult<Arc<dyn crate::insight::port::ComponentDelivery>> {
+    fn delivery(&self) -> ApiResult<Arc<dyn studio_kit_ports::delivery::ComponentDelivery>> {
         self.hub
-            .get::<dyn crate::insight::port::ComponentDelivery>()
+            .get::<dyn studio_kit_ports::delivery::ComponentDelivery>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
@@ -1063,7 +1063,7 @@ async fn gear_activity(
 /// Shared by `/activity` and `/reference`, so the two cannot disagree on a
 /// number.
 async fn activity_of(
-    delivery: &dyn crate::insight::port::ComponentDelivery,
+    delivery: &dyn studio_kit_ports::delivery::ComponentDelivery,
     components: &[Value],
     days: u32,
     compare_previous: bool,
@@ -1082,14 +1082,14 @@ async fn activity_of(
     // put back in the plan's order so the merge below sees what it did.
     let (from, previous) = (&from, &previous);
     let asked = futures_util::future::join_all(plan.iter().map(|repo| async move {
-        let query = crate::insight::port::DeliveryQuery {
+        let query = studio_kit_ports::delivery::DeliveryQuery {
             repository: repo.repository.clone(),
             from: Some(from.clone()),
             to: None,
             components: repo.components.clone(),
             limit: u32::try_from(repo.components.len()).ok(),
         };
-        let earlier = compare_previous.then(|| crate::insight::port::DeliveryQuery {
+        let earlier = compare_previous.then(|| studio_kit_ports::delivery::DeliveryQuery {
             from: Some(previous.0.clone()),
             to: Some(previous.1.clone()),
             ..query.clone()
@@ -1124,7 +1124,7 @@ async fn activity_of(
 
     let (rows, truncated, window) = super::activity::index_of(&pages, &pr_pages);
     let (earlier, earlier_truncated) = super::activity::pull_requests_by_gear(&previous_pages);
-    let pr_dto = |pr: crate::insight::port::PullRequestTotals| GearPullRequestsDto {
+    let pr_dto = |pr: studio_kit_ports::delivery::PullRequestTotals| GearPullRequestsDto {
         open: pr.open,
         merged: pr.merged,
         closed: pr.closed,

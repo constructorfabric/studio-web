@@ -77,6 +77,11 @@ export class DomainModelApiService extends BaseApiService {
     ({ projectId }) => `${PROJECT_MODEL}?${project(projectId)}`
   );
 
+  /** Where the running or last build stands, without the model: what a screen polls while one runs. */
+  readonly buildState = this.protocol(RestEndpointProtocol).queryWith<SpecModelBuild, { projectId: string }>(
+    ({ projectId }) => `${PROJECT_MODEL}/build?${project(projectId)}`
+  );
+
   readonly buildEstimate = this.protocol(RestEndpointProtocol).queryWith<
     SpecModelBuildEstimate,
     { projectId: string; path?: string }

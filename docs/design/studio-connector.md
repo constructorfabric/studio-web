@@ -394,7 +394,8 @@ the providers it links.
 `plugin.rs`, one gear per provider, each in a child module because two gears
 in one module that both depend on `types_registry` emit the same alias and
 fail to compile: `github-connector-plugin`, `gitlab-connector-plugin`,
-`bitbucket-connector-plugin`, `gitea-connector-plugin`, `slack-connector-plugin`,
+`bitbucket-connector-plugin`, `gitea-connector-plugin` (the Gitea kit's, from
+`kits/gitea/backend/gitea/plugin/`, ADR-0090 §1), `slack-connector-plugin`,
 `slack-webhook-connector-plugin`, `zulip-connector-plugin`,
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
 `discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,
@@ -410,7 +411,10 @@ ADR-0079): it implements `ConnectorDriver`, registers it with
 `register_driver` and submits its instance id as a `DriverSlot`, which this
 gear looks for beside its own. The model providers' drivers
 (`anthropic-connector-plugin`, `openai-connector-plugin`) are the assistant
-kit's, in `llm_proxy/`; they have no account endpoint, so their `test()` lists
+kit's, in its own crate (`kits/assistant/backend/`): it reaches this gear
+through `studio_kit_ports::connectors` (a `ProviderDriver`, registered with
+`register_drivers`, which `plugin.rs` answers as one of its own drivers; a
+member's AI connection keys through `ModelKeys`). They have no account endpoint, so their `test()` lists
 models and reports what the key can reach. Every driver also describes the
 form a connection is made with (`form_fields`, `holder`, `holder_fixed`),
 which `GET /providers` returns as `fields`, `holder` and `holder_fixed`, so a
@@ -546,14 +550,15 @@ implements these today.
 | `cpt-studio-component-tasks` | `TaskQueue`, `sdk::register` | The `connector.graph_sync` run |
 | `graph_storage` | `GraphStorageClientV1`, resolved in the REST phase | The import's destination |
 | `cpt-studio-component-user` | `PersonResolver`, `AliasResolver` (scope `IDENTITY_INSTANCE_ID`) | The personal-connection edit guard; contributor aliases |
-| `cpt-studio-component-llm-proxy` | `llm_proxy::port::ModelProviders`, resolved when a key is tested | The Anthropic and OpenAI drivers' key test (ADR-0039) |
+| `cpt-studio-component-llm-proxy` | `studio_kit_ports::models::ModelProviders`, resolved when a key is tested | The Anthropic and OpenAI drivers' key test (ADR-0039) |
 | `cpt-studio-component-organizations` | `organizations::sdk::organization_of` | The organization a use of a connection is for (`cpt-studio-constraint-connector-own-connections`) |
 
 There is one `ConnectorService` in the process: this gear builds it at `init`
 and publishes it on the ClientHub. `cpt-studio-component-components-catalog`,
-`cpt-studio-component-product`, `cpt-studio-component-user`, the reports gear
-and `git_proxy` (catalogue reads only) hold a `connectors::sdk::Connectors`
-handle and resolve it per use. A gear that reads or writes a repository opens
+`cpt-studio-component-product`, `cpt-studio-component-user` and the reports
+gear hold a `connectors::sdk::Connectors` handle and resolve it per use
+(studio-git, the Project Git kit's crate, reads the catalogue through
+`studio_kit_ports::git::ProjectRemotes`). A gear that reads or writes a repository opens
 a `connectors::sdk::Repository`. `cpt-studio-component-artifact-ingest`
 resolves source drivers through `source_driver_ids()` and checks out with
 `connectors::sdk::git_checkout`. Project sources resolve a connection with
@@ -619,6 +624,18 @@ progress), and the `studio-provisioner` admin token in credstore. An
 organization's owner asks for its space; a platform administrator may create
 one for any organization, owned or not, approved at once (ADR-0087
 Amendment 1), from Admin › Git spaces or `git_space_request`.
+
+Since ADR-0090 phase 2 the space itself is a kit's: this gear keeps the
+routes (`/studio-connector/v1/git-space*`), the `git_space_*` MCP tools, the
+Inbox item and the catalogue the space's connection is written to, and asks
+`studio_kit_ports::git_space::GitSpaceProvider` on the ClientHub for
+everything else. The Gitea kit (`kits/gitea/`) provides it: the ledger,
+provisioning through Gitea's admin API, and the seed of the installation Git
+from the deployment's Secret, all written through this gear's catalogue and
+identity, so the ledger row, the task type and the credstore keys are the
+ones ADR-0087 made. Without a provider (the kit switched off) the status
+answers `available: false`; where the kit does not apply to an organization
+the status says so too and a request is refused with `KIT_NOT_INSTALLED`.
 
 ### 3.8 Deployment Topology
 

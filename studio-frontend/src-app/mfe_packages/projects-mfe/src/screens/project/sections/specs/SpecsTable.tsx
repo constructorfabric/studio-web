@@ -238,6 +238,7 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
         <GridFooter
           parts={[
             t.count('footer_of', footer.total, { shown: snapshot.shown.length }),
+            footer.history > 0 && t.count('footer_history', footer.history),
             footer.findings !== null && t.count('footer_findings', footer.findings),
             projectName,
           ]}

@@ -182,8 +182,8 @@ op-id-verb	PUT /studio-user/v1/users/{user_id}/memberships/{org_id}
 # Rule A3. The path is built from a variable, so no client can be
 # generated from it and this file cannot name the operation precisely.
 path-literal	GET <dynamic@src/studio_session/rest.rs>
+path-literal	POST <dynamic@../kits/ide/backend/src/rest.rs>
 path-literal	POST <dynamic@src/studio_session/rest.rs>
-path-literal	POST <dynamic@src/studio_theia/rest.rs>
 
 # --- scope-in-path (77) ---------------------------------------------------
 # Rule C. The scope is a path segment, so the same thought needs one

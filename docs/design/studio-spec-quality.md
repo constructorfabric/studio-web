@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-spec-quality`. The
 product-level view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/spec_quality/`](../../studio-backend/src/spec_quality/).
+[`kits/project-specs/backend/`](../../kits/project-specs/backend/).
 
 ## Table of Contents
 
@@ -310,4 +310,4 @@ covers how recorded findings reach the editor.
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md)
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/spec_quality/`](../../studio-backend/src/spec_quality/)
+- **Code**: [`kits/project-specs/backend/`](../../kits/project-specs/backend/)

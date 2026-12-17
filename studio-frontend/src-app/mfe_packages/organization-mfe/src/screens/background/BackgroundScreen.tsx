@@ -21,7 +21,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiRegistry, useSharedProperty, FRONTX_SHARED_PROPERTY_LANGUAGE } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@gears-frontx/ui-kit';
 import {
-  isRunEvent,
+  isRunTransition,
   screenView,
   useOrganization,
   usePollWhileVisible,
@@ -203,7 +203,9 @@ export const BackgroundScreen: React.FC = () => {
     };
   }, [api, linkedId, organizationId, tick]);
 
-  useStudioEventRefresh(isRunEvent, refresh);
+  // A run queued, started or ended — not each of its progress reports: the
+  // poll below keeps a running run's phase fresh while one is on screen.
+  useStudioEventRefresh(isRunTransition, refresh);
 
   const live =
     !!page?.items.some((r) => r.state === 'queued' || r.state === 'running') || (!!linked && !finished(linked));

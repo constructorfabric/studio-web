@@ -360,3 +360,15 @@ fn an_unreadable_config_is_a_reason_not_no_sources() {
         "the reason says what failed: {reason}"
     );
 }
+
+/// What Studio's Git remote (the Project Git kit) tells `git` about a source
+/// whose connection is held outside the project's organization.
+#[test]
+fn a_source_held_outside_the_organization_says_whose_and_what_to_do() {
+    use studio_kit_ports::git::ProjectRemotes as _;
+    let remotes = HubProjectSources(std::sync::Arc::new(toolkit::client_hub::ClientHub::new()));
+    let text = remotes.not_owned_text(Uuid::from_u128(1));
+    assert!(text.starts_with("CONNECTION_NOT_OWNED"), "{text}");
+    assert!(text.contains("the platform's root"), "{text}");
+    assert!(text.contains("organization-scope connection of your own"));
+}

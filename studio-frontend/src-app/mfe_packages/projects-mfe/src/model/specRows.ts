@@ -236,6 +236,11 @@ export interface SpecsFooter {
   total: number;
   /** Their findings, summed; `null` while the verdicts could not be read. */
   findings: number | null;
+  /**
+   * Of `total`, the rows an OpenSpec archive keeps as history: listed, never
+   * counted as specs anywhere else, so the footer tells them apart.
+   */
+  history: number;
 }
 
 export function specsFooter(
@@ -252,6 +257,7 @@ export function specsFooter(
           0
         )
       : null,
+    history: listed.filter((row) => row.type?.history === true).length,
   };
 }
 

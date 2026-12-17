@@ -551,9 +551,10 @@ ADR-0070's phases:
   the same treatment at type and field level (`core_layer`), with a one-way
   migration and its equality check; kit types' entity attributes remain
   (#1032, with #1000).
-- Dormant is a mark only: the domain model does not yet refuse writes
-  (`DOMAIN_TYPE_DORMANT`) or hide a dormant type from members
-  (`DOMAIN_TYPE_NOT_INSTALLED`), and screens are not told.
+- The domain model's object routes refuse a write to a dormant type
+  (`DOMAIN_TYPE_DORMANT`) and answer `DOMAIN_TYPE_NOT_INSTALLED` for one whose
+  kit is gone (#1033); the same refusal across every gear and MCP tool, and
+  screens told, wait for the layered model (ADR-0070 Amendment 1, #1203).
 - A field a kit added to another type, or that an upgrade drops, is taken out
   of the model (its values stay in the objects' payloads) rather than kept
   dormant; only the fields of a kept kit type stay, marked.
@@ -575,8 +576,14 @@ organization's Workspaces tree, and moved on the project's Overview. The
 `phases` tab it once brought listed the `phase` type's objects, which nothing
 writes; an organization's model that still carries it loses it at its next
 reconciliation. Until kit functions run in Studio's function runtime
-(ADR-0068 §9), its function is compiled in (`src/project_lifecycle`, served
-on this gear through the kit-runtime port, `kit_registry/runtime.rs`):
+(ADR-0068 §9), its function is compiled in: the kit lives in
+`kits/project-lifecycle/` (#1201), its `kit.json` and its function as the
+crate `project-lifecycle-kit` (`kits/project-lifecycle/backend/`, on
+`studio-kit-ports` only), served on this gear through the kit-runtime port
+(`studio_kit_ports::runtime`, answered by `kit_registry/runtime.rs`). It
+reads a project's object through `KitObjects`, every project's phase in an
+organization through `KitObjects::projects_where`, and registers the
+`ProjectPhases` port (`studio_kit_ports::project`) the rollups read:
 
 | Method | Path | Who |
 | --- | --- | --- |
@@ -741,12 +748,17 @@ carry a frame entry, reuse an extension id, a route or a GTS package
 (`vendor.package`) a built-in screen has, or redefine a schema the type system
 already knows (its own unchanged schemas survive an upgrade); its extensions' `presentation.kit` is always its own slug.
 Nor may it be built against another major (for 0.x, another minor) of a
-module the shell shares with it (`kitSharedModules.json`: React, the
-`@gears-frontx/*` runtime, react-query, redux; #1155): `scripts/kit-pack.mjs`
+module the shell shares with it, outside the shell SDK's shared-dependency
+contract (`studio-frontend/src-app/mfe_packages/shell-sdk/contract.js`:
+React, the `@gears-frontx/*` runtime, react-query, redux, each with the
+range of versions admitted; #1155): `scripts/kit-pack.mjs`
 records `kit_shared: {module: version}` in the packed `kit.json` and at the
 top of each bundle's `mfe-manifest.json`, which reaches the shell as the
 package's `config`; the shell holds it against the versions it was built with
-(`mfe/kitShared.ts`). A package that records nothing is not checked. A
+and against the contract's ranges (`mfe/kitShared.ts`); the pack refuses
+such a bundle already, and `scripts/shared-contract.test.mjs` keeps this
+repository's own MFEs inside the contract. A package that records nothing is
+not checked. A
 package refused, not readable, or whose screen does not mount is a tile above
 the screen that the person can dismiss; the rest of the shell goes on.
 
@@ -891,16 +903,21 @@ no model, so `MODEL_KIT_NOT_FOR_PROJECT` does not apply); a platform
 administrator may make it a base kit for everyone, and removing that record
 leaves nothing marked removed. It needs no other kit; its screen's links into
 Infrastructure and Releases lead nowhere when those base kits are removed.
-Its compiled-in `kit.json` is `kit_registry/builtin/constructor-research.kit.json`.
+Its folder is `kits/constructor-research/` (#1201): its compiled-in
+`kit.json`, and its backend, the crate `constructor-research-kit`
+(`backend/`), which is the Research emulator (`studio-backend
+research-emulator`, brought through the command-line port
+`studio_kit_ports::cli::CliCommand`). Its Studio side, the Research client
+and routes, is still studio-environments'.
 
 **What it brings** (`GET /studio-kits/v1/catalog/constructor-research`):
 
 | Part | What | Where |
 |---|---|---|
-| tab | Organization › Constructor Research (`/constructor-research`): the member's own sign-in, the steps sign in → connect a Research project → build and deploy from Releases, and each Research environment with its project and hardware, Test, Change and what each project runs there (status, logs, address) | `infrastructure-mfe`, second entry `./researchLifecycle` |
-| function | the gate: studio-environments asks studio-kits (`KitPresence`) before it adds or changes a Research environment, lists a connection's Research projects or hardware, or starts a build, deploy or rollback to Research; without the kit, 400 `failed_precondition` `KIT_NOT_INSTALLED` naming the kit, studio-kits' one shared answer (ADR-0071 §4) | `environments/service.rs` `require_research_kit` → `kit_registry::port::require_kit` |
+| tab | Organization › Constructor Research (`/constructor-research`): the member's own sign-in, the steps sign in → connect a Research project → build and deploy from Releases, and each Research environment with its project and hardware, Test, Change and what each project runs there (status, logs, address) | `infrastructure-mfe` (the delivery kit's package, `kits/delivery/mfe`), second entry `./researchLifecycle` |
+| function | the gate: studio-environments asks studio-kits (`KitGate`, `studio_kit_ports::claims`) before it adds or changes a Research environment, lists a connection's Research projects or hardware, or starts a build, deploy or rollback to Research; without the kit, 400 `failed_precondition` `KIT_NOT_INSTALLED` naming the kit, studio-kits' one shared answer (ADR-0071 §4) | `kits/delivery/backend/environments/service.rs` `require_research_kit` → `KitGate::require`, which studio-kits answers with `kit_registry::port::require_kit` |
 | inbox-source | `deploy-failed` and `sign-in-expires`, both of kind `endpoint` (§3.11) | `GET /studio-environments/v1/research/inbox/deploys`, `…/research/inbox/sign-in` |
-| mcp-tool | `research_projects`, `research_hardware`; the build and deploy themselves are `build_start` and `deploy_request` on a Research environment | `environments/mcp.rs` |
+| mcp-tool | `research_projects`, `research_hardware`, `research_environment_create`, `research_environment_update`, `research_environment_test`; the build and deploy themselves are `build_start` and `deploy_request` on a Research environment | `kits/delivery/backend/environments/mcp.rs` |
 | permissions | the routes its screen and its Inbox sources call (`kit.json`) | |
 
 **Where the gate looks.** A request about a project -- a build, a deploy, a
@@ -1165,28 +1182,96 @@ for a digest until #1159. Three additions make that usable:
   Otherwise it is refused (`KIT_NOT_IN_EDITION`), not listed and not loaded.
 - **The kit API** (#1155): `kit_api` in `kit.json`, against the backend's
   `KIT_API`. `scripts/kit-sdk-pack.mjs` writes the SDK a kit builds against:
-  `mfe-shared`, the build plugin, and `kit-sdk.json` with the shared modules'
-  versions. A tag `shell-sdk-v<version>` publishes both packages to GitHub
-  Packages as `@constructorfabric/studio-mfe-shared` and
-  `@constructorfabric/studio-frontx-template-shell`, which a kit names by
-  npm alias under their usual names (`.github/workflows/shell-sdk-publish.yml`).
+  `mfe-shared`, `shell-sdk` (the shared-dependency contract, the `studio`
+  range, build and test helpers), the build plugin, and `kit-sdk.json` with
+  the shared modules' versions and ranges. A tag `shell-sdk-v<version>`,
+  cut by CI when main's `shell-sdk/package.json` version has none
+  (`.github/workflows/release-tags.yml`), publishes the packages to GitHub Packages as
+  `@constructorfabric/studio-mfe-shared`, `@constructorfabric/studio-shell-sdk`
+  and `@constructorfabric/studio-frontx-template-shell`, which a kit names by
+  npm alias under their usual names (`.github/workflows/shell-sdk-publish.yml`),
+  versioned by the shell SDK's policy (its README.md).
 - **The Studio range** (#1200): `studio` in `kit.json`, a semver range held
   against the backend's version (`manifest::STUDIO_VERSION`). A shelf kit
   outside it is not added, not installed, offers no project type and shows
   no screens (`KIT_STUDIO_INCOMPATIBLE`); none named runs in every Studio.
+  It is held again at load, so a kit installed while its range admitted
+  Studio, and that no longer does after an upgrade, stays installed but
+  dormant: `GET /studio-kits/v1/mfe-manifests` lists each of its packages
+  with no `config` and the refusal as its `error`, its files are not
+  served, and the shell shows that reason as the package's tile in place of
+  its screen (§3.12). The shell checks too: `kit-pack.mjs` writes the range
+  at the top of each bundle's `mfe-manifest.json` (`kit_studio`), and
+  `src-app/app/mfe/kitStudio.ts` holds it against the Studio version the
+  shell was built with (studio-backend's `Cargo.toml`), with the same
+  message. A linked kit crate (below) whose range does not admit the
+  Studio it is built into does not run, whatever `vendor.studio.kits` says,
+  and the start says so in the log.
 - **The backend's ports by git tag** (#1200): a kit's gears are a crate that
   depends on `studio-kit-ports` and external crates only (ADR-0079 step 6;
   `kits/vendor-code/backend`, `kits/spec-graph/backend`, `kits/mna/backend`,
-  `kits/dependency-map/backend`;
+  `kits/dependency-map/backend`, `kits/project-lifecycle/backend`,
+  `kits/constructor-research/backend`,
+  `kits/assistant/backend` (studio-llm-proxy and the model providers' drivers,
+  through the model-provider, connector-driver and cost-metering ports),
+  `kits/gears-matcher/backend` (the Studio
+  side of the gears-matcher service, the id mapping so far),
+  `kits/insight/backend` (studio-insight: it answers the core's repository
+  metrics port, `metrics`, and the component delivery port the components
+  catalogue reads, `delivery`, and puts the installation's API gate on its
+  router through `gate`), `kits/project-specs/backend` (studio-spec-quality,
+  the Specs kit's detectors: studio-documents, still the core crate's, queues
+  a batch and its runs record through `spec_quality`),
+  `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21),
+  `kits/ide/backend` (studio-theia, the IDE kit),
+  `kits/project-git/backend` (studio-git, the Project Git kit);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
-  released as a tag of this repository, `studio-kit-ports-v<version>`
-  (`.github/workflows/studio-kit-ports-release.yml`, the crate's
+  released as a tag of this repository, `studio-kit-ports-v<version>`, cut
+  by CI when main's crate version has none
+  (`.github/workflows/release-tags.yml`,
+  `.github/workflows/studio-kit-ports-release.yml`, the crate's
   `CHANGELOG.md`), and a kit's repository names it by that tag. A kit's
   backend still runs only at platform level, linked into Studio's build
   (ADR-0077 is the gear beside Studio); the ports take a caller and a
   project, not a layer, so a layered kit model (ADR-0070) fits them.
+- **A kit crate by git tag** (#1200): studio-backend links every dependency
+  named `*-kit` in its `Cargo.toml`, a path under `kits/` or a kit in its
+  own repository pinned to a tag
+  (`partner-kit = { git = "…", tag = "partner-kit-v1.2.0" }`): `build.rs`
+  reads them (`build/kit_crates.rs`) and writes one `use` each, which
+  `src/registered_gears.rs` includes. The crate registers its own
+  `kit.json` (`studio_kit_ports::composition::LinkedKit`, as `mna-kit`
+  does), which the registry reads as a built-in kit's after the ones it
+  compiles in (`manifest::with_linked`), and its gears (`KitGear`). From
+  then on it is a built-in kit: listed, installed by default unless
+  `opt_in`, and switched by `vendor.studio.kits` (edition, `enabled`,
+  `disabled`) at start, with no rebuild. Which kits are compiled in is the
+  build's (`Cargo.toml` and `Cargo.lock`); which of them run is the
+  deployment's. The kit names `studio-kit-ports` by this repository's tag;
+  studio-backend patches that source to its own copy
+  (`[patch."https://github.com/constructorfabric/studio-web"]`, added with
+  the first such kit), so both register into the same tables, and a kit
+  built against an incompatible ports release fails the build. A git
+  dependency is fetched by cargo, so the CI runner and the docker build
+  (`Dockerfile.src`'s cargo-chef cook) need network access to the kit's
+  repository, and a credential for a private one
+  (`CARGO_NET_GIT_FETCH_WITH_CLI=true` with a token). Open: such a kit's
+  screens. Its MFE is not in the portal's build, so it comes from the
+  kit's `kit-dist` branch, which today means a shelf kit of the same slug,
+  which the one-slug rule refuses.
+- **The domain-model port** (#1200, `studio_kit_ports::model`, on the
+  ClientHub, filled by studio-kits in `kit_registry/model_port.rs`): a kit
+  reads an organization's effective model with every type and property
+  marked by its layer (the core's, or a kit's at a version), and
+  contributes its own layer (`KitLayer`, its `kit.json` `model`). Only the
+  layer of the version the kit is installed at, exactly as that version's
+  manifest records it, is brought in (`KIT_LAYER_MISMATCH` otherwise), so a
+  kit cannot change what an administrator installed. Today the layers are
+  read from the marks of the one stored model (§3.10); when ADR-0070 stores
+  them apart, only the core's side of the port changes. Its MCP tools a kit
+  registers through the MCP port (`mcp::ToolSet`, `mcp::Instruction`).
 
 The guide is `docs/kits-in-their-own-repository.md`.
 
@@ -1242,6 +1327,135 @@ Product page's Gears composition overview stays `project-product`'s.
   what is shared. A node's detail says what building it makes and how it is
   built and deployed, and lists its files, environments, infrastructure and
   relations (calls and called by included).
+
+### 3.19 The Gitea kit
+
+ADR-0090 phase 2. `kits/gitea/`: `kit.json` and the gear module `gitea`
+(`backend/gitea/`, declared by `#[path]` in `lib.rs`: a module of
+cf-studio-backend from the kit's folder, `kits_layout`, not a crate of its
+own, because the driver contract and the connection catalogue it writes
+through are not ports yet). A base kit in both editions, at organization
+level, which an organization administrator may remove for that organization
+alone (`organization_removable`). It requires no kit; `vendor-code`
+requires it (ADR-0090 §2), so installing Vendor code where it does not apply
+is refused with `KIT_REQUIRES_KIT`, and removing it where Vendor code applies
+with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
+
+- **The plugin gear** `gitea-connector-plugin` (`plugin/`), registered as a
+  `KitGear` of `gitea`: it does not start where the kit is switched off. It
+  registers the Gitea driver (`driver.rs`, with its CI half) under
+  studio-connector's plugin point, under the plugin id it always had
+  (`connectors::gts::GITEA_INSTANCE_ID`, ADR-0090 §9), and starts Git spaces.
+- **Git spaces behind a port**: `git_space/` is what a Git space is on Gitea
+  (ADR-0087): the ledger row `cf.studio.connector.git_spaces.v1`, the
+  `connector.git_space_provision` task, the Gitea admin calls, the seed of
+  the installation Git from the deployment's Secret. It is published on the
+  ClientHub as `studio_kit_ports::git_space::GitSpaceProvider`. The core's
+  routes (`/studio-connector/v1/git-space*`), MCP tools (`git_space_*`),
+  Inbox item and the Connections and Admin screens stay the core's and ask
+  that port per call: with no provider, or where the provider's kit does not
+  apply to the organization, the status answers `available: false` and a
+  request is refused with `KIT_NOT_INSTALLED`. `studio_kit_ports::git::
+  GitSpaces` (a company's space, for Vendor code) reads the same port.
+- **Gitea Actions**: the kit says which CI it brings
+  (`studio_kit_ports::org::CiKit { ci: "gitea-actions", kit: "gitea" }`), so
+  the organization's `ci` setting (`organizations::ci`) names no kit; a value
+  no linked kit brings is never available.
+- **What the core still names**: the plugin's GTS id and the source-host
+  driver ids (`connectors::source_driver_ids`), as for every source host.
+
+### 3.20 The delivery kit's folder
+
+Builds, releases and environments (slug `delivery`, #1201) lives in
+`kits/delivery/`: its `kit.json` (compiled in by path), its gear
+studio-environments with the Kubernetes connector plugin
+(`backend/environments/`) and the Infrastructure screen, `infrastructure-mfe`
+(`mfe/`, built and tested with the shell SDK). The same gear and package also
+serve the `constructor-research` kit (its Research environments, routes and
+the package's second entry, `./researchLifecycle`) and `project-product`
+(it reads the infra plans); both name them in their own `kit.json`, and the
+gate on Research work is `studio_kit_ports::claims::KitGate`.
+
+The backend is still a module of `cf-studio-backend`, declared from `lib.rs`
+by `#[path]` (`kits_layout`), as `spec-graph` and `vendor-code` were before
+their crates. It already reaches the core's composition, tasks, schedules,
+MCP, metadata types, pagination, organization scope and kit gate through
+`studio_kit_ports`. What it still names of the core, and so what keeps it
+from being a crate of its own, is the next step's list: the build records and
+product checkout (`artifact_ingest::port`), the connectors (`Connectors`,
+driver holders, `git_checkout`, the Research API), the product's
+description and gear configurations (`product::port`, `product::sdk`), a
+project's sources and path (`project_sources`, `project_path`), metadata
+documents and the tenant sweep (`model_metadata`, `model_sweep`), the
+organization scope extractor and membership (`org_scope::OrgCtx`,
+`studio_session`), the organization and user ports (`organizations`,
+`user_profile`), the catalogue's variables (`components_catalog::port`), and
+small helpers (`plural`, `ttl_cache`, `idempotency`).
+
+### 3.21 The Costs kit out of the core
+
+Issue #1201 (wave 3 of #1197). `kits/org-costs/`: `kit.json`, the
+`studio-usage` gear (`backend/`, the crate `org-costs-kit`) and `costs-mfe`
+(`mfe/`, Organization › Costs). The design of the gear itself is
+[`studio-usage.md`](studio-usage.md).
+
+- **What stays in the core.** Metering is the metering port's
+  (`studio_kit_ports::metering`, re-exported by the core's `crate::metering`):
+  studio-llm-proxy (the assistant kit's crate) records every model call and
+  studio-session every session window through its `Usage` handle, which looks
+  the recorder up on the ClientHub per record and records nothing when no kit
+  registered one. The vocabulary (`UsageRecord`, `Payer`, `Source`,
+  `TokenCounts`, `Runtime`, `SESSION_ITEM`) and the `UsageRecorder` trait are
+  the same port's, so switching Costs off keeps the core starting and its
+  gears metering into nothing. The `cost.view` and
+  `cost.manage` privileges and the two metadata types in `config/*.yaml`
+  stay core configuration.
+- **What the kit uses of the core**, all through `studio-kit-ports` 0.2.0:
+  `metering` (the recorder it registers, the `CostMeter` the metrics board
+  reads), `overview` (the Spend block, `OverviewBlock`; moved out of
+  `organizations::blocks`, which re-exports it), `org` (`ProjectsOf` for the
+  organization's tree, `OrgAuthority` for `cost.view` and `cost.manage`,
+  `acting_in`), `records` (the price list and the budgets kept as domain
+  objects through `records::client_for`, their types declared by
+  `ModelKinds`), `access::GearHeldMetadata`, `claims::RouteClaims` and
+  `composition`. Whether the caller reaches an `?organization_id=` it names
+  the gear asks account-management itself (`org_scope.rs`), as the core's
+  `org_scope` does.
+- **Not carried over**: the installation-wide Construct Browser check
+  (`studio_session::gate_api`) is not called by the kit crate, as
+  vendor-code's is not; the check is a layer every later core gear puts on
+  the shared router.
+
+### 3.22 The Reports kit, partly out of the core
+
+Issue #1201. `kits/org-reports/` holds the kit's `kit.json` and its screen,
+`reports-mfe` (`mfe/`, Organization › Reports, built and tested with the
+shell SDK). Its gear, studio-reports, is still the core crate's module
+`src/reports` (listed in `assembly::core_kit_tests::KIT_GEARS`), because the
+core reaches it through more than the ports have yet. A crate of its own
+needs, beyond what the Costs kit added:
+
+- the components catalogue's roadmap board, as a port: `RoadmapCatalog`,
+  `unread_boards`, the board's card and readiness reading
+  (`components_catalog::{port, sdk, roadmap}`), which the Components kit
+  fills;
+- the scheduler for the hourly refresh (`studio_kit_ports::tasks::Schedules`
+  is there since the delivery kit, §3.20; the reports gear still names the
+  core's `scheduler::port`);
+- organization-level domain objects (`domain_model::port::DomainObjects`,
+  `OwnedObject`, `StoredObject`, `TypeNeed`) for the report sources, with
+  the graph-storage store they move from (`graph_error`, `gts_inventory`,
+  `artifact_ingest::sdk::without_nul`) and `model_metadata::keeps_in_model`;
+- the people directory (`user_profile::AliasResolver`,
+  `OrganizationRoster`) for the plan's people links;
+- the GitHub connection's file read (`connectors::sdk::Connectors`) for the
+  plan file;
+- `idempotency` (the refresh's key) and `org_scope` (as the Costs kit
+  answers it in its own crate).
+
+The tasks port (`studio_kit_ports::tasks`) and the claimed-route check are
+there already. Switching the kit off already keeps the core starting: the
+gear stands down (`composition::stands_down`).
 
 ## 4. Additional context
 

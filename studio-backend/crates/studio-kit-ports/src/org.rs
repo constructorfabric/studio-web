@@ -1,4 +1,7 @@
-//! A caller acting in an organization other than its home.
+//! A caller acting in an organization other than its home, and what a kit's
+//! gear may ask of an organization: whether it is a vendor, its directory,
+//! its projects ([`ProjectsOf`]) and who may administer it
+//! ([`OrgAuthority`]).
 
 use toolkit_security::{SecurityContext, SecurityContextBuildError};
 use uuid::Uuid;
@@ -68,4 +71,100 @@ pub trait OrganizationDirectory: Send + Sync {
     /// Whether the caller is an owner of organization `org` (or a platform
     /// administrator).
     async fn is_owner(&self, ctx: &SecurityContext, org: Uuid) -> bool;
+}
+
+/// An organization's CI (ADR-0090 §3, §4) as a kit's gear starts a build
+/// configuration from it. Filled by the core's studio-organizations.
+#[async_trait::async_trait]
+pub trait OrganizationCi: Send + Sync {
+    /// The ADR-0089 `build_on` kind a project's build configuration starts
+    /// from where `tenant` is (an organization, or a workspace or project
+    /// under one), read as the caller: `environment` for Studio's own CI,
+    /// `ci` (the repository's CI) for Gitea Actions. The organization's
+    /// choice in force: one whose kit no longer applies reads as Studio's.
+    /// `None` when the caller does not reach an organization there.
+    async fn build_on_default(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> anyhow::Result<Option<String>>;
+}
+
+/// A CI an organization may choose besides Studio's own (ADR-0090 §3),
+/// contributed by the kit that brings it, from the kit's own module:
+/// `inventory::submit! { CiKit { ci: "gitea-actions", kit: "gitea" } }`. The
+/// core names the value; which kit must apply to the organization for it is
+/// the kit's word, so the core names no kit.
+pub struct CiKit {
+    /// The value, as the organization's `ci` setting spells it.
+    pub ci: &'static str,
+    /// The slug of the kit that must apply to the organization.
+    pub kit: &'static str,
+}
+
+inventory::collect!(CiKit);
+
+/// The kit CI `ci` needs, as the kit that brings it said; `None` when no
+/// linked kit brings it.
+pub fn ci_kit(ci: &str) -> Option<&'static str> {
+    inventory::iter::<CiKit>
+        .into_iter()
+        .find(|c| c.ci == ci)
+        .map(|c| c.kit)
+}
+
+/// One project of an organization, with the workspace it sits in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgProject {
+    pub id: Uuid,
+    pub name: String,
+    pub workspace_id: Uuid,
+    pub workspace_name: String,
+}
+
+/// An organization's projects (ADR-0041 §1), walked by the core's
+/// studio-organizations and nowhere else, published on the ClientHub
+/// (`hub.get::<dyn ProjectsOf>()`).
+#[async_trait::async_trait]
+pub trait ProjectsOf: Send + Sync {
+    /// Every project tenant of the organization `org`, with its workspace, in
+    /// tree order. An error when the tree could not be listed: "none" is an
+    /// answer, "could not tell" is not one.
+    async fn projects_of(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+    ) -> anyhow::Result<Vec<OrgProject>>;
+}
+
+/// The ClientHub scope [`OrgAuthority`] is published under
+/// (`hub.get_scoped::<dyn OrgAuthority>(&ClientScope::gts_id(IDENTITY_INSTANCE_ID))`).
+pub const IDENTITY_INSTANCE_ID: &str = "cf.studio._.user_identity.v1~";
+
+/// May the caller administer an organization: is one privilege theirs to use?
+///
+/// The administrative half of ADR-0019 §3, published by the core's
+/// studio-user so a gear other than that one asks the same question the same
+/// way, rather than re-deriving it from the access config and drifting from
+/// it: the platform administrator, the organization's owner on any model, and
+/// a holder of the privilege on the roles model.
+///
+/// Never the PDP's to answer. On the `tenant` model its clamp admits every
+/// member, which is the widening this exists to prevent.
+#[async_trait::async_trait]
+pub trait OrgAuthority: Send + Sync + 'static {
+    async fn may_administer(&self, ctx: &SecurityContext, org_id: Uuid, privilege: &str) -> bool;
+
+    /// May the caller dispose of an organization -- delete it, or hand it
+    /// over? Its owner, or a platform administrator; never a privilege
+    /// (ADR-0019 §2).
+    async fn may_dispose(&self, ctx: &SecurityContext, org_id: Uuid) -> bool;
+
+    /// May the caller use what one member privilege names (`session.open`,
+    /// `document.edit`) in an organization? On the roles model the privilege
+    /// is needed, as for [`Self::may_administer`]; on the `tenant` model,
+    /// which has no roles to hold it by, every active member may (ADR-0082).
+    async fn may_use(&self, ctx: &SecurityContext, org_id: Uuid, privilege: &str) -> bool {
+        self.may_administer(ctx, org_id, privilege).await
+    }
 }

@@ -72,5 +72,13 @@
   "holds_workspaces_many": "{count} воркспейсов",
   "holds_projects_one": "{count} проект",
   "holds_projects_few": "{count} проекта",
-  "holds_projects_many": "{count} проектов"
+  "holds_projects_many": "{count} проектов",
+  "ci": "CI",
+  "ci_about": "Где выполняются сборки и пайплайны организации. Сборка проекта начинается с этого выбора, пока участники проекта не выберут другое.",
+  "ci_only_studio": "Сборки выполняются в собственном CI Studio. Другой CI можно выбрать, когда его принесёт кит для этой организации (Gitea Actions приходит с китом Gitea).",
+  "ci_studio": "CI Studio",
+  "ci_gitea_actions": "Gitea Actions",
+  "ci_use": "Использовать {ci}",
+  "ci_needs_kit": "Нужен кит {kit}, а он не установлен для этой организации",
+  "ci_kept": "Выбран {ci}, но его кит больше не установлен: пока его нет, сборки выполняются в CI Studio."
 }

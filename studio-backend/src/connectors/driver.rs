@@ -31,105 +31,9 @@ pub fn platform_auth(options: &std::collections::BTreeMap<String, String>) -> bo
         .is_some_and(|v| v == "true")
 }
 
-/// Everything a driver needs to reach an installation. Assembled per call by
-/// the service from the stored connection plus the credstore secret; drivers
-/// never see the catalogue and never cache credentials.
-#[derive(Debug, Clone)]
-pub struct ConnectionAuth {
-    /// Installation root, e.g. `https://gitlab.constr.dev` or
-    /// `https://api.github.com`. Trailing slashes are tolerated.
-    pub base_url: String,
-    /// Personal access token.
-    pub token: String,
-}
-
-impl ConnectionAuth {
-    /// `base_url` without trailing slashes, for safe path concatenation.
-    pub fn root(&self) -> &str {
-        self.base_url.trim_end_matches('/')
-    }
-}
-
-/// What a provider is for. Decides which affordances the UI offers: only a
-/// source host can be browsed for repositories, only a notification target
-/// can be posted to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConnectorCategory {
-    /// Git hosting — repositories can be listed and attached to a workspace.
-    SourceCode,
-    /// Model provider — the credential is handed to agents, nothing to browse.
-    Ai,
-    /// Chat platform — Studio posts messages into it. Nothing is read back:
-    /// the credential is an egress, not a source.
-    Notification,
-    /// A Kubernetes cluster products are deployed into (ADR-0043). Nothing to
-    /// browse: an organization's environments name it, and only the server
-    /// uses its credential.
-    Cluster,
-    /// A repository of gears a tier's corpus is read from (ADR-0046). The
-    /// connection is the repository itself; the server clones it for the
-    /// Gearbox engine.
-    Gears,
-    /// An OCI registry a product's images and chart are pushed to and its
-    /// clusters pull from (ADR-0048). Nothing to browse: an environment names
-    /// it, and only the server uses its credential.
-    Registry,
-    /// A platform that builds and runs products on hardware it allocates
-    /// (Constructor Research, ADR-0049). Signed in to, or its own key pasted.
-    Compute,
-    /// A service an assembly strategy runs on (ADR-0074, amendment): an
-    /// organization's kit names the strategy, the connection holds the
-    /// service's address and secret. Nothing to browse; only the server uses
-    /// it.
-    Service,
-}
-
-impl ConnectorCategory {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SourceCode => "source_code",
-            Self::Ai => "ai",
-            Self::Notification => "notification",
-            Self::Cluster => "cluster",
-            Self::Registry => "registry",
-            Self::Gears => "gears",
-            Self::Compute => "compute",
-            Self::Service => "service",
-        }
-    }
-}
-
-/// What a credential resolves to, shown after a successful test so a human can
-/// confirm they pasted the one they meant to.
-///
-/// Source hosts answer with a username. Model providers have no account
-/// endpoint at all, so their drivers put a short capability summary here
-/// instead (e.g. how many models the key can see) — the honest maximum the
-/// provider is willing to tell us.
-#[derive(Debug, Clone)]
-pub struct DriverIdentity {
-    pub account: String,
-    pub display_name: Option<String>,
-    /// The account's picture, when the provider serves one with the
-    /// identity (GitLab's `/user` does). Shown beside the account so a
-    /// person recognises it; never fetched by Studio itself.
-    pub avatar_url: Option<String>,
-    /// What else the test looked at, beside the credential working: a
-    /// cluster's rights the bootstrap manifest gives (ADR-0043). Reported,
-    /// never a failed test. Empty for most providers.
-    pub checks: Vec<DriverCheck>,
-}
-
-/// One thing a connection test looked at, and what it found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DriverCheck {
-    /// What was asked, in a sentence's words: `create namespaces`.
-    pub name: String,
-    /// Whether it holds.
-    pub ok: bool,
-    /// Why it does not, or what to do; empty when it holds.
-    pub detail: String,
-}
+pub use studio_kit_ports::connectors::{
+    ConnectionAuth, ConnectorCategory, DriverCheck, DriverIdentity,
+};
 
 /// The credential one call is made with ([`ConnectorDriver::access_token`]).
 pub struct AccessToken {
@@ -630,161 +534,7 @@ pub struct SentMessage {
  * order, of what kind, and who may hold the connection.
  */
 
-/// What kind of input a form field is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FieldKind {
-    /// One line of text.
-    Text,
-    /// A credential: hidden while typed, never shown back.
-    Secret,
-    /// An address.
-    Url,
-    /// One of [`FormField::choices`] (a model gateway's API flavour).
-    Select,
-}
-
-impl FieldKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::Secret => "secret",
-            Self::Url => "url",
-            Self::Select => "select",
-        }
-    }
-}
-
-/// One field of the form a connection is made with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FormField {
-    /// Where the value goes: [`FormField::BASE_URL`], [`FormField::TOKEN`],
-    /// or else the name of one of the connection's options.
-    pub name: String,
-    /// What the field is called above it.
-    pub label: String,
-    pub kind: FieldKind,
-    /// Whether the connection cannot be saved without it.
-    pub required: bool,
-    /// A sentence beside the field; empty when there is none.
-    pub hint: String,
-    /// What the empty field shows.
-    pub placeholder: String,
-    /// A shape the value comes in that a client may help with: `kubeconfig`
-    /// (a file or pasted YAML whose cluster server is the address).
-    pub format: Option<&'static str>,
-    /// A regular expression the whole value matches.
-    pub pattern: Option<&'static str>,
-    pub max_length: Option<u32>,
-    /// A [`FieldKind::Select`]'s choices: value, then label.
-    pub choices: Vec<(String, String)>,
-}
-
-impl FormField {
-    /// The field whose value is the connection's address.
-    pub const BASE_URL: &'static str = "base_url";
-    /// The field whose value is the connection's credential.
-    pub const TOKEN: &'static str = "token";
-
-    fn new(name: &str, label: &str, kind: FieldKind) -> Self {
-        Self {
-            name: name.to_owned(),
-            label: label.to_owned(),
-            kind,
-            required: false,
-            hint: String::new(),
-            placeholder: String::new(),
-            format: None,
-            pattern: None,
-            max_length: None,
-            choices: Vec::new(),
-        }
-    }
-
-    /// The address, offered with the provider's default: required when it
-    /// has none.
-    pub fn base_url(default_base_url: &str) -> Self {
-        Self {
-            required: default_base_url.is_empty(),
-            placeholder: default_base_url.to_owned(),
-            ..Self::new(Self::BASE_URL, "Instance URL", FieldKind::Url)
-        }
-    }
-
-    /// The credential.
-    pub fn token(label: &str, placeholder: &str, required: bool) -> Self {
-        Self {
-            required,
-            placeholder: placeholder.to_owned(),
-            ..Self::new(Self::TOKEN, label, FieldKind::Secret)
-        }
-    }
-
-    /// One of the connection's options.
-    pub fn option(name: &str, label: &str, kind: FieldKind) -> Self {
-        Self::new(name, label, kind)
-    }
-
-    pub fn required(mut self) -> Self {
-        self.required = true;
-        self
-    }
-
-    pub fn hint(mut self, hint: &str) -> Self {
-        self.hint = hint.to_owned();
-        self
-    }
-
-    pub fn placeholder(mut self, placeholder: &str) -> Self {
-        self.placeholder = placeholder.to_owned();
-        self
-    }
-
-    /// A [`FieldKind::Select`]'s choices: value, then label.
-    pub fn choices(mut self, choices: &[(&str, &str)]) -> Self {
-        self.choices = choices
-            .iter()
-            .map(|(value, label)| ((*value).to_owned(), (*label).to_owned()))
-            .collect();
-        self
-    }
-
-    pub fn format(mut self, format: &'static str) -> Self {
-        self.format = Some(format);
-        self
-    }
-
-    pub fn pattern(mut self, pattern: &'static str) -> Self {
-        self.pattern = Some(pattern);
-        self
-    }
-
-    pub fn max_length(mut self, max_length: u32) -> Self {
-        self.max_length = Some(max_length);
-        self
-    }
-}
-
-/// Who may hold a connection of a provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Holder {
-    /// The organization or a person: the form offers both.
-    Any,
-    /// Only the organization uses it (a cluster, a registry, a service): a
-    /// person's own profile does not offer it, and the form starts there.
-    Organization,
-    /// A person's own account (one signed in to): the form starts there.
-    Personal,
-}
-
-impl Holder {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Any => "any",
-            Self::Organization => "organization",
-            Self::Personal => "personal",
-        }
-    }
-}
+pub use studio_kit_ports::connectors::{FieldKind, FormField, Holder};
 
 #[async_trait]
 pub trait ConnectorDriver: Send + Sync + 'static {
@@ -829,16 +579,7 @@ pub trait ConnectorDriver: Send + Sync + 'static {
     /// Label for the credential field: source hosts say "Personal Access
     /// Token", model providers say "API Key".
     fn credential_label(&self) -> &'static str {
-        match self.category() {
-            ConnectorCategory::SourceCode => "Personal Access Token (PAT)",
-            ConnectorCategory::Ai => "API Key",
-            ConnectorCategory::Notification => "Bot Token",
-            ConnectorCategory::Cluster => "Service-account token",
-            ConnectorCategory::Registry => "username:token",
-            ConnectorCategory::Gears => "Read token",
-            ConnectorCategory::Compute => "Signed in",
-            ConnectorCategory::Service => "Shared secret",
-        }
+        self.category().credential_label()
     }
 
     /* ── Signing in (ADR-0049 §1) ──
@@ -1283,6 +1024,26 @@ pub trait ConnectorDriver: Send + Sync + 'static {
     ) -> anyhow::Result<Vec<RemoteWorkflowJob>> {
         let _ = (auth, repo_full_path, run_id);
         Ok(Vec::new())
+    }
+
+    /// The log of one CI job as plain text, by the provider's job id
+    /// ([`RemoteWorkflowJob::id`]). Defaulted to an error: a driver without
+    /// CI has no logs to read.
+    #[allow(
+        dead_code,
+        reason = "read by build_log once a build starts on the repository's CI (ADR-0090 §4, phase 4)"
+    )]
+    async fn workflow_job_log(
+        &self,
+        auth: &ConnectionAuth,
+        repo_full_path: &str,
+        job_id: i64,
+    ) -> anyhow::Result<String> {
+        let _ = (auth, repo_full_path, job_id);
+        Err(anyhow::anyhow!(
+            "{} cannot read CI job logs through this connection",
+            self.display_name()
+        ))
     }
 
     /// Files in one repository as a flat, recursive tree of the given ref (or

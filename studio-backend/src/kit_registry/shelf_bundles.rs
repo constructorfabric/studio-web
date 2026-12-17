@@ -24,7 +24,7 @@ use anyhow::{Result, bail};
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use super::bundles::{BundleFile, BundleSource, MAX_FILE_BYTES, package_name};
+use super::bundles::{BundleFile, BundleSource, MAX_FILE_BYTES, RefusedBundles, package_name};
 use super::installed::{KitInstaller, service_context};
 use super::shelf::KitOrigin;
 
@@ -44,6 +44,9 @@ pub struct PinnedBundles {
     pub holder: Uuid,
     pub origin: KitOrigin,
     pub packages: Vec<String>,
+    /// The packages not served, and why: an installed kit whose `studio`
+    /// range no longer admits this Studio (#1200). `packages` is empty then.
+    pub refused: Option<RefusedBundles>,
 }
 
 /// What the shelf says about a kit at a commit.
@@ -64,23 +67,7 @@ impl ShelfLookup for KitInstaller {
             .shelf_kit_held_at(org, slug, version)
             .await
             .map_err(|r| anyhow::anyhow!("{r:?}"))?;
-        Ok(kit.map(|(holder, k)| PinnedBundles {
-            holder,
-            // A kit of another edition (#1157), or built for other Studio
-            // versions (#1200), shows no screens here.
-            packages: if crate::composition::edition_admits(&k.manifest.editions)
-                && super::manifest::studio_admits(k.manifest.studio.as_deref())
-            {
-                k.manifest
-                    .mfe
-                    .iter()
-                    .filter_map(|p| package_name(p).map(str::to_owned))
-                    .collect()
-            } else {
-                Vec::new()
-            },
-            origin: k.origin,
-        }))
+        Ok(kit.map(|(holder, k)| pinned_bundles(holder, k)))
     }
 
     async fn read(&self, holder: Uuid, origin: &KitOrigin, path: &str) -> Result<Option<Vec<u8>>> {
@@ -88,6 +75,37 @@ impl ShelfLookup for KitInstaller {
             .read_file(&service_context(holder)?, holder, origin, path)
             .await
             .map_err(|r| anyhow::anyhow!("{r:?}"))
+    }
+}
+
+/// What the bundle route serves of shelf kit `k`, held by `holder`.
+pub(super) fn pinned_bundles(holder: Uuid, k: super::shelf::ShelfKit) -> PinnedBundles {
+    let packages: Vec<String> = k
+        .manifest
+        .mfe
+        .iter()
+        .filter_map(|p| package_name(p).map(str::to_owned))
+        .collect();
+    // A kit of another edition (#1157) shows no screens here, and
+    // says nothing: it is not this deployment's. One installed while
+    // its `studio` range admitted this Studio, and no longer does
+    // (#1200), shows none either, and says why in their place.
+    let in_edition = crate::composition::edition_admits(&k.manifest.editions);
+    let refused = super::shelf::studio_refusal_reason(&k.manifest)
+        .filter(|_| in_edition)
+        .map(|reason| RefusedBundles {
+            packages: packages.clone(),
+            reason,
+        });
+    PinnedBundles {
+        holder,
+        packages: if in_edition && refused.is_none() {
+            packages
+        } else {
+            Vec::new()
+        },
+        refused,
+        origin: k.origin,
     }
 }
 
@@ -200,6 +218,18 @@ impl BundleSource for ShelfBundles {
             .await?
             .map(|p| p.packages)
             .unwrap_or_default())
+    }
+
+    async fn refused(
+        &self,
+        org: Uuid,
+        slug: &str,
+        version: &str,
+    ) -> Result<Option<RefusedBundles>> {
+        Ok(self
+            .pinned(org, slug, version)
+            .await?
+            .and_then(|p| p.refused))
     }
 
     async fn read(

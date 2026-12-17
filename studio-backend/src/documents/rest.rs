@@ -1930,9 +1930,9 @@ impl Quality {
 
     /// The model client, for reading documents into the project domain model on the
     /// caller's key.
-    fn models(&self) -> ApiResult<Arc<dyn crate::llm_proxy::port::ModelProviders>> {
+    fn models(&self) -> ApiResult<Arc<dyn studio_kit_ports::models::ModelProviders>> {
         self.hub
-            .get::<dyn crate::llm_proxy::port::ModelProviders>()
+            .get::<dyn studio_kit_ports::models::ModelProviders>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
@@ -2138,7 +2138,7 @@ async fn analyze_project_documents(
             &ctx,
             crate::tasks::sdk::NewRun {
                 tenant: ctx.subject_tenant_id(),
-                task_type: crate::spec_quality::sdk::BATCH_TASK_TYPE,
+                task_type: studio_kit_ports::spec_quality::BATCH_TASK_TYPE,
                 payload,
                 partition_key: None,
                 idempotency_key: idempotency_key.as_deref(),
@@ -3217,32 +3217,17 @@ async fn spec_model_state(
     Vec<super::spec_model::extract::Fact>,
     Vec<super::spec_model::Coverage>,
 )> {
-    // The checkout and the stored extractions are independent reads.
-    let (sources, rows) = tokio::try_join!(
-        service.spec_model_sources(ctx, workspace_id, project_id, reader),
-        service.spec_extractions(ctx, workspace_id, project_id),
-    )
-    .map_err(internal)?;
-    let kept: Vec<super::spec_model::Kept<'_>> = rows
-        .iter()
-        .map(|r| super::spec_model::Kept {
-            path: &r.path,
-            revision: &r.revision,
-            extractor_version: &r.extractor_version,
-            facts: &r.facts,
-            dropped: r.dropped,
-            error: r.error.as_deref(),
-            created_at: r.created_at.unix_timestamp(),
-            source_commit: r.source_commit.as_deref(),
-            source_ref: r.source_ref.as_deref(),
-        })
-        .collect();
-    let (mut facts, mut coverage) = super::spec_model::current(&sources.documents, &kept);
-    // A clone that is gone or could not be written does not empty the model.
-    let (last, kept_coverage) = super::spec_model::last_read(&sources.unread, &kept);
-    facts.extend(last);
-    coverage.extend(kept_coverage);
-    Ok((sources, facts, coverage))
+    // Shared by the concurrent requests of this caller, and kept a few
+    // seconds ([`DocumentsService::spec_model_state`]).
+    let state = service
+        .spec_model_state(ctx, workspace_id, project_id, reader)
+        .await
+        .map_err(internal)?;
+    Ok((
+        state.sources.clone(),
+        state.facts.clone(),
+        state.coverage.clone(),
+    ))
 }
 
 /// The project domain model as read so far.
@@ -3432,7 +3417,7 @@ async fn start_spec_model_build(
             .any(|k| k.id == key)
     {
         return Err(DocumentsError::invalid_argument()
-            .with_constraint(crate::llm_proxy::port::not_offered(key))
+            .with_constraint(studio_kit_ports::models::not_offered(key))
             .create());
     }
     let (sources, _, coverage) =
@@ -3494,8 +3479,8 @@ pub(super) async fn run_spec_model_build(
         Ok(models) => {
             // The key the person chose for this build, every call of it.
             let models = match build::state(project_id).key {
-                Some(key) => Arc::new(crate::llm_proxy::port::OnKey { inner: models, key })
-                    as Arc<dyn crate::llm_proxy::port::ModelProviders>,
+                Some(key) => Arc::new(studio_kit_ports::models::OnKey { inner: models, key })
+                    as Arc<dyn studio_kit_ports::models::ModelProviders>,
                 None => models,
             };
             read_judge_record(
@@ -3521,7 +3506,7 @@ pub(super) async fn run_spec_model_build(
 async fn read_judge_record(
     service: &Arc<DocumentsService>,
     quality: &Quality,
-    models: &Arc<dyn crate::llm_proxy::port::ModelProviders>,
+    models: &Arc<dyn studio_kit_ports::models::ModelProviders>,
     ctx: &SecurityContext,
     workspace_id: Uuid,
     project_id: Uuid,
@@ -3984,7 +3969,7 @@ async fn judged_candidates(
 /// revisions is asked about once. `Err` is why the build stopped.
 async fn judge_new_candidates(
     service: &DocumentsService,
-    models: &Arc<dyn crate::llm_proxy::port::ModelProviders>,
+    models: &Arc<dyn studio_kit_ports::models::ModelProviders>,
     ctx: &SecurityContext,
     workspace_id: Uuid,
     project_id: Uuid,
@@ -6492,12 +6477,12 @@ async fn analyze_review_brief(
     let request = super::brief::request(&doc.path, doc.doc_type.as_deref(), &doc.text, &changes);
     let answer = match models.complete(&ctx, &request).await {
         Ok(a) => a,
-        Err(crate::llm_proxy::port::CompletionError::NoKey(message)) => {
+        Err(studio_kit_ports::models::CompletionError::NoKey(message)) => {
             return Err(DocumentsError::failed_precondition()
                 .with_precondition_violation("provider_key", message, "PROVIDER_KEY_REQUIRED")
                 .create());
         }
-        Err(crate::llm_proxy::port::CompletionError::Failed(e)) => {
+        Err(studio_kit_ports::models::CompletionError::Failed(e)) => {
             return Err(CanonicalError::service_unavailable()
                 .with_detail(format!("the model could not be asked: {e:#}"))
                 .create());
@@ -8899,7 +8884,8 @@ pub struct SpecRowDto {
     /// `some` ("cites no other document") passed its gate and counts nothing.
     pub findings: u32,
     /// Which queues this row is in, out of `not-scanned`, `needs-review`,
-    /// `bound` and `not-documents`.
+    /// `bound`, `history` and `not-documents`. A decided file a spec layout
+    /// keeps as history (an OpenSpec archive) is in `history`, never `bound`.
     ///
     /// Carried per row rather than left to the caller to work out: which queue
     /// a row belongs in is the rule this endpoint exists to own, and a second
@@ -8915,7 +8901,8 @@ pub struct SpecRowDto {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct SpecCountDto {
-    /// `not-scanned`, `needs-review`, `bound`, `not-documents` or `all`.
+    /// `not-scanned`, `needs-review`, `bound`, `history`, `not-documents` or
+    /// `all`. `bound` never counts history.
     pub queue: String,
     pub count: u32,
 }
@@ -8978,6 +8965,10 @@ pub struct PipelineRowDto {
     /// The bindings the scanner only proposed. Shown, and deliberately NOT in
     /// `total`.
     pub proposed: Vec<PipelineEntryDto>,
+    /// Decided bindings a spec layout keeps as history (an OpenSpec archive).
+    /// Shown, and NOT in `bound`, `total` or `valid`: a record of work already
+    /// done is not coverage.
+    pub history: Vec<PipelineEntryDto>,
     /// Nothing of this type and nothing proposed — the only state that
     /// honestly reads "not started".
     pub untouched: bool,
@@ -9285,6 +9276,7 @@ async fn list_spec_pipeline(
             authored: r.authored.into_iter().map(entry_dto).collect(),
             bound: r.bound.into_iter().map(entry_dto).collect(),
             proposed: r.proposed.into_iter().map(entry_dto).collect(),
+            history: r.history.into_iter().map(entry_dto).collect(),
             untouched: r.untouched,
             valid: r.valid,
             total: r.total,
@@ -11939,7 +11931,9 @@ pub fn register_routes(
              WHAT COUNTS AS COVERAGE is the rule to read twice. `bound` is repository files a \
              PERSON decided the type of; `proposed` is files the scanner only thinks are that \
              type. Both are shown, and only `bound` and `authored` are in `total` — folding a \
-             guess in would report coverage the project has not agreed to. `untouched` means \
+             guess in would report coverage the project has not agreed to. `history` is decided \
+             files a spec layout keeps as history (an OpenSpec archive): shown apart and never \
+             in `bound`, `total` or `valid`. `untouched` means \
              nothing of the type exists and nothing has been proposed, which is the only state \
              that honestly reads `not started`.\n\n\
              `valid` counts those of `total` that passed their type's checks. A document nobody \

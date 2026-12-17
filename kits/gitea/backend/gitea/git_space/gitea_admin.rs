@@ -1,0 +1,347 @@
+//! The few calls of Gitea's API a Git space is made with: organizations,
+//! users (admin API), teams and access tokens. Every refusal is an error that
+//! starts `Gitea {status}` and quotes Gitea's own message; a 404 on a read is
+//! `None`. A token never appears in an error or a log line.
+//!
+//! Auth: `Authorization: token <t>` with the provisioning token (an
+//! administrator's, `write:admin`), except for a user's own access tokens,
+//! which Gitea makes only for a caller signed in as that user with a password
+//! (`reqBasicOrRevProxyAuth` on `/users/{username}/tokens`; an admin token
+//! with `Sudo` is refused there).
+
+use reqwest::{Method, StatusCode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::super::driver::instance_root;
+
+/// The scopes of the service user's token: what a project source, a session's
+/// clone and push and a vendor snapshot need in its own organization.
+/// `write:organization` because Gitea checks that category on
+/// `POST /orgs/{org}/repos`; the user is a team member, not an owner, so it
+/// cannot change the organization's settings or teams with it.
+pub const SERVICE_TOKEN_SCOPES: [&str; 3] = ["write:repository", "write:organization", "read:user"];
+
+/// The scopes Studio's provisioning token is minted with at boot.
+pub const PROVISIONER_TOKEN_SCOPES: [&str; 4] = [
+    "write:admin",
+    "write:organization",
+    "write:repository",
+    "read:user",
+];
+
+/// An installation's Gitea, as an administrator reaches it.
+pub struct GiteaAdmin {
+    http: reqwest::Client,
+    root: String,
+    token: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GtOrg {
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GtUser {
+    #[serde(default)]
+    pub full_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GtTeam {
+    pub id: i64,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GtToken {
+    #[serde(default)]
+    sha1: String,
+}
+
+/// The HTTP client the Git space's calls go through.
+pub fn http_client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent("constructor-studio")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(60))
+        .build()?)
+}
+
+/// Gitea's message out of a refusal's body, without echoing anything long.
+fn message(body: &str) -> String {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_owned))
+        .unwrap_or_else(|| body.chars().take(200).collect())
+}
+
+/// Percent-encode one path segment.
+fn seg(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// What a create answered: made, or refused because the name is taken.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Created {
+    Made,
+    Taken,
+}
+
+impl GiteaAdmin {
+    pub fn new(http: reqwest::Client, base_url: &str, token: &str) -> Self {
+        Self {
+            http,
+            root: instance_root(base_url).to_owned(),
+            token: token.to_owned(),
+        }
+    }
+
+    pub fn root(&self) -> &str {
+        &self.root
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}/api/v1{path}", self.root)
+    }
+
+    fn req(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        self.http
+            .request(method, self.url(path))
+            .header("Authorization", format!("token {}", self.token))
+            .header("Accept", "application/json")
+    }
+
+    async fn fail(res: reqwest::Response) -> anyhow::Error {
+        let status = res.status();
+        let body = res.text().await.unwrap_or_default();
+        anyhow::anyhow!("Gitea {status}: {}", message(&body))
+    }
+
+    async fn get<T: for<'de> Deserialize<'de>>(&self, path: &str) -> anyhow::Result<Option<T>> {
+        let res = self.req(Method::GET, path).send().await?;
+        if res.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !res.status().is_success() {
+            return Err(Self::fail(res).await);
+        }
+        Ok(Some(res.json().await?))
+    }
+
+    /// A create: made (2xx), taken (409 or 422: Gitea says a name is in use
+    /// with either, and users and organizations share one namespace), or an
+    /// error.
+    async fn create(&self, path: &str, body: Value) -> anyhow::Result<(Created, Option<Value>)> {
+        let res = self.req(Method::POST, path).json(&body).send().await?;
+        let status = res.status();
+        if status == StatusCode::CONFLICT || status == StatusCode::UNPROCESSABLE_ENTITY {
+            return Ok((Created::Taken, None));
+        }
+        if !status.is_success() {
+            return Err(Self::fail(res).await);
+        }
+        Ok((Created::Made, res.json().await.ok()))
+    }
+
+    pub async fn org(&self, name: &str) -> anyhow::Result<Option<GtOrg>> {
+        self.get(&format!("/orgs/{}", seg(name))).await
+    }
+
+    /// A private organization, owned by the provisioning administrator.
+    pub async fn create_org(
+        &self,
+        name: &str,
+        full_name: &str,
+        description: &str,
+    ) -> anyhow::Result<Created> {
+        let body = json!({
+            "username": name,
+            "full_name": full_name,
+            "description": description,
+            "visibility": "private",
+            "repo_admin_change_team_access": false,
+        });
+        Ok(self.create("/orgs", body).await?.0)
+    }
+
+    pub async fn user(&self, name: &str) -> anyhow::Result<Option<GtUser>> {
+        self.get(&format!("/users/{}", seg(name))).await
+    }
+
+    /// A restricted, private user that never has to change its password:
+    /// it sees only the organizations and repositories it is a member of.
+    pub async fn create_user(
+        &self,
+        name: &str,
+        full_name: &str,
+        email: &str,
+        password: &str,
+    ) -> anyhow::Result<Created> {
+        let body = json!({
+            "username": name,
+            "login_name": name,
+            "full_name": full_name,
+            "email": email,
+            "password": password,
+            "must_change_password": false,
+            "send_notify": false,
+            "restricted": true,
+            "visibility": "private",
+            "source_id": 0,
+        });
+        Ok(self.create("/admin/users", body).await?.0)
+    }
+
+    /// Give the user a new password (the old one was never kept).
+    pub async fn set_password(&self, name: &str, password: &str) -> anyhow::Result<()> {
+        let body = json!({
+            "login_name": name,
+            "source_id": 0,
+            "password": password,
+            "must_change_password": false,
+        });
+        let res = self
+            .req(Method::PATCH, &format!("/admin/users/{}", seg(name)))
+            .json(&body)
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(Self::fail(res).await);
+        }
+        Ok(())
+    }
+
+    /// The organization's team named `name`, if it has one.
+    pub async fn team_named(&self, org: &str, name: &str) -> anyhow::Result<Option<GtTeam>> {
+        let teams: Vec<GtTeam> = self
+            .get(&format!("/orgs/{}/teams?limit=50", seg(org)))
+            .await?
+            .unwrap_or_default();
+        Ok(teams.into_iter().find(|t| t.name == name))
+    }
+
+    pub async fn team(&self, id: i64) -> anyhow::Result<Option<GtTeam>> {
+        self.get(&format!("/teams/{id}")).await
+    }
+
+    /// A team with write on every repository of the organization, whose
+    /// members may create repositories in it.
+    pub async fn create_team(&self, org: &str, name: &str) -> anyhow::Result<GtTeam> {
+        let units = [
+            "repo.code",
+            "repo.issues",
+            "repo.pulls",
+            "repo.releases",
+            "repo.wiki",
+        ];
+        let units_map: serde_json::Map<String, Value> = units
+            .iter()
+            .map(|u| ((*u).to_owned(), Value::from("write")))
+            .collect();
+        let body = json!({
+            "name": name,
+            "description": "Studio's service user: write on every repository",
+            "permission": "write",
+            "includes_all_repositories": true,
+            "can_create_org_repo": true,
+            "units": units,
+            "units_map": units_map,
+        });
+        match self
+            .create(&format!("/orgs/{}/teams", seg(org)), body)
+            .await?
+        {
+            (Created::Made, Some(v)) => serde_json::from_value(v)
+                .map_err(|e| anyhow::anyhow!("Gitea answered a team it cannot describe: {e}")),
+            (Created::Made, None) => {
+                Err(anyhow::anyhow!("Gitea made a team and did not say which"))
+            }
+            (Created::Taken, _) => self.team_named(org, name).await?.ok_or_else(|| {
+                anyhow::anyhow!("Gitea says the team `{name}` exists but lists none")
+            }),
+        }
+    }
+
+    /// Add `user` to team `id`; adding a member twice changes nothing.
+    pub async fn add_member(&self, team: i64, user: &str) -> anyhow::Result<()> {
+        let res = self
+            .req(Method::PUT, &format!("/teams/{team}/members/{}", seg(user)))
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(Self::fail(res).await);
+        }
+        Ok(())
+    }
+
+    /// A new access token for `user`, made as that user (basic auth): the
+    /// one named `name` is deleted first, so asking again replaces it.
+    pub async fn issue_token(
+        &self,
+        user: &str,
+        password: &str,
+        name: &str,
+        scopes: &[&str],
+    ) -> anyhow::Result<String> {
+        let tokens = format!("/users/{}/tokens", seg(user));
+        let res = self
+            .http
+            .delete(self.url(&format!("{tokens}/{}", seg(name))))
+            .basic_auth(user, Some(password))
+            .header("Accept", "application/json")
+            .send()
+            .await?;
+        if !res.status().is_success() && res.status() != StatusCode::NOT_FOUND {
+            return Err(Self::fail(res).await);
+        }
+        let res = self
+            .http
+            .post(self.url(&tokens))
+            .basic_auth(user, Some(password))
+            .header("Accept", "application/json")
+            .json(&json!({ "name": name, "scopes": scopes }))
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(Self::fail(res).await);
+        }
+        let token: GtToken = res.json().await?;
+        if token.sha1.is_empty() {
+            anyhow::bail!("Gitea made a token and did not hand it over");
+        }
+        Ok(token.sha1)
+    }
+}
+
+/// A random password that is used once, to make a token, and never kept.
+pub fn one_time_password() -> String {
+    format!(
+        "{}{}Aa1!",
+        uuid::Uuid::new_v4().simple(),
+        &uuid::Uuid::new_v4().simple().to_string()[..8]
+    )
+}
+
+/// The service user's address: under Gitea's own no-reply host for the
+/// installation, never delivered to anyone.
+pub fn service_email(user: &str, root: &str) -> String {
+    let host = reqwest::Url::parse(root)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .filter(|h| h.contains('.'))
+        .unwrap_or_else(|| "studio.local".to_owned());
+    format!("{user}@noreply.{host}")
+}

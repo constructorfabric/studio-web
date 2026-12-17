@@ -1119,10 +1119,8 @@ async fn a_tab_the_kit_no_longer_brings_leaves_an_organization_that_carries_it()
         .to_owned();
 
     // The model as the kit left it before: the same version, with the tab.
-    let manifest: Value = serde_json::from_str(include_str!(
-        "../kit_registry/builtin/project-lifecycle.kit.json"
-    ))
-    .unwrap();
+    let manifest: Value =
+        serde_json::from_str(include_str!("../../../kits/project-lifecycle/kit.json")).unwrap();
     let mut before = manifest["model"].clone();
     before["tabs"] =
         json!([{"level": "project", "name": "phases", "label": "Phases", "target": "phase"}]);

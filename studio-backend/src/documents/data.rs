@@ -340,6 +340,14 @@ fn in_scope(workspace_id: Uuid, scope: &DocScope) -> Value {
 pub struct ProjectGroups {
     /// Keyed `[project_id, state, conforms]`.
     pub bindings: Vec<(Vec<Value>, u64)>,
+    /// The decided bindings alone (`confirmed`, `manual`), keyed `[project_id,
+    /// conforms, path]`: history is read from the path
+    /// (`classify::is_history_path`), and only decided bindings are counted
+    /// as specs, so only they need it. Grouping every binding by path would
+    /// be one group per file, rejected ones included. The state is left out
+    /// of the key: both decided states count the same, and a domain query
+    /// groups by at most `domain_model::query::MAX_GROUP_BY` (3) fields.
+    pub decided: Vec<(Vec<Value>, u64)>,
     /// Keyed `[project_id, conforms]`.
     pub documents: Vec<(Vec<Value>, u64)>,
 }
@@ -1466,7 +1474,7 @@ impl DocumentsData {
             "tenant_id": {"_eq": workspace_id},
             "_or": [{"project_id": {"_is_null": true}}, {"project_id": {"_in": ids(projects)}}],
         });
-        let body = |entity: &str, group_by: &[&str]| {
+        let body = |entity: &str, group_by: &[&str], where_: &Value| {
             json!({
                 "type": entity,
                 "project_ids": scopes,
@@ -1475,24 +1483,36 @@ impl DocumentsData {
                 "limit": 0,
             })
         };
-        let (bindings, documents) = tokio::try_join!(
+        let decided_where = json!({"_and": [where_, {"state": {"_in": ["confirmed", "manual"]}}]});
+        let (bindings, decided, documents) = tokio::try_join!(
             port.aggregate(
                 ctx,
                 body(
                     <document_binding::Model as TableRow>::ENTITY,
-                    &["project_id", "state", "conforms"]
+                    &["project_id", "state", "conforms"],
+                    &where_
+                )
+            ),
+            port.aggregate(
+                ctx,
+                body(
+                    <document_binding::Model as TableRow>::ENTITY,
+                    &["project_id", "conforms", "path"],
+                    &decided_where
                 )
             ),
             port.aggregate(
                 ctx,
                 body(
                     <document::Model as TableRow>::ENTITY,
-                    &["project_id", "conforms"]
+                    &["project_id", "conforms"],
+                    &where_
                 )
             ),
         )?;
         Ok(Some(ProjectGroups {
             bindings: bindings.0,
+            decided: decided.0,
             documents: documents.0,
         }))
     }

@@ -64,6 +64,23 @@ const FILL_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// 82 000 objects whose fill could never succeed was refilled every minute,
 /// and kept graph-storage's Postgres at 430 % CPU for good.
 const FILL_RETRY_MAX: Duration = Duration::from_secs(60 * 60);
+/// How long this process trusts that a tenant is filled before it asks the
+/// table again. Every query asked, one round trip each, and a pool that could
+/// not hand out a connection in time sent a filled tenant to the graph. A
+/// withdrawal here forgets it at once; one on another replica is seen within
+/// this long.
+const FILLED_TTL: Duration = Duration::from_secs(5);
+/// How long a replica waits before trying a tenant whose fill another replica
+/// holds.
+const FILL_BUSY_WAIT: Duration = Duration::from_secs(30);
+/// How far before a fill reads the graph its stamp lies. A row a live write
+/// stamped after it is at least as new as what the fill read and is kept;
+/// the margin absorbs clock skew between replicas.
+const FILL_STAMP_MARGIN_MS: i64 = 5_000;
+/// The advisory lock's namespace: one fill per tenant across replicas.
+const FILL_LOCK_GEAR: &str = "studio-domain-model-fill";
+/// Relation rows per delete statement, each a four-column match.
+const EDGES_PER_DELETE: usize = 200;
 
 /// How long a tenant waits after `failures` failed fills in a row.
 fn fill_retry_after(failures: u32) -> Duration {
@@ -126,6 +143,44 @@ struct TypeCountRow {
 }
 
 #[derive(Debug, FromQueryResult)]
+struct ObjectStamp {
+    instance_id: String,
+    updated_at_ms: i64,
+}
+
+/// A relation row's identity: its primary key without the tenant.
+type EdgeKey = (String, String, String, String);
+
+fn edge_key(e: &edge::Model) -> EdgeKey {
+    (
+        e.edge_type_id.clone(),
+        e.src.clone(),
+        e.dst.clone(),
+        e.relation.clone(),
+    )
+}
+
+/// Whether this replica may fill a tenant now.
+enum FillLock {
+    /// It holds the tenant's fill lock.
+    Held(toolkit_db::DbLockGuard),
+    /// Another replica does: this one leaves the tenant to it.
+    Busy,
+    /// The lock could not be asked for; the fill goes on without it, as it
+    /// did before there was one.
+    Unlocked,
+}
+
+/// What a fill did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FillOutcome {
+    /// The rows match the graph and the tenant is served from them.
+    Filled,
+    /// Another replica holds the tenant's fill.
+    Busy,
+}
+
+#[derive(Debug, FromQueryResult)]
 struct GroupRow {
     key: Value,
     n: i64,
@@ -185,31 +240,161 @@ impl DomainMirror {
         Ok(())
     }
 
-    /// Drop every row of a tenant: the first step of a fill.
-    async fn clear(&self, tenant: Uuid) -> anyhow::Result<()> {
-        let conn = self.db.conn()?;
-        let scope = AccessScope::for_tenant(tenant);
-        object::Entity::delete_many()
-            .secure()
-            .scope_with(&scope)
-            .exec(&conn)
-            .await?;
-        edge::Entity::delete_many()
-            .secure()
-            .scope_with(&scope)
-            .exec(&conn)
-            .await?;
-        Ok(())
+    /// The tenant's fill lock, if no other replica holds it.
+    async fn lock_fill(&self, tenant: Uuid) -> FillLock {
+        match self.db.lock(FILL_LOCK_GEAR, &tenant.to_string()).await {
+            Ok(guard) => FillLock::Held(guard),
+            Err(toolkit_db::DbError::Lock(toolkit_db::DbLockError::AlreadyHeld { .. })) => {
+                FillLock::Busy
+            }
+            Err(e) => {
+                warn!(error = %e, "studio-domain-model: the read model's fill lock is unavailable — filling without it");
+                FillLock::Unlocked
+            }
+        }
     }
 
-    /// Upsert object rows. `replace` false is the fill's `DO NOTHING`: a row a
-    /// concurrent write put there is at least as new as what the fill read.
-    async fn write_objects(
+    /// Every object row's key and when it was written.
+    async fn object_stamps(&self, tenant: Uuid) -> anyhow::Result<Vec<ObjectStamp>> {
+        let conn = self.db.conn()?;
+        Ok(object::Entity::find()
+            .secure()
+            .scope_with(&AccessScope::for_tenant(tenant))
+            .project_all(&conn, |q| {
+                q.select_only()
+                    .column(object::Column::InstanceId)
+                    .column(object::Column::UpdatedAtMs)
+                    .into_model::<ObjectStamp>()
+            })
+            .await?)
+    }
+
+    /// A fill's objects: new rows are inserted, and a row is rewritten only
+    /// when it differs and no live write stamped it at or after `stamp`. A
+    /// row that already matches is not touched, so a fill over an unchanged
+    /// tenant writes nothing.
+    async fn fill_objects(
         &self,
         tenant: Uuid,
         rows: Vec<object::Model>,
-        replace: bool,
+        stamp: i64,
     ) -> anyhow::Result<()> {
+        let conn = self.db.conn()?;
+        let scope = AccessScope::for_tenant(tenant);
+        for chunk in rows.chunks(ROWS_PER_STATEMENT) {
+            let mut on_conflict = SecureOnConflict::<object::Entity>::columns([
+                object::Column::TenantId,
+                object::Column::InstanceId,
+            ])
+            .update_columns([
+                object::Column::TypeId,
+                object::Column::OwnerId,
+                object::Column::Scope,
+                object::Column::Payload,
+                object::Column::UpdatedAtMs,
+            ])?;
+            on_conflict
+                .inner_mut()
+                .action_and_where(sea_orm::sea_query::ExprTrait::and(
+                    sea_orm::sea_query::ExprTrait::lt(
+                        Expr::col((object::Entity, object::Column::UpdatedAtMs)),
+                        stamp,
+                    ),
+                    Expr::cust(
+                        "(studio_domain_objects.type_id, studio_domain_objects.owner_id, \
+                          studio_domain_objects.scope, studio_domain_objects.payload) \
+                         IS DISTINCT FROM \
+                         (excluded.type_id, excluded.owner_id, excluded.scope, excluded.payload)",
+                    ),
+                ));
+            let res = object::Entity::insert_many(chunk.iter().cloned().map(|mut row| {
+                row.updated_at_ms = stamp;
+                row.into_active_model()
+            }))
+            .secure()
+            .scope_unchecked(&scope)?
+            .on_conflict(on_conflict)
+            .exec(&conn)
+            .await;
+            match res {
+                Ok(_) | Err(ScopeError::Db(DbErr::RecordNotInserted)) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+
+    /// Delete object rows the fill did not find, unless a live write stamped
+    /// them at or after `stamp` (an object created while the fill ran).
+    async fn delete_stale_objects(
+        &self,
+        tenant: Uuid,
+        ids: Vec<String>,
+        stamp: i64,
+    ) -> anyhow::Result<()> {
+        let conn = self.db.conn()?;
+        for chunk in ids.chunks(IDS_PER_STATEMENT) {
+            object::Entity::delete_many()
+                .secure()
+                .scope_with(&AccessScope::for_tenant(tenant))
+                .filter(
+                    Condition::all()
+                        .add(object::Column::InstanceId.is_in(chunk.iter().cloned()))
+                        .add(object::Column::UpdatedAtMs.lt(stamp)),
+                )
+                .exec(&conn)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Every relation row of the tenant.
+    async fn edge_rows(&self, tenant: Uuid) -> anyhow::Result<Vec<edge::Model>> {
+        let conn = self.db.conn()?;
+        Ok(edge::Entity::find()
+            .secure()
+            .scope_with(&AccessScope::for_tenant(tenant))
+            .all(&conn)
+            .await?)
+    }
+
+    /// Delete relation rows the fill did not find, unless a live write
+    /// stamped them at or after `stamp`.
+    async fn delete_stale_edges(
+        &self,
+        tenant: Uuid,
+        keys: Vec<EdgeKey>,
+        stamp: i64,
+    ) -> anyhow::Result<()> {
+        let conn = self.db.conn()?;
+        for chunk in keys.chunks(EDGES_PER_DELETE) {
+            let mut any = Condition::any();
+            for (edge_type_id, src, dst, relation) in chunk {
+                any = any.add(
+                    Condition::all()
+                        .add(edge::Column::EdgeTypeId.eq(edge_type_id.as_str()))
+                        .add(edge::Column::Src.eq(src.as_str()))
+                        .add(edge::Column::Dst.eq(dst.as_str()))
+                        .add(edge::Column::Relation.eq(relation.as_str())),
+                );
+            }
+            edge::Entity::delete_many()
+                .secure()
+                .scope_with(&AccessScope::for_tenant(tenant))
+                .filter(
+                    Condition::all()
+                        .add(any)
+                        .add(edge::Column::UpdatedAtMs.lt(stamp)),
+                )
+                .exec(&conn)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Upsert object rows, as a live write does: what the graph now holds
+    /// replaces the row.
+    async fn write_objects(&self, tenant: Uuid, rows: Vec<object::Model>) -> anyhow::Result<()> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -219,20 +404,14 @@ impl DomainMirror {
             let on_conflict = SecureOnConflict::<object::Entity>::columns([
                 object::Column::TenantId,
                 object::Column::InstanceId,
-            ]);
-            let on_conflict = if replace {
-                on_conflict.update_columns([
-                    object::Column::TypeId,
-                    object::Column::OwnerId,
-                    object::Column::Scope,
-                    object::Column::Payload,
-                    object::Column::UpdatedAtMs,
-                ])?
-            } else {
-                let mut keep = on_conflict;
-                keep.inner_mut().do_nothing();
-                keep
-            };
+            ])
+            .update_columns([
+                object::Column::TypeId,
+                object::Column::OwnerId,
+                object::Column::Scope,
+                object::Column::Payload,
+                object::Column::UpdatedAtMs,
+            ])?;
             let res = object::Entity::insert_many(
                 chunk
                     .iter()
@@ -259,14 +438,21 @@ impl DomainMirror {
         let conn = self.db.conn()?;
         let scope = AccessScope::for_tenant(tenant);
         for chunk in rows.chunks(ROWS_PER_STATEMENT) {
+            // A row that is there stays; only its stamp moves forward, so a
+            // fill that started before this write keeps it.
             let mut keep = SecureOnConflict::<edge::Entity>::columns([
                 edge::Column::TenantId,
                 edge::Column::EdgeTypeId,
                 edge::Column::Src,
                 edge::Column::Dst,
                 edge::Column::Relation,
-            ]);
-            keep.inner_mut().do_nothing();
+            ])
+            .update_columns([edge::Column::UpdatedAtMs])?;
+            keep.inner_mut()
+                .action_and_where(sea_orm::sea_query::ExprTrait::lt(
+                    Expr::col((edge::Entity, edge::Column::UpdatedAtMs)),
+                    Expr::cust("excluded.updated_at_ms"),
+                ));
             let res = edge::Entity::insert_many(
                 chunk
                     .iter()
@@ -654,16 +840,28 @@ impl DomainMirror {
 
 /// The rows for written nodes: live domain objects to upsert, and the ids of
 /// those now marked deleted.
+///
+/// One row per key, the batch's last write of it winning, the order the graph
+/// applied them in. A key twice in one `INSERT … ON CONFLICT DO UPDATE` fails the whole
+/// statement ("cannot affect row a second time"), and the mirror then
+/// withdraws the tenant: every query goes back to the graph and the next read
+/// starts a full refill.
 fn object_rows(tenant: Uuid, nodes: &[NodeUpsert]) -> (Vec<object::Model>, Vec<String>) {
+    let mut seen = HashSet::new();
     let mut live = Vec::new();
     let mut gone = Vec::new();
-    for n in nodes.iter().filter(|n| is_object_type(&n.type_id)) {
+    for n in nodes.iter().rev().filter(|n| is_object_type(&n.type_id)) {
+        if !seen.insert(n.node_key.as_str()) {
+            continue;
+        }
         if is_live(&n.payload) {
             live.push(row_of(tenant, &n.type_id, &n.node_key, n.payload.clone()));
         } else {
             gone.push(n.node_key.clone());
         }
     }
+    live.reverse();
+    gone.reverse();
     (live, gone)
 }
 
@@ -701,6 +899,7 @@ fn edge_row(
         src: from.to_string(),
         dst: to.to_string(),
         relation: relation.unwrap_or_default().to_string(),
+        updated_at_ms: now_ms(),
     }
 }
 
@@ -748,6 +947,11 @@ struct FillState {
     /// started under an older generation may have read the graph before the
     /// change, so it must not declare the tenant complete.
     generation: Mutex<HashMap<Uuid, u64>>,
+    /// When this process last saw each tenant filled ([`FILLED_TTL`]).
+    filled_seen: Mutex<HashMap<Uuid, Instant>>,
+    /// Tenants another replica was filling, and since when
+    /// ([`FILL_BUSY_WAIT`]).
+    busy_since: Mutex<HashMap<Uuid, Instant>>,
 }
 
 impl FillState {
@@ -764,11 +968,40 @@ impl FillState {
         }
     }
 
+    /// True when this process saw the tenant filled within [`FILLED_TTL`].
+    fn seen_filled(&self, tenant: Uuid) -> bool {
+        self.filled_seen
+            .lock()
+            .is_ok_and(|f| f.get(&tenant).is_some_and(|at| at.elapsed() < FILLED_TTL))
+    }
+
+    fn note_filled(&self, tenant: Uuid) {
+        if let Ok(mut f) = self.filled_seen.lock() {
+            if f.len() >= 4_096 {
+                f.retain(|_, at| at.elapsed() < FILLED_TTL);
+            }
+            f.insert(tenant, Instant::now());
+        }
+    }
+
+    fn forget_filled(&self, tenant: Uuid) {
+        if let Ok(mut f) = self.filled_seen.lock() {
+            f.remove(&tenant);
+        }
+    }
+
     fn claim(&self, tenant: Uuid) -> bool {
         if let Ok(failed) = self.failed_at.lock()
             && failed
                 .get(&tenant)
                 .is_some_and(|(at, n)| at.elapsed() < fill_retry_after(*n))
+        {
+            return false;
+        }
+        if let Ok(busy) = self.busy_since.lock()
+            && busy
+                .get(&tenant)
+                .is_some_and(|at| at.elapsed() < FILL_BUSY_WAIT)
         {
             return false;
         }
@@ -778,17 +1011,33 @@ impl FillState {
             .unwrap_or(false)
     }
 
-    fn release(&self, tenant: Uuid, failed: bool) {
+    fn release(&self, tenant: Uuid, outcome: Option<FillOutcome>) {
         if let Ok(mut r) = self.running.lock() {
             r.remove(&tenant);
         }
-        if let Ok(mut f) = self.failed_at.lock() {
-            if failed {
-                let n = f.get(&tenant).map_or(0, |(_, n)| *n);
-                f.insert(tenant, (Instant::now(), n.saturating_add(1)));
+        if let Ok(mut b) = self.busy_since.lock() {
+            if outcome == Some(FillOutcome::Busy) {
+                b.insert(tenant, Instant::now());
             } else {
-                f.remove(&tenant);
+                b.remove(&tenant);
             }
+        }
+        if let Ok(mut f) = self.failed_at.lock() {
+            match outcome {
+                None => {
+                    let n = f.get(&tenant).map_or(0, |(_, n)| *n);
+                    f.insert(tenant, (Instant::now(), n.saturating_add(1)));
+                }
+                Some(FillOutcome::Filled) => {
+                    f.remove(&tenant);
+                }
+                // Another replica's fill says nothing about this tenant's
+                // chances: the count stays as it was.
+                Some(FillOutcome::Busy) => {}
+            }
+        }
+        if outcome == Some(FillOutcome::Filled) {
+            self.note_filled(tenant);
         }
     }
 }
@@ -814,19 +1063,137 @@ impl IndexedDomainStore {
     /// and not the rows.
     async fn withdraw(&self, tenant: Uuid, cause: &anyhow::Error) {
         self.fills.bump(tenant);
+        self.fills.forget_filled(tenant);
         warn!(error = %format!("{cause:#}"), "studio-domain-model: the read model missed a graph change — queries read the graph until it is refilled");
         if let Err(e) = self.mirror.unfill(tenant).await {
             warn!(error = %format!("{e:#}"), "studio-domain-model: could not withdraw the read model's fill either");
         }
     }
 
-    /// A graph write failed. A refusal stored nothing and leaves the rows as
-    /// they are; any other failure may have come after the graph committed
-    /// (a deadline, a lost answer), or after some of a caller's batches
-    /// landed, so the rows can no longer be trusted to match.
-    async fn after_failed_write(&self, tenant: Uuid, cause: &anyhow::Error) {
-        if !super::store::wrote_nothing(cause) {
-            self.withdraw(tenant, cause).await;
+    /// A node write failed. A refusal stored nothing and leaves the rows as
+    /// they are. Any other failure (a deadline, a lost answer) may have come
+    /// after the graph committed: the written objects are read back and the
+    /// rows made to say what the graph holds now. Only when that read fails
+    /// too is the tenant withdrawn.
+    ///
+    /// It used to be withdrawn at once. On a stand with a slow disk, one
+    /// ingest batch past the graph's deadline then cost a refill of 130 000
+    /// rows, and every query walked the graph until it finished.
+    async fn after_failed_nodes(
+        &self,
+        ctx: &SecurityContext,
+        nodes: &[NodeUpsert],
+        cause: &anyhow::Error,
+    ) {
+        if super::store::wrote_nothing(cause) {
+            return;
+        }
+        let tenant = ctx.subject_tenant_id();
+        match self.reread_nodes(ctx, nodes).await {
+            Ok(read) => {
+                info!(
+                    objects = read.len(),
+                    error = %format!("{cause:#}"),
+                    "studio-domain-model: a graph write failed after it may have landed — its objects were read back into the read model"
+                );
+                self.after_nodes(ctx, &read).await;
+            }
+            Err(e) => {
+                self.withdraw(
+                    tenant,
+                    &anyhow::anyhow!("{cause:#}; reading the objects back failed: {e:#}"),
+                )
+                .await;
+            }
+        }
+    }
+
+    /// What the graph holds now for each object `nodes` wrote, as writes:
+    /// an object that is not live there comes back marked deleted, so its row
+    /// goes.
+    async fn reread_nodes(
+        &self,
+        ctx: &SecurityContext,
+        nodes: &[NodeUpsert],
+    ) -> anyhow::Result<Vec<NodeUpsert>> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for n in nodes.iter().filter(|n| is_object_type(&n.type_id)) {
+            if !seen.insert(n.node_key.as_str()) {
+                continue;
+            }
+            let payload = match self.inner.get_object(ctx, &n.node_key).await? {
+                Some(o) => o.value,
+                None => serde_json::json!({ super::store::DELETED_FIELD: true }),
+            };
+            out.push(NodeUpsert {
+                expected_version: None,
+                type_id: n.type_id.clone(),
+                node_key: n.node_key.clone(),
+                name: None,
+                payload,
+            });
+        }
+        Ok(out)
+    }
+
+    /// An edge write failed. As [`Self::after_failed_nodes`]: the edges'
+    /// sources are walked and a row written for each asked edge the graph
+    /// holds; a walk that fails or is cut withdraws the tenant.
+    async fn after_failed_edges(
+        &self,
+        ctx: &SecurityContext,
+        asked: &[(String, String, String, Option<String>)],
+        cause: &anyhow::Error,
+    ) {
+        if super::store::wrote_nothing(cause) {
+            return;
+        }
+        let tenant = ctx.subject_tenant_id();
+        let res = async {
+            let sources: Vec<String> = asked
+                .iter()
+                .filter(|(t, ..)| is_relation_type(t))
+                .map(|(_, from, ..)| from.clone())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+            if sources.is_empty() {
+                return Ok(());
+            }
+            let read = self.inner.read_edges_whole(ctx, &sources).await?;
+            if !read.cut.is_empty() {
+                anyhow::bail!(
+                    "{} sources have more edges than a walk carries",
+                    read.cut.len()
+                );
+            }
+            let held: HashSet<(String, String, String, String)> = read
+                .edges
+                .into_iter()
+                .map(|e| (e.type_id, e.from, e.to, e.relation.unwrap_or_default()))
+                .collect();
+            let rows: Vec<edge::Model> = asked
+                .iter()
+                .filter(|(t, from, to, r)| {
+                    held.contains(&(
+                        t.clone(),
+                        from.clone(),
+                        to.clone(),
+                        r.clone().unwrap_or_default(),
+                    ))
+                })
+                .map(|(t, from, to, r)| edge_row(tenant, t, from, to, r.as_deref()))
+                .collect();
+            self.mirror.write_edges(tenant, rows).await
+        }
+        .await;
+        if let Err(e) = res {
+            self.withdraw(
+                tenant,
+                &anyhow::anyhow!("{cause:#}; reading the relations back failed: {e:#}"),
+            )
+            .await;
         }
     }
 
@@ -838,21 +1205,95 @@ impl IndexedDomainStore {
             // its insert would bring them back after the delete below.
             self.fills.bump(tenant);
         }
-        let res = async {
-            self.mirror.write_objects(tenant, live, true).await?;
-            self.mirror.delete_edges_of(tenant, &gone).await?;
-            self.mirror.delete_objects(tenant, gone).await
+        let mut last = None;
+        // A deadlock or a lock timeout against a concurrent batch is worth
+        // one more try before the whole tenant is given up.
+        for attempt in 0..MIRROR_WRITE_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(100 * u64::from(attempt))).await;
+            }
+            let res = async {
+                self.mirror.write_objects(tenant, live.clone()).await?;
+                self.mirror.delete_edges_of(tenant, &gone).await?;
+                self.mirror.delete_objects(tenant, gone.clone()).await
+            }
+            .await;
+            match res {
+                Ok(()) => return,
+                Err(e) => last = Some(e),
+            }
         }
-        .await;
-        if let Err(e) = res {
+        if let Some(e) = last {
             self.withdraw(tenant, &e).await;
         }
     }
 }
 
+/// Tries of a mirror write before the tenant is withdrawn.
+const MIRROR_WRITE_ATTEMPTS: u32 = 3;
+
 /// Copy a tenant's live objects and their relations into the mirror, then
 /// declare it complete.
+///
+/// The graph is read whole first, objects and relations, and only then are
+/// rows written: a fill that fails on the graph (on a stand, every time, on
+/// one walk) writes nothing. The rows are not cleared. The fill inserts what
+/// is new, rewrites what differs and deletes what is gone, keeping every row
+/// a live write stamped after the fill started; over an unchanged tenant it
+/// writes nothing. It used to delete every row and insert them all again
+/// before it read the relations, 130 000 rows each time, every few minutes.
+///
+/// No one transaction: until `mark_filled` no query reads these rows, and
+/// each statement leaves them a valid step towards the graph, so a fill cut
+/// short is finished by the next. One transaction over every row would hold
+/// their locks against live writes for its whole length.
+///
+/// One replica fills a tenant at a time (an advisory lock): the others would
+/// read the same graph for the same rows.
+#[cfg(test)]
 async fn fill_tenant(
+    inner: &dyn DomainStore,
+    mirror: &DomainMirror,
+    fills: &FillState,
+    ctx: &SecurityContext,
+    ontology: &Ontology,
+) -> anyhow::Result<FillOutcome> {
+    fill_under_lock(inner, mirror, fills, ctx, ontology, false).await
+}
+
+/// [`fill_tenant`], and with `unless_filled` nothing when the tenant is
+/// filled by the time the lock is held: another replica filled it while this
+/// one waited.
+async fn fill_under_lock(
+    inner: &dyn DomainStore,
+    mirror: &DomainMirror,
+    fills: &FillState,
+    ctx: &SecurityContext,
+    ontology: &Ontology,
+    unless_filled: bool,
+) -> anyhow::Result<FillOutcome> {
+    let tenant = ctx.subject_tenant_id();
+    let lock = match mirror.lock_fill(tenant).await {
+        FillLock::Busy => return Ok(FillOutcome::Busy),
+        FillLock::Held(guard) => Some(guard),
+        FillLock::Unlocked => None,
+    };
+    let res = async {
+        if unless_filled && mirror.is_filled(tenant).await? {
+            return Ok(());
+        }
+        fill_locked(inner, mirror, fills, ctx, ontology).await
+    }
+    .await;
+    if let Some(guard) = lock
+        && let Err(e) = guard.release().await
+    {
+        warn!(error = %e, "studio-domain-model: the read model's fill lock was not released");
+    }
+    res.map(|()| FillOutcome::Filled)
+}
+
+async fn fill_locked(
     inner: &dyn DomainStore,
     mirror: &DomainMirror,
     fills: &FillState,
@@ -867,15 +1308,9 @@ async fn fill_tenant(
     let tenant = ctx.subject_tenant_id();
     let generation = fills.generation(tenant);
     let started = Instant::now();
-    mirror.clear(tenant).await?;
+    let stamp = now_ms() - FILL_STAMP_MARGIN_MS;
     let objects = inner.list_objects(ctx, &type_ids, None, None).await?;
     let ids: Vec<String> = objects.iter().map(|o| o.instance_id.clone()).collect();
-    let rows: Vec<object::Model> = objects
-        .into_iter()
-        .map(|o| row_of(tenant, &o.type_id, &o.instance_id, o.value))
-        .collect();
-    let written = rows.len();
-    mirror.write_objects(tenant, rows, false).await?;
     let read = inner.read_edges_whole(ctx, &ids).await?;
     if !read.cut.is_empty() {
         // Some objects have more edges than one walk may carry, so the rows
@@ -883,7 +1318,7 @@ async fn fill_tenant(
         // answers them (as it answers everything) until a fill can read them
         // whole; the fill is tried again after its back-off.
         warn!(
-            objects = written,
+            objects = objects.len(),
             edges_read = read.edges.len(),
             cut_seeds = read.cut.len(),
             sample = ?read.cut.iter().take(5).collect::<Vec<_>>(),
@@ -894,21 +1329,63 @@ async fn fill_tenant(
             read.cut.len()
         );
     }
+    let rows: Vec<object::Model> = objects
+        .into_iter()
+        .map(|o| row_of(tenant, &o.type_id, &o.instance_id, o.value))
+        .collect();
+    let written = rows.len();
+    let found: HashSet<String> = ids.into_iter().collect();
+    let gone: Vec<String> = mirror
+        .object_stamps(tenant)
+        .await?
+        .into_iter()
+        .filter(|r| r.updated_at_ms < stamp && !found.contains(&r.instance_id))
+        .map(|r| r.instance_id)
+        .collect();
+    mirror.fill_objects(tenant, rows, stamp).await?;
+    mirror
+        .delete_stale_objects(tenant, gone.clone(), stamp)
+        .await?;
+
     let edges: Vec<edge::Model> = read
         .edges
         .into_iter()
         .filter(|e| is_relation_type(&e.type_id))
-        .map(|e| edge_row(tenant, &e.type_id, &e.from, &e.to, e.relation.as_deref()))
+        .map(|e| {
+            let mut row = edge_row(tenant, &e.type_id, &e.from, &e.to, e.relation.as_deref());
+            row.updated_at_ms = stamp;
+            row
+        })
         .collect();
     let related = edges.len();
-    mirror.write_edges(tenant, edges).await?;
+    let had = mirror.edge_rows(tenant).await?;
+    let had_keys: HashSet<EdgeKey> = had.iter().map(edge_key).collect();
+    let found_edges: HashSet<EdgeKey> = edges.iter().map(edge_key).collect();
+    let stale_edges: Vec<EdgeKey> = had
+        .iter()
+        .filter(|e| e.updated_at_ms < stamp)
+        .map(edge_key)
+        .filter(|k| !found_edges.contains(k))
+        .collect();
+    let new_edges: Vec<edge::Model> = edges
+        .into_iter()
+        .filter(|e| !had_keys.contains(&edge_key(e)))
+        .collect();
+    let (inserted, deleted) = (new_edges.len(), stale_edges.len());
+    mirror.write_edges(tenant, new_edges).await?;
+    mirror
+        .delete_stale_edges(tenant, stale_edges, stamp)
+        .await?;
     if fills.generation(tenant) != generation {
         anyhow::bail!("the read model missed a write while the fill ran; it will be retried");
     }
     mirror.mark_filled(tenant, written, related).await?;
     info!(
         objects = written,
+        objects_deleted = gone.len(),
         edges = related,
+        edges_inserted = inserted,
+        edges_deleted = deleted,
         elapsed_ms = started.elapsed().as_millis(),
         "studio-domain-model: read model filled from the graph"
     );
@@ -946,7 +1423,13 @@ impl DomainStore for IndexedDomainStore {
             .await
         {
             // A write whose answer was lost may still have landed.
-            self.after_failed_write(tenant, &e).await;
+            let asked = [(
+                edge_type_id.to_string(),
+                from.to_string(),
+                to.to_string(),
+                discriminator.map(str::to_string),
+            )];
+            self.after_failed_edges(ctx, &asked, &e).await;
             return Err(e);
         }
         if is_relation_type(edge_type_id) {
@@ -1027,7 +1510,7 @@ impl DomainStore for IndexedDomainStore {
         let n = match self.inner.upsert_nodes(ctx, nodes).await {
             Ok(n) => n,
             Err(e) => {
-                self.after_failed_write(ctx.subject_tenant_id(), &e).await;
+                self.after_failed_nodes(ctx, nodes, &e).await;
                 return Err(e);
             }
         };
@@ -1043,7 +1526,7 @@ impl DomainStore for IndexedDomainStore {
         let n = match self.inner.upsert_nodes_keeping_vectors(ctx, nodes).await {
             Ok(n) => n,
             Err(e) => {
-                self.after_failed_write(ctx.subject_tenant_id(), &e).await;
+                self.after_failed_nodes(ctx, nodes, &e).await;
                 return Err(e);
             }
         };
@@ -1060,7 +1543,18 @@ impl DomainStore for IndexedDomainStore {
         let n = match self.inner.upsert_edges(ctx, edges).await {
             Ok(n) => n,
             Err(e) => {
-                self.after_failed_write(tenant, &e).await;
+                let asked: Vec<_> = edges
+                    .iter()
+                    .map(|e| {
+                        (
+                            e.type_id.clone(),
+                            e.from.clone(),
+                            e.to.clone(),
+                            e.discriminator.clone(),
+                        )
+                    })
+                    .collect();
+                self.after_failed_edges(ctx, &asked, &e).await;
                 return Err(e);
             }
         };
@@ -1124,8 +1618,14 @@ impl DomainStore for IndexedDomainStore {
         ontology: &Ontology,
     ) -> Option<Arc<DomainMirror>> {
         let tenant = ctx.subject_tenant_id();
+        if self.fills.seen_filled(tenant) {
+            return Some(Arc::clone(&self.mirror));
+        }
         match self.mirror.is_filled(tenant).await {
-            Ok(true) => return Some(Arc::clone(&self.mirror)),
+            Ok(true) => {
+                self.fills.note_filled(tenant);
+                return Some(Arc::clone(&self.mirror));
+            }
             Ok(false) => {}
             Err(e) => {
                 warn!(error = %format!("{e:#}"), "studio-domain-model: read model unreadable — querying the graph");
@@ -1139,14 +1639,16 @@ impl DomainStore for IndexedDomainStore {
             let ctx = ctx.clone();
             let ontology = ontology.clone();
             tokio::spawn(async move {
-                let failed = match fill_tenant(&*inner, &mirror, &fills, &ctx, &ontology).await {
-                    Ok(()) => false,
+                let outcome = match fill_under_lock(&*inner, &mirror, &fills, &ctx, &ontology, true)
+                    .await
+                {
+                    Ok(outcome) => Some(outcome),
                     Err(e) => {
                         warn!(error = %format!("{e:#}"), "studio-domain-model: read model fill failed — queries stay on the graph");
-                        true
+                        None
                     }
                 };
-                fills.release(ctx.subject_tenant_id(), failed);
+                fills.release(ctx.subject_tenant_id(), outcome);
             });
         }
         None

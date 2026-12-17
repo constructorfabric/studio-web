@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-11-19
 ---
 
@@ -8,7 +8,7 @@ date: 2026-11-19
 
 **ID**: `cpt-studio-adr-project-type-subtype`
 
-Status: **proposed** · Date: 2026-11-19 · Builds on ADR-0070 (a kit brings the types its screens show, as an overlay on the organization's model), ADR-0071 (a kit claims its gear types; `requires`) · **Amends** ADR-0071 (how a kit is a project type) · Feature: [`docs/feature/project-create.md`](../feature/project-create.md)
+Status: **accepted** (2026-12-16, Amendment 5) · Date: 2026-11-19 · Builds on ADR-0070 (a kit brings the types its screens show, as an overlay on the organization's model), ADR-0071 (a kit claims its gear types; `requires`) · **Amends** ADR-0071 (how a kit is a project type) · Feature: [`docs/feature/project-create.md`](../feature/project-create.md)
 
 ## Table of Contents
 
@@ -27,6 +27,7 @@ Status: **proposed** · Date: 2026-11-19 · Builds on ADR-0070 (a kit brings the
 - [Amendment 2: an organization's own project types](#amendment-2-an-organizations-own-project-types)
 - [Amendment 3: a kit may declare several project types](#amendment-3-a-kit-may-declare-several-project-types)
 - [Amendment 4: a vendor is an organization, not a project type](#amendment-4-a-vendor-is-an-organization-not-a-project-type)
+- [Amendment 5: accepted, with the kit decisions of 2026-12-15](#amendment-5-accepted-with-the-kit-decisions-of-2026-12-15)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -271,6 +272,24 @@ organization on its installed kits.
   organization's `granted_types`, `PUT`/`DELETE
   /studio-kits/v1/organization-project-types/{kit}/{type}` and the MCP tools
   `kit_organization_project_type_grant` / `_revoke`. Nothing had been granted.
+
+## Amendment 5: accepted, with the kit decisions of 2026-12-15
+
+Date: 2026-12-16 · Epic #1197 (wave 0) · Accepts this record with Amendments 1–4.
+
+- **Built.** Amendments 1–4 are implemented: the project's object is its subtype
+  (#1118), an organization's own project types (#1119), several project types in one
+  kit (#1193, #1194), and the vendor flag (#1196).
+- **An organization's project type is within the platform-only scope** (decision 1,
+  ADR-0077 Amendment 1). Amendment 2's project type is a manifest and a model overlay
+  with no backend of its own, which is what an organization's kit may ship.
+- **The Studio range** (decision 2). A shelf kit outside its `kit.json` `studio` range
+  offers no project type (`KIT_STUDIO_INCOMPATIBLE`); built.
+- **The subtype is in the kit's layer** (decision 3, ADR-0070 Amendment 1). A kit's
+  subtypes of Project belong to that kit's layer of the organization's model: an upgrade
+  of the kit replaces them there and nowhere else, and once the kit is uninstalled a
+  subtype that still has projects is dormant, not removed. Pending with the layered
+  model (#1203).
 
 ## Consequences
 

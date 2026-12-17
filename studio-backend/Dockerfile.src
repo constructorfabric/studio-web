@@ -55,10 +55,22 @@ COPY studio-backend/crates/ crates/
 COPY kits/vendor-code/backend/ /src/kits/vendor-code/backend/
 COPY kits/spec-graph/backend/ /src/kits/spec-graph/backend/
 COPY kits/dependency-map/backend/ /src/kits/dependency-map/backend/
+COPY kits/constructor-research/backend/ /src/kits/constructor-research/backend/
+COPY kits/assistant/backend/ /src/kits/assistant/backend/
+COPY kits/gears-matcher/backend/ /src/kits/gears-matcher/backend/
+COPY kits/insight/backend/ /src/kits/insight/backend/
+COPY kits/project-specs/backend/ /src/kits/project-specs/backend/
+COPY kits/ide/backend/ /src/kits/ide/backend/
+COPY kits/project-git/backend/ /src/kits/project-git/backend/
 # M&A due diligence's crate compiles its kit.json in (its vocabulary), so the
 # manifest beside it comes along.
 COPY kits/mna/backend/ /src/kits/mna/backend/
 COPY kits/mna/kit.json /src/kits/mna/kit.json
+# Project lifecycle's crate compiles its kit.json in (its lifecycle), the same
+# way.
+COPY kits/project-lifecycle/backend/ /src/kits/project-lifecycle/backend/
+COPY kits/project-lifecycle/kit.json /src/kits/project-lifecycle/kit.json
+COPY kits/org-costs/backend/ /src/kits/org-costs/backend/
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY studio-backend/ .
 # The kits' own folders (kits/<slug>/): their gear folders are modules of this

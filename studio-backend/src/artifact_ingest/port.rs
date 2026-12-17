@@ -390,7 +390,7 @@ pub trait ProjectSignalSource: Send + Sync + 'static {
     }
 }
 
-pub use super::service::{QualityFinding, QualityLink};
+pub use super::service::QualityFinding;
 
 pub use super::ci_runs::{CiRun, latest_completed as latest_completed_run};
 
@@ -494,38 +494,9 @@ pub trait ProjectWork: Send + Sync + 'static {
     ) -> anyhow::Result<Vec<WorkItem>>;
 }
 
-/// Writes spec-quality findings into the artifact graph.
-///
-/// The REST `POST /quality` writes the same nodes for a caller that parsed a
-/// verdict itself. This is the seam for the one that does not need to: a
-/// Spec Quality run that records its own results as each document finishes,
-/// including a run started by a source sync with nobody watching it.
-#[async_trait]
-pub trait SpecFindingWriter: Send + Sync + 'static {
-    /// One `spec_finding` node per (detector, document), its `finding_on`
-    /// edge, and the derived document relations. Idempotent, as the REST
-    /// route is. Returns (nodes, edges).
-    async fn write_spec_findings(
-        &self,
-        ctx: &toolkit_security::SecurityContext,
-        findings: &[QualityFinding],
-        duplicates: &[QualityLink],
-        workspace_id: Option<&str>,
-        project_id: Option<&str>,
-    ) -> anyhow::Result<(usize, usize)>;
-
-    /// Forget every verdict recorded on `subjects` in `scope`, for the gear
-    /// whose document went: a verdict outliving its document kept counting in
-    /// the projects table's `open_findings` (studio-web#706). `subjects` are
-    /// what verdicts are keyed on — `studio-doc:<id>` for a document written
-    /// in Studio. Returns how many went; a subject with none is not an error.
-    async fn forget_spec_findings(
-        &self,
-        ctx: &toolkit_security::SecurityContext,
-        scope: &str,
-        subjects: &[String],
-    ) -> anyhow::Result<usize>;
-}
+/// Writes spec-quality findings into the artifact graph: the spec-quality
+/// port (`studio_kit_ports::spec_quality`), filled by this gear.
+pub use studio_kit_ports::spec_quality::SpecFindingWriter;
 
 pub use super::service::MappingDecision;
 

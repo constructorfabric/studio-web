@@ -477,7 +477,7 @@ catalogue's ([studio-components-catalog](studio-components-catalog.md)).
 | `account_management` | `account-management-sdk` | A project's configured sources, for a write without a gear repository; whether a caller reaches the organization a request names |
 | `cpt-studio-component-connector` | `connectors::sdk::Connectors`; `Repository`, `create_repository`; `git_checkout` | Create repositories, write scaffolds and `product.gdl` (`Repository::commit_files`, `open_pull_request`); the corpus checkout (`git_checkout::clone_or_update`) |
 | `cpt-studio-component-graph-storage` | `GraphStorageClientV1` (`graph` feature), through `catalog_graph::build_sink` | The two records |
-| `cpt-studio-component-git-proxy` | `git_proxy::sdk` (`authenticate_member`, `send_upstream`, `stream_back`) | The corpus relay |
+| `cpt-studio-component-git-proxy` | none since #1201: `product/git_relay.rs` holds its own copy of the smart-HTTP relay (`authenticate_member`, `send_upstream`, `stream_back`) | The corpus relay |
 | `authn_resolver` | `AuthNResolverClient` | Authenticate a member on the corpus relay |
 | `cpt-studio-component-session` | `studio_session::sdk::TenantMembership` | Whether the caller reaches the workspace |
 | `cpt-studio-component-components-catalog` | `components_catalog::port::Registry::gear_repository` | The organization's gear repository, where a project without one of its own writes a new gear (ADR-0042 §2) |

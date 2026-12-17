@@ -64,6 +64,8 @@ studio-organizations project_create
 studio-organizations project_create_status
 studio-organizations organization_vendor
 studio-organizations organization_vendor_set
+studio-organizations organization_ci
+studio-organizations organization_ci_set
 studio-user inbox
 studio-user me_inbox
 studio-user inbox_mark
@@ -74,6 +76,9 @@ studio-organizations project_sources_set
 studio-artifact-ingest project_source_detach
 studio-connector project_connections
 studio-connector connection_repositories
+studio-connector connection_providers
+studio-connector connection_create
+studio-connector connection_sign_in_start
 studio-connector git_space_status
 studio-connector git_space_request
 studio-connector git_space_requests
@@ -131,6 +136,9 @@ studio-environments deployment_logs
 studio-environments project_path
 studio-environments research_projects
 studio-environments research_hardware
+studio-environments research_environment_create
+studio-environments research_environment_update
+studio-environments research_environment_test
 studio-environments project_build_start
 studio-environments project_build_status
 studio-environments project_deploy

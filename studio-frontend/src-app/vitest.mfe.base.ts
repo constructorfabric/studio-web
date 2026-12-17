@@ -69,10 +69,6 @@ export function defineMfeProject(rootDir: string) {
     mfeVitestBaseConfig,
     defineConfig({
       root: rootDir,
-      // A kit's MFE lives in its kit's folder (`kits/<slug>/mfe`), outside
-      // this package, where Vite would not serve the shared setup file and
-      // test utilities from: allow the package's root beside the MFE's.
-      server: { fs: { allow: [rootDir, path.resolve(__dirname, '..')] } },
     }),
   );
 }

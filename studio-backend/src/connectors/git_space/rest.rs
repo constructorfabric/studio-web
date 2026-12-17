@@ -1,20 +1,27 @@
 //! The Git space's routes (ADR-0087): an organization's status and request,
-//! the platform administrator's list, decisions and settings.
+//! the platform administrator's list, decisions and settings. Each asks the
+//! providing kit through its port ([`GitSpaceProvider`], ADR-0090 §1),
+//! resolved per call: without one, or where its kit does not apply to the
+//! organization, there is no installation Git to make a space in.
 
 use std::sync::Arc;
 
 use axum::extract::Query;
 use axum::{Extension, Router};
 use serde::Deserialize;
+use studio_kit_ports::git_space::{
+    GitSpaceProvider, STATUSES, SpaceDecision, SpaceProgress, SpaceRefusal, SpaceRequest,
+    SpaceSettings, SpaceStatus,
+};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
+use toolkit::client_hub::ClientHub;
 use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::model::{GitSpaceRequest, Installation, Progress, Refusal, STATUSES};
-use super::service::{Denied, GitSpaceService, SettingsView, Status};
+use crate::kit_registry::port::KitPresence;
 
 /// Errors attributable to a Git space request.
 #[resource_error(gts_id!("cf.studio.connector.git_space.v1~"))]
@@ -28,47 +35,66 @@ impl AsRef<str> for License {
 }
 impl LicenseFeature for License {}
 
-/// The service; `None` where the connector gear has no service (no driver).
+/// Where the providing kit is found: the ClientHub, asked per call.
 #[derive(Clone)]
-pub struct GitSpaces(pub Option<Arc<GitSpaceService>>);
+pub struct GitSpaces(pub Arc<ClientHub>);
 
 impl GitSpaces {
-    fn get(&self) -> ApiResult<&Arc<GitSpaceService>> {
-        self.0.as_ref().ok_or_else(|| {
+    /// The kit that provides Git spaces in this deployment, if one does.
+    fn provider(&self) -> Option<Arc<dyn GitSpaceProvider>> {
+        self.0.get::<dyn GitSpaceProvider>().ok()
+    }
+
+    fn get(&self) -> ApiResult<Arc<dyn GitSpaceProvider>> {
+        self.provider().ok_or_else(|| {
             CanonicalError::service_unavailable()
                 .with_detail("Git spaces are not available in this deployment")
                 .create()
         })
     }
+
+    /// Whether the provider's kit applies to `org`. An assembly without
+    /// studio-kits, or one that cannot say, is taken at its word: the kit
+    /// runs, so it applies.
+    async fn applies(&self, ctx: &SecurityContext, org: Uuid, kit: &str) -> bool {
+        match self.0.get::<dyn KitPresence>() {
+            Ok(kits) => kits.applies(ctx, org, kit).await.unwrap_or(true),
+            Err(_) => true,
+        }
+    }
 }
+
+/// The reason a request is refused with where the providing kit does not
+/// apply to the organization.
+pub const KIT_NOT_INSTALLED: &str = "KIT_NOT_INSTALLED";
 
 /// The reason a caller who is not a platform administrator is refused with.
 pub const PLATFORM_ADMIN_REQUIRED: &str = "PLATFORM_ADMIN_REQUIRED";
 /// The reason a member who is not the organization's owner is refused with.
 pub const OWNER_REQUIRED: &str = "ORGANIZATION_OWNER_REQUIRED";
 
-fn answer(d: Denied, org: Option<Uuid>) -> CanonicalError {
+fn answer(d: SpaceRefusal, org: Option<Uuid>) -> CanonicalError {
     let subject = org.map(|o| o.to_string()).unwrap_or_default();
     match d {
-        Denied::PlatformAdminRequired => GitSpaceError::permission_denied()
+        SpaceRefusal::PlatformAdminRequired => GitSpaceError::permission_denied()
             .with_reason(PLATFORM_ADMIN_REQUIRED)
             .create(),
-        Denied::OwnerRequired => GitSpaceError::permission_denied()
+        SpaceRefusal::OwnerRequired => GitSpaceError::permission_denied()
             .with_reason(OWNER_REQUIRED)
             .create(),
-        Denied::NotFound => GitSpaceError::not_found("no such organization for this caller")
+        SpaceRefusal::NotFound => GitSpaceError::not_found("no such organization for this caller")
             .with_resource(subject)
             .create(),
-        Denied::Refused(Refusal::NotFound) => GitSpaceError::not_found(Refusal::NotFound.message())
+        SpaceRefusal::RequestNotFound(message) => GitSpaceError::not_found(message)
             .with_resource(subject)
             .create(),
-        Denied::Refused(r @ Refusal::BadText(_)) => GitSpaceError::invalid_argument()
-            .with_constraint(r.message())
+        SpaceRefusal::Invalid(message) => GitSpaceError::invalid_argument()
+            .with_constraint(message)
             .create(),
-        Denied::Refused(r) => GitSpaceError::failed_precondition()
-            .with_precondition_violation(subject, r.message(), r.code())
+        SpaceRefusal::Precondition { code, message } => GitSpaceError::failed_precondition()
+            .with_precondition_violation(subject, message, code)
             .create(),
-        Denied::Failed(e) => CanonicalError::internal(format!("{e:#}")).create(),
+        SpaceRefusal::Failed(e) => CanonicalError::internal(format!("{e:#}")).create(),
     }
 }
 
@@ -76,7 +102,10 @@ fn answer(d: Denied, org: Option<Uuid>) -> CanonicalError {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct GitSpaceProgressDto {
+    /// The host's organization the space's repositories go under (on
+    /// Gitea, the Gitea organization; the wire name ADR-0087 gave it).
     pub gitea_org: Option<String>,
+    /// The space's service account.
     pub service_user: Option<String>,
     pub team_id: Option<i64>,
     pub member_added: bool,
@@ -84,11 +113,11 @@ pub struct GitSpaceProgressDto {
     pub connection_id: Option<String>,
 }
 
-impl From<&Progress> for GitSpaceProgressDto {
-    fn from(p: &Progress) -> Self {
+impl From<&SpaceProgress> for GitSpaceProgressDto {
+    fn from(p: &SpaceProgress) -> Self {
         Self {
-            gitea_org: p.gitea_org.clone(),
-            service_user: p.service_user.clone(),
+            gitea_org: p.owner.clone(),
+            service_user: p.account.clone(),
             team_id: p.team_id,
             member_added: p.member_added,
             connection_id: p.connection_id.map(|c| c.to_string()),
@@ -120,8 +149,8 @@ pub struct GitSpaceRequestDto {
     pub updated_at: String,
 }
 
-impl From<&GitSpaceRequest> for GitSpaceRequestDto {
-    fn from(r: &GitSpaceRequest) -> Self {
+impl From<&SpaceRequest> for GitSpaceRequestDto {
+    fn from(r: &SpaceRequest) -> Self {
         Self {
             organization_id: r.organization_id.to_string(),
             organization_name: r.organization_name.clone(),
@@ -155,13 +184,13 @@ pub struct GitSpaceStatusDto {
     pub organization_id: String,
     /// The platform has an installation Git to make a space in.
     pub available: bool,
-    /// The organization holds a Gitea connection to the installation Git.
+    /// The organization holds a connection to the installation Git.
     pub connected: bool,
     pub request: Option<GitSpaceRequestDto>,
 }
 
-impl From<&Status> for GitSpaceStatusDto {
-    fn from(s: &Status) -> Self {
+impl From<&SpaceStatus> for GitSpaceStatusDto {
+    fn from(s: &SpaceStatus) -> Self {
         Self {
             organization_id: s.organization_id.to_string(),
             available: s.available,
@@ -197,20 +226,17 @@ pub struct GitSpaceSettingsDto {
     pub auto_approve: bool,
 }
 
-fn settings_dto(v: &SettingsView) -> GitSpaceSettingsDto {
+fn settings_dto(v: &SpaceSettings) -> GitSpaceSettingsDto {
     GitSpaceSettingsDto {
-        installation: v
-            .installation
-            .as_ref()
-            .map(|i: &Installation| GitSpaceInstallationDto {
-                connection_id: i.connection_id.to_string(),
-                source: i.source.clone(),
-                label: v.connection.as_ref().map(|c| c.label.clone()),
-                base_url: v.connection.as_ref().map(|c| c.base_url.clone()),
-                org: i.org.clone(),
-                provisioner: i.provisioner,
-                updated_at: i.updated_at.clone(),
-            }),
+        installation: v.installation.as_ref().map(|i| GitSpaceInstallationDto {
+            connection_id: i.connection_id.to_string(),
+            source: i.source.clone(),
+            label: i.label.clone(),
+            base_url: i.base_url.clone(),
+            org: i.org.clone(),
+            provisioner: i.provisioner,
+            updated_at: i.updated_at.clone(),
+        }),
         auto_approve: v.auto_approve,
     }
 }
@@ -240,8 +266,9 @@ pub struct GitSpaceDecisionBody {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct GitSpaceSettingsBody {
-    /// A Gitea connection the platform's root holds; omitted keeps the one
-    /// set. Refused while the deployment's Secret sets it.
+    /// A connection the platform's root holds to the installation Git's host
+    /// (Gitea, with the Gitea kit); omitted keeps the one set. Refused while
+    /// the deployment's Secret sets it.
     #[schema(value_type = Option<String>)]
     #[serde(default)]
     pub installation_connection_id: Option<Uuid>,
@@ -273,12 +300,26 @@ async fn get_status(
     Extension(spaces): Extension<GitSpaces>,
     Query(q): Query<OrgQuery>,
 ) -> ApiResult<JsonBody<GitSpaceStatusDto>> {
-    let svc = spaces.get()?;
     let org = org_of(q.organization_id.as_deref())?;
-    let status = svc
+    // No kit provides Git spaces here: there is nothing to ask for, and the
+    // screens hide the space.
+    let Some(svc) = spaces.provider() else {
+        return Ok(Json(GitSpaceStatusDto {
+            organization_id: org.to_string(),
+            available: false,
+            connected: false,
+            request: None,
+        }));
+    };
+    let mut status = svc
         .status(&ctx, org)
         .await
         .map_err(|d| answer(d, Some(org)))?;
+    // The kit was removed for this organization: its request, if any, is
+    // still shown, but no new one can be made.
+    if status.available && !spaces.applies(&ctx, org, svc.kit()).await {
+        status.available = false;
+    }
     Ok(Json((&status).into()))
 }
 
@@ -289,6 +330,18 @@ async fn post_request(
 ) -> ApiResult<JsonBody<GitSpaceRequestDto>> {
     let svc = spaces.get()?;
     let org = body.organization_id;
+    if !spaces.applies(&ctx, org, svc.kit()).await {
+        return Err(GitSpaceError::failed_precondition()
+            .with_precondition_violation(
+                org.to_string(),
+                format!(
+                    "the `{}` kit, which makes Git spaces, is not installed for this organization",
+                    svc.kit()
+                ),
+                KIT_NOT_INSTALLED,
+            )
+            .create());
+    }
     let r = svc
         .request(&ctx, org, body.note.as_deref())
         .await
@@ -310,7 +363,10 @@ async fn list_requests(
             .with_constraint(format!("status is one of {}", STATUSES.join(", ")))
             .create());
     }
-    let items = svc.list(&ctx, status).await.map_err(|d| answer(d, None))?;
+    let items = svc
+        .requests(&ctx, status)
+        .await
+        .map_err(|d| answer(d, None))?;
     Ok(Json(GitSpaceRequestListDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
         items: items.iter().map(Into::into).collect(),
@@ -324,16 +380,21 @@ async fn decide(
 ) -> ApiResult<JsonBody<GitSpaceRequestDto>> {
     let svc = spaces.get()?;
     let org = body.organization_id;
-    let r = match body.decision.trim() {
-        DECISION_APPROVE => svc.approve(&ctx, org).await,
-        DECISION_REJECT => svc.reject(&ctx, org, body.reason.as_deref()).await,
+    let decision = match body.decision.trim() {
+        DECISION_APPROVE => SpaceDecision::Approve,
+        DECISION_REJECT => SpaceDecision::Reject {
+            reason: body.reason.clone(),
+        },
         _ => {
             return Err(GitSpaceError::invalid_argument()
                 .with_constraint("decision is `approve` or `reject`")
                 .create());
         }
-    }
-    .map_err(|d| answer(d, Some(org)))?;
+    };
+    let r = svc
+        .decide(&ctx, org, decision)
+        .await
+        .map_err(|d| answer(d, Some(org)))?;
     Ok(Json((&r).into()))
 }
 
@@ -365,15 +426,16 @@ async fn put_settings(
 pub fn register_routes(
     mut router: Router,
     openapi: &dyn OpenApiRegistry,
-    spaces: Option<Arc<GitSpaceService>>,
+    hub: Arc<ClientHub>,
 ) -> Router {
     router = OperationBuilder::get("/studio-connector/v1/git-space")
         .operation_id("studio_connector.get_git_space")
         .summary("An organization's Git space: whether it can ask for one, and its request")
         .description(
-            "`available` when the platform has an installation Git, `connected` when the \
-             organization holds a Gitea connection to it already, and its request, if any. \
-             Anyone who reaches the organization reads it.",
+            "`available` when the platform has an installation Git and the kit that makes Git \
+             spaces (Gitea) applies to the organization, `connected` when the organization holds \
+             a connection to it already, and its request, if any. Anyone who reaches the \
+             organization reads it.",
         )
         .tag("StudioConnectors")
         .authenticated()
@@ -395,7 +457,9 @@ pub fn register_routes(
              administrator for any organization, owned or not: theirs is approved at once, and \
              one pending or failed is approved (retried). Asking again answers the request that \
              stands; after a rejection it files a new one. With the platform's `auto_approve` \
-             the space is made at once. 400 `NO_INSTALLATION_GIT` when the platform has none.",
+             the space is made at once. 400 `NO_INSTALLATION_GIT` when the platform has none, \
+             `KIT_NOT_INSTALLED` when the kit that makes Git spaces does not apply to the \
+             organization.",
         )
         .tag("StudioConnectors")
         .authenticated()
@@ -436,8 +500,8 @@ pub fn register_routes(
         .summary("Approve or reject an organization's Git space request")
         .description(
             "A platform administrator only. `approve` makes the request `provisioning` and a \
-             background run makes the space: a private Gitea organization, a service user with \
-             write on it, its token and the organization's connection; approving a failed \
+             background run makes the space: a private organization on the installation Git, a \
+             service user with write on it, its token and the organization's connection; approving a failed \
              request continues where it stopped. `reject` needs a `reason`, which the \
              organization sees; a pending or failed request only.",
         )
@@ -475,8 +539,8 @@ pub fn register_routes(
         .operation_id("studio_connector.update_git_space_settings")
         .summary("Approve Git space requests automatically, or pick the installation Git")
         .description(
-            "A platform administrator only. `installation_connection_id` names a Gitea \
-             connection the platform's root holds, and is refused while the deployment's \
+            "A platform administrator only. `installation_connection_id` names a \
+             connection the platform's root holds to the installation Git's host, and is refused while the deployment's \
              Secret sets it.",
         )
         .tag("StudioConnectors")
@@ -491,5 +555,5 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
-    router.layer(Extension(GitSpaces(spaces)))
+    router.layer(Extension(GitSpaces(hub)))
 }

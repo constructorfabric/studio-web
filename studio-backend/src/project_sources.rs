@@ -60,40 +60,10 @@ pub const PERSONAL_SCOPE: &str = "personal";
 /// The directory name for a source whose `full_path` has no last segment.
 const FALLBACK_DIR: &str = "source";
 
-/// One Git source of a project, as a session or a desktop clones it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Source {
-    pub name: String,
-    /// The source host's clone URL. Never returned to a client.
-    pub url: String,
-    pub branch: Option<String>,
-    /// Where the IDE checks it out, relative to the workspace root.
-    pub target: Option<String>,
-    /// credstore reference of the source host token. Never returned either.
-    pub token_ref: Option<String>,
-    /// The tenant holding the source's connection, when that is outside the
-    /// project's organization (the platform's root, another organization):
-    /// its token is not the organization's to use, so `token_ref` is `None`
-    /// and the proxy refuses the source rather than reach the host as the
-    /// platform (`cpt-studio-constraint-connector-own-connections`).
-    pub held_outside: Option<uuid::Uuid>,
-    /// Why `token_ref` is `None`, when it is: what a failed clone names as its
-    /// cause when the source host then asks for credentials (#1071).
-    pub no_token: Option<NoToken>,
-}
-
-/// Why a source goes upstream without a token.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoToken {
-    /// The source names no connection.
-    NoConnection,
-    /// It names one that is not found from the project.
-    ConnectionNotFound,
-    /// The connection is one person's, and a shared session does not carry it.
-    Personal,
-    /// The connection is held outside the project's organization.
-    HeldOutside,
-}
+/// One Git source of a project, as a session or a desktop clones it, and why
+/// it goes upstream without a token: the kits' port's
+/// (`studio_kit_ports::git`), re-exported where they were.
+pub use studio_kit_ports::git::{NoToken, RemoteSource as Source};
 
 /// How "Share with the team" lands edits in a source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -814,6 +784,104 @@ impl HubProjectSources {
             .into_iter()
             .find(|(s, _)| s.dir == source)
             .and_then(|(_, checkout)| checkout)
+    }
+}
+
+/// A project's Git sources as Studio's Git remote serves them, for the
+/// Project Git kit's crate (`studio_kit_ports::git::ProjectRemotes`): the
+/// core reads the project's config, its connections and its checkout, so the
+/// kit names none of them.
+#[async_trait::async_trait]
+impl studio_kit_ports::git::ProjectRemotes for HubProjectSources {
+    async fn git_sources(&self, ctx: &SecurityContext, project: Uuid) -> Option<Vec<Source>> {
+        let am = self.0.get::<dyn AccountManagementClient>().ok()?;
+        git_sources(am.as_ref(), ctx, project).await
+    }
+
+    async fn pushed_sources(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        pushed_url: &str,
+    ) -> Option<Vec<studio_kit_ports::git::PushedSource>> {
+        let am = self.0.get::<dyn AccountManagementClient>().ok()?;
+        let sources = read(am.as_ref(), ctx, project).await?;
+        let mut out = Vec::new();
+        for source in sources
+            .into_iter()
+            .filter(|s| same_repository(&s.clone_url, pushed_url))
+        {
+            let mut upstream = None;
+            if let Some(id) = source.connection_id
+                && let Some((at, c)) = connection_by_id(am.as_ref(), ctx, project, id).await
+            {
+                // The server's checkout is synced with this token: only the
+                // organization's own (`connectors::sdk::ownership`).
+                let holder = holder_of_row(&c, at);
+                match check_owned(am.as_ref(), ctx, project, project, Some(holder)).await {
+                    Ok(()) => {
+                        upstream = Some(studio_kit_ports::git::SyncUpstream {
+                            provider: c.provider,
+                            base_url: c.base_url,
+                            secret_ref: c.secret_ref,
+                        });
+                    }
+                    Err(refused) => {
+                        tracing::warn!(%project, holder = %refused.holder, "a pushed source's connection is not the organization's; not re-synced through it");
+                    }
+                }
+            }
+            out.push(studio_kit_ports::git::PushedSource {
+                full_path: source.full_path,
+                upstream,
+            });
+        }
+        Some(out)
+    }
+
+    async fn organization_of(&self, ctx: &SecurityContext, tenant: Uuid) -> Option<Uuid> {
+        let am = self.0.get::<dyn AccountManagementClient>().ok()?;
+        crate::organizations::sdk::organization_of(am.as_ref(), ctx, tenant).await
+    }
+
+    async fn in_org_of(&self, ctx: &SecurityContext, tenant: Uuid) -> SecurityContext {
+        match self.0.get::<dyn AccountManagementClient>() {
+            Ok(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, tenant).await,
+            Err(_) => ctx.clone(),
+        }
+    }
+
+    async fn refresh_heads(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        full_path: &str,
+        token: &str,
+    ) -> anyhow::Result<Option<studio_kit_ports::git::HeadsRefreshed>> {
+        let Ok(checkouts) = self.0.get::<dyn crate::project_checkout::ProjectCheckout>() else {
+            return Ok(None);
+        };
+        let Some(checkout) = checkouts.checkout_of(ctx, project, full_path).await else {
+            return Ok(None);
+        };
+        let (dir, token) = (checkout.dir, token.to_owned());
+        let done = tokio::task::spawn_blocking(move || {
+            crate::connectors::sdk::git_checkout::refresh_branch_heads(&dir, "oauth2", &token)
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("the branches refresh did not finish: {e}"))??;
+        Ok(Some(studio_kit_ports::git::HeadsRefreshed {
+            updated: done.updated,
+            dropped: done.dropped,
+        }))
+    }
+
+    fn not_owned_text(&self, holder: Uuid) -> String {
+        use crate::connectors::sdk::ownership::{CONNECTION_NOT_OWNED, NOT_OWNED_HINT, whose};
+        format!(
+            "{CONNECTION_NOT_OWNED}: this source's connection is held by {}, outside the project's organization. {NOT_OWNED_HINT}",
+            whose(holder)
+        )
     }
 }
 

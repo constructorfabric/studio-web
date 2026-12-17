@@ -272,6 +272,7 @@ fn status_facts() -> PathFacts {
             bound: 10,
             needs_review: 0,
             not_scanned: 0,
+            history: 0,
         }),
         model: Some(ModelFacts {
             documents: 10,

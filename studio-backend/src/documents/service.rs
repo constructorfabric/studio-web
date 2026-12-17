@@ -51,6 +51,11 @@ pub struct DocumentsService {
     /// One read of a project's sources shared by the concurrent requests of
     /// one caller, and kept a few seconds (see [`Self::read_spec_model_sources`]).
     sources_flight: super::sources_flight::FlightCache<SourcesKey, ReadSources>,
+    /// The project domain model's state (its sources, the facts of their
+    /// current revisions, where each document stands), computed once for the
+    /// concurrent requests of one caller and kept a few seconds (see
+    /// [`Self::spec_model_state`]).
+    state_flight: super::sources_flight::FlightCache<SourcesKey, SpecModelState>,
     /// Where uploaded sources keep their bytes: the file-storage gear, when
     /// this deployment configured it (`crate::object_store`).
     objects: Option<Arc<dyn crate::object_store::ObjectStore>>,
@@ -99,6 +104,9 @@ impl DocumentsService {
             sync_analysis: None,
             trace_cache: super::spec_model::trace::TraceCache::default(),
             sources_flight: super::sources_flight::FlightCache::new(
+                super::sources_flight::SOURCES_KEPT_FOR,
+            ),
+            state_flight: super::sources_flight::FlightCache::new(
                 super::sources_flight::SOURCES_KEPT_FOR,
             ),
             objects: crate::object_store::from_env(),
@@ -181,13 +189,19 @@ impl DocumentsService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Option<Uuid>,
-        changed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)>,
-        typed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)>,
+        changed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )>,
+        typed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )>,
     ) -> usize {
         let Some(sync) = &self.sync_analysis else {
             return 0;
         };
-        if changed.is_empty() || !crate::spec_quality::is_configured() {
+        if changed.is_empty() || !studio_kit_ports::spec_quality::is_configured() {
             return 0;
         }
         let Ok(queue) = sync.hub.get_scoped::<dyn crate::tasks::TaskQueue>(
@@ -206,8 +220,11 @@ impl DocumentsService {
             );
         }
         let set_id = project_id.unwrap_or(workspace_id).to_string();
-        let spec = |docs: &[(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)]| {
-            crate::spec_quality::sdk::RecordSpec {
+        let spec = |docs: &[(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )]| {
+            studio_kit_ports::spec_quality::RecordSpec {
                 workspace_id,
                 project_id,
                 subjects: docs
@@ -241,7 +258,7 @@ impl DocumentsService {
                     ctx,
                     crate::tasks::sdk::NewRun {
                         tenant: ctx.subject_tenant_id(),
-                        task_type: crate::spec_quality::sdk::BATCH_TASK_TYPE,
+                        task_type: studio_kit_ports::spec_quality::BATCH_TASK_TYPE,
                         payload,
                         partition_key: None,
                         idempotency_key: None,
@@ -1504,7 +1521,9 @@ impl DocumentsService {
     /// over the threshold of `settings`, marking each as the pipeline's. For
     /// the proposals a sync made before the setting was on, or before the
     /// threshold was lowered; a sync confirms its own as it classifies.
-    /// Answers how many it confirmed.
+    /// Answers how many it confirmed outside history: an OpenSpec archive
+    /// file is confirmed the same way, but it is no spec, so the Specs step
+    /// (`SpecCounts`) never counts it among the confirmed.
     pub async fn auto_confirm_proposals(
         &self,
         ctx: &SecurityContext,
@@ -1540,7 +1559,10 @@ impl DocumentsService {
         }
         self.data.upsert_bindings(ctx, &confirmed).await?;
         self.sources_changed(workspace_id);
-        Ok(confirmed.len())
+        Ok(confirmed
+            .iter()
+            .filter(|row| !is_history_path(&row.path))
+            .count())
     }
 
     /// `(node_id, path, state)` of the bindings a scope counts, with how many
@@ -2093,6 +2115,7 @@ impl crate::documents::port::DocumentCounter for DocumentsService {
                     super::spec_rows::BindingState::parse(b.state.as_str())
                         .unwrap_or(super::spec_rows::BindingState::Unknown),
                     b.conforms,
+                    b.history,
                 )
             }),
             documents.into_iter().map(|d| d.conforms),
@@ -2164,17 +2187,37 @@ pub(super) fn project_documents_of(
         .map(|(k, n)| (k.as_slice(), *n))
         .collect();
     let count: u64 = bindings.iter().map(|(_, n)| *n).sum();
+    let state_of = |k: &[serde_json::Value]| {
+        k.get(1)
+            .and_then(serde_json::Value::as_str)
+            .and_then(super::spec_rows::BindingState::parse)
+    };
     // A state nobody knows fails the whole read, as reading the rows does.
-    let states: Option<Vec<(super::spec_rows::BindingState, Option<bool>, u64)>> = bindings
-        .iter()
-        .map(|(k, n)| {
-            let state = k
-                .get(1)
-                .and_then(serde_json::Value::as_str)
-                .and_then(super::spec_rows::BindingState::parse)?;
-            Some((state, k.get(2).and_then(serde_json::Value::as_bool), *n))
-        })
-        .collect();
+    let known = bindings.iter().all(|(k, _)| state_of(k).is_some());
+    // The specs are read off the decided groups, keyed `[project_id,
+    // conforms, path]`: the path tells history apart
+    // (`classify::is_history_path`), and every row there is decided
+    // (`confirmed` or `manual`, which count the same).
+    type Decided = (super::spec_rows::BindingState, Option<bool>, bool, u64);
+    let states: Option<Vec<Decided>> = known.then(|| {
+        groups
+            .decided
+            .iter()
+            .filter(|(k, _)| sees(k.as_slice()))
+            .map(|(k, n)| {
+                let history = k
+                    .get(2)
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(is_history_path);
+                (
+                    super::spec_rows::BindingState::Confirmed,
+                    k.get(1).and_then(serde_json::Value::as_bool),
+                    history,
+                    *n,
+                )
+            })
+            .collect()
+    });
     let authored = groups
         .documents
         .iter()
@@ -2185,7 +2228,7 @@ pub(super) fn project_documents_of(
         super::spec_rows::summary(
             states
                 .into_iter()
-                .flat_map(|(s, c, n)| std::iter::repeat_n((s, c), repeat(n))),
+                .flat_map(|(s, c, h, n)| std::iter::repeat_n((s, c, h), repeat(n))),
             authored.flat_map(|(c, n)| std::iter::repeat_n(c, repeat(n))),
         )
     });
@@ -2509,6 +2552,74 @@ impl DocumentsService {
     fn sources_changed(&self, workspace_id: Uuid) {
         self.sources_flight
             .forget(|(workspace, _, _)| *workspace == workspace_id);
+        self.state_flight
+            .forget(|(workspace, _, _)| *workspace == workspace_id);
+    }
+
+    /// The project's sources, the facts of their current revisions, and where
+    /// each document stands: what every `GET /project-domain-model` read
+    /// starts from (the model, its work, requirements, glossary, coverage…).
+    ///
+    /// The Project domain model screen asks for it from several requests at
+    /// once, and each of them matched the stored extractions against the
+    /// documents for itself. Computed once for the concurrent requests of one
+    /// caller and kept for [`super::sources_flight::SOURCES_KEPT_FOR`], keyed
+    /// like [`Self::read_spec_model_sources`] and for the same reason: the
+    /// reads go through the caller's context. Forgotten with the sources
+    /// ([`Self::sources_changed`]) and when an extraction of the project is
+    /// kept ([`Self::put_spec_extraction`]). An error is never kept.
+    pub async fn spec_model_state(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+    ) -> Result<Arc<SpecModelState>> {
+        let key = (workspace_id, project_id, ctx.subject_id());
+        self.state_flight
+            .get_or_read(key, || {
+                self.spec_model_state_now(ctx, workspace_id, project_id, reader)
+            })
+            .await
+    }
+
+    async fn spec_model_state_now(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        reader: &dyn crate::artifact_ingest::port::RepoFileReader,
+    ) -> Result<SpecModelState> {
+        // The checkout and the stored extractions are independent reads.
+        let (read, rows) = tokio::try_join!(
+            self.read_spec_model_sources(ctx, workspace_id, project_id, reader),
+            self.spec_extractions(ctx, workspace_id, project_id),
+        )?;
+        let sources = read.sources.clone();
+        let kept: Vec<super::spec_model::Kept<'_>> = rows
+            .iter()
+            .map(|r| super::spec_model::Kept {
+                path: &r.path,
+                revision: &r.revision,
+                extractor_version: &r.extractor_version,
+                facts: &r.facts,
+                dropped: r.dropped,
+                error: r.error.as_deref(),
+                created_at: r.created_at.unix_timestamp(),
+                source_commit: r.source_commit.as_deref(),
+                source_ref: r.source_ref.as_deref(),
+            })
+            .collect();
+        let (mut facts, mut coverage) = super::spec_model::current(&sources.documents, &kept);
+        // A clone that is gone or could not be written does not empty the model.
+        let (last, kept_coverage) = super::spec_model::last_read(&sources.unread, &kept);
+        facts.extend(last);
+        coverage.extend(kept_coverage);
+        Ok(SpecModelState {
+            sources,
+            facts,
+            coverage,
+        })
     }
 
     async fn read_spec_model_sources_now(
@@ -3126,7 +3237,8 @@ impl DocumentsService {
         let path = doc.path.as_str();
         let revision = super::spec_model::extract::revision(&doc.text);
         let revision = revision.as_str();
-        self.data
+        let put = self
+            .data
             .put_extraction(
                 ctx,
                 super::entity::spec_extraction::Model {
@@ -3146,7 +3258,11 @@ impl DocumentsService {
                     source_ref: doc.at.as_ref().and_then(|a| a.git_ref.clone()),
                 },
             )
-            .await
+            .await;
+        // The project's kept state matched the extractions as they were.
+        self.state_flight
+            .forget(|(workspace, project, _)| *workspace == workspace_id && *project == project_id);
+        put
     }
 
     /// Every judgement kept for the project.
@@ -3543,8 +3659,8 @@ impl DocumentsService {
         binding_ids: &[Uuid],
         document_ids: &[Uuid],
         paths: &[String],
-    ) -> Result<crate::spec_quality::sdk::RecordSpec> {
-        use crate::spec_quality::sdk::{RecordSpec, RecordSubject};
+    ) -> Result<studio_kit_ports::spec_quality::RecordSpec> {
+        use studio_kit_ports::spec_quality::{RecordSpec, RecordSubject};
         let mut subjects = std::collections::BTreeMap::new();
         // A repository path sent inline is that file's binding: the IDE sends
         // the document on screen as text alone, without naming its binding.
@@ -3906,6 +4022,15 @@ const CHECKOUT_LATE: &str =
 
 /// Whose sources were read: the workspace, the project, the caller.
 type SourcesKey = (Uuid, Uuid, Uuid);
+
+/// What [`DocumentsService::spec_model_state`] answers: the project's
+/// sources, the facts of their current revisions, and where each document
+/// stands.
+pub struct SpecModelState {
+    pub sources: super::spec_model::Sources,
+    pub facts: Vec<super::spec_model::extract::Fact>,
+    pub coverage: Vec<super::spec_model::Coverage>,
+}
 
 #[derive(Default)]
 struct ReadSources {
@@ -4562,12 +4687,18 @@ impl DocumentsService {
         // only when there is analysis to start, so a deployment without it
         // copies no text.
         let collect = self.sync_analysis.is_some();
-        let mut changed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)> =
-            Vec::new();
-        let mut typed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)> =
-            Vec::new();
-        let mut never_analysed: Vec<(quality::SpecDoc, crate::spec_quality::sdk::RecordSubject)> =
-            Vec::new();
+        let mut changed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )> = Vec::new();
+        let mut typed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )> = Vec::new();
+        let mut never_analysed: Vec<(
+            quality::SpecDoc,
+            studio_kit_ports::spec_quality::RecordSubject,
+        )> = Vec::new();
 
         for file in files {
             let id = binding_row_id(workspace_id, project_id, &file.node_id);
@@ -4767,7 +4898,7 @@ impl DocumentsService {
                     text: file.content.clone(),
                     doc_type: type_key.clone(),
                 };
-                let subject = crate::spec_quality::sdk::RecordSubject {
+                let subject = studio_kit_ports::spec_quality::RecordSubject {
                     node: file.node_id.clone(),
                     binding_id: Some(id),
                     document_id: None,

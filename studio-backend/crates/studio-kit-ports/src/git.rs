@@ -72,3 +72,153 @@ pub trait GitSpaces: Send + Sync + 'static {
     /// The space's connection, opened as Studio.
     async fn open_space(&self, org: Uuid) -> anyhow::Result<Box<dyn GitConnection>>;
 }
+
+/// Why a source goes upstream without a token. Moved from the core
+/// (`project_sources::NoToken`), which re-exports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoToken {
+    /// The source names no connection.
+    NoConnection,
+    /// It names one that is not found from the project.
+    ConnectionNotFound,
+    /// The connection is one person's, and a shared session does not carry it.
+    Personal,
+    /// The connection is held outside the project's organization.
+    HeldOutside,
+}
+
+/// One Git source of a project, as a session or a desktop clones it. Moved
+/// from the core (`project_sources::Source`), which re-exports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteSource {
+    pub name: String,
+    /// The source host's clone URL. Never returned to a client.
+    pub url: String,
+    pub branch: Option<String>,
+    /// Where the IDE checks it out, relative to the workspace root.
+    pub target: Option<String>,
+    /// credstore reference of the source host token. Never returned either.
+    pub token_ref: Option<String>,
+    /// The tenant holding the source's connection, when that is outside the
+    /// project's organization (the platform's root, another organization):
+    /// its token is not the organization's to use, so `token_ref` is `None`
+    /// and a clone through Studio is refused rather than reach the host as
+    /// the platform (`cpt-studio-constraint-connector-own-connections`).
+    pub held_outside: Option<Uuid>,
+    /// Why `token_ref` is `None`, when it is: what a failed clone names as its
+    /// cause when the source host then asks for credentials (#1071).
+    pub no_token: Option<NoToken>,
+}
+
+/// What a sync of a repository needs of its connection. The token stays
+/// behind its reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncUpstream {
+    pub provider: String,
+    pub base_url: String,
+    pub secret_ref: String,
+}
+
+/// A source of a project that names a pushed repository
+/// ([`ProjectRemotes::pushed_sources`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushedSource {
+    /// `owner/repo` (or a GitLab group path).
+    pub full_path: String,
+    /// Its connection, when it names one the caller finds from the project
+    /// and the project's organization owns; `None` otherwise, and then
+    /// nothing is synced through it.
+    pub upstream: Option<SyncUpstream>,
+}
+
+/// The branches of a checkout brought up to the host's heads
+/// ([`ProjectRemotes::refresh_heads`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HeadsRefreshed {
+    /// Branches that appeared or moved.
+    pub updated: usize,
+    /// Branches gone from the remote, dropped.
+    pub dropped: usize,
+}
+
+/// A project's Git sources as Studio's Git remote serves them (ADR-0027),
+/// published on the ClientHub by the core (`studio-organizations`). Every
+/// read is the caller's: reading the project's configuration is the access
+/// decision.
+#[async_trait]
+pub trait ProjectRemotes: Send + Sync + 'static {
+    /// The project's sources as Git sources to clone, each with its
+    /// connection's token reference unless the connection is personal or held
+    /// outside the project's organization. `None` when the caller does not
+    /// reach the project's configuration.
+    async fn git_sources(&self, ctx: &SecurityContext, project: Uuid) -> Option<Vec<RemoteSource>>;
+
+    /// The project's sources that name the repository at `pushed_url` (any
+    /// spelling of the same repository), each with the connection it syncs
+    /// through. `None` when the caller does not reach the configuration.
+    async fn pushed_sources(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        pushed_url: &str,
+    ) -> Option<Vec<PushedSource>>;
+
+    /// The organization `tenant` is, or hangs under, read as the caller.
+    async fn organization_of(&self, ctx: &SecurityContext, tenant: Uuid) -> Option<Uuid>;
+
+    /// The caller acting in the organization of `tenant`: what a connection
+    /// token of that organization is read as.
+    async fn in_org_of(&self, ctx: &SecurityContext, tenant: Uuid) -> SecurityContext;
+
+    /// Bring the branch list of this server's checkout of the project's
+    /// source `full_path` up to the host's heads, fetching with `token` (as
+    /// user `oauth2`). `Ok(None)` when the source was never synced here.
+    async fn refresh_heads(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        full_path: &str,
+        token: &str,
+    ) -> anyhow::Result<Option<HeadsRefreshed>>;
+
+    /// What `git` is told about a source whose connection `holder` holds,
+    /// outside the project's organization: `CONNECTION_NOT_OWNED` and what
+    /// to do about it.
+    fn not_owned_text(&self, holder: Uuid) -> String;
+}
+
+/// A push through Studio's Git remote that went through, as a listener
+/// hears it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pushed {
+    /// The organization of the pushed project.
+    pub organization: Uuid,
+    /// The project whose source was pushed.
+    pub project: Uuid,
+}
+
+/// A gear that looks again at a project once a push to one of its sources
+/// went through (a component registry reads the project's repositories
+/// again), registered in its own module with
+/// `inventory::submit! { studio_kit_ports::git::PushListener { … } }`. Heard
+/// only while `gear` starts in this deployment, after the push succeeded,
+/// best effort: a listener logs what it could not do.
+pub struct PushListener {
+    /// The listening gear's name; a switched-off gear hears nothing.
+    pub gear: &'static str,
+    /// Hear one push, as the pusher.
+    pub pushed: fn(
+        std::sync::Arc<toolkit::client_hub::ClientHub>,
+        SecurityContext,
+        Pushed,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+}
+
+inventory::collect!(PushListener);
+
+/// The listeners of a push, those whose gear starts in this deployment.
+pub fn push_listeners() -> impl Iterator<Item = &'static PushListener> {
+    inventory::iter::<PushListener>
+        .into_iter()
+        .filter(|l| crate::composition::gear_on(l.gear))
+}

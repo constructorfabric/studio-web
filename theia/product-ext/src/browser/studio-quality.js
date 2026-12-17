@@ -44,7 +44,7 @@ function occurrence(file, anchor) {
         line: anchor && Number.isFinite(anchor.line_start) ? anchor.line_start : undefined,
         line_end: anchor && Number.isFinite(anchor.line_end) ? anchor.line_end : undefined,
         // No character offsets: the service's do not match its own text (see
-        // studio-backend/src/spec_quality/findings.rs). The quote is what
+        // kits/project-specs/backend/src/findings.rs). The quote is what
         // anchors a passage, found again in the live document.
         char_start: undefined,
         char_end: undefined,

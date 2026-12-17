@@ -56,6 +56,7 @@ import {
 import { registerMfePackage, type MfeManifestConfig } from '@/app/mfe/bootstrap';
 import { forgetLoadedRemote } from '@/app/mfe/remoteCache';
 import { checkKitShared, SHELL_SHARED_VERSIONS } from '@/app/mfe/kitShared';
+import { checkKitStudio, SHELL_STUDIO_VERSION } from '@/app/mfe/kitStudio';
 import { tokenOf } from '@/app/routing/screenTokens';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
 import type { KitMfeManifest } from '@/app/api/InstalledKitsApiService';
@@ -261,10 +262,13 @@ export class RuntimeKits {
   /**
    * @param sharedVersions what the shell runs of each module it shares with a
    *   kit's bundle; a package built against another line of one is refused.
+   * @param studioVersion the Studio version this shell is; a package whose
+   *   `studio` range does not admit it is refused (null: not checked).
    */
   constructor(
     private readonly registry: MfeRegistry,
     private readonly sharedVersions: Readonly<Record<string, string>> = SHELL_SHARED_VERSIONS,
+    private readonly studioVersion: string | null = SHELL_STUDIO_VERSION,
   ) {}
 
   /**
@@ -309,6 +313,7 @@ export class RuntimeKits {
       try {
         config = toManifestConfig(item, origin);
         checkKitShared(item, this.sharedVersions);
+        checkKitStudio(item, this.studioVersion);
         checkAgainst(this.registry, config, new Set(current?.ids ?? []), current?.schemas ?? new Map());
       } catch (error) {
         fail(messageOf(error));

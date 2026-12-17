@@ -10,11 +10,15 @@ name: studio-kit-ports release
 #   1. In a PR, set `version` in the crate's Cargo.toml and move CHANGELOG.md's
 #      "Unreleased" entries under `## [<version>]` (semver as Cargo reads 0.x:
 #      a change a kit must adapt to raises the minor, an addition the patch).
-#   2. After it merges, tag the merge commit and push the tag:
-#        git tag studio-kit-ports-v<version> <commit> && git push origin studio-kit-ports-v<version>
+#   2. When it merges, .github/workflows/release-tags.yml cuts the tag
+#      `studio-kit-ports-v<version>` on the merge commit and calls this
+#      workflow with it. A section headed `## [<version>] - not yet tagged`
+#      holds the release: no tag is cut until the heading drops the mark.
 #   3. This workflow checks the tag against the crate, tests it, resolves it
 #      from a crate outside this repository by that tag, and makes a GitHub
 #      release with the CHANGELOG's section as its notes.
+#
+# A tag pushed by hand runs the same release.
 #
 # On a pull request that touches the crate it runs the checks only: the
 # version has a CHANGELOG section, and the crate's tests pass.
@@ -26,9 +30,22 @@ on:
       - .github/workflows/studio-kit-ports-release.yml
   push:
     tags: ['studio-kit-ports-v*']
+  # release-tags.yml, once it has cut the tag: a tag made with the job's
+  # token starts no workflow of its own.
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag just cut, studio-kit-ports-v<version>
+        type: string
+        required: true
 
 permissions:
   contents: read
+
+# The release's tag: the pushed tag, or the one release-tags.yml passes;
+# empty on a pull request.
+env:
+  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name || '') }}
 
 jobs:
   check:
@@ -38,6 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
 
       - name: The version, its CHANGELOG section and the tag agree
@@ -48,8 +66,8 @@ jobs:
           [ -n "$version" ] || { echo "::error::no version in $crate/Cargo.toml"; exit 1; }
           grep -q "^## \[$version\]" "$crate/CHANGELOG.md" \
             || { echo "::error::$crate/CHANGELOG.md has no '## [$version]' section"; exit 1; }
-          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "studio-kit-ports-v$version" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not name the crate's version $version"
+          if [ -n "$TAG" ] && [ "$TAG" != "studio-kit-ports-v$version" ]; then
+            echo "::error::tag $TAG does not name the crate's version $version"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -77,7 +95,7 @@ jobs:
         run: cargo test --locked -p studio-kit-ports
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.tag
     needs: check
     runs-on: ubuntu-latest
     permissions:
@@ -85,6 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       # The crate pins cf-gears-toolkit (0.2.0, #1201), whose system SDK
       # builds its protobuf code with protoc.
@@ -110,7 +129,7 @@ jobs:
           publish = false
 
           [dependencies]
-          studio-kit-ports = { git = "${REPO_URL}", tag = "${GITHUB_REF_NAME}" }
+          studio-kit-ports = { git = "${REPO_URL}", tag = "${TAG}" }
           TOML
           printf 'pub use studio_kit_ports::VERSION;\n' > "$dir/src/lib.rs"
           cargo check --manifest-path "$dir/Cargo.toml"
@@ -126,5 +145,5 @@ jobs:
             on && /^\[/ { exit }
             on { print }
           ' studio-backend/crates/studio-kit-ports/CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          gh release create "$TAG" --verify-tag \
             --title "studio-kit-ports $VERSION" --notes-file notes.md

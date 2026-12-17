@@ -23,7 +23,7 @@
 # into a namespace that is not there yet is refused before it is queued,
 # CLUSTER_CANNOT_CREATE_NAMESPACE naming this file, when one of them is
 # missing; into one that is there, when the account may not create secrets,
-# Jobs and Deployments in it (studio-backend/src/environments/README.md).
+# Jobs and Deployments in it (kits/delivery/backend/environments/README.md).
 #
 # Version 2 (ADR-0062 §6). The ClusterRole carries the label
 # studio.constructor.tech/bootstrap-version, and the account may read that
@@ -52,7 +52,7 @@
 # secret.
 #
 # The Studio portal shows this file, as it is, in its "Connect a cluster"
-# form (studio-frontend/src-app/mfe_packages/infrastructure-mfe keeps a copy,
+# form (the delivery kit's MFE, kits/delivery/mfe, keeps a copy,
 # read at build time, that its bootstrap.test.ts holds to this one).
 apiVersion: v1
 kind: Namespace

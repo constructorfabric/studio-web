@@ -102,6 +102,96 @@ pub async fn register_drivers(
     Ok(())
 }
 
+/* ── A kit's crate's drivers (the connector-driver port) ── */
+
+/// A kit's [`studio_kit_ports::connectors::ProviderDriver`] as one of this
+/// gear's drivers: what it says is forwarded, everything else is the
+/// driver's default.
+struct KitDriver(Arc<dyn studio_kit_ports::connectors::ProviderDriver>);
+
+#[async_trait::async_trait]
+impl ConnectorDriver for KitDriver {
+    fn provider(&self) -> &'static str {
+        self.0.provider()
+    }
+
+    fn display_name(&self) -> &'static str {
+        self.0.display_name()
+    }
+
+    fn default_base_url(&self) -> &'static str {
+        self.0.default_base_url()
+    }
+
+    fn base_url_rule(&self) -> super::url_guard::HostRule {
+        self.0.base_url_rule()
+    }
+
+    fn category(&self) -> super::driver::ConnectorCategory {
+        self.0.category()
+    }
+
+    fn credential_label(&self) -> &'static str {
+        self.0.credential_label()
+    }
+
+    fn credential_hint(&self) -> &'static str {
+        self.0.credential_hint()
+    }
+
+    fn check_options(
+        &self,
+        base_url: &str,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+        self.0.check_options(base_url, options)
+    }
+
+    fn form_fields(&self) -> Vec<super::driver::FormField> {
+        self.0.form_fields()
+    }
+
+    async fn test(
+        &self,
+        auth: &super::driver::ConnectionAuth,
+    ) -> anyhow::Result<super::driver::DriverIdentity> {
+        self.0.test(auth).await
+    }
+
+    async fn test_with_options(
+        &self,
+        auth: &super::driver::ConnectionAuth,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> anyhow::Result<super::driver::DriverIdentity> {
+        self.0.test_with_options(auth, options).await
+    }
+}
+
+/// How a kit's crate registers its drivers: as this module's own are.
+fn register_kit_drivers<'a>(
+    ctx: &'a GearCtx,
+    instance_id: &'a str,
+    vendor: &'a str,
+    priority: i16,
+    drivers: Vec<Arc<dyn studio_kit_ports::connectors::ProviderDriver>>,
+) -> studio_kit_ports::connectors::Registering<'a> {
+    let drivers: Vec<Arc<dyn ConnectorDriver>> = drivers
+        .into_iter()
+        .map(|d| Arc::new(KitDriver(d)) as Arc<dyn ConnectorDriver>)
+        .collect();
+    Box::pin(register_drivers(
+        ctx,
+        instance_id,
+        vendor,
+        priority,
+        drivers,
+    ))
+}
+
+inventory::submit! {
+    studio_kit_ports::connectors::DriverRegistrar { register: register_kit_drivers }
+}
+
 /// Reused by every plugin that calls its provider itself: a plain HTTPS
 /// client. Source hosts and chat platforms are public endpoints with ordinary
 /// certificates (model providers are reached through studio-llm-proxy, not
@@ -113,7 +203,7 @@ pub async fn register_drivers(
 /// (Research's dev stand from studio-dev, 2026-11-03) otherwise held a
 /// sign-in on "Finishing the sign-in..." for minutes. There is no overall
 /// timeout, because build logs and graph syncs stream for longer.
-fn http_client() -> anyhow::Result<reqwest::Client> {
+pub(crate) fn http_client() -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent("constructor-studio")
         .connect_timeout(CONNECT_TIMEOUT)
@@ -131,12 +221,12 @@ mod github_plugin;
 #[path = "plugins/bitbucket/mod.rs"]
 mod bitbucket_plugin;
 
-#[path = "plugins/gitea/mod.rs"]
-mod gitea_plugin;
+// Gitea's driver is the Gitea kit's (ADR-0090 §1): `crate::gitea`, from the
+// kit's folder, registered under the id it always had (`gts::GITEA_INSTANCE_ID`).
 
-// The model providers' drivers (Anthropic, OpenAI) are the assistant kit's:
-// `llm_proxy::connector_drivers`, through the connector-driver port
-// (`sdk::drivers`, ADR-0079). So is a cluster's (Kubernetes), the delivery
+// The model providers' drivers (Anthropic, OpenAI) are the assistant kit's,
+// in its own crate, through the connector-driver port
+// (`studio_kit_ports::connectors`, ADR-0079). So is a cluster's (Kubernetes), the delivery
 // kit's: `environments::cluster_driver`.
 
 /* ── Chat platforms ──────────────────────────────────────────────────────────

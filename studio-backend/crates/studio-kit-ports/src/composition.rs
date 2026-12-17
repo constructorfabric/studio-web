@@ -10,7 +10,8 @@
 //! inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-vendor-code") }
 //! ```
 //!
-//! and asks [`gear_on`] / [`stands_down`] at `init` and `register_rest`. The
+//! and asks [`gear_on`] / [`stands_down`] at `init` and `register_rest`, and
+//! [`kit_on`] where what it offers depends on another kit running. The
 //! answer is the deployment's configuration, which only the core reads: the
 //! core submits it here ([`Composition`]), at link time, so there is no start
 //! order to get wrong. A build with no core submission has every gear on, as
@@ -41,14 +42,42 @@ pub struct ApiDomain(pub &'static str);
 
 inventory::collect!(ApiDomain);
 
+/// A kit's `kit.json`, compiled into the kit's own crate and registered
+/// there, so Studio reads it as it reads a built-in kit's (#1200). This is
+/// how a kit crate taken as a git dependency, pinned to a tag, brings its
+/// manifest: Studio's tree has no `kits/<slug>/kit.json` for it.
+///
+/// ```ignore
+/// inventory::submit! {
+///     studio_kit_ports::composition::LinkedKit { kit_json: include_str!("../../kit.json") }
+/// }
+/// ```
+///
+/// A slug the core already compiles in is read from the core's copy; the
+/// registration then changes nothing.
+pub struct LinkedKit {
+    /// The `kit.json`, as written.
+    pub kit_json: &'static str,
+}
+
+inventory::collect!(LinkedKit);
+
+/// Every kit manifest this build links ([`LinkedKit`]), in no fixed order.
+pub fn linked_kits() -> impl Iterator<Item = &'static str> {
+    inventory::iter::<LinkedKit>.into_iter().map(|k| k.kit_json)
+}
+
 /// What the core answers for a gear, submitted once, by the core:
-/// `inventory::submit! { Composition { gear_on, stands_down } }`.
+/// `inventory::submit! { Composition { gear_on, stands_down, kit_on } }`.
 pub struct Composition {
     /// Whether gear `gear` starts: a core gear always, a kit's gear while any
     /// kit that brings it is switched on.
     pub gear_on: fn(&str) -> bool,
     /// [`Self::gear_on`]'s negation, said in the log when it is `true`.
     pub stands_down: fn(&str) -> bool,
+    /// Whether kit `slug` (a built-in kit this build links) runs in this
+    /// deployment.
+    pub kit_on: fn(&str) -> bool,
 }
 
 inventory::collect!(Composition);
@@ -69,4 +98,11 @@ pub fn gear_on(gear: &str) -> bool {
 /// answer.
 pub fn stands_down(gear: &str) -> bool {
     core().is_some_and(|c| (c.stands_down)(gear))
+}
+
+/// Whether kit `slug` runs in this deployment: what a kit's gear asks before
+/// it offers something another kit serves. `true` in a build that links no
+/// core answer.
+pub fn kit_on(slug: &str) -> bool {
+    core().is_none_or(|c| (c.kit_on)(slug))
 }

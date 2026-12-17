@@ -26,8 +26,10 @@ fn declared() -> BTreeSet<(String, String)> {
         crate::environments::MODEL_KINDS,
         super::super::service::MODEL_KINDS,
         crate::organizations::project_types::MODEL_KINDS,
-        crate::usage::MODEL_KINDS,
-    ] {
+    ]
+    .into_iter()
+    .chain(crate::model_metadata::kit_kinds())
+    {
         needs.extend(crate::model_metadata::declared_types(kinds));
     }
     needs.into_iter().map(|n| (n.declared_by, n.id)).collect()

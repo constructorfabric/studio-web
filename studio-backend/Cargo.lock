@@ -338,6 +338,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "assistant-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-account-management-sdk",
+ "cf-gears-credstore",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "futures-util",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2617,6 +2645,7 @@ name = "cf-studio-backend"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "assistant-kit",
  "async-trait",
  "aws-lc-rs",
  "axum",
@@ -2632,7 +2661,6 @@ dependencies = [
  "cf-gears-authz-resolver-sdk",
  "cf-gears-credstore",
  "cf-gears-credstore-sdk",
- "cf-gears-event-broker-sdk",
  "cf-gears-file-storage",
  "cf-gears-github-mirror",
  "cf-gears-graph-storage",
@@ -2667,15 +2695,19 @@ dependencies = [
  "cf-gears-usage-collector-sdk",
  "chrono",
  "clap",
+ "constructor-research-kit",
  "crc32fast",
  "dependency-map-kit",
  "flate2",
  "futures-util",
+ "gears-matcher-kit",
  "gts",
  "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "ide-kit",
+ "insight-kit",
  "inventory",
  "json-patch",
  "k8s-openapi",
@@ -2683,6 +2715,10 @@ dependencies = [
  "libc",
  "mimalloc",
  "mna-kit",
+ "org-costs-kit",
+ "project-git-kit",
+ "project-lifecycle-kit",
+ "project-specs-kit",
  "regex",
  "reqwest 0.12.28",
  "rust_decimal",
@@ -2917,6 +2953,29 @@ dependencies = [
  "getrandom 0.2.17",
  "once_cell",
  "tiny-keccak",
+]
+
+[[package]]
+name = "constructor-research-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "futures-util",
+ "hex",
+ "inventory",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3872,6 +3931,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gears-matcher-kit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4475,6 +4543,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ide-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-event-broker-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4575,6 +4667,28 @@ name = "inlinable_string"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8fae54786f62fb2918dcfae3d568594e50eb9b5c25bf04371af6fe7516452fb"
+
+[[package]]
+name = "insight-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+]
 
 [[package]]
 name = "instant-xml"
@@ -5901,6 +6015,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "org-costs-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "bigdecimal",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-odata",
+ "cf-gears-toolkit-security",
+ "cf-gears-usage-collector-sdk",
+ "chrono",
+ "futures-util",
+ "gts",
+ "inventory",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "ort"
 version = "2.0.0-rc.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6408,6 +6553,80 @@ dependencies = [
  "syn 2.0.119",
  "version_check",
  "yansi",
+]
+
+[[package]]
+name = "project-git-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-authn-resolver",
+ "cf-gears-authn-resolver-sdk",
+ "cf-gears-credstore",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "futures-util",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "project-lifecycle-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "project-specs-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -7565,9 +7784,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -8177,9 +8396,12 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "cf-gears-account-management-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
+ "clap",
  "inventory",
  "reqwest 0.12.28",
  "serde",
@@ -8188,6 +8410,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "utoipa",
  "uuid",
 ]
 

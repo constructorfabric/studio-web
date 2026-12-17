@@ -23,7 +23,7 @@ use super::super::query::{Outcome, Query};
 use super::super::service::DomainModelService;
 use super::super::store::{DomainStore, InMemoryDomainStore};
 use super::super::validate::ValidateMode;
-use super::{DomainMirror, FillState, IndexedDomainStore, fill_tenant};
+use super::{DomainMirror, FillState, IndexedDomainStore, fill_tenant, object_rows};
 
 static MIGRATED: OnceCell<String> = OnceCell::const_new();
 
@@ -89,10 +89,9 @@ impl Pair {
         };
         // The objects below are risks, which kit project-lifecycle brings
         // (ADR-0070): the organization's model carries it, as a base kit.
-        let kit: Value = serde_json::from_str(include_str!(
-            "../kit_registry/builtin/project-lifecycle.kit.json"
-        ))
-        .expect("project-lifecycle kit.json");
+        let kit: Value =
+            serde_json::from_str(include_str!("../../../kits/project-lifecycle/kit.json"))
+                .expect("project-lifecycle kit.json");
         let overlay: super::super::kit_overlay::KitOverlay =
             serde_json::from_value(kit["model"].clone()).expect("its model");
         for service in [&pair.sql, &pair.graph] {
@@ -987,7 +986,9 @@ async fn a_project_grant_narrows_several_scopes_too() {
 // ── Writes the graph took only part of, or whose answer was lost ───────────
 
 use super::super::ontology::{EdgeType, NodeType};
-use super::super::store::{EdgeUpsert, EdgeView, NodeUpsert, ObjectNode, WRITE_REFUSED};
+use super::super::store::{
+    EdgeUpsert, EdgeView, NodeUpsert, ObjectNode, WRITE_DEADLINE, WRITE_REFUSED,
+};
 
 /// How [`Flaky`] fails a node write.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -998,6 +999,11 @@ enum Failure {
     LostAnswer,
     /// The graph refused the batch at admission: nothing was stored.
     Refused,
+    /// The graph took the batch, the answer never came back, and reading
+    /// the objects back fails too.
+    LostAnswerUnreadable,
+    /// A batch of more than one object runs out of time and stores nothing.
+    DeadlineOverOne,
 }
 
 /// The in-memory graph, with writes that fail the way the real one's can.
@@ -1037,6 +1043,9 @@ impl DomainStore for Flaky {
         ctx: &SecurityContext,
         instance_id: &str,
     ) -> anyhow::Result<Option<ObjectNode>> {
+        if self.failure == Failure::LostAnswerUnreadable {
+            anyhow::bail!("graph-storage node read: unavailable");
+        }
         self.inner.get_object(ctx, instance_id).await
     }
     async fn list_objects(
@@ -1055,10 +1064,16 @@ impl DomainStore for Flaky {
     ) -> anyhow::Result<u64> {
         match self.failure {
             Failure::None => self.inner.upsert_nodes(ctx, nodes).await,
-            Failure::LostAnswer => {
+            Failure::LostAnswer | Failure::LostAnswerUnreadable => {
                 self.inner.upsert_nodes(ctx, nodes).await?;
                 anyhow::bail!("graph-storage node batch ingest: deadline exceeded")
             }
+            Failure::DeadlineOverOne if nodes.len() > 1 => {
+                anyhow::bail!(
+                    "graph-storage node batch ingest: {WRITE_DEADLINE}: deadline_exceeded"
+                )
+            }
+            Failure::DeadlineOverOne => self.inner.upsert_nodes(ctx, nodes).await,
             Failure::Refused => {
                 anyhow::bail!("graph-storage node batch ingest: {WRITE_REFUSED}: invalid payload")
             }
@@ -1098,11 +1113,11 @@ fn team_upsert(key: &str) -> NodeUpsert {
     }
 }
 
-/// A write that reached the graph and answered an error leaves the rows
-/// behind it. The tenant goes back to the graph rather than listing without
-/// the object, and both readers agree again.
+/// A write that reached the graph and answered an error (a deadline, a lost
+/// answer) is read back: the rows say what the graph holds, and the tenant
+/// keeps its read model rather than paying for a refill.
 #[tokio::test]
-async fn a_write_that_landed_but_failed_sends_the_tenant_back_to_the_graph() {
+async fn a_write_that_landed_but_failed_is_read_back_into_the_read_model() {
     let p = seeded().await;
     let tenant = p.ctx.subject_tenant_id();
     assert!(p.mirror.is_filled(tenant).await.unwrap());
@@ -1120,10 +1135,41 @@ async fn a_write_that_landed_but_failed_sends_the_tenant_back_to_the_graph() {
             .is_err()
     );
     assert!(
-        !p.mirror.is_filled(tenant).await.unwrap(),
-        "the read model no longer answers for the tenant"
+        p.mirror.is_filled(tenant).await.unwrap(),
+        "the read model still answers for the tenant"
     );
-    // The listing comes from the graph now, so it has the object.
+    let out = p
+        .sql
+        .query(
+            &p.ctx,
+            &query("team", json!({"order_by": [{"field": "name"}]})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.source, "read_model");
+    assert_eq!(names(&shape(&out)), ["Core", "Edge", "late"]);
+}
+
+/// When the objects cannot be read back either, nothing says what the graph
+/// holds: the tenant goes back to the graph, which has the object.
+#[tokio::test]
+async fn a_write_that_landed_and_cannot_be_read_back_sends_the_tenant_to_the_graph() {
+    let p = seeded().await;
+    let tenant = p.ctx.subject_tenant_id();
+    let store = IndexedDomainStore::new(
+        Arc::new(Flaky {
+            inner: p.inner.clone(),
+            failure: Failure::LostAnswerUnreadable,
+        }),
+        p.mirror.clone(),
+    );
+    assert!(
+        store
+            .upsert_nodes(&p.ctx, &[team_upsert("late")])
+            .await
+            .is_err()
+    );
+    assert!(!p.mirror.is_filled(tenant).await.unwrap());
     let out = p
         .sql
         .query(
@@ -1134,6 +1180,70 @@ async fn a_write_that_landed_but_failed_sends_the_tenant_back_to_the_graph() {
         .unwrap();
     assert_eq!(out.source, "graph");
     assert_eq!(names(&shape(&out)), ["Core", "Edge", "late"]);
+}
+
+/// A batch past the graph's deadline is written again in halves until each
+/// part fits, and every object reaches the graph and the rows.
+#[tokio::test]
+async fn a_batch_that_runs_out_of_time_is_written_again_in_halves() {
+    let p = seeded().await;
+    let tenant = p.ctx.subject_tenant_id();
+    let store = IndexedDomainStore::new(
+        Arc::new(Flaky {
+            inner: p.inner.clone(),
+            failure: Failure::DeadlineOverOne,
+        }),
+        p.mirror.clone(),
+    );
+    let batch: Vec<NodeUpsert> = ["x1", "x2", "x3"].iter().map(|k| team_upsert(k)).collect();
+    let n = super::super::service::upsert_in_halves(&store, &p.ctx, &batch, true)
+        .await
+        .expect("written in halves");
+    assert_eq!(n, 3);
+    assert!(p.mirror.is_filled(tenant).await.unwrap());
+    let teams = p
+        .same("team", json!({"order_by": [{"field": "name"}]}))
+        .await;
+    assert_eq!(names(&teams), ["Core", "Edge", "x1", "x2", "x3"]);
+}
+
+/// A refill over a tenant whose rows already match rewrites none of them,
+/// and one whose objects changed behind the rows brings them in line.
+#[tokio::test]
+async fn a_refill_rewrites_only_the_rows_that_differ() {
+    let p = seeded().await;
+    let tenant = p.ctx.subject_tenant_id();
+    let before = p.mirror.object_stamps(tenant).await.unwrap();
+    p.fill().await;
+    let after = p.mirror.object_stamps(tenant).await.unwrap();
+    let stamps = |v: &[super::ObjectStamp]| {
+        let mut v: Vec<(String, i64)> = v
+            .iter()
+            .map(|r| (r.instance_id.clone(), r.updated_at_ms))
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(stamps(&before), stamps(&after), "nothing rewritten");
+
+    // Behind the rows' back: an object added, then marked deleted.
+    p.inner
+        .upsert_nodes(&p.ctx, &[team_upsert("zeta")])
+        .await
+        .unwrap();
+    p.fill().await;
+    let teams = p
+        .same("team", json!({"order_by": [{"field": "name"}]}))
+        .await;
+    assert_eq!(names(&teams), ["Core", "Edge", "zeta"]);
+    let mut gone = team_upsert("zeta");
+    gone.payload = json!({"name": "zeta", super::super::store::DELETED_FIELD: true});
+    p.inner.upsert_nodes(&p.ctx, &[gone]).await.unwrap();
+    p.fill().await;
+    let teams = p
+        .same("team", json!({"order_by": [{"field": "name"}]}))
+        .await;
+    assert_eq!(names(&teams), ["Core", "Edge"]);
 }
 
 /// A write the graph refused stored nothing: the rows still match, and the
@@ -1500,7 +1610,11 @@ async fn every_project_s_phase_answers_the_same_from_postgres_and_finds_subtypes
     ]))
     .await;
     p.fill().await;
-    let mut body = crate::project_lifecycle::phase::phases_query();
+    // What a kit's function asks for every project's phase (#1201).
+    let phases: Vec<String> = ["idea", "discovery", "build", "run"]
+        .map(str::to_owned)
+        .to_vec();
+    let mut body = crate::kit_registry::runtime::projects_query("phase", &phases);
     let ty = body
         .as_object_mut()
         .and_then(|o| o.remove("type"))
@@ -1546,19 +1660,19 @@ fn a_fill_that_keeps_failing_waits_longer_each_time() {
             Instant::now() - Duration::from_secs(by);
     };
     assert!(fills.claim(tenant));
-    fills.release(tenant, true);
+    fills.release(tenant, None);
     assert!(!fills.claim(tenant), "a failed fill waits");
     back_date(61);
     assert!(
         fills.claim(tenant),
         "and is tried again after the first wait"
     );
-    fills.release(tenant, true);
+    fills.release(tenant, None);
     back_date(61);
     assert!(!fills.claim(tenant), "the second wait is longer");
     back_date(121);
     assert!(fills.claim(tenant));
-    fills.release(tenant, false);
+    fills.release(tenant, Some(super::FillOutcome::Filled));
     assert!(fills.claim(tenant), "a success clears the count");
 }
 
@@ -1815,4 +1929,79 @@ async fn folds_answer_the_same_without_rows_over_several_scopes() {
             {"key": ["2026-06-01"], "count": 1, "sum": {"version": 10}, "max": {"created_at": "2026-06-02T00:00:00Z"}},
         ])
     );
+}
+
+fn upsert(type_id: &str, key: &str, payload: Value) -> NodeUpsert {
+    NodeUpsert {
+        expected_version: None,
+        type_id: type_id.to_string(),
+        node_key: key.to_string(),
+        name: None,
+        payload,
+    }
+}
+
+/// A key written twice in one batch is one row, the later write's: Postgres
+/// refuses a key twice in one `ON CONFLICT DO UPDATE`, and that refusal used
+/// to withdraw the whole tenant's read model.
+#[test]
+fn a_key_twice_in_one_batch_is_one_row_the_last_write_winning() {
+    let tenant = Uuid::new_v4();
+    let ty = "gts.cf.studio.domain.thing.v1~";
+    let (live, gone) = object_rows(
+        tenant,
+        &[
+            upsert(ty, "a", json!({"n": 1})),
+            upsert(ty, "b", json!({"n": 1})),
+            upsert(ty, "a", json!({"n": 2})),
+            upsert(ty, "c", json!({"n": 1})),
+            upsert(ty, "c", json!({"_deleted": true})),
+            upsert(ty, "d", json!({"_deleted": true})),
+            upsert(ty, "d", json!({"n": 3})),
+            upsert("gts.cf.studio.meta.other.v1~", "a", json!({"n": 9})),
+        ],
+    );
+    let rows: Vec<(String, Value)> = live
+        .into_iter()
+        .map(|r| (r.instance_id, r.payload))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("b".to_string(), json!({"n": 1})),
+            ("a".to_string(), json!({"n": 2})),
+            ("d".to_string(), json!({"n": 3})),
+        ]
+    );
+    assert_eq!(gone, vec!["c".to_string()]);
+}
+
+/// One replica fills a tenant at a time: while the tenant's fill lock is
+/// held, a fill leaves the tenant to its holder and writes nothing.
+#[tokio::test]
+async fn a_fill_leaves_a_tenant_whose_fill_lock_is_held_to_its_holder() {
+    let p = Pair::new(Uuid::new_v4()).await;
+    p.write(json!([
+        {"op": "upsert", "type": "team", "key": "core", "value": {"name": "Core"}},
+    ]))
+    .await;
+    let tenant = p.ctx.subject_tenant_id();
+    let model = p.graph.tenant_model(&p.ctx).await.expect("model");
+    let super::FillLock::Held(guard) = p.mirror.lock_fill(tenant).await else {
+        panic!("the lock is free");
+    };
+    let outcome = fill_tenant(
+        p.inner.as_ref() as &dyn DomainStore,
+        &p.mirror,
+        &FillState::default(),
+        &p.ctx,
+        &model,
+    )
+    .await
+    .expect("no failure");
+    assert_eq!(outcome, super::FillOutcome::Busy);
+    assert!(!p.mirror.is_filled(tenant).await.unwrap());
+    guard.release().await.expect("released");
+    p.fill().await;
+    assert!(p.mirror.is_filled(tenant).await.unwrap());
 }

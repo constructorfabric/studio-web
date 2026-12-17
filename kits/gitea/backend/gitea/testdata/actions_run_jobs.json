@@ -1,0 +1,51 @@
+{
+  "total_count": 2,
+  "jobs": [
+    {
+      "id": 501,
+      "url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/jobs/501",
+      "html_url": "http://gitea.acme.test/acme/storefront/actions/runs/7/jobs/501",
+      "run_id": 42,
+      "run_url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/runs/42",
+      "name": "test",
+      "labels": ["kubernetes"],
+      "run_attempt": 1,
+      "head_sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "head_branch": "main",
+      "status": "completed",
+      "conclusion": "failure",
+      "runner_id": 2,
+      "runner_name": "acme-runner-0",
+      "steps": [
+        { "name": "Run tests", "number": 2, "status": "completed", "conclusion": "failure",
+          "started_at": "2026-12-16T09:01:00Z", "completed_at": "2026-12-16T09:04:00Z" },
+        { "name": "Set up job", "number": 0, "status": "completed", "conclusion": "success",
+          "started_at": "2026-12-16T09:00:05Z", "completed_at": "2026-12-16T09:00:20Z" },
+        { "name": "Checkout", "number": 1, "status": "completed", "conclusion": "success",
+          "started_at": "2026-12-16T09:00:20Z", "completed_at": "2026-12-16T09:01:00Z" }
+      ],
+      "created_at": "2026-12-16T09:00:00Z",
+      "started_at": "2026-12-16T09:00:05Z",
+      "completed_at": "2026-12-16T09:04:10Z"
+    },
+    {
+      "id": 502,
+      "url": "http://gitea.acme.test/api/v1/repos/acme/storefront/actions/jobs/502",
+      "html_url": "http://gitea.acme.test/acme/storefront/actions/runs/7/jobs/502",
+      "run_id": 42,
+      "name": "lint",
+      "labels": ["kubernetes"],
+      "run_attempt": 1,
+      "head_sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "head_branch": "main",
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": [],
+      "created_at": "2026-12-16T09:00:00Z",
+      "started_at": "0001-01-01T00:00:00Z",
+      "completed_at": "0001-01-01T00:00:00Z"
+    }
+  ]
+}

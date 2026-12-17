@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FRONTX_SHARED_PROPERTY_LANGUAGE, FRONTX_SHARED_PROPERTY_THEME } from '@gears-frontx/react';
-import { createMfeBridgeFixture } from '@frontx-test-utils/createMfeBridgeFixture';
+import { createMfeBridgeFixture } from '@constructor-studio/shell-sdk/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { translations, service, scope } = vi.hoisted(() => ({

@@ -115,10 +115,31 @@ event, never starved by a run that keeps reporting, and the event that was
 already there when the screen mounted ignored:
 
 ```tsx
-import { isRunEvent, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
+import { isRunTransition, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
 
-useStudioEventRefresh(isRunEvent, refresh); // Organization › Background work
+useStudioEventRefresh(isRunTransition, refresh); // Organization › Background work
 ```
+
+`isRunTransition` skips a run's progress reports (`task.progress`): they move
+only a phase line, and a run that reports several times a second would make
+the list read again every few hundred milliseconds.
+
+A screen that shows a status a run may have moved reads again on a run's
+ending rather than its every transition:
+
+- `isRunEnding` — any ending: succeeded, failed or cancelled.
+- `isWorkRunEnding` — an ending, less the successful endings of Studio's
+  housekeeping (`HOUSEKEEPING_TASK_TYPES` in `shared/src/tasks/liveEvents.ts`:
+  the retention sweep, the reap of idle sessions, the notice delivery), which
+  change nothing a screen shows. Skipped by task type, not by who queued the
+  run: a scheduled sync's ending still counts. A failed or cancelled run is
+  always news. Organization › Overview uses it.
+- `isRunEndingFor(projectId)` — an `isWorkRunEnding` that names this project
+  (`project_id` on the event or in its result) or names none. Today almost
+  every run names none, so a project's screen still reads again on any work
+  ending in the organization; only an ending naming another project is
+  skipped. Project › Overview, Specs, Activity and Releases use it. Prefer it
+  to `isRunEnding` on a project screen.
 
 Why a property and not a stream per screen: the prototype learned that a
 stream per widget took all six of the browser's HTTP/1.1 connections to the

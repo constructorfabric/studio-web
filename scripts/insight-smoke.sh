@@ -4,7 +4,7 @@
 # Two halves, both optional-by-configuration:
 #
 #   1. The UPSTREAM, hit directly — proves the token is live and that Insight
-#      still behaves the way src/insight/client.rs documents. Needs
+#      still behaves the way kits/insight/backend/src/client.rs documents. Needs
 #      STUDIO_INSIGHT_API_KEY (the .env next to docker-compose.yml has it).
 #   2. The GEAR, through the running backend — proves the route, the gateway
 #      prefix and the error mapping. Needs STUDIO_TOKEN (a portal JWT); skipped

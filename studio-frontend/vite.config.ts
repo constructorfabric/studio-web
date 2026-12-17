@@ -4,18 +4,17 @@ import { federation } from '@module-federation/vite';
 import path from 'path';
 import { readFileSync } from 'fs';
 import { renderRuntimeEnv, resolveStand, standProxy, type Stand } from './scripts/lib/stands';
+import { SHARED_MODULES } from './src-app/mfe_packages/shell-sdk/contract.js';
 
 /**
- * The version of each module the shell shares with a kit's bundle
- * (`src-app/app/mfe/kitSharedModules.json`), as installed for this build:
- * what `runtimeKits.ts` holds a runtime kit's `kit_shared` against.
+ * The version of each module the shell shares with a kit's bundle (the shell
+ * SDK's contract, `src-app/mfe_packages/shell-sdk/contract.js`), as installed
+ * for this build: what a runtime kit's refusal tile names beside the range
+ * (`src-app/app/mfe/kitShared.ts`).
  */
 function sharedVersions(): Record<string, string> {
-  const modules = JSON.parse(
-    readFileSync(path.resolve(__dirname, 'src-app/app/mfe/kitSharedModules.json'), 'utf8'),
-  ) as string[];
   const out: Record<string, string> = {};
-  for (const name of modules) {
+  for (const name of SHARED_MODULES) {
     try {
       const manifest = JSON.parse(readFileSync(path.resolve(__dirname, 'node_modules', name, 'package.json'), 'utf8'));
       if (typeof manifest.version === 'string') out[name] = manifest.version;
@@ -24,6 +23,54 @@ function sharedVersions(): Record<string, string> {
     }
   }
   return out;
+}
+
+/**
+ * The `version` of a Cargo manifest's `[package]` table: its lines read one by
+ * one from the `[package]` header to the next table header, so a key above
+ * `version` with an array or a `[` in a comment does not hide it. Null when the
+ * table has no literal version (`version.workspace = true`, say).
+ */
+function cargoPackageVersion(source: string): string | null {
+  let inPackage = false;
+  for (const raw of source.split(/\r?\n/)) {
+    const line = raw.trim();
+    // A table header (`[package]`, `[dependencies]`, `[[bin]]`) is a whole
+    // line of a bare dotted name in brackets, a comment after it at most; a
+    // line of a multi-line array (`["a", "b"],`) is not one.
+    const header = /^\[\[?\s*([A-Za-z0-9_.-]+)\s*\]\]?\s*(#.*)?$/.exec(line);
+    if (header) {
+      inPackage = header[1] === 'package' && !line.startsWith('[[');
+      continue;
+    }
+    if (!inPackage) continue;
+    const found = /^version\s*=\s*"([^"]+)"/.exec(line);
+    if (found) return found[1];
+  }
+  return null;
+}
+
+/**
+ * The Studio version this shell is built with: studio-backend's own (its
+ * `Cargo.toml`), which a kit's `studio` range is held against at load
+ * (`src-app/app/mfe/kitStudio.ts`). Null when the backend's manifest is not
+ * beside this folder; the shell then does not check the range. A manifest that
+ * is there but whose version cannot be read is said aloud, since the shell
+ * would otherwise stop checking every kit's range in silence.
+ */
+function studioVersion(): string | null {
+  const manifest = path.resolve(__dirname, '..', 'studio-backend', 'Cargo.toml');
+  let source: string;
+  try {
+    source = readFileSync(manifest, 'utf8');
+  } catch {
+    return null;
+  }
+  const version = cargoPackageVersion(source);
+  if (version === null) {
+    console.warn(`vite.config: no [package] version read from ${manifest}; kits' studio ranges will not be checked`);
+  }
+  return version;
 }
 
 /**
@@ -73,6 +120,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     define: {
       __STUDIO_SHARED_VERSIONS__: JSON.stringify(sharedVersions()),
+      __STUDIO_VERSION__: JSON.stringify(studioVersion()),
     },
     server: {
       port: 5173,

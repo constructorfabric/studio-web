@@ -332,13 +332,13 @@ pub fn due(prior: Option<&Step>, digest: &str) -> bool {
 /// the providers this installation offers (its own gateways among them when
 /// it configures any), as the model layer listed them.
 pub fn stopped_reason(error: &str) -> String {
-    if let Some(providers) = crate::llm_proxy::port::no_key_providers(error) {
+    if let Some(providers) = studio_kit_ports::models::no_key_providers(error) {
         return format!(
             "No AI connection of the organization answers for {}. The pipeline runs as the \
              organization and reads no person's profile key: add an AI connection in the \
              organization's settings (Connections, Add connection, AI: {}), then run the \
              pipeline again.",
-            crate::llm_proxy::port::either_of(&providers),
+            studio_kit_ports::models::either_of(&providers),
             providers.join(", ")
         );
     }
@@ -349,6 +349,61 @@ pub fn stopped_reason(error: &str) -> String {
 }
 
 /// The steps from `from` on, waiting for `why`.
+/// What the Specs step says of a project's bindings.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SpecCounts {
+    /// Typed by a decision and not history: the project's documents.
+    pub bound: usize,
+    /// Of `bound`, confirmed by the pipeline rather than a person.
+    pub auto: usize,
+    /// Typed by a decision, on a path a spec layout keeps as history (an
+    /// OpenSpec archive): told apart, never among `bound`.
+    pub history: usize,
+    /// Proposed types still waiting for a person.
+    pub proposed: usize,
+}
+
+impl SpecCounts {
+    /// From `(state, auto_confirmed, history)` per binding.
+    pub fn of(bindings: impl IntoIterator<Item = (BindingState, bool, bool)>) -> Self {
+        let mut out = Self::default();
+        for (state, auto, history) in bindings {
+            if state.is_typed() && history {
+                out.history += 1;
+            } else if state.is_typed() {
+                out.bound += 1;
+                if auto {
+                    out.auto += 1;
+                }
+            } else if state == BindingState::Detected {
+                out.proposed += 1;
+            }
+        }
+        out
+    }
+
+    /// The step's sentence, before what Spec Quality does is appended.
+    pub fn summary(&self, swept: usize, threshold: f32) -> String {
+        let history = if self.history > 0 {
+            format!(", {} kept as history", self.history)
+        } else {
+            String::new()
+        };
+        format!(
+            "{} bound ({} confirmed automatically{}){history}, {} proposed below {:.0}% wait for a person",
+            self.bound,
+            self.auto,
+            if swept > 0 {
+                format!(", {swept} now")
+            } else {
+                String::new()
+            },
+            self.proposed,
+            threshold * 100.0
+        )
+    }
+}
+
 fn waiting_from(from: usize, why: &str) -> Vec<Step> {
     STEPS[from..]
         .iter()
@@ -415,34 +470,33 @@ impl SpecPipeline {
             .service
             .all_bindings(org, workspace, Some(project))
             .await?;
-        let bound: Vec<_> = bindings.iter().filter(|b| b.state.is_typed()).collect();
-        let auto = bindings.iter().filter(|b| b.auto_confirmed).count();
-        let proposed = bindings
+        // History (an OpenSpec archive) is bound by its layout but is not a
+        // document the project needs now: not counted as bound, not mapped.
+        let bound: Vec<_> = bindings
             .iter()
-            .filter(|b| b.state == BindingState::Detected)
-            .count();
-        let mut summary = format!(
-            "{} bound ({auto} confirmed automatically{}), {proposed} proposed below {:.0}% wait for a person",
-            bound.len(),
-            if swept > 0 {
-                format!(", {swept} now")
-            } else {
-                String::new()
-            },
-            settings.auto_confirm_threshold * 100.0
+            .filter(|b| b.state.is_typed() && !b.history)
+            .collect();
+        let counts = SpecCounts::of(
+            bindings
+                .iter()
+                .map(|b| (b.state, b.auto_confirmed, b.history)),
         );
-        summary.push_str(if crate::spec_quality::is_configured() {
+        let mut summary = counts.summary(swept, settings.auto_confirm_threshold);
+        summary.push_str(if studio_kit_ports::spec_quality::is_configured() {
             "; every Spec Quality detector runs on the typed documents a sync changed"
         } else {
             "; Spec Quality is not set up on this server, so nothing is checked"
         });
         if bound.is_empty() {
+            let why = if counts.history > 0 && counts.proposed == 0 {
+                "only history (an OpenSpec archive) has a settled type: the pipeline needs a current document, synced or written"
+            } else {
+                "no document has a settled type yet: confirm the proposed types in Specs"
+            };
             out.push(
                 Step::new("specs", StepState::Waiting)
                     .summary(summary)
-                    .reason(
-                        "no document has a settled type yet: confirm the proposed types in Specs",
-                    ),
+                    .reason(why),
             );
             out.extend(waiting_from(1, "waits for bound documents"));
             return Ok(out);

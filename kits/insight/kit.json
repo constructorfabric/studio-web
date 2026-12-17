@@ -1,0 +1,12 @@
+{
+  "manifest_version": "1",
+  "slug": "insight",
+  "version": "0.1.0",
+  "icon": "lucide:activity",
+  "name": "Insight",
+  "description": "What moved in the repositories an organization's projects are made of, from Constructor Insight: git, CI and task figures for the metrics board, and delivery per component for the components catalogue.",
+  "publisher": "Constructor Fabric",
+  "levels": [
+    "organization"
+  ]
+}

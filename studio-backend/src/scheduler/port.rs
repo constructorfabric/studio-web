@@ -14,50 +14,14 @@ use async_trait::async_trait;
 use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use super::service::{NewSchedule, ScheduleUpdate, SchedulerService};
 
-/// A schedule, as the gear that keeps it sees it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ScheduleView {
-    pub id: Uuid,
-    pub expression: String,
-    pub enabled: bool,
-    /// RFC 3339.
-    pub next_run_at: String,
-    pub last_run_id: Option<Uuid>,
-}
-
-/// The schedule a gear wants: a cron expression in UTC, at most one run at a
-/// time, missed firings skipped.
-#[derive(Clone, Debug)]
-pub struct ScheduleSpec {
-    pub name: String,
-    pub task_type: &'static str,
-    pub payload: Value,
-    pub cron: String,
-    pub enabled: bool,
-}
-
-#[async_trait]
-pub trait Schedules: Send + Sync {
-    /// The schedule of this task type whose payload holds every field of
-    /// `matching` with the same value.
-    async fn find(&self, task_type: &str, matching: &Value) -> Result<Option<ScheduleView>>;
-
-    /// Create it, or bring the one `find` answers to this expression and
-    /// enabled state.
-    async fn ensure(&self, ctx: &SecurityContext, spec: ScheduleSpec) -> Result<ScheduleView>;
-}
-
-/// Whether `payload` holds every field of `matching`.
-pub fn payload_matches(payload: &Value, matching: &Value) -> bool {
-    match (payload, matching) {
-        (Value::Object(p), Value::Object(m)) => m.iter().all(|(k, v)| p.get(k) == Some(v)),
-        _ => payload == matching,
-    }
-}
+// The schedules a gear keeps (`ScheduleView`, `ScheduleSpec`, `Schedules`,
+// `payload_matches`) live in `studio_kit_ports::tasks` (ADR-0079, #1201): a
+// kit's crate keeps one without naming this crate. Re-exported here, where
+// the core has always named them.
+pub use studio_kit_ports::tasks::{ScheduleSpec, ScheduleView, Schedules, payload_matches};
 
 fn view(m: &super::entity::Model) -> ScheduleView {
     ScheduleView {

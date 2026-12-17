@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-11-06
 ---
 
@@ -8,7 +8,7 @@ date: 2026-11-06
 
 **ID**: `cpt-studio-adr-shell-and-kits`
 
-Status: **proposed** · Date: 2026-11-06 · Builds on ADR-0067 (a kit brings model, events, workflows, functions and screens), ADR-0066 (domain objects and Studio's own model), ADR-0050 (FrontX micro-frontends), ADR-0008 (the navigation shell) · Extends the kits of `docs/design/studio-kits.md`
+Status: **accepted** (2026-12-16, Amendment 1) · Date: 2026-11-06 · Builds on ADR-0067 (a kit brings model, events, workflows, functions and screens), ADR-0066 (domain objects and Studio's own model), ADR-0050 (FrontX micro-frontends), ADR-0008 (the navigation shell) · Extends the kits of `docs/design/studio-kits.md`
 
 ## Table of Contents
 
@@ -28,6 +28,7 @@ Status: **proposed** · Date: 2026-11-06 · Builds on ADR-0067 (a kit brings mod
   - [9. Kit code runs as WebAssembly inside Studio](#9-kit-code-runs-as-webassembly-inside-studio)
   - [10. A kit is published as an OCI artifact](#10-a-kit-is-published-as-an-oci-artifact)
 - [Phases](#phases)
+- [Amendment 1: accepted, with the kit decisions of 2026-12-15](#amendment-1-accepted-with-the-kit-decisions-of-2026-12-15)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -329,6 +330,54 @@ installs only when its publisher's signature is one the organization trusts.
 | 7 | Organization kits: publish from a connected repository | 2 |
 | 8 | The WebAssembly function runtime, host functions and limits (§9) | ADR-0067 phase 5 |
 | 9 | Kits as signed OCI artifacts; install by digest; upgrade and rollback (§10) | 2 |
+
+## Amendment 1: accepted, with the kit decisions of 2026-12-15
+
+Date: 2026-12-16 · Epic #1197 (wave 0) · Accepts this record. Narrows §8 and §9 for an
+organization's kits (ADR-0077 Amendment 1) and answers open question 3 in part (ADR-0070
+Amendment 1).
+
+The record is accepted as the direction of kits as autonomous extensions (#1197). Three
+decisions taken on 2026-12-15 bear on it:
+
+1. **Only the platform runs a kit's backend.** A kit's backend gear runs beside Studio
+   only as a platform kit: a platform administrator installs it, and one shared instance
+   serves the installation (ADR-0077 Amendment 1). An organization's kit ships
+   micro-frontends, a model overlay, MCP tools and declarative parts (rules, agent
+   functions, material) and nothing that runs as code of its own. Of §8's handler tiers
+   it has the first two; WebAssembly functions (§9, phase 8) and a kit service are not
+   offered to an organization's kit before the first external installation.
+   Per-organization backends are deferred, not dropped.
+2. **The kit contract is published by git tag and semver**, with no registry of its own:
+   the backend's ports as the crate `studio-kit-ports`, tagged
+   `studio-kit-ports-v<version>` on this repository; the shell SDK as npm packages on
+   GitHub Packages, tagged `shell-sdk-v<version>`; and a `studio` semver range in
+   `kit.json`, held against the running Studio. That is what a kit builds against. A kit
+   itself is still published as §10 says; until signed artifacts (#1159, #1009), the
+   pinned commit of the kit's `kit-dist` branch stands in for the digest
+   (`docs/design/studio-kits.md` §3.17).
+3. **The kit model is layered** (ADR-0070 §5): the core and one layer per kit, an upgrade
+   replacing only that kit's layer, dormant types enforced, and data migrations carried
+   by a kit version. That settles open question 3 in part: a migration belongs to a kit
+   version and runs once per organization on upgrade; its form is #1203's. It comes
+   after the contract (wave 2 of #1197); the ports are shaped for it now.
+
+**Implemented** (2026-12-16):
+
+- `kit.json` is the manifest; phase 1's `kit.gdl` (#1007) is still open.
+- Phases 2, 4 and 5: the overlay installer (#1004), Inbox sources from kits (#1005), a
+  kit's micro-frontends loaded at run time (#1006). Phases 3 and 6 came with the
+  portal's move to kits (#998). Phase 7 in part: an organization's shelf and the
+  platform's shelf read from a repository (#1153, #1156).
+- The contract: `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged, and a shelf
+  kit outside its `studio` range is refused (`KIT_STUDIO_INCOMPATIBLE`).
+- Kits in their own folder (`kits/<slug>/`: `kit.json`, `backend/`, `mfe/`):
+  `vendor-code`, `spec-graph`, `mna` and `dependency-map`.
+
+**Pending:** `kit.gdl` (#1007); WebAssembly functions (#1008); signed artifacts, install
+by digest, upgrade and rollback (#1009, #1159); built-in kits out of
+`studio-backend/src/` and `mfe_packages` (#1201); the contribution-point test (#1010);
+the layered model (#1203).
 
 ## Consequences
 

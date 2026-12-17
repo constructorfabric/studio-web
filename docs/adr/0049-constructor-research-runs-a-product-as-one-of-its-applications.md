@@ -23,6 +23,7 @@ Status: **proposed** · Date: 2026-10-23 · Issue #868 · Extends `cpt-studio-ad
   - [4. A deploy is an application of services](#4-a-deploy-is-an-application-of-services)
   - [5. Who owns what runs](#5-who-owns-what-runs)
   - [6. What Studio calls in Research](#6-what-studio-calls-in-research)
+  - [Amendment (2026-12-16): what Research has since](#amendment-2026-12-16-what-research-has-since)
 - [Consequences](#consequences)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -228,7 +229,8 @@ back.
 Images built by CI or the desktop into the organization's registry
 (ADR-0048 §4, §5) may run in Research once Research accepts an image by
 reference with a pull credential. Until then, a Research environment deploys
-only builds made in Research.
+only builds made in Research. (Research now accepts one; see the amendment
+of 2026-12-16.)
 
 ### 4. A deploy is an application of services
 
@@ -300,7 +302,7 @@ sees. Nothing answers with an event: Studio polls.
 |---|---|
 | `GET /auth/session` | the connection's test: the member's id, name and email |
 | `GET /projects` | the projects the member owns or collaborates on |
-| `GET`, `PATCH /projects/{p}` | `deployment_enabled`, turned on before a deploy |
+| `GET /projects/{p}`, `POST /projects/{p}/deployment` | `deployment_enabled`, turned on before a deploy (`{"enabled": true}`, the owner only; amended 2026-12-16) |
 | `GET /projects/{p}/hardware-configurations` | the hardware a project's services may use, trial or not |
 | `GET`, `POST /projects/{p}/desks` | the desk a build uses |
 | `GET /desks/{d}`, `POST`/`DELETE /desks/{d}/filesystem` | start the desk, wait for `running`, stop it |
@@ -358,6 +360,68 @@ From Research: `POST /access-keys` on the account API's root
 (`/api/platform-account/access-keys`), which takes the identity provider's
 token.
 
+### Amendment (2026-12-16): what Research has since
+
+The number stays; these change or settle what the sections above say,
+checked against Research's code and its stands on 2026-12-16.
+
+- **No integration service, no `GET /me`.** Studio calls only Research's
+  public API (§6), with the member's `rk-` key. Who the member is comes from
+  `GET /auth/session`, the connection's test. Nothing waits on a service of
+  Studio's own in Research.
+- **Key-only when there is no client.** A deployment whose `api_url` is set
+  and whose `client_id` is empty runs the `research` connection key-only: no
+  sign-in is offered, and a pasted `rk-` key is the only way in (the
+  amendment of 2026-11-25 in §1). This is the way in on any stand where the
+  `constructor-studio` client is not registered yet; the client is needed
+  only for "Sign in with Constructor".
+- **Deployments are turned on by the project's owner.** A key may not
+  `PATCH /projects/{p}`. It turns deployments on with
+  `POST /projects/{p}/deployment {"enabled": true}`, and only the project's
+  owner may call it. Studio reads `deployment_enabled` first and calls this
+  only when it is off. A collaborator is told to ask the project owner to
+  turn deployments on, or to pick a Research project they own
+  (`RESEARCH_NOT_PROJECT_OWNER`). The Research emulator refuses what a real
+  stand refuses: any route a key may not call (403), and this one to anybody
+  but the owner.
+- **The Research licence.** Every `rk-` key call needs the member's tenant to
+  hold the licensed feature `Research.Full` or `Research.API`; without it
+  Research refuses each call 403. Studio says so and what to do: ask the
+  Research administrator for the licence, or connect a Research account that
+  has it (`RESEARCH_LICENCE_MISSING`). So each member who connects needs a
+  Research account with the licence on that stand, and a Research project
+  they own, or one whose owner turned deployments on.
+- **Images by digest from outside Research.** Research registers prebuilt
+  external images and deploys them pinned by digest
+  (`POST /projects/{p}/images/external`, a route a key may call). §3's "until
+  Research accepts an image by reference" no longer holds; deploying a build
+  made by CI or the desktop into the organization's registry is a follow-up
+  of Studio's, with the pull credential still to settle with Research.
+- **Keys limited to projects.** An `rk-` key may be limited to chosen projects
+  or one desk; by default it covers all the member's projects, which is what
+  the key Studio makes asks for. Narrowing Studio's key to the environment's
+  Research project is a follow-up. A key limited to a desk may not call the
+  owner-only routes.
+- **Limits per project owner.** Research limits how many services a project's
+  owner may have running at once, and each service runs for a run duration
+  after a start (6 hours unless chosen; a trial owner may choose 2, 6 or 12
+  hours only), after which Research stops it. A start past the limit is
+  refused with Research's own words (`RESEARCH_RUNNING_LIMIT`: stop one of
+  the owner's running services, or ask a Research administrator to raise
+  the limit). Studio does not choose a run duration yet, so what it deploys
+  stops after 6 hours; choosing one per environment is a follow-up.
+- **Through an agent too.** Every step is a studio-mcp tool: making the
+  `research` connection (`connection_sign_in_start`, whose address the person
+  opens, or `connection_create` with a pasted key), making, changing and
+  testing the Research environment (`research_environment_create`,
+  `_update`, `_test`), then `research_projects`, `research_hardware`,
+  `build_start` and `deploy_request` as before.
+- **The gateway's refusals.** The gateway in front of Research answers a 401
+  or a 403 of its own as `{"code", "message"}`, not Research's
+  `{"detail": {"msg", "error_code"}}`. Studio reads both: the `message`, or
+  `detail.msg`, is what the person sees, and Research's `error_code` (also in
+  the `X-RP-Error-Code` header) says which of the refusals above it is.
+
 ## Consequences
 
 - Good: a member with Research and no cluster can build and run a product from
@@ -380,6 +444,9 @@ token.
   between two requests.
 - Bad: a key outlives a disconnect until its `expires_at`, and a member signs
   in again every 90 days.
+- Bad: only a Research project's owner can turn its deployments on, every
+  member needs the Research licence, and what runs counts against its
+  owner's limits and stops after its run duration (amendment 2026-12-16).
 - Bad: a build to Research generates on the Studio server and writes the
   tree into a desk file by file; a large product's context is a large upload,
   and the build starts (and stops) a desk.
@@ -405,6 +472,11 @@ token.
   what happens to it?
 - Which hardware does a trial user get, and how long does an application of
   theirs live?
+- Which run duration and running-services limit apply to the applications
+  Studio creates, and can a collaborator's key turn deployments on, or new
+  projects start with them on?
+- What pull credential does `images/external` take for an image in an
+  organization's registry?
 
 ## Traceability
 

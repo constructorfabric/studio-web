@@ -241,7 +241,7 @@ impl TaskQueue for RecordingQueue {
 
 // ── rig ──────────────────────────────────────────────────────────────────
 
-/// `spec_quality::is_configured` is one process-wide flag, and these tests
+/// `studio_kit_ports::spec_quality::is_configured` is one process-wide flag, and these tests
 /// set it both ways. Held for the whole of each test that classifies with
 /// analysis on, so no two of them see each other's setting.
 static CONFIGURED_FLAG: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -307,7 +307,7 @@ impl Rig {
         let runs = std::mem::take(&mut *self.queue.0.lock().unwrap());
         assert!(
             runs.iter()
-                .all(|(t, _)| t == crate::spec_quality::sdk::BATCH_TASK_TYPE),
+                .all(|(t, _)| t == studio_kit_ports::spec_quality::BATCH_TASK_TYPE),
             "a sync queues batch runs only: {runs:?}"
         );
         runs.into_iter().map(|(_, payload)| payload).collect()
@@ -376,7 +376,7 @@ fn detectors(runs: &[Value]) -> Vec<&str> {
 #[tokio::test]
 async fn a_first_sync_analyses_every_typed_document_and_records_against_its_binding() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
 
     let (changed, queued) = rig
@@ -424,7 +424,7 @@ async fn a_first_sync_analyses_every_typed_document_and_records_against_its_bind
 #[tokio::test]
 async fn a_resync_of_an_unchanged_analysed_repository_queues_nothing() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
     let files = [("docs/a.md", prd("first")), ("docs/b.md", prd("second"))];
     let files: Vec<(&str, &str)> = files.iter().map(|(p, c)| (*p, c.as_str())).collect();
@@ -445,7 +445,7 @@ async fn a_resync_of_an_unchanged_analysed_repository_queues_nothing() {
 #[tokio::test]
 async fn an_unchanged_document_that_never_had_a_purpose_verdict_is_analysed() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
     let files = [
         ("docs/a.md", prd("first")),
@@ -488,7 +488,7 @@ async fn an_unchanged_document_that_never_had_a_purpose_verdict_is_analysed() {
 #[tokio::test]
 async fn a_pending_purpose_verdict_counts_as_analysed() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
     let a = prd("first");
     rig.sync(&[("docs/a.md", &a)]).await;
@@ -503,7 +503,7 @@ async fn a_pending_purpose_verdict_counts_as_analysed() {
 #[tokio::test]
 async fn an_edit_analyses_only_the_edited_document() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
     let b = prd("second");
     rig.sync(&[("docs/a.md", &prd("first")), ("docs/b.md", &b)])
@@ -526,7 +526,7 @@ async fn an_edit_analyses_only_the_edited_document() {
 #[tokio::test]
 async fn a_single_typed_document_gets_no_bloat_run() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
     assert_eq!(rig.sync(&[("docs/a.md", &prd("only"))]).await, (1, 2));
     assert_eq!(detectors(&rig.take_runs()), ["purpose", "leak"]);
@@ -539,7 +539,7 @@ async fn a_single_typed_document_gets_no_bloat_run() {
 #[tokio::test]
 async fn a_sync_analyses_at_most_the_cap_changed_documents_first() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(2)).await;
     let c = prd("third");
     // c.md is synced (and so known) without ever getting a purpose verdict.
@@ -582,12 +582,12 @@ async fn a_sync_analyses_at_most_the_cap_changed_documents_first() {
 #[tokio::test]
 async fn nothing_is_queued_when_spec_quality_is_not_configured() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(false);
+    studio_kit_ports::spec_quality::set_configured(false);
     let rig = Rig::new(Some(50)).await;
     let outcome = rig
         .sync(&[("docs/a.md", &prd("first")), ("docs/b.md", &prd("second"))])
         .await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     assert_eq!(outcome, (2, 0));
     assert!(rig.take_runs().is_empty());
 }
@@ -596,7 +596,7 @@ async fn nothing_is_queued_when_spec_quality_is_not_configured() {
 #[tokio::test]
 async fn nothing_is_queued_without_sync_analysis() {
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(None).await;
     let (_, queued) = rig.sync(&[("docs/a.md", &prd("first"))]).await;
     assert_eq!(queued, 0);
@@ -708,7 +708,7 @@ async fn tool_configuration_is_not_a_document_unless_a_person_says_so() {
     use super::service::{BindingAction, BindingDecision};
 
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
     let kit = ".cf-studio/config/kits/sdlc/artifacts/ADR/examples/example.md";
     let skill = ".claude/skills/review/SKILL.md";
@@ -807,7 +807,7 @@ async fn a_proposal_over_the_threshold_is_confirmed_automatically_and_one_below_
     use super::service::{BindingAction, BindingDecision};
 
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(false);
+    studio_kit_ports::spec_quality::set_configured(false);
     let rig = Rig::new(None).await;
     let files = [
         ("docs/a.md", "# Notes\n\nfirst\n"),
@@ -944,7 +944,7 @@ async fn an_archived_openspec_change_is_bound_as_history_and_not_analysed() {
     use super::model::BindingState;
 
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(true);
+    studio_kit_ports::spec_quality::set_configured(true);
     let rig = Rig::new(Some(50)).await;
     rig.sync(&[
         (ARCHIVED_PROPOSAL, OPENSPEC_TEXT),
@@ -1002,7 +1002,7 @@ async fn a_stale_layout_verdict_is_rebound_on_the_next_sync_and_a_persons_stands
     use super::service::{BindingAction, BindingDecision};
 
     let _flag = CONFIGURED_FLAG.lock().await;
-    crate::spec_quality::set_configured_for_tests(false);
+    studio_kit_ports::spec_quality::set_configured(false);
     let rig = Rig::new(None).await;
     let files = [
         (ARCHIVED_PROPOSAL, OPENSPEC_TEXT),
