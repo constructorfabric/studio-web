@@ -306,7 +306,7 @@ still modules of the core (#1201).
 `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; the MCP-registration port
 (`mcp::ToolSet`, `mcp::Instruction`) is in 0.1.0. The domain-model port
 (`studio_kit_ports::model`, #1252), the kit-runtime port and the project ports are in
-0.2.0, which is not tagged yet. The kit registry names no kit (#1198), and the core-kit allowlist is empty.
+0.2.0, which CI tags when its release merges. The kit registry names no kit (#1198), and the core-kit allowlist is empty.
 
 **Pending:** a kit crate taken as a git dependency pinned to a tag and switched on by
 `vendor.studio.kits`, and the Studio range checked at load (#1200, #1155); built-in kits
