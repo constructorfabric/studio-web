@@ -1457,6 +1457,213 @@ The tasks port (`studio_kit_ports::tasks`) and the claimed-route check are
 there already. Switching the kit off already keeps the core starting: the
 gear stands down (`composition::stands_down`).
 
+### 3.23 Wave 4: a platform kit gear beside Studio
+
+Issue #1202 (wave 4 of #1197, step 2 of #1158), under ADR-0077 Amendment 1:
+only the platform runs a kit's backend, one shared instance per installation,
+installed by a platform administrator. The runtime design is
+[`kit-gears-at-runtime.md`](kit-gears-at-runtime.md) (§6 the joined gear, §9
+the pilot); this section is what is built, what is missing, what is still to
+decide, and the order of the work. (Numbered 3.23 as the next free number on
+2026-12-17; a section added meanwhile takes 3.23 and this one moves up.)
+
+**What exists, item by item**
+
+| Wave-4 item | On main | Missing |
+|---|---|---|
+| Pilot kit in its own repository | The phase function is a crate on the ports, `kits/project-lifecycle/backend` (`project-lifecycle-kit`), mounted on studio-kits through `runtime::KitFunction`; `studio-kit-ports` is tagged (0.2.0, `release-tags.yml`); a kit's repository, `kit-dist` branch and `kit-publish.yml` work for screens (§3.17, `docs/kits-in-their-own-repository.md`); a kit crate can be linked by git tag (`build/kit_crates.rs`, `composition::LinkedKit`, the commented `[patch."https://github.com/constructorfabric/studio-web"]` in `studio-backend/Cargo.toml`) | An out-of-process entry point and image; remote implementations of the ports the crate reads in process (`runtime::KitObjects`, `ProjectAccess`; `ProjectPhases` is answered on the ClientHub); the kit's own repository; `run_gears` in `kit.json` |
+| Install and remove | Platform shelf add, refresh and remove, base install and uninstall, all with MCP tools (`kit_platform_shelf_*`, `kit_base_install`, `kit_base_uninstall`); the run model (studio-tasks, `task_run`, `task_retry`); the Studio range at add, install and load (`KIT_STUDIO_INCOMPATIBLE`, `builtin_outside_studio_range`, `kitStudio.ts`); shared-module ranges at load (`kitShared.ts`); edition checks; dormant and not-installed refusals in the model (`DOMAIN_TYPE_DORMANT`, `DOMAIN_TYPE_NOT_INSTALLED`) and on claims (`KIT_NOT_INSTALLED`) | `run_gears` read and checked; the refusal of a backend in an organization's kit (today `functions` and `services` only classify a kit as `runtime`, `kind.rs`); a deploy run; the host configuration (grpc-hub listens on a Unix socket in every profile, no `gateway_proxy`); MCP tools and Inbox sources on a gear's routes (tools are `&'static` inventory entries, `mcp/mod.rs`; an Inbox `endpoint` must start with `/studio-`, `manifest.rs`) |
+| Egress check | `permissions.reads` and `permissions.writes` in `kit.json`, checked against claims and Inbox sources; the installation's API gate as a router layer (`studio_session::gate_api`) | The check itself: a gear's platform-plane identity mapped to its kit and held to its `permissions` on Studio's routes; the NetworkPolicy |
+| Upgrade and rollback | A shelf kit is pinned to a `kit-dist` commit; versions a refresh replaces are kept for installations elsewhere | An image digest on the installation, the previous digest kept, a rollback act, the migration rule, signatures (#1159, #1009) |
+
+**Open decisions** (each with the recommended answer; step 0 records them)
+
+1. *Pilot slug and gear id.* `run_gears` ids are `kit-<slug>-<name>`; the
+   built-in `project-lifecycle` keeps its in-process path for comparison,
+   and the one-slug rule refuses a second kit of that slug. Recommended: a
+   platform kit `project-lifecycle-phase` whose one gear is
+   `kit-project-lifecycle-phase` (the rule becomes `kit-<slug>` for a kit's
+   only gear, `kit-<slug>-<name>` otherwise), routes
+   `/kit-project-lifecycle-phase/v1/…`.
+2. *Where the pilot lives.* Recommended: a public repository of this
+   organization, made from the guide's layout, naming `studio-kit-ports` by
+   tag. Public means no pull or fetch credential in the first runs.
+3. *Who builds the image* (ADR-0077 §4 says Studio, through Gearbox's
+   one-gear application). Recommended: the kit's CI, with a reusable
+   workflow beside `kit-publish.yml`; `run_gears[].image` carries the digest
+   and Studio only pulls. A Studio-side build is needed only for
+   organizations' code, which is deferred.
+4. *Where images live* (ADR-0077 open question 4). Recommended: ghcr, under
+   the publisher's organization, pulled by digest; a cluster registry mirror
+   is a deployment's choice, not the kit's.
+5. *The person's token before the egress check* (open question 3).
+   Recommended: accepted on the stand for the pilot only; the egress check
+   is merged before any kit gear runs on Dev or Test.
+6. *Version coupling* (open question 6). Recommended: a kit gear pins the
+   gears-rust versions of the Studio release its `studio` range starts at;
+   the range is checked at install and again when the gear registers (a
+   label in its registration), and a gear outside it is not routed.
+7. *How a gear is deployed.* Recommended: a deployer port in
+   studio-environments with two drivers: `kubernetes` (a Helm release by the
+   platform's own connection) and `external` (Studio records the desired
+   digest and waits for the registration; the stand's compose script reads
+   the desired state and starts the container). Studio never runs compose.
+8. *Which namespace on Dev and Test.* A namespace kept by GitOps prunes a
+   release that is not in Git. Recommended: a namespace of its own beside
+   Studio's (`<studio>-kits`), outside the GitOps application, named in
+   service-discovery's `platform_namespaces` with Studio's.
+9. *Rollback across a migration.* A gear's schema migrations are its own
+   (`toolkit-db`) and run forward only. Recommended: a gear's migrations are
+   expand-only within a kit minor; rollback is offered to a digest of the
+   same minor and refused across minors (`KIT_ROLLBACK_ACROSS_MIGRATION`).
+10. *The gear's identity on the stand.* `shared_secret` gives every peer
+    the same identity, so the egress check cannot tell gears apart there.
+    Recommended: enforced with `kube` identities only; on the stand the
+    check runs in report mode, unless the toolkit takes a secret per peer
+    (a pilot check).
+11. *Ports a kit answers on the ClientHub* (`ProjectPhases`, metering,
+    `GitSpaceProvider`). A gear out of process cannot fill them.
+    Recommended: not in wave 4; a kit that fills a hub port stays linked
+    until the port has a REST projection the core calls through the
+    directory. The pilot fills none.
+12. *Signatures.* Recommended: cosign with keys the platform lists as
+    trusted publishers (works for an installation without internet), one
+    scheme for gear images and `kit-dist` bundles (#1159). Needs an ADR of
+    its own; until it lands, install by digest is limited to platform
+    administrators, which Amendment 1 already requires.
+
+**Step plan.** Each step merges alone and leaves main working. After 0,
+steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
+7 needs 6 (decision 5); 8 needs 7; 9 needs 8.
+
+0. *ADR-0077 Amendment 2* (docs only): decisions 1–11 above, the `run_gears`
+   id rule, deployment by the kit's CI image. Acceptance: `check-docs`
+   passes; the amendment answers open questions 3, 4 and 6. Touches
+   `docs/adr/0077-…`, `kit-gears-at-runtime.md` §6.3–§6.5, §9.
+1. *`run_gears` in the manifest.* Read and checked (id rule, routes under
+   `/<gear>/v1/`, each MCP tool naming one of its routes, `image` a
+   `sha256:` digest, resources); carried by a platform shelf or built-in kit
+   only (`KIT_RUN_GEARS_NOT_ALLOWED` on an organization's shelf, and the same
+   refusal for an organization's kit with `functions` of kind `wasm` or with
+   `services`). Acceptance: manifest and shelf tests; `kits_describe` shows
+   the gears. Touches `kit_registry/manifest.rs`, `shelf.rs`, `kind.rs`,
+   `kit_gdl.rs`, the errors catalogue. MCP: `kit_shelf_add` and
+   `kit_platform_shelf_preview` answer the refusal and the parsed section.
+2. *The host profile.* A configuration overlay `kit-gears`: grpc-hub on TCP
+   with platform-plane auth enforced, service-discovery limited to the
+   namespaces of decision 8, `gateway_proxy` on; a start-time check that
+   refuses a TCP listener without enforced auth; the stand's compose gets
+   the overlay and the gear's service. The pilot check of one `listen_addr`
+   for in-process gears and remote ones is settled here. Acceptance: the
+   backend image digest is unchanged; with the overlay, a registration under
+   another gear's name is refused; without it, nothing listens on TCP.
+   Touches `studio-backend/config/`, the chart's values. MCP: `kit_gears`
+   (new, read-only) answers `host: off` or the directory's instances with
+   `reported_state`.
+3. *Ports for a gear out of process.* `studio-kit-ports` 0.3.0, feature
+   `remote`: REST implementations of `KitObjects` and `ProjectAccess`, an
+   HTTP client that sends the caller's token and the gear's platform-plane
+   token, and `oop::run` (the toolkit's out-of-process start with
+   authn-resolver linked). studio-kits gets the REST routes those
+   implementations call, if any is missing. Acceptance: the pilot crate's
+   tests pass against both implementations; the in-process path is
+   unchanged; CI cuts `studio-kit-ports-v0.3.0`. Touches
+   `crates/studio-kit-ports`, `kit_registry/rest.rs`, the crate's
+   `CHANGELOG.md`. MCP: nothing new (ports only).
+4. *The pilot repository.* The kit `project-lifecycle-phase`: `kit.json`
+   with `run_gears`, the gear binary built from `project-lifecycle-kit`'s
+   phase logic on ports 0.3.0, its `gts_publication`, an image workflow
+   pushing by digest to ghcr, and its `kit-dist` branch. Acceptance: the
+   image runs on the stand with the overlay, registers, and answers
+   `/cf/kit-project-lifecycle-phase/v1/project-phase` as the in-process
+   route does (`NO_SUCH_TRANSITION`, the PDP's 403). Touches the new
+   repository; in this one, `docs/kits-in-their-own-repository.md` (a kit
+   with a gear). MCP: `kit_platform_shelf_preview` reads it.
+5. *Install and remove a platform kit gear.* A platform shelf add or base
+   install of a kit with `run_gears` starts the run `kit_gear.deploy`
+   (decision 7's deployer, `external` driver first), waits for
+   `reported_state = ready`, then turns the kit's contributions on;
+   uninstall stops the gear once no organization has the kit and keeps its
+   database until `kit_gear_purge`. MCP tools for a gear's routes come from
+   `run_gears[].mcp_tools` with schemas from the gear's OpenAPI (an owned
+   tool registry beside the inventory's); an Inbox `endpoint` may name a
+   `GET /kit-…/v1/…` route the kit's `permissions.reads` lists. Acceptance:
+   ADR-0077's confirmation list on the stand (routes, no answer without a
+   token, MCP and Inbox through Studio, the type in types-registry, 503 then
+   recovery after a kill, routes gone within one proxy sync, p95 overhead
+   under 10 ms), with the backend's digest the same throughout. Touches
+   `kit_registry/` (install, `mcp.rs`, `inbox.rs`, `manifest.rs`),
+   `mcp/mod.rs`, `kits/delivery/backend/environments/` (the deployer port).
+   MCP: `kit_platform_shelf_add`, `kit_base_install`, `kit_base_uninstall`
+   as today, plus `kit_gears`, `kit_gear_log`, `kit_gear_purge`; the run in
+   `task_*`.
+6. *The kit egress check.* A layer on Studio's shared router: a request
+   carrying a gear's platform-plane token is mapped to its kit and refused
+   (`KIT_EGRESS_DENIED`, 403) on any route the kit's approved `permissions`
+   do not list; a request from the gear's address without its token is
+   refused too. Acceptance: the pilot gear's call to a listed route passes
+   and to another route is refused; enforced with `kube` identities, report
+   mode on the stand (decision 10). Touches a new `kit_registry/egress.rs`,
+   the router assembly, `studio-kit-ports` `remote` (the token on every
+   call). MCP: `kit_gears` reports each gear's last refusals.
+7. *Dev and Test.* `kube` platform-plane auth, the `kubernetes` deployer
+   driver, the gear chart (Deployment, service account named after the gear,
+   NetworkPolicy allowing the gateway, the directory, Postgres and DNS only,
+   limits, a database and role of its own), deployed into the namespace of
+   decision 8. Acceptance: step 5's list on Dev; the deployer's rights are
+   listed in the chart and checked by a test. Touches `deploy/` (chart,
+   RBAC), the environments gear, `studio-delivery.yml` only for the overlay
+   switch. MCP: as step 5.
+8. *Upgrade and rollback.* The installation records the gear's digest and
+   keeps the previous ones; a platform shelf refresh to a `kit-dist` commit
+   with a new digest is an upgrade (a rolling update, contributions switched
+   once the new instance is ready); a rollback redeploys the previous digest
+   under decision 9's rule. The same record rolls a platform kit's screens
+   back to the previous commit. Acceptance: upgrade, rollback, and a refused
+   rollback across a minor, each on Dev, with the kit's routes answering
+   throughout. Touches `kit_registry/shelf.rs`, `installed.rs`, the deploy
+   run. MCP: `kit_platform_shelf_refresh` (upgrade), new
+   `kit_platform_shelf_rollback`.
+9. *Signatures.* The ADR of decision 12 first; then a gear image and a
+   `kit-dist` commit verified against the platform's trusted publishers
+   before install, upgrade and rollback (`KIT_SIGNATURE_INVALID`), and the
+   publisher shown in the catalogue. Acceptance: an unsigned or foreign
+   digest is refused; a signed one installs. Touches `kit_registry/`,
+   `kit-publish.yml` and the image workflow (signing). MCP: the refusal on
+   the install tools; `kits_describe` shows the publisher and signature.
+   Closes the trust half of #1159 and #1009.
+
+Platform › Kits shows each gear's state, digest and log after steps 5 and 8,
+through the same routes the tools call; no step has a screen without a tool.
+
+**Risks**
+
+- *The platform evidence is old.* `kit-gears-at-runtime.md` §2 was read at
+  gears-rust `36e51d81` against toolkit 0.13.1; Studio now pins 0.16.0.
+  Step 2 re-reads the rows it relies on (proxy, registration auth,
+  `oop_serve`) before building on them.
+- *One `listen_addr`.* If grpc-hub cannot keep the Unix socket for the
+  in-process gears while serving TCP, every in-process call moves to TCP
+  with platform auth: a latency and configuration change for the whole
+  backend, found in step 2.
+- *A shared instance sees every organization.* Its tenant isolation is its
+  own code and the PDP's; until step 6 it can call any Studio route as the
+  person.
+- *Availability.* A killed gear is routed for up to a lease (30 s + 30 s
+  grace); the gateway's fixed 30 s timeout bounds every proxied call.
+- *Deployer rights in Studio's cluster.* Deploying from Studio into its own
+  cluster widens the deployer's service account (the session Role's RBAC
+  needed a fix in #1243); decision 8's separate namespace keeps the grant
+  narrow.
+- *Two meanings of "switched on".* `vendor.studio.kits` switches linked
+  kits; it does not start or stop a gear. Installing and uninstalling a
+  platform kit does, and the docs say so where both appear.
+- *Hub ports.* Most built-in kits fill a ClientHub port; moving them out of
+  process waits on decision 11, so wave 4 proves the mechanism on one gear
+  rather than moving kits.
+- *A gear per kit is operations*: a pod, a database and a registry pull
+  each, and a platform release bump rebuilds every gear (decision 6).
+
 ## 4. Additional context
 
 [`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the
