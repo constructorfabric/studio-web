@@ -28,6 +28,7 @@ use usage_collector as _;
 // only through `studio_kit_ports`.
 use assistant_kit as _; // studio-llm-proxy and the model providers' connector drivers
 use constructor_research_kit as _; // `research-emulator`: a stand-in for Constructor Research (command-line port)
+use delivery_kit as _; // studio-environments and the Kubernetes connector plugin: builds, images, environments, deploys
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
 use gears_matcher_kit as _; // the Gears matcher kit's Studio side: the id mapping so far
 use gitea_kit as _; // gitea-connector-plugin: the Gitea driver and organizations' Git spaces (ADR-0090)

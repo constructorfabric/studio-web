@@ -50,12 +50,18 @@ async-trait = "0.1"
 # A claimed route's check wraps a gear's router; an MCP tool reaches Studio
 # over HTTP with the caller's own header.
 axum = "0.8"
+# A registry's credential is a base64 `user:token` in a docker config, and a
+# blob's digest a hex SHA-256 (`registry`, #1201).
+base64 = "0.22"
 # The command-line port: a kit's subcommand as clap reads it.
 clap = "4"
+hex = "0.4"
 inventory = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
+# `stream`: a blob copied between registries without holding it (`registry`).
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 time = { version = "0.3", features = ["serde", "serde-well-known"] }
 tokio = { version = "1", features = ["sync", "rt", "time"] }
 tokio-util = "0.7"
