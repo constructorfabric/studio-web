@@ -1013,8 +1013,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // studio-spec-mapping's plan and the `spec_mapping` assembly strategy
     // (ADR-0074), out of project-domain-model (tools) and project-product
     // (the decision route); a base kit by default, which an organization
-    // may uninstall for itself.
-    include_str!("builtin/spec-mapping.kit.json"),
+    // may uninstall for itself. Its folder is `kits/spec-mapping/` (the
+    // gear is spec-mapping-kit, #1201).
+    include_str!("../../../kits/spec-mapping/kit.json"),
     // A project's spec graph through the external spec-graph service
     // (studio-spec-graph): its tools and write routes; opt-in, extends
     // Project model. Its folder is `kits/spec-graph/` (the kit/core

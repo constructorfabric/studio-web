@@ -7,30 +7,17 @@
 //! non-functional statements are collected for the deployment profile.
 //!
 //! The documents gear indexes both on every write and every sync, the way it
-//! indexes the front matter, and this gear reads the index back.
+//! indexes the front matter, and this gear reads the index back: it runs
+//! these through the reading hook this crate submits
+//! (`studio_kit_ports::spec_reading::SpecReader`).
 
-use serde::{Deserialize, Serialize};
+use studio_kit_ports::spec_needs::CapabilityWords as Capability;
+/// A capability a document's requirements imply, and the requirements that
+/// imply it: the reading hook's shape (`studio_kit_ports::spec_reading`),
+/// which the documents gear keeps in its index.
+pub use studio_kit_ports::spec_reading::InferredCapability;
 
 use super::plan::mentions;
-use crate::documents::sdk::Capability;
-
-/// A capability a document's requirements imply, and the requirements that
-/// imply it: what a document says it needs when it never says so in its
-/// front matter.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InferredCapability {
-    pub key: String,
-    /// The headings of the requirements that mention the capability's words,
-    /// at most [`MAX_BECAUSE`], in document order.
-    pub because: Vec<String>,
-    /// How many requirements mention them, which may exceed `because`.
-    pub count: usize,
-    /// Which of the capability's words those requirements use, in vocabulary
-    /// order: what the reader is shown as the reason. Empty in an index
-    /// written before it was kept, until the document is read again.
-    #[serde(default)]
-    pub terms: Vec<String>,
-}
 
 /// How many requirement headings an inferred capability keeps as evidence.
 const MAX_BECAUSE: usize = 5;
@@ -240,7 +227,7 @@ mod tests {
     /// 2026-10-07): no `capabilities:` line, requirements under headings.
     #[test]
     fn capabilities_are_inferred_from_the_functional_requirements() {
-        let vocabulary = crate::documents::sdk::builtin_capabilities();
+        let vocabulary = crate::test_vocabulary::vocabulary();
         let body = "# PRD -- Core\n\n## 1. Overview\n\nBilling is out of scope here.\n\n\
                     ## 5. Functional Requirements\n\n\
                     ### 5.1 Data Ingestion\n\n#### First-Class Connectors\n\n\

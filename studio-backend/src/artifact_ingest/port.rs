@@ -498,29 +498,12 @@ pub trait ProjectWork: Send + Sync + 'static {
 /// port (`studio_kit_ports::spec_quality`), filled by this gear.
 pub use studio_kit_ports::spec_quality::SpecFindingWriter;
 
-pub use super::service::MappingDecision;
-
-/// Where the spec-mapping gear keeps a member's decisions
-/// (`cpt-studio-fr-mapping-decisions`): `mapping_decision` nodes in this
-/// graph, beside the documents they are about, written through the
-/// `GraphStore` like every other artifact so the index follows them.
-#[async_trait]
-pub trait MappingDecisionStore: Send + Sync + 'static {
-    /// Record one decision, replacing an earlier one on the same document,
-    /// section, capability and gear. Answers the node's id and payload.
-    async fn record_decision(
-        &self,
-        ctx: &toolkit_security::SecurityContext,
-        decision: &MappingDecision,
-    ) -> anyhow::Result<(String, serde_json::Value)>;
-
-    /// Every decision recorded in a workspace or project, as (id, payload).
-    async fn list_decisions(
-        &self,
-        ctx: &toolkit_security::SecurityContext,
-        scope: &str,
-    ) -> anyhow::Result<Vec<(String, serde_json::Value)>>;
-}
+// Where the spec-mapping gear keeps a member's decisions: the
+// document-capability port's store (`studio_kit_ports::spec_needs`), answered
+// by this gear's service as `mapping_decision` nodes in this graph, beside the
+// documents they are about, written through the `GraphStore` like every other
+// artifact so the index follows them.
+pub use studio_kit_ports::spec_needs::MappingDecisionStore;
 
 /// A project's builds as their records say them: the ports' (moved there for
 /// the delivery kit's crate, #1201), named here as before.

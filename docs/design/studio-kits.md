@@ -1275,7 +1275,9 @@ for a digest until #1159. Three additions make that usable:
   `kits/project-git/backend` (studio-git, the Project Git kit),
   `kits/org-reports/backend` (studio-reports, the Reports kit, §3.22),
   `kits/delivery/backend` (studio-environments and the Kubernetes connector
-  plugin, the delivery kit, §3.20);
+  plugin, the delivery kit, §3.20),
+  `kits/spec-mapping/backend` (studio-spec-mapping, the Spec mapping kit,
+  §3.26);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1989,6 +1991,44 @@ for it. Shelf kits carry no level. Against a backend without the read, the
 3. *Restore at start*: the gear puts a required built-in kit back into the
    root document at start.
 4. *A platform shelf kit in an edition* (question 5).
+
+### 3.26 The Spec mapping kit out of the core
+
+Issue #1201. `kits/spec-mapping/`: `kit.json` (moved from the registry's
+`builtin/`) and the studio-spec-mapping gear (`backend/`, the crate
+`spec-mapping-kit`). The design of the gear itself is
+[`studio-spec-mapping.md`](studio-spec-mapping.md). The gear still belongs to
+Project model too (its capabilities and requirements tools), so it starts
+wherever either kit runs; the plan and the findings ask for Spec mapping.
+
+- **What the kit uses of the core**, all through `studio-kit-ports` (the
+  unreleased 0.3.0), three ports added for it:
+  - the catalogue port (`catalogue`): `ComponentCatalog`, moved out of
+    `components_catalog::port` (which re-exports it and fills it), with a
+    provided `registry_gears` that answers the organization's registry as it
+    bears on one project -- the gears found there, the organization's beyond
+    them, every entry's state -- so the registry's entries and occurrences
+    stay the catalogue's; and the precedence of a component's sources
+    (`resolve`), moved out of `components_catalog::values`, so the plan reads
+    a component's declared capabilities and maturity by the catalogue's rule;
+  - the document-capability port (`spec_needs`): `SpecNeeds` (studio-documents
+    fills it; the vocabulary crosses as `CapabilityWords`, without who owns a
+    capability) and `MappingDecisionStore` (studio-artifact-ingest fills it),
+    with the types they answer;
+  - the reading hook (`spec_reading`): how a document is read for what it
+    needs is the kit's rule, which studio-documents runs on every write and
+    sync. The kit submits a `SpecReader`; the documents gear calls
+    `spec_reading::inferred_capabilities` and `declared_requirements`
+    (`documents/reading.rs`), which answer nothing without one, and keeps the
+    port's `InferredCapability` in its index.
+  Beyond those: `claims::KitGate` and `claims::RouteClaims`, `composition`,
+  `gate`, `mcp`, and `org::in_org_of` (moved out of the core's `org_scope`).
+  Whether the caller reaches an `?organization_id=` it names the gear asks
+  account-management itself (`org_scope.rs`, with the core's refusal), as the
+  Costs kit's crate does.
+- **What stays in the core.** The components catalogue, the documents index
+  and the artifact graph, which own the data; the decision route's claim and
+  the `mapping-decision` type stay in the kit's `kit.json`.
 
 ## 4. Additional context
 

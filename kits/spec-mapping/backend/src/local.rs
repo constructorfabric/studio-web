@@ -22,30 +22,13 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::rest::CandidateDto;
-use crate::components_catalog::port::{
-    ComponentCatalog, Registry, RegistryEntry, STATE_DEPRECATED, TIER_ORGANIZATION, TIER_PROJECT,
-    offered, organization_gears_of, project_entries_of, project_gears_of,
+use studio_kit_ports::catalogue::{
+    ComponentCatalog, RegistryGears, TIER_ORGANIZATION, TIER_PROJECT, offered,
 };
 
 /// What the organization's registry says of each of its entries, by name
 /// (case-folded): the state, and for a deprecated one its replacement.
-pub(super) type RegistryStates = BTreeMap<String, (String, Option<String>)>;
-
-/// Every entry's state, by case-folded name.
-pub(super) fn registry_states(entries: &[RegistryEntry]) -> RegistryStates {
-    entries
-        .iter()
-        .map(|e| {
-            let replaced_by = (e.entry.state == STATE_DEPRECATED)
-                .then(|| e.entry.replaced_by.clone())
-                .flatten();
-            (
-                e.entry.name.to_ascii_lowercase(),
-                (e.entry.state.clone(), replaced_by),
-            )
-        })
-        .collect()
-}
+pub(super) use studio_kit_ports::catalogue::RegistryStates;
 
 /// A repository read without the registry, less what the registry withholds:
 /// a gear the organization rejected, or merged into another, is not offered
@@ -86,26 +69,23 @@ fn withhold(
 /// can mark the candidates it backs ([`mark_registry_state`]). A gear the
 /// registry rejected or merged into another is not offered either way.
 ///
-/// `entries` are the organization's registry entries ([`registry_entries`]),
-/// read once per request and shared with [`organization_gears`]: each read
-/// is two walks of the graph, and this used to take up to three.
+/// `registry` is the registry as the catalogue read it for this project
+/// ([`registry_gears`]), read once per request and shared with
+/// [`organization_gears`].
 pub(super) async fn project_gears(
     catalog: &dyn ComponentCatalog,
-    entries: Option<&[RegistryEntry]>,
+    registry: Option<&RegistryGears>,
     ctx: &SecurityContext,
     project_id: Uuid,
 ) -> ((Vec<Value>, Map<String, Value>), RegistryStates) {
     let mut states = RegistryStates::new();
-    if let Some(all) = entries {
-        let here = project_entries_of(all.to_vec(), project_id);
-        states = registry_states(&here);
-        let found = project_gears_of(&here, project_id);
-        if !found.0.is_empty() {
-            return (found, states);
+    if let Some(registry) = registry {
+        if !registry.project.0.is_empty() {
+            return (registry.project.clone(), registry.project_states.clone());
         }
         // Nothing found in this project yet; what the organization decided
         // about a name still holds for an on-demand read.
-        states = registry_states(all);
+        states = registry.states.clone();
     }
     let read = catalog
         .project_gears(ctx, &project_id.to_string())
@@ -117,19 +97,20 @@ pub(super) async fn project_gears(
     (withhold(read, &states), states)
 }
 
-/// The organization's gears, in the shape `organization_gears_of` answers.
+/// The organization's gears, with where each lives by name.
 pub(super) type OrganizationGears = (Vec<Value>, Map<String, Value>, BTreeMap<String, String>);
 
-/// The organization's registry entries, or `None` when there is no registry
-/// or it cannot be read: the plan stands without them, the project's own
-/// gears are then read from its repositories, and no organization gear is
-/// offered.
-pub(super) async fn registry_entries(
-    registry: Option<&dyn Registry>,
+/// The organization's registry as it bears on the project, or `None` when
+/// there is no registry or it cannot be read: the plan stands without it,
+/// the project's own gears are then read from its repositories, and no
+/// organization gear is offered.
+pub(super) async fn registry_gears(
+    catalog: &dyn ComponentCatalog,
     ctx: &SecurityContext,
-) -> Option<Vec<RegistryEntry>> {
-    match registry?.entries(ctx, ctx.subject_tenant_id()).await {
-        Ok(entries) => Some(entries),
+    project_id: Uuid,
+) -> Option<RegistryGears> {
+    match catalog.registry_gears(ctx, project_id).await {
+        Ok(registry) => registry,
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "spec-mapping: the registry unreadable; reading the project's repositories, no organization gears offered");
             None
@@ -137,19 +118,14 @@ pub(super) async fn registry_entries(
     }
 }
 
-/// The organization's gears from other projects and its gear repository
-/// (`organization_gears_of`), with where each lives, and every entry's
-/// state; none when the registry could not be read -- the plan stands
-/// without them.
+/// The organization's gears from other projects and its gear repository,
+/// with where each lives, and every entry's state; none when the registry
+/// could not be read -- the plan stands without them.
 pub(super) fn organization_gears(
-    entries: Option<&[RegistryEntry]>,
-    project_id: Uuid,
+    registry: Option<RegistryGears>,
 ) -> (OrganizationGears, RegistryStates) {
-    match entries {
-        Some(entries) => (
-            organization_gears_of(entries, project_id),
-            registry_states(entries),
-        ),
+    match registry {
+        Some(registry) => (registry.organization, registry.states),
         None => Default::default(),
     }
 }
@@ -306,7 +282,7 @@ pub(super) fn mark_in_repo<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec_mapping::plan::{self, BuildState, Vocabulary};
+    use crate::plan::{self, BuildState, Vocabulary};
     use serde_json::json;
 
     fn local(name: &str, path: &str, description: &str) -> (Value, Value) {

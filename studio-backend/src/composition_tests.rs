@@ -72,12 +72,24 @@ impl toolkit::config::ConfigProvider for NoConfig {
     }
 }
 
+/// The kit registry's claimed-route check, as a kit's own crate finds it on
+/// the ClientHub (studio-kits publishes it at `init`): these tests count the
+/// operations a gear mounts, not what the check refuses.
+struct PassClaims;
+impl studio_kit_ports::claims::RouteClaims for PassClaims {
+    fn with_claimed_routes(&self, router: Router, _gear: &'static str) -> Router {
+        router
+    }
+}
+
 fn ctx(gear: &'static str) -> GearCtx {
+    let hub = Arc::new(ClientHub::new());
+    hub.register::<dyn studio_kit_ports::claims::RouteClaims>(Arc::new(PassClaims));
     GearCtx::new(
         gear,
         Uuid::nil(),
         Arc::new(NoConfig),
-        Arc::new(ClientHub::new()),
+        hub,
         CancellationToken::new(),
     )
 }

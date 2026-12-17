@@ -14,12 +14,31 @@
 //! Gearbox engine says about them, and the artifact graph keeps the decisions;
 //! each is read through the port its owner publishes. The design is
 //! `docs/design/studio-spec-mapping.md`.
+//!
+//! The Spec mapping kit's crate (`kits/spec-mapping/`, #1201): it names the
+//! core only through `studio_kit_ports` -- the catalogue port
+//! (`catalogue`), the document-capability port (`spec_needs`), the reading
+//! hook it fills for the documents gear (`spec_reading`), its kit and API
+//! domain, whether it starts, the kits' gate and claimed routes, the
+//! installation's API gate, its MCP tools, and the organization a project
+//! belongs to (`org`).
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use axum::Router;
+use studio_kit_ports::claims::RouteClaims;
+use studio_kit_ports::composition;
+use studio_kit_ports::mcp as mcp_port;
+use toolkit::api::OpenApiRegistry;
+use toolkit::contracts::RestApiCapability;
+use toolkit::{Gear, GearCtx};
 
 mod local;
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
+    mcp_port::ToolSet {
         gear: "studio-spec-mapping",
         order: 30,
         tools: mcp::tools,
@@ -28,25 +47,28 @@ inventory::submit! {
 
 // What these tools are for, in studio-mcp's `instructions`.
 inventory::submit! {
-    crate::mcp::sdk::Instruction {
+    mcp_port::Instruction {
         gear: "studio-spec-mapping",
         order: 20,
         phrase: "the requirements and capabilities its specifications state",
     }
 }
-pub(crate) mod plan;
+mod org_scope;
+mod plan;
 mod product;
-pub(crate) mod reading;
+mod reading;
 mod rest;
-pub mod sdk;
+#[cfg(test)]
+mod test_vocabulary;
 
-use std::sync::Arc;
-
-use async_trait::async_trait;
-use axum::Router;
-use toolkit::api::OpenApiRegistry;
-use toolkit::contracts::RestApiCapability;
-use toolkit::{Gear, GearCtx};
+// How a document is read for what it needs: this kit's rule, which the
+// documents gear runs when it indexes a document (the reading hook).
+inventory::submit! {
+    studio_kit_ports::spec_reading::SpecReader {
+        inferred_capabilities: reading::inferred_capabilities,
+        declared_requirements: reading::declared_requirements,
+    }
+}
 
 #[toolkit::gear(name = "studio-spec-mapping", capabilities = [rest])]
 #[derive(Default)]
@@ -56,7 +78,7 @@ pub struct SpecMappingGear;
 impl Gear for SpecMappingGear {
     async fn init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         Ok(())
@@ -71,27 +93,27 @@ impl RestApiCapability for SpecMappingGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !composition::gear_on(Self::MODULE_NAME) {
             return Ok(studio_kit_ports::gate::gate_api(router));
         }
         let router = rest::register_routes(router, openapi, rest::Ports::new(ctx.client_hub()));
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        let router = crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-spec-mapping",
-        );
+        let claims = ctx.client_hub().get::<dyn RouteClaims>().map_err(|_| {
+            anyhow::anyhow!(
+                "studio-spec-mapping: the kit registry's route claims are not on the ClientHub; \
+                 the writes the Spec mapping kit claims would go unchecked"
+            )
+        })?;
+        let router = claims.with_claimed_routes(router, "studio-spec-mapping");
         // The catalogue is kept per organization: a request that names one is
-        // read there, as the catalogue's own routes are (`crate::org_scope`).
+        // read there, as the catalogue's own routes are (`org_scope`).
         Ok(studio_kit_ports::gate::gate_api(
             match ctx
                 .client_hub()
                 .get::<dyn account_management_sdk::AccountManagementClient>()
             {
-                Ok(am) => router.layer(axum::Extension(crate::org_scope::OrgAccess(Arc::new(
-                    crate::studio_session::sdk::TenantMembership::new(am),
-                )))),
+                Ok(am) => router.layer(axum::Extension(org_scope::OrgAccess(Arc::clone(&am)))),
                 Err(_) => router,
             },
         ))
@@ -99,10 +121,10 @@ impl RestApiCapability for SpecMappingGear {
 }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (ADR-0079 §5), and the core lists no
+// kit's domain.
 inventory::submit! {
-    crate::composition::KitGear {
+    composition::KitGear {
         gear: "studio-spec-mapping",
         kit: "spec-mapping",
     }
@@ -113,9 +135,9 @@ inventory::submit! {
 // (Glasshouse, without Spec mapping). The plan and the product findings
 // still answer KIT_NOT_INSTALLED there (`rest::require_spec_mapping`).
 inventory::submit! {
-    crate::composition::KitGear {
+    composition::KitGear {
         gear: "studio-spec-mapping",
         kit: "project-domain-model",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-spec-mapping") }
+inventory::submit! { composition::ApiDomain("studio-spec-mapping") }

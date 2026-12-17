@@ -196,7 +196,7 @@ By folder under `studio-backend/src/`:
   `model_sweep`, `derived_view`, `project_path`, `project_sources`,
   `catalog_graph`, `data_places`, …).
 - **Kit gears**: `artifact_ingest`, `git_proxy` (project-git), `documents`,
-  `spec_quality` (project-specs), `spec_mapping`, `spec_graph`,
+  `spec_quality` (project-specs), `spec_mapping` (spec-mapping), `spec_graph`,
   `environments` (delivery), `product` (project-product),
   `components_catalog` (components), `reports` (org-reports), `usage`
   (org-costs), `insight` (a new kit, insight), `llm_proxy` (assistant),
@@ -313,9 +313,11 @@ own now) are crates on the ports too, and so is Specs' `spec_quality`
 Gitea kit's driver and Git spaces (`kits/gitea/`, `gitea-kit`, on the Git-host driver
 and Git space catalogue ports), Reports' studio-reports (`kits/org-reports/`,
 `org-reports-kit`, on the roadmap, objects and repository-file ports of the unreleased
-ports version) and Delivery's studio-environments with its Kubernetes connector plugin
+ports version), Delivery's studio-environments with its Kubernetes connector plugin
 (`kits/delivery/`, `delivery-kit`, on the builds, path, product, registry and inbox
-ports of the unreleased ports version) (#1201).
+ports of the unreleased ports version) and Spec mapping's studio-spec-mapping
+(`kits/spec-mapping/`, `spec-mapping-kit`, on the catalogue, document-capability and
+reading-hook ports of the unreleased ports version) (#1201).
 `studio-kit-ports-v0.1.0` and `shell-sdk-v0.1.0` are tagged; `shell-sdk-v0.1.0` was cut before
 the shell SDK package existed and published only `studio-mfe-shared` and
 `studio-frontx-template-shell`, so `shell-sdk-v0.1.1`, which CI tags when its bump merges, is the

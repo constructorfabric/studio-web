@@ -25,10 +25,12 @@ use uuid::Uuid;
 use super::local;
 use super::plan::{self, PastDecision, Vocabulary};
 use super::product;
-use crate::artifact_ingest::port::{MappingDecision, MappingDecisionStore};
-use crate::components_catalog::port::{CodeUnreadable, ComponentCatalog};
-use crate::documents::port::{Capability, CapabilitySource, DeclaredCapability, SpecNeeds};
 use crate::org_scope::OrgCtx;
+use studio_kit_ports::catalogue::{CodeUnreadable, ComponentCatalog};
+use studio_kit_ports::spec_needs::{
+    CapabilitySource, CapabilityWords as Capability, DeclaredCapability, MappingDecision,
+    MappingDecisionStore, SpecNeeds,
+};
 
 /// The Spec mapping kit (ADR-0074), whose plan this gear keeps: the routes
 /// that run only part of a call ask for it themselves.
@@ -68,14 +70,6 @@ impl Ports {
             .map_err(|_| Self::unavailable("the components catalogue"))
     }
 
-    /// The organization's registry, when the catalogue publishes one. Its
-    /// absence only means the project's gears are read on demand.
-    fn registry(&self) -> Option<Arc<dyn crate::components_catalog::port::Registry>> {
-        self.hub
-            .get::<dyn crate::components_catalog::port::Registry>()
-            .ok()
-    }
-
     fn documents(&self) -> ApiResult<Arc<dyn SpecNeeds>> {
         self.hub
             .get::<dyn SpecNeeds>()
@@ -100,9 +94,29 @@ async fn require_spec_mapping(
     ctx: &SecurityContext,
     project_id: Uuid,
 ) -> ApiResult<()> {
-    crate::kit_registry::port::require_kit(&ports.hub, ctx, project_id, SPEC_MAPPING_KIT)
-        .await
-        .map_err(|r| r.problem())
+    // Without the kits' gate (an assembly without studio-kits) only whether
+    // the deployment runs the kit holds anything back.
+    match ports.hub.get::<dyn studio_kit_ports::claims::KitGate>() {
+        Ok(gate) => gate
+            .require(ctx, project_id, SPEC_MAPPING_KIT)
+            .await
+            .map_err(|r| r.problem),
+        Err(_) if studio_kit_ports::composition::kit_on(SPEC_MAPPING_KIT) => Ok(()),
+        Err(_) => Err(SpecMappingError::failed_precondition()
+            .with_precondition_violation(
+                SPEC_MAPPING_KIT,
+                format!("the kit `{SPEC_MAPPING_KIT}` does not run in this deployment"),
+                studio_kit_ports::claims::KIT_NOT_INSTALLED,
+            )
+            .create()),
+    }
+}
+
+/// Now, as RFC 3339: when a derived answer was computed.
+fn now_rfc3339() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
 }
 
 fn internal(e: anyhow::Error) -> CanonicalError {
@@ -922,9 +936,8 @@ async fn read_reachable_project(
     let started = std::time::Instant::now();
     let docs = ports.documents()?;
     let catalog = ports.catalog()?;
-    let registry = ports.registry();
     let decisions = ports.decisions().ok();
-    let (vocabulary, (needs, requirements), recorded, (mut components, mut profiles), entries) =
+    let (vocabulary, (needs, requirements), recorded, (mut components, mut profiles), registry) =
         tokio::try_join!(
             docs.vocabulary(ctx, workspace_id),
             docs.needs(ctx, workspace_id, project_id),
@@ -945,17 +958,19 @@ async fn read_reachable_project(
             catalog.components(org),
             // Read once, for the project's gears and the organization's.
             async {
-                Ok::<_, anyhow::Error>(local::registry_entries(registry.as_deref(), org).await)
+                Ok::<_, anyhow::Error>(
+                    local::registry_gears(catalog.as_ref(), org, project_id).await,
+                )
             },
         )
         .map_err(internal)?;
     let read_ms = started.elapsed().as_millis();
     let (own, mut registry_states) =
-        local::project_gears(catalog.as_ref(), entries.as_deref(), org, project_id).await;
+        local::project_gears(catalog.as_ref(), registry.as_ref(), org, project_id).await;
     let in_repo = local::with_project_gears(&mut components, &mut profiles, own);
     // The organization's gears beyond this project's (ADR-0042 §3): a
     // capability one of them fills is not a gap either.
-    let (from_org, org_states) = local::organization_gears(entries.as_deref(), project_id);
+    let (from_org, org_states) = local::organization_gears(registry);
     tracing::info!(
         %project_id,
         read_ms,
@@ -996,7 +1011,7 @@ async fn project_org(
         .hub
         .get::<dyn account_management_sdk::AccountManagementClient>()
     {
-        Ok(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, project_id).await,
+        Ok(am) => studio_kit_ports::org::in_org_of(am.as_ref(), ctx, project_id).await,
         Err(_) => asked,
     }
 }
@@ -1209,7 +1224,7 @@ async fn create_conformance_report(
         .into_iter()
         .map(|(repo, commit)| CodeCommitDto { repo, commit })
         .collect();
-    dto.computed_at = Some(crate::derived_view::now_rfc3339());
+    dto.computed_at = Some(now_rfc3339());
     if let Some(key) = key
         && let Ok(mut kept) = kept_conformance().lock()
     {
@@ -1230,14 +1245,19 @@ async fn conformance_report(
     let org = org.clone();
     let project_id = req.project_id.trim();
     let catalog = ports.catalog()?;
-    let registry = ports.registry();
+    let project_uuid = Uuid::parse_str(project_id).ok();
     // The code, the catalogue and the registry are independent reads, asked
     // together; their answers are judged in the order they were asked before.
     let started = std::time::Instant::now();
-    let (code, components, entries) = tokio::join!(
+    let (code, components, registry) = tokio::join!(
         catalog.project_dependencies(&org, project_id),
         catalog.components(&org),
-        local::registry_entries(registry.as_deref(), &org),
+        async {
+            match project_uuid {
+                Some(id) => local::registry_gears(catalog.as_ref(), &org, id).await,
+                None => None,
+            }
+        },
     );
     tracing::info!(
         project_id,
@@ -1279,9 +1299,9 @@ async fn conformance_report(
     // every one of them out: Studio's own Components tab said none of its
     // forty gears was in its code. Offered to the plan as candidates too, the
     // way the plan route offers them.
-    if let Ok(project_uuid) = Uuid::parse_str(project_id) {
+    if let Some(project_uuid) = project_uuid {
         let (own, _) =
-            local::project_gears(catalog.as_ref(), entries.as_deref(), &org, project_uuid).await;
+            local::project_gears(catalog.as_ref(), registry.as_ref(), &org, project_uuid).await;
         let built: Vec<String> = own
             .0
             .iter()
@@ -1775,7 +1795,7 @@ mod tests {
 
     #[test]
     fn the_vocabulary_is_read_into_the_rules_shape() {
-        let caps = crate::documents::sdk::builtin_capabilities();
+        let caps = crate::test_vocabulary::vocabulary();
         let v = vocabulary_of(&caps, Vec::new());
         assert!(v.nonfunctional.contains("deploy"));
         assert!(v.contracts["auth"].contains(&"cf.core.authn_resolver.plugin.v1~".to_owned()));

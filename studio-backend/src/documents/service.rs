@@ -25,13 +25,16 @@ use super::model::{
 use super::port::{ClassifiedCounts, DocumentClassifier, IngestedDocument};
 use super::quality;
 
+use super::reading;
 use super::repo::{
     DocScope, DocumentsRepo, analysis_row_id, binding_row_id, capability_row_id, stage_row_id,
     type_row_id,
 };
 use super::validate::{ValidationReport, validate};
 use crate::pagination::PageQuery;
-use crate::spec_mapping::sdk as reading;
+// What a project's documents need, as the document-capability port has it
+// (`studio_kit_ports::spec_needs`): the Spec mapping kit reads it.
+use studio_kit_ports::spec_needs::{CapabilitySource, DeclaredCapability, DeclaredRequirement};
 
 pub struct DocumentsService {
     repo: Arc<DocumentsRepo>,
@@ -4199,13 +4202,6 @@ fn settle(
     }
 }
 
-/// One capability a project's documents declare, and every document that does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeclaredCapability {
-    pub key: String,
-    pub sources: Vec<CapabilitySource>,
-}
-
 /// A stage's checks beyond documents folded into its status: each declared
 /// check is answered from the evidence, and the stage is complete only when
 /// its documents are and every check passed.
@@ -4460,43 +4456,6 @@ fn gate_on_approvals(
             && r.approvals_outstanding.is_empty()
     });
     status
-}
-
-/// One non-functional statement a project's document makes, and the document.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeclaredRequirement {
-    pub text: String,
-    pub source: CapabilitySource,
-}
-
-/// A document declaring a capability: one Studio holds (`document`, by title)
-/// or a bound repository file (`file`, by path).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapabilitySource {
-    pub kind: String,
-    pub id: Uuid,
-    pub label: String,
-    /// What the document was when this was read: a Studio document's
-    /// `updated_at`, a file's `content_sha`. A mapping decided against one
-    /// revision needs review once the document has another.
-    pub revision: String,
-    /// The artifact-graph node of a bound file, which a mapping decision links
-    /// to. A Studio document has none.
-    pub node_id: Option<String>,
-    /// The capability is implied by the document's functional requirements,
-    /// not declared in its front matter.
-    pub inferred: bool,
-    /// For an inferred capability, the requirements that imply it.
-    pub because: Vec<String>,
-    /// For an inferred capability, the capability's words those requirements
-    /// use.
-    pub terms: Vec<String>,
-    /// For an inferred capability, how many requirements mention it; `because`
-    /// keeps the first few headings only.
-    pub requirements: usize,
-    /// A person confirmed the document is what the classifier says, or Studio
-    /// holds it. `false` for a repository file still awaiting review.
-    pub confirmed: bool,
 }
 
 /// One repository's numbers on the Sources table.
@@ -6784,8 +6743,13 @@ impl crate::documents::port::SpecNeeds for DocumentsService {
         &self,
         ctx: &SecurityContext,
         workspace_id: Uuid,
-    ) -> anyhow::Result<Vec<Capability>> {
-        self.list_capabilities(ctx, workspace_id).await
+    ) -> anyhow::Result<Vec<studio_kit_ports::spec_needs::CapabilityWords>> {
+        Ok(self
+            .list_capabilities(ctx, workspace_id)
+            .await?
+            .iter()
+            .map(Capability::words)
+            .collect())
     }
 
     async fn needs(

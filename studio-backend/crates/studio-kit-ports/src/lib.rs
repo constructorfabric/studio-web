@@ -15,6 +15,10 @@
 //! - [`claims`]: the core's check of a kit's claimed write routes
 //!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
 //!   ([`claims::KitGate`]);
+//! - [`catalogue`]: the catalogue port -- the components a specification is
+//!   matched against and a project's code ([`catalogue::ComponentCatalog`]),
+//!   and the rule that says which source answers a component's field
+//!   ([`catalogue::resolve`]);
 //! - [`cli`]: a `studio-backend` subcommand a kit brings
 //!   ([`cli::CliCommand`]), run before the configuration is read;
 //! - [`clones`]: how a clone or fetch of a project's source went
@@ -121,6 +125,13 @@
 //!   part of its status and path ([`project::ProjectKitParts`]);
 //! - [`url_guard`]: the check every configured URL a credential goes to
 //!   passes ([`url_guard::check_url`]);
+//! - [`spec_needs`]: the document-capability port -- what a project's
+//!   specifications need, as the documents gear indexes them
+//!   ([`spec_needs::SpecNeeds`]), and the decisions members record on the
+//!   gears proposed for them ([`spec_needs::MappingDecisionStore`]);
+//! - [`spec_reading`]: the reading hook -- how a document is read for what
+//!   it needs ([`spec_reading::SpecReader`]), the Spec mapping kit's rule the
+//!   documents gear runs when it indexes a document;
 //! - [`spec_quality`]: the spec-quality port -- the batch analysis a Specs
 //!   gear queues and what it records ([`spec_quality::RecordSpec`]), and the
 //!   seams the run records through ([`spec_quality::AnalysisRecorder`],
@@ -141,6 +152,7 @@
 pub mod access;
 pub mod audit;
 pub mod builds;
+pub mod catalogue;
 pub mod claims;
 pub mod cli;
 pub mod clones;
@@ -171,7 +183,9 @@ pub mod records;
 pub mod registry;
 pub mod roadmap;
 pub mod runtime;
+pub mod spec_needs;
 pub mod spec_quality;
+pub mod spec_reading;
 pub mod tasks;
 pub mod url_guard;
 
