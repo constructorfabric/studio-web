@@ -28,15 +28,16 @@ use studio_kit_ports::git::GitSpaces;
 use studio_kit_ports::mcp::api_as;
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::pagination::PageQuery;
-use studio_kit_ports::project::ProjectSources;
+use studio_kit_ports::project::{ProjectConfigs, ProjectCreation, ProjectSources};
 use studio_kit_ports::records::KitRecords;
 use studio_kit_ports::tasks::{TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 use super::artifacts::CallerArtifacts;
 use super::rest::{License, State, VendorCodeError};
-use super::service::{Denied, NOT_A_VENDOR, NOT_AN_OWNER, Ports, Seen};
+use super::service::{Denied, NOT_A_VENDOR, NOT_AN_OWNER, Ports, Seen, SharePlan, ShareProject};
 use super::share::{
-    CopiedPart, PartKind, ProjectShare, RepositoryPart, RepositoryTarget, SharePart, ShareVersion,
+    CopiedPart, PartKind, ProjectShare, RepositoryChoice, RepositoryPart, RepositoryTarget,
+    SharePart, ShareVersion, VersionState, target_name,
 };
 
 fn unavailable(why: impl Into<String>) -> CanonicalError {
@@ -89,6 +90,8 @@ fn ports(st: &State, headers: &HeaderMap) -> Result<Ports, CanonicalError> {
         queue: hub
             .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
             .ok(),
+        configs: hub.get::<dyn ProjectConfigs>().ok(),
+        creation: hub.get::<dyn ProjectCreation>().ok(),
     })
 }
 
@@ -227,7 +230,19 @@ pub struct ProjectShareDto {
     pub revoked_at: Option<String>,
     /// The company's linked project, once made.
     pub linked_project_id: Option<String>,
+    /// The published version the company's project holds.
+    pub linked_version: Option<u32>,
     pub updated_at: String,
+    /// The share follows the whole project: each version reads its
+    /// repositories again (ADR-0086 Amendment 1).
+    pub whole_project: bool,
+    /// Whether a company repository a version makes is private.
+    pub private: bool,
+    /// The product's name in the snapshots' commit subject.
+    pub product_name: Option<String>,
+    /// The newest version, whatever its state (the company's side: the
+    /// newest published).
+    pub newest_version: Option<ProjectShareVersionDto>,
 }
 
 /// Shares, newest first.
@@ -357,7 +372,17 @@ pub fn share_dto(s: &ProjectShare, seen: Seen) -> ProjectShareDto {
         revoked_by: s.revoked_by.map(id),
         revoked_at: s.revoked_at.clone(),
         linked_project_id: s.linked_project_id.map(id),
+        linked_version: s.linked_version,
         updated_at: s.updated_at.clone(),
+        whole_project: s.whole_project,
+        private: s.private,
+        product_name: s.product_name.clone(),
+        newest_version: s
+            .versions
+            .iter()
+            .filter(|v| seen == Seen::Vendor || v.state == VersionState::Published)
+            .max_by_key(|v| v.number)
+            .map(|v| version_dto(v, seen)),
     }
 }
 
@@ -613,9 +638,273 @@ async fn share_inbox(
     }))
 }
 
+/// One row of Share project's proposal: a repository of the project and the
+/// company repository it goes to.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectSharePlanRowDto {
+    /// The vendor's connection that reaches it.
+    pub connection_id: String,
+    /// The vendor's repository.
+    pub full_path: String,
+    /// The ref a version copies: the share's, else its branch in Sources,
+    /// else `main`.
+    pub git_ref: String,
+    /// Its name in the company's Git space, editable.
+    pub name: String,
+    /// `<space owner>/<name>`, when the company has a Git space.
+    pub target_repository: Option<String>,
+}
+
+/// What Share project proposes for a project and a company.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectSharePlanDto {
+    pub project_id: String,
+    pub company_organization_id: String,
+    pub company_name: String,
+    /// The company's Git space's owner (its group or organization), where
+    /// every repository goes; absent until the company has one.
+    pub git_space_owner: Option<String>,
+    /// A row per repository of the project, in its order.
+    pub rows: Vec<ProjectSharePlanRowDto>,
+    /// The live share with this company, shared again by Share project.
+    pub share_id: Option<String>,
+    pub share_state: Option<String>,
+    /// The live share's choices, or the defaults.
+    pub private: bool,
+    pub product_name: Option<String>,
+    /// The artifact kinds the project offers beside its repositories, and
+    /// those the live share holds.
+    pub offered: Vec<String>,
+    pub selected: Vec<String>,
+}
+
+/// A row of Share project changed from the proposal.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareRepositoryChoiceRequest {
+    /// The vendor's repository, one of the project's.
+    pub full_path: String,
+    /// Its name in the company's Git space: one path segment.
+    pub name: Option<String>,
+    /// The ref copied.
+    pub git_ref: Option<String>,
+}
+
+/// Share a whole project with a company organization.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareProjectRequest {
+    /// The vendor's project: every repository of its Sources is shared.
+    pub project_id: Uuid,
+    /// The company: another organization of this installation.
+    pub company_organization_id: Uuid,
+    /// Rows changed from the proposal (`GET share-plan`).
+    pub repositories: Option<Vec<ProjectShareRepositoryChoiceRequest>>,
+    /// `specifications`, `dependency-map`: the artifact parts beside the
+    /// repositories.
+    pub artifacts: Option<Vec<String>>,
+    /// A company repository a version makes is private (default yes).
+    pub private: Option<bool>,
+    /// The product's name in the snapshots' commit subject.
+    pub product_name: Option<String>,
+}
+
+/// The share and the version Share project published.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareProjectDto {
+    pub share: ProjectShareDto,
+    pub version: ProjectShareVersionDto,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PlanQuery {
+    project_id: Uuid,
+    company_organization_id: Uuid,
+}
+
+pub fn plan_dto(project: Uuid, company: Uuid, plan: &SharePlan) -> ProjectSharePlanDto {
+    let owner = plan
+        .space
+        .as_ref()
+        .map(|s| s.owner.trim_matches('/').to_owned());
+    ProjectSharePlanDto {
+        project_id: project.to_string(),
+        company_organization_id: company.to_string(),
+        company_name: plan.company_name.clone(),
+        git_space_owner: owner.clone(),
+        rows: plan
+            .parts
+            .iter()
+            .filter_map(|p| p.repository.as_ref())
+            .map(|r| {
+                let name = target_name(r);
+                ProjectSharePlanRowDto {
+                    connection_id: r.connection_id.to_string(),
+                    full_path: r.full_path.clone(),
+                    git_ref: r.git_ref.clone(),
+                    target_repository: owner.as_ref().map(|o| format!("{o}/{name}")),
+                    name,
+                }
+            })
+            .collect(),
+        share_id: plan.share.as_ref().map(|s| s.id.to_string()),
+        share_state: plan.share.as_ref().map(|s| s.state.as_str().to_owned()),
+        private: plan.share.as_ref().is_none_or(|s| s.private),
+        product_name: plan.share.as_ref().and_then(|s| s.product_name.clone()),
+        offered: plan.offered.iter().map(|k| k.as_str().to_owned()).collect(),
+        selected: plan
+            .share
+            .as_ref()
+            .map(|s| {
+                s.selection
+                    .iter()
+                    .filter(|p| p.kind.is_artifact())
+                    .map(|p| p.kind.as_str().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// The request as the service's: the artifact kinds parsed.
+pub fn share_project_of(req: ProjectShareProjectRequest) -> Result<ShareProject, CanonicalError> {
+    let artifacts = req
+        .artifacts
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .map(|(i, k)| {
+            PartKind::parse(&k)
+                .filter(|k| k.is_artifact())
+                .ok_or_else(|| {
+                    refusal(Denied::Invalid {
+                        field: format!("artifacts[{i}]"),
+                        why: "specifications or dependency-map".to_owned(),
+                    })
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ShareProject {
+        project: req.project_id,
+        company: req.company_organization_id,
+        repositories: req
+            .repositories
+            .unwrap_or_default()
+            .into_iter()
+            .map(|r| RepositoryChoice {
+                full_path: r.full_path,
+                name: r.name,
+                git_ref: r.git_ref,
+            })
+            .collect(),
+        artifacts,
+        private: req.private,
+        product_name: req.product_name,
+    })
+}
+
+async fn share_plan(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Query(q): Query<PlanQuery>,
+) -> ApiResult<JsonBody<ProjectSharePlanDto>> {
+    let plan = ports(&st, &headers)?
+        .plan(&ctx, q.project_id, q.company_organization_id)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(plan_dto(
+        q.project_id,
+        q.company_organization_id,
+        &plan,
+    )))
+}
+
+async fn share_project(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Json(req): Json<ProjectShareProjectRequest>,
+) -> ApiResult<(StatusCode, JsonBody<ProjectShareProjectDto>)> {
+    let req = share_project_of(req)?;
+    let (share, version) = ports(&st, &headers)?
+        .share_project(&ctx, req)
+        .await
+        .map_err(refusal)?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(ProjectShareProjectDto {
+            share: share_dto(&share, Seen::Vendor),
+            version: version_dto(&version, Seen::Vendor),
+        }),
+    ))
+}
+
 const ORG_PARAM: &str = "The organization the caller acts in, when it is not its home";
 
 pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router {
+    let router = OperationBuilder::get("/studio-vendor-code/v1/share-plan")
+        .operation_id("studio_vendor_code.get_share_plan")
+        .summary("What Share project proposes for a vendor's project and a company")
+        .description(
+            "ADR-0086 Amendment 1: a row per repository of the project's Sources, in its order, \
+             with the company repository it goes to (`<space owner>/<name>`; the name is the \
+             repository's last segment, flattened where two would collide, and the name the live \
+             share gave it is kept), the company's Git space, the live share with that company \
+             and the artifact parts the project offers. The project's organization must be a \
+             vendor (403 `NOT_A_VENDOR`) and the caller must reach the project.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .query_param("project_id", true, "The vendor's project")
+        .query_param("company_organization_id", true, "The company organization")
+        .handler(share_plan)
+        .json_response_with_schema::<ProjectSharePlanDto>(openapi, StatusCode::OK, "The proposal")
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-vendor-code/v1/project-shares")
+        .operation_id("studio_vendor_code.create_project_share")
+        .summary("Share a vendor's whole project with a company organization")
+        .description(
+            "ADR-0086 Amendment 1: every repository of the project's Sources goes into the \
+             company's Git space, named as `repositories` asks or as `GET share-plan` proposes, \
+             with the `artifacts` asked for. The live share with that company is shared again \
+             (its names kept, a repository added since joins), else a new share starts invited. \
+             The next version is published at once: a snapshot run per repository (a company \
+             repository that holds no snapshot of the same vendor repository fails its row with \
+             `TARGET_TAKEN`). Once the company's owner accepts and a version is published, the \
+             company's \"Work on vendor code\" project is made with the same repositories in the \
+             same order. 400 `VERSION_PUBLISHING` while a version is still being published.",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(share_project)
+        .json_request::<ProjectShareProjectRequest>(
+            openapi,
+            "The project, the company and the rows changed",
+        )
+        .json_response_with_schema::<ProjectShareProjectDto>(
+            openapi,
+            StatusCode::ACCEPTED,
+            "The share and the version being published",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
     let router = OperationBuilder::post("/studio-vendor-code/v1/shares")
         .operation_id("studio_vendor_code.start_share")
         .summary("Start sharing a vendor's project with a company organization")

@@ -5538,6 +5538,24 @@
     },
     {
       "method": "GET",
+      "path": "/studio-vendor-code/v1/share-plan",
+      "operation_id": "studio_vendor_code.get_share_plan",
+      "tag": "StudioVendorCode",
+      "summary": "What Share project proposes for a vendor's project and a company",
+      "authenticated": true,
+      "responses": [
+        "ProjectSharePlanDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-vendor-code/v1/shares",
       "operation_id": "studio_vendor_code.list_shares",
       "tag": "StudioVendorCode",
@@ -9219,6 +9237,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-vendor-code/v1/project-shares",
+      "operation_id": "studio_vendor_code.create_project_share",
+      "tag": "StudioVendorCode",
+      "summary": "Share a vendor's whole project with a company organization",
+      "authenticated": true,
+      "request": "ProjectShareProjectRequest",
+      "responses": [
+        "ProjectShareProjectDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

@@ -1051,6 +1051,35 @@ impl studio_kit_ports::project::ProjectConfigs for HubProjectSources {
                 .collect(),
         }))
     }
+
+    async fn source_connections(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Vec<studio_kit_ports::project::SourceConnection>, String> {
+        let am = self.0.get::<dyn AccountManagementClient>().map_err(|_| {
+            "the project's config could not be read: account-management is not running here"
+                .to_owned()
+        })?;
+        let config = match am
+            .get_metadata(ctx, project_id, GtsTypeId::new(PROJECT_CONFIG_TYPE))
+            .await
+        {
+            Ok(entry) => entry.value,
+            Err(toolkit_canonical_errors::CanonicalError::NotFound { .. }) => {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(format!("the project's config could not be read: {e}")),
+        };
+        Ok(parse(&config)
+            .into_iter()
+            .map(|s| studio_kit_ports::project::SourceConnection {
+                full_path: s.full_path,
+                connection_id: s.connection_id,
+                branch: s.branch,
+            })
+            .collect())
+    }
 }
 
 /// A source's history as the kits' port has it

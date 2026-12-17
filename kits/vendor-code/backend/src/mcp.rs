@@ -84,10 +84,85 @@ fn invitations() -> Value {
     )
 }
 
+fn plan() -> Value {
+    object(
+        json!({
+            "project_id": { "type": "string", "description": "The vendor's project; its organization must be a vendor." },
+            "company_organization_id": { "type": "string", "description": "The company: another organization of this installation." }
+        }),
+        &["project_id", "company_organization_id"],
+    )
+}
+
+fn share_project() -> Value {
+    object(
+        json!({
+            "project_id": { "type": "string", "description": "The vendor's project: every repository of its Sources is shared." },
+            "company_organization_id": { "type": "string", "description": "The company: another organization of this installation." },
+            "repositories": {
+                "type": "array",
+                "description": "Only the rows you change from project_share_plan's proposal: \
+                    {full_path (the vendor's repository), name? (one path segment in the company's \
+                    Git space), git_ref?}. Every other repository of the project is shared as proposed.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "full_path": { "type": "string" },
+                        "name": { "type": "string" },
+                        "git_ref": { "type": "string" }
+                    },
+                    "required": ["full_path"]
+                }
+            },
+            "artifacts": {
+                "type": "array",
+                "description": "Artifact parts beside the repositories, from project_share_plan's `offered`.",
+                "items": { "type": "string", "enum": ["specifications", "dependency-map"] }
+            },
+            "private": { "type": "boolean", "description": "A company repository the share makes is private (default yes)." },
+            "product_name": { "type": "string", "description": "The product's name in the snapshots' commit subject; the project's name when absent." }
+        }),
+        &["project_id", "company_organization_id"],
+    )
+}
+
 const Q: &[&str] = &["organization_id"];
 
 pub fn tools() -> Vec<Tool> {
     vec![
+        Tool {
+            name: "project_share_plan",
+            description: "What sharing a vendor's whole project with a company proposes \
+                (ADR-0086 Amendment 1): a row per repository of the project's Sources with the \
+                company repository it goes to (`<space owner>/<name>`, the name its last segment, \
+                flattened where two collide; the live share's names kept), the company's Git \
+                space, the live share with that company if any, and the artifact parts offered. \
+                Read it before project_share_project, and show the rows to the person.",
+            input_schema: plan,
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-vendor-code/v1/share-plan"),
+        },
+        Tool {
+            name: "project_share_project",
+            description: "Share a vendor's whole project with a company organization, or share \
+                it again (ADR-0086 Amendment 1): every repository of the project goes into the \
+                company's Git space as one version, a snapshot run per repository; a repository \
+                added to the project since joins. Pass only the rows you rename. The share starts \
+                invited when there is none; once the company's owner accepts (project_share_accept) \
+                and a version is published, the company's \"Work on vendor code\" project is made \
+                with the same repositories in the same order. Follow the version with \
+                project_share_versions. A company repository that holds anything but a snapshot \
+                of the same vendor repository is not written: its row fails TARGET_TAKEN; rename \
+                it and share again. Writes into the company's Git space: say what you share first.",
+            input_schema: share_project,
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-vendor-code/v1/project-shares",
+                query: &[],
+            },
+        },
         Tool {
             name: "project_share_start",
             description: "Share a vendor organization's project with a company organization \
@@ -235,6 +310,33 @@ mod tests {
         );
         assert_eq!(r.path, "/studio-vendor-code/v1/shares");
         assert_eq!(r.body["parts"][0]["kind"], "specifications");
+        let r = request_of(
+            &all,
+            "project_share_plan",
+            json!({ "project_id": "p", "company_organization_id": "c" }),
+        );
+        assert_eq!(r.method, Method::Get);
+        assert_eq!(r.path, "/studio-vendor-code/v1/share-plan");
+        assert!(r.query.contains(&("project_id".to_owned(), "p".to_owned())));
+        assert!(
+            r.query
+                .contains(&("company_organization_id".to_owned(), "c".to_owned()))
+        );
+        let r = request_of(
+            &all,
+            "project_share_project",
+            json!({
+                "project_id": "p",
+                "company_organization_id": "c",
+                "repositories": [{ "full_path": "acme/web", "name": "storefront" }],
+                "private": false
+            }),
+        );
+        assert_eq!(r.method, Method::Post);
+        assert_eq!(r.path, "/studio-vendor-code/v1/project-shares");
+        assert_eq!(r.body["repositories"][0]["name"], "storefront");
+        assert_eq!(r.body["private"], false);
+        assert!(r.query.is_empty());
         for t in &all {
             assert!(t.name.starts_with("project_share_"), "{}", t.name);
             if t.effect != Effect::Read {

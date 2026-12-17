@@ -23,14 +23,16 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use studio_kit_ports::audit::{AuditEvent, AuditRecorder};
-use studio_kit_ports::git::GitSpaces;
+use studio_kit_ports::git::{GitSpace, GitSpaces};
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
+use studio_kit_ports::project::{NewProject, NewProjectSource, ProjectConfigs, ProjectCreation};
 use studio_kit_ports::records::KitRecords;
 use studio_kit_ports::tasks::{NewRun, TaskQueue};
 
 use super::share::{
-    CopiedPart, Ledger, PartKind, PartState, ProjectShare, ReceivedShare, Refused, SharePart,
-    ShareState, ShareVersion, checked_selection,
+    CopiedPart, Ledger, PartKind, PartState, ProjectRepository, ProjectShare, ReceivedShare,
+    Refused, RepositoryChoice, SharePart, ShareState, ShareVersion, VersionState,
+    checked_selection, linked_project_id, whole_project_parts,
 };
 use super::store::{self, Failed, GEAR};
 use super::task::{ShareLink, Side, SnapshotPayload, TASK_TYPE, owner_and_name};
@@ -73,7 +75,54 @@ pub struct Ports {
     pub artifacts: Arc<dyn Artifacts>,
     pub spaces: Option<Arc<dyn GitSpaces>>,
     pub queue: Option<Arc<dyn TaskQueue>>,
+    /// The project's repositories with their connections (Share project).
+    pub configs: Option<Arc<dyn ProjectConfigs>>,
+    /// The company's project, made as Studio once the share is accepted.
+    pub creation: Option<Arc<dyn ProjectCreation>>,
 }
+
+/// What Share project asks (ADR-0086 Amendment 1): the whole project, with
+/// one company organization.
+#[derive(Debug, Clone, Default)]
+pub struct ShareProject {
+    pub project: Uuid,
+    pub company: Uuid,
+    /// Rows changed from the proposal: another name, another ref.
+    pub repositories: Vec<RepositoryChoice>,
+    /// The artifact parts beside the repositories.
+    pub artifacts: Vec<PartKind>,
+    /// Whether a company repository a version makes is private; the share's
+    /// (yes for a new one) when absent.
+    pub private: Option<bool>,
+    /// The product's name in the snapshots' commit subject.
+    pub product_name: Option<String>,
+}
+
+/// The proposal Share project starts from.
+#[derive(Debug, Clone)]
+pub struct SharePlan {
+    pub company_name: String,
+    /// The company's Git space, where the repositories go.
+    pub space: Option<GitSpace>,
+    /// A repository part per repository of the project, named.
+    pub parts: Vec<SharePart>,
+    /// The live share of the project with this company, shared again.
+    pub share: Option<ProjectShare>,
+    /// The artifact kinds the project offers.
+    pub offered: Vec<PartKind>,
+}
+
+/// The type of the company's project: the Vendor code kit's "Work on vendor
+/// code" (ADR-0073 Amendment 3).
+pub const WORK_ON_VENDOR_CODE_TYPE: &str =
+    "gts.cf.studio.domain.project.v1~cf.studio.kit_vendor_code.project.v1~";
+/// This kit, the company project's type kit.
+pub const VENDOR_CODE_KIT: &str = "vendor-code";
+/// The kit that reads a project's map from its repositories (#1220).
+pub const DEPENDENCY_MAP_KIT: &str = "dependency-map";
+/// The branch a company's project checks its repositories out at: the
+/// first snapshot's, and the company's own after.
+const COMPANY_BRANCH: &str = "main";
 
 /// Why a step was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,6 +250,218 @@ impl Ports {
         }
     }
 
+    /// The company's name, once it is another organization of this
+    /// installation than the vendor.
+    async fn company(&self, vendor: Uuid, company: Uuid) -> Result<String, Denied> {
+        if company == vendor {
+            return Err(invalid(
+                "company_organization_id",
+                "a share goes to another organization",
+            ));
+        }
+        match self.directory.organization(company).await {
+            Ok(Some(name)) => Ok(name),
+            Ok(None) => Err(invalid(
+                "company_organization_id",
+                "no organization of this installation",
+            )),
+            Err(e) => Err(Denied::Unavailable(format!("{e:#}"))),
+        }
+    }
+
+    /// The project's repositories, in its order, each once and with its
+    /// connection, read as the caller.
+    async fn project_repositories(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+    ) -> Result<Vec<ProjectRepository>, Denied> {
+        let Some(configs) = &self.configs else {
+            return Err(Denied::Unavailable(
+                "the project's sources are not readable in this deployment".to_owned(),
+            ));
+        };
+        let sources = configs
+            .source_connections(ctx, project)
+            .await
+            .map_err(Denied::Unavailable)?;
+        let mut out: Vec<ProjectRepository> = Vec::new();
+        for s in sources {
+            let Some(connection_id) = s.connection_id else {
+                continue;
+            };
+            let path = s.full_path.trim().trim_matches('/').to_owned();
+            if path.is_empty() || out.iter().any(|r| r.full_path.eq_ignore_ascii_case(&path)) {
+                continue;
+            }
+            out.push(ProjectRepository {
+                connection_id,
+                full_path: path,
+                branch: s.branch,
+            });
+        }
+        Ok(out)
+    }
+
+    /// What Share project proposes for `project` and `company`: a row per
+    /// repository of the project with the company repository it goes to,
+    /// the names the live share gave kept.
+    pub async fn plan(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        company: Uuid,
+    ) -> Result<SharePlan, Denied> {
+        let vendor = self.vendor_side(ctx, project).await?;
+        let company_name = self.company(vendor, company).await?;
+        let repositories = self.project_repositories(ctx, project).await?;
+        let share = live_share(&self.ledger(vendor).await?, project, company);
+        let previous = share
+            .as_ref()
+            .map(|s| s.selection.clone())
+            .unwrap_or_default();
+        let parts = whole_project_parts(&repositories, &previous, &[])
+            .map_err(|b| invalid(b.field, b.why))?;
+        let space = match &self.spaces {
+            Some(spaces) => spaces
+                .space_of(company)
+                .await
+                .map_err(|e| Denied::Unavailable(format!("{e:#}")))?,
+            None => None,
+        };
+        let mut offered = Vec::new();
+        for kind in [PartKind::Specifications, PartKind::DependencyMap] {
+            if self.artifacts.offers(ctx, project, kind).await {
+                offered.push(kind);
+            }
+        }
+        Ok(SharePlan {
+            company_name,
+            space,
+            parts,
+            share,
+            offered,
+        })
+    }
+
+    /// Share the whole project with a company (ADR-0086 Amendment 1): every
+    /// repository of its Sources, named as asked or proposed, and the
+    /// artifacts asked for; the live share with that company is shared
+    /// again, else a new one starts. The next version is published at once.
+    pub async fn share_project(
+        &self,
+        ctx: &SecurityContext,
+        req: ShareProject,
+    ) -> Result<(ProjectShare, ShareVersion), Denied> {
+        let vendor = self.vendor_side(ctx, req.project).await?;
+        self.company(vendor, req.company).await?;
+        let repositories = self.project_repositories(ctx, req.project).await?;
+        if repositories.is_empty() {
+            return Err(invalid(
+                "project_id",
+                "the project has no repositories in its Sources to share",
+            ));
+        }
+        let live = live_share(&self.ledger(vendor).await?, req.project, req.company);
+        let previous = live
+            .as_ref()
+            .map(|s| s.selection.clone())
+            .unwrap_or_default();
+        let mut parts = whole_project_parts(&repositories, &previous, &req.repositories)
+            .map_err(|b| invalid(b.field, b.why))?;
+        for (i, kind) in req.artifacts.iter().enumerate() {
+            if !kind.is_artifact() {
+                return Err(invalid(
+                    format!("artifacts[{i}]"),
+                    "the repositories are the project's; artifacts are specifications or dependency-map",
+                ));
+            }
+            if !parts.iter().any(|p| p.kind == *kind) {
+                parts.push(SharePart {
+                    kind: *kind,
+                    repository: None,
+                });
+            }
+        }
+        let selection = self.selection(ctx, req.project, parts).await?;
+        let product_name = req
+            .product_name
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty());
+        let id = match live {
+            Some(s) => s.id,
+            None => {
+                self.start(ctx, req.project, req.company, selection.clone())
+                    .await?
+                    .id
+            }
+        };
+        let at = now();
+        store::update(self.records.as_ref(), vendor, |l| {
+            let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+            s.select(selection.clone(), &at)?;
+            s.whole_project = true;
+            if let Some(p) = req.private {
+                s.private = p;
+            }
+            if product_name.is_some() {
+                s.product_name = product_name.clone();
+            }
+            Ok::<_, Refused>(())
+        })
+        .await?;
+        let version = self.publish(ctx, id, Some(vendor)).await?;
+        let share = self
+            .ledger(vendor)
+            .await?
+            .share(id)
+            .cloned()
+            .ok_or_else(|| not_found(id))?;
+        self.note(
+            ctx,
+            vendor,
+            "project_share.project_shared",
+            detail(
+                &share,
+                Some(version.number),
+                json!({ "parts": part_keys(&share.selection) }),
+            ),
+        )
+        .await;
+        Ok((share, version))
+    }
+
+    /// Make or extend the company's project of share `id`, when it is
+    /// accepted and its newest published version is not in the project yet.
+    async fn link(&self, ctx: &SecurityContext, vendor: Uuid, id: Uuid) {
+        let Some(creation) = &self.creation else {
+            return;
+        };
+        match ensure_linked(self.records.as_ref(), creation.as_ref(), vendor, id).await {
+            Ok(Some((project, run))) => {
+                if let Ok(ledger) = self.ledger(vendor).await
+                    && let Some(share) = ledger.share(id)
+                {
+                    self.note(
+                        ctx,
+                        share.company_organization_id,
+                        "project_share.company_project",
+                        detail(
+                            share,
+                            share.linked_version,
+                            json!({ "linked_project_id": project, "run_id": run }),
+                        ),
+                    )
+                    .await;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(share = %id, "studio-vendor-code: the company's project was not made: {e:?}");
+            }
+        }
+    }
+
     /// The parts asked for, checked, each offered by the project.
     async fn selection(
         &self,
@@ -238,22 +499,7 @@ impl Ports {
         parts: Vec<SharePart>,
     ) -> Result<ProjectShare, Denied> {
         let vendor = self.vendor_side(ctx, project).await?;
-        if company == vendor {
-            return Err(invalid(
-                "company_organization_id",
-                "a share goes to another organization",
-            ));
-        }
-        let company_name = match self.directory.organization(company).await {
-            Ok(Some(name)) => name,
-            Ok(None) => {
-                return Err(invalid(
-                    "company_organization_id",
-                    "no organization of this installation",
-                ));
-            }
-            Err(e) => return Err(Denied::Unavailable(format!("{e:#}"))),
-        };
+        let company_name = self.company(vendor, company).await?;
         let selection = self.selection(ctx, project, parts).await?;
         let at = now();
         let mut share = ProjectShare::invite(
@@ -411,9 +657,29 @@ impl Ports {
     ) -> Result<ShareVersion, Denied> {
         let share = self.vendors_share(ctx, id, org).await?;
         let vendor = share.vendor_organization_id;
+        // A whole-project share reads the project's repositories again: one
+        // added since joins this version, one removed leaves it.
+        let refreshed = if share.whole_project && share.is_live() {
+            let repositories = self.project_repositories(ctx, share.project_id).await?;
+            let mut parts = whole_project_parts(&repositories, &share.selection, &[])
+                .map_err(|b| invalid(b.field, b.why))?;
+            parts.extend(
+                share
+                    .selection
+                    .iter()
+                    .filter(|p| p.kind.is_artifact())
+                    .cloned(),
+            );
+            Some(checked_selection(parts).map_err(|b| invalid(b.field, b.why))?)
+        } else {
+            None
+        };
         let at = now();
         let (number, selection) = store::update(self.records.as_ref(), vendor, |l| {
             let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+            if let Some(parts) = &refreshed {
+                s.select(parts.clone(), &at)?;
+            }
             let n = s.begin_version(ctx.subject_id(), &at)?;
             Ok::<_, Refused>((n, s.selection.clone()))
         })
@@ -462,8 +728,9 @@ impl Ports {
             _ => None,
         };
         let label = share
-            .project_name
+            .product_name
             .clone()
+            .or_else(|| share.project_name.clone())
             .unwrap_or_else(|| "Vendor".to_owned());
         for (index, part) in selection.iter().enumerate() {
             let Some(r) = &part.repository else {
@@ -510,7 +777,7 @@ impl Ports {
                 git_ref: r.git_ref.clone(),
                 target: target.clone(),
                 label: label.clone(),
-                private: true,
+                private: share.private,
                 company: share.company_name.clone(),
                 project_id: Some(share.project_id),
                 share: Some(ShareLink {
@@ -548,6 +815,9 @@ impl Ports {
             .version(number)
             .cloned()
             .ok_or_else(|| Denied::NotFound(format!("version {number} is not found")))?;
+        if version.state == VersionState::Published {
+            self.link(ctx, vendor, id).await;
+        }
         self.note(
             ctx,
             vendor,
@@ -567,6 +837,11 @@ impl Ports {
             return Err("background work is not available in this deployment".to_owned());
         };
         let partition = format!("{}:{}", p.target.connection_id, p.target.repository);
+        // One run per part of a version: a resend queues none twice.
+        let key = p
+            .share
+            .as_ref()
+            .map(|l| format!("{TASK_TYPE}:{}:{}:{}", l.share_id, l.version, l.part));
         let value = serde_json::to_value(p).map_err(|e| format!("{e:#}"))?;
         queue
             .enqueue(
@@ -576,7 +851,7 @@ impl Ports {
                     task_type: TASK_TYPE,
                     payload: value,
                     partition_key: Some(&partition),
-                    idempotency_key: None,
+                    idempotency_key: key.as_deref(),
                     coalesce_queued: false,
                     notify_workspace_id: None,
                 },
@@ -689,9 +964,11 @@ impl Ports {
             Ok::<_, Refused>(s.clone())
         })
         .await?;
-        // The linked "Work on vendor code" project is made by the company
-        // side's work (#1216), from `latest_published()`, through the project
-        // creation port; this step records the answer only.
+        // Accepted with a version published: the company's project is made
+        // now (ADR-0086 Amendment 1); else when the first version lands.
+        if accept {
+            self.link(ctx, answered.vendor_organization_id, id).await;
+        }
         self.note(
             ctx,
             answered.company_organization_id,
@@ -718,6 +995,117 @@ impl Ports {
         shares.retain(|s| s.state == ShareState::Invited);
         Ok(shares)
     }
+}
+
+/// The live (invited or accepted) share of `project` with `company`.
+fn live_share(ledger: &Ledger, project: Uuid, company: Uuid) -> Option<ProjectShare> {
+    ledger
+        .given
+        .iter()
+        .filter(|s| s.project_id == project && s.company_organization_id == company && s.is_live())
+        .max_by(|a, b| a.invited_at.cmp(&b.invited_at))
+        .cloned()
+}
+
+/// The company's project `share` asks for now (ADR-0086 Amendment 1): once
+/// accepted, the repositories its newest published version copied, in the
+/// selection's order (the vendor project's), when that version is not in
+/// the project yet. `None` when there is nothing to make.
+pub fn linked_project(share: &ProjectShare) -> Option<(NewProject, u32)> {
+    if share.state != ShareState::Accepted {
+        return None;
+    }
+    let number = share.latest_published()?;
+    if share.linked_version == Some(number) && share.linked_run_id.is_some() {
+        return None;
+    }
+    let version = share.version(number)?;
+    let sources: Vec<NewProjectSource> = version
+        .parts
+        .iter()
+        .filter(|p| p.kind == Some(PartKind::Repository) && p.state == Some(PartState::Copied))
+        .filter_map(|p| {
+            Some(NewProjectSource {
+                connection_id: p.target_connection_id?,
+                full_path: p.target_repository.clone()?,
+                clone_url: p.clone_url.clone()?,
+                branch: Some(COMPANY_BRANCH.to_owned()),
+            })
+        })
+        .collect();
+    if sources.is_empty() {
+        return None;
+    }
+    let mut fields = serde_json::Map::new();
+    fields.insert("share".into(), json!(share.id.to_string()));
+    fields.insert(
+        "vendor_organization".into(),
+        json!(share.vendor_organization_id.to_string()),
+    );
+    fields.insert("share_version".into(), json!(number));
+    let map = version
+        .parts
+        .iter()
+        .any(|p| p.kind == Some(PartKind::DependencyMap) && p.state == Some(PartState::Copied));
+    let name = share
+        .project_name
+        .clone()
+        .or_else(|| share.product_name.clone())
+        .unwrap_or_else(|| "Vendor project".to_owned());
+    Some((
+        NewProject {
+            organization_id: share.company_organization_id,
+            project_id: linked_project_id(share.id),
+            name,
+            asked_by: share.answered_by.unwrap_or(share.invited_by),
+            owner_id: share.answered_by,
+            project_type_kit: Some(VENDOR_CODE_KIT.to_owned()),
+            project_type_id: Some(WORK_ON_VENDOR_CODE_TYPE.to_owned()),
+            fields,
+            sources,
+            kits: if map {
+                vec![DEPENDENCY_MAP_KIT.to_owned()]
+            } else {
+                Vec::new()
+            },
+        },
+        number,
+    ))
+}
+
+/// Make or extend the company's project of share `id` through the core's
+/// creation port, and record it on the share: the publish step's, the
+/// acceptance's and the snapshot run's. Answers the project and its run when
+/// one was asked for.
+pub async fn ensure_linked(
+    records: &dyn KitRecords,
+    creation: &dyn ProjectCreation,
+    vendor: Uuid,
+    id: Uuid,
+) -> Result<Option<(Uuid, Uuid)>, Denied> {
+    let ledger = store::ledger(records, vendor)
+        .await
+        .map_err(|e| Denied::Unavailable(format!("{e:#}")))?;
+    let share = ledger.share(id).ok_or_else(|| not_found(id))?;
+    let Some((project, number)) = linked_project(share) else {
+        return Ok(None);
+    };
+    let project_id = project.project_id;
+    let run = creation
+        .ensure_project(project)
+        .await
+        .map_err(|e| Denied::Unavailable(format!("the company's project: {e:#}")))?;
+    let at = now();
+    store::update(records, vendor, |l| {
+        let s = l.share_mut(id).ok_or(Refused::NoShare)?;
+        s.linked_project_id = Some(project_id);
+        s.linked_run_id = Some(run);
+        s.linked_version = Some(number);
+        s.updated_at = at.clone();
+        Ok::<_, Refused>(())
+    })
+    .await?;
+    Ok(Some((project_id, run)))
 }
 
 fn failed_part(why: String) -> CopiedPart {
@@ -760,6 +1148,7 @@ pub async fn record_part(
                 .take()
                 .or_else(|| prior.target_repository.clone());
             copied.run_id = copied.run_id.or(prior.run_id);
+            copied.clone_url = copied.clone_url.take().or_else(|| prior.clone_url.clone());
         }
         if copied.state == Some(PartState::Copying) {
             // Only the run's start: the version is not settled by it.

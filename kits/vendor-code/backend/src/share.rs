@@ -248,9 +248,227 @@ pub fn checked_selection(parts: Vec<SharePart>) -> Result<Vec<SharePart>, BadSel
             }
         }
     }
+    let mut names: Vec<String> = Vec::new();
+    for (i, part) in repositories.iter().enumerate() {
+        let Some(r) = &part.repository else {
+            continue;
+        };
+        if r.target.is_some() {
+            continue;
+        }
+        let name = target_name(r).to_ascii_lowercase();
+        if names.contains(&name) {
+            return Err(bad(
+                format!("parts[{i}].repository.name"),
+                format!("two repositories would go to one company repository, `{name}`"),
+            ));
+        }
+        names.push(name);
+    }
     artifacts.sort_by_key(|p| p.kind);
     repositories.extend(artifacts);
     Ok(repositories)
+}
+
+/// A repository part's name in the company's Git space: the one it was
+/// given, else its path's last segment.
+pub fn target_name(r: &RepositoryPart) -> String {
+    r.name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| sanitized(r.full_path.rsplit('/').next().unwrap_or("")))
+}
+
+/// `segment` as a repository name in a Git space: letters, digits, `.`, `_`
+/// and `-`, anything else `-`, not starting with `-` or `.`.
+pub fn sanitized(segment: &str) -> String {
+    let s: String = segment
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let s = s.trim_start_matches(['-', '.']).to_owned();
+    if s.is_empty() {
+        "repository".to_owned()
+    } else {
+        s.chars().take(100).collect()
+    }
+}
+
+/// The names proposed for the repositories `paths` in a company's Git space
+/// (ADR-0086 Amendment 1), in order. A repository with a name in `fixed`
+/// keeps it. Any other is its path's last segment, so the company project's
+/// checkout directories are the vendor's; where two would share one, each
+/// is its path without the vendor's top group, flattened with `-`
+/// (`acme/billing/core` → `billing-core`), else its whole path flattened;
+/// a name still taken gets `-2`, `-3`.
+pub fn proposed_names(paths: &[String], fixed: &[Option<String>]) -> Vec<String> {
+    let segments = |p: &str| -> Vec<String> {
+        p.trim()
+            .trim_matches('/')
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let last = |p: &str| sanitized(segments(p).last().map(String::as_str).unwrap_or(""));
+    let fixed_of = |i: usize| -> Option<String> {
+        fixed
+            .get(i)
+            .and_then(|f| f.as_deref())
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .map(str::to_owned)
+    };
+    let mut taken: Vec<String> = (0..paths.len())
+        .filter_map(fixed_of)
+        .map(|n| n.to_ascii_lowercase())
+        .collect();
+    let lasts: Vec<String> = paths.iter().map(|p| last(p).to_ascii_lowercase()).collect();
+    let mut out = Vec::with_capacity(paths.len());
+    for (i, path) in paths.iter().enumerate() {
+        if let Some(name) = fixed_of(i) {
+            out.push(name);
+            continue;
+        }
+        let own = last(path);
+        let shared = (0..paths.len())
+            .filter(|&j| j != i && fixed_of(j).is_none())
+            .any(|j| lasts[j] == lasts[i]);
+        let mut name = if !shared && !taken.contains(&own.to_ascii_lowercase()) {
+            own.clone()
+        } else {
+            let segs = segments(path);
+            let without_top = if segs.len() > 2 {
+                sanitized(&segs[1..].join("-"))
+            } else {
+                sanitized(&segs.join("-"))
+            };
+            if taken.contains(&without_top.to_ascii_lowercase()) && segs.len() > 2 {
+                sanitized(&segs.join("-"))
+            } else {
+                without_top
+            }
+        };
+        if taken.contains(&name.to_ascii_lowercase()) {
+            let base = name.clone();
+            let mut n = 2;
+            while taken.contains(&name.to_ascii_lowercase()) {
+                name = format!("{base}-{n}");
+                n += 1;
+            }
+        }
+        taken.push(name.to_ascii_lowercase());
+        out.push(name);
+    }
+    out
+}
+
+/// One of the project's repositories, as its Sources name it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRepository {
+    pub connection_id: Uuid,
+    pub full_path: String,
+    /// The branch Sources check it out at.
+    pub branch: Option<String>,
+}
+
+/// What a row of Share project asks for one repository: another name, another
+/// ref. Absent fields keep what the share has, else the proposal.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RepositoryChoice {
+    pub full_path: String,
+    pub name: Option<String>,
+    pub git_ref: Option<String>,
+}
+
+/// The repository parts of a whole-project share (ADR-0086 Amendment 1):
+/// every repository of the project, in its order; each keeps the name and
+/// ref `previous` gave it unless `choices` says otherwise, a new one gets its
+/// proposed name and its branch in Sources (else `main`). A choice for a
+/// repository the project does not have is refused.
+pub fn whole_project_parts(
+    repositories: &[ProjectRepository],
+    previous: &[SharePart],
+    choices: &[RepositoryChoice],
+) -> Result<Vec<SharePart>, BadSelection> {
+    let same = |a: &str, b: &str| {
+        a.trim().trim_matches('/').to_ascii_lowercase()
+            == b.trim().trim_matches('/').to_ascii_lowercase()
+    };
+    for (i, c) in choices.iter().enumerate() {
+        if !repositories
+            .iter()
+            .any(|r| same(&r.full_path, &c.full_path))
+        {
+            return Err(bad(
+                format!("repositories[{i}].full_path"),
+                format!("{} is not one of the project's repositories", c.full_path),
+            ));
+        }
+    }
+    let prior = |path: &str| {
+        previous
+            .iter()
+            .filter_map(|p| p.repository.as_ref())
+            .find(|r| same(&r.full_path, path))
+    };
+    let choice = |path: &str| choices.iter().find(|c| same(&c.full_path, path));
+    let paths: Vec<String> = repositories
+        .iter()
+        .map(|r| r.full_path.trim().trim_matches('/').to_owned())
+        .collect();
+    let fixed: Vec<Option<String>> = repositories
+        .iter()
+        .map(|r| {
+            choice(&r.full_path)
+                .and_then(|c| c.name.clone())
+                .map(|n| n.trim().to_owned())
+                .filter(|n| !n.is_empty())
+                .or_else(|| prior(&r.full_path).and_then(|p| p.name.clone()))
+        })
+        .collect();
+    let names = proposed_names(&paths, &fixed);
+    Ok(repositories
+        .iter()
+        .zip(names)
+        .map(|(r, name)| {
+            let git_ref = choice(&r.full_path)
+                .and_then(|c| c.git_ref.clone())
+                .map(|g| g.trim().to_owned())
+                .filter(|g| !g.is_empty())
+                .or_else(|| prior(&r.full_path).map(|p| p.git_ref.clone()))
+                .or_else(|| r.branch.clone().filter(|b| !b.trim().is_empty()))
+                .unwrap_or_else(|| "main".to_owned());
+            SharePart {
+                kind: PartKind::Repository,
+                repository: Some(RepositoryPart {
+                    connection_id: r.connection_id,
+                    full_path: r.full_path.trim().trim_matches('/').to_owned(),
+                    git_ref,
+                    name: Some(name),
+                    target: prior(&r.full_path).and_then(|p| p.target.clone()),
+                }),
+            }
+        })
+        .collect())
+}
+
+/// The id of the company's project of share `share`: derived from it, so
+/// asking for it again is the same project.
+pub fn linked_project_id(share: Uuid) -> Uuid {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!("studio:vendor-code:share-project:{share}").as_bytes(),
+    )
 }
 
 /// Where a version stands.
@@ -316,6 +534,9 @@ pub struct CopiedPart {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// What the company's project clones the copy from: no credential in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone_url: Option<String>,
     /// The `vendor_code.snapshot` run that copies it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<Uuid>,
@@ -390,6 +611,26 @@ pub struct ProjectShare {
     #[serde(default)]
     pub versions: Vec<ShareVersion>,
     pub updated_at: String,
+    /// The share follows the project (ADR-0086 Amendment 1): each version
+    /// reads the project's repositories again, so one added later joins it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_project: bool,
+    /// A company repository a version makes is private.
+    #[serde(default = "yes")]
+    pub private: bool,
+    /// The product's name in a snapshot's commit subject; the project's name
+    /// when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_name: Option<String>,
+    /// The company project's last creation run, and the version it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_run_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_version: Option<u32>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A share another organization gives this one, as the company keeps it: a
@@ -474,7 +715,17 @@ impl ProjectShare {
             linked_project_id: None,
             versions: Vec::new(),
             updated_at: at.to_owned(),
+            whole_project: false,
+            private: true,
+            product_name: None,
+            linked_run_id: None,
+            linked_version: None,
         }
+    }
+
+    /// Whether the share is invited or accepted: a step may follow.
+    pub fn is_live(&self) -> bool {
+        matches!(self.state, ShareState::Invited | ShareState::Accepted)
     }
 
     fn live(&self) -> Result<(), Refused> {
@@ -736,6 +987,121 @@ mod tests {
         let mut bad_ref = repo("acme/web");
         bad_ref.repository.as_mut().unwrap().git_ref = "-x".to_owned();
         assert!(checked_selection(vec![bad_ref]).is_err());
+    }
+
+    #[test]
+    fn names_are_the_last_segment_flattened_where_two_would_collide() {
+        let paths: Vec<String> = [
+            "acme/web/shop",
+            "acme/billing/core",
+            "acme/mobile/shop",
+            "acme/billing/api",
+            "other/api",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let names = proposed_names(&paths, &[]);
+        assert_eq!(
+            names,
+            [
+                "web-shop",
+                "core",
+                "mobile-shop",
+                "billing-api",
+                "other-api"
+            ]
+        );
+        // A name given is kept; a proposal steps around it.
+        let names = proposed_names(
+            &["acme/web".to_owned(), "acme/site".to_owned()],
+            &[None, Some("web".to_owned())],
+        );
+        assert_eq!(names, ["acme-web", "web"]);
+        assert_eq!(sanitized(" My Repo!"), "My-Repo-");
+        assert_eq!(sanitized("..."), "repository");
+    }
+
+    #[test]
+    fn a_whole_project_share_takes_every_repository_and_keeps_what_it_had() {
+        let repos = vec![
+            ProjectRepository {
+                connection_id: Uuid::from_u128(1),
+                full_path: "acme/web".into(),
+                branch: Some("develop".into()),
+            },
+            ProjectRepository {
+                connection_id: Uuid::from_u128(1),
+                full_path: "acme/api".into(),
+                branch: None,
+            },
+        ];
+        let first = whole_project_parts(&repos, &[], &[]).unwrap();
+        let r0 = first[0].repository.as_ref().unwrap();
+        assert_eq!(
+            (r0.name.as_deref(), r0.git_ref.as_str()),
+            (Some("web"), "develop")
+        );
+        assert_eq!(first[1].repository.as_ref().unwrap().git_ref, "main");
+
+        // Shared again: a renamed row keeps its name, a new repository joins.
+        let renamed = whole_project_parts(
+            &repos,
+            &first,
+            &[RepositoryChoice {
+                full_path: "acme/api".into(),
+                name: Some("backend".into()),
+                git_ref: Some("v2".into()),
+            }],
+        )
+        .unwrap();
+        let mut more = repos.clone();
+        more.push(ProjectRepository {
+            connection_id: Uuid::from_u128(1),
+            full_path: "acme/docs".into(),
+            branch: None,
+        });
+        let again = whole_project_parts(&more, &renamed, &[]).unwrap();
+        let names: Vec<String> = again
+            .iter()
+            .map(|p| target_name(p.repository.as_ref().unwrap()))
+            .collect();
+        assert_eq!(names, ["web", "backend", "docs"]);
+        assert_eq!(again[1].repository.as_ref().unwrap().git_ref, "v2");
+
+        // A choice for a repository the project lacks is refused.
+        assert!(
+            whole_project_parts(
+                &repos,
+                &[],
+                &[RepositoryChoice {
+                    full_path: "acme/none".into(),
+                    ..RepositoryChoice::default()
+                }]
+            )
+            .is_err()
+        );
+        // Two rows may not name one company repository.
+        let mut clash = first.clone();
+        clash[1].repository.as_mut().unwrap().name = Some("WEB".into());
+        assert!(checked_selection(clash).is_err());
+        assert_eq!(
+            linked_project_id(Uuid::from_u128(9)),
+            linked_project_id(Uuid::from_u128(9))
+        );
+        assert_ne!(
+            linked_project_id(Uuid::from_u128(9)),
+            linked_project_id(Uuid::from_u128(8))
+        );
+    }
+
+    #[test]
+    fn a_share_kept_before_these_fields_reads_as_private_and_not_whole() {
+        let mut v = serde_json::to_value(share(vec![repo("acme/web")])).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("private");
+        o.remove("whole_project");
+        let back: ProjectShare = serde_json::from_value(v).unwrap();
+        assert!(back.private && !back.whole_project);
     }
 
     #[test]
