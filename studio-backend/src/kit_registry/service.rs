@@ -81,8 +81,7 @@ pub fn is_organization_removable_base(slug: &str) -> bool {
 /// A built-in kit the deployment's edition lists as `optional`
 /// (`studio-backend/editions/<edition>.json`, #1222).
 pub fn is_opt_in_builtin(slug: &str) -> bool {
-    super::manifest::builtin_manifest_ref(slug).is_some()
-        && crate::composition::is_opt_in(slug)
+    super::manifest::builtin_manifest_ref(slug).is_some() && crate::composition::is_opt_in(slug)
 }
 /// Constructor's kits in their own repositories, pinned by version.
 pub const SHELF_OFFICIAL: &str = "official";
