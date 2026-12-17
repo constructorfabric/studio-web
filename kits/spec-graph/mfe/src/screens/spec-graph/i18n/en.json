@@ -134,6 +134,7 @@
   "stage_embeddings_cache": "reading the embeddings cache",
   "stage_cached": "from the cache",
   "graph_full_screen": "Full screen",
+  "graph_list": "Nodes as a list",
   "graph_clusters": "{count} clusters",
   "graph_links": "{count} links",
   "graph_colour": "Colour",

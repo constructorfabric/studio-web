@@ -155,6 +155,7 @@
   "stage_embeddings_cache": "قراءة ذاكرة التضمينات المؤقتة",
   "stage_cached": "من الذاكرة المؤقتة",
   "graph_full_screen": "ملء الشاشة",
+  "graph_list": "العقد كقائمة",
   "graph_clusters": "{count} مجموعة",
   "graph_links": "{count} رابط",
   "graph_colour": "اللون",

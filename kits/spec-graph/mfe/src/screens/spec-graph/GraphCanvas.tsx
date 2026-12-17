@@ -7,6 +7,8 @@
  * up the same way while nothing is hovered. Dragging pans, and a click (a press that
  * did not drag) opens the node. Depth is laid out by ForceAtlas2 around the centre;
  * the whole graph as islands, one per Louvain community (model/picture).
+ * For the keyboard, the drawn nodes are also a list: focusing one lights it as a hover does,
+ * Enter opens it as a click does.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -111,6 +113,8 @@ export const GraphCanvas: React.FC<{
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const hiddenRef = useRef(hidden);
   const [hovered, setHovered] = useState<Hovered | null>(null);
+  // the drawn nodes as a list of buttons (the keyboard's way to them), shown on demand
+  const [listing, setListing] = useState(false);
   const open = useRef(onOpen);
   useEffect(() => {
     open.current = onOpen;
@@ -157,6 +161,8 @@ export const GraphCanvas: React.FC<{
     const ink = getComputedStyle(el).color || '#0f172a';
     let r: Sigma<NodeAttrs, EdgeAttrs> | null = null;
     let live = true;
+    // a new renderer starts with a new camera: its zoom, not the last one's
+    ratioRef.current = 1;
     // the label pass's refresh, put off to the next frame: cancelled with the renderer
     let pending = 0;
     // loaded when a picture is drawn: the tab opens without it, and it touches WebGL as it loads
@@ -301,10 +307,25 @@ export const GraphCanvas: React.FC<{
       focusApartRef.current = null;
       sigma.current = null;
       hoverRef.current = null;
+      setHovered(null);
       refocus();
       r?.kill();
     };
   }, [g, found, layout, centre, labelAll]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a node in focus from the list: lit and described as when hovered; null lets go
+  const point = (key: string | null) => {
+    const s = sigma.current;
+    const el = box.current;
+    hoverRef.current = key;
+    refocus();
+    if (key && s && el) {
+      const d = s.getNodeDisplayData(key);
+      const p = d ? s.framedGraphToViewport({ x: d.x, y: d.y }) : { x: 0, y: 0 };
+      setHovered({ key, ...p, w: el.clientWidth, h: el.clientHeight });
+    } else setHovered(null);
+    s?.refresh({ skipIndexation: true });
+  };
 
   const zoom = (k: number) => {
     const cam = sigma.current?.getCamera();
@@ -333,6 +354,15 @@ export const GraphCanvas: React.FC<{
       (x, y) =>
         Number(y.family) - Number(x.family) || familyRank(x.key) - familyRank(y.key) || x.key.localeCompare(y.key),
     );
+  // the list: the shown nodes, the centre and the chosen one first, then the best-linked
+  const listed = listing
+    ? g
+        .filterNodes((_, a) => !hidden.has(a.cat ?? a.kind))
+        .sort(
+          (a, b) =>
+            Number(b === centre || b === selected) - Number(a === centre || a === selected) || g.degree(b) - g.degree(a),
+        )
+    : [];
   const showing = hidden.size ? g.filterNodes((_, a) => !hidden.has(a.cat ?? a.kind)).length : g.order;
   const toggle = (type: string) =>
     setHidden((h) => {
@@ -355,6 +385,9 @@ export const GraphCanvas: React.FC<{
         </Button>
         <Button size="sm" variant="ghost" onClick={full}>
           {t('graph_full_screen')}
+        </Button>
+        <Button size="sm" variant="ghost" aria-expanded={listing} onClick={() => setListing((v) => !v)}>
+          {t('graph_list')}
         </Button>
         <span className={styles.muted}>
           {hidden.size
@@ -396,6 +429,27 @@ export const GraphCanvas: React.FC<{
             );
           })()}
       </div>
+      {listing && (
+        <div className={styles.nodeList} role="list" aria-label={t('graph_list')}>
+          {listed.map((k) => {
+            const a = g.getNodeAttributes(k);
+            return (
+              <div role="listitem" key={k}>
+                <button
+                  type="button"
+                  className={styles.hit}
+                  onFocus={() => point(k)}
+                  onBlur={() => point(null)}
+                  onClick={() => open.current(k)}
+                >
+                  <span>{describe?.(k, a)?.title ?? a.label}</span>
+                  <span className={styles.muted}>{a.kind}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <TypeFilter
         cats={cats.map((c) => ({
           key: c.key,

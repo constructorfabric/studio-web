@@ -134,6 +134,7 @@
   "stage_embeddings_cache": "чтение кэша эмбеддингов",
   "stage_cached": "из кэша",
   "graph_full_screen": "На весь экран",
+  "graph_list": "Узлы списком",
   "graph_clusters": "кластеров: {count}",
   "graph_links": "связей: {count}",
   "graph_colour": "Цвет",

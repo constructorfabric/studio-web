@@ -47,7 +47,8 @@ interface Centred {
   /** The node and its neighbours by key, with their names (headings) and types: one hop of the graph. */
   names: Map<string, PictureNode>;
   /** A document's: how many places outside it link to each of its sections. */
-  inbound: Map<string, number>;
+  /** Links into a document's sections from elsewhere; null when that read failed (unknown, not none). */
+  inbound: Map<string, number> | null;
 }
 
 /** An optional answer: null when the call fails or the gear lacks it. */
@@ -87,13 +88,14 @@ export const GraphView: React.FC<{
   const [colouring, setColouring] = useState<Colouring>('cluster');
   const [picture, setPicture] = useState<{ ask: string; picture: Picture | null; error?: string } | null>(null);
   // the project's stored findings, for the findings on the centred node
-  const [stored, setStored] = useState<DocumentFindings[]>([]);
+  const [stored, setStored] = useState<DocumentFindings[] | null>(null);
   const current = trail.length ? trail[trail.length - 1] : null;
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
   const empty = total === 0;
 
-  // Depth and Whole graph: one picture per (mode, centre, depth).
-  const ask = mode === 'depth' && current ? `depth|${current}|${depth}` : mode === 'whole' ? 'whole' : null;
+  // Depth and Whole graph: one picture per (mode, centre, depth). Whole waits for the counts: it asks
+  // for every type but the fact layer, and only the counts name the types.
+  const ask = mode === 'depth' && current ? `depth|${current}|${depth}` : mode === 'whole' && counts ? 'whole' : null;
   useEffect(() => {
     if (!ask || empty) return undefined;
     let live = true;
@@ -116,7 +118,8 @@ export const GraphView: React.FC<{
   useEffect(() => {
     if (mode !== 'neighbours' || empty) return undefined;
     let live = true;
-    void attempt(() => api.findings({ projectId }).fetch({ staleTime: 0 })).then((r) => live && setStored(r?.items ?? []));
+    // a failed read leaves them unknown: the node then says nothing about its findings
+    void attempt(() => api.findings({ projectId }).fetch({ staleTime: 0 })).then((r) => live && setStored(r?.items ?? null));
     return () => {
       live = false;
     };
@@ -144,7 +147,7 @@ export const GraphView: React.FC<{
       .then(([node, n, near, around]) => {
         if (!live) return;
         const names = new Map((near?.answer.nodes ?? []).map((x) => [x.key, x]));
-        const inbound = linksIntoSections(current, around?.answer ?? null);
+        const inbound = current.startsWith('doc:') && !around ? null : linksIntoSections(current, around?.answer ?? null);
         setCentred({ key: current, node, neighbors: n.answer, names, inbound });
         setError(null);
       })
@@ -242,7 +245,7 @@ export const GraphView: React.FC<{
         <div className={styles.hits}>
           {hits.length === 0 && <span className={styles.muted}>{t('nothing')}</span>}
           {hits.map((h) => (
-            <button key={h.key} type="button" className={styles.hit} onClick={() => open(h.key)} title={h.key}>
+            <button key={h.key} type="button" className={styles.hit} onClick={() => openFromPicture(h.key)} title={h.key}>
               <code>{label(h.key)}</code>
               {h.name && <span>{h.name}</span>}
               {documentOf(h.key, h.path) && h.type !== 'document' && (
@@ -264,7 +267,7 @@ export const GraphView: React.FC<{
       )}
       {mode === 'findings' && <FindingsGraph projectId={projectId} onOpen={openFromPicture} t={t} />}
       {mode === 'depth' && !current && <p className={styles.muted}>{t('graph_hint')}</p>}
-      {ask && !pic && <Skeleton className={styles.skeleton} />}
+      {((ask && !pic) || (mode === 'whole' && !counts)) && <Skeleton className={styles.skeleton} />}
       {pic?.error && <p className={styles.error}>{pic.error}</p>}
       {drawn && (
         <>
@@ -289,7 +292,7 @@ const SECTIONS = '§sections';
 const GraphMap: React.FC<{
   projectId: string;
   centred: Centred;
-  stored: DocumentFindings[];
+  stored: DocumentFindings[] | null;
   onOpen: (key: string) => void;
   t: Text;
 }> = ({ projectId, centred, stored, onOpen, t }) => {
@@ -298,9 +301,10 @@ const GraphMap: React.FC<{
   // a section with findings chosen on the map (its findings listed), and the sections of the finding in hand
   const [at, setAt] = useState<string | null>(null);
   const [lit, setLit] = useState<string[] | null>(null);
-  const findings = findingsOn(key, neighbors, stored);
+  const findings = findingsOn(key, neighbors, stored ?? []);
   const type = names.get(key)?.type ?? node?.type ?? (key.startsWith('doc:') ? 'document' : key.startsWith('sec:') ? 'section' : null);
-  const said = signals(type, neighbors, [...inbound.values()].reduce((a, b) => a + b, 0));
+  const said = signals(type, neighbors, inbound ? [...inbound.values()].reduce((a, b) => a + b, 0) : null);
+  const into = inbound ?? new Map<string, number>();
 
   // a section with something on it: the findings citing it, the links into it from elsewhere
   const findingsAt = new Map<string, number>();
@@ -308,7 +312,7 @@ const GraphMap: React.FC<{
   // a document's sections fold into one row; the ones with something on them stay
   const sections = neighbors.out.has_section ?? [];
   const fold = sections.length > 0;
-  const kept = sections.filter((k) => findingsAt.has(k) || inbound.has(k));
+  const kept = sections.filter((k) => findingsAt.has(k) || into.has(k));
   const out = fold && !allSections ? { ...neighbors.out, has_section: kept } : neighbors.out;
   const lineOf = (k: string) => names.get(k)?.line;
   const left = side(neighbors.in ?? {}, neighbors.judged.filter((j) => j.from && j.from !== key), 'in', 12, lineOf);
@@ -335,7 +339,7 @@ const GraphMap: React.FC<{
   const noteOf = (s: Side) => {
     if (s.key === SECTIONS) return '';
     if (s.edge === 'has_section' && findingsAt.has(s.key)) return t('graph_section_findings', { count: findingsAt.get(s.key) ?? 0 });
-    if (s.edge === 'has_section' && inbound.has(s.key)) return t('graph_section_linked', { count: inbound.get(s.key) ?? 0 });
+    if (s.edge === 'has_section' && into.has(s.key)) return t('graph_section_linked', { count: into.get(s.key) ?? 0 });
     return s.edge;
   };
 
@@ -406,6 +410,7 @@ const GraphMap: React.FC<{
         <NodeHealth
           projectId={projectId}
           findings={findings}
+          findingsUnknown={stored === null}
           signals={said}
           onOpen={onOpen}
           at={at ? { key: at, name: nameOf(at) } : null}

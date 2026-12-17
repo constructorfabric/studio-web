@@ -163,6 +163,40 @@ describe('SpecGraphScreen', () => {
     expect(await screen.findByText('nothing')).toBeTruthy();
   });
 
+  it('reads the graph again when Settings closes: a run may have ended while the bar was away', async () => {
+    const ontology = vi.fn(() => Promise.resolve({ answer: { nodes: {}, edges: {}, counts: {} } }));
+    Object.assign(service, {
+      ontology: () => ({ fetch: ontology }),
+      project: query({
+        project_id: 'p1',
+        registered: true,
+        project: { scope: '--docs-root docs --name insight .', repository: { url: 'u', ref: 'main' } },
+        service: null,
+      }),
+      check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
+      profile: query({ answer: { profile: { preset: 'cf-sdlc', sources: {} }, overrides: {}, errors: [] } }),
+    });
+    render(<SpecGraphScreen bridge={bridge()} />);
+    await waitFor(() => expect(ontology).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText('settings'));
+    fireEvent.click(await screen.findByText('settings_cancel'));
+    await waitFor(() => expect(ontology).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps a name typed before the source name arrives', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    Object.assign(service, {
+      project: query({ project_id: 'p1', registered: false, service: null }),
+      sources: () => ({ fetch: () => new Promise((r) => (answer = r)) }),
+    });
+    render(<SpecGraphScreen bridge={bridge()} />);
+    const name = (await screen.findByText('setup_name')).closest('label')?.querySelector('input') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: 'mine' } });
+    answer({ items: [{ name: 'insight' }] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(name.value).toBe('mine');
+  });
+
   it('builds the graph from the bar, and offers Show in graph only once it is built', async () => {
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {

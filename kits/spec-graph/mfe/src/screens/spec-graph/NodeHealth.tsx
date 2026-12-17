@@ -29,6 +29,8 @@ const placeOf = (p: Placed) => {
 export const NodeHealth: React.FC<{
   projectId: string;
   findings: Placed[];
+  /** The stored findings could not be read: say nothing about them rather than "none". */
+  findingsUnknown?: boolean;
   signals: Signal[];
   /** Centre the map on a node (a finding's passage). */
   onOpen: (key: string) => void;
@@ -38,7 +40,7 @@ export const NodeHealth: React.FC<{
   /** The sections of the finding hovered or opened, to light on the map; null when none. */
   onLight?: (sections: string[] | null) => void;
   t: Text;
-}> = ({ projectId, findings, signals, onOpen, at = null, onClearAt, onLight, t }) => {
+}> = ({ projectId, findings, findingsUnknown = false, signals, onOpen, at = null, onClearAt, onLight, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   // the finding opened to its full card, by fingerprint
   const [open, setOpen] = useState<string | null>(null);
@@ -50,11 +52,13 @@ export const NodeHealth: React.FC<{
   };
   return (
     <div className={styles.health}>
-      <strong>
-        {findings.length
-          ? t('health_findings', { count: findings.length, block, advise: findings.length - block })
-          : t('health_no_findings')}
-      </strong>
+      {(findings.length > 0 || !findingsUnknown) && (
+        <strong>
+          {findings.length
+            ? t('health_findings', { count: findings.length, block, advise: findings.length - block })
+            : t('health_no_findings')}
+        </strong>
+      )}
       {at && (
         <div className={styles.healthAt}>
           <span>{t('health_at', { section: at.name, count: listed.length })}</span>

@@ -127,6 +127,17 @@ export const PullsView: React.FC<{
       if (!mounted.current) return;
       setPending({ pull, model: true, run });
     }
+    // the pull's saved model review is this run now, as it ended (or as far as it was followed)
+    const head = pull.source_branch ?? '';
+    const ran = run;
+    setRecords((rs) => {
+      const was = (r: ReviewRecord) => r.kind === 'model' && (r.head === head || r.run?.id === ran.id);
+      const kept = rs.find((r) => r.kind === 'model' && r.run?.id === ran.id);
+      return [
+        { kind: 'model', base: kept?.base ?? base.trim(), head, at: kept?.at ?? new Date().toISOString(), run: ran },
+        ...rs.filter((r) => !was(r)),
+      ];
+    });
     if (run.state !== 'succeeded' || !run.result) {
       setError(run.error ?? t('review_failed', { state: run.state }));
     } else {
@@ -140,7 +151,8 @@ export const PullsView: React.FC<{
     if (resumed.current || pending || !pulls || !records.length) return;
     resumed.current = true;
     const going = records.find((r) => r.kind === 'model' && r.run && !ended(r.run));
-    const pull = going && pulls.find((p) => p.source_branch === going.head);
+    // the graph repository's pulls only: another repository may have a branch of the same name
+    const pull = going && pullsOf(pulls, repository).mine.find((p) => p.source_branch === going.head);
     const run = going?.run;
     if (run && pull) {
       // after this render: following sets the row's state
@@ -149,7 +161,7 @@ export const PullsView: React.FC<{
         .catch((e: unknown) => setError(message(e)))
         .finally(() => setPending(null));
     }
-  }, [records, pulls]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [records, pulls, pending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = async (pull: OpenPullRequest, model: boolean) => {
     if (!pull.source_branch) return;

@@ -165,5 +165,58 @@ describe('PullsView', () => {
     expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
     expect(reads).toBe(2);
   });
+
+  it('a resumed run that ends is the saved model review after it, not a run still going', async () => {
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [
+            {
+              kind: 'model',
+              base: 'main',
+              head: pull.source_branch,
+              at: '2026-11-26T12:00:00Z',
+              run: { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: null },
+            },
+          ],
+        }),
+    });
+    service.run = () => ({
+      fetch: () =>
+        Promise.resolve({
+          run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review, stats: { model_cost_usd: 0.02 } } },
+        }),
+    });
+    const second = { ...pull, id: 'pr7', number: 7, title: 'another', source_branch: 'other' };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [pull, second], total: 2 }) });
+    service.review = () => ({ fetch: () => Promise.resolve({ review: { ...review, threads: [] } }) });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    // another pull's review takes the card: the first pull's saved model review shows again
+    fireEvent.click(screen.getAllByText('review')[1]);
+    const saved = await screen.findByText(/^last_model /);
+    expect(saved.textContent).not.toContain('last_running');
+    expect(saved.textContent).toContain('threads_one');
+  });
+
+  it('resumes a run on the pull of the repository the graph reads, not a same-named branch elsewhere', async () => {
+    const other = { ...pull, id: 'pr9', repo: 'x/y', number: 9 };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [other, pull], total: 2 }) });
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [{ kind: 'model', base: 'main', head: pull.source_branch, at: 'z',
+                    run: { id: 'r7', job: 'review', state: 'running', error: null, result: null } }],
+        }),
+    });
+    service.run = () => ({
+      fetch: () => Promise.resolve({ run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review } } }),
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    const card = await screen.findByText(/^review_of /);
+    expect(card.textContent).toContain('"number":6');
+  });
 });
 

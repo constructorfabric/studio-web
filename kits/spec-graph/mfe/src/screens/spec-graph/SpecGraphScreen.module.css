@@ -211,6 +211,21 @@
   cursor: pointer;
 }
 
+.hit:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 2px;
+}
+
+/* the drawn nodes as a list, for the keyboard: scrolls within itself */
+.nodeList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
 .graphScroll {
   overflow-x: auto;
 }

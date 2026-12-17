@@ -11,7 +11,7 @@
  * that is not set up gets a form for the documents to read.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 import {
   apiRegistry,
@@ -241,12 +241,16 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
         projectId={projectId}
         scope={setup.project?.scope}
         t={t}
-        onCancel={() => setEditing(false)}
+        // the run bar was away while Settings was open: a run may have ended meanwhile, read again
+        onCancel={() => {
+          setEditing(false);
+          graphChanged();
+        }}
         onDone={(p, e) => {
           setSetup(p);
           setBuildError(e ?? null);
           setEditing(false);
-          setAsked((n) => n + 1);
+          graphChanged();
         }}
       />
     );
@@ -491,6 +495,8 @@ const SetupForm: React.FC<{
   const [docs, setDocs] = useState<Documents>(documentsOf(scope ?? offered));
   // a name the registry gives is kept; the default's `docs` gives way to the first source's name
   const [named, setNamed] = useState(editing || (!!offered && offered !== DEFAULT_SCOPE));
+  // read by the default name's late answer: a name the person typed meanwhile stays
+  const namedRef = useRef(named);
   // a changed trace mode reshapes the graph (none drops the CPT layer): build again by default
   const [buildNow, setBuildNow] = useState(!editing);
   const [build, setBuild] = useState<BuildOptions>({ facts: false, contradictions: false, cap: DEFAULT_CAP });
@@ -504,13 +510,13 @@ const SetupForm: React.FC<{
       .fetch({ staleTime: 0 })
       .then((r) => {
         const name = r.items?.find((s) => s.name && s.name !== '_root')?.name;
-        if (live && name && !named) setDocs((d) => ({ ...d, name }));
+        if (live && name && !namedRef.current) setDocs((d) => ({ ...d, name }));
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [api, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, projectId]);
   const why = invalid(docs);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -561,6 +567,7 @@ const SetupForm: React.FC<{
                   className={styles.input}
                   value={docs.name}
                   onChange={(e) => {
+                    namedRef.current = true;
                     setNamed(true);
                     set({ name: e.target.value });
                   }}

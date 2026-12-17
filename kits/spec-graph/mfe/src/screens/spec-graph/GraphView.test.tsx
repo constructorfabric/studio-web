@@ -291,6 +291,49 @@ describe('GraphView', () => {
     await waitFor(() => expect(subgraph).toHaveBeenCalledWith(expect.objectContaining({ key: 'doc:a.md' })));
   });
 
+  it('opens the drawn nodes from a list with the keyboard, the focused one lit as by a hover', async () => {
+    const overview = vi.fn(() => ({
+      fetch: () =>
+        Promise.resolve({
+          answer: {
+            nodes: [
+              { key: 'doc:a.md', type: 'document', name: 'Alpha' },
+              { key: 'doc:b.md', type: 'document', name: 'Beta' },
+            ],
+            edges: [{ from: 'doc:a.md', to: 'doc:b.md', type: 'links_to', kind: 'static' }],
+            counts: { document: 2 },
+          },
+        }),
+    }));
+    const subgraph = vi.fn(() => ({ fetch: () => new Promise(() => undefined) }));
+    Object.assign(service, { overview, subgraph });
+    drawn.length = 0;
+    render(<GraphView projectId="p1" start={null} counts={{ document: 2 }} t={t} />);
+    fireEvent.click(screen.getByText('graph_mode_whole'));
+    await waitFor(() => expect(drawn.length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText('graph_list'));
+    const beta = screen.getByText('Beta').closest('button') as HTMLButtonElement;
+    act(() => beta.focus());
+    // the focused node is lit: its reducer marks it highlighted
+    const reduce = drawn[drawn.length - 1].settings.nodeReducer;
+    expect(reduce('doc:b.md', { label: 'Beta', kind: 'document' }).highlighted).toBe(true);
+    fireEvent.click(beta);
+    await waitFor(() => expect(subgraph).toHaveBeenCalledWith(expect.objectContaining({ key: 'doc:b.md' })));
+  });
+
+  it('asks for the whole graph only once the counts name the types, so the fact layer stays out', async () => {
+    const overview = vi.fn(() => ({
+      fetch: () => Promise.resolve({ answer: { nodes: [{ key: 'doc:a.md', type: 'document', name: 'A' }], edges: [] } }),
+    }));
+    Object.assign(service, { overview });
+    const { rerender } = render(<GraphView projectId="p1" start={null} counts={null} t={t} />);
+    fireEvent.click(screen.getByText('graph_mode_whole'));
+    await act(async () => Promise.resolve());
+    expect(overview).not.toHaveBeenCalled();
+    rerender(<GraphView projectId="p1" start={null} counts={{ document: 1, concept: 5, fact: 9 }} t={t} />);
+    await waitFor(() => expect(overview).toHaveBeenCalledWith({ projectId: 'p1', types: 'document' }));
+  });
+
   it('names the document of each section it finds', async () => {
     service.search = () => ({
       fetch: () =>

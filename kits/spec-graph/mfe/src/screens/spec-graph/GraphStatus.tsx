@@ -100,7 +100,13 @@ export const GraphStatus: React.FC<{
     known.current = now;
     setRuns(now);
     const after = Object.values(now).flat();
-    if (before.some((b) => !ended(b) && after.some((a) => a.id === b.id && ended(a)))) onChanged();
+    // a run seen going that has ended, or one not seen before that is over already (a quick one)
+    const seen = new Set(before.map((b) => b.id));
+    if (
+      before.some((b) => !ended(b) && after.some((a) => a.id === b.id && ended(a))) ||
+      after.some((a) => !seen.has(a.id) && ended(a))
+    )
+      onChanged();
     return now;
   }, [fetchRuns, onChanged]);
 

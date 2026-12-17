@@ -115,17 +115,19 @@ export interface Signal {
 
 /**
  * What a node's links say about it, by its type. `inbound` is how many places outside a document
- * link into its sections (a document only: its own links_to count is added).
+ * link into its sections (a document only: its own links_to count is added); null when unknown,
+ * and then a document none links to directly is not said to be unlinked.
  */
-export function signals(type: string | null | undefined, n: Neighbors, inbound = 0): Signal[] {
+export function signals(type: string | null | undefined, n: Neighbors, inbound: number | null = 0): Signal[] {
   const out: Signal[] = [];
   const count = (direction: 'in' | 'out', ...edges: string[]) => linked(n, direction, edges);
   const say = (tone: Signal['tone'], text: string, c?: number) => out.push({ tone, text, count: c });
   switch (type) {
     case 'document': {
-      const refs = count('in', 'links_to') + inbound;
-      if (refs === 0) say('warn', 'health_doc_unlinked');
-      else say(refs === 1 ? 'warn' : 'info', 'health_doc_linked', refs);
+      const refs = count('in', 'links_to') + (inbound ?? 0);
+      if (refs === 0) {
+        if (inbound !== null) say('warn', 'health_doc_unlinked');
+      } else say(refs === 1 ? 'warn' : 'info', 'health_doc_linked', refs);
       // being replaced is an ADR's normal life; a record that does not say so is a finding's business
       const superseded = count('in', 'supersedes');
       if (superseded) say('info', 'health_superseded', superseded);
