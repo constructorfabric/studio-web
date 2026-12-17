@@ -1,5 +1,5 @@
 use super::*;
-use crate::spec_mapping::plan::{BuildState, Candidate, Composability, Provider, Step};
+use crate::plan::{BuildState, Candidate, Composability, Provider, Step};
 use uuid::Uuid;
 
 fn source(path: &str, inferred: bool) -> CapabilitySource {

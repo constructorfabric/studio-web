@@ -45,7 +45,7 @@ clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets -
 # tests `cargo test` alone does not run. delivery-kit is tested beside this
 # crate: its records tests' `test-support` comes from this crate's
 # dev-dependencies, which only that invocation unifies.
-test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p org-reports-kit -p project-git-kit -p gitea-kit' gate-test "$@")
+test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p org-reports-kit -p project-git-kit -p gitea-kit -p spec-mapping-kit' gate-test "$@")
 build=(cargo test --locked --features "$GATE_FEATURES" --no-run "$@")
 
 if [ -n "${GATE_RAW:-}" ]; then

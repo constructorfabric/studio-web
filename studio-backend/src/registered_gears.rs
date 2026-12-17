@@ -41,6 +41,7 @@ use project_git_kit as _; // studio-git: the Git remote a desktop session clones
 use project_lifecycle_kit as _; // the Project lifecycle kit's function, a project's phase, mounted on studio-kits (kit runtime)
 use project_specs_kit as _; // studio-spec-quality: the spec-quality detectors behind Studio's key
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
+use spec_mapping_kit as _; // studio-spec-mapping: from a project's specification to the gears that build it
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository
 // Every kit crate Cargo.toml depends on, the ones above and any taken as a git
 // dependency pinned to a tag (#1200): `build.rs` writes one `use` per crate

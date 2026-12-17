@@ -253,7 +253,7 @@ pub struct Candidate {
 /// project's own repositories declare, else the tier the catalogue marked it
 /// with, `organization` when it says none.
 pub fn tier_of(component: &Value) -> String {
-    use crate::components_catalog::port::{TIER_ORGANIZATION, TIER_PROJECT};
+    use studio_kit_ports::catalogue::{TIER_ORGANIZATION, TIER_PROJECT};
     if component.get("origin").and_then(Value::as_str) == Some(TIER_PROJECT) {
         return TIER_PROJECT.to_owned();
     }
@@ -268,7 +268,7 @@ pub fn tier_of(component: &Value) -> String {
 /// equal, the project's and the organization's own gear come before the
 /// platform's -- it was written for them (ADR-0042 §3).
 fn tier_rank(tier: &str) -> u8 {
-    use crate::components_catalog::port::{TIER_ORGANIZATION, TIER_PLATFORM, TIER_PROJECT};
+    use studio_kit_ports::catalogue::{TIER_ORGANIZATION, TIER_PLATFORM, TIER_PROJECT};
     match tier {
         TIER_PROJECT => 0,
         TIER_ORGANIZATION => 1,
@@ -556,7 +556,7 @@ fn texts(component: &Value, profile: Option<&Value>) -> Vec<String> {
 /// catalogue resolves it (`values::resolve` -- a person's entry over the
 /// repository scan over the registry), split on commas.
 pub(crate) fn declared_capabilities(component: &Value, profile: Option<&Value>) -> Vec<String> {
-    let values = crate::components_catalog::sdk::resolve(component, profile);
+    let values = studio_kit_ports::catalogue::resolve(component, profile);
     let Some(field) = values.get("capabilities") else {
         return Vec::new();
     };
@@ -574,7 +574,7 @@ pub(crate) fn declared_capabilities(component: &Value, profile: Option<&Value>) 
 /// A component's maturity as the catalogue resolves it (a person's entry
 /// over gear.gdl over the registry), lower-cased; `None` when it says none.
 pub(crate) fn maturity_of(component: &Value, profile: Option<&Value>) -> Option<String> {
-    let values = crate::components_catalog::sdk::resolve(component, profile);
+    let values = studio_kit_ports::catalogue::resolve(component, profile);
     let field = values.get("maturity")?;
     let text = field
         .get("v")

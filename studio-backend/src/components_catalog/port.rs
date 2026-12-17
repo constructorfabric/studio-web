@@ -128,100 +128,13 @@ mod tests {
 
 // ── What the spec-mapping gear reads ─────────────────────────────────────────
 
-/// The tiers a component comes from (ADR-0042): every node
-/// [`ComponentCatalog::components`] answers carries one as `tier`.
-pub use super::tiers::{
-    ORGANIZATION as TIER_ORGANIZATION, PLATFORM as TIER_PLATFORM, PROJECT as TIER_PROJECT,
-};
+/// The organization's tier (ADR-0042), which an organization gear carries as
+/// `tier`; every tier is the catalogue port's (`studio_kit_ports::catalogue`).
+use super::tiers::ORGANIZATION as TIER_ORGANIZATION;
 
-/// One change the Gearbox engine would make to a set of gears.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EngineChange {
-    /// Crate name.
-    pub gear: String,
-    pub added: bool,
-    pub reason: String,
-}
-
-/// The project's gear repository could not be read: its connection's token is
-/// not readable from the organization (a personal token, or removed), or the
-/// repository is gone. The caller can fix that and the server cannot, so a
-/// reader answers it as a refused precondition rather than a server error.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CodeUnreadable {
-    /// `owner/name`.
-    pub repo: String,
-    pub reason: String,
-}
-
-impl std::fmt::Display for CodeUnreadable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "the project's gear repository {} could not be read: {}",
-            self.repo, self.reason
-        )
-    }
-}
-
-impl std::error::Error for CodeUnreadable {}
-
-/// What the catalogue offers the spec-mapping gear (`crate::spec_mapping`): the
-/// components a specification is matched against, and the code a project is
-/// made of. The rules of the matching live in that gear; the facts here.
-#[async_trait]
-pub trait ComponentCatalog: Send + Sync {
-    /// Every catalogued component's node, and the profiles by the gear they
-    /// describe (`gear_name`). In the context's tenant, which the caller has
-    /// already scoped to the organization on screen, joined with the
-    /// platform's tier: each node marked `tier` (`platform` or
-    /// `organization`), an organization node the platform shadows left out.
-    async fn components(
-        &self,
-        ctx: &SecurityContext,
-    ) -> anyhow::Result<(Vec<Value>, Map<String, Value>)>;
-
-    /// The project's code: the repository read, and the crate names every
-    /// `Cargo.toml` in it depends on. `None` when there is no code to read;
-    /// a [`CodeUnreadable`] error when the project's gear repository cannot
-    /// be read.
-    async fn project_dependencies(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-    ) -> anyhow::Result<Option<(String, std::collections::BTreeSet<String>)>>;
-
-    /// The gears the project's own code declares -- a `gear.toml` or
-    /// `gear.gdl` directory, or `#[toolkit::gear(name = ...)]` in its Rust
-    /// source -- read from the same repositories as
-    /// [`Self::project_dependencies`], in the shape of [`Self::components`]:
-    /// nodes marked `origin: "project"` with their repository `path`, and
-    /// profiles by gear name. Empty when the project has no code to read.
-    async fn project_gears(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-    ) -> anyhow::Result<(Vec<Value>, Map<String, Value>)>;
-
-    /// The commit of the server's clone of each project source the code is
-    /// read from, as `(owner/repo, commit)`: what a comparison of the code
-    /// was made at. Empty when no source has a clone on the server (the code
-    /// is then read through the provider).
-    async fn project_code_commits(
-        &self,
-        _ctx: &SecurityContext,
-        _project_id: &str,
-    ) -> Vec<(String, String)> {
-        Vec::new()
-    }
-
-    /// What the Gearbox engine would add to `gears` for them to resolve, and
-    /// what it says cannot run. `None` when no engine is configured.
-    async fn engine_completion(
-        &self,
-        gears: &[String],
-    ) -> Option<anyhow::Result<Vec<EngineChange>>>;
-}
+/// What the catalogue offers the Spec mapping kit's gear: the catalogue port
+/// (`studio_kit_ports::catalogue`), answered here by [`CatalogComponents`].
+pub use studio_kit_ports::catalogue::{CodeUnreadable, ComponentCatalog, EngineChange};
 
 /// What [`ComponentCatalog::components`] answers, kept between requests.
 type ComponentSet = Arc<(Vec<Value>, Map<String, Value>)>;
@@ -344,6 +257,48 @@ impl ComponentCatalog for CatalogComponents {
                 }),
         )
     }
+
+    async fn registry_gears(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> anyhow::Result<Option<studio_kit_ports::catalogue::RegistryGears>> {
+        let all = self.service.registry_entries(ctx).await?;
+        Ok(Some(registry_gears_of(&all, project_id)))
+    }
+}
+
+/// What the organization's registry says of each of its entries, by
+/// case-folded name: the state, and for a deprecated one its replacement.
+pub fn registry_states(entries: &[RegistryEntry]) -> studio_kit_ports::catalogue::RegistryStates {
+    entries
+        .iter()
+        .map(|e| {
+            let replaced_by = (e.entry.state == STATE_DEPRECATED)
+                .then(|| e.entry.replaced_by.clone())
+                .flatten();
+            (
+                e.entry.name.to_ascii_lowercase(),
+                (e.entry.state.clone(), replaced_by),
+            )
+        })
+        .collect()
+}
+
+/// The registry as a project's plan reads it, from the organization's
+/// entries already read: the gears it has found in the project, the
+/// organization's beyond them, and every entry's state.
+pub fn registry_gears_of(
+    all: &[RegistryEntry],
+    project_id: Uuid,
+) -> studio_kit_ports::catalogue::RegistryGears {
+    let here = project_entries_of(all.to_vec(), project_id);
+    studio_kit_ports::catalogue::RegistryGears {
+        project: project_gears_of(&here, project_id),
+        project_states: registry_states(&here),
+        organization: organization_gears_of(all, project_id),
+        states: registry_states(all),
+    }
 }
 
 #[cfg(test)]
@@ -365,15 +320,11 @@ mod profiles_by_gear_tests {
 
 // ── The organization's registry (ADR-0041) ───────────────────────────────────
 
-pub use super::registry::{RegistryEntry, STATE_DEPRECATED, STATE_MERGED, STATE_REJECTED};
+pub use super::registry::{RegistryEntry, STATE_DEPRECATED};
 
-/// Whether the registry still offers an entry to build with. A `rejected`
-/// entry is not a gear by the organization's decision, and a `merged` one is
-/// another entry under an old name; a `deprecated` one is still offered, with
-/// its state, so a screen can say what replaces it.
-pub fn offered(state: &str) -> bool {
-    state != STATE_REJECTED && state != STATE_MERGED
-}
+/// Whether the registry still offers an entry to build with: the catalogue
+/// port's rule, which the Spec mapping kit applies too.
+pub use studio_kit_ports::catalogue::offered;
 
 /// What the catalogue offers another gear about the organization's registry:
 /// its components, wherever they are declared, and where each was found.

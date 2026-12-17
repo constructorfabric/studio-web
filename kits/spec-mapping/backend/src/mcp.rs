@@ -1,11 +1,11 @@
-//! What a project's specifications need, as MCP tools (`crate::mcp`).
+//! What a project's specifications need, as MCP tools (the MCP port, `studio_kit_ports::mcp`).
 //!
 //! These read the project's documents as Studio holds them, from its
 //! repositories' last sync, not from the agent's working copy.
 
 use serde_json::{Value, json};
 
-use crate::mcp::sdk::{Effect, Run, Tool, object};
+use studio_kit_ports::mcp::{Effect, Run, Tool, object};
 
 fn project_only() -> Value {
     object(

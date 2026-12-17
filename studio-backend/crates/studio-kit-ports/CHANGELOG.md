@@ -147,6 +147,35 @@ also depends on `base64`, `hex` and `sha2`, and on `reqwest`'s `stream`:
 - `records::TenantMover`, `register` and `movers`: the start-up sweep into
   the model, moved from the core (`model_sweep`, which re-exports them).
 
+New ports for the Spec mapping kit's crate (`spec-mapping-kit`, the
+studio-spec-mapping gear, #1201), all additions:
+
+- `catalogue`: the catalogue port. `ComponentCatalog` (the components and
+  their profiles, a project's code dependencies, its own gears and its
+  clones' commits, the engine's completion; filled by the core's components
+  catalogue), moved from the core with `CodeUnreadable` and `EngineChange`;
+  its new provided method `registry_gears` answers the organization's
+  registry as it bears on a project (`RegistryGears`, `RegistryStates`,
+  `ComponentSet`), `None` by default. `offered`, `STATE_REJECTED`,
+  `STATE_MERGED`, `STATE_DEPRECATED` and `TIER_PLATFORM`,
+  `TIER_ORGANIZATION`, `TIER_PROJECT`, whose values the core's constants now
+  take. The precedence of a component's sources, moved from the core's
+  `components_catalog::values` (which re-exports it): `resolve`,
+  `from_crate`, `to_field_val`, `Values`, `LEGACY_KEYS`.
+- `spec_needs`: the document-capability port. `SpecNeeds` (a project's
+  workspace, its vocabulary as `CapabilityWords`, its documents' needs;
+  filled by studio-documents) with `DeclaredCapability`,
+  `DeclaredRequirement` and `CapabilitySource`; `MappingDecisionStore` and
+  `MappingDecision` (filled by studio-artifact-ingest). Moved from the core,
+  which re-exports each where it was.
+- `spec_reading`: the reading hook. `SpecReader` (collected: the kit's
+  `inferred_capabilities` and `declared_requirements`), the two functions the
+  documents gear calls through it, answering nothing without a reader, and
+  `InferredCapability`, the shape the documents gear keeps in its index.
+- `org`: `org_of` and `in_org_of` (the organization a tenant belongs to, and
+  the caller acting there), moved from the core's `org_scope`, which
+  re-exports them.
+
 ## [0.2.0]
 
 The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor

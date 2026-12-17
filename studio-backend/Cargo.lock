@@ -2735,6 +2735,7 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "spec-graph-kit",
+ "spec-mapping-kit",
  "studio-kit-ports",
  "studio-postgres-usage-collector-plugin",
  "testcontainers",
@@ -8155,6 +8156,31 @@ dependencies = [
  "studio-kit-ports",
  "tokio",
  "toml_edit",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "spec-mapping-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-account-management-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "hex",
+ "inventory",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "time",
+ "tokio",
  "tracing",
  "utoipa",
  "uuid",

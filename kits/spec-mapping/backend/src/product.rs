@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest, Sha256};
 
 use super::plan::{PastDecision, PlanRow};
-use crate::documents::port::{CapabilitySource, DeclaredCapability};
+use studio_kit_ports::spec_needs::{CapabilitySource, DeclaredCapability};
 
 pub const MISSING: &str = "product.missing";
 pub const DECIDED_NOT_BUILT: &str = "product.decided_not_built";
