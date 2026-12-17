@@ -1490,6 +1490,11 @@ request	PUT /studio-organizations/v1/ci	ci	String	required
 request	PUT /studio-organizations/v1/logo	content_type	String	required
 request	PUT /studio-organizations/v1/logo	data	String	required
 request	PUT /studio-organizations/v1/name	name	String	required
+request	PUT /studio-organizations/v1/project-archive	archived	bool	required
+request	PUT /studio-organizations/v1/project-settings	description	String	optional
+request	PUT /studio-organizations/v1/project-settings	icon_color	String	optional
+request	PUT /studio-organizations/v1/project-settings	icon_glyph	String	optional
+request	PUT /studio-organizations/v1/project-settings	name	String	optional
 request	PUT /studio-organizations/v1/project-types	phases	Vec<Value>	optional
 request	PUT /studio-organizations/v1/project-types	types	Vec<Value>	optional
 request	PUT /studio-organizations/v1/vendor	vendor	bool	required
@@ -6188,6 +6193,14 @@ response	GET /studio-organizations/v1/project-creations/{}	steps.detail	String	o
 response	GET /studio-organizations/v1/project-creations/{}	steps.key	String	always
 response	GET /studio-organizations/v1/project-creations/{}	steps.state	String	always
 response	GET /studio-organizations/v1/project-creations/{}	workspace_id	String	always
+response	GET /studio-organizations/v1/project-settings	archived	bool	always
+response	GET /studio-organizations/v1/project-settings	colors	Vec<String>	always
+response	GET /studio-organizations/v1/project-settings	description	String	optional
+response	GET /studio-organizations/v1/project-settings	glyphs	Vec<String>	always
+response	GET /studio-organizations/v1/project-settings	icon_color	String	optional
+response	GET /studio-organizations/v1/project-settings	icon_glyph	String	optional
+response	GET /studio-organizations/v1/project-settings	name	String	always
+response	GET /studio-organizations/v1/project-settings	project_id	String	always
 response	GET /studio-organizations/v1/project-status	computed_at	String	optional
 response	GET /studio-organizations/v1/project-status	kits	Vec<String>	optional
 response	GET /studio-organizations/v1/project-status	label	String	always
@@ -6237,6 +6250,7 @@ response	GET /studio-organizations/v1/project-types	resolved.types	Vec<Value>	op
 response	GET /studio-organizations/v1/project-types	resolved_phases	Vec<Value>	optional
 response	GET /studio-organizations/v1/rollups	items	Vec<{}>	always
 response	GET /studio-organizations/v1/rollups	items.activity_days	u32	optional
+response	GET /studio-organizations/v1/rollups	items.archived	bool	optional
 response	GET /studio-organizations/v1/rollups	items.attributes	Value	optional
 response	GET /studio-organizations/v1/rollups	items.brief	String	optional
 response	GET /studio-organizations/v1/rollups	items.documents	u32	optional
@@ -11158,6 +11172,18 @@ response	PUT /studio-organizations/v1/logo	data	String	always
 response	PUT /studio-organizations/v1/logo	digest	String	always
 response	PUT /studio-organizations/v1/name	name	String	always
 response	PUT /studio-organizations/v1/name	tenant_id	String	always
+response	PUT /studio-organizations/v1/project-archive	archived	bool	always
+response	PUT /studio-organizations/v1/project-archive	changed_at	String	optional
+response	PUT /studio-organizations/v1/project-archive	changed_by	String	optional
+response	PUT /studio-organizations/v1/project-archive	project_id	String	always
+response	PUT /studio-organizations/v1/project-settings	archived	bool	always
+response	PUT /studio-organizations/v1/project-settings	colors	Vec<String>	always
+response	PUT /studio-organizations/v1/project-settings	description	String	optional
+response	PUT /studio-organizations/v1/project-settings	glyphs	Vec<String>	always
+response	PUT /studio-organizations/v1/project-settings	icon_color	String	optional
+response	PUT /studio-organizations/v1/project-settings	icon_glyph	String	optional
+response	PUT /studio-organizations/v1/project-settings	name	String	always
+response	PUT /studio-organizations/v1/project-settings	project_id	String	always
 response	PUT /studio-organizations/v1/project-types	types	Vec<Value>	always
 response	PUT /studio-organizations/v1/vendor	vendor	bool	always
 response	PUT /studio-product/v1/assembly-strategy	chosen	String	always
@@ -11850,6 +11876,7 @@ route	GET /studio-organizations/v1/organization-requests
 route	GET /studio-organizations/v1/overview
 route	GET /studio-organizations/v1/project-creation-types
 route	GET /studio-organizations/v1/project-creations/{}
+route	GET /studio-organizations/v1/project-settings
 route	GET /studio-organizations/v1/project-status
 route	GET /studio-organizations/v1/project-types
 route	GET /studio-organizations/v1/rollups
@@ -12204,6 +12231,8 @@ route	PUT /studio-organizations/v1/access-grants
 route	PUT /studio-organizations/v1/ci
 route	PUT /studio-organizations/v1/logo
 route	PUT /studio-organizations/v1/name
+route	PUT /studio-organizations/v1/project-archive
+route	PUT /studio-organizations/v1/project-settings
 route	PUT /studio-organizations/v1/project-types
 route	PUT /studio-organizations/v1/vendor
 route	PUT /studio-product/v1/assembly-strategy

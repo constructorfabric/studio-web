@@ -297,7 +297,7 @@ pub fn register(router: Router, openapi: &dyn OpenApiRegistry, api: Option<Setti
         .register(router, openapi);
 
     let router = OperationBuilder::put("/studio-organizations/v1/project-archive")
-        .operation_id("studio_organizations.set_project_archive")
+        .operation_id("studio_organizations.update_project_archive")
         .summary("Archive a project, or restore it")
         .description(
             "`archived: true` archives the project: it stays as it is, hidden from its \
