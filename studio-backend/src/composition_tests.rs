@@ -46,6 +46,8 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("llm-gateway-connector-plugin", "assistant"),
     ("openai-gateway-connector-plugin", "assistant"),
     ("studio-theia", "ide"),
+    // The audit's store and the recorder its guarantee needs (ADR-0092).
+    ("studio-audit", "audit"),
 ];
 
 fn vendor(kits: Value) -> Value {
@@ -700,10 +702,11 @@ fn vendor_code_builds_without_project_product() {
             "{gear} registers for the vendor-code kit: {kits:?}"
         );
     }
-    // Vendor code is Glasshouse's; the edition requires `assistant` (#1222).
+    // Vendor code is Glasshouse's; the edition requires `assistant` (#1222)
+    // and `audit` (ADR-0092).
     let only = from_vendor(Some(&vendor(json!({
         "edition": "glasshouse",
-        "enabled": ["assistant", "vendor-code", "delivery", "project-git"]
+        "enabled": ["assistant", "audit", "vendor-code", "delivery", "project-git"]
     }))))
     .unwrap();
     assert!(only.kit_on("vendor-code") && !only.kit_on("project-product"));
