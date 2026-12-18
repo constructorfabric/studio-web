@@ -209,6 +209,13 @@ async fn remove(hub: &Arc<ClientHub>, org: Uuid, d: &Deployment) -> anyhow::Resu
         return Ok(());
     };
     let from = p.connections_from.unwrap_or(org);
+    // Only the organization or the preview's own project.
+    if from != org && from != d.project_id {
+        return Err(anyhow!(
+            "the preview's connections are found from {from}, which is neither its \
+             organization nor its project"
+        ));
+    }
     let reader = service_context(from)?;
     let access = super::deploy::cluster_access(hub, &reader, from, p.connection_id).await?;
     let client = access.client().await?;

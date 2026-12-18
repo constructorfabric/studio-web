@@ -70,18 +70,12 @@ impl EnvironmentService {
     ) -> Result<Vec<InfraService>> {
         self.organization_of_project(ctx, project).await?;
         let services = infra::checked_services(services).map_err(Refusal::Invalid)?;
-        self.store
-            .update::<BindingList, Vec<InfraService>, Refusal>(
-                ctx,
-                project,
-                BINDINGS_METADATA_TYPE,
-                |row| {
-                    row.infra = services.clone();
-                    Ok(services.clone())
-                },
-            )
-            .await?
-            .map(|(_, s)| s)
+        self.update_bindings(ctx, project, |row| {
+            row.infra = services.clone();
+            Ok(services.clone())
+        })
+        .await
+        .map(|(_, s)| s)
     }
 
     /// What a deploy of `project` to `environment` does with its infra

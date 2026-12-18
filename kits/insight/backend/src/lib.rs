@@ -5,8 +5,9 @@
 //! This gear wraps that external service so the rest of the assembly has one
 //! place of contact for it. The seam is exposed two ways:
 //!   * a REST surface (`/studio-insight/v1/{query,components/metrics,
-//!     components/pull-requests,pull,push,health}`) for the portal and
-//!     out-of-process callers, and
+//!     components/pull-requests,people/figures,pull,push,health}`) for the
+//!     portal and out-of-process callers, each deciding who may
+//!     ([`access`]), and
 //!   * an in-process [`InsightClient`] published to the ClientHub, so another
 //!     gear can reach Insight without a network hop through our own gateway.
 //!
@@ -24,12 +25,14 @@
 //! ([`port::ComponentDelivery`]) and the metrics board's repository half
 //! (`metrics_board`).
 
+mod access; // who may use what this gear forwards to Insight
 mod activity;
 mod client;
 mod components;
 mod config;
 mod delivery;
 mod metrics_board; // its half of the metrics board (ADR-0079)
+mod people; // the People page's figures, asked for an organization's members
 pub mod port;
 mod rest;
 #[cfg(test)]
@@ -59,6 +62,8 @@ pub const INSIGHT_INSTANCE_ID: &str = "cf.studio._.insight.v1~";
 #[derive(Default)]
 pub struct StudioInsightGear {
     client: OnceLock<Arc<HttpInsightClient>>,
+    /// The resources `pull`/`push` forward to (`passthrough_resources`).
+    passthrough: OnceLock<Vec<String>>,
 }
 
 #[async_trait]
@@ -73,6 +78,7 @@ impl Gear for StudioInsightGear {
         let api_key = cfg.resolve_api_key();
         let api_path = cfg.resolve_api_path();
         let sql_resource = cfg.resolve_sql_resource();
+        let _ = self.passthrough.set(cfg.resolve_passthrough_resources());
 
         if base_url.is_empty() || api_key.is_none() {
             warn!(
@@ -136,7 +142,7 @@ impl Gear for StudioInsightGear {
 impl RestApiCapability for StudioInsightGear {
     fn register_rest(
         &self,
-        _ctx: &GearCtx,
+        ctx: &GearCtx,
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
@@ -148,8 +154,12 @@ impl RestApiCapability for StudioInsightGear {
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-insight not initialized"))?
             .clone();
+        let access = access::Access::new(
+            ctx.client_hub(),
+            self.passthrough.get().cloned().unwrap_or_default(),
+        );
         Ok(gate::gate_api(rest::register_routes(
-            router, openapi, client,
+            router, openapi, client, access,
         )))
     }
 }

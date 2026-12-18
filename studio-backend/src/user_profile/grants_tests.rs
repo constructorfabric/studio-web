@@ -383,6 +383,103 @@ async fn creating_an_organization_grants_the_person_not_the_login() {
     assert!(!service.may_dispose(&caller(Uuid::new_v4()), org).await);
 }
 
+/// Finishing an organization's creation is its creator's alone, and never
+/// raises a membership: a member who names the organization is refused and
+/// stays a member, without a grant; a suspended creator stays suspended; the
+/// creator finishes the owner grant a failed first attempt left.
+#[tokio::test]
+async fn resuming_a_creation_is_for_its_creator_and_never_raises_a_membership() {
+    let (service, store, am) = service().await;
+    let org = Uuid::new_v4();
+    let creator = Uuid::new_v4();
+    service
+        .record_creation(&caller(creator), &creator.to_string(), org)
+        .await
+        .unwrap();
+    let owner = service
+        .resolve_subject("keycloak", &creator.to_string())
+        .await
+        .unwrap()
+        .expect("the creator");
+
+    // A member of the organization, added the ordinary way.
+    let member = Uuid::new_v4();
+    service
+        .record_assignment(
+            &caller(creator),
+            &member.to_string(),
+            org,
+            "member",
+            Some("Mia"),
+            None,
+        )
+        .await
+        .unwrap();
+    let person = service
+        .resolve_subject("keycloak", &member.to_string())
+        .await
+        .unwrap()
+        .expect("the member");
+    assert!(
+        !service
+            .resume_creation(&caller(member), &member.to_string(), org)
+            .await
+            .unwrap(),
+        "a member resumed somebody else's creation"
+    );
+    let kept = store.memberships_of(&person).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        (kept[0].role.as_str(), kept[0].status.as_str()),
+        ("member", "active")
+    );
+    assert_eq!(am.owner_keys(org), vec![owner.clone()]);
+
+    // Somebody with no membership there at all, and a login never seen.
+    let stranger = Uuid::new_v4();
+    assert!(
+        !service
+            .resume_creation(&caller(stranger), &stranger.to_string(), org)
+            .await
+            .unwrap()
+    );
+    assert!(
+        service
+            .resolve_subject("keycloak", &stranger.to_string())
+            .await
+            .unwrap()
+            .is_none(),
+        "a refused resume provisioned somebody"
+    );
+
+    // The creator, whose first attempt stopped before the grant: finished.
+    am.put(org, json!({ "model": "roles", "roles": [], "grants": [] }));
+    assert!(
+        service
+            .resume_creation(&caller(creator), &creator.to_string(), org)
+            .await
+            .unwrap()
+    );
+    assert_eq!(am.owner_keys(org), vec![owner.clone()]);
+
+    // A creator suspended since is not made active, nor granted, again.
+    let mut standing = store.memberships_of(&owner).await.unwrap().pop().unwrap();
+    standing.status = "suspended".into();
+    store.upsert_membership(&standing).await.unwrap();
+    am.put(org, json!({ "model": "roles", "roles": [], "grants": [] }));
+    assert!(
+        !service
+            .resume_creation(&caller(creator), &creator.to_string(), org)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        store.memberships_of(&owner).await.unwrap()[0].status,
+        "suspended"
+    );
+    assert!(am.owner_keys(org).is_empty());
+}
+
 #[tokio::test]
 async fn owner_sync_keeps_a_grant_saved_concurrently() {
     let am = Documents::default();

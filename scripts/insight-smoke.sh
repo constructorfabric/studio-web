@@ -7,8 +7,9 @@
 #      still behaves the way kits/insight/backend/src/client.rs documents. Needs
 #      STUDIO_INSIGHT_API_KEY (the .env next to docker-compose.yml has it).
 #   2. The GEAR, through the running backend — proves the route, the gateway
-#      prefix and the error mapping. Needs STUDIO_TOKEN (a portal JWT); skipped
-#      with a note when it is absent.
+#      prefix and the error mapping. Needs STUDIO_TOKEN (a platform
+#      administrator's portal JWT: `query`, and a repository named without
+#      a project, are theirs only); skipped with a note when it is absent.
 #
 #   STUDIO_INSIGHT_API_KEY=<token> scripts/insight-smoke.sh
 #   STUDIO_INSIGHT_API_KEY=<token> STUDIO_TOKEN=<jwt> scripts/insight-smoke.sh

@@ -1407,6 +1407,9 @@ gears:
       secrets:
         # mini-chat's (Ask AI) provider key, read by its OAGW upstream above.
         # Not the agents' or the IDE chat's: those use a person's own key.
+        # A seed is the root's alone (`tenant`, the default); this is the one
+        # reference the gear lets be `shared` (SHARED_ON_PURPOSE), because the
+        # upstream reads it in the tenant of the member who chats.
         - ref: "studio-assistant-llm-key"
           value_env: "STUDIO_LLM_API_KEY"
           sharing: "shared"

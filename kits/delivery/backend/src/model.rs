@@ -564,6 +564,23 @@ pub fn checked_for_project(
     Ok(env)
 }
 
+/// `project`'s own environments as its bindings keep them, each its
+/// project's: one that names another project is left out (returned second,
+/// for the caller to say so), and every one kept names `project`, so its
+/// connections are found from the project and nowhere else (ADR-0054 §5).
+pub fn own_environments_of(
+    project: Uuid,
+    stored: Vec<Environment>,
+) -> (Vec<Environment>, Vec<Environment>) {
+    let (mut kept, foreign): (Vec<_>, Vec<_>) = stored
+        .into_iter()
+        .partition(|e| e.project_id.is_none_or(|owner| owner == project));
+    for env in &mut kept {
+        env.project_id = Some(project);
+    }
+    (kept, foreign)
+}
+
 /// An environment of the organization that admits `project`, on the same
 /// cluster as `env`, that gives the project the same namespace: two releases
 /// there would overwrite each other (ADR-0054 §6).
@@ -697,6 +714,27 @@ impl Environment {
     /// project holds is found and the organization's still inherited.
     pub fn connections_from(&self, org: Uuid) -> Uuid {
         self.project_id.unwrap_or(org)
+    }
+
+    /// [`Self::connections_from`], for a request about `org` and, when it
+    /// names one, `project`: only the organization itself or that project.
+    /// Any other tenant is refused, so a connection is never read from a
+    /// tenant the request did not establish.
+    pub fn checked_connections_from(
+        &self,
+        org: Uuid,
+        project: Option<Uuid>,
+    ) -> Result<Uuid, String> {
+        let from = self.connections_from(org);
+        if from == org || Some(from) == project {
+            Ok(from)
+        } else {
+            Err(format!(
+                "environment '{}' reads its connections from a tenant that is neither the \
+                 organization nor the project",
+                self.name
+            ))
+        }
     }
 
     /// The connection the cluster pulls with: the pull identity, else the
@@ -3543,6 +3581,54 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    /// A project's bindings that name another project's environment -- and
+    /// with it that project's connections -- give the project nothing: the
+    /// environment is left out, and every one kept is found from the project.
+    #[test]
+    fn an_own_environment_naming_another_project_is_refused() {
+        let org = Uuid::from_u128(1);
+        let project = Uuid::from_u128(5);
+        let elsewhere = Uuid::from_u128(0xb);
+        let mut mine = env("sandbox");
+        mine.project_id = Some(project);
+        let mut unmarked = env("scratch");
+        unmarked.project_id = None;
+        let mut foreign = env("theirs");
+        foreign.project_id = Some(elsewhere);
+        foreign.connection_id = Uuid::from_u128(0xbc);
+        foreign.registry_connection_id = Some(Uuid::from_u128(0xbd));
+
+        let (kept, refused) =
+            own_environments_of(project, vec![mine.clone(), unmarked, foreign.clone()]);
+        assert_eq!(
+            kept.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["sandbox", "scratch"]
+        );
+        assert!(kept.iter().all(|e| e.project_id == Some(project)));
+        assert!(kept.iter().all(|e| e.connections_from(org) == project));
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].id, foreign.id);
+
+        // Read for any other purpose, its connections are not read from the
+        // tenant it names.
+        assert!(
+            foreign
+                .checked_connections_from(org, Some(project))
+                .is_err()
+        );
+        assert!(foreign.checked_connections_from(org, None).is_err());
+        assert_eq!(
+            mine.checked_connections_from(org, Some(project)),
+            Ok(project)
+        );
+        // The organization's own environment is found from the organization.
+        assert_eq!(
+            env("dev").checked_connections_from(org, Some(project)),
+            Ok(org)
+        );
+        assert_eq!(env("dev").checked_connections_from(org, None), Ok(org));
     }
 
     #[test]

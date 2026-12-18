@@ -304,12 +304,16 @@ Account-management metadata, declared in every `config/*.yaml`:
 |---|---|---|
 | `cf.studio.environment.list.v1~` | the organization | this gear only, as the service |
 | `cf.studio.environment.deployments.v1~` | the organization | this gear only, as the service |
-| `cf.studio.environment.bindings.v1~` | the project | the project's members |
+| `cf.studio.environment.bindings.v1~` | the project | this gear only, as the service, for a member who reaches the project |
 
-The first two are in `studio_authz_plugin::GEAR_HELD_METADATA`: the PDP refuses
-anybody's write of them except a service token, so the administrator check
-here cannot be stepped around through account-management's own metadata
-route. Writes are version-checked (`expected_version`) and retried.
+All three are gear-held (`studio_kit_ports::access::GearHeldMetadata`,
+registered in `lib.rs`): the PDP refuses anybody's write of them except a
+service token, so the checks here -- the administrator's for the
+organization's documents, the project's clusters and connections for its
+bindings -- cannot be stepped around through account-management's own
+metadata route. A project's own environments are read as its own whatever
+the document says: one that names another project is left out, and their
+connections are found from the project alone. Writes are version-checked (`expected_version`) and retried.
 
 The history keeps `model::HISTORY` (200) deployments plus the latest of every
 project and environment and everything waiting for a decision. A record's

@@ -96,7 +96,7 @@ function serve(over: Record<string, unknown> = {}) {
     activityFeed: fetching('activityFeed', { items: [] }),
     desktopSessions: () => Promise.resolve([]),
     presenceOnline: fetching('presenceOnline', { items: [] }),
-    insightQuery: fetching('insightQuery', { rows: [], truncated: false }),
+    insightPeople: fetching('insightPeople', { logins: [], authored: [], reviewed: [], truncated: false }),
     invite: (orgId: string) => ({
       fetch: (body: unknown) => {
         calls.push({ what: 'invite', arg: orgId, body });
@@ -263,7 +263,7 @@ describe('Organization › People', () => {
     serve({
       openPullRequests: fetching('openPullRequests', absent),
       activityFeed: fetching('activityFeed', absent),
-      insightQuery: fetching('insightQuery', absent),
+      insightPeople: fetching('insightPeople', absent),
       // Ann has a git account of her own, so Insight is asked about her.
       memberIdentities: ({ userId }: { userId: string }) => ({
         fetch: () =>
@@ -276,7 +276,7 @@ describe('Organization › People', () => {
     });
     render(<PeopleScreen bridge={bridge} />);
     expect(await screen.findByRole('button', { name: 'Ann' })).toBeTruthy();
-    await waitFor(() => expect(calls.some((c) => c.what === 'insightQuery')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.what === 'insightPeople')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Ann' }));
     await waitFor(() => expect(screen.queryByText(/insight_loading/)).toBeNull());
     expect(screen.queryByText(/missing_pulls|missing_feeds/)).toBeNull();

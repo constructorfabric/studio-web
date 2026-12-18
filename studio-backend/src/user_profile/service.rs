@@ -1948,6 +1948,38 @@ impl IdentityService {
         self.sync_owner_grant(ctx, &user_id, org_id, true).await
     }
 
+    /// Finish the creation of `org_id` that the person behind `subject`
+    /// started, when a first attempt stopped after its membership: the owner
+    /// grant is the write left (ADR-0040 §2).
+    ///
+    /// Only the creator finishes it -- the person whose membership the
+    /// creation recorded, an active owner by creation -- and only the grant
+    /// that membership already implies is written. No membership is written
+    /// here, so nobody's role or standing changes by resuming. `Ok(false)`
+    /// when the caller is not that person, or no creation is on record.
+    pub async fn resume_creation(
+        &self,
+        ctx: &SecurityContext,
+        subject: &str,
+        org_id: Uuid,
+    ) -> Result<bool> {
+        let Some(user_id) = self.resolve_subject(PROVIDER_KEYCLOAK, subject).await? else {
+            return Ok(false);
+        };
+        let org = org_id.to_string();
+        let created = self
+            .store
+            .memberships_of(&user_id)
+            .await?
+            .iter()
+            .any(|m| m.org_id == org && records_own_creation(m));
+        if !created {
+            return Ok(false);
+        }
+        self.sync_owner_grant(ctx, &user_id, org_id, true).await?;
+        Ok(true)
+    }
+
     /// How many organizations the caller owns because they made them: by
     /// creating one or by an approved request. A platform administrator's
     /// appointment does not count — it is not the person helping themselves
@@ -3275,6 +3307,14 @@ fn brokered_avatar_url(account: &crate::identity_directory::FederatedAccount) ->
         && !id.is_empty()
         && id.bytes().all(|b| b.is_ascii_digit()))
     .then(|| format!("https://avatars.githubusercontent.com/u/{id}?v=4"))
+}
+
+/// Does this membership record its person creating the organization -- an
+/// active owner by creation? The only membership a resumed creation finishes.
+fn records_own_creation(m: &MembershipView) -> bool {
+    m.role == crate::access_config::ROLE_OWNER
+        && m.status == leaving::STATUS_ACTIVE
+        && m.source == SOURCE_CREATION
 }
 
 fn fill_blanks(profile: &mut UserProfile, display_name: Option<&str>, email: Option<&str>) -> bool {
