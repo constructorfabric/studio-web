@@ -108,7 +108,7 @@ stock Theia.
 
 Real: the running system (compose brings up Postgres, Keycloak, backend, portal 8080,
 prototype 8081, API docs at 8090/cf/docs), the ADR set in `docs/adr/`, the domain model
-in `domain-model/`, the deploy contract in `deploy/PIPELINES.md`, and a working Theia
+in `studio-backend/src/domain_model/`, the deploy contract in `deploy/PIPELINES.md`, and a working Theia
 image published to ghcr.
 
 Absent — must not be fabricated: no customers, testimonials, case studies, press,

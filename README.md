@@ -84,7 +84,6 @@ studio-web/
 ├── theia/                      IDE: browser session image, desktop app, Studio extensions
 ├── keycloak/                   Keycloak image, "studio" realm, GitHub SSO
 ├── docker/keycloak/            Local TLS certificates for Compose
-├── domain-model/               Rendered view of the domain model graph
 ├── deploy/                     Helm chart, environment values, K8s manifests, runbooks
 ├── scripts/                    Local gates, smoke tests, one-off migrations
 ├── docs/                       Specifications (PRD, design, features, ADRs) and contracts

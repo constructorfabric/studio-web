@@ -267,7 +267,7 @@ Every IDE capability is hung on a published Theia contribution point so Theia ca
 
 **Technology**: GTS types registered in the types-registry and graph-storage ontology; Rust structs with SeaORM entities per gear.
 
-**Location**: [`domain-model/`](../../domain-model/), [`studio-backend/src/domain_model/ontology.core.json`](../../studio-backend/src/domain_model/ontology.core.json), [`studio-backend/docs/gts-types.json`](../../studio-backend/docs/gts-types.json)
+**Location**: [`studio-backend/src/domain_model/ontology.core.json`](../../studio-backend/src/domain_model/ontology.core.json), [`studio-backend/docs/gts-types.json`](../../studio-backend/docs/gts-types.json)
 
 **Core Entities**:
 
@@ -1371,7 +1371,7 @@ The IDE a session runs.
 
 ##### Responsibility scope
 
-`theia/Dockerfile` builds Eclipse Theia 1.74.0 from `theia/browser-app/` with the Studio extensions, the built-in VS Code plugins under `theia/plugins/` and the Gearbox engine from the constructorfabric/gearbox release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`, archive SHA-256 pinned); `theia/docker/entrypoint.sh` clones sources and starts the IDE. Published to GHCR; built locally as `cf-studio-theia:local` by the Compose `session-image` service.
+`theia/Dockerfile` builds Eclipse Theia 1.74.0 from `theia/browser-app/` with the Studio extensions, the built-in VS Code plugins `theia download:plugins` fetches into `theia/plugins/` and the Gearbox engine from the constructorfabric/gearbox release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`, archive SHA-256 pinned); `theia/docker/entrypoint.sh` clones sources and starts the IDE. Published to GHCR; built locally as `cf-studio-theia:local` by the Compose `session-image` service.
 
 ##### Responsibility boundaries
 

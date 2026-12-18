@@ -361,7 +361,7 @@ mod graph {
     }
 
     /// The value without NUL characters, which PostgreSQL's `jsonb` refuses
-    /// (the core's `artifact_ingest::sdk::without_nul`).
+    /// (the core's `pg_text::without_nul`).
     fn without_nul(v: Value) -> Value {
         match v {
             Value::String(s) if s.contains('\0') => Value::String(s.replace('\0', "")),

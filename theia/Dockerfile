@@ -46,7 +46,7 @@ COPY electron-app/package.json electron-app/package.json
 # browser-app/esbuild.mjs builds; without them in the context the build fails
 # on a missing entry point, and without those bundles mermaid-view.js and
 # katex-runtime.js have no `mermaid.js` / `katex.js` script to load.
-COPY esbuild.mjs gen-esbuild.browser.mjs gen-esbuild.node.mjs mermaid-entry.mjs katex-entry.mjs ./
+COPY mermaid-entry.mjs katex-entry.mjs ./
 # What browser-app/esbuild.mjs answers two inlined libraries with (mermaid,
 # date-fns locales); without them the main build fails to resolve.
 COPY esbuild-shims/ esbuild-shims/
