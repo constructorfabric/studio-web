@@ -325,6 +325,62 @@ install and upgrade: it discovers PostgreSQL databases from the effective
 `gears.*.database` config, creates only missing databases, then runs forward
 migrations. It never drops or alters existing databases or data.
 
+## Gateway API
+
+On a cluster whose entry point is a Gateway rather than an ingress controller,
+the chart renders Gateway API `HTTPRoute`s (`gateway.networking.k8s.io/v1`)
+that route exactly what the Ingresses route. Both are off by default:
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs:                      # required: the listener the routes attach to
+    - name: example-gateway
+      namespace: envoy-gateway-system
+      sectionName: https
+  annotations: {}
+  timeouts: {}                     # e.g. { request: "0s" }, on every rule
+keycloak:
+  httpRoute:
+    enabled: true                  # parentRefs empty: httpRoute.parentRefs
+```
+
+| Route | Hostnames | Rules, in order (all `PathPrefix`) |
+|---|---|---|
+| `<release>` | `global.hostname`, then each `global.customDomains` | `/api/file-storage-data` → backend `file-storage` (when `backend.fileStorage.enabled`); `researchEmulator.path` → research emulator (when `researchEmulator.enabled`); `/cf` → backend; `/` → frontend |
+| `<release>-keycloak` | `keycloak.hostname` | `keycloak.relativePath` → Keycloak (when `keycloak.enabled` and a hostname) |
+
+The Ingresses and the routes render from the same helpers
+(`studio-web.portalRoutes`, `studio-web.keycloakRoutes` in `_helpers.tpl`), and
+`scripts/check-chart-routes.sh` (CI, `test-deployment-config`) compares them
+host by host and path by path, both ways of every optional path and every
+environment's values. The chart refuses to render a route without
+`parentRefs`, and the portal's without a hostname (it would take every host of
+its listener).
+
+**Moving a release.** The Ingress (`ingress.enabled`) and the route
+(`httpRoute.enabled`) may be on together: each controller serves its own, and
+DNS decides which gets the traffic. Afterwards turn off `ingress.enabled` and
+`keycloak.ingress.enabled`; the first does not reach Keycloak's Ingress.
+
+**What the gateway side owns.** TLS terminates at the listener named by
+`sectionName`, so the routes have no `tls` and `ingress.tls`,
+`keycloak.ingress.tls` and a `cert-manager.io/cluster-issuer` annotation have
+no route counterpart: the certificate belongs to the Gateway's listener. The
+listener's `allowedRoutes` must admit the release's namespace, and a namespace
+that denies ingress by default must admit the gateway's proxy Pods. What an
+Ingress sets by annotation and an `HTTPRoute` cannot express is gateway policy
+(with Envoy Gateway: `ClientTrafficPolicy`, `BackendTrafficPolicy`,
+`SecurityPolicy`); the chart renders none of these:
+
+| On the Ingress | What Studio needs | On a Gateway |
+|---|---|---|
+| read and send timeouts (ingress-nginx `proxy-read-timeout`, `proxy-send-timeout`) | the events stream (`/cf/studio-events/v1/stream`, SSE) and the IDE's WebSocket stay open while a tab is; the frontend's own nginx allows them 3600 s idle | a bound on a request's total time is `httpRoute.timeouts.request` (`"0s"`: none); idle and stream-idle timeouts are policy, and must allow a quiet stream that long |
+| buffering (`proxy-buffering: "off"`) | SSE frames go out as they are written | policy, only if the gateway buffers responses at all |
+| body size (`proxy-body-size`) | `/cf` takes 64 MiB bodies (the frontend's own limit, spec analysis submits); `/api/file-storage-data` takes file uploads | policy, only if the gateway limits or buffers request bodies |
+| WebSocket upgrade (ingress-nginx: no annotation needed) | the IDE behind `/` and `/cf` | the gateway must accept `Upgrade: websocket` |
+| basic auth of a public exposure (an environment's own override) | as the environment wants it | policy |
+
 ## GitHub deployment
 
 All routine dev and test deployments are performed only by the GitHub Actions
