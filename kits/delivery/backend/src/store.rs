@@ -3,10 +3,10 @@
 //! deployments) or the project (bindings).
 //!
 //! Reads are the caller's, so a person reads only what their tenants reach.
-//! Writes of environments and deployments are this gear's, as the service:
-//! the PDP refuses anybody else's write of those two documents
-//! (`studio_authz_plugin::GEAR_HELD_METADATA`), which is what makes the
-//! administrator check here the only way to change them.
+//! Writes of environments, deployments and bindings are this gear's, as the
+//! service: the PDP refuses anybody else's write of those documents
+//! (`studio_kit_ports::access::GearHeldMetadata`, registered in `lib.rs`),
+//! which is what makes the gear's own checks the only way to change them.
 
 use std::sync::Arc;
 

@@ -349,6 +349,7 @@ impl TaskHandler for DeployTask {
         let (reader, from) = match super::build::connection_reader(
             &ctx.security,
             payload.organization_id,
+            payload.project_id,
             payload.connections_from,
         ) {
             Ok(r) => r,
