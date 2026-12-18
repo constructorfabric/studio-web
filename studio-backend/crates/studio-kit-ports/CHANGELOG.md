@@ -101,6 +101,10 @@ For the Vendor code kit's whole-project share (ADR-0086 Amendment 1):
 - `project::ProjectConfigs::source_connections` (provided: none) and
   `SourceConnection`: a project's sources with the connection each is read
   through.
+- `project::ProjectCreation::ensure_project_in` (provided: the first
+  workspace, as `ensure_project`): the project in a workspace of the
+  organization the kit chose, the vendor's workspace in the company
+  (ADR-0086 Amendment 3).
 
 For the Gitea kit's crate (`gitea-kit`, ADR-0090 §1, #1201): a source
 host's driver and the Git spaces it provisions, the connection records
