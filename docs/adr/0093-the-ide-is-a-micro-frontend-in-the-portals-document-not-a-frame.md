@@ -470,9 +470,11 @@ says so.
 **What stays.**
 
 - ADR-0021's frame entry stays, for VS Code, other origins, mobile and the
-  fallback.
-- The bridge's message names are the same on both hosts (`frame.v2`), so the
-  kit's code that builds them is shared.
+  fallback. For VS Code it is the host only: the portal reaches it through
+  the backend's control calls and studio-events, never the frame's
+  `postMessage` (ADR-0080 §4).
+- The bridge's message names are the same on both of Theia's hosts
+  (`frame.v2`), so the kit's code that builds them is shared.
 
 **Mobile.** The document host is not used on mobile
 ([open question 6](#open-questions)). The Android Construct Browser, and any
