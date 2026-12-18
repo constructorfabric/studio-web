@@ -221,6 +221,10 @@
       "description": "The shares a company organization received"
     },
     {
+      "name": "project_share_workspace",
+      "description": "Where a project share's company project would go"
+    },
+    {
       "name": "project_share_accept",
       "description": "Accept a project share"
     },
@@ -242,6 +246,7 @@
       "GET /studio-vendor-code/v1/share-invitations",
       "GET /studio-vendor-code/v1/share-inbox",
       "GET /studio-vendor-code/v1/share-plan",
+      "GET /studio-vendor-code/v1/shares/{share_id}/workspace",
       "GET /studio-documents/v1/spec-rows"
     ],
     "writes": [
@@ -269,6 +274,7 @@
         "project_share_versions",
         "project_share_revoke",
         "project_share_invitations",
+        "project_share_workspace",
         "project_share_accept",
         "project_share_decline"
       ]

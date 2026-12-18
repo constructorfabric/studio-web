@@ -79,6 +79,52 @@ Brokered users are mapped to a non-root **sandbox** tenant (`…0002`), never ro
 End-to-end self-signup still needs the app to JIT-provision a real per-user tenant;
 until then social users share the sandbox tenant. Tracked as a follow-up.
 
+## Upgrading Keycloak
+
+Build the candidate from the pinned image in [Dockerfile](Dockerfile) and check
+[the Studio provider's SPI dependencies](extensions/github-org-authenticator/pom.xml)
+and [Compose images](../docker-compose.yml) against the target Keycloak version.
+The image build runs the provider's Maven tests. The existing `test-infra` job
+also starts the optimized image far enough to check its build-time options against
+[the rendered Helm Deployment](../deploy/helm/studio-web/templates/keycloak/deployment.yaml).
+
+Before a minor upgrade, record the current Studio Keycloak image tag and running
+image digest. Back up the Keycloak PostgreSQL database and rehearse restoration
+and migration in an isolated environment. Use the environment's database backup
+procedure. The chart normally uses `RollingUpdate`, so plan a maintenance
+window and use a recreate rollout for a minor upgrade such as 26.7 to 26.8.
+Stop the old Keycloak pods before the new image migrates the schema. A rollback
+after migration uses the old image with a restored pre-upgrade database.
+See the [Keycloak upgrading guide](https://www.keycloak.org/docs/latest/upgrading/index.html#_upgrading)
+and [update compatibility guide](https://www.keycloak.org/server/update-compatibility).
+
+### Sign-in smoke checks
+
+Run these checks against the rehearsal environment before the rollout and against
+the stand after it. Stop at the first failing check and record it with the image
+digest and runner or environment.
+
+1. Confirm the intended Keycloak replicas are ready and serving the expected
+   image. Fetch `$issuer/.well-known/openid-configuration`. It should return
+   HTTP 200 with the configured public issuer (including the `/auth` path when
+   used) and public authorization and token endpoints. A stand with no ready
+   endpoints cannot be used for sign-in validation.
+2. In a fresh browser session, open the Studio sign-in page. Verify the intended
+   buttons render and open the configured provider. For Microsoft Entra under
+   the `entra` alias, see [provider settings](GITHUB_SSO.md#google-and-microsoft).
+   Complete sign-in with an authorized test identity, confirm the callback opens
+   the Studio shell and the expected workspace, then sign out and confirm the
+   browser returns to the signed-out page. An unauthenticated HTTP probe checks
+   discovery and redirects only. An Entra session requires a browser with a
+   test identity and any required MFA.
+3. On the rehearsal stand with local login enabled, open the realm-local sign-in
+   page to check the configured Keycloak theme and its assets. Sign in as a
+   dedicated local test user and confirm the registered client returns to Studio.
+   The [existing Playwright sign-in test](../studio-frontend/e2e/README.md)
+   also checks that the launch provider returns to the portal shell. Run the
+   existing account-linking tests below only against a disposable Keycloak,
+   because they create test realms and users.
+
 ## Can somebody sign in as somebody else?
 
 `keycloak/tests/account-takeover.test.mjs` asks a live Keycloak. Studio finds

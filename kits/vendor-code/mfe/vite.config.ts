@@ -23,6 +23,9 @@ export default defineConfig({
         // Second entry: Project › Shared with, a vendor organization's projects' tab
         // (its own lifecycle: one singleton holds one root).
         './sharedWithLifecycle': './src/sharedWithLifecycle.tsx',
+        // Third entry: "Invitations from vendors", the company's block above a
+        // workspace's project list (the shell's `workspace.projects.content` slot).
+        './invitationsLifecycle': './src/invitationsLifecycle.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided
@@ -43,8 +46,8 @@ export default defineConfig({
     /** Default Vite prod behavior; MfeHandlerMF integration test asserts compatibility. */
     minify: true,
     /*
-     * OFF with two exposes, as in projects-mfe and infrastructure-mfe: Rollup
-     * would lift the parts both screens share into a common chunk whose CSS
+     * OFF with several exposes, as in projects-mfe and infrastructure-mfe: Rollup
+     * would lift the parts the entries share into a common chunk whose CSS
      * `mf-manifest.json` credits to neither expose, and the handler would
      * never inject it.
      */

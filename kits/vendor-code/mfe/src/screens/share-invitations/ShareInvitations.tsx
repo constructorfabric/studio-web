@@ -1,0 +1,571 @@
+/**
+ * "Invitations from vendors": the company's side of a project share (ADR-0086
+ * §5), above a workspace's project list (the shell's
+ * `workspace.projects.content` slot; the shell names no kit). A vendor
+ * organization shares a project with this organization; an owner of it
+ * accepts or declines here, and Studio makes the company's "Work on vendor
+ * code" project on accept.
+ *
+ * Each invitation names the vendor, the project, the kinds of parts offered
+ * and the day it was sent. The project goes to the vendor's workspace in the
+ * company (ADR-0086 Amendment 3): when the company has one, the entry says
+ * which and Accept answers at once; when it has none, Accept asks first,
+ * proposing a new workspace named after the vendor (in the person's language,
+ * editable) or one the company has. Decline asks first, since a declined
+ * share stays declined. What an answer came to stays on the block while it is
+ * on screen: the share's state, the workspace the project went to, the
+ * company's project with a way to open it once made, why it was not made, or
+ * the gear's refusal in the person's language.
+ *
+ * Read from the gear only (`GET /studio-vendor-code/v1/share-invitations`,
+ * and `GET …/shares/{id}/workspace` for where each would go), answered with
+ * `POST …/shares/{id}/accept` and `…/decline`: the calls of the
+ * `project_share_invitations`, `project_share_workspace`,
+ * `project_share_accept` and `project_share_decline` MCP tools. Only the organization's owners may read
+ * the invitations: for anybody else the block draws nothing. On accept the
+ * workspace's project list is read again (and the organization's workspaces,
+ * when the accept made one), and again when a run ends while the company's
+ * project is being made, so the project shows up in it.
+ */
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { apiRegistry, useMfeBridge, useQueryCache } from '@gears-frontx/react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+  NativeSelect,
+  NativeSelectOption,
+} from '@gears-frontx/ui-kit';
+import {
+  AccountsApiService,
+  isWorkRunEnding,
+  openPlace,
+  useHostChrome,
+  useOrganization,
+  useScreenLanguage,
+  useStudioEventRefresh,
+  useWorkspace,
+} from '@constructor-studio/mfe-shared';
+import { VendorCodeApiService, type ShareAnswer } from '../../api/VendorCodeApiService';
+import type { AcceptShareBody, ProjectShare, ShareWorkspacePlan } from '../../api/types';
+import {
+  REFUSAL_KEYS,
+  WORKSPACE_NAME_MAX,
+  acceptBody,
+  acceptStep,
+  answerable,
+  awaitingProject,
+  dayText,
+  notForThisPerson,
+  partsSummary,
+  placeReady,
+  projectNote,
+  refusalOf,
+  shownInvitations,
+  shownState,
+  workspaceNote,
+  type AcceptStep,
+  type Answer,
+  type Answers,
+  type Place,
+  type PlanRead,
+} from '../../model/invitations';
+import { shareStateVariant } from '../../model/sharedWith';
+import { useVendorSnapshotsTranslations } from '../../i18n';
+import { errText, type Text } from '../vendor-snapshots/text';
+import styles from './ShareInvitations.module.css';
+
+export const ShareInvitations: React.FC = () => {
+  const { org } = useOrganization();
+  const { workspace } = useWorkspace();
+  const { containerRef, dataTheme } = useHostChrome();
+  const { t, loading } = useVendorSnapshotsTranslations();
+  // The root is drawn even while empty: the host's chrome (direction, theme) hangs on it.
+  return (
+    <div ref={containerRef} className={styles.root} data-theme={dataTheme} data-share-invitations-root>
+      {!loading && org && (
+        // Keyed by the organization: another one is another read, from nothing.
+        <Invitations key={org.id} org={org} workspaceId={workspace?.id ?? null} t={t} container={containerRef} />
+      )}
+    </div>
+  );
+};
+
+ShareInvitations.displayName = 'ShareInvitations';
+
+/** The share without a name of its own: the gear names both when it knows them. */
+function names(share: ProjectShare, t: Text) {
+  return {
+    vendor: share.vendor_name || t('invitation_a_vendor'),
+    project: share.project_name || share.product_name || t('invitation_a_project'),
+  };
+}
+
+function Invitations({
+  org,
+  workspaceId,
+  t,
+  container,
+}: {
+  org: { id: string; name: string };
+  /** The workspace whose project list the block sits on, to read again after an accept. */
+  workspaceId: string | null;
+  t: Text;
+  container: React.RefObject<HTMLDivElement | null>;
+}) {
+  const api = apiRegistry.getService(VendorCodeApiService);
+  const cache = useQueryCache();
+  const bridge = useMfeBridge();
+  const language = useScreenLanguage();
+  const [read, setRead] = useState<ProjectShare[] | null>(null);
+  /** Not this person's to read (not an owner): nothing is drawn. */
+  const [quiet, setQuiet] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reads, setReads] = useState(0);
+  const [answers, setAnswers] = useState<Answers>({});
+  const [busy, setBusy] = useState<Readonly<Record<string, ShareAnswer>>>({});
+  /** The share whose Decline waits for the person's confirmation. */
+  const [declining, setDeclining] = useState<ProjectShare | null>(null);
+  /** Where each open invitation's project would go, by share id. */
+  const [plans, setPlans] = useState<Readonly<Record<string, PlanRead>>>({});
+  /** The share whose Accept asks where its project goes. */
+  const [placing, setPlacing] = useState<{ share: ProjectShare; plan: ShareWorkspacePlan } | null>(null);
+  /** A company project asked to open that is not there yet, by share id. */
+  const [notYet, setNotYet] = useState<Readonly<Record<string, boolean>>>({});
+  const reload = useCallback(() => setReads((n) => n + 1), []);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const list = await api.invitations({ organizationId: org.id }).fetch({ staleTime: 0 });
+        if (!live) return;
+        setQuiet(false);
+        setError(null);
+        setRead(list?.items ?? []);
+      } catch (e) {
+        if (!live) return;
+        if (notForThisPerson(e)) setQuiet(true);
+        else setError(errText(e));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [api, org.id, reads]);
+
+  // Where each open invitation's project would go: the vendor's workspace, or none yet.
+  useEffect(() => {
+    if (!read) return;
+    let live = true;
+    for (const share of read.filter((s) => s.state === 'invited')) {
+      api
+        .shareWorkspace({ shareId: share.id, organizationId: org.id })
+        .fetch({ staleTime: 0 })
+        .then((plan) => {
+          if (live) setPlans((p) => ({ ...p, [share.id]: plan ? { kind: 'read', plan } : { kind: 'failed' } }));
+        })
+        .catch(() => {
+          // Unread: Accept leaves the choice to the gear.
+          if (live) setPlans((p) => ({ ...p, [share.id]: { kind: 'failed' } }));
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [api, org.id, read]);
+
+  const accounts = useCallback(() => {
+    if (!apiRegistry.has(AccountsApiService)) apiRegistry.register(AccountsApiService);
+    return apiRegistry.getService(AccountsApiService);
+  }, []);
+
+  /** The workspace's project list, read again through the shared cache: the company's project joins it. */
+  const refreshProjects = useCallback(() => {
+    if (!workspaceId) return;
+    void cache.invalidate(accounts().getProjects({ parentId: workspaceId }));
+  }, [accounts, cache, workspaceId]);
+
+  /** The organization's workspaces, read again: an accept made one. */
+  const refreshWorkspaces = useCallback(() => {
+    void cache.invalidate(accounts().getWorkspaces({ organizationId: org.id }));
+  }, [accounts, cache, org.id]);
+
+  // While a project accepted here is being made, a run's ending may be its creation.
+  const waiting = read !== null && awaitingProject(read, answers);
+  useStudioEventRefresh(
+    (event) => waiting && isWorkRunEnding(event),
+    () => {
+      reload();
+      refreshProjects();
+    }
+  );
+
+  const answer = async (share: ProjectShare, kind: ShareAnswer, body?: AcceptShareBody) => {
+    setBusy((b) => ({ ...b, [share.id]: kind }));
+    let outcome: Answer;
+    try {
+      const answered = await api.answerShare({ shareId: share.id, organizationId: org.id, answer: kind }).fetch(body);
+      outcome =
+        kind === 'accept'
+          ? { kind: 'accepted', workspace: answered?.workspace ?? null, projectError: answered?.project_error ?? null }
+          : { kind: 'declined' };
+    } catch (e) {
+      outcome = { kind: 'refused', refusal: refusalOf(e) };
+    }
+    setAnswers((a) => ({ ...a, [share.id]: outcome }));
+    setBusy((b) => {
+      const next = { ...b };
+      delete next[share.id];
+      return next;
+    });
+    if (outcome.kind === 'accepted') {
+      refreshProjects();
+      if (outcome.workspace?.created) refreshWorkspaces();
+    }
+    reload();
+  };
+
+  /** Accept at once where the gear says, or ask first when the company has no workspace of the vendor's. */
+  const accept = (share: ProjectShare, step: AcceptStep) => {
+    if (step.kind === 'ask') setPlacing({ share, plan: step.plan });
+    else if (step.kind !== 'reading') void answer(share, 'accept');
+  };
+
+  /** The company's project lives in a workspace the share does not name: its tenant says which. */
+  const openProject = async (share: ProjectShare) => {
+    const projectId = share.linked_project_id;
+    if (!projectId) return;
+    try {
+      const project = await api.tenant({ tenantId: projectId }).fetch({ staleTime: 0 });
+      const workspace = project?.parent_id;
+      if (!workspace) throw new Error('the project has no workspace yet');
+      setNotYet((n) => ({ ...n, [share.id]: false }));
+      openPlace(bridge, { organizationId: org.id, workspaceId: workspace, projectId });
+    } catch {
+      // Not made yet: its creation run is still going.
+      setNotYet((n) => ({ ...n, [share.id]: true }));
+    }
+  };
+
+  if (quiet || (read === null && error === null)) return null;
+  const shown = read ? shownInvitations(read, answers) : [];
+  if (shown.length === 0 && error === null) return null;
+
+  const confirming = declining ? names(declining, t) : null;
+  return (
+    <>
+      <Card className={styles.card} data-share-invitations>
+        <CardHeader>
+          <CardTitle>{t('invitations_title')}</CardTitle>
+          <CardDescription>{t('invitations_about', { org: org.name })}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {error && (
+            <p role="alert" className={styles.refusal} data-invitations-unread>
+              {t('invitations_unread', { reason: error })}
+            </p>
+          )}
+          {shown.length > 0 && (
+            <ItemGroup className={styles.list} aria-label={t('invitations_title')}>
+              {shown.map((share) => {
+                const step = acceptStep(plans[share.id]);
+                return (
+                  <InvitationRow
+                    key={share.id}
+                    share={share}
+                    answer={answers[share.id]}
+                    busy={busy[share.id]}
+                    step={step}
+                    notYet={notYet[share.id] === true}
+                    language={language}
+                    org={org}
+                    t={t}
+                    onAccept={() => accept(share, step)}
+                    onDecline={() => setDeclining(share)}
+                    onOpen={() => void openProject(share)}
+                  />
+                );
+              })}
+            </ItemGroup>
+          )}
+        </CardContent>
+      </Card>
+      <AlertDialog open={declining !== null} onOpenChange={(open) => !open && setDeclining(null)}>
+        <AlertDialogContent container={container}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirming ? t('invitation_decline_title', confirming) : ''}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirming ? t('invitation_decline_body', { vendor: confirming.vendor, org: org.name }) : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-invitation-decline-confirm
+              onClick={() => {
+                const share = declining;
+                setDeclining(null);
+                if (share) void answer(share, 'decline');
+              }}
+            >
+              {t('invitation_decline')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {placing && (
+        <PlaceDialog
+          key={placing.share.id}
+          share={placing.share}
+          plan={placing.plan}
+          org={org}
+          t={t}
+          container={container}
+          onClose={() => setPlacing(null)}
+          onAccept={(body) => {
+            const share = placing.share;
+            setPlacing(null);
+            void answer(share, 'accept', body);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * Where an invitation's project goes when the company has no workspace of the
+ * vendor's: a new one, named after the vendor in the person's language and
+ * editable (marked as the vendor's, so its next projects go there too), or a
+ * workspace the company has.
+ */
+function PlaceDialog({
+  share,
+  plan,
+  org,
+  t,
+  container,
+  onClose,
+  onAccept,
+}: {
+  share: ProjectShare;
+  plan: ShareWorkspacePlan;
+  org: { id: string; name: string };
+  t: Text;
+  container: React.RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+  onAccept: (body: AcceptShareBody) => void;
+}) {
+  const { vendor, project } = names(share, t);
+  /** The workspace chosen; '' for a new one. */
+  const [where, setWhere] = useState('');
+  const [name, setName] = useState(() => t('invitation_place_default_name', { vendor }));
+  const place: Place = where ? { kind: 'existing', id: where } : { kind: 'new', name };
+  const ready = placeReady(place);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent container={container} closeLabel={t('close')}>
+        <form
+          className={styles.place}
+          data-invitation-place={share.id}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready) onAccept(acceptBody(place));
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t('invitation_place_title', { project })}</DialogTitle>
+            <DialogDescription>{t('invitation_place_about', { vendor, org: org.name })}</DialogDescription>
+          </DialogHeader>
+          <Field>
+            <FieldLabel htmlFor="vc-invitation-where">{t('invitation_place_where')}</FieldLabel>
+            <NativeSelect
+              id="vc-invitation-where"
+              value={where}
+              onChange={(e) => setWhere(e.target.value)}
+              data-invitation-place-where
+            >
+              <NativeSelectOption value="">{t('invitation_place_new')}</NativeSelectOption>
+              {plan.workspaces.map((w) => (
+                <NativeSelectOption key={w.id} value={w.id}>
+                  {w.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          {where === '' && (
+            <Field>
+              <FieldLabel htmlFor="vc-invitation-name">{t('invitation_place_name')}</FieldLabel>
+              <Input
+                id="vc-invitation-name"
+                value={name}
+                maxLength={WORKSPACE_NAME_MAX}
+                onChange={(e) => setName(e.target.value)}
+                data-invitation-place-name
+              />
+              <FieldDescription>{t('invitation_place_name_hint', { vendor })}</FieldDescription>
+            </Field>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" disabled={!ready} data-invitation-place-accept>
+              {t('invitation_accept')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function InvitationRow({
+  share,
+  answer,
+  busy,
+  step,
+  notYet,
+  language,
+  org,
+  t,
+  onAccept,
+  onDecline,
+  onOpen,
+}: {
+  share: ProjectShare;
+  answer: Answer | undefined;
+  busy: ShareAnswer | undefined;
+  /** What Accept does: where the project goes, or that it asks. */
+  step: AcceptStep;
+  notYet: boolean;
+  language: string;
+  org: { id: string; name: string };
+  t: Text;
+  onAccept: () => void;
+  onDecline: () => void;
+  onOpen: () => void;
+}) {
+  const { vendor, project } = names(share, t);
+  const parts = partsSummary(share.parts);
+  const note = projectNote(share);
+  const open = answerable(share, answer);
+  const state = shownState(share, answer);
+  const refusal = answer?.kind === 'refused' ? answer.refusal : null;
+  const refusalKey = refusal?.code ? REFUSAL_KEYS[refusal.code] : undefined;
+  const placed = workspaceNote(answer);
+  const projectError = answer?.kind === 'accepted' ? answer.projectError : null;
+  return (
+    <Item variant="outline" size="sm" data-invitation={share.id} data-invitation-state={share.state}>
+      <ItemContent>
+        <ItemTitle>{t('invitation_title', { vendor, project })}</ItemTitle>
+        <ItemDescription className={styles.meta}>
+          <span>{t('invitation_invited', { date: dayText(share.invited_at, language) })}</span>
+          {parts.repositories > 0 && (
+            <Badge variant="outline" data-invitation-part="repository">
+              {t.count('invitation_part_repositories', parts.repositories)}
+            </Badge>
+          )}
+          {parts.others.map((kind) => (
+            <Badge key={kind} variant="outline" data-invitation-part={kind}>
+              {partLabel(kind, t)}
+            </Badge>
+          ))}
+        </ItemDescription>
+        {open && step.kind === 'into' && (
+          <p className={styles.note} data-invitation-goes-to={step.workspace.id}>
+            {t('invitation_goes_to', { workspace: step.workspace.name })}
+          </p>
+        )}
+        {state === 'declined' && <p className={styles.note}>{t('invitation_declined_note', { vendor })}</p>}
+        {placed && (
+          <p className={styles.note} data-invitation-workspace={placed.key}>
+            {t(placed.key, { workspace: placed.workspace })}
+          </p>
+        )}
+        {note === 'made' && (
+          <p className={styles.note} data-invitation-project={share.linked_project_id ?? ''}>
+            {notYet ? t('invitation_project_not_yet') : t('invitation_project_made')}
+          </p>
+        )}
+        {note === 'after_version' && <p className={styles.note}>{t('invitation_project_after_version', { vendor })}</p>}
+        {note === 'not_made' && <p className={styles.note}>{t('invitation_project_not_made', { vendor })}</p>}
+        {projectError && (
+          <p role="alert" className={styles.refusal} data-invitation-project-error>
+            {t('invitation_project_failed', { reason: projectError })}
+          </p>
+        )}
+        {refusal && (
+          <p role="alert" className={styles.refusal} data-invitation-refused={refusal.code ?? ''}>
+            {refusalKey ? t(refusalKey, { org: org.name }) : refusal.text}
+          </p>
+        )}
+      </ItemContent>
+      <ItemActions className={styles.actions}>
+        {!open && (
+          <Badge variant={shareStateVariant(state)} data-invitation-badge={state}>
+            {t(`invitation_state_${state}`)}
+          </Badge>
+        )}
+        {open && (
+          <>
+            <Button
+              size="sm"
+              onClick={onAccept}
+              disabled={busy !== undefined || step.kind === 'reading'}
+              data-invitation-accept
+            >
+              {busy === 'accept' ? t('invitation_accepting') : t('invitation_accept')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={onDecline} disabled={busy !== undefined} data-invitation-decline>
+              {busy === 'decline' ? t('invitation_declining') : t('invitation_decline')}
+            </Button>
+          </>
+        )}
+        {note === 'made' && (
+          <Button size="sm" variant="outline" onClick={onOpen} data-invitation-open>
+            {t('invitation_open_project')}
+          </Button>
+        )}
+      </ItemActions>
+    </Item>
+  );
+}
+
+/** A part kind beside the repositories, in the person's language; the gear's word for one the block does not know. */
+function partLabel(kind: string, t: Text): string {
+  const key = `invitation_part_${kind}`;
+  const said = t(key);
+  return said === key || said.endsWith(`:${key}`) ? kind : said;
+}

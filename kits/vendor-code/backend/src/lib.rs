@@ -34,6 +34,9 @@
 //! again) and publishes the version, and once the company accepted and a
 //! version is published the company's "Work on vendor code" project is made
 //! with the same repositories through `studio_kit_ports::project::ProjectCreation`.
+//! Since Amendment 3 that project goes to the vendor's workspace in the
+//! company (`workspace`): the one this gear marked as the vendor's, else the
+//! one named `<vendor> — projects`, made on accept when the company has none.
 //!
 //! The company's `vendor-code` project is then made on that repository, with
 //! `vendor_repository` the source and `base_ref` the snapshot's ref
@@ -54,6 +57,7 @@ mod share_rest;
 pub mod snapshot;
 mod store;
 mod task;
+mod workspace;
 
 use std::sync::Arc;
 
@@ -110,12 +114,17 @@ inventory::submit! {
 }
 inventory::submit! { composition::ApiDomain("studio-vendor-code") }
 
-// The project shares are this gear's documents alone: the PDP refuses anybody
-// else's write, and the records port answers the gear only for these.
+// The project shares, and the mark of a vendor's workspace in a company, are
+// this gear's documents alone: the PDP refuses anybody else's write, and the
+// records port answers the gear only for these.
 inventory::submit! {
     access::GearHeldMetadata {
         gear: "studio-vendor-code",
-        type_ids: &[share::SHARES_METADATA_TYPE, share::ARTIFACTS_METADATA_TYPE],
+        type_ids: &[
+            share::SHARES_METADATA_TYPE,
+            share::ARTIFACTS_METADATA_TYPE,
+            workspace::ORIGIN_METADATA_TYPE,
+        ],
     }
 }
 

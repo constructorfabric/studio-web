@@ -103,6 +103,7 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0091](0091-testing-is-a-kit-and-tests-run-on-ci-or-in-studios-pods.md) | Testing is a kit, and tests run on CI or in Studio's pods | proposed | 2026-12-16 |
 | [0092](0092-the-core-guarantees-the-audit-and-the-audit-kit-keeps-it.md) | The core guarantees the audit, and the `audit` kit keeps, reads and exports it | accepted | 2026-12-17 |
 | [0093](0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md) | The IDE is a micro-frontend in the portal's document, not a frame | proposed | 2026-12-18 |
+| [0094](0094-an-outside-client-drives-the-sessions-agent-through-studio.md) | An outside client drives the session's coding agent through Studio: ADR-0082's agent runs, extended to OpenCode, conversations, a stream and approvals, Construct Browser's chat first | proposed | 2026-12-18 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites

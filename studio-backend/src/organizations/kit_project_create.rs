@@ -5,8 +5,9 @@
 //!
 //! It is the same creation run a person's request queues
 //! (`project_create`, `organizations.project_create`), with a plan the kit
-//! decided: the project in the organization's first workspace, under the id
-//! the kit chose. Every step of that run checks what is there before it
+//! decided: the project in the organization's first workspace, or the one
+//! the kit chose (`ensure_project_in`: the vendor's workspace in the company,
+//! ADR-0086 Amendment 3), under the id the kit chose. Every step of that run checks what is there before it
 //! writes, so a plan asked again under the same id brings the project made
 //! before up to it (its sources and kits added, its fields set) instead of
 //! making a second one.
@@ -97,24 +98,23 @@ pub fn idempotency_key(plan: &Plan) -> String {
     format!("{TASK_TYPE}:kit:{}:{short}", plan.project_id)
 }
 
-#[async_trait]
-impl ProjectCreation for KitProjectCreation {
-    async fn ensure_project(&self, p: NewProject) -> anyhow::Result<Uuid> {
-        let ctx = service_ctx(p.organization_id).map_err(|e| anyhow::anyhow!("{}", e.text()))?;
-        let workspaces = children_of(
-            self.am.as_ref(),
-            &ctx,
-            p.organization_id,
-            WORKSPACE_TENANT_TYPE,
+impl KitProjectCreation {
+    /// The organization's workspaces, read as the service.
+    async fn workspaces(&self, org: Uuid) -> anyhow::Result<Vec<Uuid>> {
+        let ctx = service_ctx(org).map_err(|e| anyhow::anyhow!("{}", e.text()))?;
+        Ok(
+            children_of(self.am.as_ref(), &ctx, org, WORKSPACE_TENANT_TYPE)
+                .await?
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect(),
         )
-        .await?;
-        let Some((workspace, _)) = workspaces.first() else {
-            anyhow::bail!(
-                "the organization {} has no workspace to create the project in",
-                p.organization_id
-            );
-        };
-        let plan = plan_of(&p, *workspace);
+    }
+
+    /// Queue the creation run of `p` in `workspace`: one run per plan.
+    async fn queue(&self, p: NewProject, workspace: Uuid) -> anyhow::Result<Uuid> {
+        let ctx = service_ctx(p.organization_id).map_err(|e| anyhow::anyhow!("{}", e.text()))?;
+        let plan = plan_of(&p, workspace);
         let key = idempotency_key(&plan);
         let project = plan.project_id.to_string();
         let payload: Value = serde_json::to_value(&plan)?;
@@ -138,6 +138,33 @@ impl ProjectCreation for KitProjectCreation {
                 },
             )
             .await
+    }
+}
+
+#[async_trait]
+impl ProjectCreation for KitProjectCreation {
+    async fn ensure_project(&self, p: NewProject) -> anyhow::Result<Uuid> {
+        let Some(workspace) = self.workspaces(p.organization_id).await?.first().copied() else {
+            anyhow::bail!(
+                "the organization {} has no workspace to create the project in",
+                p.organization_id
+            );
+        };
+        self.queue(p, workspace).await
+    }
+
+    async fn ensure_project_in(&self, p: NewProject, workspace: Uuid) -> anyhow::Result<Uuid> {
+        if !self
+            .workspaces(p.organization_id)
+            .await?
+            .contains(&workspace)
+        {
+            anyhow::bail!(
+                "{workspace} is no workspace of the organization {}",
+                p.organization_id
+            );
+        }
+        self.queue(p, workspace).await
     }
 }
 
