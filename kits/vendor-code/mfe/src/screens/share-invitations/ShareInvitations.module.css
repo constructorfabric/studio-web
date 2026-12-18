@@ -50,3 +50,10 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
+/* The Accept dialog's form: its fields one under another. */
+.place {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

@@ -135,6 +135,39 @@ export interface ProjectShare {
   private: boolean;
   product_name?: string | null;
   newest_version?: ShareVersion | null;
+  /** The company's workspace its project goes to, chosen on accept (company side; ADR-0086 Amendment 3). */
+  company_workspace_id?: string | null;
+  /** The accept's answer only: that workspace, and whether the accept made it. */
+  workspace?: ShareWorkspace | null;
+  /** The accept's answer only: why the company's project was not made now. */
+  project_error?: string | null;
+}
+
+/**
+ * `ProjectShareWorkspaceDto`: a workspace of the company organization, and
+ * how it is the vendor's (`marker`: it carries the vendor's mark; `name`: the
+ * name asked for; `choice`: chosen by id).
+ */
+export interface ShareWorkspace {
+  id: string;
+  name: string;
+  found_by?: 'marker' | 'name' | 'choice' | null;
+  created: boolean;
+}
+
+/** `ProjectShareWorkspacePlanDto`: where an invitation's project would go if accepted now. */
+export interface ShareWorkspacePlan {
+  /** The vendor's workspace, when the company has one. */
+  workspace?: ShareWorkspace | null;
+  /** The name accepting without a choice gives a new one: `<vendor> — projects`, in English. */
+  default_name: string;
+  workspaces: ShareWorkspace[];
+}
+
+/** Where an accepted share's project goes: another workspace by id, or the one of a name. Neither: the vendor's. */
+export interface AcceptShareBody {
+  workspace_id?: string;
+  workspace_name?: string;
 }
 
 export interface ProjectShareList {

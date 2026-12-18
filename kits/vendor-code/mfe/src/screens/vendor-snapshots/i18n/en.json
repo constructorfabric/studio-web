@@ -129,7 +129,7 @@
   "sharing": "Sharing…",
   "shared_version": "Version {number} is being published to {company}.",
   "invitations_title": "Invitations from vendors",
-  "invitations_about": "Vendors share these projects with {org}. Accept one and Studio makes a \"Work on vendor code\" project here, with copies of its repositories in the organization's Git space; decline it and the vendor sees that you did.",
+  "invitations_about": "Vendors share these projects with {org}. Accept one and Studio makes a \"Work on vendor code\" project in the vendor's workspace, with copies of its repositories in the organization's Git space; decline it and the vendor sees that you did.",
   "invitations_unread": "The invitations could not be read: {reason}",
   "invitation_a_vendor": "A vendor",
   "invitation_a_project": "a project",
@@ -157,5 +157,16 @@
   "invitation_project_not_made": "Your project is not made yet: Studio makes it with the next version {vendor} publishes.",
   "invitation_refused_not_owner": "Only an owner of {org} can answer a vendor's invitation.",
   "invitation_refused_answered": "This invitation was answered already.",
-  "invitation_refused_revoked": "The vendor revoked this share."
+  "invitation_refused_revoked": "The vendor revoked this share.",
+  "invitation_goes_to": "Goes to the workspace {workspace}.",
+  "invitation_place_title": "Where should {project} go?",
+  "invitation_place_about": "{org} has no workspace for {vendor}'s projects yet. Make one, or put the project in a workspace you have.",
+  "invitation_place_where": "Workspace",
+  "invitation_place_new": "A new workspace",
+  "invitation_place_name": "Name of the new workspace",
+  "invitation_place_default_name": "{vendor} — projects",
+  "invitation_place_name_hint": "{vendor}'s next shared projects go to it too, even after you rename it.",
+  "invitation_workspace_made": "The project goes to the new workspace {workspace}.",
+  "invitation_workspace_used": "The project goes to the workspace {workspace}.",
+  "invitation_project_failed": "The project was not made: {reason}"
 }

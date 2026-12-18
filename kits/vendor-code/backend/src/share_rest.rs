@@ -10,6 +10,10 @@
 //! it, the company's when it received it. The company's answer names the
 //! vendor, the project's name, the parts' kinds and what each published
 //! version copied -- nothing else of the vendor's project.
+//!
+//! Accepting places the company's project in the vendor's workspace in the
+//! company (ADR-0086 Amendment 3): `GET …/shares/{id}/workspace` says where
+//! it would go, and `POST …/accept` takes an optional choice of another.
 
 use std::sync::Arc;
 
@@ -34,11 +38,14 @@ use studio_kit_ports::tasks::{TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 use super::artifacts::CallerArtifacts;
 use super::rest::{License, State, VendorCodeError};
-use super::service::{Denied, NOT_A_VENDOR, NOT_AN_OWNER, Ports, Seen, SharePlan, ShareProject};
+use super::service::{
+    Accepted, Denied, NOT_A_VENDOR, NOT_AN_OWNER, Ports, Seen, SharePlan, ShareProject,
+};
 use super::share::{
     CopiedPart, PartKind, ProjectShare, RepositoryChoice, RepositoryPart, RepositoryTarget,
     SharePart, ShareVersion, VersionState, target_name,
 };
+use super::workspace::{AmWorkspaces, CompanyWorkspaces, Placed, WorkspaceChoice, WorkspacePlan};
 
 fn unavailable(why: impl Into<String>) -> CanonicalError {
     CanonicalError::service_unavailable()
@@ -92,6 +99,10 @@ fn ports(st: &State, headers: &HeaderMap) -> Result<Ports, CanonicalError> {
             .ok(),
         configs: hub.get::<dyn ProjectConfigs>().ok(),
         creation: hub.get::<dyn ProjectCreation>().ok(),
+        workspaces: hub
+            .get::<dyn account_management_sdk::AccountManagementClient>()
+            .ok()
+            .map(|am| Arc::new(AmWorkspaces(am)) as Arc<dyn CompanyWorkspaces>),
     })
 }
 
@@ -152,6 +163,50 @@ pub struct ProjectShareStartRequest {
 #[toolkit_macros::api_dto(request)]
 pub struct ProjectShareSelectRequest {
     pub parts: Vec<ProjectSharePartRequest>,
+}
+
+/// Where an accepted share's company project goes (ADR-0086 Amendment 3).
+/// Neither: the vendor's workspace, made as `<vendor> — projects` when the
+/// company has none.
+#[derive(Debug, Default)]
+#[toolkit_macros::api_dto(request)]
+pub struct ProjectShareAcceptRequest {
+    /// A workspace of the company organization.
+    pub workspace_id: Option<Uuid>,
+    /// The workspace of this name, made (and marked as the vendor's) when
+    /// the company has none by it.
+    pub workspace_name: Option<String>,
+}
+
+impl ProjectShareAcceptRequest {
+    fn choice(self) -> Result<WorkspaceChoice, CanonicalError> {
+        let name = self
+            .workspace_name
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty());
+        match (self.workspace_id, name) {
+            (Some(_), Some(_)) => Err(refusal(Denied::Invalid {
+                field: "workspace_name".to_owned(),
+                why: "name a workspace or choose one, not both".to_owned(),
+            })),
+            (Some(id), None) => Ok(WorkspaceChoice::Existing(id)),
+            (None, Some(name)) => Ok(WorkspaceChoice::Named(name)),
+            (None, None) => Ok(WorkspaceChoice::Vendors),
+        }
+    }
+}
+
+/// The accept's body, which old callers leave out: none, or an empty one,
+/// is the default choice.
+fn accept_request(body: &[u8]) -> Result<ProjectShareAcceptRequest, CanonicalError> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(ProjectShareAcceptRequest::default());
+    }
+    serde_json::from_slice(body).map_err(|e| {
+        VendorCodeError::invalid_argument()
+            .with_field_violation("body", e.to_string(), "INVALID")
+            .create()
+    })
 }
 
 fn parts_of(parts: Vec<ProjectSharePartRequest>) -> Result<Vec<SharePart>, CanonicalError> {
@@ -243,6 +298,85 @@ pub struct ProjectShareDto {
     /// The newest version, whatever its state (the company's side: the
     /// newest published).
     pub newest_version: Option<ProjectShareVersionDto>,
+    /// The company's workspace its project goes to, chosen on accept
+    /// (company side only; absent for a share accepted before ADR-0086
+    /// Amendment 3, whose project went to the company's first workspace).
+    pub company_workspace_id: Option<String>,
+    /// The accept's answer only: that workspace by name, and how it was
+    /// found or whether this accept made it.
+    pub workspace: Option<ProjectShareWorkspaceDto>,
+    /// The accept's answer only: why the company's project, asked for now,
+    /// was not made. The share stays accepted; the next version asks again.
+    pub project_error: Option<String>,
+}
+
+/// A workspace of the company organization, as the vendor's share sees it.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareWorkspaceDto {
+    pub id: String,
+    pub name: String,
+    /// How it is the vendor's: `marker` (it carries the vendor's mark),
+    /// `name` (no mark, the name asked for), `choice` (chosen by id); absent
+    /// for one the accept made, or not the vendor's.
+    pub found_by: Option<String>,
+    /// Made by this accept.
+    pub created: bool,
+}
+
+/// Where an invitation's company project would go if accepted now.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct ProjectShareWorkspacePlanDto {
+    /// The vendor's workspace, when the company has one: accepting without
+    /// a choice puts the project there.
+    pub workspace: Option<ProjectShareWorkspaceDto>,
+    /// What accepting without a choice names the workspace it makes when
+    /// the company has none: `<vendor> — projects`.
+    pub default_name: String,
+    /// The company's workspaces, to choose another (`workspace_id`); the
+    /// vendor's among them carries its `found_by`.
+    pub workspaces: Vec<ProjectShareWorkspaceDto>,
+}
+
+fn placed_dto(p: &Placed) -> ProjectShareWorkspaceDto {
+    ProjectShareWorkspaceDto {
+        id: p.id.to_string(),
+        name: p.name.clone(),
+        found_by: p.found_by.map(|f| f.as_str().to_owned()),
+        created: p.created,
+    }
+}
+
+fn workspace_plan_dto(plan: &WorkspacePlan) -> ProjectShareWorkspacePlanDto {
+    ProjectShareWorkspacePlanDto {
+        workspace: plan.vendors.as_ref().map(placed_dto),
+        default_name: plan.default_name.clone(),
+        workspaces: plan
+            .workspaces
+            .iter()
+            .map(|w| {
+                let vendors = plan.vendors.as_ref().filter(|v| v.id == w.id);
+                ProjectShareWorkspaceDto {
+                    id: w.id.to_string(),
+                    name: w.name.clone(),
+                    found_by: vendors
+                        .and_then(|v| v.found_by)
+                        .map(|f| f.as_str().to_owned()),
+                    created: false,
+                }
+            })
+            .collect(),
+    }
+}
+
+/// The accept's answer: the share, the workspace its project goes to, and
+/// why the project was not made now when it was not.
+fn accepted_dto(a: &Accepted) -> ProjectShareDto {
+    let mut dto = share_dto(&a.share, Seen::Company);
+    dto.workspace = a.workspace.as_ref().map(placed_dto);
+    dto.project_error = a.project_error.clone();
+    dto
 }
 
 /// Shares, newest first.
@@ -383,6 +517,12 @@ pub fn share_dto(s: &ProjectShare, seen: Seen) -> ProjectShareDto {
             .filter(|v| seen == Seen::Vendor || v.state == VersionState::Published)
             .max_by_key(|v| v.number)
             .map(|v| version_dto(v, seen)),
+        company_workspace_id: s
+            .company_workspace_id
+            .filter(|_| seen == Seen::Company)
+            .map(id),
+        workspace: None,
+        project_error: None,
     }
 }
 
@@ -573,12 +713,28 @@ async fn accept_share(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Query(q): Query<OrgQuery>,
+    body: axum::body::Bytes,
 ) -> ApiResult<JsonBody<ProjectShareDto>> {
-    let share = ports(&st, &headers)?
-        .answer(&ctx, id, q.organization_id, true)
+    let choice = accept_request(&body)?.choice()?;
+    let accepted = ports(&st, &headers)?
+        .accept(&ctx, id, q.organization_id, choice)
         .await
         .map_err(refusal)?;
-    Ok(Json(share_dto(&share, Seen::Company)))
+    Ok(Json(accepted_dto(&accepted)))
+}
+
+async fn share_workspace(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(q): Query<OrgQuery>,
+) -> ApiResult<JsonBody<ProjectShareWorkspacePlanDto>> {
+    let plan = ports(&st, &headers)?
+        .workspace_plan(&ctx, id, q.organization_id)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(workspace_plan_dto(&plan)))
 }
 
 async fn decline_share(
@@ -1101,13 +1257,52 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .error_503(openapi)
         .register(router, openapi);
 
+    let router = OperationBuilder::get("/studio-vendor-code/v1/shares/{share_id}/workspace")
+        .operation_id("studio_vendor_code.get_share_workspace")
+        .summary("Where an invitation's company project would go")
+        .description(
+            "Where the company's \"Work on vendor code\" project of share `share_id` would go if \
+             accepted now (ADR-0086 Amendment 3): the vendor's workspace in the company when it \
+             has one (`workspace`: the one marked as the vendor's, else the unmarked one named \
+             `default_name`, compared without case), the name a new one gets by default \
+             (`<vendor> — projects`), and the company's workspaces to choose another. An owner \
+             of the company organization's (403 `NOT_AN_OWNER` for anybody else).",
+        )
+        .tag("StudioVendorCode")
+        .authenticated()
+        .require_license_features::<License>([])
+        .path_param("share_id", "The share")
+        .query_param("organization_id", false, ORG_PARAM)
+        .handler(share_workspace)
+        .json_response_with_schema::<ProjectShareWorkspacePlanDto>(
+            openapi,
+            StatusCode::OK,
+            "Where the project would go",
+        )
+        .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
+        .error_500(openapi)
+        .error_503(openapi)
+        .register(router, openapi);
+
     let router = OperationBuilder::post("/studio-vendor-code/v1/shares/{share_id}/accept")
         .operation_id("studio_vendor_code.accept_share")
         .summary("Accept a project share, as an owner of the company organization")
         .description(
             "An owner of the company organization accepts an invited share (403 `NOT_AN_OWNER` \
-             for anybody else; 400 `SHARE_ANSWERED` or `SHARE_REVOKED` once it was answered or revoked). The linked \"Work on vendor \
-             code\" project is made by the company side's step (#1216). \
+             for anybody else; 400 `SHARE_ANSWERED` or `SHARE_REVOKED` once it was answered or \
+             revoked). The company's \"Work on vendor code\" project goes to the vendor's \
+             workspace in the company (ADR-0086 Amendment 3): without a body, the one \
+             `GET …/workspace` names, made as `<vendor> — projects` and marked as the vendor's \
+             when the company has none; `workspace_id` puts it in another workspace of the \
+             company, `workspace_name` in the workspace of that name (made and marked when the \
+             company has none by it). The workspace is found or made before the share changes: \
+             400 on `workspace_id` or `workspace_name` when it cannot be, and the share stays \
+             invited. With a version published the project is asked for at once; the answer is \
+             the share after that (`linked_project_id`), `workspace` (where it goes, \
+             `created` when this accept made it) and `project_error` when the project was not \
+             made now (the share stays accepted; the next version asks again). \
              503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
              keep the step (ADR-0092): nothing changed.",
         )
@@ -1116,6 +1311,11 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .require_license_features::<License>([])
         .path_param("share_id", "The share")
         .query_param("organization_id", false, ORG_PARAM)
+        .json_request::<ProjectShareAcceptRequest>(
+            openapi,
+            "Where the company's project goes; optional",
+        )
+        .request_optional()
         .handler(accept_share)
         .json_response_with_schema::<ProjectShareDto>(openapi, StatusCode::OK, "The share")
         .error_400(openapi)

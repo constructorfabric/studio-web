@@ -59,6 +59,7 @@ studio-vendor-code project_share_publish
 studio-vendor-code project_share_versions
 studio-vendor-code project_share_revoke
 studio-vendor-code project_share_invitations
+studio-vendor-code project_share_workspace
 studio-vendor-code project_share_accept
 studio-vendor-code project_share_decline
 studio-organizations project_status

@@ -627,6 +627,11 @@ pub struct ProjectShare {
     pub linked_run_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_version: Option<u32>,
+    /// The company's workspace its project goes to, chosen when the share
+    /// was accepted (ADR-0086 Amendment 3); the company's first workspace
+    /// when absent (a share accepted before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company_workspace_id: Option<Uuid>,
 }
 
 fn yes() -> bool {
@@ -720,6 +725,7 @@ impl ProjectShare {
             product_name: None,
             linked_run_id: None,
             linked_version: None,
+            company_workspace_id: None,
         }
     }
 

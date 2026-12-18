@@ -5779,6 +5779,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-vendor-code/v1/shares/{share_id}/workspace",
+      "operation_id": "studio_vendor_code.get_share_workspace",
+      "tag": "StudioVendorCode",
+      "summary": "Where an invitation's company project would go",
+      "authenticated": true,
+      "responses": [
+        "ProjectShareWorkspacePlanDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-vendor-code/v1/snapshots",
       "operation_id": "studio_vendor_code.list_snapshots",
       "tag": "StudioVendorCode",
@@ -9502,6 +9519,7 @@
       "tag": "StudioVendorCode",
       "summary": "Accept a project share, as an owner of the company organization",
       "authenticated": true,
+      "request": "ProjectShareAcceptRequest",
       "responses": [
         "ProjectShareDto"
       ],

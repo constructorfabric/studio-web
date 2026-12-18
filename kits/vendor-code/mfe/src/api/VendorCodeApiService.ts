@@ -35,6 +35,7 @@ import {
   type Tenant,
 } from '@constructor-studio/mfe-shared';
 import type {
+  AcceptShareBody,
   MembershipList,
   ProjectShare,
   ProjectShareList,
@@ -42,6 +43,7 @@ import type {
   ShareProjectAccepted,
   ShareProjectBody,
   SharePlan,
+  ShareWorkspacePlan,
   SnapshotAccepted,
   VendorSnapshotList,
 } from './types';
@@ -111,6 +113,13 @@ export function answerPath({
   answer: ShareAnswer;
 }): string {
   return `/studio-vendor-code/v1/shares/${encodeURIComponent(shareId)}/${answer}?${new URLSearchParams({
+    organization_id: organizationId,
+  }).toString()}`;
+}
+
+/** Where an invitation's company project would go if accepted now (ADR-0086 Amendment 3). */
+export function shareWorkspacePath({ shareId, organizationId }: { shareId: string; organizationId: string }): string {
+  return `/studio-vendor-code/v1/shares/${encodeURIComponent(shareId)}/workspace?${new URLSearchParams({
     organization_id: organizationId,
   }).toString()}`;
 }
@@ -211,12 +220,28 @@ export class VendorCodeApiService extends BaseApiService {
   );
 
   /**
+   * Where an invitation's company project would go if accepted now: the
+   * vendor's workspace when the company has one, and the company's
+   * workspaces (`project_share_workspace`). Read with `staleTime: 0`.
+   */
+  readonly shareWorkspace = this.protocol(RestEndpointProtocol).queryWith<
+    ShareWorkspacePlan,
+    { shareId: string; organizationId: string }
+  >(shareWorkspacePath);
+
+  /**
    * Accept or decline a share, as an owner of the company organization: the
    * same call as the `project_share_accept` and `project_share_decline` MCP
-   * tools. The answer is the share as the company sees it.
+   * tools. An accept may say where the company's project goes
+   * ({@link AcceptShareBody}); without it, the vendor's workspace. The answer
+   * is the share as the company sees it, with the accept's `workspace` and
+   * `project_error`.
    */
   answerShare(params: { shareId: string; organizationId: string; answer: ShareAnswer }) {
-    return this.protocol(RestEndpointProtocol).mutation<ProjectShare, void>('POST', answerPath(params));
+    return this.protocol(RestEndpointProtocol).mutation<ProjectShare, AcceptShareBody | void>(
+      'POST',
+      answerPath(params)
+    );
   }
 
   /** The organizations the caller is a member of. */

@@ -129,7 +129,7 @@
   "sharing": "Отправка…",
   "shared_version": "Версия {number} публикуется для {company}.",
   "invitations_title": "Приглашения от вендоров",
-  "invitations_about": "Вендоры делятся этими проектами с {org}. Примите приглашение — и Studio создаст здесь проект «Работа с кодом вендора» с копиями его репозиториев в Git-пространстве организации; отклоните — и вендор это увидит.",
+  "invitations_about": "Вендоры делятся этими проектами с {org}. Примите приглашение — и Studio создаст проект «Работа с кодом вендора» в воркспейсе этого вендора, с копиями его репозиториев в Git-пространстве организации; отклоните — и вендор это увидит.",
   "invitations_unread": "Не удалось прочитать приглашения: {reason}",
   "invitation_a_vendor": "Вендор",
   "invitation_a_project": "проект",
@@ -158,5 +158,16 @@
   "invitation_project_not_made": "Ваш проект ещё не создан: Studio создаст его со следующей версией, которую опубликует {vendor}.",
   "invitation_refused_not_owner": "Ответить на приглашение вендора может только владелец {org}.",
   "invitation_refused_answered": "На это приглашение уже ответили.",
-  "invitation_refused_revoked": "Вендор отозвал это приглашение."
+  "invitation_refused_revoked": "Вендор отозвал это приглашение.",
+  "invitation_goes_to": "Попадёт в воркспейс «{workspace}».",
+  "invitation_place_title": "Куда поместить {project}?",
+  "invitation_place_about": "В {org} ещё нет воркспейса для проектов {vendor}. Создайте его или выберите воркспейс, который уже есть.",
+  "invitation_place_where": "Воркспейс",
+  "invitation_place_new": "Новый воркспейс",
+  "invitation_place_name": "Название нового воркспейса",
+  "invitation_place_default_name": "{vendor} — проекты",
+  "invitation_place_name_hint": "Следующие проекты {vendor} тоже попадут сюда, даже если вы переименуете воркспейс.",
+  "invitation_workspace_made": "Проект попадёт в новый воркспейс «{workspace}».",
+  "invitation_workspace_used": "Проект попадёт в воркспейс «{workspace}».",
+  "invitation_project_failed": "Проект не создан: {reason}"
 }

@@ -1,10 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectShare } from '../../api/types';
+import type { AcceptShareBody, ProjectShare, ShareWorkspacePlan } from '../../api/types';
 
 const { service, accounts, cache, bridge, openPlace, live, invitations } = vi.hoisted(() => ({
   service: {} as Record<string, unknown>,
-  accounts: { getProjects: (p: { parentId: string }) => ({ key: ['projects', p.parentId] }) },
+  accounts: {
+    getProjects: (p: { parentId: string }) => ({ key: ['projects', p.parentId] }),
+    getWorkspaces: (p: { organizationId: string }) => ({ key: ['workspaces', p.organizationId] }),
+  },
   cache: { invalidate: vi.fn(() => Promise.resolve()) },
   bridge: { id: 'bridge' },
   openPlace: vi.fn(),
@@ -63,28 +66,56 @@ const invited: ProjectShare = {
 const refusal = (status: number, data: unknown) =>
   Object.assign(new Error('Request failed'), { response: { status, data } });
 
+const vendorsWorkspace = { id: 'ws-acme', name: 'Acme — projects', found_by: 'marker' as const, created: false };
+const withVendors: ShareWorkspacePlan = {
+  workspace: vendorsWorkspace,
+  default_name: 'Acme — projects',
+  workspaces: [{ id: 'ws-1', name: 'Main', created: false }, vendorsWorkspace],
+};
+const withoutVendors: ShareWorkspacePlan = {
+  workspace: null,
+  default_name: 'Acme — projects',
+  workspaces: [{ id: 'ws-1', name: 'Main', created: false }],
+};
+
 const answered: Array<{ shareId: string; organizationId: string; answer: string }> = [];
-let answerWith: (answer: string) => Promise<unknown>;
+const bodies: Array<AcceptShareBody | undefined> = [];
+let answerWith: (answer: string, body?: AcceptShareBody) => Promise<unknown>;
+let plan: ShareWorkspacePlan | Error;
 
 beforeEach(() => {
   answered.length = 0;
+  bodies.length = 0;
+  plan = withVendors;
   cache.invalidate.mockClear();
   openPlace.mockClear();
   invitations.value = [invited];
   service.invitations = () => ({
     fetch: () => (invitations.value instanceof Error ? Promise.reject(invitations.value) : Promise.resolve({ items: invitations.value, total: 1 })),
   });
-  answerWith = (answer) => {
+  answerWith = (answer, body) => {
     const state = answer === 'accept' ? 'accepted' : 'declined';
     const linked = answer === 'accept' ? { linked_project_id: 'cp1', linked_version: 1 } : {};
     invitations.value = [{ ...invited, state, ...linked }];
-    return Promise.resolve({ ...invited, state });
+    const workspace =
+      answer !== 'accept'
+        ? null
+        : body?.workspace_name
+          ? { id: 'ws-new', name: body.workspace_name, created: true }
+          : body?.workspace_id
+            ? { id: body.workspace_id, name: 'Main', found_by: 'choice', created: false }
+            : vendorsWorkspace;
+    return Promise.resolve({ ...invited, state, ...linked, workspace, project_error: null });
   };
   service.answerShare = (p: { shareId: string; organizationId: string; answer: string }) => ({
-    fetch: () => {
+    fetch: (body?: AcceptShareBody) => {
       answered.push(p);
-      return answerWith(p.answer);
+      bodies.push(body);
+      return answerWith(p.answer, body);
     },
+  });
+  service.shareWorkspace = () => ({
+    fetch: () => (plan instanceof Error ? Promise.reject(plan) : Promise.resolve(plan)),
   });
   service.tenant = ({ tenantId }: { tenantId: string }) => ({
     fetch: () => Promise.resolve({ id: tenantId, name: 'Shop', parent_id: 'ws-1' }),
@@ -94,6 +125,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const row = () => document.querySelector('[data-invitation="s1"]') as HTMLElement;
+const acceptButton = () => row().querySelector('[data-invitation-accept]') as HTMLButtonElement;
+
+/** The row is drawn and its plan read: Accept waits for where the project goes. */
+async function ready() {
+  await waitFor(() => expect(row()).not.toBeNull());
+  await waitFor(() => expect(acceptButton().disabled).toBe(false));
+}
 
 describe('Invitations from vendors', () => {
   it('lists an invitation waiting for an answer: the vendor, the project, what it offers and when', async () => {
@@ -128,12 +166,14 @@ describe('Invitations from vendors', () => {
 
   it('accepts: the answer goes to the gear, the list is read again, and the company project shows with a way to open it', async () => {
     render(<ShareInvitations />);
-    await waitFor(() => expect(row()).not.toBeNull());
+    await ready();
 
-    fireEvent.click(row().querySelector('[data-invitation-accept]') as HTMLElement);
+    fireEvent.click(acceptButton());
 
     await waitFor(() => expect(row().querySelector('[data-invitation-badge="accepted"]')).not.toBeNull());
     expect(answered).toEqual([{ shareId: 's1', organizationId: 'company', answer: 'accept' }]);
+    // Into the vendor's workspace the gear named: no choice sent.
+    expect(bodies).toEqual([undefined]);
     // The workspace's project list is read again: the company's project joins it.
     expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-1'] });
     await waitFor(() => expect(row().querySelector('[data-invitation-open]')).not.toBeNull());
@@ -147,11 +187,11 @@ describe('Invitations from vendors', () => {
 
   it('reads the list and the projects again when a run ends while the company project is being made', async () => {
     render(<ShareInvitations />);
-    await waitFor(() => expect(row()).not.toBeNull());
+    await ready();
     const runEnding = { seq: 1, kind: 'task.succeeded', subject_type: 'task_run', subject_id: 'r1', payload: { state: 'succeeded', task_type: 'organizations.project_create' } };
     expect(live.matches?.(runEnding)).toBe(false);
 
-    fireEvent.click(row().querySelector('[data-invitation-accept]') as HTMLElement);
+    fireEvent.click(acceptButton());
     await waitFor(() => expect(row().querySelector('[data-invitation-open]')).not.toBeNull());
     expect(live.matches?.(runEnding)).toBe(true);
 
@@ -164,8 +204,8 @@ describe('Invitations from vendors', () => {
     // Its creation run has not made the project's tenant yet.
     service.tenant = () => ({ fetch: () => Promise.reject(refusal(404, {})) });
     render(<ShareInvitations />);
-    await waitFor(() => expect(row()).not.toBeNull());
-    fireEvent.click(row().querySelector('[data-invitation-accept]') as HTMLElement);
+    await ready();
+    fireEvent.click(acceptButton());
     await waitFor(() => expect(row().querySelector('[data-invitation-open]')).not.toBeNull());
 
     fireEvent.click(row().querySelector('[data-invitation-open]') as HTMLElement);
@@ -202,9 +242,9 @@ describe('Invitations from vendors', () => {
       );
     };
     render(<ShareInvitations />);
-    await waitFor(() => expect(row()).not.toBeNull());
+    await ready();
 
-    fireEvent.click(row().querySelector('[data-invitation-accept]') as HTMLElement);
+    fireEvent.click(acceptButton());
 
     await waitFor(() => expect(row().querySelector('[data-invitation-refused="SHARE_REVOKED"]')).not.toBeNull());
     expect(row().querySelector('[data-invitation-refused]')?.textContent).toContain('invitation_refused_revoked');
@@ -215,11 +255,108 @@ describe('Invitations from vendors', () => {
   it("shows the gear's own words for a refusal it does not know, and lets the person try again", async () => {
     answerWith = () => Promise.reject(refusal(503, { detail: 'AUDIT_UNAVAILABLE: nothing changed' }));
     render(<ShareInvitations />);
-    await waitFor(() => expect(row()).not.toBeNull());
+    await ready();
 
-    fireEvent.click(row().querySelector('[data-invitation-accept]') as HTMLElement);
+    fireEvent.click(acceptButton());
 
     await waitFor(() => expect(row().querySelector('[data-invitation-refused]')?.textContent).toBe('AUDIT_UNAVAILABLE: nothing changed'));
     expect(row().querySelector('[data-invitation-accept]')).not.toBeNull();
+  });
+});
+
+describe("where the company's project goes", () => {
+  it("says the vendor's workspace when the company has one, and accepts into it at once", async () => {
+    render(<ShareInvitations />);
+    await ready();
+
+    expect(row().querySelector('[data-invitation-goes-to="ws-acme"]')?.textContent).toBe(
+      'invitation_goes_to {"workspace":"Acme — projects"}'
+    );
+    fireEvent.click(acceptButton());
+
+    await waitFor(() => expect(row().querySelector('[data-invitation-workspace="invitation_workspace_used"]')).not.toBeNull());
+    expect(bodies).toEqual([undefined]);
+    expect(document.querySelector('[data-invitation-place]')).toBeNull();
+    // No workspace was made: the organization's list stands.
+    expect(cache.invalidate).not.toHaveBeenCalledWith({ key: ['workspaces', 'company'] });
+  });
+
+  it('asks first when the company has none: a new workspace named after the vendor, editable', async () => {
+    plan = withoutVendors;
+    render(<ShareInvitations />);
+    await ready();
+    expect(row().querySelector('[data-invitation-goes-to]')).toBeNull();
+
+    fireEvent.click(acceptButton());
+    await waitFor(() => expect(document.querySelector('[data-invitation-place="s1"]')).not.toBeNull());
+    expect(answered).toEqual([]);
+    const name = document.querySelector('[data-invitation-place-name]') as HTMLInputElement;
+    // The default name in the person's language.
+    expect(name.value).toBe('invitation_place_default_name {"vendor":"Acme"}');
+    fireEvent.change(name, { target: { value: '  Acme work ' } });
+    fireEvent.submit(document.querySelector('[data-invitation-place="s1"]') as HTMLElement);
+
+    await waitFor(() => expect(row().querySelector('[data-invitation-workspace="invitation_workspace_made"]')).not.toBeNull());
+    expect(bodies).toEqual([{ workspace_name: 'Acme work' }]);
+    // The new workspace joins the organization's list, and the project the workspace's.
+    expect(cache.invalidate).toHaveBeenCalledWith({ key: ['workspaces', 'company'] });
+    expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-1'] });
+  });
+
+  it('puts the project in a workspace the company has, when the person picks one', async () => {
+    plan = withoutVendors;
+    render(<ShareInvitations />);
+    await ready();
+    fireEvent.click(acceptButton());
+    await waitFor(() => expect(document.querySelector('[data-invitation-place="s1"]')).not.toBeNull());
+
+    fireEvent.change(document.querySelector('[data-invitation-place-where]') as HTMLSelectElement, {
+      target: { value: 'ws-1' },
+    });
+    expect(document.querySelector('[data-invitation-place-name]')).toBeNull();
+    fireEvent.submit(document.querySelector('[data-invitation-place="s1"]') as HTMLElement);
+
+    await waitFor(() => expect(bodies).toEqual([{ workspace_id: 'ws-1' }]));
+  });
+
+  it('sends nothing when the person closes the question, and nothing with an empty name', async () => {
+    plan = withoutVendors;
+    render(<ShareInvitations />);
+    await ready();
+    fireEvent.click(acceptButton());
+    await waitFor(() => expect(document.querySelector('[data-invitation-place="s1"]')).not.toBeNull());
+
+    fireEvent.change(document.querySelector('[data-invitation-place-name]') as HTMLInputElement, { target: { value: '   ' } });
+    expect((document.querySelector('[data-invitation-place-accept]') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(document.querySelector('[data-invitation-place="s1"]') as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+
+    await waitFor(() => expect(document.querySelector('[data-invitation-place]')).toBeNull());
+    expect(answered).toEqual([]);
+  });
+
+  it('leaves the choice to the gear when where the project goes could not be read', async () => {
+    plan = refusal(503, { detail: 'down' });
+    render(<ShareInvitations />);
+    await ready();
+    fireEvent.click(acceptButton());
+
+    await waitFor(() => expect(bodies).toEqual([undefined]));
+    expect(document.querySelector('[data-invitation-place]')).toBeNull();
+  });
+
+  it('says why the company project was not made on accept', async () => {
+    const accept = answerWith;
+    answerWith = async (answer, body) => ({
+      ...((await accept(answer, body)) as ProjectShare),
+      linked_project_id: null,
+      project_error: "the company's project: studio-tasks is not running here",
+    });
+    render(<ShareInvitations />);
+    await ready();
+    fireEvent.click(acceptButton());
+
+    await waitFor(() => expect(row().querySelector('[data-invitation-project-error]')).not.toBeNull());
+    expect(row().querySelector('[data-invitation-project-error]')?.textContent).toContain('studio-tasks is not running here');
   });
 });

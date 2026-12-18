@@ -1216,6 +1216,8 @@ request	POST /studio-vendor-code/v1/shares	parts.repository.target.connection_id
 request	POST /studio-vendor-code/v1/shares	parts.repository.target.repository	String	optional
 request	POST /studio-vendor-code/v1/shares	parts.repository.target.tenant	Uuid	optional
 request	POST /studio-vendor-code/v1/shares	project_id	Uuid	required
+request	POST /studio-vendor-code/v1/shares/{}/accept	workspace_id	Uuid	optional
+request	POST /studio-vendor-code/v1/shares/{}/accept	workspace_name	String	optional
 request	POST /studio-vendor-code/v1/snapshots	company	String	optional
 request	POST /studio-vendor-code/v1/snapshots	git_ref	String	required
 request	POST /studio-vendor-code/v1/snapshots	label	String	optional
@@ -7615,6 +7617,7 @@ response	GET /studio-vendor-code/v1/share-invitations	items.answered_at	String	o
 response	GET /studio-vendor-code/v1/share-invitations	items.answered_by	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.company_name	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.company_organization_id	String	always
+response	GET /studio-vendor-code/v1/share-invitations	items.company_workspace_id	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.id	String	always
 response	GET /studio-vendor-code/v1/share-invitations	items.invited_at	String	always
 response	GET /studio-vendor-code/v1/share-invitations	items.invited_by	String	always
@@ -7648,6 +7651,7 @@ response	GET /studio-vendor-code/v1/share-invitations	items.parts.name	String	op
 response	GET /studio-vendor-code/v1/share-invitations	items.parts.repository	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.private	bool	always
 response	GET /studio-vendor-code/v1/share-invitations	items.product_name	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.project_error	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.project_id	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.project_name	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.revoked_at	String	optional
@@ -7658,6 +7662,11 @@ response	GET /studio-vendor-code/v1/share-invitations	items.updated_at	String	al
 response	GET /studio-vendor-code/v1/share-invitations	items.vendor_name	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	items.vendor_organization_id	String	always
 response	GET /studio-vendor-code/v1/share-invitations	items.whole_project	bool	always
+response	GET /studio-vendor-code/v1/share-invitations	items.workspace	{}	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.workspace.created	bool	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.workspace.found_by	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.workspace.id	String	optional
+response	GET /studio-vendor-code/v1/share-invitations	items.workspace.name	String	optional
 response	GET /studio-vendor-code/v1/share-invitations	total	u32	always
 response	GET /studio-vendor-code/v1/share-plan	company_name	String	always
 response	GET /studio-vendor-code/v1/share-plan	company_organization_id	String	always
@@ -7680,6 +7689,7 @@ response	GET /studio-vendor-code/v1/shares	items.answered_at	String	optional
 response	GET /studio-vendor-code/v1/shares	items.answered_by	String	optional
 response	GET /studio-vendor-code/v1/shares	items.company_name	String	optional
 response	GET /studio-vendor-code/v1/shares	items.company_organization_id	String	always
+response	GET /studio-vendor-code/v1/shares	items.company_workspace_id	String	optional
 response	GET /studio-vendor-code/v1/shares	items.id	String	always
 response	GET /studio-vendor-code/v1/shares	items.invited_at	String	always
 response	GET /studio-vendor-code/v1/shares	items.invited_by	String	always
@@ -7713,6 +7723,7 @@ response	GET /studio-vendor-code/v1/shares	items.parts.name	String	optional
 response	GET /studio-vendor-code/v1/shares	items.parts.repository	String	optional
 response	GET /studio-vendor-code/v1/shares	items.private	bool	always
 response	GET /studio-vendor-code/v1/shares	items.product_name	String	optional
+response	GET /studio-vendor-code/v1/shares	items.project_error	String	optional
 response	GET /studio-vendor-code/v1/shares	items.project_id	String	optional
 response	GET /studio-vendor-code/v1/shares	items.project_name	String	optional
 response	GET /studio-vendor-code/v1/shares	items.revoked_at	String	optional
@@ -7723,11 +7734,17 @@ response	GET /studio-vendor-code/v1/shares	items.updated_at	String	always
 response	GET /studio-vendor-code/v1/shares	items.vendor_name	String	optional
 response	GET /studio-vendor-code/v1/shares	items.vendor_organization_id	String	always
 response	GET /studio-vendor-code/v1/shares	items.whole_project	bool	always
+response	GET /studio-vendor-code/v1/shares	items.workspace	{}	optional
+response	GET /studio-vendor-code/v1/shares	items.workspace.created	bool	optional
+response	GET /studio-vendor-code/v1/shares	items.workspace.found_by	String	optional
+response	GET /studio-vendor-code/v1/shares	items.workspace.id	String	optional
+response	GET /studio-vendor-code/v1/shares	items.workspace.name	String	optional
 response	GET /studio-vendor-code/v1/shares	total	u32	always
 response	GET /studio-vendor-code/v1/shares/{}	answered_at	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	answered_by	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	company_name	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	company_organization_id	String	always
+response	GET /studio-vendor-code/v1/shares/{}	company_workspace_id	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	id	String	always
 response	GET /studio-vendor-code/v1/shares/{}	invited_at	String	always
 response	GET /studio-vendor-code/v1/shares/{}	invited_by	String	always
@@ -7761,6 +7778,7 @@ response	GET /studio-vendor-code/v1/shares/{}	parts.name	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	parts.repository	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	private	bool	always
 response	GET /studio-vendor-code/v1/shares/{}	product_name	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	project_error	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	project_id	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	project_name	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	revoked_at	String	optional
@@ -7771,6 +7789,11 @@ response	GET /studio-vendor-code/v1/shares/{}	updated_at	String	always
 response	GET /studio-vendor-code/v1/shares/{}	vendor_name	String	optional
 response	GET /studio-vendor-code/v1/shares/{}	vendor_organization_id	String	always
 response	GET /studio-vendor-code/v1/shares/{}	whole_project	bool	always
+response	GET /studio-vendor-code/v1/shares/{}	workspace	{}	optional
+response	GET /studio-vendor-code/v1/shares/{}	workspace.created	bool	optional
+response	GET /studio-vendor-code/v1/shares/{}	workspace.found_by	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	workspace.id	String	optional
+response	GET /studio-vendor-code/v1/shares/{}	workspace.name	String	optional
 response	GET /studio-vendor-code/v1/shares/{}/versions	items	Vec<{}>	always
 response	GET /studio-vendor-code/v1/shares/{}/versions	items.created_at	String	always
 response	GET /studio-vendor-code/v1/shares/{}/versions	items.error	String	optional
@@ -7792,6 +7815,17 @@ response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.state	String	
 response	GET /studio-vendor-code/v1/shares/{}/versions	items.parts.target_repository	String	optional
 response	GET /studio-vendor-code/v1/shares/{}/versions	items.state	String	always
 response	GET /studio-vendor-code/v1/shares/{}/versions	total	u32	always
+response	GET /studio-vendor-code/v1/shares/{}/workspace	default_name	String	always
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspace	{}	optional
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspace.created	bool	optional
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspace.found_by	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspace.id	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspace.name	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspaces	Vec<{}>	always
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspaces.created	bool	always
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspaces.found_by	String	optional
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspaces.id	String	always
+response	GET /studio-vendor-code/v1/shares/{}/workspace	workspaces.name	String	always
 response	GET /studio-vendor-code/v1/snapshots	items	Vec<{}>	always
 response	GET /studio-vendor-code/v1/snapshots	items.already_published	bool	optional
 response	GET /studio-vendor-code/v1/snapshots	items.branch	String	optional
@@ -10670,6 +10704,7 @@ response	POST /studio-vendor-code/v1/project-shares	share.answered_at	String	opt
 response	POST /studio-vendor-code/v1/project-shares	share.answered_by	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.company_name	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.company_organization_id	String	always
+response	POST /studio-vendor-code/v1/project-shares	share.company_workspace_id	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.id	String	always
 response	POST /studio-vendor-code/v1/project-shares	share.invited_at	String	always
 response	POST /studio-vendor-code/v1/project-shares	share.invited_by	String	always
@@ -10703,6 +10738,7 @@ response	POST /studio-vendor-code/v1/project-shares	share.parts.name	String	opti
 response	POST /studio-vendor-code/v1/project-shares	share.parts.repository	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.private	bool	always
 response	POST /studio-vendor-code/v1/project-shares	share.product_name	String	optional
+response	POST /studio-vendor-code/v1/project-shares	share.project_error	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.project_id	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.project_name	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.revoked_at	String	optional
@@ -10713,6 +10749,11 @@ response	POST /studio-vendor-code/v1/project-shares	share.updated_at	String	alwa
 response	POST /studio-vendor-code/v1/project-shares	share.vendor_name	String	optional
 response	POST /studio-vendor-code/v1/project-shares	share.vendor_organization_id	String	always
 response	POST /studio-vendor-code/v1/project-shares	share.whole_project	bool	always
+response	POST /studio-vendor-code/v1/project-shares	share.workspace	{}	optional
+response	POST /studio-vendor-code/v1/project-shares	share.workspace.created	bool	optional
+response	POST /studio-vendor-code/v1/project-shares	share.workspace.found_by	String	optional
+response	POST /studio-vendor-code/v1/project-shares	share.workspace.id	String	optional
+response	POST /studio-vendor-code/v1/project-shares	share.workspace.name	String	optional
 response	POST /studio-vendor-code/v1/project-shares	version	{}	always
 response	POST /studio-vendor-code/v1/project-shares	version.created_at	String	always
 response	POST /studio-vendor-code/v1/project-shares	version.error	String	optional
@@ -10737,6 +10778,7 @@ response	POST /studio-vendor-code/v1/shares	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares	answered_by	String	optional
 response	POST /studio-vendor-code/v1/shares	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares	company_workspace_id	String	optional
 response	POST /studio-vendor-code/v1/shares	id	String	always
 response	POST /studio-vendor-code/v1/shares	invited_at	String	always
 response	POST /studio-vendor-code/v1/shares	invited_by	String	always
@@ -10770,6 +10812,7 @@ response	POST /studio-vendor-code/v1/shares	parts.name	String	optional
 response	POST /studio-vendor-code/v1/shares	parts.repository	String	optional
 response	POST /studio-vendor-code/v1/shares	private	bool	always
 response	POST /studio-vendor-code/v1/shares	product_name	String	optional
+response	POST /studio-vendor-code/v1/shares	project_error	String	optional
 response	POST /studio-vendor-code/v1/shares	project_id	String	optional
 response	POST /studio-vendor-code/v1/shares	project_name	String	optional
 response	POST /studio-vendor-code/v1/shares	revoked_at	String	optional
@@ -10780,10 +10823,16 @@ response	POST /studio-vendor-code/v1/shares	updated_at	String	always
 response	POST /studio-vendor-code/v1/shares	vendor_name	String	optional
 response	POST /studio-vendor-code/v1/shares	vendor_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares	whole_project	bool	always
+response	POST /studio-vendor-code/v1/shares	workspace	{}	optional
+response	POST /studio-vendor-code/v1/shares	workspace.created	bool	optional
+response	POST /studio-vendor-code/v1/shares	workspace.found_by	String	optional
+response	POST /studio-vendor-code/v1/shares	workspace.id	String	optional
+response	POST /studio-vendor-code/v1/shares	workspace.name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	answered_by	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	company_workspace_id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/accept	invited_at	String	always
 response	POST /studio-vendor-code/v1/shares/{}/accept	invited_by	String	always
@@ -10817,6 +10866,7 @@ response	POST /studio-vendor-code/v1/shares/{}/accept	parts.name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	parts.repository	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	private	bool	always
 response	POST /studio-vendor-code/v1/shares/{}/accept	product_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	project_error	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	project_id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	project_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	revoked_at	String	optional
@@ -10827,10 +10877,16 @@ response	POST /studio-vendor-code/v1/shares/{}/accept	updated_at	String	always
 response	POST /studio-vendor-code/v1/shares/{}/accept	vendor_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/accept	vendor_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/accept	whole_project	bool	always
+response	POST /studio-vendor-code/v1/shares/{}/accept	workspace	{}	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.created	bool	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.found_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/accept	workspace.name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	answered_by	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	company_workspace_id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/decline	invited_at	String	always
 response	POST /studio-vendor-code/v1/shares/{}/decline	invited_by	String	always
@@ -10864,6 +10920,7 @@ response	POST /studio-vendor-code/v1/shares/{}/decline	parts.name	String	optiona
 response	POST /studio-vendor-code/v1/shares/{}/decline	parts.repository	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	private	bool	always
 response	POST /studio-vendor-code/v1/shares/{}/decline	product_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	project_error	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	project_id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	project_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	revoked_at	String	optional
@@ -10874,10 +10931,16 @@ response	POST /studio-vendor-code/v1/shares/{}/decline	updated_at	String	always
 response	POST /studio-vendor-code/v1/shares/{}/decline	vendor_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/decline	vendor_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/decline	whole_project	bool	always
+response	POST /studio-vendor-code/v1/shares/{}/decline	workspace	{}	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.created	bool	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.found_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/decline	workspace.name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	answered_at	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	answered_by	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	company_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	company_organization_id	String	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	company_workspace_id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/revoke	invited_at	String	always
 response	POST /studio-vendor-code/v1/shares/{}/revoke	invited_by	String	always
@@ -10911,6 +10974,7 @@ response	POST /studio-vendor-code/v1/shares/{}/revoke	parts.name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	parts.repository	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	private	bool	always
 response	POST /studio-vendor-code/v1/shares/{}/revoke	product_name	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	project_error	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	project_id	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	project_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	revoked_at	String	optional
@@ -10921,6 +10985,11 @@ response	POST /studio-vendor-code/v1/shares/{}/revoke	updated_at	String	always
 response	POST /studio-vendor-code/v1/shares/{}/revoke	vendor_name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/revoke	vendor_organization_id	String	always
 response	POST /studio-vendor-code/v1/shares/{}/revoke	whole_project	bool	always
+response	POST /studio-vendor-code/v1/shares/{}/revoke	workspace	{}	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	workspace.created	bool	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	workspace.found_by	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	workspace.id	String	optional
+response	POST /studio-vendor-code/v1/shares/{}/revoke	workspace.name	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/versions	created_at	String	always
 response	POST /studio-vendor-code/v1/shares/{}/versions	error	String	optional
 response	POST /studio-vendor-code/v1/shares/{}/versions	finished_at	String	optional
@@ -11968,6 +12037,7 @@ response	PUT /studio-vendor-code/v1/shares/{}/parts	answered_at	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	answered_by	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	company_name	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	company_organization_id	String	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	company_workspace_id	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	id	String	always
 response	PUT /studio-vendor-code/v1/shares/{}/parts	invited_at	String	always
 response	PUT /studio-vendor-code/v1/shares/{}/parts	invited_by	String	always
@@ -12001,6 +12071,7 @@ response	PUT /studio-vendor-code/v1/shares/{}/parts	parts.name	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	parts.repository	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	private	bool	always
 response	PUT /studio-vendor-code/v1/shares/{}/parts	product_name	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	project_error	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	project_id	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	project_name	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	revoked_at	String	optional
@@ -12011,6 +12082,11 @@ response	PUT /studio-vendor-code/v1/shares/{}/parts	updated_at	String	always
 response	PUT /studio-vendor-code/v1/shares/{}/parts	vendor_name	String	optional
 response	PUT /studio-vendor-code/v1/shares/{}/parts	vendor_organization_id	String	always
 response	PUT /studio-vendor-code/v1/shares/{}/parts	whole_project	bool	always
+response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace	{}	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.created	bool	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.found_by	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.id	String	optional
+response	PUT /studio-vendor-code/v1/shares/{}/parts	workspace.name	String	optional
 route	DELETE /studio-components-catalog/v1/field-schemas/{}
 route	DELETE /studio-components-catalog/v1/registry/gear-repository
 route	DELETE /studio-connector/v1/connections/{}
@@ -12374,6 +12450,7 @@ route	GET /studio-vendor-code/v1/share-plan
 route	GET /studio-vendor-code/v1/shares
 route	GET /studio-vendor-code/v1/shares/{}
 route	GET /studio-vendor-code/v1/shares/{}/versions
+route	GET /studio-vendor-code/v1/shares/{}/workspace
 route	GET /studio-vendor-code/v1/snapshots
 route	GET <dynamic@src/studio_session/rest.rs>
 route	PATCH /studio-connector/v1/connections/{}

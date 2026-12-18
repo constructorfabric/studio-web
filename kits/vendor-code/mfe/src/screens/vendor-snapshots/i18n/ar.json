@@ -129,7 +129,7 @@
   "sharing": "جارٍ الإرسال…",
   "shared_version": "يجري نشر النسخة {number} إلى {company}.",
   "invitations_title": "دعوات من المورّدين",
-  "invitations_about": "يشارك المورّدون هذه المشاريع مع {org}. اقبل دعوة لينشئ Studio هنا مشروع \"العمل على كود المورّد\" بنسخ من مستودعاته في مساحة Git الخاصة بالمنظمة؛ أو ارفضها وسيرى المورّد ذلك.",
+  "invitations_about": "يشارك المورّدون هذه المشاريع مع {org}. اقبل دعوة لينشئ Studio مشروع \"العمل على كود المورّد\" في مساحة عمل المورّد، بنسخ من مستودعاته في مساحة Git الخاصة بالمنظمة؛ أو ارفضها وسيرى المورّد ذلك.",
   "invitations_unread": "تعذّرت قراءة الدعوات: {reason}",
   "invitation_a_vendor": "مورّد",
   "invitation_a_project": "مشروعاً",
@@ -160,5 +160,16 @@
   "invitation_project_not_made": "لم يُنشأ مشروعك بعد: ينشئه Studio مع النسخة التالية التي ينشرها {vendor}.",
   "invitation_refused_not_owner": "لا يردّ على دعوة المورّد إلا مالك {org}.",
   "invitation_refused_answered": "تم الردّ على هذه الدعوة مسبقاً.",
-  "invitation_refused_revoked": "ألغى المورّد هذه المشاركة."
+  "invitation_refused_revoked": "ألغى المورّد هذه المشاركة.",
+  "invitation_goes_to": "يُضاف إلى مساحة العمل {workspace}.",
+  "invitation_place_title": "أين يُوضع {project}؟",
+  "invitation_place_about": "لا توجد لدى {org} بعدُ مساحة عمل لمشاريع {vendor}. أنشئ واحدة، أو ضع المشروع في مساحة عمل لديك.",
+  "invitation_place_where": "مساحة العمل",
+  "invitation_place_new": "مساحة عمل جديدة",
+  "invitation_place_name": "اسم مساحة العمل الجديدة",
+  "invitation_place_default_name": "{vendor} — المشاريع",
+  "invitation_place_name_hint": "تُضاف إليها مشاريع {vendor} المشتركة التالية أيضاً، حتى لو غيّرت اسمها.",
+  "invitation_workspace_made": "يُضاف المشروع إلى مساحة العمل الجديدة {workspace}.",
+  "invitation_workspace_used": "يُضاف المشروع إلى مساحة العمل {workspace}.",
+  "invitation_project_failed": "لم يُنشأ المشروع: {reason}"
 }

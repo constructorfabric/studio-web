@@ -35,6 +35,7 @@ Status: **proposed** · Date: 2026-12-15 · Builds on ADR-0073 Amendment 4 (a ve
   - [What this costs](#what-this-costs)
 - [Amendment 1: one Share project copies every repository and makes the company's project with its map](#amendment-1-one-share-project-copies-every-repository-and-makes-the-companys-project-with-its-map)
 - [Amendment 2: the company answers above its project list](#amendment-2-the-company-answers-above-its-project-list)
+- [Amendment 3: the company's project goes to the vendor's workspace](#amendment-3-the-companys-project-goes-to-the-vendors-workspace)
 - [Open questions](#open-questions)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -424,6 +425,62 @@ Code: `studio-frontend/src-app/app/mfe/slots.ts` (`workspace.projects.content`),
 `studio-frontend/src-app/mfe_packages/projects-mfe/src/screens/project-list/ProjectListScreen.tsx`,
 `kits/vendor-code/mfe/src/screens/share-invitations/`, `kits/vendor-code/mfe/src/model/invitations.ts`,
 `kits/vendor-code/backend/src/share_rest.rs` (`inbox_title`).
+
+## Amendment 3: the company's project goes to the vendor's workspace
+
+Date: 2026-12-18 · Amendment 1 made the company's project in the company organization's
+first workspace, whatever that workspace holds. A company that works with several vendors
+keeps each vendor's projects together: the project goes to **a workspace named after the
+vendor**, made when the company has none.
+
+1. **The vendor's workspace** is found by a mark, not by its name. When this flow makes or
+   adopts a workspace, it marks it with a document of the gear on the workspace,
+   `cf.studio.vendor_code.workspace_origin.v1` (`shared_from_organization_id`: the vendor
+   organization), written only by studio-vendor-code
+   (`studio_kit_ports::access::GearHeldMetadata`, through the kits' records port). The
+   vendor's workspace is the one with the vendor's mark; when none has it, the one whose name
+   is the default name, compared trimmed and without case, among the workspaces no other
+   vendor marked. Accepting into that one marks it, so a later share finds it after a rename.
+   Matching never depends on the language of the name: the mark decides.
+2. **The default name** is `<vendor organization's name> — projects`, in English in the API.
+   The portal proposes the same in the person's language (`<vendor> — проекты`,
+   `<vendor> — المشاريع`) and sends the name the person confirmed.
+3. **Accept takes an optional choice** (`POST …/shares/{id}/accept`, MCP
+   `project_share_accept`), additive: a caller that sends nothing gets the default.
+   - nothing: the vendor's workspace, made under the default name and marked when the
+     company has none;
+   - `workspace_id`: another workspace of the company (400 on `workspace_id` when it is not
+     one), not marked: the vendor's next share asks again;
+   - `workspace_name`: the company's workspace of that name (no other vendor's), else a new
+     one by it; either is marked.
+   The workspace is found or made before the share changes, so a refused choice leaves the
+   invitation as it was. It is read and made through account-management as the caller (an
+   owner of the company may make a workspace, as in the portal), and kept on the share
+   (`company_workspace_id`): a project asked for later, when the first version lands, goes
+   there too. A share accepted before this amendment has none, and its project stays in the
+   first workspace.
+4. **The answer says where.** `GET …/shares/{id}/workspace` (MCP `project_share_workspace`)
+   tells an owner where the project would go: the vendor's workspace with how it was found
+   (`marker` or `name`), the default name, and the company's workspaces. The accept answers
+   the share after its project was asked for (`linked_project_id`), the `workspace` used
+   (`created` when the accept made it) and `project_error` when the project could not be
+   made now; the share stays accepted, and the next version asks again.
+5. **The portal**: when the company has the vendor's workspace, the invitation says "Goes to
+   the workspace …" and Accept answers at once. When it has none, Accept asks first: a new
+   workspace, its name prefilled in the person's language and editable, or a workspace the
+   company has.
+6. **The creation port** gains `ProjectCreation::ensure_project_in` (provided: the first
+   workspace, as `ensure_project`), filled by the core, which checks the workspace is the
+   organization's. Listing and making workspaces needs no new port: the kit's gear uses the
+   platform's account-management client, as the portal does.
+
+Code: `kits/vendor-code/backend/src/workspace.rs`, `kits/vendor-code/backend/src/service.rs`
+(`accept`, `workspace_plan`), `kits/vendor-code/backend/src/share_rest.rs`,
+`kits/vendor-code/backend/src/mcp.rs`,
+`studio-backend/crates/studio-kit-ports/src/project.rs` (`ensure_project_in`),
+`studio-backend/src/organizations/kit_project_create.rs`,
+`kits/vendor-code/mfe/src/screens/share-invitations/ShareInvitations.tsx`,
+`kits/vendor-code/mfe/src/model/invitations.ts`.
 
 ## Open questions
 

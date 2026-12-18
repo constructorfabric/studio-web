@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectShare } from '../api/types';
+import type { ProjectShare, ShareWorkspacePlan } from '../api/types';
 import {
+  acceptBody,
+  acceptStep,
   answerable,
   awaitingProject,
   dayText,
@@ -8,8 +10,10 @@ import {
   partsSummary,
   projectNote,
   refusalOf,
+  placeReady,
   shownInvitations,
   shownState,
+  workspaceNote,
 } from './invitations';
 
 const share = (id: string, over: Partial<ProjectShare> = {}): ProjectShare => ({
@@ -130,5 +134,47 @@ describe('the day an invitation was sent', () => {
   it("is written in the person's language, and left as it is when it is no date", () => {
     expect(dayText('2026-12-01T10:00:00Z', 'en')).toContain('2026');
     expect(dayText('not a date', 'en')).toBe('not a date');
+  });
+});
+
+describe('where an accepted project goes', () => {
+  const plan = (over: Partial<ShareWorkspacePlan> = {}): ShareWorkspacePlan => ({
+    workspace: null,
+    default_name: 'Acme — projects',
+    workspaces: [{ id: 'ws-1', name: 'Default', created: false }],
+    ...over,
+  });
+
+  it('accepts at once into the vendor workspace the gear names', () => {
+    const vendors = { id: 'ws-2', name: 'Acme work', found_by: 'marker' as const, created: false };
+    expect(acceptStep({ kind: 'read', plan: plan({ workspace: vendors }) })).toEqual({ kind: 'into', workspace: vendors });
+  });
+
+  it('asks where when the company has no workspace of the vendor, and waits for the plan', () => {
+    expect(acceptStep({ kind: 'read', plan: plan() }).kind).toBe('ask');
+    expect(acceptStep(undefined).kind).toBe('reading');
+    // Unread: the gear decides, as it does for an agent.
+    expect(acceptStep({ kind: 'failed' }).kind).toBe('direct');
+  });
+
+  it('sends a new name trimmed, or the workspace chosen', () => {
+    expect(placeReady({ kind: 'new', name: '  ' })).toBe(false);
+    expect(placeReady({ kind: 'new', name: 'x'.repeat(256) })).toBe(false);
+    expect(placeReady({ kind: 'new', name: ' Acme — проекты ' })).toBe(true);
+    expect(placeReady({ kind: 'existing', id: '' })).toBe(false);
+    expect(acceptBody({ kind: 'new', name: ' Acme — проекты ' })).toEqual({ workspace_name: 'Acme — проекты' });
+    expect(acceptBody({ kind: 'existing', id: 'ws-1' })).toEqual({ workspace_id: 'ws-1' });
+  });
+
+  it('says the workspace an accept put the project in', () => {
+    expect(workspaceNote({ kind: 'accepted', workspace: { id: 'w', name: 'Acme — projects', created: true } })).toEqual({
+      key: 'invitation_workspace_made',
+      workspace: 'Acme — projects',
+    });
+    expect(workspaceNote({ kind: 'accepted', workspace: { id: 'w', name: 'Default', created: false } })?.key).toBe(
+      'invitation_workspace_used'
+    );
+    expect(workspaceNote({ kind: 'accepted' })).toBeNull();
+    expect(workspaceNote({ kind: 'declined' })).toBeNull();
   });
 });

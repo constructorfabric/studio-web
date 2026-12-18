@@ -12,10 +12,16 @@
  *   the block shows nothing for them: not an error.
  * - A refusal is shown in the person's language when the gear names a reason
  *   the block knows, else in the gear's own words.
+ * - An accepted share's project goes to the vendor's workspace in the company
+ *   (ADR-0086 Amendment 3). The gear says which one that is
+ *   (`GET …/shares/{id}/workspace`): when the company has one, Accept says
+ *   where the project goes and accepts at once; when it has none, Accept asks
+ *   first, proposing a new workspace named after the vendor in the person's
+ *   language, or one the company has.
  */
 
 import { errorMessage, parseProblemDetails, refusalReason, refusalText, responseStatus } from '@constructor-studio/mfe-shared';
-import type { ProjectShare, SharePart } from '../api/types';
+import type { AcceptShareBody, ProjectShare, SharePart, ShareWorkspace, ShareWorkspacePlan } from '../api/types';
 
 /** The gear's reason for a refusal, and its words. */
 export interface Refusal {
@@ -24,8 +30,14 @@ export interface Refusal {
   text: string;
 }
 
-/** What an answer given from the block came to. */
-export type Answer = { kind: 'accepted' } | { kind: 'declined' } | { kind: 'refused'; refusal: Refusal };
+/**
+ * What an answer given from the block came to. An accept says the workspace
+ * the project goes to and, when it was not made now, why.
+ */
+export type Answer =
+  | { kind: 'accepted'; workspace?: ShareWorkspace | null; projectError?: string | null }
+  | { kind: 'declined' }
+  | { kind: 'refused'; refusal: Refusal };
 
 /** The answers given from the block, by share id. */
 export type Answers = Readonly<Record<string, Answer>>;
@@ -128,4 +140,53 @@ export function dayText(at: string, language: string): string {
   } catch {
     return at.slice(0, 10);
   }
+}
+
+/** An invitation's plan as the block read it: where its project would go, or that it could not be read. */
+export type PlanRead = { kind: 'read'; plan: ShareWorkspacePlan } | { kind: 'failed' };
+
+/**
+ * What Accept does: accept at once `into` the vendor's workspace the plan
+ * names; `ask` where the project goes, the company having no workspace of the
+ * vendor's; accept at once and let the gear decide (`direct`) when the plan
+ * could not be read; or wait while it is `reading`.
+ */
+export type AcceptStep =
+  | { kind: 'into'; workspace: ShareWorkspace }
+  | { kind: 'ask'; plan: ShareWorkspacePlan }
+  | { kind: 'direct' }
+  | { kind: 'reading' };
+
+export function acceptStep(read: PlanRead | undefined): AcceptStep {
+  if (!read) return { kind: 'reading' };
+  if (read.kind === 'failed') return { kind: 'direct' };
+  const workspace = read.plan.workspace;
+  return workspace ? { kind: 'into', workspace } : { kind: 'ask', plan: read.plan };
+}
+
+/** Where the person puts an invitation's project when the company has no workspace of the vendor's. */
+export type Place = { kind: 'new'; name: string } | { kind: 'existing'; id: string };
+
+/** The longest workspace name the gear takes. */
+export const WORKSPACE_NAME_MAX = 255;
+
+/** Whether `place` can be sent: a name of 1 to 255 characters, or a workspace chosen. */
+export function placeReady(place: Place): boolean {
+  if (place.kind === 'existing') return place.id !== '';
+  const name = place.name.trim();
+  return name.length > 0 && [...name].length <= WORKSPACE_NAME_MAX;
+}
+
+/** The accept's body for `place`. */
+export function acceptBody(place: Place): AcceptShareBody {
+  return place.kind === 'existing' ? { workspace_id: place.id } : { workspace_name: place.name.trim() };
+}
+
+/** What an accepted entry says of its workspace: made by the accept, or one the company had. */
+export function workspaceNote(answer: Answer | undefined): { key: string; workspace: string } | null {
+  if (answer?.kind !== 'accepted' || !answer.workspace) return null;
+  return {
+    key: answer.workspace.created ? 'invitation_workspace_made' : 'invitation_workspace_used',
+    workspace: answer.workspace.name,
+  };
 }
