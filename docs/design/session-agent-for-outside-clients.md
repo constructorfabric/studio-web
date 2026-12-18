@@ -590,10 +590,8 @@ effort — it finds spans that match files, not paraphrases — and the audit
 loopback, and so would the fallback driver's, in a Pod where an allowed script
 runs the project's own code. `opencode acp` opens no port of its own (OpenCode
 2's documentation; checked in [spike S3](#102-spikes)). The fallback driver's
-server always has a password only the host knows; the IDE's is checked for one
-in [spike S1](#102-spikes) — without one, a project script could reach
-OpenCode's configuration routes and lift the boundary, independently of this
-design.
+server always has a password only the host knows; [spike S1](#102-spikes)
+confirms the IDE's server is started the same way.
 
 ### 6.6 Lifecycle and limits
 
