@@ -349,6 +349,10 @@ Theia is extended rather than patched where it can be (ADR-0032).
 - The same port can carry today's frame. Born in the layer, the frame is kept
   alive as well (C's keep-alive). That makes the layer the first thing to build
   ([Steps](#steps)).
+- Whatever it holds, a hidden IDE keeps its socket: a frame in the layer as
+  much as an IDE in the document. So presence follows visibility from the
+  moment the layer exists, for both hosts
+  ([open question 3](#open-questions)).
 
 **CSS.**
 
@@ -498,10 +502,11 @@ worse than it is today.
   restart, reload the portal.
 - Bad: the IDE must share the portal's origin while it is in the document. The
   separate origin for `/studio/` stays closed while the switch is on.
-- Bad, until presence follows visibility: a hidden IDE keeps its socket, and
-  the proxy counts an open websocket as presence (`proxy.rs:229`). Decided:
-  presence follows visibility ([open question 3](#open-questions)), so a
-  session still idles out while its IDE is hidden.
+- Bad, until presence follows visibility: a hidden IDE keeps its socket,
+  framed in the layer or in the document, and the proxy counts an open
+  websocket as presence (`proxy.rs:229`). Decided: presence follows
+  visibility ([open question 3](#open-questions)), so a session still idles
+  out while its IDE is hidden, whichever host holds it.
 - Neutral: the bytes are the same. Theia's bundle stays the session's, at its
   size.
 
@@ -548,6 +553,8 @@ first:
    - boot phases over the bridge.
 3. **The shell's persistent layer port.** The `ide` kit puts today's frame in
    it, which brings keep-alive and #582 for in-portal navigation.
+   - Presence by visibility comes with it (open question 3): a hidden frame
+     keeps its socket open, so without it the session would never idle out.
 4. **The guest mode in the image**, with the `in_document` capability and the
    `guest` version in `ide-bridge/protocol.json`, and a contract test.
    - With no guest configuration, the image behaves exactly as today.
@@ -669,7 +676,10 @@ All six were decided by the owner on 2026-12-18:
    showing it) is visible: the portal reports presence while visible, and an
    open websocket alone no longer counts, so a hidden IDE's session still
    idles out under `idle_session_secs`. This changes the proxy's presence rule
-   (`proxy.rs:229`) for the document host.
+   (`proxy.rs:229`) for any IDE the persistent layer holds, framed or in the
+   document, and lands with the layer (step 3), since a frame hidden there
+   keeps its socket too. It counts per browser: a session that another
+   browser shows is still present (ADR-0030's shared session).
 4. **Two hosts — decided: the frame stays for good.** It hosts VS Code,
    Loopback sessions and the fallback when the document host fails.
 5. **Static assets apart from the Pod — decided: yes.** Each image's static

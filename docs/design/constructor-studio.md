@@ -1217,7 +1217,7 @@ The FrontX host that mounts microfrontends and owns navigation (ADR-0006, ADR-00
 
 Never names an MFE package; the shell scans `src-app/mfe_packages/`. The frame property starts `null`, and the editor's session publishes the gate's address to it once the session is ready (`cpt-studiofrontend-dod-editor-session-address`).
 
-Proposed (ADR-0093): a persistent layer in the light DOM, outside FrontX's shadow roots, that a kit's screen may ask for and that is hidden rather than removed when the screen is left; the `ide` kit would hold the IDE there, framed or mounted in the document.
+Proposed (ADR-0093): a persistent layer in the light DOM, outside FrontX's shadow roots, that a kit's screen may ask for and that is hidden rather than removed when the screen is left; the `ide` kit would hold the IDE there, framed or mounted in the document. A hidden IDE keeps its socket either way, so presence follows visibility for both: the portal reports presence while the IDE is shown, and an open websocket alone no longer keeps the session from idling out (ADR-0093, open question 3).
 
 ##### Related components (by ID)
 
