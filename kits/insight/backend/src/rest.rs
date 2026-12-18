@@ -1,12 +1,20 @@
 //! REST surface for the Insight integration.
 //!
 //! * `POST /query` runs one read-only SQL statement against Insight's
-//!   warehouse — the operation Insight actually exposes, typed end to end.
+//!   warehouse — the operation Insight actually exposes, typed end to end. A
+//!   platform administrator's: the warehouse is the installation's.
 //! * `POST /pull` / `POST /push` stay as the generic escape hatch: the body's
 //!   `resource` names the Insight endpoint (appended to `{base_url}{api_path}`),
-//!   so this surface does not hard-code routes Insight has yet to publish.
+//!   so this surface does not hard-code routes Insight has yet to publish. A
+//!   platform administrator's, to the resources the deployment lists.
+//! * `POST /components/*` answer for one repository: any for a platform
+//!   administrator, a source of a project the caller reads otherwise.
+//! * `POST /people/figures` answers the People page for an organization's
+//!   members' confirmed git accounts.
 //! * `GET /health` reports whether the upstream is configured and, when it is,
 //!   whether it actually answers.
+//!
+//! Who may is decided in [`super::access`].
 //!
 //! Error mapping follows fault, not convenience: a statement Insight rejects is
 //! the caller's 400, an unreachable or misconfigured upstream is our 503, and
@@ -24,7 +32,10 @@ use toolkit::api::{OpenApiRegistry, OperationBuilder};
 use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 
+use uuid::Uuid;
+
 use super::INSIGHT_INSTANCE_ID;
+use super::access::Access;
 use super::client::{InsightClient, InsightError, SqlPage};
 use super::components::{
     Bucket, ComponentMatch, ComponentPoint, ComponentQuery, ComponentQueryInput, ComponentRow,
@@ -162,8 +173,13 @@ impl ComponentSpecDto {
 #[toolkit_macros::api_dto(request)]
 pub struct ComponentMetricsRequest {
     /// `owner/name` (or a bare `name`, which then matches in any org), e.g.
-    /// `constructorfabric/gears-rust`.
+    /// `constructorfabric/gears-rust`. Anybody but a platform administrator
+    /// names a repository of `project_id`, as `owner/name`.
     pub repository: String,
+    /// The project whose repository this is: required of anybody but a
+    /// platform administrator, who must be able to read the project.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
     /// Inclusive `YYYY-MM-DD` window. Both default to the last 30 days, as the
     /// warehouse counts them.
     #[serde(default)]
@@ -245,7 +261,13 @@ pub struct ComponentMetricsResponse {
 #[toolkit_macros::api_dto(request)]
 pub struct ComponentPullRequestsRequest {
     /// `owner/name` (or a bare `name`), e.g. `constructorfabric/gears-rust`.
+    /// Anybody but a platform administrator names a repository of
+    /// `project_id`, as `owner/name`.
     pub repository: String,
+    /// The project whose repository this is: required of anybody but a
+    /// platform administrator, who must be able to read the project.
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
     /// Inclusive `YYYY-MM-DD` window on when a pull request was **opened**.
     /// Both default to the last 30 days.
     #[serde(default)]
@@ -325,6 +347,36 @@ pub struct InsightData {
 }
 
 #[derive(Debug)]
+#[toolkit_macros::api_dto(request)]
+pub struct PeopleFiguresRequest {
+    /// The organization whose people the figures are for.
+    pub organization_id: Uuid,
+    /// Git logins to ask about. Only those one of the organization's active
+    /// members confirmed are asked about; the rest are left out.
+    pub logins: Vec<String>,
+    /// The window, in days back from now: default 90, at most 365.
+    #[serde(default)]
+    pub days: Option<u32>,
+}
+
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct PeopleFiguresResponse {
+    /// The logins asked about, lower case: the confirmed ones of those given.
+    pub logins: Vec<String>,
+    /// Pull requests authored, one row per login and repository:
+    /// `login`, `repo`, `prs`, `merged`, `last`.
+    #[schema(value_type = Vec<Object>)]
+    pub authored: Vec<Value>,
+    /// Reviews given, one row per login and repository: `login`, `repo`,
+    /// `reviews`, `last`.
+    #[schema(value_type = Vec<Object>)]
+    pub reviewed: Vec<Value>,
+    /// True when Insight capped either answer.
+    pub truncated: bool,
+}
+
+#[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct InsightHealth {
     /// True when a base URL and API key are configured.
@@ -345,12 +397,49 @@ pub struct InsightHealth {
 }
 
 async fn query(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(handle): Extension<Handle>,
+    Extension(access): Extension<Access>,
     Json(req): Json<QueryRequest>,
 ) -> ApiResult<JsonBody<QueryResponse>> {
+    access.require_platform_admin(&ctx).await?;
     let page = handle.0.query(&req.sql).await.map_err(to_canonical)?;
     Ok(Json(page.into()))
+}
+
+/// The People page's figures for an organization's members (see
+/// [`super::people`]).
+async fn people_figures(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(handle): Extension<Handle>,
+    Extension(access): Extension<Access>,
+    Json(req): Json<PeopleFiguresRequest>,
+) -> ApiResult<JsonBody<PeopleFiguresResponse>> {
+    if req.logins.len() > super::people::MAX_LOGINS {
+        return Err(bad_argument(
+            "logins",
+            format!("at most {} logins at once", super::people::MAX_LOGINS),
+        ));
+    }
+    let logins = access
+        .member_logins(&ctx, req.organization_id, &req.logins)
+        .await?;
+    let Some((authored, reviewed)) = super::people::statements(&logins, req.days) else {
+        return Ok(Json(PeopleFiguresResponse {
+            logins: Vec::new(),
+            authored: Vec::new(),
+            reviewed: Vec::new(),
+            truncated: false,
+        }));
+    };
+    let (a, r) = tokio::try_join!(handle.0.query(&authored), handle.0.query(&reviewed))
+        .map_err(to_canonical)?;
+    Ok(Json(PeopleFiguresResponse {
+        logins,
+        truncated: a.truncated || r.truncated,
+        authored: a.rows,
+        reviewed: r.rows,
+    }))
 }
 
 /// A bad argument here is the caller's, so it is a 400 with the offending
@@ -370,11 +459,15 @@ fn unreadable(kind: &str, e: serde_json::Error) -> CanonicalError {
 }
 
 async fn component_metrics(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(handle): Extension<Handle>,
+    Extension(access): Extension<Access>,
     Json(req): Json<ComponentMetricsRequest>,
 ) -> ApiResult<JsonBody<ComponentMetricsResponse>> {
     let repository = req.repository.trim().to_string();
+    access
+        .require_repository(&ctx, req.project_id, &repository)
+        .await?;
     let bucket = req
         .bucket
         .as_deref()
@@ -488,11 +581,15 @@ fn component_query(
 }
 
 async fn component_pull_requests(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(handle): Extension<Handle>,
+    Extension(access): Extension<Access>,
     Json(req): Json<ComponentPullRequestsRequest>,
 ) -> ApiResult<JsonBody<ComponentPullRequestsResponse>> {
     let repository = req.repository.trim().to_string();
+    access
+        .require_repository(&ctx, req.project_id, &repository)
+        .await?;
     let query = component_query(
         &repository,
         req.from.clone(),
@@ -538,27 +635,31 @@ async fn component_pull_requests(
 }
 
 async fn pull(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(handle): Extension<Handle>,
+    Extension(access): Extension<Access>,
     Json(req): Json<PullRequest>,
 ) -> ApiResult<JsonBody<InsightData>> {
+    let resource = access.passthrough(&ctx, &req.resource).await?;
     let params: Vec<(String, String)> = req.params.into_iter().collect();
     let data = handle
         .0
-        .pull(req.resource.trim(), &params)
+        .pull(&resource, &params)
         .await
         .map_err(to_canonical)?;
     Ok(Json(InsightData { data }))
 }
 
 async fn push(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(handle): Extension<Handle>,
+    Extension(access): Extension<Access>,
     Json(req): Json<PushRequest>,
 ) -> ApiResult<JsonBody<InsightData>> {
+    let resource = access.passthrough(&ctx, &req.resource).await?;
     let data = handle
         .0
-        .push(req.resource.trim(), req.payload)
+        .push(&resource, req.payload)
         .await
         .map_err(to_canonical)?;
     Ok(Json(InsightData { data }))
@@ -595,6 +696,7 @@ pub fn register_routes(
     router: Router,
     openapi: &dyn OpenApiRegistry,
     client: Arc<dyn InsightClient>,
+    access: Access,
 ) -> Router {
     let router = OperationBuilder::post("/studio-insight/v1/query")
         .operation_id("studio_insight.query")
@@ -606,7 +708,9 @@ pub fn register_routes(
              warehouse (`insight` holds the gold views — `exec_summary`, \
              `people`, `ic_kpis`, `commits_daily`; `system.tables` and \
              `system.columns` describe the schema). Anything else — several \
-             statements, DDL, a write — comes back as a 400.",
+             statements, DDL, a write — comes back as a 400. For a platform \
+             administrator only (403 `PLATFORM_ADMIN_REQUIRED`): the warehouse \
+             is the installation's, not an organization's.",
         )
         .tag("StudioInsight")
         .authenticated()
@@ -616,6 +720,33 @@ pub fn register_routes(
         .json_response_with_schema::<QueryResponse>(openapi, StatusCode::OK, "Query result")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+
+    let router = OperationBuilder::post("/studio-insight/v1/people/figures")
+        .operation_id("studio_insight.people_figures")
+        .summary("Pull requests and reviews of an organization's members, from Insight")
+        .description(
+            "Pull requests authored and reviews given over a window, one row per \
+             git login and repository, for the logins given that the \
+             organization's active members confirmed; the others are left out. \
+             For a caller who may see the organization's people (`people.view`; \
+             403 `PEOPLE_VIEW_REQUIRED`).",
+        )
+        .tag("StudioInsight")
+        .authenticated()
+        .require_license_features::<License>([])
+        .json_request::<PeopleFiguresRequest>(openapi, "Organization, logins and window")
+        .handler(people_figures)
+        .json_response_with_schema::<PeopleFiguresResponse>(
+            openapi,
+            StatusCode::OK,
+            "Figures per login and repository",
+        )
+        .error_400(openapi)
+        .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -633,7 +764,11 @@ pub fn register_routes(
              leave it empty and group by the first `depth` path segments. \
              Pass `bucket` (`day`/`week`/`month`) to get a `series` alongside \
              the totals, for the components the ranking kept — that is what a \
-             chart needs, and it costs a second query upstream.",
+             chart needs, and it costs a second query upstream. A platform \
+             administrator names any repository; anybody else names \
+             `project_id` and one of that project's repositories as \
+             `owner/name` (403 `PLATFORM_ADMIN_REQUIRED` without it, 404 for \
+             a repository the project does not have for the caller).",
         )
         .tag("StudioInsight")
         .authenticated()
@@ -647,6 +782,8 @@ pub fn register_routes(
         )
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -666,7 +803,8 @@ pub fn register_routes(
              repository's history: ~97% of merged pull requests reach their \
              files, against ~29% of closed and ~46% of open ones, because an \
              abandoned branch's commits often never landed. Dependable for what \
-             shipped, indicative for what did not.",
+             shipped, indicative for what did not. Who may name which \
+             repository is as for `components/metrics`.",
         )
         .tag("StudioInsight")
         .authenticated()
@@ -683,6 +821,8 @@ pub fn register_routes(
         )
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
+        .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -693,7 +833,10 @@ pub fn register_routes(
             "Forwards a GET to `{insight_base}{api_path}/{resource}` with the \
              server-held key and returns Insight's response verbatim. The \
              escape hatch for endpoints this gear does not type yet — for \
-             analytics use `/studio-insight/v1/query`.",
+             analytics use `/studio-insight/v1/query`. For a platform \
+             administrator only (403 `PLATFORM_ADMIN_REQUIRED`), and only to a \
+             resource the deployment lists (`passthrough_resources`) as a \
+             plain relative path; any other is a 400.",
         )
         .tag("StudioInsight")
         .authenticated()
@@ -703,6 +846,7 @@ pub fn register_routes(
         .json_response_with_schema::<InsightData>(openapi, StatusCode::OK, "Insight response")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -712,7 +856,8 @@ pub fn register_routes(
         .description(
             "Forwards a POST to `{insight_base}{api_path}/{resource}` with the \
              given JSON body and the server-held key — the platform contributes \
-             events/records to Insight.",
+             events/records to Insight. Who may, and to which resource, is as \
+             for `/studio-insight/v1/pull`.",
         )
         .tag("StudioInsight")
         .authenticated()
@@ -722,6 +867,7 @@ pub fn register_routes(
         .json_response_with_schema::<InsightData>(openapi, StatusCode::OK, "Insight response")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -742,5 +888,7 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
-    router.layer(Extension(Handle(client)))
+    router
+        .layer(Extension(Handle(client)))
+        .layer(Extension(access))
 }

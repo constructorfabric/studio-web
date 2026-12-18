@@ -9,7 +9,7 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
-import type { ActivityEvent, InsightQueryResult, OpenPullRequest } from '@constructor-studio/mfe-shared';
+import type { ActivityEvent, OpenPullRequest } from '@constructor-studio/mfe-shared';
 
 const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
@@ -34,8 +34,19 @@ export class WorkSignalsApiService extends BaseApiService {
     { projectId: string }
   >(({ projectId }) => `/studio-artifact-ingest/v1/activity?${q({ project_id: projectId })}`);
 
-  readonly insightQuery = this.protocol(RestEndpointProtocol).mutation<InsightQueryResult, { sql: string }>(
-    'POST',
-    '/studio-insight/v1/query'
-  );
+  /** Insight's figures for the organization's members' git accounts: the
+   *  ones they confirmed of `logins`, asked by the server. */
+  readonly insightPeople = this.protocol(RestEndpointProtocol).mutation<
+    InsightPeopleFigures,
+    { organization_id: string; logins: string[]; days: number }
+  >('POST', '/studio-insight/v1/people/figures');
+}
+
+/** `POST /studio-insight/v1/people/figures`. */
+export interface InsightPeopleFigures {
+  /** The logins asked about: the confirmed ones of those given. */
+  logins: string[];
+  authored: Record<string, unknown>[];
+  reviewed: Record<string, unknown>[];
+  truncated: boolean;
 }

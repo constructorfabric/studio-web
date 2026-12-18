@@ -36,6 +36,13 @@ pub struct InsightConfig {
     /// `pull`/`push`.
     #[serde(default = "default_sql_resource")]
     pub sql_resource: String,
+
+    /// The Insight resources `POST /pull` and `POST /push` may forward to: a
+    /// resource is one of these, or under one (`reports` admits
+    /// `reports/42`). Empty -- the default -- forwards nothing, since
+    /// Insight publishes no resource beside the SQL endpoint today.
+    #[serde(default)]
+    pub passthrough_resources: Vec<String>,
 }
 
 impl Default for InsightConfig {
@@ -47,6 +54,7 @@ impl Default for InsightConfig {
             api_key_env: default_api_key_env(),
             api_path: default_api_path(),
             sql_resource: default_sql_resource(),
+            passthrough_resources: Vec::new(),
         }
     }
 }
@@ -105,6 +113,18 @@ impl InsightConfig {
         } else {
             r.to_string()
         }
+    }
+
+    /// The passthrough allowlist, each entry a plain relative resource
+    /// ([`crate::access::plain_resource`]); one that is not is left out, and
+    /// the SQL endpoint is never one (it has `/query`).
+    pub fn resolve_passthrough_resources(&self) -> Vec<String> {
+        let sql = self.resolve_sql_resource();
+        self.passthrough_resources
+            .iter()
+            .filter_map(|r| crate::access::plain_resource(r.trim().trim_matches('/')))
+            .filter(|r| *r != sql)
+            .collect()
     }
 }
 
@@ -223,6 +243,27 @@ mod tests {
         assert_eq!(cfg.base_url_env, "STUDIO_INSIGHT_BASE_URL");
         assert_eq!(cfg.api_key_env, "STUDIO_INSIGHT_API_KEY");
         assert_eq!(cfg.resolve_api_path(), "/api");
+    }
+
+    /// Only plain resources are allowed through, and never the SQL endpoint.
+    #[test]
+    fn the_passthrough_allowlist_keeps_plain_resources_only() {
+        let cfg = InsightConfig {
+            passthrough_resources: vec![
+                "/reports/".into(),
+                "sql/query".into(),
+                "../admin".into(),
+                "a?b".into(),
+                String::new(),
+            ],
+            ..config("passthrough")
+        };
+        assert_eq!(cfg.resolve_passthrough_resources(), ["reports"]);
+        assert!(
+            InsightConfig::default()
+                .resolve_passthrough_resources()
+                .is_empty()
+        );
     }
 
     /// The endpoint is addressed as two halves, so the resource half needs the

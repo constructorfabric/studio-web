@@ -215,12 +215,18 @@ since every call answers 503 when the upstream is not configured.
 
 | Method | Path | Description | Stability |
 |--------|------|-------------|-----------|
-| `POST` | `/studio-insight/v1/query` | Run one read-only statement; columns, rows, `truncated` | unstable |
-| `POST` | `/studio-insight/v1/components/metrics` | Delivery metrics for one repository, by component; `bucket` (`day`/`week`/`month`) adds a `series` at the cost of a second upstream query | unstable |
-| `POST` | `/studio-insight/v1/components/pull-requests` | Pull requests for one repository, by current state, by component | unstable |
-| `POST` | `/studio-insight/v1/pull` | Forward a GET to an Insight resource, answer verbatim | unstable |
-| `POST` | `/studio-insight/v1/push` | Forward a POST with a JSON body to an Insight resource | unstable |
+| `POST` | `/studio-insight/v1/query` | Run one read-only statement; columns, rows, `truncated`. Platform administrators only | unstable |
+| `POST` | `/studio-insight/v1/components/metrics` | Delivery metrics for one repository, by component; `bucket` (`day`/`week`/`month`) adds a `series` at the cost of a second upstream query. Any repository for a platform administrator; otherwise `project_id` and one of that project's repositories | unstable |
+| `POST` | `/studio-insight/v1/components/pull-requests` | Pull requests for one repository, by current state, by component; who may as for `components/metrics` | unstable |
+| `POST` | `/studio-insight/v1/people/figures` | Pull requests and reviews per login and repository, for the logins an organization's active members confirmed; for a holder of `people.view` there | unstable |
+| `POST` | `/studio-insight/v1/pull` | Forward a GET to an Insight resource, answer verbatim. Platform administrators only, to a resource listed in `passthrough_resources` | unstable |
+| `POST` | `/studio-insight/v1/push` | Forward a POST with a JSON body to an Insight resource; who may and where as for `pull` | unstable |
 | `GET` | `/studio-insight/v1/health` | Whether base URL and key are set and, if so, whether a `SELECT 1` answers | unstable |
+
+Every call reaches Insight with the installation's token, and the warehouse is
+the installation's, not an organization's: so the routes that run any
+statement or forward to any resource are a platform administrator's, and the
+others name what they ask about in a way the gear can check (`access.rs`).
 
 `health` runs the `SELECT 1` so an expired or revoked instance token shows up
 there rather than in the first dashboard that needs it.
