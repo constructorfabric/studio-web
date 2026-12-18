@@ -97,7 +97,7 @@ impl Default for StudioAuthZPluginConfig {
         Self {
             vendor: "constructorfabric".to_owned(),
             priority: 40,
-            sandbox_tenant_id: crate::organizations::sandbox::DEFAULT_SANDBOX_TENANT_ID.to_string(),
+            sandbox_tenant_id: crate::organizations::DEFAULT_SANDBOX_TENANT_ID.to_string(),
         }
     }
 }
@@ -155,7 +155,7 @@ impl Gear for StudioAuthZPlugin {
         // A value that does not parse is no sandbox: every home then needs a
         // membership, which reaches less, never more.
         let sandbox =
-            crate::organizations::sandbox::configured(&cfg.sandbox_tenant_id, PLATFORM_ROOT)
+            crate::organizations::configured_sandbox_tenant(&cfg.sandbox_tenant_id, PLATFORM_ROOT)
                 .unwrap_or_else(|error| {
                     warn!("studio-authz: no home counts without a membership: {error:#}");
                     None
