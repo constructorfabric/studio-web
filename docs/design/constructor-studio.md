@@ -121,6 +121,7 @@ This table maps non-functional requirements from PRD to specific design/architec
 | `cpt-studio-adr-studio-events-push-channel` | One push channel to the portal (ADR-0026). |
 | `cpt-studio-adr-a-desktop-session-keeps-the-secrets-on-the-server` | A desktop Studio is a session on the member's machine; Git and the LLM are proxied, secrets stay on the server (ADR-0027). |
 | `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` | One IDE session per workspace, one identity per connection; nothing personal in the container (ADR-0030, proposed). |
+| `cpt-studio-adr-the-ide-is-a-micro-frontend-of-the-portal` | The IDE's frontend mounted in the portal's document, loaded from its session, behind a switch; the frame stays the fallback (ADR-0093, proposed). |
 
 ### 1.3 Architecture Layers
 
@@ -1216,6 +1217,8 @@ The FrontX host that mounts microfrontends and owns navigation (ADR-0006, ADR-00
 
 Never names an MFE package; the shell scans `src-app/mfe_packages/`. The frame property starts `null`, and the editor's session publishes the gate's address to it once the session is ready (`cpt-studiofrontend-dod-editor-session-address`).
 
+Proposed (ADR-0093): a persistent layer in the light DOM, outside FrontX's shadow roots, that a kit's screen may ask for and that is hidden rather than removed when the screen is left; the `ide` kit would hold the IDE there, framed or mounted in the document.
+
 ##### Related components (by ID)
 
 - `cpt-studio-component-organization-mfe` — mounts
@@ -1376,6 +1379,8 @@ The IDE a session runs.
 ##### Responsibility boundaries
 
 `theia/electron-app/` is a desktop assembly that is not built into this image.
+
+Proposed (ADR-0093): the same bundle with a guest mode, so the portal can mount the session's IDE in its own document; without the guest configuration it starts as today.
 
 ##### Related components (by ID)
 
@@ -1596,6 +1601,7 @@ Stability is `unstable` except where an ADR fixes the contract (`studio-events`,
 - **Contracts**: [`docs/theia-bridge-contract-v1.md` §6](../theia-bridge-contract-v1.md#6-portal--ide-browser-channel-postmessage)
 - **Technology**: `window.postMessage` between the portal and the embedded IDE, origin-checked on both ends and never posted to `*`; the IDE accepts only `window.parent`. Portal → IDE: `studio.init`, `studio.theme`, `studio.token`, `studio.openInEditor`, `studio.openGraph`, `studio.openDocument`, `studio.openProduct`, `studio.openGear`, `studio.notify`. IDE → portal: `studio.status`, `studio.documentSaved`, `studio.openComponent`.
 - **Location**: [`theia/studio/src/browser/portal-bridge-contribution.ts`](../../theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`studio-frontend/src-app/kits/ide/frameBridge.ts`](../../studio-frontend/src-app/kits/ide/frameBridge.ts) (the portal)
+- **Proposed** (ADR-0093): with the IDE mounted in the portal's document, the same messages (`ide-bridge/protocol.json`, `frame.v2`) become calls and events on the mounted IDE's handle; the frame and `postMessage` stay for VS Code, for sessions on another origin and as the fallback.
 
 - [x] `p2` - **ID**: `cpt-studio-interface-session-control`
 

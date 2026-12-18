@@ -239,6 +239,15 @@ hold. The frame is allowed `clipboard-read; clipboard-write`, which only a
 session on another origin needs — a local Docker session answers on its own
 port.
 
+**Proposed: a second host.**
+[ADR-0093](adr/0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md)
+would mount the session's IDE in the portal's document instead of a frame. It
+would do so behind a switch, with this section's messages (`frame.v2`) as
+calls on the mounted IDE. The frame, and this section, would stay for VS Code,
+for a session on another origin and as the fallback. In the document the IDE
+needs the portal's origin, so the separate origin above is not open while that
+host is on.
+
 ### portal → IDE
 
 | Message | Payload | Effect |
