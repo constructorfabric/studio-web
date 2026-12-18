@@ -8,7 +8,7 @@ date: 2026-12-18
 
 **ID**: `cpt-studio-adr-the-ide-is-a-micro-frontend-of-the-portal`
 
-Status: **proposed** · Date: 2026-12-18 · Builds on ADR-0003 (a Theia session per workspace), ADR-0021 (an MFE entry may be a frame), ADR-0028 (the address decides where the shell is), ADR-0068 and ADR-0079 (kits, and a core and shell that name none), ADR-0080 (the IDE is a kit behind a core port; one bridge protocol) · Would narrow ADR-0021 for the IDE: the frame stays for VS Code, for sessions on another origin, and as the fallback · Accepted only once the spike in [step 1](#step-1-the-spike) passes
+Status: **proposed** · Date: 2026-12-18 · Builds on ADR-0003 (a Theia session per workspace), ADR-0021 (an MFE entry may be a frame), ADR-0028 (the address decides where the shell is), ADR-0068 and ADR-0079 (kits, and a core and shell that name none), ADR-0080 (the IDE is a kit behind a core port; one bridge protocol) · Would narrow ADR-0021 for the IDE: the frame stays for VS Code, for sessions on another origin, on mobile, and as the fallback · Accepted only once the spike in [step 1](#step-1-the-spike) passes
 
 ## Table of Contents
 
@@ -108,7 +108,9 @@ an iframe. This record covers four things:
   generic, and the Theia specifics live in the `ide` kit and the image.
 - A Studio running today keeps running. The frame is the fallback, side by
   side, until the new host has proved itself on a stand.
-- The mobile Construct Browser (an Android WebView) keeps working.
+- The mobile Construct Browser (an Android WebView) keeps working, with the
+  IDE framed as today: the document host is for the desktop
+  ([open question 6](#open-questions)).
 
 ## What Theia's frontend assumes, read from its code
 
@@ -353,8 +355,8 @@ Theia is extended rather than patched where it can be (ADR-0032).
 - Theia's element and `:root` rules are scoped to the layer by the image's
   build.
 - The portal's base rules are kept off the layer. The candidate is CSS `@scope`
-  with a lower boundary, which Chromium has from 118, and Construct Browser
-  (Electron) and the Android WebView are Chromium. Other browsers are to be
+  with a lower boundary, which Chromium has from 118, and Construct Browser on
+  the desktop (Electron) is Chromium. Other desktop browsers are to be
   checked.
 - The spike shows what is left over.
 
@@ -448,7 +450,12 @@ In each, `onRestart` reaches the shell, and the shell reloads the document.
   portal speaks;
 - the session's address is on the portal's origin. A Docker (Loopback) session
   on its own port is framed;
-- the IDE is Theia. VS Code has no guest mode.
+- the IDE is Theia. VS Code has no guest mode;
+- the portal runs on a desktop. A mobile browser, the Android Construct
+  Browser's WebView included, is framed
+  ([open question 6](#open-questions)). The portal tells it from the
+  User-Agent, which it already reads for Construct
+  (`src-app/app/config/constructBrowser.ts`).
 
 Otherwise the IDE is today's frame, unchanged.
 
@@ -457,12 +464,15 @@ says so.
 
 **What stays.**
 
-- ADR-0021's frame entry stays, for VS Code, other origins and the fallback.
+- ADR-0021's frame entry stays, for VS Code, other origins, mobile and the
+  fallback.
 - The bridge's message names are the same on both hosts (`frame.v2`), so the
   kit's code that builds them is shared.
 
-**Mobile.** The Android WebView gets the IDE in its one document once #2 is
-scoped. The webview worker's exemption holds. Theia on a phone is no better or
+**Mobile.** The document host is not used on mobile
+([open question 6](#open-questions)). The Android Construct Browser, and any
+other mobile browser, keeps today's frame, with the gate, the device check and
+the webview worker's exemption as they are. Theia on a phone is no better or
 worse than it is today.
 
 ### Consequences
@@ -549,7 +559,8 @@ first:
    - the time to `ready`;
    - the wrong reloads and the failures;
    - the heap after an hour;
-   - Glasshouse in Construct Browser, on the desktop and on Android.
+   - Glasshouse in Construct Browser on the desktop, and on Android that the
+     IDE is still framed.
 
    Then flip the default per edition, and narrow ADR-0021's consequences for
    the IDE.
@@ -587,8 +598,8 @@ It passes when all of these hold:
   - [ ] The page's address and title do not change.
   - [ ] Theia's `localStorage` keys carry `/studio/{id}/`.
 - [ ] Outside the element:
-  - [ ] the page scrolls by touch (Chrome's device mode and an Android
-    WebView);
+  - [ ] the page scrolls by touch (a desktop touch screen, or Chrome's
+    device mode);
   - [ ] a key typed in a portal input runs no Theia keybinding;
   - [ ] a file dropped on a portal drop zone arrives.
 - [ ] CSS:
@@ -667,8 +678,8 @@ All six were decided by the owner on 2026-12-18:
    served from is a design step of its own (candidates: the per-node prepull
    Pods, which already hold the image, or the frontend's nginx).
 6. **Mobile — decided: the portal only, for now.** The document host targets
-   desktop; the Android Construct Browser keeps today's behaviour, and the
-   spike need not cover it.
+   desktop; the Android Construct Browser keeps today's behaviour (the frame),
+   and the spike need not cover it. §6's mount conditions leave mobile out.
 
 ## Traceability
 

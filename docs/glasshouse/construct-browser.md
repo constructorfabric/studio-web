@@ -123,7 +123,8 @@ would mount the IDE in the portal's own document rather than a frame. Its
 requests still go to `/studio/{id}/…` through the proxy's check and the gate's
 cookie, so nothing above changes and nothing more is exempted. The one
 difference is that they come from the portal's page instead of a frame, which
-the table below covers already.
+the table below covers already. That host is for the desktop only: on
+Construct's mobile app the IDE stays framed.
 
 ## Does Construct's panel send the token everywhere?
 
