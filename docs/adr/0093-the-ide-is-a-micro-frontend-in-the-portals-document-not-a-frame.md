@@ -402,8 +402,8 @@ Theia is extended rather than patched where it can be (ADR-0032).
   (`docs/theia-bridge-contract-v1.md` §6, Trust).
 - What A changes: a separate origin for `/studio/`, which the contract names as
   "the step if the boundary has to hold", is not open while the IDE is in the
-  document. Workers (#4) and the layer need the one origin
-  ([open question 1](#open-questions)).
+  document. Workers (#4) and the layer need the one origin; the owner accepted
+  this on 2026-12-18 ([open question 1](#open-questions)).
 
 ### 5. One IDE per document, kept while the document lives
 
@@ -488,9 +488,10 @@ worse than it is today.
   restart, reload the portal.
 - Bad: the IDE must share the portal's origin while it is in the document. The
   separate origin for `/studio/` stays closed while the switch is on.
-- Bad: a hidden IDE keeps its socket. The proxy counts an open websocket as
-  presence (`proxy.rs:229`), so a session no longer idles out while its tab is
-  open elsewhere in the portal ([open question 3](#open-questions)).
+- Bad, until presence follows visibility: a hidden IDE keeps its socket, and
+  the proxy counts an open websocket as presence (`proxy.rs:229`). Decided:
+  presence follows visibility ([open question 3](#open-questions)), so a
+  session still idles out while its IDE is hidden.
 - Neutral: the bytes are the same. Theia's bundle stays the session's, at its
   size.
 
@@ -643,15 +644,21 @@ The spike says which of them need a rebind.
 
 ### Open questions
 
-1. **The origin.** Is it acceptable that the IDE shares the portal's origin
-   for as long as it is in the document, so that a separate origin for
-   `/studio/` is not open? This matters for Glasshouse's perimeter.
-2. **Reloads.** Is reloading the portal acceptable when the person switches to
-   another project's IDE, and when the IDE restarts? The alternative is to
-   frame the second IDE, which gives two hosts on one page.
-3. **Keep-alive and idling.** Should a hidden IDE keep its socket, and so its
-   session, alive? Or should it disconnect after a while hidden, so the reaper's
-   `idle_session_secs` still applies?
+Questions 1–3 were decided by the owner on 2026-12-18:
+
+1. **The origin — decided: accepted.** The IDE shares the portal's origin for
+   as long as it is in the document; a separate origin for `/studio/` is not
+   open while the switch is on. The gate's cookie and the device check keep
+   holding on every IDE request (section 4).
+2. **Reloads — decided: accepted.** Switching to another project's IDE, and an
+   IDE restart, reload the portal. A second, framed IDE on one page is not
+   built now.
+3. **Keep-alive and idling — decided: presence by visibility.** A browser
+   counts as present on a session only while its IDE (or the portal's tab
+   showing it) is visible: the portal reports presence while visible, and an
+   open websocket alone no longer counts, so a hidden IDE's session still
+   idles out under `idle_session_secs`. This changes the proxy's presence rule
+   (`proxy.rs:229`) for the document host.
 4. **Two hosts.** Is a frame host forever acceptable, for VS Code, for Loopback
    sessions and as the fallback?
 5. **Static assets apart from the Pod.** Should each image's static frontend be
