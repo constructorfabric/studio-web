@@ -318,6 +318,74 @@ impl Holder {
     }
 }
 
+/* ── The connections, as a kit reads and checks them ── */
+
+/// The provider key of a Constructor Research connection (ADR-0049).
+pub const RESEARCH_PROVIDER: &str = "research";
+
+/// How long an access key Studio makes for a Research connection lasts: a
+/// sign-in runs out after it (ADR-0049 §1).
+pub const RESEARCH_KEY_LIFETIME_DAYS: i64 = 90;
+
+/// A connection as the catalogue keeps it, never its credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionInfo {
+    pub id: Uuid,
+    /// The driver key: `kubernetes`, `registry`, `research`, `github`, …
+    pub provider: String,
+    pub label: String,
+    /// `personal` | `workspace` | `organization`.
+    pub scope: String,
+    pub base_url: String,
+    pub created_at_epoch_secs: u64,
+    /// The tenant whose catalogue it was found in.
+    pub located: Uuid,
+    /// The tenant that holds it: its owner, else where it was found.
+    pub holder: Uuid,
+}
+
+/// The connections of every tenant, as a kit's gear reads and checks them
+/// (#1201): published on the ClientHub by the core's studio-connector, which
+/// keeps them and their secrets. A kit gets a connection's address and
+/// credential only through [`Self::open`], read as a caller; a clone through
+/// one goes through [`crate::git::GitConnections`].
+#[async_trait]
+pub trait ConnectionCatalog: Send + Sync + 'static {
+    /// Connection `id`, looked for from `from` up its tenant tree, as `ctx`
+    /// reads the catalogue; `None` when it is not there for that caller.
+    async fn find(&self, ctx: &SecurityContext, from: Uuid, id: Uuid) -> Option<ConnectionInfo>;
+
+    /// The caller's own newest `provider` connection, looked for from each
+    /// of `from` in turn (nearest tenant first).
+    async fn own(
+        &self,
+        ctx: &SecurityContext,
+        from: &[Uuid],
+        provider: &str,
+    ) -> Option<ConnectionInfo>;
+
+    /// Whether a connection found in `tenant` and held by `holder` may be used
+    /// for `scope`: only one held by `scope`'s organization, one of its
+    /// workspaces or one of its projects. `Err` says why not, in words.
+    async fn check_owned(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+        tenant: Uuid,
+        holder: Option<Uuid>,
+    ) -> Result<(), String>;
+
+    /// Connection `id`, looked up from `tenant` and read with `ctx`, with its
+    /// address and credential: or why it cannot be used (not there, not the
+    /// caller's, its token unreadable).
+    async fn open(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        id: Uuid,
+    ) -> anyhow::Result<(ConnectionInfo, ConnectionAuth)>;
+}
+
 /* ── A provider's driver ── */
 
 /// A kit's driver of one provider whose credential is a pasted key: what

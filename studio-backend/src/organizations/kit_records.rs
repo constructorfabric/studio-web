@@ -134,6 +134,41 @@ impl studio_kit_ports::org::OrganizationDirectory for Directory {
     }
 }
 
+/// [`studio_kit_ports::org::OrganizationOf`] over account-management's tenant
+/// tree, read as Studio: the organization the audit files an event under
+/// (ADR-0092 D3).
+pub struct OrganizationOf {
+    pub am: Arc<dyn AccountManagementClient>,
+    /// The platform's root tenant, which answers as itself.
+    pub root: Uuid,
+}
+
+#[async_trait]
+impl studio_kit_ports::org::OrganizationOf for OrganizationOf {
+    async fn organization_of(&self, tenant: Uuid) -> anyhow::Result<Option<Uuid>> {
+        if tenant == self.root {
+            return Ok(Some(tenant));
+        }
+        let mut id = tenant;
+        // A project hangs under a workspace, a workspace under an organization.
+        for _ in 0..3 {
+            let t = match self.am.get_tenant(&service_context(id)?, id).await {
+                Ok(t) => t,
+                Err(CanonicalError::NotFound { .. }) => return Ok(None),
+                Err(e) => return Err(anyhow!("cannot read the tenant {id}: {e}")),
+            };
+            if t.tenant_type.as_deref() == Some(super::sdk::ORGANIZATION_TENANT_TYPE) {
+                return Ok(Some(id));
+            }
+            match t.parent_id {
+                Some(parent) => id = parent.0,
+                None => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

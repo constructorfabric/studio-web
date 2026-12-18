@@ -153,7 +153,7 @@ impl RestApiCapability for StudioTheiaGear {
             .ok();
         let agent_guard = rest::AgentGuard {
             authority,
-            audit: Some(crate::audit::Audit::new(ctx.client_hub())),
+            audit: Some(studio_kit_ports::audit::Audit::new(ctx.client_hub())),
         };
         Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router,

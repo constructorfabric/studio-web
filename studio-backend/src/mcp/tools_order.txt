@@ -47,6 +47,8 @@ studio-spec-graph spec_graph_neighbors
 studio-spec-graph spec_graph_metrics
 studio-dependency-map dependency_map
 studio-dependency-map dependency_map_node
+studio-vendor-code project_share_plan
+studio-vendor-code project_share_project
 studio-vendor-code project_share_start
 studio-vendor-code project_share_list
 studio-vendor-code project_share_get
@@ -64,6 +66,9 @@ studio-organizations organization_vendor
 studio-organizations organization_vendor_set
 studio-organizations organization_ci
 studio-organizations organization_ci_set
+studio-organizations project_settings
+studio-organizations project_settings_set
+studio-organizations project_archive_set
 studio-user inbox
 studio-user me_inbox
 studio-user inbox_mark
@@ -142,12 +147,14 @@ studio-environments project_build_status
 studio-environments project_deploy
 studio-environments project_deployment_status
 studio-artifact-ingest build_list
+studio-artifact-ingest project_activity
 studio-tasks task_run
 studio-tasks task_retry
 studio-kits kits_catalog
 studio-kits kits_describe
 studio-kits kit_gdl
 studio-kits kits_installed
+studio-kits kits_edition
 studio-kits kit_base_install
 studio-kits kit_base_uninstall
 studio-kits kit_organization_install
@@ -174,5 +181,6 @@ studio-kits mna_findings
 studio-kits mna_finding_upsert
 studio-kits mna_risks
 studio-kits mna_risk_upsert
+studio-audit audit_status
 studio-theia ide_agent_ask
 studio-theia ide_agent_wait

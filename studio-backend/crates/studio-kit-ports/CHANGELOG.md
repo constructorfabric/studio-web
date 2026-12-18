@@ -15,9 +15,68 @@ kit pins too.
 
 The next release raises the minor (0.3.0): `runtime::Refusal` gains a
 variant, `TypeAbsent`, and `Refusal` is not `#[non_exhaustive]`, so a kit
-matching it exhaustively has to add an arm. Everything else below is an
+matching it exhaustively has to add an arm; `audit::AuditEvent` becomes
+`#[non_exhaustive]`, so a kit that built one as a struct literal builds it
+with `AuditEvent::new` and its builders. Everything else below is an
 addition: the new modules and the types moved from the core into them are
-new to a kit, and the one new trait method is provided. No pin changes.
+new to a kit, and the new trait methods are provided. No pin changes.
+
+The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
+step 1 of `docs/design/studio-kits.md` §3.26):
+
+- `audit::AuditEvent` is `#[non_exhaustive]` and gains `schema` (2), `id`
+  (a UUIDv7, made by `AuditEvent::new`), `outcome` (`Outcome`:
+  `attempted`, `done`, `refused`, `failed`), `refers_to`, `channel`
+  (`Channel`: `ui`, `mcp`, `agent`, `ide`, `service`, `token`, `unknown`)
+  with `tool`, `on_behalf_of`, `correlation`, `parties`, `client` and
+  `route`; builders `parties` and `on_behalf_of`. It serializes as the
+  trail keeps it.
+- `audit::Audit`, the one handle every writer holds, moved from the core
+  (which re-exports it from `crate::audit`): `Audit::new(hub)` looks the
+  recorder up per event, `Audit::fixed(recorder)` is a test's.
+  `Audit::attempt` writes a gated action's `attempted` event ahead, within
+  `ATTEMPT_DEADLINE` (2 s), retried with the same id, and answers an
+  `Attempt` that `done`, `failed` or `refused` closes;
+  `Audit::note` writes a noted one. An event not kept is logged and
+  counted (`audit::not_kept`); `AuditUnavailable` is what a gated writer
+  answers where the edition guarantees the audit.
+- `audit::AuditAction` (collected by `inventory`), `Gate` (`Gated`,
+  `Noted`), `audit::catalogue`, `audit::declared` and `audit::misuse`:
+  each writer declares its actions, their gate, routes and detail keys;
+  the handle panics in a debug build (every test) on an action the
+  catalogue lacks, a detail key it does not declare, or a gated action
+  noted or the reverse, and logs it in a release build.
+- `audit::RequestFacts`: what the request being served says (channel,
+  MCP tool, correlation id, client address, route), a task-local set by
+  `gate::request_facts` for a request and by studio-tasks for a run
+  (`RequestFacts::for_run`: channel `service`, the run's id, the person who
+  asked); the headers `CHANNEL_HEADER` (`x-studio-channel`),
+  `TOOL_HEADER` (`x-studio-tool`) and `REQUEST_ID_HEADER`.
+- `audit::AuditRecorder::note`: keep noted events, now or buffered;
+  provided as `record`.
+- `gate::request_facts`, the layer `gate::gate_api` puts on a router
+  besides the trusted-device check; with no core linked, `gate_api` puts
+  this one alone.
+- `mcp::Api::via` and `mcp::Api::for_tool`: the channel and tool every
+  request says; `mcp::call` names the tool, and an `Api` with no channel
+  passes on what the request being served said, with its correlation id.
+- `org::OrganizationOf`: the organization a tenant belongs to, read as
+  Studio, published by the core's studio-organizations.
+- The recorder names the event's person through `org::PersonResolver`
+  (`resolve_caller`), below.
+
+The audit's guarantee (ADR-0092 D2; step 2 of §3.26):
+
+- `audit::GUARANTEE` (`audit`), the word an edition's file says in
+  `guarantees`, and `composition::guaranteed(word)`, which the core answers
+  from the deployment's edition: a new field of `composition::Composition`,
+  `guaranteed` (submitted by the core only).
+- `Audit::attempt` answers `Err(AuditUnavailable)` where the audit is
+  guaranteed and the attempt is not kept (no recorder, the store down, the
+  deadline passed); the writer changes nothing and answers
+  `audit::AUDIT_UNAVAILABLE` (503), `AuditUnavailable::detail` being what
+  it says. Without the guarantee nothing changes. `Audit::guaranteed(on)`
+  sets the guarantee for a test; `Audit::is_guaranteed` reads it.
 
 The dormant refusal, one across the core, every gear and every MCP tool
 (ADR-0070 Amendment 1, #1203):
@@ -32,6 +91,16 @@ The dormant refusal, one across the core, every gear and every MCP tool
   refuses for a dormant type now reaches a kit's function as this, no
   longer as `Forbidden(DOMAIN_EDIT_REQUIRED)`. A new variant of a public
   enum: a kit matching `Refusal` exhaustively adds an arm.
+
+For the Vendor code kit's whole-project share (ADR-0086 Amendment 1):
+
+- `project::ProjectCreation`, `NewProject` and `NewProjectSource`: a kit
+  creates a project in an organization as Studio (the core's project
+  creation run), under an id it chooses, so asking again extends the project
+  made before instead of making another.
+- `project::ProjectConfigs::source_connections` (provided: none) and
+  `SourceConnection`: a project's sources with the connection each is read
+  through.
 
 For the Gitea kit's crate (`gitea-kit`, ADR-0090 §1, #1201): a source
 host's driver and the Git spaces it provisions, the connection records
@@ -91,6 +160,80 @@ additions:
   `TYPES_REGISTRY`, `GRAPH_STORAGE`, `BOOT_FAILS`, `WARN_AND_CONTINUE`: the
   GTS documents a gear contributes to the offline inventory, moved from the
   core's `gts_inventory` (which re-exports them).
+
+New ports for the delivery kit's crate (`delivery-kit`, studio-environments
+and the Kubernetes connector plugin, #1201), all additions. The crate now
+also depends on `base64`, `hex` and `sha2`, and on `reqwest`'s `stream`:
+
+- `builds`: a project's build records, moved from the core
+  (`artifact_ingest::port`, which re-exports them): `BuildRecords`,
+  `BuildRecord`, `BuildPlace`, `BuildOutcome`, `BuildChart`; and a
+  pipeline's published images, `Published`, `PublishedImages`,
+  `publish_images_to` and `record_published`.
+- `path`: a project's delivery path, moved from the core (`project_path`,
+  which re-exports them): `DeliveryStep`, `DeliveryState`, `StageAction`
+  (with `StageAction::new`), `ProjectStageDto`, `ProjectStageActionDto`;
+  `DeliveryPath` (stages 5-9 from a kit's steps, filled by the core's
+  studio-organizations), `ProjectDeliveryStages` and `ProjectDeployments`
+  (a project's stages and deployments as the delivering kit says them).
+- `product`: `ProductDescriptions` (the product record, the saved and the
+  latest description with the refs a build takes, a gear's `config`, the
+  engine's pin; filled by the core's studio-product), `DescriptionRevision`,
+  `SavedDescription`, `SourceRefs` and `product_gdl_path`; `ProjectFiles`
+  with `DeclarationFile`, `PullRequestText` and `DeclarationWritten`, moved
+  from the core (`product::port`, which re-exports them).
+- `project`: `ProjectRepository` and `RepositoryTarget`, moved from the
+  core (`project_sources`); `SourceCheckouts` (a project's sources and this
+  server's checkout of each, filled by the core's studio-organizations),
+  `ProjectSourceEntry`, `CheckoutDir` and `description_home`.
+- `connectors`: `ConnectionCatalog` and `ConnectionInfo` (a connection
+  found, the caller's own, the ownership check, opened with its
+  credential; filled by the core's studio-connector), `RESEARCH_PROVIDER`
+  and `RESEARCH_KEY_LIFETIME_DAYS`.
+- `registry`: the container-registry client, moved from the core
+  (`connectors::registry`): `RegistryAccess` (now with `username()` and
+  `password()`), `same_registry`, `bearer_challenge`, `Oci`,
+  `RegistryCatalog`, `CatalogVersion`, `catalog_for`, `TokenScopes`,
+  `token_scopes`, `too_broad`.
+- `url_guard`: `check_url` and `allow_private_hosts`, moved from the core
+  (`connectors::url_guard`, which re-exports them).
+- `inbox`: the MCP `inbox` tool's sources, moved from the core
+  (`user_profile::port`, which re-exports them and keeps the ordering):
+  `InboxToolSource`, `InboxScope`, `ToolItemsFuture`, `tool_sources`,
+  `list_or_none`, `text`.
+- `org::PersonResolver`, moved from the core's studio-user (which
+  re-exports it).
+- `records::TenantMover`, `register` and `movers`: the start-up sweep into
+  the model, moved from the core (`model_sweep`, which re-exports them).
+
+New ports for the Spec mapping kit's crate (`spec-mapping-kit`, the
+studio-spec-mapping gear, #1201), all additions:
+
+- `catalogue`: the catalogue port. `ComponentCatalog` (the components and
+  their profiles, a project's code dependencies, its own gears and its
+  clones' commits, the engine's completion; filled by the core's components
+  catalogue), moved from the core with `CodeUnreadable` and `EngineChange`;
+  its new provided method `registry_gears` answers the organization's
+  registry as it bears on a project (`RegistryGears`, `RegistryStates`,
+  `ComponentSet`), `None` by default. `offered`, `STATE_REJECTED`,
+  `STATE_MERGED`, `STATE_DEPRECATED` and `TIER_PLATFORM`,
+  `TIER_ORGANIZATION`, `TIER_PROJECT`, whose values the core's constants now
+  take. The precedence of a component's sources, moved from the core's
+  `components_catalog::values` (which re-exports it): `resolve`,
+  `from_crate`, `to_field_val`, `Values`, `LEGACY_KEYS`.
+- `spec_needs`: the document-capability port. `SpecNeeds` (a project's
+  workspace, its vocabulary as `CapabilityWords`, its documents' needs;
+  filled by studio-documents) with `DeclaredCapability`,
+  `DeclaredRequirement` and `CapabilitySource`; `MappingDecisionStore` and
+  `MappingDecision` (filled by studio-artifact-ingest). Moved from the core,
+  which re-exports each where it was.
+- `spec_reading`: the reading hook. `SpecReader` (collected: the kit's
+  `inferred_capabilities` and `declared_requirements`), the two functions the
+  documents gear calls through it, answering nothing without a reader, and
+  `InferredCapability`, the shape the documents gear keeps in its index.
+- `org`: `org_of` and `in_org_of` (the organization a tenant belongs to, and
+  the caller acting there), moved from the core's `org_scope`, which
+  re-exports them.
 
 ## [0.2.0]
 

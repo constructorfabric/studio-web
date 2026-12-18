@@ -52,7 +52,12 @@
 //! from start to start, so the Studio gears together cover their own routes
 //! and every platform route registered ahead of the last of them; a platform
 //! route registered after every Studio gear is not covered. With the switch
-//! off no layer is added at all.
+//! off the device check adds no layer.
+//!
+//! The same layer sets the request's facts the audit reads (ADR-0092 D6,
+//! [`studio_kit_ports::gate::request_facts`]): the channel and tool it says,
+//! its correlation id, the client's address and the route. That one is on
+//! whatever the switch says.
 //!
 //! [`StudioSessionConfig::require_construct_browser`]: super::config::StudioSessionConfig::require_construct_browser
 
@@ -157,18 +162,24 @@ pub fn api_allowed(required: bool, path: &str, headers: &HeaderMap) -> bool {
 inventory::submit! { studio_kit_ports::gate::ApiGate { gate: gate_api } }
 
 /// `router` behind the installation-wide check when this installation has
-/// it on ([`requires_construct_everywhere`]), unchanged otherwise. Put on a
-/// gear's router as the last thing its `register_rest` does.
+/// it on ([`requires_construct_everywhere`]), and with the request's facts
+/// set for the audit. Put on a gear's router as the last thing its
+/// `register_rest` does.
 pub fn gate_api(router: axum::Router) -> axum::Router {
     gate_api_when(router, requires_construct_everywhere())
 }
 
 /// [`gate_api`] with the switch given.
 pub fn gate_api_when(router: axum::Router, required: bool) -> axum::Router {
-    if !required {
-        return router;
-    }
-    router.layer(axum::middleware::from_fn(api_gate))
+    let router = if required {
+        router.layer(axum::middleware::from_fn(api_gate))
+    } else {
+        router
+    };
+    // Outside the device check, so a refused call is one with facts too.
+    router.layer(axum::middleware::from_fn(
+        studio_kit_ports::gate::request_facts,
+    ))
 }
 
 async fn api_gate(request: Request, next: Next) -> Response {
@@ -371,5 +382,40 @@ mod tests {
             200
         );
         assert_eq!(status_through_gate(false, things, Some(CHROME)).await, 200);
+    }
+
+    #[tokio::test]
+    async fn the_layer_sets_the_requests_facts_with_the_check_on_or_off() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        for required in [false, true] {
+            let router = gate_api_when(
+                axum::Router::new().route(
+                    "/studio-x/v1/things/{id}",
+                    axum::routing::post(|| async {
+                        let f = studio_kit_ports::audit::RequestFacts::current().unwrap();
+                        format!(
+                            "said:{}|{}",
+                            f.channel.as_str(),
+                            f.route.unwrap_or_default()
+                        )
+                    }),
+                ),
+                required,
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move { axum::serve(listener, router).await });
+            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let request = "POST /studio-x/v1/things/1 HTTP/1.1\r\nHost: localhost\r\n\
+                           x-studio-channel: ui\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await.unwrap();
+            server.abort();
+            assert!(
+                response.contains("said:ui|POST /studio-x/v1/things/{id}"),
+                "{response}"
+            );
+        }
     }
 }

@@ -33,7 +33,16 @@ import {
   type StudioRun,
   type Tenant,
 } from '@constructor-studio/mfe-shared';
-import type { MembershipList, PublishSnapshotBody, SnapshotAccepted, VendorSnapshotList } from './types';
+import type {
+  MembershipList,
+  ProjectShareList,
+  PublishSnapshotBody,
+  ShareProjectAccepted,
+  ShareProjectBody,
+  SharePlan,
+  SnapshotAccepted,
+  VendorSnapshotList,
+} from './types';
 
 /** `/cf/studio-x/v1` → `/studio-x/v1`: a full path under the gateway. */
 const under = (base: string) => base.slice(GATEWAY_BASE_URL.length);
@@ -56,6 +65,22 @@ export function snapshotsPath({
     tenant: tenantId,
     offset: String(offset),
     limit: String(limit),
+  }).toString()}`;
+}
+
+/** Share project (ADR-0086 Amendment 1): the whole project with one company. */
+export const PROJECT_SHARES_PATH = '/studio-vendor-code/v1/project-shares';
+
+/** The project's shares, one per company, at most 200 (a project is shared with few). */
+export function sharesPath({ projectId }: { projectId: string }): string {
+  return `/studio-vendor-code/v1/shares?${new URLSearchParams({ project_id: projectId, limit: '200' }).toString()}`;
+}
+
+/** What Share project proposes for the project and a company. */
+export function sharePlanPath({ projectId, companyId }: { projectId: string; companyId: string }): string {
+  return `/studio-vendor-code/v1/share-plan?${new URLSearchParams({
+    project_id: projectId,
+    company_organization_id: companyId,
   }).toString()}`;
 }
 
@@ -132,6 +157,21 @@ export class VendorCodeApiService extends BaseApiService {
     { projectId: string }
   >(({ projectId }) =>
     `${under(ACCOUNTS_API_BASE_URL)}${tenantMetadataPath({ tenantId: projectId, metadataType: PROJECT_CONFIG_TYPE })}`
+  );
+
+  /** The project's shares, one per company, each with its newest version. Read with `staleTime: 0`. */
+  readonly shares = this.protocol(RestEndpointProtocol).queryWith<ProjectShareList, { projectId: string }>(sharesPath);
+
+  /** The rows Share project proposes for a company. Read with `staleTime: 0`. */
+  readonly sharePlan = this.protocol(RestEndpointProtocol).queryWith<
+    SharePlan,
+    { projectId: string; companyId: string }
+  >(sharePlanPath);
+
+  /** Share the whole project with a company, or again: the next version is published at once. */
+  readonly shareProject = this.protocol(RestEndpointProtocol).mutation<ShareProjectAccepted, ShareProjectBody>(
+    'POST',
+    PROJECT_SHARES_PATH
   );
 
   /** The organizations the caller is a member of. */

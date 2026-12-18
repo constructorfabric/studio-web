@@ -38,6 +38,7 @@ use crate::documents::port::{
     DocumentClassifier, IngestedDocument, is_layout_manifest, is_prose_path,
 };
 use crate::tasks::sdk::SyncReporter;
+use studio_kit_ports::spec_needs::MappingDecision;
 
 /// Items asked for per page of a listing the sync reads whole (issues, pull
 /// requests, comments, commits). There is no count of pages or items past
@@ -4309,7 +4310,7 @@ impl IngestService {
                 continue;
             }
             // Its images become the project's image records too (ADR-0062 §4).
-            crate::environments::port::record(crate::environments::port::Published {
+            studio_kit_ports::builds::record_published(studio_kit_ports::builds::Published {
                 project_id,
                 build_id: &report.build_id,
                 commit: report.commit.as_deref(),
@@ -4637,31 +4638,6 @@ impl IngestService {
         self.list_in_scope(ctx, Some("mapping_decision"), scope)
             .await
     }
-}
-
-/// A member's decision on one proposed mapping, as the portal sends it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MappingDecision {
-    pub workspace_id: String,
-    pub project_id: Option<String>,
-    /// The declaring document: a bound file's binding id or a Studio
-    /// document's id, as `declared-capabilities` names it.
-    pub document: String,
-    /// The artifact node of a bound file, for the `decision_on` edge.
-    pub document_node: Option<String>,
-    /// What the document was when this was decided.
-    pub document_revision: String,
-    /// Where in the document the capability is declared. `front matter` for a
-    /// `capabilities:` line, which is where every capability comes from today.
-    pub section: String,
-    pub capability: String,
-    /// The gear by catalogue name. A rejected gap uses the empty string.
-    pub gear: String,
-    pub gear_version: Option<String>,
-    /// The mapping step that proposed it: `contract`, `evidence` or `gap`.
-    pub step: String,
-    /// `confirmed` or `rejected`.
-    pub decision: String,
 }
 
 /// What the portfolio counts, answered without a page to count.

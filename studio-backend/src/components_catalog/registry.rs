@@ -51,13 +51,13 @@ pub const STATE_EXTRACTED: &str = "extracted";
 /// Released for others to depend on (P2, a person).
 pub const STATE_PUBLISHED: &str = "published";
 /// A candidate the organization decided is not a gear (P2, a person).
-pub const STATE_REJECTED: &str = "rejected";
+pub const STATE_REJECTED: &str = studio_kit_ports::catalogue::STATE_REJECTED;
 /// Still present, no longer to be chosen (P2, a person).
-pub const STATE_DEPRECATED: &str = "deprecated";
+pub const STATE_DEPRECATED: &str = studio_kit_ports::catalogue::STATE_DEPRECATED;
 /// Folded into another entry: one component found under two names (P2, a
 /// person). Its occurrences and later findings belong to the entry it was
 /// merged into, which carries its name among its `aliases`.
-pub const STATE_MERGED: &str = "merged";
+pub const STATE_MERGED: &str = studio_kit_ports::catalogue::STATE_MERGED;
 
 /// Every lifecycle state, in the order the lifecycle runs.
 pub const STATES: [&str; 8] = [

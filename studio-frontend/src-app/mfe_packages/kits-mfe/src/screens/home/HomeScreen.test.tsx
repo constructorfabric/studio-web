@@ -13,9 +13,18 @@ import { createMfeBridgeFixture } from '@frontx-test-utils/createMfeBridgeFixtur
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { useScreenTranslationsMock, useApiQueryMock, platformShelfMock, installedMock, refreshShelfKitMock, removeShelfKitMock } =
-  vi.hoisted(() => ({
+const {
+  useScreenTranslationsMock,
+  useApiQueryMock,
+  platformShelfMock,
+  installedMock,
+  refreshShelfKitMock,
+  removeShelfKitMock,
+  editionMock,
+} = vi.hoisted(() => ({
     useScreenTranslationsMock: vi.fn(),
+    // The deployment's edition (#1222); none unless a test says.
+    editionMock: vi.fn((): Promise<unknown> => Promise.resolve(null)),
     useApiQueryMock: vi.fn(),
     platformShelfMock: vi.fn(),
     installedMock: vi.fn(),
@@ -36,6 +45,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
       // An organization's own shelf: empty here.
       shelf: () => ({ fetch: () => Promise.resolve({ items: [], total: 0 }) }),
       installed: () => ({ fetch: () => installedMock() }),
+      edition: { fetch: () => editionMock() },
       refreshShelfKit: (slug: string, organizationId: string | null) => ({
         fetch: () => refreshShelfKitMock(slug, organizationId),
       }),
@@ -587,6 +597,45 @@ describe('Platform › Kits: the platform shelf (#1156)', () => {
     expect(ops.querySelector('[data-kit-required-by-edition]')?.textContent).toBe('required_by_edition');
     expect(sdlc.querySelector('[data-kit-required-by-edition]')).toBeNull();
     expect((within(sdlc).getByRole('button', { name: 'remove_base' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows each built-in kit\'s level in the deployment\'s edition, and keeps a required one (#1222)', async () => {
+    const BUILTIN_A = { ...SDLC, slug: 'guard', name: 'Guard', shelf: 'builtin' };
+    const BUILTIN_B = { ...SDLC, slug: 'extra', name: 'Extra', shelf: 'builtin' };
+    useApiQueryMock.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { total: 3, items: [BUILTIN_A, BUILTIN_B, OPS], details: [] },
+      refetch: catalogRefetch,
+    });
+    editionMock.mockResolvedValue({
+      edition: 'glasshouse',
+      levels: ['required', 'default', 'optional'],
+      total: 2,
+      kits: [
+        { slug: 'guard', name: 'Guard', level: 'required', reason: 'the guard keeps the code', runs: true },
+        { slug: 'extra', name: 'Extra', level: 'optional', reason: null, runs: true },
+      ],
+    });
+    installedMock.mockResolvedValue({
+      ...NOTHING_INSTALLED,
+      base: [{ kit_slug: 'guard', version: SDLC.default_version, shelf: 'builtin', kind: 'base', by_default: true }],
+    });
+    renderPlatform();
+    const guard = await rowOf('Guard');
+    await waitFor(() => expect(guard.querySelector('[data-kit-edition-level]')).toBeTruthy());
+    const level = guard.querySelector('[data-kit-edition-level]') as HTMLElement;
+    expect(level.getAttribute('data-kit-edition-level')).toBe('required');
+    expect(level.textContent).toBe('edition_level_required');
+    expect(level.getAttribute('title')).toBe('the guard keeps the code');
+    // Required by the edition: its base kit is not removed here.
+    const remove = await within(guard).findByRole('button', { name: 'remove_base' });
+    expect((remove as HTMLButtonElement).disabled).toBe(true);
+    const extra = await rowOf('Extra');
+    expect(extra.querySelector('[data-kit-edition-level]')?.getAttribute('data-kit-edition-level')).toBe('optional');
+    // A shelf kit is no kit of the edition.
+    const ops = await rowOf('Ops');
+    expect(ops.querySelector('[data-kit-edition-level]')).toBeNull();
   });
 
   it('shows the refusal the gear answers', async () => {

@@ -128,9 +128,10 @@ are stable; a screen may branch on them.
 | `studio-kits` | `KIT_MODEL_CONFLICT` | A kit's model overlay would add a type, field, relation, tab or lifecycle the organization's model already has from somebody else. Nothing is installed. |
 | `studio-kits` | `KIT_REQUIRES_KIT` | A kit is installed where a kit it `requires` (ADR-0071 §5) would not apply: a base kit's requirement is not a base kit, an organization's does not apply to the organization, a project's not to the project. One violation per missing kit, its slug as the `subject`, so a client can offer to install both. Nothing is installed. |
 | `studio-kits` | `KIT_REQUIRED_BY` | A kit is uninstalled while a kit that still applies on that level `requires` it (ADR-0071 §5). One violation per requiring kit, its slug as the `subject`. Nothing is uninstalled. |
-| `studio-kits` | `KIT_REQUIRED_BY_EDITION` | A kit the deployment's edition requires (`studio-backend/editions/<edition>.json`, #1222) is uninstalled as a base kit, or by an organization where it would stop applying. One violation, the edition as the `subject`, its description naming the kit and the edition's reason. Nothing is uninstalled; no other uninstall lifts it. |
+| `studio-kits` | `KIT_REQUIRED_BY_EDITION` | A kit the deployment's edition requires (`kits.required` in `studio-backend/editions/<edition>.json`, #1222) is uninstalled as a base kit, or by an organization where it would stop applying. One violation, the edition as the `subject`, its description naming the kit and the edition's reason. Nothing is uninstalled; no other uninstall lifts it. |
 | `studio-kits` | `MODEL_KIT_NOT_FOR_PROJECT` | A kit that brings a model is installed for one project; the model is the organization's. |
 | any gear (one shared check, `kit_registry/port.rs`) | `KIT_NOT_INSTALLED` | Something a kit brings is used where the kit does not apply to the project or organization the call acts in: a write route or MCP tool the kit claims (ADR-0071 §4), a kit's function (a project's phase), or Constructor Research in studio-environments. The violation's `subject` is the kit's slug; `description` names the kit and where to install it. Reads are never refused for a kit. An MCP tool answers it as its error text, `KIT_NOT_INSTALLED (kit <slug>): …`. |
+| any gear (one shared check, `kit_registry/gate.rs`) | `PROJECT_ARCHIVED` | A write (`POST`, `PUT`, `PATCH`, `DELETE`) names an archived project -- `project_id` in its query or top-level JSON body, or a `/projects/{id}` path segment -- or an MCP tool that is not a read is called with its `project_id`. The violation's `subject` is the project's id. Restoring it (`PUT /studio-organizations/v1/project-archive`, `project_archive_set`) and deleting it are not refused. An MCP tool answers it as its error text, `PROJECT_ARCHIVED: …`. |
 | `studio-kits` | `NO_SUCH_TRANSITION` | A project's phase is moved along a transition its lifecycle does not declare. |
 
 The `permission_denied` reasons of the same gear are `PLATFORM_ADMIN_REQUIRED`,
@@ -150,6 +151,22 @@ A creation the organization's limits stop, through the core's admission port
 
 A screen branches on `type` and the violation's `subject`; the code and the
 numbers in `description` are for the person and for support.
+
+### The audit (ADR-0092)
+
+A gated action (ADR-0092 D5: access, kits, terms, connections and secrets,
+organizations, shares and snapshots, protected deploys, model calls) writes
+its audit event ahead of the change, through `studio_kit_ports::audit::Audit`.
+Where the deployment's edition guarantees the audit (`"guarantees":
+["audit"]` in `studio-backend/editions/<edition>.json`) and that event is not
+kept, the action is refused. So far: kits installed and removed
+(`studio-kits`), platform roles, grants and terms (`studio-user`), and a
+project share started, published, revoked or accepted
+(`studio-vendor-code`).
+
+| Category | Code | Where | When |
+| --- | --- | --- | --- |
+| `service_unavailable` (503) | `AUDIT_UNAVAILABLE` | `detail` starts with the code, then why | The audit did not keep the action's event within two seconds: no audit recorder (the audit kit is not running), its store is down, or it timed out. Nothing was changed: the action fails closed. Without the guarantee the action goes on and the event is logged and counted as not kept. |
 
 ### Context fields A new field in a
 `context` shape that a screen is expected to read lands in this file in the same

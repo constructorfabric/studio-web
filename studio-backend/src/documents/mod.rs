@@ -42,6 +42,7 @@ pub(crate) mod port;
 mod pr_checks;
 mod process_store;
 mod quality;
+mod reading; // what a document needs, read through the Spec mapping kit's hook
 mod remarks;
 mod repo;
 #[cfg(test)]

@@ -6,12 +6,12 @@
 #        [-f editions/glasshouse-<env>.yaml]  (edition-values.sh prints it)
 # docs/deploy/editions.md.
 backend:
-  # The Glasshouse kits (ADR-0079 §5): STUDIO_EDITION=glasshouse,
-  # STUDIO_KITS_ENABLED=all; vendor-code exists only in this edition.
+  # The edition only (ADR-0079 §5): STUDIO_EDITION=glasshouse. Its kits, and
+  # the level of each, are the edition's file in the image
+  # (studio-backend/editions/glasshouse.json); a deployment only switches a
+  # default or optional kit off (backend.kits.disabled).
   kits:
     edition: glasshouse
-    enabled: all
-    disabled: []
   # The IDE runs the glasshouse session image (theia/Dockerfile target
   # `glasshouse`: Node 24, the glasshouse scripts), and only in Construct
   # Browser (docs/glasshouse/construct-browser.md). The deploy workflow sets
