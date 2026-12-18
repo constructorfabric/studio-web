@@ -725,7 +725,7 @@ pub fn register_routes(
         .register(router, openapi);
 
     let router = OperationBuilder::post("/studio-insight/v1/people/figures")
-        .operation_id("studio_insight.people_figures")
+        .operation_id("studio_insight.query_people_figures")
         .summary("Pull requests and reviews of an organization's members, from Insight")
         .description(
             "Pull requests authored and reviews given over a window, one row per \

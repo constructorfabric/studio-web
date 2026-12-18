@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 255,
+  "open_violations": 254,
   "operations": [
     {
       "method": "DELETE",
@@ -7894,7 +7894,7 @@
     {
       "method": "POST",
       "path": "/studio-insight/v1/people/figures",
-      "operation_id": "studio_insight.people_figures",
+      "operation_id": "studio_insight.query_people_figures",
       "tag": "StudioInsight",
       "summary": "Pull requests and reviews of an organization's members, from Insight",
       "authenticated": true,
