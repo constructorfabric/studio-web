@@ -816,6 +816,8 @@ gears:
   studio-secrets-bootstrap:
     config:
       secrets:
+        # The root's alone: a seed reaches the tenants below the root only
+        # when the gear lists it (SHARED_ON_PURPOSE).
         - ref: "stand-gh-token"
           value_env: "E2E_GH_TOKEN"
-          sharing: "shared"
+          sharing: "tenant"

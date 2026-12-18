@@ -101,9 +101,14 @@ seeds live, so the writes show up under one name in the audit.
 - [x] `p2` - **ID**: `cpt-studio-entity-secret-seed`
 
 A **seed** is a credstore reference (`ref`), the environment variable holding
-its value (`value_env`), and its sharing mode (`shared` by default, which is
-what LLM egress needs; `tenant`; `private`). An unset or blank variable skips
-the seed with a warning.
+its value (`value_env`), and its sharing mode: `tenant` by default, the root's
+alone; `private`; or `shared`, which reaches every tenant below the root and is
+allowed only for a reference the gear lists (`SHARED_ON_PURPOSE`: mini-chat's
+`studio-assistant-llm-key`, which its OAGW upstream reads in the tenant of the
+member who chats). A seed asking for `shared` unlisted, or for an unknown mode,
+is not written; a test holds every shipped profile to the list. A seed stored
+with another sharing than its configuration is rewritten on the next start. An
+unset or blank variable skips the seed with a warning.
 
 ### 3.2 Component Model
 
@@ -135,10 +140,11 @@ sequenceDiagram
     participant B as studio-secrets-bootstrap
     participant C as credstore
     B->>B: read value_env (skip if blank)
+    B->>B: sharing (skip if shared and unlisted, or unknown)
     B->>C: get(ref)
-    alt readable
+    alt readable, with the configured sharing
         C-->>B: secret, nothing to do
-    else missing, fence-poisoned or error
+    else missing, fence-poisoned, another sharing or error
         B->>C: put(ref, value, sharing, Exists)
         alt not found or already exists
             B->>C: create(ref, value, sharing)
@@ -159,7 +165,7 @@ In-process in the one `studio-backend` binary: gear
 `studio-secrets-bootstrap`, capabilities `[stateful]`, deps `credstore`, config
 section `gears.studio-secrets-bootstrap` with its `secrets` list. `docker.yaml`
 and `k8s.yaml` seed `studio-assistant-llm-key` (mini-chat's provider key) from
-`STUDIO_LLM_API_KEY`, shared. They no longer seed `openai-key` or
+`STUDIO_LLM_API_KEY`, shared (the one listed reference). They no longer seed `openai-key` or
 `anthropic-key`: those are a member's own profile keys, and the agents and the
 IDE chat run on a person's key, never on one from the environment.
 
