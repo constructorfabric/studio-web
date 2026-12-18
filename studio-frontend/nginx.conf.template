@@ -112,6 +112,15 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # The portal's build (docker/version-json.sh), which About this Studio
+    # compares with the backend's: revalidated on every read, and a 404 rather
+    # than the portal's HTML where an image was built without it.
+    location = /version.json {
+        add_header Cache-Control "no-cache" always;
+        try_files $uri =404;
+        ${CONSTRUCT_GATE_REFUSE}
+    }
+
     # What a browser other than Construct Browser gets instead of the portal
     # where STUDIO_REQUIRES_CONSTRUCT is on (see the header). Only as that
     # answer: asked for by name it is not there.

@@ -855,6 +855,21 @@
     },
     {
       "method": "GET",
+      "path": "/studio-assembly/v1/versions",
+      "operation_id": "studio_assembly.get_versions",
+      "tag": "StudioAssembly",
+      "summary": "What is deployed here: the build of every component",
+      "authenticated": true,
+      "responses": [
+        "AssemblyVersionsDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-audit/v1/status",
       "operation_id": "studio_audit.get_status",
       "tag": "StudioAudit",

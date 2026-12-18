@@ -306,6 +306,45 @@ being neither is worse than the gap being legible in `values.yaml`. So today
 only the frontend budget exists in a deployed environment — which is also an
 accurate statement of where redundancy exists.
 
+## Which build a stand runs
+
+Each part says which build it is, so a bug report — or a look at a stand —
+answers "which build is this?" without access to the cluster:
+
+- **The portal** serves `/version.json` (`commit`, `source_ref`, `built_at`),
+  written into the frontend image from the build arguments
+  `STUDIO_BUILD_COMMIT`, `STUDIO_BUILD_REF` and `STUDIO_BUILD_TIME`, and served
+  with `Cache-Control: no-cache`.
+- **The backend** answers `GET /cf/studio-assembly/v1/versions` to any
+  signed-in person: its commit, ref, build time and version; the chart's name,
+  version, appVersion and the release revision; the edition and the kits it
+  runs with their `kit.json` versions; every image by repository and tag —
+  backend, frontend, the IDE session image, Keycloak — never with its registry
+  host; and the platform release's pins (gears-rust commit, toolkit and gearbox
+  versions), compiled in from `platform-release.toml`. The MCP tool
+  `studio_versions` returns the same.
+- **The chart** writes what it deployed to the ConfigMap `<release>-deployed`,
+  mounted into the backend at `/etc/studio/deployed` and named by
+  `STUDIO_DEPLOYED_FILE`. It is a file and not environment variables so that a
+  portal-only or Keycloak-only deploy does not change the backend's pod
+  template — that would restart the backend, an outage (see
+  [Rollout, restart, and the outage window](#rollout-restart-and-the-outage-window)). The
+  backend reads the file on each request, so the answer follows a deploy
+  within about a minute.
+- **The images** carry the OCI label `org.opencontainers.image.revision`.
+
+The portal's user menu opens **About this Studio**, which shows all of it, warns
+when the portal and the backend were built from different commits (expected
+after a delivery that rebuilt only one of them), and copies it as plain text.
+
+An image built outside this repository's workflows says nothing unless its
+build passes the same three values: `STUDIO_BUILD_COMMIT` (full SHA),
+`STUDIO_BUILD_REF` (branch or tag) and `STUDIO_BUILD_TIME` (RFC 3339) as
+build arguments of `studio-frontend/Dockerfile` and
+`studio-backend/Dockerfile.src` (or as the environment of `cargo build` for a
+prebuilt binary), and `--label org.opencontainers.image.revision=<commit>` for
+the other images.
+
 ## Install
 
 ```bash
