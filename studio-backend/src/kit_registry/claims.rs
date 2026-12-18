@@ -145,6 +145,8 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     // studio-tasks: background runs.
     "task_run",
     "task_retry",
+    // studio-assembly: what the stand runs, every part's build.
+    "studio_versions",
 ];
 
 /// Who claims one type, tool or route.

@@ -82,6 +82,7 @@ pub(crate) mod status;
 /// The project status port: kits' facts about a project (ADR-0079).
 pub(crate) mod status_port;
 pub(crate) mod status_read;
+pub use sandbox::{DEFAULT_SANDBOX_TENANT_ID, configured as configured_sandbox_tenant};
 /// What the project path (`crate::project_path`) reads of a product record, the
 /// same way the project status does.
 pub use status_read::product_record_facts;
