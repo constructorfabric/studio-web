@@ -96,9 +96,16 @@ and each changes the code:
   on every load of the frame, a live session's included: before that the frame
   holds Theia's boot, and an IDE without the token or the file. The backend
   calls a session ready when its gate takes a connection, before Theia serves,
-  so an IDE that stays silent fails only two minutes after its address was
-  published, and never while a launch is in flight; its bridge is still asked,
-  so a late answer still opens the editor.
+  and the IDE's page comes in slowly on a slow link (its bundle alone took up
+  to ~50 s), so the wait is counted from the frame's own `load` — its document
+  and synchronous scripts in, the bundle among them — not from the address. A
+  frame still loading is never drawn again. An IDE silent 30 s after its
+  frame's load has the frame drawn again, once, on a session asked for anew
+  (at once when the session under it is gone); one silent two minutes after
+  its frame's latest load, or five minutes after the frame was made (a frame
+  that never loads, or keeps loading as the gate's splash does), fails, never
+  while a launch is in flight; its bridge is still asked, so a late answer
+  still opens the editor.
 - **No sandbox.** On a stand the IDE is on the portal's origin, where a sandbox
   without `allow-same-origin` breaks its websocket and one with it can be lifted
   from inside; §6 says so, and what that exposes.
@@ -151,7 +158,7 @@ router, the shell's effects, the frame handler and the IDE.
 - The member opens another file while the editor stays on screen; the IDE opens it, and the frame does not reload.
 
 **Error Scenarios**:
-- The IDE never answers; two minutes after the address the editor says so and offers to try again, which makes a new frame.
+- The IDE never answers; 30 s after its frame loaded the frame is drawn again, once, and two minutes after the new frame loaded (five minutes after it was made, if it never loads) the editor says so and offers to try again, which makes a new frame.
 - The IDE asks for a component's page; the portal says it has no catalogue yet.
 
 **Steps**:
@@ -305,10 +312,13 @@ two documents may share a title.
 - [ ] `p1` - **ID**: `cpt-studiofrontend-dod-editor-bridge-answer`
 
 The editor **MUST** stay launching until the IDE in its frame answers, on every
-load of the frame. It **MUST** fail as not answered when the IDE has said
-nothing two minutes after its address was published, **MUST NOT** fail so while
-a launch is in flight, and **MUST** turn ready when a late answer comes. Try
-again **MUST** make a new frame.
+load of the frame. It **MUST NOT** draw a frame that has not loaded again, and
+**MUST** draw one that loaded again, once per launch, when the IDE has said
+nothing 30 s after its load or the session under it is gone. It **MUST** fail
+as not answered when the IDE has said nothing two minutes after the frame's
+latest load, or five minutes after the frame was made, whichever comes first,
+**MUST NOT** fail so while a launch is in flight, and **MUST** turn ready when
+a late answer comes. Try again **MUST** make a new frame.
 
 **Implements**:
 - `cpt-studiofrontend-flow-editor-bridge-open`
@@ -339,7 +349,8 @@ has no component catalogue yet, until #583 gives it a page.
 - [ ] After the portal renews its token, the IDE's AI still answers.
 - [ ] "Open in catalogue" in the IDE shows the portal's notice.
 - [ ] A message posted to the portal from another window or origin changes nothing.
-- [ ] An IDE that never answers ends as "The editor did not answer" two minutes after its address; Try again brings up a new frame.
+- [ ] An IDE whose frame takes a minute to load on a slow link opens without the frame being drawn again.
+- [ ] An IDE that never answers ends as "The editor did not answer" two minutes after its frame's latest load (five minutes after the frame was made, if it never loads); Try again brings up a new frame.
 - [ ] Tests with a stubbed frame cover the queue, the repeat, the re-arm, the theme mapping, the path and the sender checks; the handler's tests cover the hook and the frame per address.
 
 **Out of scope**: `studio.notify`; `studio.documentSaved`; unsaved edits on
