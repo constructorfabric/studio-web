@@ -644,7 +644,7 @@ The spike says which of them need a rebind.
 
 ### Open questions
 
-Questions 1–3 were decided by the owner on 2026-12-18:
+All six were decided by the owner on 2026-12-18:
 
 1. **The origin — decided: accepted.** The IDE shares the portal's origin for
    as long as it is in the document; a separate origin for `/studio/` is not
@@ -659,13 +659,16 @@ Questions 1–3 were decided by the owner on 2026-12-18:
    open websocket alone no longer counts, so a hidden IDE's session still
    idles out under `idle_session_secs`. This changes the proxy's presence rule
    (`proxy.rs:229`) for the document host.
-4. **Two hosts.** Is a frame host forever acceptable, for VS Code, for Loopback
-   sessions and as the fallback?
-5. **Static assets apart from the Pod.** Should each image's static frontend be
-   served apart from the Pod (per image version), so the portal can fetch it
-   while the Pod starts? Where would it live?
-6. **Mobile.** Is the IDE on the Android Construct Browser a target, or only
-   the portal?
+4. **Two hosts — decided: the frame stays for good.** It hosts VS Code,
+   Loopback sessions and the fallback when the document host fails.
+5. **Static assets apart from the Pod — decided: yes.** Each image's static
+   frontend is served apart from the Pod, per image version, so the portal
+   fetches it while the Pod starts; it helps the frame host too. Where it is
+   served from is a design step of its own (candidates: the per-node prepull
+   Pods, which already hold the image, or the frontend's nginx).
+6. **Mobile — decided: the portal only, for now.** The document host targets
+   desktop; the Android Construct Browser keeps today's behaviour, and the
+   spike need not cover it.
 
 ## Traceability
 
