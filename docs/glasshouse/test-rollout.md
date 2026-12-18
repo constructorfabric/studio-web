@@ -113,9 +113,11 @@ Glasshouse; `GET /cf/studio-vendor-code/...` answers instead of
 1. **Vendor's Git** (Platform › Connections, root): `github`, a read-only
    token on `cfabric/frontx-showcase` (the repository is public; the token
    still identifies the reader).
-2. **Installation Git** (Platform › Connections, root): `gitea`, base URL
-   `https://studio-test.cfabric.org/gitea`, the token from `gitea-admin`
-   (an operator copies it in the form; do not paste it into chat or files).
+2. **Installation Git**: nothing to type. `editions/glasshouse-test.yaml`
+   enables `backend.installationGit` with the Secret `gitea-admin`, and the
+   backend keeps the root connection "Installation Git" from it at every
+   start (ADR-0087). Check: Admin › Git spaces no longer says "No installation
+   Git is connected".
 3. **The company's organization** (the demo org): its own
    organization-level `gitea` connection, which own builds clone with:
 
