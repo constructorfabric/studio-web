@@ -27,7 +27,9 @@ use usage_collector as _;
 // until it is published from the kit's repository. The crate names the core
 // only through `studio_kit_ports`.
 use assistant_kit as _; // studio-llm-proxy and the model providers' connector drivers
+use audit_kit as _; // studio-audit: the audit's store and the recorder its guarantee needs (ADR-0092)
 use constructor_research_kit as _; // `research-emulator`: a stand-in for Constructor Research (command-line port)
+use delivery_kit as _; // studio-environments and the Kubernetes connector plugin: builds, images, environments, deploys
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories
 use gears_matcher_kit as _; // the Gears matcher kit's Studio side: the id mapping so far
 use gitea_kit as _; // gitea-connector-plugin: the Gitea driver and organizations' Git spaces (ADR-0090)
@@ -40,6 +42,7 @@ use project_git_kit as _; // studio-git: the Git remote a desktop session clones
 use project_lifecycle_kit as _; // the Project lifecycle kit's function, a project's phase, mounted on studio-kits (kit runtime)
 use project_specs_kit as _; // studio-spec-quality: the spec-quality detectors behind Studio's key
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
+use spec_mapping_kit as _; // studio-spec-mapping: from a project's specification to the gears that build it
 use vendor_code_kit as _; // studio-vendor-code: the vendor's snapshot in a company's repository
 // Every kit crate Cargo.toml depends on, the ones above and any taken as a git
 // dependency pinned to a tag (#1200): `build.rs` writes one `use` per crate

@@ -1274,6 +1274,10 @@ pub struct RollupDto {
     /// model). Null when it has none or the kit does not apply. Moved with
     /// `PUT /studio-kits/v1/project-phase`.
     pub phase: Option<String>,
+    /// Projects: archived, read only until restored
+    /// (`PUT /studio-organizations/v1/project-archive`); a portal hides it
+    /// from the default list. Null for a workspace.
+    pub archived: Option<bool>,
 }
 
 /// A page of rollups.
@@ -1320,6 +1324,7 @@ fn rollup_dto(r: super::rollups::Rollup) -> RollupDto {
         icon_glyph: r.icon.as_ref().map(|(glyph, _)| glyph.clone()),
         icon_color: r.icon.map(|(_, color)| color),
         phase: r.phase,
+        archived: r.archived,
         id: r.id.to_string(),
         name: r.name,
         kind: r.kind.as_str().to_string(),

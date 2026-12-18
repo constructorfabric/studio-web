@@ -115,6 +115,16 @@ export const useOverviewSectionTranslations = createScreenTranslations(
   './screens/project/sections/overview/i18n'
 );
 
+const settingsModules = import.meta.glob('./screens/project/sections/settings/i18n/*.json') as ModuleMap;
+
+/** Project › Settings' dictionary (English, Russian and Arabic) and its text function in one call. */
+export const useSettingsSectionTranslations = createScreenTranslations(
+  SCREENSET,
+  'settings',
+  settingsModules,
+  './screens/project/sections/settings/i18n'
+);
+
 export const useProjectListText = createText(PROJECT_LIST_NAMESPACE);
 export const useProjectText = createText(PROJECT_NAMESPACE);
 export const useProjectCreateText = createText(PROJECT_CREATE_NAMESPACE);

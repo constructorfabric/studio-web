@@ -1007,6 +1007,9 @@ inventory::submit! {
             // An organization's CI: its administrator's, checked against
             // the kits that apply (ADR-0090).
             crate::organizations::CI_METADATA_TYPE,
+            // Whether a project is archived: its organization's
+            // administrator's, as deleting it is.
+            crate::organizations::ARCHIVE_METADATA_TYPE,
             // Base kits (on the root) and an organization's kits (ADR-0069 §4).
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ],
@@ -1912,14 +1915,15 @@ mod tests {
         // Every document that was gear-held before the access-rules port
         // (ADR-0079 §4), whether the core or a kit's gear registers it now.
         let held = [
-            crate::environments::ENVIRONMENTS_METADATA_TYPE,
+            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.list.v1~",
             // The Costs kit's price list and budgets (`kits/org-costs`).
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.prices.v1~",
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.budgets.v1~",
-            crate::environments::DEPLOYMENTS_METADATA_TYPE,
+            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~",
             crate::organizations::LOGO_METADATA_TYPE,
             crate::organizations::VENDOR_METADATA_TYPE,
             crate::organizations::CI_METADATA_TYPE,
+            crate::organizations::ARCHIVE_METADATA_TYPE,
             gitea_kit::GIT_SPACES_METADATA_TYPE,
             crate::product::EXPLANATIONS_METADATA_TYPE,
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
@@ -1943,7 +1947,7 @@ mod tests {
             assert_eq!(Plan::for_request(&service), Plan::Clamp(TENANT));
         }
         // Bindings are a project's own setting, which its members change.
-        let bindings = crate::environments::BINDINGS_METADATA_TYPE;
+        let bindings = "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~";
         assert_eq!(
             Plan::for_request(&metadata_request("write", bindings, Some(ORG))),
             Plan::Clamp(TENANT)

@@ -25,8 +25,9 @@ const t = Object.assign(
   { count: (key: string, n: number) => `${key}:${n}` }
 ) as unknown as ScreenText;
 
-const feed = (items: unknown[] | Error) => () => ({
-  fetch: () => (items instanceof Error ? Promise.reject(items) : Promise.resolve({ items, total: items.length })),
+const feed = (items: unknown[] | Error, documents: unknown[] = []) => () => ({
+  fetch: () =>
+    items instanceof Error ? Promise.reject(items) : Promise.resolve({ items, total: items.length, included: { documents } }),
 });
 
 const check = (id: string, subject = `doc-${id}.md`) => ({
@@ -36,8 +37,28 @@ const check = (id: string, subject = `doc-${id}.md`) => ({
   subject,
   by: 'leak',
   recorded: '2026-11-01T10:00:00Z',
+  document_id: `d-${id}`,
 });
-const comment = (id: string) => ({ id, kind: 'comment', event: 'Commented', subject: 'README.md', by: 'ann', recorded: null });
+const comment = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  kind: 'comment',
+  event: 'Comment',
+  subject: 'README.md',
+  by: 'ann',
+  recorded: null,
+  ...extra,
+});
+const pr = {
+  id: 'pr7',
+  kind: 'pull_request',
+  number: 7,
+  title: 'Add the parser',
+  url: 'https://git.example/g/app/pull/7',
+  repo: 'g/app',
+  state: 'open',
+};
+const onPr = (id: string, by: string, extra: Record<string, unknown> = {}) =>
+  comment(id, { subject: '#7', by, document_id: 'pr7', recorded: '2026-11-01T12:00:00Z', text: `words of ${id}`, ...extra });
 
 /** Chooses a kind in the grid's filter. */
 async function chooseKind(name: string) {
@@ -57,17 +78,17 @@ describe('Project › Activity', () => {
     await waitFor(() => expect(screen.getByText('comments:1')).toBeTruthy());
     expect(screen.getByText('checks:1')).toBeTruthy();
     expect(document.querySelector('[data-list-grid="activity"]')).toBeTruthy();
-    expect(await screen.findByText('Commented')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText('Document checked')).toBeNull());
+    expect(await screen.findByText('README.md')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('checks_run:1')).toBeNull());
     await waitFor(() => expect(window.location.search).toContain('act.f.kind=comment'));
   });
 
   it('switches to everything, and keeps the choice in the address', async () => {
     service.activity = feed([check('a'), comment('x')]);
     render(<ActivityScreen projectId="p1" t={t} language="en" />);
-    await screen.findByText('Commented');
+    await screen.findByText('README.md');
     await chooseKind('kind_all');
-    expect(await screen.findByText('Document checked')).toBeTruthy();
+    expect(await screen.findByText('checks:1 ▾')).toBeTruthy();
     await waitFor(() => expect(window.location.search).toContain('act.f.kind=all'));
   });
 
@@ -75,14 +96,14 @@ describe('Project › Activity', () => {
     window.history.replaceState(null, '', '/projects/activity?act.f.kind=check');
     service.activity = feed([check('a'), comment('x')]);
     render(<ActivityScreen projectId="p1" t={t} language="en" />);
-    expect(await screen.findByText('Document checked')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText('Commented')).toBeNull());
+    expect(await screen.findByText('checks:1 ▾')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('README.md')).toBeNull());
   });
 
-  it('folds a run of checks into one row that opens to its documents in place, under that row', async () => {
+  it('folds a day of checks into one row that opens to its documents in place, under that row', async () => {
     service.activity = feed([check('a'), check('b'), check('c')]);
     render(<ActivityScreen projectId="p1" t={t} language="en" />);
-    await screen.findByText('run_documents:3');
+    await screen.findByText('checks_run:3');
     expect(screen.queryByText('doc-b.md')).toBeNull();
     const toggle = document.querySelector('[data-activity-run-toggle]') as HTMLElement;
     fireEvent.click(toggle);
@@ -93,21 +114,69 @@ describe('Project › Activity', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('searches every column, a run’s documents too, and says when nothing matched', async () => {
-    service.activity = feed([check('a'), check('b', 'special.md'), check('c'), comment('x')]);
+  it('folds a document’s comments into one row with its title, link and people, and opens to each comment', async () => {
+    service.activity = feed([onPr('c3', 'bob'), onPr('c2', 'ann'), onPr('c1', 'bob')], [pr]);
     render(<ActivityScreen projectId="p1" t={t} language="en" />);
-    await screen.findByText('Commented');
+    const title = await screen.findByText('Add the parser');
+    expect(title.closest('a')?.getAttribute('href')).toBe('https://git.example/g/app/pull/7');
+    expect(screen.getByText('#7')).toBeTruthy();
+    expect(screen.getByText('app')).toBeTruthy();
+    expect(screen.getByText('comments:3 ▾')).toBeTruthy();
+    expect(document.querySelectorAll('[data-activity-row]')).toHaveLength(1);
+    const people = document.querySelector('[data-activity-row]')?.closest('tr')?.textContent ?? '';
+    expect(people).toContain('bob');
+    expect(people).toContain('ann');
+    fireEvent.click(document.querySelector('[data-activity-run-toggle]') as HTMLElement);
+    expect(screen.getByText('“words of c2”')).toBeTruthy();
+  });
+
+  it('names a target the sync did not keep by its number, linked to its page', async () => {
+    const kept = { id: 'r1#9', kind: 'issue', number: 9, url: 'https://git.example/g/app/issues/9', repo: 'g/app' };
+    service.activity = feed([comment('c1', { subject: '#9', document_id: 'r1#9', text: 'hello' })], [kept]);
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    const number = await screen.findByText('#9');
+    expect(number.closest('a')?.getAttribute('href')).toBe('https://git.example/g/app/issues/9');
+    expect(screen.getByText('tag_issue')).toBeTruthy();
+  });
+
+  it('hides comments by bots until Show bots is on, and marks them', async () => {
+    service.activity = feed([onPr('c2', 'ci-bot', { by_bot: true }), comment('c1', { subject: '#9', document_id: null, by: 'project_1_bot_x', by_bot: true })], [pr]);
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    expect(await screen.findByText('no_matches')).toBeTruthy();
+    expect(screen.queryByText('Add the parser')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /show_bots/ }));
+    expect(await screen.findByText('Add the parser')).toBeTruthy();
+    expect(document.querySelectorAll('[data-activity-bot]').length).toBeGreaterThan(0);
+  });
+
+  it('sums up the last week: comments, the most discussed documents and people', async () => {
+    const recent = new Date(Date.now() - 86_400_000).toISOString();
+    service.activity = feed([onPr('c2', 'bob', { recorded: recent }), onPr('c1', 'ann', { recorded: recent })], [pr]);
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    await screen.findByText('comments:2 ▾');
+    const summary = document.querySelector('[data-activity-summary]') as HTMLElement;
+    expect(summary.textContent).toContain('comments:2');
+    expect(summary.textContent).toContain('Add the parser');
+    expect(summary.textContent).toContain('bob');
+  });
+
+  it('searches documents, people and words, and says when nothing matched', async () => {
+    service.activity = feed([check('a'), check('b', 'special.md'), onPr('c1', 'ann'), comment('x')], [pr]);
+    render(<ActivityScreen projectId="p1" t={t} language="en" />);
+    await screen.findByText('README.md');
     await chooseKind('kind_all');
-    await screen.findByText('run_documents:3');
+    await screen.findByText('checks_run:2');
     fireEvent.change(screen.getByPlaceholderText('search'), { target: { value: 'special' } });
-    await waitFor(() => expect(screen.queryByText('Commented')).toBeNull());
-    expect(screen.getByText('run_documents:3')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('README.md')).toBeNull());
+    expect(screen.getByText('checks_run:2')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('search'), { target: { value: 'words of c1' } });
+    expect(await screen.findByText('Add the parser')).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText('search'), { target: { value: 'nothing-like-it' } });
     expect(await screen.findByText('no_matches')).toBeTruthy();
     fireEvent.click(screen.getByText('clear_search'));
     // Clear search drops the kind too: everything shows.
-    expect(await screen.findByText('Commented')).toBeTruthy();
-    expect(screen.getByText('run_documents:3')).toBeTruthy();
+    expect(await screen.findByText('README.md')).toBeTruthy();
+    expect(screen.getByText('checks_run:2')).toBeTruthy();
   });
 
   it('says nothing is recorded yet, and where records come from', async () => {
@@ -126,7 +195,7 @@ describe('Project › Activity', () => {
     expect(screen.queryByText('empty_title')).toBeNull();
     service.activity = feed([comment('x')]);
     fireEvent.click(screen.getByText('retry'));
-    expect(await screen.findByText('Commented')).toBeTruthy();
+    expect(await screen.findByText('README.md')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

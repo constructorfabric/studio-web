@@ -376,7 +376,7 @@ const SyncStatus: React.FC<{
 
 SyncStatus.displayName = 'SyncStatus';
 
-const LastSyncCell: React.FC<{
+export const LastSyncCell: React.FC<{
   row: SourceRow;
   actions: SourceRowActions;
   container?: HTMLElement | null;

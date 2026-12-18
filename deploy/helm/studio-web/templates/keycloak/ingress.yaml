@@ -1,4 +1,7 @@
-{{- if and .Values.keycloak.enabled .Values.keycloak.hostname }}
+{{- /* `dig ... true`: a values set without keycloak.ingress.enabled (helm upgrade
+       --reuse-values keeps the previous release's values) keeps the Ingress. */}}
+{{- if and .Values.keycloak.enabled .Values.keycloak.hostname (dig "ingress" "enabled" true .Values.keycloak) }}
+{{- $routes := include "studio-web.keycloakRoutes" . | fromJson }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -14,13 +17,17 @@ spec:
   tls: {{- toYaml . | nindent 4 }}
   {{- end }}
   rules:
-    - host: {{ .Values.keycloak.hostname | quote }}
+    {{- range $routes.hosts }}
+    - host: {{ . | quote }}
       http:
         paths:
-          - path: {{ .Values.keycloak.relativePath }}
-            pathType: Prefix
+          {{- range $routes.paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
             backend:
               service:
-                name: {{ include "studio-web.fullname" . }}-keycloak
-                port: { name: http }
+                name: {{ .service }}
+                port: { name: {{ .portName }} }
+          {{- end }}
+    {{- end }}
 {{- end }}

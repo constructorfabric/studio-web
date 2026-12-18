@@ -131,6 +131,7 @@ async fn every_builtin_kit_is_a_base_kit_until_the_platform_removes_it() {
         slugs(&installed.base),
         [
             "assistant",
+            "audit",
             "components",
             "delivery",
             "dependency-map",
@@ -234,8 +235,12 @@ impl crate::audit::AuditRecorder for Audited {
     }
 }
 
+/// A kit change is written ahead (ADR-0092 D6): the attempt before it, its
+/// outcome after, referring to it. A caller refused their authority writes
+/// nothing.
 #[tokio::test]
 async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
+    use studio_kit_ports::audit::Outcome;
     let (installer, _) = installer();
     let audited = Arc::new(Audited::default());
     let installer = installer.with_audit(crate::audit::Audit::fixed(audited.clone()));
@@ -253,21 +258,28 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
         .uninstall_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete")
         .await
         .unwrap();
-    let seen: Vec<(Uuid, Uuid, String, Option<String>, serde_json::Value)> = audited
-        .0
-        .lock()
-        .unwrap()
+    let events = audited.0.lock().unwrap().clone();
+    let seen: Vec<(
+        Uuid,
+        Uuid,
+        String,
+        Outcome,
+        Option<String>,
+        serde_json::Value,
+    )> = events
         .iter()
         .map(|e| {
             (
                 e.actor,
                 e.tenant,
                 e.action.clone(),
+                e.outcome,
                 e.subject.clone(),
                 e.detail.clone(),
             )
         })
         .collect();
+    let compete = || Some("compete".to_owned());
     assert_eq!(
         seen,
         vec![
@@ -275,18 +287,98 @@ async fn an_organizations_kit_changes_are_audited_and_a_refusal_is_not() {
                 ORG_ADMIN,
                 ORG,
                 "kit.installed".to_owned(),
-                Some("compete".to_owned()),
+                Outcome::Attempted,
+                compete(),
+                serde_json::json!({ "version": "v1.0.0" })
+            ),
+            (
+                ORG_ADMIN,
+                ORG,
+                "kit.installed".to_owned(),
+                Outcome::Done,
+                compete(),
                 serde_json::json!({ "version": "v1.0.0" })
             ),
             (
                 ORG_ADMIN,
                 ORG,
                 "kit.uninstalled".to_owned(),
-                Some("compete".to_owned()),
+                Outcome::Attempted,
+                compete(),
+                serde_json::json!({ "version": null })
+            ),
+            (
+                ORG_ADMIN,
+                ORG,
+                "kit.uninstalled".to_owned(),
+                Outcome::Done,
+                compete(),
                 serde_json::json!({ "version": null })
             ),
         ]
     );
+    assert_eq!(events[1].refers_to, Some(events[0].id));
+    assert_eq!(events[3].refers_to, Some(events[2].id));
+}
+
+/// A check after the attempt closes it as refused, with the reason.
+#[tokio::test]
+async fn a_kit_change_refused_after_its_attempt_says_so() {
+    use studio_kit_ports::audit::Outcome;
+    let (installer, _) = installer();
+    let audited = Arc::new(Audited::default());
+    let installer = installer.with_audit(crate::audit::Audit::fixed(audited.clone()));
+    assert!(matches!(
+        installer
+            .uninstall_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete")
+            .await,
+        Err(Refusal::NotFound(..))
+    ));
+    let events = audited.0.lock().unwrap().clone();
+    assert_eq!(
+        events.iter().map(|e| e.outcome).collect::<Vec<_>>(),
+        [Outcome::Attempted, Outcome::Refused]
+    );
+    assert!(events[1].detail["reason"].is_string());
+}
+
+/// Fails every event: the audit's store is down.
+struct Down;
+
+#[async_trait]
+impl crate::audit::AuditRecorder for Down {
+    async fn record(
+        &self,
+        _: &SecurityContext,
+        _: Vec<crate::audit::AuditEvent>,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("the audit store is down")
+    }
+}
+
+/// ADR-0092 D2: under the guarantee a kit change whose attempt is not kept
+/// is refused and changes nothing; without it the change goes on.
+#[tokio::test]
+async fn a_kit_change_the_guaranteed_audit_cannot_keep_is_refused() {
+    let (kits, store) = installer();
+    let guarded = kits.with_audit(crate::audit::Audit::fixed(Arc::new(Down)).guaranteed(true));
+    let refused = guarded
+        .install_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete", None)
+        .await;
+    let Err(Refusal::AuditUnavailable(unavailable)) = refused else {
+        panic!("not refused for the audit");
+    };
+    assert!(unavailable.detail().starts_with("AUDIT_UNAVAILABLE"));
+    assert!(store.docs.lock().unwrap().is_empty(), "a refusal wrote");
+    let problem = super::super::rest::refused(Refusal::AuditUnavailable(unavailable));
+    assert_eq!(problem.status_code(), 503);
+
+    let (kits, store) = installer();
+    let open = kits.with_audit(crate::audit::Audit::fixed(Arc::new(Down)).guaranteed(false));
+    open.install_for_organization(&caller(ORG_ADMIN, ORG), ORG, "compete", None)
+        .await
+        .unwrap();
+    assert!(!store.docs.lock().unwrap().is_empty(), "installed");
 }
 
 #[tokio::test]

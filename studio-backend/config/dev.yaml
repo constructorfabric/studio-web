@@ -345,6 +345,17 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.project.archive.v1~"
+          # Whether a project is archived: read only and restorable. Written only by
+          # studio-organizations for an administrator of its organization (the PDP
+          # refuses anybody else's write), on the project; not inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio project archive flag (free-form until gears issue #4)"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.product.gear_explanations.v1~"
           # Gears in plain words, per organization. Written only by studio-product.
           "$schema": "http://json-schema.org/draft-07/schema#"
@@ -770,6 +781,21 @@ gears:
       dbname: "studio_environments"
       pool:
         max_conns: 1
+        min_conns: 0
+        acquire_timeout: "10s"
+        idle_timeout: "5m"
+
+  # ── studio-audit (the audit trail, ADR-0092) ──
+  # The audit kit's store: each organization's append-only chain of events,
+  # `studio_audit` on the compose server, created by `backend-bootstrap` from
+  # docker.yaml like the databases above. Two connections: a gated action's
+  # write and the buffer's flush.
+  studio-audit:
+    database:
+      server: "pg_main"
+      dbname: "studio_audit"
+      pool:
+        max_conns: 2
         min_conns: 0
         acquire_timeout: "10s"
         idle_timeout: "5m"

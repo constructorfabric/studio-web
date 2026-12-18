@@ -15,7 +15,7 @@ cluster yet.
 When `PUT /studio-environments/v1/project-build` (`kind: own`) names no
 `chart`, the build runs exactly one image, and `prepare` writes a chart into
 its work folder (beside the clone, never inside it):
-`kits/delivery/backend/environments/default_chart.rs`. `publish` packages and
+`kits/delivery/backend/src/default_chart.rs`. `publish` packages and
 pushes it like a repository's chart (`oci://<registry>/charts/<image name>`,
 version `0.1.0-sha.<commit>`), and the deploy, the chart's record and "Open
 the product" are unchanged.

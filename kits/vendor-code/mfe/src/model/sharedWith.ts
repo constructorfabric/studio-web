@@ -1,26 +1,28 @@
 /**
  * The rules of Project › Shared with (any project of a vendor organization,
- * ADR-0073 Amendment 4), apart from React: which of the vendor
- * organization's snapshots are this project's,
- * the companies they went to, and what "Share with a company" proposes.
+ * ADR-0086 Amendment 1), apart from React: a project is shared as a whole
+ * with one company organization, every repository of its Sources into the
+ * company's Git space as one version.
  *
- * A snapshot is the product's when its run names the project (`project_id`,
- * recorded since the tab publishes with it), or, for one published before or
- * from Organization › Vendor snapshots, when it names no project and its
- * source is one of the project's repositories through the same connection.
+ * - The dialog starts from the gear's proposal (`GET share-plan`): a row per
+ *   repository with the company repository it goes to. A person may rename a
+ *   row or change its ref; only the rows changed are sent, so a repository the
+ *   dialog never saw is still shared as proposed.
+ * - The list shows one entry per company: the share's state, the company's
+ *   project once made, and the newest version's row per repository.
  */
 
 import type { ProjectConfig, ProjectSource } from '@constructor-studio/mfe-shared';
-import type { VendorSnapshot } from '../api/types';
-import { newestFirst } from './snapshots';
+import type { ProjectShare, ShareCopiedPart, SharePlan, SharePlanRow, ShareProjectBody } from '../api/types';
+import { refOk } from './snapshots';
 
-/** The project's repositories a snapshot can be taken of: each with its connection and path. */
+/** The project's repositories with a connection, each once, in Sources' order. */
 export function productRepositories(config: ProjectConfig | null | undefined): ProjectSource[] {
   const seen = new Set<string>();
   const out: ProjectSource[] = [];
   for (const s of config?.sources ?? []) {
     if (!s?.connection_id || !s.full_path) continue;
-    const key = `${s.connection_id}/${normalized(s.full_path)}`;
+    const key = normalized(s.full_path);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(s);
@@ -30,88 +32,183 @@ export function productRepositories(config: ProjectConfig | null | undefined): P
 
 const normalized = (repository: string) => repository.trim().replace(/^\/+|\/+$/g, '').toLowerCase();
 
-/** Whether `snapshot` was published from this product. */
-export function isProductSnapshot(
-  snapshot: VendorSnapshot,
-  projectId: string,
-  repositories: readonly ProjectSource[]
-): boolean {
-  if (snapshot.project_id) return snapshot.project_id === projectId;
-  const source = normalized(snapshot.source_repository);
-  return repositories.some(
-    (r) => r.connection_id === snapshot.source_connection_id && normalized(r.full_path) === source
-  );
+/** What a person changed in one row of the dialog, by the vendor repository's path. */
+export interface RowEdit {
+  name?: string;
+  gitRef?: string;
 }
 
-/** One company repository this product is shared into. */
-export interface SharedCompany {
-  /** `tenant/connection/repository`: one row per company repository. */
-  key: string;
-  /** The company's organization. */
-  targetTenant: string;
-  /** The company's name as the latest snapshot recorded it. */
-  company: string | null;
-  targetConnectionId: string;
-  targetRepository: string;
-  /** The newest snapshot into it, whatever its state. */
-  latest: VendorSnapshot;
-  /** The newest one that succeeded: what the company has. */
-  delivered: VendorSnapshot | null;
-  /** How many snapshots went into it. */
-  count: number;
+export type RowEdits = Readonly<Record<string, RowEdit>>;
+
+/** A row as it will be sent: the person's change over the proposal. */
+export interface RowView {
+  fullPath: string;
+  name: string;
+  gitRef: string;
+  /** `<space owner>/<name>`, when the company has a Git space. */
+  target: string | null;
+  problem: RowProblem | null;
 }
 
-/**
- * The company repositories the product's snapshots went into, the most
- * recently shared first.
- */
-export function sharedCompanies(
-  snapshots: readonly VendorSnapshot[],
-  projectId: string,
-  repositories: readonly ProjectSource[]
-): SharedCompany[] {
-  const byKey = new Map<string, SharedCompany>();
-  for (const s of newestFirst(snapshots.filter((s) => isProductSnapshot(s, projectId, repositories)))) {
-    const key = `${s.target_tenant}/${s.target_connection_id}/${normalized(s.target_repository)}`;
-    const row = byKey.get(key);
-    if (!row) {
-      byKey.set(key, {
-        key,
-        targetTenant: s.target_tenant,
-        company: s.company ?? null,
-        targetConnectionId: s.target_connection_id,
-        targetRepository: s.target_repository,
-        latest: s,
-        delivered: s.status === 'succeeded' ? s : null,
-        count: 1,
-      });
-      continue;
-    }
-    row.count += 1;
-    if (!row.delivered && s.status === 'succeeded') row.delivered = s;
-  }
-  return [...byKey.values()];
+export type RowProblem = 'name' | 'duplicate' | 'ref';
+
+/** A repository's name in a Git space: one path segment, as the gear checks it. */
+export function nameOk(name: string): boolean {
+  const n = name.trim();
+  return n.length > 0 && n.length <= 100 && !/^[-.]/.test(n) && /^[A-Za-z0-9._-]+$/.test(n);
 }
 
-/**
- * "Share with a company" from a vendor's project: the project's
- * repositories are the only sources, the run records the project, and a
- * company already shared with comes filled in.
- */
-export interface ProductScope {
-  projectId: string;
-  repositories: ProjectSource[];
-  /** The company repository to share into again, and the repository it had. */
-  again?: {
-    targetOrgId: string;
-    targetConnectionId: string;
-    targetRepository: string;
-    sourceConnectionId: string;
-    sourceRepository: string;
+/** The rows of the plan with the person's changes, each with what is wrong with it. */
+export function rowViews(plan: SharePlan, edits: RowEdits): RowView[] {
+  const owner = plan.git_space_owner?.replace(/^\/+|\/+$/g, '') || null;
+  const base = plan.rows.map((r: SharePlanRow) => {
+    const e = edits[r.full_path] ?? {};
+    const name = (e.name ?? r.name).trim();
+    const gitRef = (e.gitRef ?? r.git_ref).trim();
+    return { fullPath: r.full_path, name, gitRef, target: owner ? `${owner}/${name}` : null };
+  });
+  const counts = new Map<string, number>();
+  for (const r of base) counts.set(r.name.toLowerCase(), (counts.get(r.name.toLowerCase()) ?? 0) + 1);
+  return base.map((r) => ({
+    ...r,
+    problem: !nameOk(r.name)
+      ? 'name'
+      : (counts.get(r.name.toLowerCase()) ?? 0) > 1
+        ? 'duplicate'
+        : !refOk(r.gitRef)
+          ? 'ref'
+          : null,
+  }));
+}
+
+/** The dialog's other choices. */
+export interface ShareOptions {
+  artifacts: readonly string[];
+  private: boolean;
+  productName: string;
+}
+
+/** The options a plan starts with: the live share's, else every artifact offered off, private on. */
+export function planOptions(plan: SharePlan): ShareOptions {
+  return {
+    artifacts: plan.selected.filter((k) => plan.offered.includes(k)),
+    private: plan.private,
+    productName: plan.product_name ?? '',
   };
 }
 
-/** The ref a repository of the project is shared at: its branch in Sources, else `main`. */
-export function shareRef(repository: ProjectSource | null | undefined): string {
-  return repository?.branch?.trim() || 'main';
+/** `POST /project-shares`: the project, the company, and only the rows that differ from the plan. */
+export function shareProjectBody(
+  plan: SharePlan,
+  edits: RowEdits,
+  options: ShareOptions,
+): ShareProjectBody {
+  const views = rowViews(plan, edits);
+  const repositories = plan.rows.flatMap((r, i) => {
+    const v = views[i];
+    const name = v.name !== r.name ? v.name : undefined;
+    const gitRef = v.gitRef !== r.git_ref ? v.gitRef : undefined;
+    if (name === undefined && gitRef === undefined) return [];
+    return [{ full_path: r.full_path, ...(name !== undefined ? { name } : {}), ...(gitRef !== undefined ? { git_ref: gitRef } : {}) }];
+  });
+  const productName = options.productName.trim();
+  return {
+    project_id: plan.project_id,
+    company_organization_id: plan.company_organization_id,
+    ...(repositories.length ? { repositories } : {}),
+    artifacts: options.artifacts.filter((k) => plan.offered.includes(k)),
+    private: options.private,
+    ...(productName ? { product_name: productName } : {}),
+  };
+}
+
+/** Whether the dialog may send: rows to share and nothing wrong with any. */
+export function shareable(plan: SharePlan | null, edits: RowEdits): boolean {
+  if (!plan || plan.rows.length === 0 || !plan.git_space_owner) return false;
+  return rowViews(plan, edits).every((r) => r.problem === null);
+}
+
+/** One repository of a company's entry: what the newest version did with it. */
+export interface ShareRepositoryRow {
+  source: string;
+  target: string | null;
+  /** `copying` | `copied` | `failed`, or `none` before any version copied it. */
+  state: string;
+  commit: string | null;
+  branch: string | null;
+  error: string | null;
+}
+
+/**
+ * A share's repositories as its entry lists them: the newest version's, in
+ * its order; a repository selected since, not yet in a version, after them.
+ */
+export function shareRepositories(share: ProjectShare): ShareRepositoryRow[] {
+  const copied = (share.newest_version?.parts ?? []).filter((p: ShareCopiedPart) => p.kind === 'repository');
+  const rows: ShareRepositoryRow[] = copied.map((p) => ({
+    source: p.source_repository ?? '',
+    target: p.target_repository ?? null,
+    state: p.state || 'copying',
+    commit: p.commit ?? null,
+    branch: p.branch ?? null,
+    error: p.error ?? null,
+  }));
+  for (const part of share.parts) {
+    if (part.kind !== 'repository' || !part.repository) continue;
+    if (rows.some((r) => normalized(r.source) === normalized(part.repository ?? ''))) continue;
+    rows.push({ source: part.repository, target: null, state: 'none', commit: null, branch: null, error: null });
+  }
+  return rows;
+}
+
+/** The project's shares, one entry per company: the newest share with each, live ones first. */
+export function companyShares(shares: readonly ProjectShare[]): ProjectShare[] {
+  const live = (s: ProjectShare) => s.state === 'invited' || s.state === 'accepted';
+  const byCompany = new Map<string, ProjectShare>();
+  for (const s of shares) {
+    const have = byCompany.get(s.company_organization_id);
+    if (
+      !have ||
+      (live(s) && !live(have)) ||
+      (live(s) === live(have) && s.invited_at > have.invited_at)
+    ) {
+      byCompany.set(s.company_organization_id, s);
+    }
+  }
+  return [...byCompany.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+/** Badge variants. */
+export function shareStateVariant(state: string): 'success' | 'danger' | 'info' | 'outline' | 'secondary' {
+  switch (state) {
+    case 'accepted':
+      return 'success';
+    case 'invited':
+      return 'info';
+    case 'declined':
+    case 'revoked':
+      return 'secondary';
+    default:
+      return 'outline';
+  }
+}
+
+export function partStateVariant(state: string): 'success' | 'danger' | 'info' | 'outline' | 'secondary' {
+  switch (state) {
+    case 'copied':
+    case 'published':
+      return 'success';
+    case 'failed':
+      return 'danger';
+    case 'copying':
+    case 'publishing':
+      return 'info';
+    default:
+      return 'outline';
+  }
+}
+
+/** Whether an entry is still being copied: the list reads again until it is not. */
+export function anyPublishing(shares: readonly ProjectShare[]): boolean {
+  return shares.some((s) => s.newest_version?.state === 'publishing');
 }

@@ -731,6 +731,9 @@ pub fn refresh_branch_heads(
 /// not touched: a build takes its code from the branch it cloned and only the
 /// product's description from a product branch (ADR-0053 §4). `None` when the
 /// ref has no such file. Blocking -- call under `spawn_blocking`.
+// The delivery kit reads a file at a ref with its own copy (#1201); kept
+// for the tests below, which pin the behaviour both share.
+#[cfg(test)]
 pub fn file_at_ref(
     dir: &Path,
     username: &str,
@@ -1069,16 +1072,6 @@ pub fn resolve_commit(dir: &Path, rev: &str) -> Option<String> {
             )
             .filter(|s| !s.is_empty())
         })
-}
-
-/// How many commits `to` has that `from` lacks (`git rev-list --count
-/// from..to`), read from the checkout alone. `None` when it does not hold
-/// either. Blocking.
-pub fn count_between(dir: &Path, from: &str, to: &str) -> Option<u32> {
-    let (from, to) = (checked_rev(from)?, checked_rev(to)?);
-    local(dir, &["rev-list", "--count", &format!("{from}..{to}")])?
-        .parse()
-        .ok()
 }
 
 /// The commit the last sync read: [`SYNCED_REF`], else `HEAD` for a checkout

@@ -1,0 +1,198 @@
+//! studio-audit: the audit kit's gear (ADR-0092 D7, D8, D17).
+//!
+//! It keeps what every gear writes through the audit port
+//! (`studio_kit_ports::audit`): its recorder, registered on the ClientHub in
+//! `init` before any route is served, resolves each event's organization and
+//! person and keeps it in the gear's own PostgreSQL database, in that
+//! organization's hash chain. A gated action's attempt is kept at once; a
+//! noted event goes through a bounded buffer ([`buffer`]).
+//!
+//! The core guarantees the audit where the edition says so (ADR-0092 D2): it
+//! refuses to start without a recorder, and refuses a gated action whose
+//! event is not kept. Without a database this gear registers no recorder and
+//! says why; under the guarantee the start then stops, naming it.
+//!
+//! The audit kit's crate (`kits/audit/backend`): it names the core only
+//! through `studio_kit_ports`.
+
+pub mod buffer;
+pub mod chain;
+pub mod entity;
+mod mcp;
+pub mod migrations;
+pub mod recorder;
+mod rest;
+pub mod store;
+#[cfg(all(test, feature = "test-support"))]
+mod test_pg; // a throwaway PostgreSQL for the store tests
+
+use std::sync::{Arc, OnceLock};
+
+use async_trait::async_trait;
+use axum::Router;
+use serde::Deserialize;
+use studio_kit_ports::audit::AuditRecorder;
+use studio_kit_ports::{composition, gate, mcp as mcp_port};
+use tokio_util::sync::CancellationToken;
+use toolkit::api::OpenApiRegistry;
+use toolkit::contracts::{DatabaseCapability, RestApiCapability, RunnableCapability};
+use toolkit::{Gear, GearCtx};
+
+/// This gear's name.
+pub const GEAR: &str = "studio-audit";
+
+/// The gear's configuration (`gears.studio-audit.config`); its database is
+/// the gear's `database` section (`dbname: studio_audit`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuditConfig {
+    /// Noted events the buffer holds at most.
+    pub buffer: usize,
+    /// Events per batch the buffer writes.
+    pub batch: usize,
+    /// How long a noted event is retried before it is dropped, in seconds.
+    pub retry_secs: u64,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        let b = buffer::Bounds::default();
+        Self {
+            buffer: b.capacity,
+            batch: b.batch,
+            retry_secs: b.retry_for.as_secs(),
+        }
+    }
+}
+
+#[toolkit::gear(name = "studio-audit", capabilities = [db, rest, stateful])]
+#[derive(Default)]
+pub struct StudioAuditGear {
+    /// `None`: no database, or the kit is switched off.
+    store: OnceLock<Option<Arc<store::Store>>>,
+    buffer: OnceLock<Option<Arc<buffer::Buffer>>>,
+    shutdown: OnceLock<CancellationToken>,
+}
+
+#[async_trait]
+impl Gear for StudioAuditGear {
+    async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: no recorder.
+        if composition::stands_down(Self::MODULE_NAME) {
+            let _ = self.store.set(None);
+            let _ = self.buffer.set(None);
+            return Ok(());
+        }
+        let cfg: AuditConfig = ctx.config_or_default()?;
+        let db = match ctx.db_required() {
+            Ok(db) => db.db(),
+            Err(e) => {
+                tracing::warn!(
+                    "studio-audit: no database configured -- no recorder, nothing is kept \
+                     (add a `database:` section with server and dbname `studio_audit`): {e}"
+                );
+                let _ = self.store.set(None);
+                let _ = self.buffer.set(None);
+                return Ok(());
+            }
+        };
+        let store = Arc::new(store::Store::new(db));
+        let bounds = buffer::Bounds {
+            capacity: cfg.buffer.max(1),
+            batch: cfg.batch.max(1),
+            retry_for: std::time::Duration::from_secs(cfg.retry_secs),
+            ..buffer::Bounds::default()
+        };
+        let buffer = Arc::new(buffer::Buffer::new(bounds));
+        let resolver = Arc::new(recorder::Resolver::new(Arc::new(recorder::HubResolve(
+            ctx.client_hub(),
+        ))));
+        let recorder: Arc<dyn AuditRecorder> = Arc::new(recorder::Recorder::new(
+            Arc::clone(&resolver),
+            Arc::clone(&store) as Arc<dyn store::Keep>,
+            Arc::clone(&buffer),
+        ));
+        ctx.client_hub().register::<dyn AuditRecorder>(recorder);
+
+        let shutdown = CancellationToken::new();
+        tokio::spawn(Arc::clone(&buffer).run(
+            resolver,
+            Arc::clone(&store) as Arc<dyn store::Keep>,
+            shutdown.child_token(),
+        ));
+        let _ = self.shutdown.set(shutdown);
+        let _ = self.store.set(Some(store));
+        let _ = self.buffer.set(Some(buffer));
+        tracing::info!(
+            buffer = bounds.capacity,
+            retry_secs = bounds.retry_for.as_secs(),
+            "studio-audit: recorder ready"
+        );
+        Ok(())
+    }
+}
+
+impl DatabaseCapability for StudioAuditGear {
+    fn migrations(&self) -> Vec<Box<dyn toolkit_db::sea_orm_migration::MigrationTrait>> {
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Vec::new();
+        }
+        use toolkit_db::sea_orm_migration::MigratorTrait;
+        migrations::Migrator::migrations()
+    }
+}
+
+#[async_trait]
+impl RunnableCapability for StudioAuditGear {
+    async fn start(&self, _cancel: CancellationToken) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    /// Stop the flusher: it tries what is left once, for up to five seconds.
+    async fn stop(&self, _deadline: CancellationToken) -> anyhow::Result<()> {
+        if let Some(shutdown) = self.shutdown.get() {
+            shutdown.cancel();
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RestApiCapability for StudioAuditGear {
+    fn register_rest(
+        &self,
+        ctx: &GearCtx,
+        router: Router,
+        openapi: &dyn OpenApiRegistry,
+    ) -> anyhow::Result<Router> {
+        if !composition::gear_on(Self::MODULE_NAME) {
+            return Ok(gate::gate_api(router));
+        }
+        let status = Arc::new(rest::Status {
+            hub: ctx.client_hub(),
+            store: self.store.get().cloned().flatten(),
+            buffer: self.buffer.get().cloned().flatten(),
+        });
+        Ok(gate::gate_api(rest::register_routes(
+            router, openapi, status,
+        )))
+    }
+}
+
+// The kit this gear belongs to, and the API domain it serves (ADR-0079 §5).
+inventory::submit! {
+    composition::KitGear {
+        gear: GEAR,
+        kit: "audit",
+    }
+}
+inventory::submit! { composition::ApiDomain(GEAR) }
+
+// The audit's tools, after the kits' (`tools/list` order).
+inventory::submit! {
+    mcp_port::ToolSet {
+        gear: GEAR,
+        order: 145,
+        tools: mcp::tools,
+    }
+}

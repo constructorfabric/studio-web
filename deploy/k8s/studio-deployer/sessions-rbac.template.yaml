@@ -35,11 +35,15 @@
 #      no `escalate` or `bind`, and whatever the deployer writes into a Role is
 #      capped at what it already has.
 #
-# Every verb on the two objects is held to their names, except `create`, which
-# Kubernetes cannot restrict by name (the object has none until it exists).
-# A Role or binding the deployer creates under another name is still capped
-# by the escalation check above, and it can grant only what the deployer
-# already holds. No `list` or `watch`: helm reads its objects by name.
+# Every verb that changes the two objects is held to their names, except
+# `create`, which Kubernetes cannot restrict by name (the object has none until
+# it exists). A Role or binding the deployer creates under another name is
+# still capped by the escalation check above, and it can grant only what the
+# deployer already holds. `list` and `watch` read; they are on every Role and
+# binding in the namespace because helm 4's `--wait` watches each kind the
+# release renders (without them the deploy applies everything, then fails
+# waiting: cannot list resource "rolebindings"), and a list or watch cannot
+# be held to one name.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -53,6 +57,9 @@ rules:
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["roles", "rolebindings"]
     verbs: ["create"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["list", "watch"]
   # Holding what the session Role grants is what lets the deployer write it
   # (see above). Services and claims it holds already through studio-deployer.
   - apiGroups: [""]

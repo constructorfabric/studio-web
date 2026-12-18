@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use account_management_sdk::{
     AccountManagementClient, CreateTenantRequest, IdpNewUser, IdpServiceAccountCredentials,
@@ -371,4 +371,40 @@ fn every_profile_declares_the_sandbox_as_a_leaf_under_the_root() {
             assert!(!admits, "{name}: {:?} may hang under the sandbox", e["$id"]);
         }
     }
+}
+
+/// The audit's organization of a tenant (ADR-0092 D3): a project's and a
+/// workspace's is the organization above them, the root answers as itself,
+/// and the sandbox, under no organization, has none.
+#[tokio::test]
+async fn the_audit_files_a_tenant_under_its_organization() {
+    use crate::organizations::sdk::{PROJECT_TENANT_TYPE, WORKSPACE_TENANT_TYPE};
+    use studio_kit_ports::org::OrganizationOf as _;
+    let am = Arc::new(Tenants::new(true));
+    let (org, ws, project) = (
+        Uuid::from_u128(0x0a),
+        Uuid::from_u128(0x0b),
+        Uuid::from_u128(0x0c),
+    );
+    {
+        let mut t = am.tenants.lock().unwrap();
+        t.insert(org, (Some(ROOT), ORGANIZATION_TENANT_TYPE.to_owned()));
+        t.insert(ws, (Some(org), WORKSPACE_TENANT_TYPE.to_owned()));
+        t.insert(project, (Some(ws), PROJECT_TENANT_TYPE.to_owned()));
+    }
+    ensure(am.as_ref(), &ctx(), ROOT, DEFAULT_SANDBOX_TENANT_ID)
+        .await
+        .unwrap();
+    let of = crate::organizations::kit_records::OrganizationOf {
+        am: am.clone(),
+        root: ROOT,
+    };
+    assert_eq!(of.organization_of(project).await.unwrap(), Some(org));
+    assert_eq!(of.organization_of(ws).await.unwrap(), Some(org));
+    assert_eq!(of.organization_of(org).await.unwrap(), Some(org));
+    assert_eq!(of.organization_of(ROOT).await.unwrap(), Some(ROOT));
+    assert_eq!(
+        of.organization_of(DEFAULT_SANDBOX_TENANT_ID).await.unwrap(),
+        None
+    );
 }

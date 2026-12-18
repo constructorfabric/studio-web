@@ -43,11 +43,11 @@ use super::service::{CatalogNodeView, RepoSource};
 pub const PLATFORM_TENANT: Uuid = Uuid::from_u128(1);
 
 /// From the shared set, synced in the platform's tenant.
-pub const PLATFORM: &str = "platform";
+pub const PLATFORM: &str = studio_kit_ports::catalogue::TIER_PLATFORM;
 /// The organization's own: its catalogue sources and its registry.
-pub const ORGANIZATION: &str = "organization";
+pub const ORGANIZATION: &str = studio_kit_ports::catalogue::TIER_ORGANIZATION;
 /// Declared in this project's own repositories.
-pub const PROJECT: &str = "project";
+pub const PROJECT: &str = studio_kit_ports::catalogue::TIER_PROJECT;
 
 /// Profile keys a sync writes: never an organization's to set on a platform
 /// component, and never stored as its annotation.

@@ -1041,7 +1041,13 @@ mod tests {
 
     #[test]
     fn a_gear_type_created_before_its_claim_is_marked_with_the_claiming_kit() {
-        let declared = crate::model_metadata::declared_types(crate::environments::MODEL_KINDS);
+        // The delivery kit's gear, studio-environments, registers its kinds
+        // from its own crate (`delivery-kit`).
+        let kinds = crate::model_metadata::kit_kinds()
+            .into_iter()
+            .find(|k| k.iter().any(|k| k.gear == "studio-environments"))
+            .expect("the delivery kit's kinds are registered");
+        let declared = crate::model_metadata::declared_types(kinds);
         let need = |id: &str| declared.iter().find(|n| n.id == id).unwrap().clone();
         let mut o = Ontology::load();
         o.declare_gear_type(&need("deployment")).unwrap();

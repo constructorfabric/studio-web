@@ -150,6 +150,13 @@ export interface ProjectRollup {
   activity_days?: number | null;
   /** The phase Project lifecycle has the project in (`idea`, `discovery`, `build`, `run`); null for none. */
   phase?: string | null;
+  /** What the project is for (Settings › General); null when nobody wrote one. */
+  brief?: string | null;
+  /** The icon chosen in Settings › General; both null when none was. */
+  icon_glyph?: string | null;
+  icon_color?: string | null;
+  /** Archived (Settings › Danger zone): read only, and hidden from the list unless asked for. */
+  archived?: boolean | null;
 }
 
 /**

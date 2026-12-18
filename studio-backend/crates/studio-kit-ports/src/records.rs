@@ -25,6 +25,7 @@ use std::sync::Arc;
 use account_management_sdk::AccountManagementClient;
 use async_trait::async_trait;
 use serde_json::Value;
+use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 /// One kept document and its version.
@@ -177,4 +178,47 @@ pub fn keeps_in_model(ctx: &toolkit::GearCtx, gear: &str, kind: &str) -> bool {
         (notes.note)(gear, kind, &store);
     }
     store == "model"
+}
+
+/* ── The start-up sweep into the model (ADR-0066 §8a) ── */
+
+/// Something that keeps a tenant's records in the model, and can make one
+/// tenant ready ahead of its first request.
+/// The core's `model_sweep` asks each one registered with [`register`]
+/// shortly after start, for every tenant, as the gear.
+#[async_trait]
+pub trait TenantMover: Send + Sync {
+    /// For the log.
+    fn name(&self) -> &str;
+    /// Make `tenant` ready. `ctx` is the gear's own identity in the tenant's
+    /// organization (the model's tenant).
+    async fn prepare(&self, ctx: &SecurityContext, tenant: Uuid) -> anyhow::Result<()>;
+    /// Runs before the others for each tenant: what puts objects where the
+    /// others then look.
+    fn early(&self) -> bool {
+        false
+    }
+    /// Runs again every few minutes after the first sweep: what keeps up with
+    /// tenants made since the start rather than moving records once.
+    fn periodic(&self) -> bool {
+        false
+    }
+}
+
+fn movers_list() -> &'static std::sync::Mutex<Vec<Arc<dyn TenantMover>>> {
+    static MOVERS: std::sync::OnceLock<std::sync::Mutex<Vec<Arc<dyn TenantMover>>>> =
+        std::sync::OnceLock::new();
+    MOVERS.get_or_init(Default::default)
+}
+
+/// Take part in the start-up sweep.
+pub fn register(mover: Arc<dyn TenantMover>) {
+    if let Ok(mut m) = movers_list().lock() {
+        m.push(mover);
+    }
+}
+
+/// Every registered mover, in the order they were registered.
+pub fn movers() -> Vec<Arc<dyn TenantMover>> {
+    movers_list().lock().map(|m| m.clone()).unwrap_or_default()
 }

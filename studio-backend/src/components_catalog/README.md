@@ -34,9 +34,12 @@ This README is what you need to work in the directory.
   repository (for its code dependencies) are read through
   `product::port` (`engine`, `Products`) and `product::sdk`, never the
   other way round.
-- [`port.rs`](port.rs) is what [`../reports`](../reports) reads the roadmap
-  through (`RoadmapCatalog`) and what [`../spec_mapping`](../spec_mapping)
-  reads the components through (`ComponentCatalog`); activity comes from
+- [`port.rs`](port.rs) answers what the Reports kit's crate
+  ([`kits/org-reports/backend`](../../../kits/org-reports/backend)) reads the
+  roadmap through (`RoadmapCatalog`, the ports' `roadmap`) and what the Spec
+  mapping kit's crate ([`kits/spec-mapping/backend`](../../../kits/spec-mapping/backend))
+  reads the components through (`ComponentCatalog`, the ports' `catalogue`);
+  activity comes from
   [`../insight`](../insight)'s `port::ComponentDelivery`.
 
 ## Where the rules are

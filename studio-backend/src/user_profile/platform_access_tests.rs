@@ -4,6 +4,8 @@
 
 use std::sync::Mutex;
 
+use studio_kit_ports::audit::Outcome;
+
 use super::*;
 use crate::audit::AuditRecorder;
 
@@ -32,18 +34,90 @@ fn ctx() -> SecurityContext {
         .unwrap()
 }
 
+/// The actions done: each change's outcome, not its attempt ahead.
 #[derive(Default)]
 struct Kept(Mutex<Vec<String>>);
 
 #[async_trait]
 impl AuditRecorder for Kept {
     async fn record(&self, _: &SecurityContext, events: Vec<AuditEvent>) -> Result<()> {
-        self.0
-            .lock()
-            .unwrap()
-            .extend(events.into_iter().map(|e| e.action));
+        self.0.lock().unwrap().extend(
+            events
+                .into_iter()
+                .filter(|e| e.outcome == Outcome::Done)
+                .map(|e| e.action),
+        );
         Ok(())
     }
+}
+
+/// Every event, as written.
+#[derive(Default)]
+struct All(Mutex<Vec<AuditEvent>>);
+
+#[async_trait]
+impl AuditRecorder for All {
+    async fn record(&self, _: &SecurityContext, events: Vec<AuditEvent>) -> Result<()> {
+        self.0.lock().unwrap().extend(events);
+        Ok(())
+    }
+}
+
+/// Fails every event: the audit's store is down.
+struct Down;
+
+#[async_trait]
+impl AuditRecorder for Down {
+    async fn record(&self, _: &SecurityContext, _: Vec<AuditEvent>) -> Result<()> {
+        anyhow::bail!("the audit store is down")
+    }
+}
+
+/// ADR-0092 D6: a change is written ahead, and its outcome refers to it.
+#[tokio::test]
+async fn a_change_is_written_ahead_and_its_outcome_refers_to_it() {
+    let all = Arc::new(All::default());
+    let access =
+        PlatformAccess::new(Arc::new(MemoryStore::default())).with_audit(Audit::fixed(all.clone()));
+    access
+        .set_roles(&ctx(), &admin(), person(6).person, &roles(&["operator"]))
+        .await
+        .unwrap();
+    let events = all.0.lock().unwrap().clone();
+    assert_eq!(
+        events.iter().map(|e| e.outcome).collect::<Vec<_>>(),
+        [Outcome::Attempted, Outcome::Done]
+    );
+    assert_eq!(events[1].refers_to, Some(events[0].id));
+    assert_eq!(
+        events[1].detail,
+        serde_json::json!({ "roles": ["operator"] })
+    );
+}
+
+/// ADR-0092 D2: under the guarantee a change whose attempt is not kept is
+/// refused and changes nothing; without it the change goes on.
+#[tokio::test]
+async fn a_change_the_guaranteed_audit_cannot_keep_is_refused() {
+    let store = Arc::new(MemoryStore::default());
+    let someone = person(7);
+    let guarded = PlatformAccess::new(store.clone())
+        .with_audit(Audit::fixed(Arc::new(Down)).guaranteed(true));
+    let refused = guarded
+        .set_roles(&ctx(), &admin(), someone.person, &roles(&["operator"]))
+        .await;
+    let Err(Refusal::AuditUnavailable(unavailable)) = refused else {
+        panic!("not refused for the audit");
+    };
+    assert!(unavailable.detail().starts_with("AUDIT_UNAVAILABLE"));
+    assert!(guarded.roles(&someone).await.unwrap().is_empty());
+
+    let open =
+        PlatformAccess::new(store).with_audit(Audit::fixed(Arc::new(Down)).guaranteed(false));
+    open.set_roles(&ctx(), &admin(), someone.person, &roles(&["operator"]))
+        .await
+        .unwrap();
+    assert_eq!(open.roles(&someone).await.unwrap(), roles(&["operator"]));
 }
 
 fn access() -> (PlatformAccess, Arc<Kept>) {

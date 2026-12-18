@@ -11,7 +11,7 @@ owner: studio-team
 The gear-level design of `cpt-studio-component-spec-mapping`. The product-level
 view, and how this gear sits among the others, is in
 [Constructor Studio's design](constructor-studio.md). The code is
-[`studio-backend/src/spec_mapping/`](../../studio-backend/src/spec_mapping/).
+[`kits/spec-mapping/backend/`](../../kits/spec-mapping/backend/).
 
 ## Table of Contents
 
@@ -51,7 +51,7 @@ the ClientHub.
 | Requirement | Design Response |
 |-------------|------------------|
 | `cpt-studio-fr-spec-gear-mapping` | `reading.rs` reads what a specification needs as it is written; `plan.rs` maps each need contract first, evidence second, gap last (`cpt-studio-principle-spec-mapping-contract-first`). |
-| `cpt-studio-fr-mapping-decisions` | `POST /decisions` records a `mapping_decision` node through `artifact_ingest::port::MappingDecisionStore`; a project's plan ranks its proposals by them. |
+| `cpt-studio-fr-mapping-decisions` | `POST /decisions` records a `mapping_decision` node through `studio_kit_ports::spec_needs::MappingDecisionStore`; a project's plan ranks its proposals by them. |
 | `cpt-studio-fr-nfr-to-profile` | `reading::declared_requirements` collects the non-functional statements; `plan::deployment_profile` turns them into a profile, and a `nonfunctional` capability is offered no gear. |
 | `cpt-studio-fr-gearbox-product` | The plan is what the Components tab composes `product.gdl` from; resolving it is `cpt-studio-component-product`'s. |
 
@@ -273,7 +273,10 @@ flowchart LR
 
 `reading.rs` is called by the documents gear when it indexes a document, and
 by nothing else: what a document needs is computed once, when its text
-changes.
+changes. The gear is the Spec mapping kit's own crate (`spec-mapping-kit`,
+#1201), so the documents gear reaches `reading.rs` through the reading hook
+the crate submits (`studio_kit_ports::spec_reading::SpecReader`); a build
+without the kit indexes no inferred capabilities and no requirements.
 
 ### 3.3 API Contracts
 
@@ -308,11 +311,20 @@ where the Spec mapping kit does not apply to the project
 
 ### 3.4 Internal Dependencies
 
+Every port is a `studio-kit-ports` port (the gear names the core through
+nothing else); the core re-exports each where it was.
+
 | Port | Owner | What it answers |
 |------|-------|-----------------|
-| `documents::port::SpecNeeds` | `cpt-studio-component-documents` | The project's workspace after checking the caller reaches it; the workspace's vocabulary; the project's needs and requirements from the document index |
-| `components_catalog::port::ComponentCatalog` | `cpt-studio-component-components-catalog` | Every component and its profile (`gdl_contracts`, `doc_text`, build state); a project's code dependencies; the gears a project's repository declares, in the same shape; what the engine would change about a set of gears (the catalogue asks studio-product's engine; this call is to move to `cpt-studio-component-product`) |
-| `artifact_ingest::port::MappingDecisionStore` | `cpt-studio-component-artifact-ingest` | Record a decision; list a project's decisions |
+| `spec_needs::SpecNeeds` | `cpt-studio-component-documents` | The project's workspace after checking the caller reaches it; the workspace's vocabulary; the project's needs and requirements from the document index |
+| `catalogue::ComponentCatalog` | `cpt-studio-component-components-catalog` | Every component and its profile (`gdl_contracts`, `doc_text`, build state); a project's code dependencies; the gears a project's repository declares, in the same shape; the organization's registry as it bears on the project (`registry_gears`: its gears found there, the organization's beyond them, every entry's state); what the engine would change about a set of gears (the catalogue asks studio-product's engine; this call is to move to `cpt-studio-component-product`) |
+| `spec_needs::MappingDecisionStore` | `cpt-studio-component-artifact-ingest` | Record a decision; list a project's decisions |
+| `claims::KitGate`, `claims::RouteClaims` | studio-kits | Whether the Spec mapping kit applies to the project; the claimed decision route's check |
+| `org::in_org_of` | the core | The organization a project belongs to, whose catalogue the plan reads |
+
+A component's field (its declared `capabilities`, its `maturity`) is resolved
+by the catalogue's own precedence, `catalogue::resolve`, which moved to the
+ports for this.
 
 A port that is not on the ClientHub makes the routes that need it answer 503;
 a project's plan without the decision store is the plan without ranking.
@@ -382,4 +394,4 @@ What is not done yet:
 - **PRD**: [Constructor Studio](../prd/constructor-studio.md) — `cpt-studio-fr-spec-gear-mapping`, `cpt-studio-fr-mapping-decisions`, `cpt-studio-fr-nfr-to-profile`
 - **Design**: [Constructor Studio](constructor-studio.md)
 - **ADRs**: [ADR index](../adr/README.md)
-- **Code**: [`studio-backend/src/spec_mapping/`](../../studio-backend/src/spec_mapping/)
+- **Code**: [`kits/spec-mapping/backend/`](../../kits/spec-mapping/backend/)

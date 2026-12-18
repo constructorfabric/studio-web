@@ -38,7 +38,7 @@ The session builds and tests (`make test`), but what runs in the cluster is
 built by Studio, from the pushed branch, the way every project build runs
 ([ADR-0048](../adr/0048-a-product-ships-as-images-and-a-chart-in-the-organizations-registry.md) §9,
 [ADR-0054](../adr/0054-a-project-keeps-environments-of-its-own-on-places-the-organization-opens.md) §7,
-`kits/delivery/backend/environments/build.rs`). So the session needs no registry
+`kits/delivery/backend/src/build.rs`). So the session needs no registry
 credential, no image tooling and no Kubernetes access
 (`automountServiceAccountToken: false` in `studio_session/k8s.rs`), and the
 build and deploy are recorded in the project's Builds and Deploys like any

@@ -398,7 +398,7 @@ fn the_wire_carries_every_stage_as_it_is() {
 mod own_build {
     use super::*;
     use crate::artifact_ingest::port::BuildRecord;
-    use crate::environments::path::{self, PathEnvironment, SignInState};
+    use delivery_kit::path::{self, PathEnvironment, SignInState};
 
     const ENV: Uuid = Uuid::from_u128(0xe1);
 

@@ -43,6 +43,10 @@ vi.mock('./api/SpecQualityApiService', () => ({
   SpecQualityApiService: class SpecQualityApiService {},
 }));
 
+vi.mock('./api/ProjectSettingsApiService', () => ({
+  ProjectSettingsApiService: class ProjectSettingsApiService {},
+}));
+
 // These gears' clients are shared with the other MFEs now; `init.ts` imports
 // them from the package, and nothing else in this test's graph pulls the
 // package at runtime (the wire types are type-only imports and erase).
@@ -153,8 +157,9 @@ describe('projects-mfe init', () => {
     // studio-organizations (the project status Overview draws) and
     // studio-domain-model (a next step waiting on a project field), and
     // studio-environments (the path's stages 5-9 from an older status), and
-    // studio-organizations again for deleting the project.
-    expect(register).toHaveBeenCalledTimes(12);
+    // studio-organizations again for deleting the project, and Project ›
+    // Settings' own reads and writes.
+    expect(register).toHaveBeenCalledTimes(13);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(createFrontX).toHaveBeenCalledTimes(1);
     expect(effects).toHaveBeenCalledTimes(1);

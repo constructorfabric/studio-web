@@ -1,14 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_SECTIONS, type ProjectSection } from '../../slices/navSlice';
+import type { SettingsSectionProps } from './sections/settings/SettingsSection';
 
 /** The header's actions belong to the open section (DoD `...-sources-connect-overlay`). */
 
-const { nav, project, openSourcesConnect, rename, refresh, remove, openPlace, context } = vi.hoisted(() => ({
+const { nav, project, openSourcesConnect, refresh, remove, openPlace, context, settingsProps } = vi.hoisted(() => ({
+  settingsProps: { current: null as SettingsSectionProps | null },
   nav: { section: 'overview' as string },
   project: { current: { data: { id: 'p-1', name: 'Billing' } as unknown, isLoading: false, isError: false } },
   openSourcesConnect: vi.fn(),
-  rename: vi.fn(),
   refresh: vi.fn(),
   remove: vi.fn(),
   openPlace: vi.fn(),
@@ -22,7 +23,6 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: { getService: () => ({
     getTenant: () => ({}),
-    renameTenant: (id: string) => ({ fetch: (body: unknown) => rename(id, body) }),
     deleteProject: (id: string) => ({ fetch: () => remove(id) }),
   }) },
   useApiQuery: () => ({ ...project.current, refetch: refresh }),
@@ -57,6 +57,9 @@ vi.mock('../../shared/useArtifactImport', () => ({
   useArtifactImport: () => ({ isFirstImport: false, start: vi.fn() }),
 }));
 vi.mock('../../shared/useSourcesSync', () => ({ useSourcesSync: vi.fn() }));
+vi.mock('../../shared/useProjectSettings', () => ({
+  useProjectSettings: () => ({ settings: null, loading: false, failed: false, retry: vi.fn(), save: vi.fn(), setArchived: vi.fn() }),
+}));
 vi.mock('../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
 vi.mock('./sections/ArtifactsSection', () => ({ ArtifactsSection: () => null }));
 vi.mock('./sections/specs/SpecsSection', () => ({ SpecsSection: () => null }));
@@ -66,6 +69,12 @@ vi.mock('./sections/specs/SpecsActions', () => ({
   ),
 }));
 vi.mock('./sections/sources/SourcesSection', () => ({ SourcesSection: () => null }));
+vi.mock('./sections/settings/SettingsSection', () => ({
+  SettingsSection: (props: SettingsSectionProps) => {
+    settingsProps.current = props;
+    return null;
+  },
+}));
 vi.mock('./sections/PlaceholderSection', () => ({ PlaceholderSection: () => null }));
 vi.mock('./sections/overview/OverviewSection', () => ({ OverviewSection: () => null }));
 vi.mock('./upload/UploadDocumentsButton', () => ({
@@ -80,7 +89,6 @@ const connectSource = () => screen.queryByRole('button', { name: 'connect_source
 
 beforeEach(() => {
   openSourcesConnect.mockClear();
-  rename.mockReset();
   refresh.mockClear();
   remove.mockReset();
   openPlace.mockClear();
@@ -90,57 +98,27 @@ beforeEach(() => {
 });
 
 describe('the project header', () => {
-  it('renames the project through account management from Settings', async () => {
+  it('renders Settings with the project, reading it again after a rename', async () => {
     nav.section = 'settings';
     render(<ProjectScreen projectId="p-1" />);
 
-    fireEvent.change(screen.getByLabelText('field_name'), { target: { value: ' Billing Operations ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'settings_save' }));
-
-    await screen.findByText('settings_saved');
-    expect(rename).toHaveBeenCalledWith('p-1', { name: 'Billing Operations' });
+    expect(settingsProps.current?.projectId).toBe('p-1');
+    expect(settingsProps.current?.projectName).toBe('Billing');
+    settingsProps.current?.onRenamed();
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it('deletes the project from Settings only once its name is typed back, then opens its workspace', async () => {
+  it('deletes through the organization gear from Settings, then opens its workspace', async () => {
     nav.section = 'settings';
     context.org = { id: 'org-1', name: 'Fabric' };
     context.workspace = { id: 'ws-1', name: 'Payments' };
     remove.mockResolvedValue(undefined);
     render(<ProjectScreen projectId="p-1" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'delete_project' }));
-    // What stays is said: the repositories and the cluster namespaces.
-    expect(screen.getByText('delete_project_repositories')).toBeTruthy();
-    expect(screen.getByText('delete_project_namespaces')).toBeTruthy();
-
-    const go = () => document.querySelector('[data-delete-tenant-go]') as HTMLButtonElement;
-    const typed = () => document.querySelector('[data-delete-tenant-name]') as HTMLInputElement;
-    expect(go().disabled).toBe(true);
-    fireEvent.change(typed(), { target: { value: 'Billin' } });
-    expect(go().disabled).toBe(true);
-    fireEvent.change(typed(), { target: { value: ' Billing ' } });
-    expect(go().disabled).toBe(false);
-    fireEvent.click(go());
-
-    await screen.findByText(/delete_project_done/);
+    await settingsProps.current?.remove();
     expect(remove).toHaveBeenCalledWith('p-1');
+    settingsProps.current?.onDeleted();
     expect(openPlace).toHaveBeenCalledWith(null, { organizationId: 'org-1', workspaceId: 'ws-1' });
-  });
-
-  it("shows the gear's refusal and keeps the project", async () => {
-    nav.section = 'settings';
-    context.org = { id: 'org-1', name: 'Fabric' };
-    remove.mockRejectedValue(new Error('only an administrator may'));
-    render(<ProjectScreen projectId="p-1" />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'delete_project' }));
-    fireEvent.change(document.querySelector('[data-delete-tenant-name]')!, { target: { value: 'Billing' } });
-    fireEvent.click(document.querySelector('[data-delete-tenant-go]')!);
-
-    expect((await screen.findByRole('alert')).textContent).toContain('only an administrator may');
-    expect(openPlace).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-project-deleted]')).toBeNull();
   });
 
   it('offers Connect source in Sources, which opens the dialog', () => {

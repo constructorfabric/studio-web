@@ -25,7 +25,7 @@ use crate::pagination::{PageQuery, page_of};
 #[resource_error(gts_id!("cf.studio.kits.registry.v1~"))]
 pub struct KitRegistryError;
 
-struct License;
+pub(super) struct License;
 impl AsRef<str> for License {
     fn as_ref(&self) -> &'static str {
         CORE_GLOBAL_BASE_LICENSE_FEATURE
@@ -1144,6 +1144,11 @@ pub fn refused(refusal: Refusal) -> CanonicalError {
         Refusal::Precondition(subject, detail, kind) => KitRegistryError::failed_precondition()
             .with_precondition_violation(subject, detail, kind)
             .create(),
+        // ADR-0092 D2: the edition guarantees the audit and the change's
+        // event was not kept, so nothing changed.
+        Refusal::AuditUnavailable(unavailable) => CanonicalError::service_unavailable()
+            .with_detail(unavailable.detail())
+            .create(),
         Refusal::Internal(error) => internal(error),
     }
 }
@@ -1556,7 +1561,9 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
              that is not a project 400. Only a kit whose `levels` name `project` (400 \
              `failed_precondition`, `NOT_A_PROJECT_KIT`). At `version` or the kit's default; \
              installing it again changes the version. A kit the organization or the platform \
-             also installed applies at the newest version.",
+             also installed applies at the newest version. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the change (ADR-0092): nothing changed.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -1571,6 +1578,7 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::delete("/studio-kits/v1/project-kits/{kit_slug}")
@@ -1581,7 +1589,9 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
              otherwise. A kit the project has only from its organization is refused with 400 \
              `failed_precondition` (`ORGANIZATION_KIT`), one it has only from the platform \
              with `BASE_KIT`: those are theirs to remove. A kit never installed for the \
-             project is 404.",
+             project is 404. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the change (ADR-0092): nothing changed.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -1595,6 +1605,7 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::put("/studio-kits/v1/base-kits/{kit_slug}")
@@ -1604,7 +1615,9 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
             "Platform administrators only (403 `PLATFORM_ADMIN_REQUIRED`). Installs a built-in \
              or official kit of the library as a base kit, at `version` or the kit's default; \
              installing it again changes the version. A built-in kit removed earlier comes \
-             back. A slug the library does not hold is 404.",
+             back. A slug the library does not hold is 404. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the change (ADR-0092): nothing changed.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -1618,6 +1631,7 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::delete("/studio-kits/v1/base-kits/{kit_slug}")
@@ -1626,7 +1640,9 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .description(
             "Platform administrators only (403 `PLATFORM_ADMIN_REQUIRED`). A built-in kit stays \
              removed until it is installed again. Organizations that installed the kit for \
-             themselves keep it. A kit that is not a base kit is 404.",
+             themselves keep it. A kit that is not a base kit is 404. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the change (ADR-0092): nothing changed.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -1639,6 +1655,7 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     router = OperationBuilder::put("/studio-kits/v1/organization-kits/{kit_slug}")
@@ -1649,7 +1666,9 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
              platform administrator; 403 `KIT_ADMIN_REQUIRED` otherwise. `organization_id` \
              names the organization, the caller's home when absent; a project or workspace is \
              400. At `version` or the kit's default; installing it again changes the version. \
-             A kit that is also a base kit applies at the newer of the two versions.",
+             A kit that is also a base kit applies at the newer of the two versions. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the change (ADR-0092): nothing changed.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -1673,6 +1692,7 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi);
 
     OperationBuilder::delete("/studio-kits/v1/organization-kits/{kit_slug}")
@@ -1683,7 +1703,9 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
              `KIT_ADMIN_REQUIRED` otherwise. A kit the organization has only as a base kit is \
              refused with 400 `failed_precondition` (`BASE_KIT`): the platform installed it for \
              everyone, and the organization may only hide its tabs. A kit it never installed \
-             is 404.",
+             is 404. \
+             503 `AUDIT_UNAVAILABLE` where the edition guarantees the audit and it could not \
+             keep the change (ADR-0092): nothing changed.",
         )
         .tag("StudioKits")
         .authenticated()
@@ -1702,6 +1724,7 @@ fn register_installer_routes(mut router: Router, openapi: &dyn OpenApiRegistry) 
         .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
+        .error_503(openapi)
         .register(router, openapi)
 }
 
@@ -2695,6 +2718,7 @@ pub fn register_routes(
     router = register_shelf_routes(router, openapi);
     router = register_platform_shelf_routes(router, openapi);
     router = register_inbox_routes(router, openapi);
+    router = super::edition::register_edition_route(router, openapi);
     router = OperationBuilder::get("/studio-kits/v1/catalog")
         .operation_id("studio_kits.list_catalog")
         .summary("List kits available to Constructor Studio")

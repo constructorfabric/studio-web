@@ -67,11 +67,14 @@ const OPENS: ReadonlyMap<string, 'path' | 'workspace'> = new Map([
 ]);
 const PROFILE = { id: 'u1', displayName: 'Ada Lovelace', email: 'ada@acme.test' };
 const VIEWER = { sub: 'u1', name: 'Ada Lovelace', email: 'ada@acme.test', kind: 'person' };
+/** Silence after the frame's load after which the frame is drawn again, once, on a session asked for anew. */
+const RELOAD_AFTER_LOAD_MS = 30_000;
+/** Silence after the frame's latest load after which the IDE has not answered. */
 const ANSWER_DEADLINE_MS = 2 * 60_000;
-/** Silence after which the frame is drawn again, once, on a session asked for anew. */
-const RELOAD_AFTER_MS = 40_000;
-/** The whole wait on a frame that never answers: the reload, then the deadline on the new frame. */
-const NEVER_ANSWERS_MS = RELOAD_AFTER_MS + ANSWER_DEADLINE_MS;
+/** The longest wait on one frame, loaded or not. */
+const FRAME_DEADLINE_MS = 5 * 60_000;
+/** The whole wait on a frame that loads at once and never answers: the reload, then the deadline on the new frame. */
+const NEVER_ANSWERS_MS = RELOAD_AFTER_LOAD_MS + ANSWER_DEADLINE_MS;
 
 const EDITOR_URL_PROPERTY = 'gts.frontx.mfes.comm.shared_property.v1~constructor_studio.space.mfe.frame_url.v1~';
 const entry = (id: string, urlProperty = EDITOR_URL_PROPERTY): MfeEntryIframe => ({
@@ -235,7 +238,8 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
   // The iframe handler: one frame per address, told to the session's hook
   // before it loads; leaving the editor unmounts it, coming back mounts a new
   // one on the address still published, and nothing is drawn while it is away.
-  const ide = { answers: true };
+  // `loads: false` leaves each frame loading until the test calls its `load`.
+  const ide = { answers: true, loads: true };
   const frames: ReturnType<typeof stubFrame>[] = [];
   let shown: string | null = null;
   let mounted = true;
@@ -248,7 +252,7 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
     frames.push(stub);
     release = editor.frame(stub.frame, entry(EDITOR_FRAME_ENTRY));
     // The frame loads once it is in the page, after the handler returns.
-    void Promise.resolve().then(stub.load);
+    if (ide.loads) void Promise.resolve().then(stub.load);
   };
   publishFrameUrl.mockImplementation((_app: unknown, url: string | null) => {
     if (url === shown) return;
@@ -1447,15 +1451,21 @@ describe('createEditorSession', () => {
       beforeEach(() => vi.useFakeTimers());
       afterEach(() => vi.useRealTimers());
 
-      it('opens the IDE once more after 40 s of silence and says so, then fails as unanswered two minutes later; a late answer still opens it', async () => {
+      it('opens the IDE once more 30 s after its frame loaded in silence and says so, then fails as unanswered two minutes after the new frame loaded; a late answer still opens it', async () => {
         const h = harness();
         h.ide.answers = false;
+        h.ide.loads = false;
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         h.launch.mockResolvedValue(session('running'));
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.resolve(session('running')) });
         h.open();
         await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
 
-        await vi.advanceTimersByTimeAsync(RELOAD_AFTER_MS - 1_000);
+        // Still loading past two minutes from the address: nothing is drawn again, nothing fails.
+        await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS + 10_000);
+        expect(h.state()).toMatchObject({ phase: 'launching', reloaded: false });
+        h.frames[0]?.load();
+        await vi.advanceTimersByTimeAsync(RELOAD_AFTER_LOAD_MS - 1_000);
         expect(h.launch).toHaveBeenCalledTimes(1);
         expect(h.state().reloaded).toBe(false);
         await vi.advanceTimersByTimeAsync(1_000);
@@ -1466,15 +1476,104 @@ describe('createEditorSession', () => {
         expect(h.state()).toMatchObject({ phase: 'launching', reloaded: true });
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('opening the IDE once more'));
 
-        // Only once.
+        // The new frame loads 20 s later; it is not drawn again, and fails two minutes after its load.
+        await vi.advanceTimersByTimeAsync(20_000);
+        h.frames[1]?.load();
         await vi.advanceTimersByTimeAsync(ANSWER_DEADLINE_MS - 1_000);
         expect(h.launch).toHaveBeenCalledTimes(2);
         expect(h.state().phase).toBe('launching');
         await vi.advanceTimersByTimeAsync(1_000);
         expect(h.state().failure).toEqual({ kind: 'unanswered' });
+        await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
+        expect(h.launch).toHaveBeenCalledTimes(2);
+        expect(h.frames).toHaveLength(2);
 
         answered(h, 1);
         expect(h.state().phase).toBe('ready');
+      });
+
+      it('waits for a frame that is still loading: one that loads after 50 s and answers 8 s later opens, never drawn again', async () => {
+        const h = harness();
+        h.ide.answers = false;
+        h.ide.loads = false;
+        h.launch.mockResolvedValue(session('running'));
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.resolve(session('running')) });
+        h.open();
+        await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
+
+        // A slow link: the IDE's bundle is still coming in.
+        await vi.advanceTimersByTimeAsync(50_000);
+        expect(h.state()).toMatchObject({ phase: 'launching', reloaded: false });
+        h.frames[0]?.load();
+        // Its frontend starts, then its plugins, then it answers.
+        await vi.advanceTimersByTimeAsync(8_000);
+        expect(h.state().phase).toBe('launching');
+        answered(h);
+
+        expect(h.state()).toMatchObject({ phase: 'ready', reloaded: false });
+        await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
+        expect(h.state().phase).toBe('ready');
+        expect(h.launch).toHaveBeenCalledTimes(1);
+        expect(h.frames).toHaveLength(1);
+        expect(published()).toEqual([ADDRESS]);
+      });
+
+      it('fails a frame that never loads five minutes after it was made, without drawing it again', async () => {
+        const h = harness();
+        h.ide.answers = false;
+        h.ide.loads = false;
+        h.launch.mockResolvedValue(session('running'));
+        h.open();
+        await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
+
+        await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS - 1_000);
+        expect(h.state()).toMatchObject({ phase: 'launching', reloaded: false });
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(h.state().failure).toEqual({ kind: 'unanswered' });
+        expect(h.launch).toHaveBeenCalledTimes(1);
+        expect(h.frames).toHaveLength(1);
+        expect(published()).toEqual([ADDRESS]);
+      });
+
+      it("is not drawn again while its frame keeps loading, as the gate's splash does over an IDE that never comes up, and fails five minutes after it was made", async () => {
+        const h = harness();
+        h.ide.answers = false;
+        h.ide.loads = false;
+        h.launch.mockResolvedValue(session('running'));
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.resolve(session('running')) });
+        h.open();
+        await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
+
+        // The splash refreshes itself every two seconds; each refresh is a load.
+        for (let elapsed = 0; elapsed < FRAME_DEADLINE_MS - 2_000; elapsed += 2_000) {
+          h.frames[0]?.load();
+          await vi.advanceTimersByTimeAsync(2_000);
+        }
+        expect(h.state()).toMatchObject({ phase: 'launching', reloaded: false });
+        h.frames[0]?.load();
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(h.state().failure).toEqual({ kind: 'unanswered' });
+        expect(h.launch).toHaveBeenCalledTimes(1);
+        expect(h.frames).toHaveLength(1);
+      });
+
+      it('opens the IDE once more as soon as a frame that loaded late shows a session that is gone', async () => {
+        const h = harness();
+        h.ide.answers = false;
+        h.ide.loads = false;
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        h.launch.mockResolvedValue(session('running'));
+        h.sessions.session.mockReturnValue({ fetch: () => Promise.reject(refusal(404)) });
+        h.open();
+        await vi.waitFor(() => expect(published()).toEqual([ADDRESS]));
+        await vi.advanceTimersByTimeAsync(50_000);
+        expect(h.sessions.session).not.toHaveBeenCalled();
+
+        // The proxy's "no such IDE session" page: no grace for it.
+        h.frames[0]?.load();
+        await vi.waitFor(() => expect(published()).toEqual([ADDRESS, null, ADDRESS]));
+        expect(h.launch).toHaveBeenCalledTimes(2);
+        expect(h.state()).toMatchObject({ phase: 'launching', reloaded: true });
       });
 
       it('does not call a session unanswered while its launch is still out', async () => {

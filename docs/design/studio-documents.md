@@ -557,10 +557,12 @@ Quality run recording its own verdicts.
 | `cpt-studio-component-tasks` | `TaskQueue` from the ClientHub | Queue Spec Quality batch runs |
 | `cpt-studio-component-spec-quality` | `studio_kit_ports::spec_quality` | Queue and read analyses |
 
-It publishes `port::SpecNeeds` for `cpt-studio-component-spec-mapping`: a
+It publishes `port::SpecNeeds` (the document-capability port,
+`studio_kit_ports::spec_needs`) for `cpt-studio-component-spec-mapping`: a
 project's workspace, the vocabulary, and what its documents need. What a
-document needs is computed here when it is written or synced, with the rules of
-`spec_mapping::sdk`, and stored beside it.
+document needs is computed here when it is written or synced, with the Spec
+mapping kit's rules (the reading hook, `studio_kit_ports::spec_reading`, which
+`reading.rs` calls), and stored beside it.
 
 ### 3.5 External Dependencies
 
@@ -771,7 +773,7 @@ type table: the two catalogues share resolution rules, not columns.
 **Additional info**: Index on `(tenant_id, project_id)`. `capabilities` is an
 index over the document's own front matter, not a second place to store them,
 so a hand edit cannot drift from it. `requirements` and `inferred_capabilities` are
-indexes the same way, computed by `spec_mapping::sdk` on every write; they
+indexes the same way, computed through the reading hook on every write; they
 are read through `port::SpecNeeds` by `cpt-studio-component-spec-mapping`.
 
 **Example**:

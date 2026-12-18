@@ -128,6 +128,9 @@ pub struct Rollup {
     /// in the organization's model). `None` when it has none, the kit does
     /// not apply, or the phases could not be read.
     pub phase: Option<String>,
+    /// Projects only: archived, read only until restored (`archive`). A row
+    /// that could not be read counts as not archived.
+    pub archived: Option<bool>,
 }
 
 impl Rollup {
@@ -149,6 +152,7 @@ impl Rollup {
             team: None,
             icon,
             phase: None,
+            archived: None,
         }
     }
 }
@@ -545,17 +549,28 @@ impl Sources {
         use futures_util::StreamExt;
         let ids: Vec<Uuid> = projects.iter().map(|(id, _)| *id).collect();
         let configs = futures_util::stream::iter(ids)
-            .map(|id| self.config(ctx, id))
+            .map(|id| async move { tokio::join!(self.config(ctx, id), self.archived(ctx, id)) })
             .buffered(PARALLEL_CONFIGS)
-            .collect::<Vec<Option<serde_json::Value>>>();
+            .collect::<Vec<(Option<serde_json::Value>, bool)>>();
         let (counts, configs) = tokio::join!(self.counts(ctx, workspace_id, &projects), configs);
         projects
             .into_iter()
             .zip(configs)
-            .map(|((project_id, name), config)| {
-                project(workspace_id, project_id, name, team, &counts, config)
+            .map(|((project_id, name), (config, archived))| {
+                let mut row = project(workspace_id, project_id, name, team, &counts, config);
+                row.archived = Some(archived);
+                row
             })
             .collect()
+    }
+
+    /// Whether the project is archived, read as the caller; not archived when
+    /// its row cannot be read, so a list never hides a project by mistake.
+    async fn archived(&self, ctx: &SecurityContext, project_id: Uuid) -> bool {
+        super::archive::read_as(self.am.as_ref(), ctx, project_id)
+            .await
+            .map(|row| row.archived)
+            .unwrap_or(false)
     }
 
     /// The project's own configuration, or `None` when it has none or it
@@ -623,6 +638,7 @@ fn project(
         team,
         icon: icon_in(config.as_ref()),
         phase: counts.phases.get(&project_id).cloned(),
+        archived: None,
     }
 }
 
