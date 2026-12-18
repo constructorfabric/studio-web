@@ -35,6 +35,8 @@ describe('PullsView', () => {
   beforeEach(() => {
     for (const k of Object.keys(service)) delete service[k];
     service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [pull], total: 1 }) });
+    service.reviews = () => ({ fetch: () => Promise.resolve({ items: [], total: 0 }) });
+    service.runs = () => ({ fetch: () => Promise.resolve({ items: [{ id: 'p', job: 'prepare', state: 'succeeded' }], total: 0 }) });
   });
 
   it('says Git collaboration is not installed where its gear does not answer', async () => {
@@ -112,5 +114,149 @@ describe('PullsView', () => {
     service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [], total: 0 }) });
     render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
     expect(await screen.findByText(/no_pulls/)).toBeTruthy();
+  });
+
+  it('shows the latest review again after a reload, and says when reviews are not prepared', async () => {
+    service.runs = () => ({ fetch: () => Promise.resolve({ items: [], total: 0 }) });
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [{ kind: 'review', base: 'main', head: pull.source_branch, at: '2026-11-26T12:00:00Z', result: review }],
+        }),
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText('pulls_not_prepared')).toBeTruthy();
+    fireEvent.click(await screen.findByText(/last_review/));
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+  });
+
+  it('picks up a model review still going and follows it, showing its stage', async () => {
+    let reads = 0;
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [
+            {
+              kind: 'model',
+              base: 'main',
+              head: pull.source_branch,
+              at: '2026-11-26T12:00:00Z',
+              run: { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: { stage: 'facts', done: 3, total: 9 } },
+            },
+          ],
+        }),
+    });
+    service.run = () => ({
+      fetch: () => {
+        reads += 1;
+        const slow = (v: unknown) => new Promise((ok) => setTimeout(() => ok(v), reads < 2 ? 300 : 0));
+        return slow({
+          run:
+            reads < 2
+              ? { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: { stage: 'embeddings', done: 64, total: 900 } }
+              : { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review, stats: { model_cost_usd: 0.02 } } },
+        });
+      },
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText(/reviewing_model_at/)).toBeTruthy();
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    expect(reads).toBe(2);
+  });
+
+  it('a resumed run that ends is the saved model review after it, not a run still going', async () => {
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [
+            {
+              kind: 'model',
+              base: 'main',
+              head: pull.source_branch,
+              at: '2026-11-26T12:00:00Z',
+              run: { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: null },
+            },
+          ],
+        }),
+    });
+    service.run = () => ({
+      fetch: () =>
+        Promise.resolve({
+          run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review, stats: { model_cost_usd: 0.02 } } },
+        }),
+    });
+    const second = { ...pull, id: 'pr7', number: 7, title: 'another', source_branch: 'other' };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [pull, second], total: 2 }) });
+    service.review = () => ({ fetch: () => Promise.resolve({ review: { ...review, threads: [] } }) });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    // another pull's review takes the card: the first pull's saved model review shows again
+    fireEvent.click(screen.getAllByText('review')[1]);
+    const saved = await screen.findByText(/^last_model /);
+    expect(saved.textContent).not.toContain('last_running');
+    expect(saved.textContent).toContain('threads_one');
+  });
+
+  it('resumes a run on the pull of the repository the graph reads, not a same-named branch elsewhere', async () => {
+    const other = { ...pull, id: 'pr9', repo: 'x/y', number: 9 };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [other, pull], total: 2 }) });
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [{ kind: 'model', base: 'main', head: pull.source_branch, at: 'z',
+                    run: { id: 'r7', job: 'review', state: 'running', error: null, result: null } }],
+        }),
+    });
+    service.run = () => ({
+      fetch: () => Promise.resolve({ run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review } } }),
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    const card = await screen.findByText(/^review_of /);
+    expect(card.textContent).toContain('"number":6');
+  });
+
+  it('keeps a review finished here when the saved reviews answer later', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    service.reviews = () => ({ fetch: () => new Promise((ok) => (answer = ok)) });
+    const second = { ...pull, id: 'pr7', number: 7, title: 'another', source_branch: 'other' };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [pull, second], total: 2 }) });
+    service.review = () => ({ fetch: () => Promise.resolve({ review }) });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    fireEvent.click((await screen.findAllByText('review'))[0]);
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    answer({ items: [], total: 0 });
+    await new Promise((ok) => setTimeout(ok, 0));
+    // another pull's review takes the card: the first pull's saved review is still offered
+    fireEvent.click(screen.getAllByText('review')[1]);
+    expect(await screen.findByText(/^last_review /)).toBeTruthy();
+  });
+
+  it('follows a saved run again when its review is chosen after a failed read', async () => {
+    let reads = 0;
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [{ kind: 'model', base: 'main', head: pull.source_branch, at: '2026-11-26T12:00:00Z',
+                    run: { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: null } }],
+        }),
+    });
+    service.run = () => ({
+      fetch: () => {
+        reads += 1;
+        return reads === 1
+          ? Promise.reject(new Error('read failed'))
+          : Promise.resolve({ run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review } } });
+      },
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText('read failed')).toBeTruthy();
+    fireEvent.click(await screen.findByText(/^last_model /));
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    expect(reads).toBe(2);
   });
 });
