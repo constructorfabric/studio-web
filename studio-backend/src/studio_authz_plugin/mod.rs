@@ -2014,15 +2014,18 @@ mod tests {
         }
     }
 
-    /// Environments and deployment records are written by their gear alone:
-    /// a member's write is refused, the gear's (a service token) goes
-    /// through, and reading them stays a member's right.
+    /// Environments, deployment records and a project's bindings are written
+    /// by their gear alone: a member's write is refused, the gear's (a
+    /// service token) goes through, and reading them stays a member's right.
     #[test]
     fn environments_and_deployments_are_written_by_their_gear_alone() {
         // Every document that was gear-held before the access-rules port
-        // (ADR-0079 §4), whether the core or a kit's gear registers it now.
+        // (ADR-0079 §4), whether the core or a kit's gear registers it now,
+        // and a project's bindings, which the delivery kit's gear writes as
+        // the service once it has checked the caller reaches the project.
         let held = [
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.list.v1~",
+            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~",
             // The Costs kit's price list and budgets (`kits/org-costs`).
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.prices.v1~",
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.budgets.v1~",
@@ -2053,12 +2056,6 @@ mod tests {
             service.subject.subject_type = Some(SERVICE_SUBJECT_TYPE.to_owned());
             assert_eq!(Plan::for_request(&service), Plan::Clamp(TENANT));
         }
-        // Bindings are a project's own setting, which its members change.
-        let bindings = "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~";
-        assert_eq!(
-            Plan::for_request(&metadata_request("write", bindings, Some(ORG))),
-            Plan::Clamp(TENANT)
-        );
     }
 
     struct FixedSync(Uuid);
