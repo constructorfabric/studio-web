@@ -416,10 +416,12 @@ pub fn version_dto(v: &ShareVersion, seen: Seen) -> ProjectShareVersionDto {
     }
 }
 
-/// The Inbox's title of an invitation.
+/// The Inbox's title of an invitation: where it is answered too, since the
+/// item opens nothing (a kit's `destination.route` names only its own
+/// screens, and the portal answers it above the project list).
 pub fn inbox_title(s: &ProjectShare) -> String {
     format!(
-        "{} shares {} with your organization: accept or decline",
+        "{} shares {} with your organization: accept or decline it in Projects",
         s.vendor_name.as_deref().unwrap_or("A vendor"),
         s.project_name.as_deref().unwrap_or("a project")
     )

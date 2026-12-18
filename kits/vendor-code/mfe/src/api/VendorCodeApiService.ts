@@ -1,7 +1,8 @@
 /**
- * What Organization › Vendor snapshots and Project › Shared with read and
- * write, through the gateway (`/cf`) with every gear named in its path: the
- * snapshots (studio-vendor-code), the run that publishes one (studio-tasks),
+ * What Organization › Vendor snapshots, Project › Shared with and the
+ * company's "Invitations from vendors" block read and write, through the
+ * gateway (`/cf`) with every gear named in its path: the snapshots and the
+ * shares (studio-vendor-code), the run that publishes one (studio-tasks),
  * the organizations the caller sees (account-management, studio-user), their
  * Git connections and repositories (studio-connector), and a vendor's
  * project's repositories (its `project.config` in account-management). The
@@ -35,6 +36,7 @@ import {
 } from '@constructor-studio/mfe-shared';
 import type {
   MembershipList,
+  ProjectShare,
   ProjectShareList,
   PublishSnapshotBody,
   ShareProjectAccepted,
@@ -81,6 +83,35 @@ export function sharePlanPath({ projectId, companyId }: { projectId: string; com
   return `/studio-vendor-code/v1/share-plan?${new URLSearchParams({
     project_id: projectId,
     company_organization_id: companyId,
+  }).toString()}`;
+}
+
+/**
+ * The shares a company organization received (ADR-0086 §5): its invitations
+ * and the shares it answered, newest first, at most 200. Its owners' only
+ * (403 `NOT_AN_OWNER` for anybody else).
+ */
+export function invitationsPath({ organizationId }: { organizationId: string }): string {
+  return `/studio-vendor-code/v1/share-invitations?${new URLSearchParams({
+    organization_id: organizationId,
+    limit: '200',
+  }).toString()}`;
+}
+
+/** An owner of the company organization accepts or declines a share. */
+export type ShareAnswer = 'accept' | 'decline';
+
+export function answerPath({
+  shareId,
+  organizationId,
+  answer,
+}: {
+  shareId: string;
+  organizationId: string;
+  answer: ShareAnswer;
+}): string {
+  return `/studio-vendor-code/v1/shares/${encodeURIComponent(shareId)}/${answer}?${new URLSearchParams({
+    organization_id: organizationId,
   }).toString()}`;
 }
 
@@ -173,6 +204,20 @@ export class VendorCodeApiService extends BaseApiService {
     'POST',
     PROJECT_SHARES_PATH
   );
+
+  /** The shares the company organization received, each answered or waiting. Read with `staleTime: 0`. */
+  readonly invitations = this.protocol(RestEndpointProtocol).queryWith<ProjectShareList, { organizationId: string }>(
+    invitationsPath
+  );
+
+  /**
+   * Accept or decline a share, as an owner of the company organization: the
+   * same call as the `project_share_accept` and `project_share_decline` MCP
+   * tools. The answer is the share as the company sees it.
+   */
+  answerShare(params: { shareId: string; organizationId: string; answer: ShareAnswer }) {
+    return this.protocol(RestEndpointProtocol).mutation<ProjectShare, void>('POST', answerPath(params));
+  }
 
   /** The organizations the caller is a member of. */
   readonly memberships = this.protocol(RestEndpointProtocol).query<MembershipList>('/studio-user/v1/me/memberships');

@@ -406,6 +406,23 @@ repositories in the same order through the core's
 `studio_kit_ports::project::ProjectCreation` port, under an id derived from
 the share, and extends it with each later version's new repositories.
 
+The company's owners answer above their project list: vendor-code-mfe
+contributes "Invitations from vendors" to the `workspace.projects.content`
+slot (a workspace's Projects; the shell names no kit). It reads
+`GET /studio-vendor-code/v1/share-invitations?organization_id=` (MCP
+`project_share_invitations`) and shows each invitation waiting for an answer
+with the vendor, the project, the kinds of parts offered and the day it was
+sent; Accept and Decline (asked first) are `POST …/shares/{id}/accept` and
+`…/decline` (MCP `project_share_accept`, `project_share_decline`). After an
+answer the entry keeps the share's state, the gear's refusal in the person's
+language (`NOT_AN_OWNER`, `SHARE_ANSWERED`, `SHARE_REVOKED`; any other in the
+gear's words), and on accept the company's project, which opens from there,
+while the workspace's project list is read again. Anybody but an owner is
+refused the read and sees nothing. The Inbox keeps its item (kind `endpoint`,
+`GET /studio-vendor-code/v1/share-inbox`), whose title says where to answer:
+an Inbox item's `destination.route` may name only the kit's own screens, and
+the Projects screen is the core's.
+
 An organization's own kit can be a project type too (ADR-0073 Amendment 2).
 An organization's project types are the built-in ones plus the kits it
 installed from its shelf whose overlay derives a subtype of Project
@@ -861,6 +878,7 @@ is tried again only when its registration changes.
 | `project.overview.side` | `…shell.slots.project_overview_side.v1` | Project › Overview, the sidebar after About and Repositories (compact sections drawn with `OverviewSideSection`) |
 | `organization.overview.content` | `…shell.slots.organization_overview_content.v1` | inside Organization › Overview |
 | `organization.inbox.content` | `…shell.slots.organization_inbox_content.v1` | inside the Inbox |
+| `workspace.projects.content` | `…shell.slots.workspace_projects_content.v1` | a workspace's Projects, above the project list (Vendor code's "Invitations from vendors") |
 
 Project › Overview is laid out like a repository's home page — a wide main
 column and a narrow sidebar — and a kit places its block by the slot it names:

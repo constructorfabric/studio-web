@@ -34,6 +34,7 @@ Status: **proposed** · Date: 2026-12-15 · Builds on ADR-0073 Amendment 4 (a ve
   - [Migration from today's Shared with](#migration-from-todays-shared-with)
   - [What this costs](#what-this-costs)
 - [Amendment 1: one Share project copies every repository and makes the company's project with its map](#amendment-1-one-share-project-copies-every-repository-and-makes-the-companys-project-with-its-map)
+- [Amendment 2: the company answers above its project list](#amendment-2-the-company-answers-above-its-project-list)
 - [Open questions](#open-questions)
 - [More Information](#more-information)
 - [Traceability](#traceability)
@@ -392,6 +393,37 @@ project**, and the company gets a **project with the vendor project's map**.
    repository, copying, copied with its commit, or failed with why).
 
 Not changed: invitation and acceptance (§5), versions as copies (§3), revocation (§7).
+
+## Amendment 2: the company answers above its project list
+
+Date: 2026-12-18 · The invitation reached the company's owners only as an Inbox line
+("… shares … with your organization: accept or decline") with nothing to press: the portal
+had no screen that answers it, and an Inbox item of a kit opens its own `url` or its
+workspace, never another screen (a kit's `destination.route` names only the kit's own
+`screens[].route`).
+
+1. **Where.** The company's owners see a vendor's invitations in their project list, where
+   the project they accept will appear: the shell's Projects screen (a workspace's list)
+   offers a generic slot, `workspace.projects.content`, above the list, and vendor-code-mfe
+   fills it with "Invitations from vendors". The core names no kit (ADR-0079).
+2. **What it shows.** Each invitation waiting for an answer: the vendor, the project, the
+   kinds of parts offered (§5.1: nothing of their content) and the day it was sent, with
+   **Accept** and **Decline** (Decline asks first: a declined share stays declined). After
+   an answer the entry stays while the screen is open: the share's state, the gear's refusal
+   when there is one (§5's checks: `NOT_AN_OWNER`, `SHARE_ANSWERED`, `SHARE_REVOKED`), and
+   on accept the company's project, which opens from the entry once made. The workspace's
+   project list is read again on accept and when a run ends while that project is being made.
+3. **Whom.** The same routes and MCP tools as before (`share-invitations`, `…/accept`,
+   `…/decline`; `project_share_invitations`, `project_share_accept`,
+   `project_share_decline`): anybody but an owner of the company organization is refused
+   the read and sees no block, not an error.
+4. **The Inbox** keeps its item, now titled "… accept or decline it in Projects": it opens
+   nothing, and says where the answer is given.
+
+Code: `studio-frontend/src-app/app/mfe/slots.ts` (`workspace.projects.content`),
+`studio-frontend/src-app/mfe_packages/projects-mfe/src/screens/project-list/ProjectListScreen.tsx`,
+`kits/vendor-code/mfe/src/screens/share-invitations/`, `kits/vendor-code/mfe/src/model/invitations.ts`,
+`kits/vendor-code/backend/src/share_rest.rs` (`inbox_title`).
 
 ## Open questions
 

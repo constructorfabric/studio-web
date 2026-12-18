@@ -124,6 +124,7 @@ export interface ProjectShare {
   latest_version?: number | null;
   invited_by: string;
   invited_at: string;
+  answered_by?: string | null;
   answered_at?: string | null;
   revoked_at?: string | null;
   /** The company's "Work on vendor code" project, once made. */
