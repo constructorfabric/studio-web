@@ -240,26 +240,7 @@ impl GiteaAdmin {
     /// A team with write on every repository of the organization, whose
     /// members may create repositories in it.
     pub async fn create_team(&self, org: &str, name: &str) -> anyhow::Result<GtTeam> {
-        let units = [
-            "repo.code",
-            "repo.issues",
-            "repo.pulls",
-            "repo.releases",
-            "repo.wiki",
-        ];
-        let units_map: serde_json::Map<String, Value> = units
-            .iter()
-            .map(|u| ((*u).to_owned(), Value::from("write")))
-            .collect();
-        let body = json!({
-            "name": name,
-            "description": "Studio's service user: write on every repository",
-            "permission": "write",
-            "includes_all_repositories": true,
-            "can_create_org_repo": true,
-            "units": units,
-            "units_map": units_map,
-        });
+        let body = team_body(name);
         match self
             .create(&format!("/orgs/{}/teams", seg(org)), body)
             .await?
@@ -344,4 +325,46 @@ pub fn service_email(user: &str, root: &str) -> String {
         .filter(|h| h.contains('.'))
         .unwrap_or_else(|| "studio.local".to_owned());
     format!("{user}@noreply.{host}")
+}
+
+/// What `create_team` sends. Only `units_map`: Gitea refuses a team that sets
+/// both `units` and `units_map` ("only one of units or units_map can be
+/// set"), and `units_map` is the one that carries the access per unit.
+fn team_body(name: &str) -> Value {
+    let units_map: serde_json::Map<String, Value> = [
+        "repo.code",
+        "repo.issues",
+        "repo.pulls",
+        "repo.releases",
+        "repo.wiki",
+    ]
+    .iter()
+    .map(|u| ((*u).to_owned(), Value::from("write")))
+    .collect();
+    json!({
+        "name": name,
+        "description": "Studio's service user: write on every repository",
+        "permission": "write",
+        "includes_all_repositories": true,
+        "can_create_org_repo": true,
+        "units_map": units_map,
+    })
+}
+
+#[cfg(test)]
+mod team_body_tests {
+    use super::team_body;
+
+    #[test]
+    fn a_team_names_its_units_once_as_a_map() {
+        let body = team_body("studio");
+        assert!(
+            body.get("units").is_none(),
+            "Gitea refuses units next to units_map"
+        );
+        let map = body["units_map"].as_object().expect("units_map");
+        assert_eq!(map.len(), 5);
+        assert!(map.values().all(|v| v == "write"));
+        assert_eq!(body["permission"], "write");
+    }
 }
