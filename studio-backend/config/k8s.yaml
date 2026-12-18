@@ -270,6 +270,13 @@ gears:
     config:
       vendor: "constructorfabric"
 
+  # The Studio PDP. A person's home (the token's tenant_id) counts only while
+  # a membership vouches for it, except the shared sandbox the realm's brokers
+  # give everybody: the same id as studio-organizations.sandbox_tenant_id.
+  studio-authz-plugin:
+    config:
+      sandbox_tenant_id: "${STUDIO_SANDBOX_TENANT_ID:-00000000-0000-0000-0000-000000000002}"
+
   # Linked, and kept out of the selection: the Studio PDP
   # (studio-authz-plugin) is the only "constructorfabric" authz plugin. The
   # resolver keeps the first plugin it picks for the life of the process, and

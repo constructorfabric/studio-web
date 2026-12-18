@@ -3947,9 +3947,10 @@ impl IngestService {
     }
 
     /// Text files (path + content) from the studio-session checkout of one repo,
-    /// so the portal can run analysis (spec-quality) over the actual repository
-    /// rather than a hand-picked file. Empty when the checkout has not been
-    /// materialized yet (the IDE has not cloned it).
+    /// for a gear that analyses the actual repository (`port::RepoFileReader`;
+    /// there is no REST route to it: the caller has decided who may read it).
+    /// Empty when the checkout has not been materialized yet (the IDE has not
+    /// cloned it).
     pub async fn read_repo_files(
         &self,
         workspace_id: &str,
@@ -5345,23 +5346,39 @@ fn text_only(listing: Vec<(String, Option<String>)>) -> Vec<(String, String)> {
 }
 
 /// `{root}/{project}/{dir}`: the one checkout of a project's source. The
-/// project (or workspace) id never holds a separator or `..`, and the
-/// directory may nest (`a/b`) but never climb out. `None` for a name that
-/// would leave the root.
+/// project (or workspace) id is one plain path segment: no separator, not
+/// `.` or `..`, nothing a path would read as a drive. The directory may nest
+/// (`a/b`), each segment as plain, so it never climbs out or names another
+/// project's checkout. `None` for a name that would leave its project.
 pub(super) fn checkout_path(root: &std::path::Path, project: &str, dir: &str) -> Option<PathBuf> {
     let project = Some(project.trim()).filter(|s| !s.is_empty())?;
     let dir = Some(dir.trim()).filter(|s| !s.is_empty())?;
-    if project.contains('/') || project.contains('\\') || project.contains("..") {
+    if !plain_segment(project) || project.contains("..") {
         return None;
     }
-    if dir.starts_with('/')
-        || dir
-            .split(['/', '\\'])
-            .any(|seg| seg.is_empty() || seg == "..")
-    {
+    if !dir.split(['/', '\\']).all(plain_segment) {
         return None;
     }
     Some(root.join(project).join(dir))
+}
+
+/// One path segment that means only itself: not empty, not `.` or `..`, no
+/// separator, no drive or stream colon, no NUL, and exactly one normal
+/// component as the platform parses it.
+fn plain_segment(segment: &str) -> bool {
+    use std::path::{Component, Path};
+    if segment.is_empty()
+        || segment == "."
+        || segment == ".."
+        || segment.contains(['/', '\\', ':', '\0'])
+    {
+        return false;
+    }
+    let mut components = Path::new(segment).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    )
 }
 
 /// What a failed clone of a project source says on the project's Sources
@@ -6975,6 +6992,49 @@ mod project_checkout_tests {
         ] {
             assert_eq!(checkout_path(root, project, dir), None, "{project} {dir}");
         }
+    }
+
+    /// The project is one plain segment and so is every part of the
+    /// directory: the root itself, or a path that names another project's
+    /// checkout through it, is refused.
+    #[test]
+    fn the_checkout_path_is_one_project_and_plain_segments_under_it() {
+        let root = Path::new("/w");
+        for (project, dir) in [
+            (".", "app"),
+            (".", "p2/app"),
+            ("..", "app"),
+            (" . ", "app"),
+            ("p\\1", "app"),
+            ("p1:x", "app"),
+            ("C:", "app"),
+            ("p\u{0}1", "app"),
+            ("p1", "."),
+            ("p1", "./app"),
+            ("p1", "a/./b"),
+            ("p1", "a/.."),
+            ("p1", "a\\..\\b"),
+            ("p1", "\\etc"),
+            ("p1", "app/"),
+            ("p1", "c:/app"),
+        ] {
+            assert_eq!(
+                checkout_path(root, project, dir),
+                None,
+                "{project:?} {dir:?}"
+            );
+        }
+        assert_eq!(
+            checkout_path(
+                root,
+                "0b3c2e1a-0000-4000-8000-000000000001",
+                "group-app/sub_dir"
+            ),
+            Some(
+                root.join("0b3c2e1a-0000-4000-8000-000000000001")
+                    .join("group-app/sub_dir")
+            )
+        );
     }
 
     /// The IDE's checkout and the sync's are one directory, under the

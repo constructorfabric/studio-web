@@ -124,6 +124,34 @@ pub fn owner_and_name(repository: &str) -> (Option<&str>, &str) {
     }
 }
 
+/// Is the payload the run's own: its source, and the share it copies for,
+/// in the tenant the run was queued in?
+///
+/// Both routes queue a snapshot in the vendor's organization, the source's
+/// (`NewRun { tenant: source.tenant }`), after checking the caller may act
+/// there and on the target; a share's run is queued in the organization that
+/// keeps the share. The worker acts as Studio, so the run's tenant is the one
+/// thing a route vouched for: a payload naming another source, or another
+/// organization's share, is refused rather than acted on.
+fn within_the_run(run_tenant: Uuid, p: &SnapshotPayload) -> Result<(), String> {
+    if p.source.tenant != run_tenant {
+        return Err(format!(
+            "studio-vendor-code: this run's source is in {}, not in the run's tenant {run_tenant}",
+            p.source.tenant
+        ));
+    }
+    if let Some(link) = &p.share
+        && link.vendor_organization_id != run_tenant
+    {
+        return Err(format!(
+            "studio-vendor-code: this run's share is kept by {}, not by the run's tenant \
+             {run_tenant}",
+            link.vendor_organization_id
+        ));
+    }
+    Ok(())
+}
+
 pub struct SnapshotTask {
     hub: Arc<ClientHub>,
 }
@@ -157,6 +185,11 @@ impl TaskHandler for SnapshotTask {
                 ));
             }
         };
+        // Before anything is opened or recorded: a payload outside the run's
+        // own tenant is refused, and its share is not written to.
+        if let Err(why) = within_the_run(ctx.tenant, &p) {
+            return TaskOutcome::Failed(why);
+        }
         let outcome = self.snapshot(ctx, &p).await;
         if let (Some(link), Some(copied)) = (&p.share, copied_of(&outcome)) {
             if let Err(e) = self.report(link, copied).await {
@@ -175,6 +208,9 @@ impl TaskHandler for SnapshotTask {
         let Ok(p) = serde_json::from_value::<SnapshotPayload>(ended.payload.clone()) else {
             return;
         };
+        if within_the_run(ended.tenant, &p).is_err() {
+            return;
+        }
         let Some(link) = &p.share else {
             return;
         };
@@ -436,6 +472,54 @@ mod tests {
         );
         assert_eq!(owner_and_name("/acme/learn/"), (Some("acme"), "learn"));
         assert_eq!(owner_and_name("learn"), (None, "learn"));
+    }
+
+    fn payload(source: Uuid, target: Uuid, share_kept_by: Option<Uuid>) -> SnapshotPayload {
+        SnapshotPayload {
+            source: Side {
+                tenant: source,
+                connection_id: Uuid::from_u128(0xc1),
+                repository: "team/app".to_owned(),
+            },
+            git_ref: "v1".to_owned(),
+            target: Side {
+                tenant: target,
+                connection_id: Uuid::from_u128(0xc2),
+                repository: "company/app".to_owned(),
+            },
+            label: "App".to_owned(),
+            private: true,
+            company: None,
+            project_id: None,
+            share: share_kept_by.map(|vendor| ShareLink {
+                share_id: Uuid::from_u128(0x5a),
+                vendor_organization_id: vendor,
+                version: 1,
+                part: "repository:team/app".to_owned(),
+                index: 0,
+            }),
+            target_in_git_space: share_kept_by.is_some(),
+        }
+    }
+
+    /// The routes queue a snapshot in its source's organization, and a
+    /// share's in the organization that keeps it; the company's target is
+    /// another organization, as it always is.
+    #[test]
+    fn a_run_acts_only_on_a_source_and_a_share_of_its_own_tenant() {
+        let (vendor, company, other) = (
+            Uuid::from_u128(0xa),
+            Uuid::from_u128(0xb),
+            Uuid::from_u128(0xc),
+        );
+        assert!(within_the_run(vendor, &payload(vendor, company, None)).is_ok());
+        assert!(within_the_run(vendor, &payload(vendor, company, Some(vendor))).is_ok());
+        assert!(within_the_run(vendor, &payload(other, company, None)).is_err());
+        assert!(within_the_run(vendor, &payload(vendor, company, Some(other))).is_err());
+        // The platform tenant is not every organization's.
+        let root = Uuid::from_u128(1);
+        assert!(within_the_run(root, &payload(vendor, company, None)).is_err());
+        assert!(within_the_run(root, &payload(vendor, company, Some(vendor))).is_err());
     }
 
     #[test]

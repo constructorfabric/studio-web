@@ -1,6 +1,6 @@
 {
   "note": "The API surface studio-backend declares. Generated from source by `cargo run --quiet -- api-contract`; the rules it must follow are docs/api-conventions.md.",
-  "open_violations": 255,
+  "open_violations": 254,
   "operations": [
     {
       "method": "DELETE",
@@ -543,6 +543,7 @@
       "authenticated": true,
       "errors": [
         "401",
+        "403",
         "404",
         "500"
       ]
@@ -753,21 +754,6 @@
         "400",
         "401",
         "404",
-        "500"
-      ]
-    },
-    {
-      "method": "GET",
-      "path": "/studio-artifact-ingest/v1/repo-files",
-      "operation_id": "studio_artifact_ingest.repo_files",
-      "tag": "StudioArtifactIngest",
-      "summary": "Text files from a repository checkout",
-      "authenticated": true,
-      "responses": [
-        "RepoFilesResponse"
-      ],
-      "errors": [
-        "401",
         "500"
       ]
     },
@@ -4695,6 +4681,7 @@
       ],
       "errors": [
         "401",
+        "403",
         "500"
       ]
     },
@@ -4710,6 +4697,7 @@
       ],
       "errors": [
         "401",
+        "403",
         "404",
         "500"
       ]
@@ -5907,6 +5895,7 @@
       "errors": [
         "400",
         "401",
+        "403",
         "404",
         "500"
       ]
@@ -8766,6 +8755,7 @@
       "errors": [
         "400",
         "401",
+        "403",
         "500"
       ]
     },
@@ -8782,6 +8772,7 @@
       "errors": [
         "400",
         "401",
+        "403",
         "404",
         "500"
       ]

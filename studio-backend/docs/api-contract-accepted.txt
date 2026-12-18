@@ -1800,9 +1800,6 @@ response	GET /studio-artifact-ingest/v1/outputs	items.title	String	always
 response	GET /studio-artifact-ingest/v1/outputs	items.url	String	optional
 response	GET /studio-artifact-ingest/v1/outputs	total	u32	always
 response	GET /studio-artifact-ingest/v1/outputs/{}/download	url	String	always
-response	GET /studio-artifact-ingest/v1/repo-files	files	Vec<{}>	always
-response	GET /studio-artifact-ingest/v1/repo-files	files.path	String	always
-response	GET /studio-artifact-ingest/v1/repo-files	files.text	String	always
 response	GET /studio-artifact-ingest/v1/runs	items	Vec<{}>	always
 response	GET /studio-artifact-ingest/v1/runs	items.branch	String	optional
 response	GET /studio-artifact-ingest/v1/runs	items.conclusion	String	optional
@@ -12028,7 +12025,6 @@ route	GET /studio-artifact-ingest/v1/open-pull-requests
 route	GET /studio-artifact-ingest/v1/outputs
 route	GET /studio-artifact-ingest/v1/outputs/{}/content
 route	GET /studio-artifact-ingest/v1/outputs/{}/download
-route	GET /studio-artifact-ingest/v1/repo-files
 route	GET /studio-artifact-ingest/v1/runs
 route	GET /studio-artifact-ingest/v1/source-activity
 route	GET /studio-artifact-ingest/v1/sources/clone-status

@@ -280,8 +280,13 @@ keeps a schedule for an organization names the organization in the payload.
 | `DELETE` | `/studio-scheduler/v1/schedules/{id}` | Remove; 204 | unstable |
 | `POST` | `/studio-scheduler/v1/schedules/{id}/run-now` | Enqueue once without touching the cadence; 202 with `run_id` | unstable |
 
-The routes are `authenticated()` and the gear adds no role check of its own.
-Without a database every route answers 503.
+Every route is a platform administrator's: a membership of the platform root,
+asked of studio-user (`OrgAuthority::may_administer_platform`). Anyone else is
+refused with 403 `PLATFORM_ADMIN_REQUIRED`, and without studio-user nobody is
+one. A schedule lives in the platform tenant, its runs are the task worker's
+there, and its payload may name any organization. A gear that keeps a schedule
+of its own uses the in-process port (`scheduler::port::Schedules`). Without a
+database every route answers 503 to an administrator.
 
 ### 3.4 Internal Dependencies
 

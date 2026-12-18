@@ -94,3 +94,9 @@ response	DELETE /studio-kits/v1/organization-project-types/{}/{}	granted_types	V
 response	PUT /studio-kits/v1/organization-project-types/{}/{}	granted_types	Vec<String>	always
 route	DELETE /studio-kits/v1/organization-project-types/{}/{}
 route	PUT /studio-kits/v1/organization-project-types/{}/{}
+
+# 2026-12-18: GET /studio-artifact-ingest/v1/repo-files is removed. Its one consumer, the spec-quality analysis, reads a checkout through the in-process RepoFileReader port (artifact_ingest::port), and neither portal nor MCP calls the route. Agreed by Andrej Kuchma.
+response	GET /studio-artifact-ingest/v1/repo-files	files	Vec<{}>	always
+response	GET /studio-artifact-ingest/v1/repo-files	files.path	String	always
+response	GET /studio-artifact-ingest/v1/repo-files	files.text	String	always
+route	GET /studio-artifact-ingest/v1/repo-files

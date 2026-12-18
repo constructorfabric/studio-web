@@ -249,9 +249,13 @@ GitHub → GitLab mirror → Harbor → Argo CD (INFRA-3721).
    putSecret does this automatically). There is also NO list endpoint —
    surfaces must track references themselves.
 5. **Keycloak 26 drops unmanaged user attributes** written via the Admin
-   API unless `unmanagedAttributePolicy: ENABLED` (our realm import sets
-   it). Symptom: invited users get 401 (no `tenant_id` claim) and vanish
-   from attribute queries.
+   API when `unmanagedAttributePolicy` is unset. Symptom: invited users get
+   401 (no `tenant_id` claim) and vanish from attribute queries. Our realm
+   import sets `ADMIN_EDIT`: the Admin API reads and writes them, and a
+   person cannot set their own (`tenant_id`, `studio_organization_role`)
+   through the Account API. `ENABLED` would let them. A broker's
+   hardcoded-attribute mapper still sets `tenant_id` on a new user: the first
+   login writes the brokered attributes onto the user directly.
 6. **Barrier 404s are by design** — "not found or not accessible" on a
    tenant you could see yesterday usually means someone flipped it to
    self-managed (§6), not data loss.
