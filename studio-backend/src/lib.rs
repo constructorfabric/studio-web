@@ -31,10 +31,6 @@ mod domain_model; // store the Studio domain model as GTS types in the graph; cr
 mod environments;
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
-// The Gitea kit's gear: the Gitea driver and Git spaces on Gitea, from the
-// kit's own folder (ADR-0090 §1, `kits_layout`).
-#[path = "../../kits/gitea/backend/gitea/mod.rs"]
-mod gitea;
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
 mod gts_inventory; // every GTS document the assembly registers, built offline for the drift test
@@ -68,7 +64,6 @@ mod project_path; // a project's one path, sources to running product: the stage
 mod project_sources; // a project's repositories: one record, project.config sources[]
 mod quotas; // studio-quotas: the quotas kit's gear, counting an organization's resources (ADR-0085)
 mod registered_gears;
-mod reports; // studio-reports: report definitions, sources and drawing (ADR-0033)
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
@@ -533,11 +528,14 @@ mod operation_docs_tests {
             include_str!("../../kits/org-costs/backend/src/rest.rs"),
         ),
         (
+            "org-reports-kit",
+            include_str!("../../kits/org-reports/backend/src/rest.rs"),
+        ),
+        (
             "project-lifecycle-kit",
             include_str!("../../kits/project-lifecycle/backend/src/rest.rs"),
         ),
         ("product", include_str!("product/rest.rs")),
-        ("reports", include_str!("reports/rest.rs")),
         ("scheduler", include_str!("scheduler/rest.rs")),
         (
             "spec-graph-kit",

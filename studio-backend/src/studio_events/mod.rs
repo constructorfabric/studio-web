@@ -180,7 +180,7 @@ impl RestApiCapability for StudioEventsGear {
                     crate::studio_session::sdk::TenantMembership::new(am),
                 ))
             });
-        Ok(crate::studio_session::gate_api(rest::register_routes(
+        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router, openapi, hub, store, access,
         )))
     }

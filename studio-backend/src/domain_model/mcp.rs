@@ -136,7 +136,9 @@ pub fn tools() -> Vec<Tool> {
             name: "domain_type_add_field",
             description: "Add a field to a domain type the model defines. Recorded as a model \
                 version, so `domain_model_revert` undoes it. Tell your person what you are \
-                adding before you call it: the model is shared by everyone in the organization.",
+                adding before you call it: the model is shared by everyone in the organization. \
+                A type its kit left dormant (`DOMAIN_TYPE_DORMANT`, naming the kit) is read-only \
+                until the kit is installed again (`kit_organization_install`).",
             input_schema: || {
                 object(
                     json!({
@@ -163,7 +165,8 @@ pub fn tools() -> Vec<Tool> {
                 whether it is required. A rename also moves the stored objects onto the new \
                 name unless `migrate` is false. Only the type's own fields: an inherited one \
                 is edited on the base that declares it (`domain_type` says which). Recorded \
-                as a model version; ask your person first.",
+                as a model version; ask your person first. A dormant type \
+                (`DOMAIN_TYPE_DORMANT`) is read-only, as for `domain_type_add_field`.",
             input_schema: || {
                 object(
                     json!({

@@ -35,6 +35,8 @@
   "not_installed": "غير مثبّتة",
   "not_in_deployment": "غير متوفرة في هذا النشر",
   "not_in_deployment_reason": "لا يشغّل نشر Studio هذا هذه الحزمة، لذا لا يمكن تثبيتها أو استخدامها هنا.",
+  "required_by_edition": "مطلوبة لإصدار {edition}",
+  "required_by_edition_reason": "لا يعمل إصدار {edition} من Studio بدون هذه الحزمة، لذا لا يمكن إزالتها هنا.",
   "make_base": "جعلها حزمة أساسية",
   "remove_base": "إزالة الحزمة الأساسية",
   "install_for": "التثبيت لـ {organization}",

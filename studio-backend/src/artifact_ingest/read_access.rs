@@ -47,6 +47,7 @@ pub(super) async fn ask(
 /// is never read as one.
 fn refusal(e: &anyhow::Error) -> CanonicalError {
     match access_error(e) {
+        Some(AccessError::Absent(absence)) => crate::domain_model::port::absence_problem(absence),
         Some(AccessError::Unavailable(m)) => CanonicalError::service_unavailable()
             .with_detail(format!("authorization unavailable: {m}"))
             .create(),

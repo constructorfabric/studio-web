@@ -609,3 +609,19 @@ fn the_board_a_plan_came_from_is_recorded_beside_it_and_cleared_with_it() {
     // Cleared with the plan fields when a gear stops matching.
     assert!(ROADMAP_KEYS.contains(&"roadmap_board"));
 }
+
+#[test]
+fn the_card_is_the_bold_lines_of_the_body() {
+    let body = "> mirrored\n\n**Description**: stores secrets\n**Is Plugin**: NO\n**Has Extension Points**: YES (types)\n**Other**: x\nprose **not**: this";
+    let card = card_of(body);
+    assert_eq!(
+        card.get("Description").map(String::as_str),
+        Some("stores secrets")
+    );
+    assert_eq!(card.get("Is Plugin").map(String::as_str), Some("NO"));
+    assert_eq!(
+        card.get("Has Extension Point").map(String::as_str),
+        Some("YES (types)")
+    );
+    assert_eq!(card.len(), 3);
+}

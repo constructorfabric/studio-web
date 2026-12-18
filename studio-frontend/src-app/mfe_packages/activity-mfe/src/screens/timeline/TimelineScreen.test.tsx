@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScreenText } from '@constructor-studio/mfe-shared';
+import type { ScreenText, StudioEvent } from '@constructor-studio/mfe-shared';
 
 import type { DomainStub } from '@constructor-studio/mfe-shared/testing';
 
-const { domain, calls } = vi.hoisted(() => ({
+const { domain, calls, live } = vi.hoisted(() => ({
   domain: { stub: null as DomainStub | null },
   calls: { query: [] as unknown[], mutate: [] as unknown[] },
+  /** What the screen listens for on the live channel, and what it does then. */
+  live: { matches: null as ((event: StudioEvent) => boolean) | null, refresh: null as (() => void) | null },
 }));
 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
@@ -21,6 +23,10 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => {
     ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
     ...domain.stub.hooks,
     useOrganization: () => ({ org: { id: 'o1', name: 'Acme' }, loading: false, failed: false }),
+    useStudioEventRefresh: (matches: (event: StudioEvent) => boolean, refresh: () => void) => {
+      live.matches = matches;
+      live.refresh = refresh;
+    },
   };
 });
 
@@ -70,6 +76,13 @@ function serve(types: unknown, milestones: unknown[] | Error = [], mutate: () =>
 }
 
 const container = { current: null };
+
+/** The shell relays `kind` on the live channel (the gathering delay left out). */
+const news = (kind: string, entity = 'milestone') =>
+  act(() => {
+    const event: StudioEvent = { seq: 1, at_ms: 0, kind, subject_type: 'domain', subject_id: entity, source: 'test', payload: { entity } };
+    if (live.matches?.(event)) live.refresh?.();
+  });
 
 describe('Project › Timeline', () => {
   beforeEach(() => {
@@ -177,6 +190,107 @@ describe('Project › Timeline', () => {
     await waitFor(() => screen.getByText(/save_failed/));
     expect(screen.getByText(/not allowed/)).toBeTruthy();
     expect((document.getElementById('attr-name') as HTMLInputElement).value).toBe('Beta');
+  });
+
+  // An administrator still reads a dormant type's objects; nobody writes them.
+  const dormantWrite = () =>
+    Object.assign(new Error('Request failed with status code 400'), {
+      response: {
+        status: 400,
+        data: {
+          context: {
+            violations: [
+              { type: 'DOMAIN_TYPE_DORMANT', subject: 'project-lifecycle', description: '`milestone` was left by kit' },
+            ],
+          },
+        },
+      },
+    });
+
+  it('turns read-only, in its own words, when a save is refused because the type is dormant', async () => {
+    serve(WITH_MILESTONE, [{ id: 'a', value: { name: 'Alpha', target_at: '2999-01-01T00:00:00Z' } }], () =>
+      Promise.reject(dormantWrite())
+    );
+    render(<TimelineScreen projectId="p1" t={t} container={container} />);
+    await waitFor(() => screen.getByText('Alpha'));
+    fireEvent.click(screen.getByText('edit'));
+    fireEvent.change(document.getElementById('attr-name')!, { target: { value: 'Alpha 2' } });
+    fireEvent.click(document.querySelector('[data-milestone-save]')!);
+    await waitFor(() => expect(document.querySelector('[data-timeline-read-only="dormant"]')).not.toBeNull());
+    expect(document.querySelector('[data-timeline-read-only]')?.textContent).toBe('milestone_type_dormant');
+    expect(document.querySelector('[data-milestone-dialog]')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // What was read stays; what would write is gone.
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.queryByText('edit')).toBeNull();
+    expect((document.querySelector('[data-timeline-add]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('turns read-only when a delete is refused because the type is dormant', async () => {
+    serve(WITH_MILESTONE, [{ id: 'a', value: { name: 'Alpha', target_at: '2999-01-01T00:00:00Z' } }], () =>
+      Promise.reject(dormantWrite())
+    );
+    render(<TimelineScreen projectId="p1" t={t} container={container} />);
+    await waitFor(() => screen.getByText('Alpha'));
+    fireEvent.click(screen.getByText('delete'));
+    const confirm = [...document.querySelectorAll('[data-timeline-delete] button')].find((b) => b.textContent === 'delete')!;
+    fireEvent.click(confirm);
+    await waitFor(() => expect(document.querySelector('[data-timeline-read-only="dormant"]')).not.toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('delete')).toBeNull();
+  });
+
+  it('says milestones cannot be changed here when a save is refused because the type is not installed', async () => {
+    serve(WITH_MILESTONE, [{ id: 'a', value: { name: 'Alpha', target_at: '2999-01-01T00:00:00Z' } }], () =>
+      Promise.reject(new Error('DOMAIN_TYPE_NOT_INSTALLED: project-lifecycle'))
+    );
+    render(<TimelineScreen projectId="p1" t={t} container={container} />);
+    await waitFor(() => screen.getByText('Alpha'));
+    fireEvent.click(screen.getByText('edit'));
+    fireEvent.change(document.getElementById('attr-name')!, { target: { value: 'Alpha 2' } });
+    fireEvent.click(document.querySelector('[data-milestone-save]')!);
+    await waitFor(() => expect(document.querySelector('[data-timeline-read-only="not_installed"]')).not.toBeNull());
+    // Not "nothing to show": what was read is still on the page.
+    expect(document.querySelector('[data-timeline-read-only]')?.textContent).toBe('milestone_type_not_installed');
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('edit')).toBeNull();
+    expect((document.querySelector('[data-timeline-add]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  /** Alpha on screen, and a delete of it refused because the type is dormant. */
+  const refuseADelete = async () => {
+    serve(WITH_MILESTONE, [{ id: 'a', value: { name: 'Alpha', target_at: '2999-01-01T00:00:00Z' } }], () =>
+      Promise.reject(dormantWrite())
+    );
+    render(<TimelineScreen projectId="p1" t={t} container={container} />);
+    await waitFor(() => screen.getByText('Alpha'));
+    fireEvent.click(screen.getByText('delete'));
+    const confirm = [...document.querySelectorAll('[data-timeline-delete] button')].find((b) => b.textContent === 'delete')!;
+    fireEvent.click(confirm);
+    await waitFor(() => expect(document.querySelector('[data-timeline-read-only="dormant"]')).not.toBeNull());
+  };
+  const writable = () => {
+    expect(document.querySelector('[data-timeline-read-only]')).toBeNull();
+    expect(screen.getByText('edit')).toBeTruthy();
+    expect((document.querySelector('[data-timeline-add]') as HTMLButtonElement).disabled).toBe(false);
+  };
+
+  it('offers the writes again once the model changes (the kit installed again), even if the re-read answers the same', async () => {
+    await refuseADelete();
+    // Another type's objects say nothing about milestones.
+    news('domain.objects_changed', 'project');
+    expect(document.querySelector('[data-timeline-read-only="dormant"]')).not.toBeNull();
+    news('domain.model_changed');
+    await waitFor(writable);
+  });
+
+  it('offers the writes again once the milestones are read again', async () => {
+    await refuseADelete();
+    const reads = calls.query.length;
+    act(() => domain.stub!.hooks.invalidateDomainObjects());
+    await waitFor(() => expect(calls.query.length).toBeGreaterThan(reads));
+    await waitFor(writable);
   });
 
   it('deletes a milestone once asked', async () => {

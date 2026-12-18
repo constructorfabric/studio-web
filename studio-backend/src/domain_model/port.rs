@@ -32,51 +32,16 @@ pub use super::kit_overlay::{
 use super::service::{DomainModelService, WriteOptions};
 use super::validate::ValidateMode;
 
-/// A type a gear needs in the model, with the fields it writes.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct TypeNeed {
-    /// The linked gear declaring this need, also for types it leaves open.
-    pub declared_by: String,
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    /// The type it extends, when it has to be created.
-    pub extends: Option<String>,
-    pub bucket: Option<String>,
-    /// `(name, type expression, description)` of each field.
-    pub fields: Vec<(String, String, String)>,
-    /// `(name, target entity, verb)` of each relation the type declares.
-    pub relations: Vec<(String, String, String)>,
-    /// The gear that keeps this type's objects: the generic object writes
-    /// refuse them (ADR-0066 §8a). `None` leaves the type open.
-    pub held_by: Option<String>,
-    /// Whether people search these records by meaning: a held type is not
-    /// embedded otherwise — an embedding costs memory and time on every
-    /// write, and a deployment or a budget is found by its fields.
-    pub searchable: bool,
-}
-
-/// One object a gear writes with its own id.
-#[derive(Clone, Debug)]
-pub struct OwnedObject {
-    pub id: String,
-    /// The tenant it belongs to (a project, a workspace); empty is the
-    /// organization.
-    pub scope: String,
-    pub payload: Value,
-}
+/// A type a gear needs in the model, one object a gear writes with its own
+/// id, and one stored object: the objects port's
+/// (`studio_kit_ports::objects`), so a kit's own crate names them too.
+pub use studio_kit_ports::objects::{OwnedObject, TypeNeed};
 
 /// What [`DomainObjects::retype_in`] stores: the payload, from what is
 /// stored now (`None`: nothing yet) and the entity the new type is.
 pub type Retype = Box<dyn FnOnce(Option<&Value>, &str) -> Value + Send>;
 
-/// One stored object.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StoredObject {
-    pub instance_id: String,
-    pub payload: Value,
-}
+pub use studio_kit_ports::objects::StoredObject;
 
 #[async_trait]
 pub trait DomainObjects: Send + Sync {
@@ -318,6 +283,79 @@ pub trait DomainObjects: Send + Sync {
     }
 }
 
+/// The objects port a kit's own crate reaches the model through
+/// (`studio_kit_ports::objects::OrgObjects`): this port, narrowed to what it
+/// offers there. Registered beside [`DomainObjects`] on the ClientHub.
+///
+/// A type not in use here (ADR-0070 §4, Amendment 1) is handed on as the
+/// port's own [`TypeAbsence`](studio_kit_ports::model::TypeAbsence), which a
+/// kit's crate can downcast to, since it cannot name the core's
+/// [`AccessError`](super::access::AccessError); every other error unchanged.
+pub struct KitObjectsPort(pub Arc<dyn DomainObjects>);
+
+fn kit_error(e: anyhow::Error) -> anyhow::Error {
+    match type_absence(&e) {
+        Some(absence) => anyhow::Error::new(absence.clone()),
+        None => e,
+    }
+}
+
+#[async_trait]
+impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
+    async fn upsert(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        key: &str,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        self.0
+            .upsert(ctx, entity, key, payload)
+            .await
+            .map_err(kit_error)
+    }
+
+    async fn list(&self, ctx: &SecurityContext, entity: &str) -> anyhow::Result<Vec<StoredObject>> {
+        self.0.list(ctx, entity).await.map_err(kit_error)
+    }
+
+    async fn query(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<StoredObject>, usize)> {
+        self.0.query(ctx, body).await.map_err(kit_error)
+    }
+
+    async fn ensure_type(&self, ctx: &SecurityContext, need: &TypeNeed) -> anyhow::Result<()> {
+        self.0.ensure_type(ctx, need).await.map_err(kit_error)
+    }
+
+    async fn put_objects(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        objects: Vec<OwnedObject>,
+    ) -> anyhow::Result<usize> {
+        self.0
+            .put_objects(ctx, entity, objects)
+            .await
+            .map_err(kit_error)
+    }
+
+    async fn remove_objects(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        ids: Vec<String>,
+    ) -> anyhow::Result<usize> {
+        self.0
+            .remove_objects(ctx, entity, ids)
+            .await
+            .map_err(kit_error)
+    }
+}
+
 /// The domain model's answer to [`DomainObjects`].
 pub struct Objects(pub Arc<DomainModelService>);
 
@@ -329,11 +367,29 @@ pub fn is_refusal(e: &anyhow::Error) -> bool {
             a,
             super::access::AccessError::Denied
                 | super::access::AccessError::Held(_)
-                | super::access::AccessError::Dormant { .. }
-                | super::access::AccessError::NotInstalled { .. }
+                | super::access::AccessError::Absent(_)
         )
     })
 }
+
+/// The type a refusal says is not in use here (ADR-0070 §4, Amendment 1):
+/// dormant, or its kit not installed. What a gear holding an error from this
+/// port asks before it answers anything else, so the refusal reaches the
+/// caller as the domain model's own ([`absence_problem`]) and not as its
+/// gear's "access denied" or a failure.
+pub fn type_absence(e: &anyhow::Error) -> Option<&studio_kit_ports::model::TypeAbsence> {
+    match super::access::access_error(e)? {
+        super::access::AccessError::Absent(absence) => Some(absence),
+        _ => None,
+    }
+}
+
+/// The one REST answer to a [`TypeAbsence`](studio_kit_ports::model::TypeAbsence),
+/// whichever gear refuses: a write to a dormant type is a failed
+/// precondition whose violation carries `DOMAIN_TYPE_DORMANT` and names the
+/// kit; a type not installed for the caller is a not-found whose resource is
+/// `DOMAIN_TYPE_NOT_INSTALLED:<kit>`.
+pub use super::rest::absence_problem;
 
 /// The port over a model kept in memory: what another gear's tests write to
 /// and query, with the real query and write rules.
@@ -872,5 +928,31 @@ impl DomainObjects for KeptByGear {
         limit: u32,
     ) -> anyhow::Result<Vec<(String, StoredObject)>> {
         self.0.search(&as_gear(ctx)?, text, entities, limit).await
+    }
+}
+
+#[cfg(test)]
+mod kit_error_tests {
+    use super::kit_error;
+    use studio_kit_ports::model::TypeAbsence;
+
+    #[test]
+    fn a_type_its_kit_left_reaches_a_kit_crate_as_the_ports_refusal() {
+        let dormant = TypeAbsence::Dormant {
+            entity: "team".into(),
+            kit: "org-reports".into(),
+        };
+        let refused =
+            anyhow::Error::from(super::super::access::AccessError::Absent(dormant.clone()))
+                .context("upsert team");
+        let handed_on = kit_error(refused);
+        assert_eq!(handed_on.downcast_ref::<TypeAbsence>(), Some(&dormant));
+
+        // Any other error is handed on unchanged.
+        let denied = kit_error(anyhow::Error::from(
+            super::super::access::AccessError::Denied,
+        ));
+        assert!(super::is_refusal(&denied));
+        assert!(denied.downcast_ref::<TypeAbsence>().is_none());
     }
 }

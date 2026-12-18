@@ -45,8 +45,11 @@ for by its owner and made once a platform administrator approves. This gear
 keeps the routes, the MCP tools and the Inbox item; what a space is on the
 host and how it is made is the providing kit's, asked through
 `studio_kit_ports::git_space::GitSpaceProvider` (ADR-0090 §1). The Gitea kit
-provides it (`kits/gitea/backend/gitea/git_space/`), and with it the Gitea
-driver and its plugin gear (`kits/gitea/backend/gitea/`). A
+provides it (its crate `gitea-kit`, `kits/gitea/backend/src/git_space/`),
+and with it the Gitea driver and its plugin gear (`kits/gitea/backend/src/`),
+through the ports: the driver as a `studio_kit_ports::git_host::GitHostDriver`,
+what it writes into this gear's catalogue through
+`studio_kit_ports::git_space::SpaceCatalogue` (`kit_git.rs`). A
 platform administrator may also create one for any organization, owned or
 not: their ask is approved at once (ADR-0087 Amendment 1). Admin › Git spaces
 is the administrator's tab.

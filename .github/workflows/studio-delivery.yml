@@ -288,7 +288,7 @@ jobs:
       # A kit's own crate and the ports keep their tests (#1158); `cargo test`
       # above runs only this crate's.
       - name: Test the kit crates
-        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p project-git-kit
+        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p org-reports-kit -p project-git-kit -p gitea-kit
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt
@@ -325,6 +325,11 @@ jobs:
       # build produces.
       - name: Build
         run: npm run build
+      # Vite builds without type-checking: every MFE package, a kit's
+      # (../kits/<slug>/mfe) included, runs its own `tsc --noEmit` here, one
+      # at a time: some thirty tsc processes at once would not fit a runner.
+      - name: Type-check MFEs
+        run: npm run type-check:mfe
       - name: Test
         run: npm test
       # A picture of each of the portal's own screens into the dist/ it ships

@@ -206,3 +206,92 @@ pub trait GitSpaceProvider: Send + Sync + 'static {
     /// core's [`GitSpaces`](crate::git::GitSpaces), which a kit writes into.
     async fn space_of(&self, org: Uuid) -> anyhow::Result<Option<GitSpace>>;
 }
+
+/* ── The core's catalogue, as a provider writes through it ── */
+
+/// A connection in the core's catalogue as a Git space provider sees it:
+/// which it is and where it points, never its secret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogueConnection {
+    pub id: Uuid,
+    pub provider: String,
+    pub label: String,
+    pub base_url: String,
+}
+
+/// What a Git space provider asks of the core's connection catalogue
+/// (ADR-0090 §1: the connection records, credstore and `url_guard` stay the
+/// core's). Published on the ClientHub by the core's studio-connector
+/// (`hub.get::<dyn SpaceCatalogue>()`), resolved per call: the provider's
+/// gear may start before it.
+///
+/// Every call is made as studio-connector itself, never as the caller: the
+/// provider checked the caller's right first (a platform administrator's
+/// decision, an owner's request). A connection created or replaced here is
+/// tested and its address checked as a typed one is.
+#[async_trait]
+pub trait SpaceCatalogue: Send + Sync + 'static {
+    /// The provider's ledger, a tenant-metadata document of `type_id` on the
+    /// platform's root that only studio-connector writes
+    /// ([`crate::access::GearHeldMetadata`]), and its version; `None` when
+    /// it was never written.
+    async fn ledger(&self, type_id: &str) -> anyhow::Result<Option<(serde_json::Value, i64)>>;
+
+    /// Write the ledger, refused when `expected_version` is no longer the
+    /// stored one (`None`: it must not exist yet).
+    async fn keep_ledger(
+        &self,
+        type_id: &str,
+        value: serde_json::Value,
+        expected_version: Option<i64>,
+    ) -> anyhow::Result<()>;
+
+    /// The connections the platform's root holds itself.
+    async fn platform_connections(&self) -> anyhow::Result<Vec<CatalogueConnection>>;
+
+    /// One connection the platform's root holds, with its token; `None` when
+    /// the root holds none by that id.
+    async fn platform_connection(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<Option<(CatalogueConnection, String)>>;
+
+    /// Add or replace the platform connection `id` (an installation's seed):
+    /// the token tested and kept in credstore, the address checked.
+    async fn upsert_platform_connection(
+        &self,
+        id: Uuid,
+        provider: &str,
+        label: &str,
+        base_url: &str,
+        token: &str,
+    ) -> anyhow::Result<()>;
+
+    /// A secret the platform's root keeps in credstore; `None` when absent.
+    async fn platform_secret(&self, reference: &str) -> anyhow::Result<Option<String>>;
+
+    /// Keep a secret of the platform's root in credstore, replacing it.
+    async fn keep_platform_secret(&self, reference: &str, value: &str) -> anyhow::Result<()>;
+
+    /// The organization's name; `None` when there is no such organization.
+    async fn organization_name(&self, org: Uuid) -> anyhow::Result<Option<String>>;
+
+    /// The connections the organization holds itself.
+    async fn organization_connections(&self, org: Uuid)
+    -> anyhow::Result<Vec<CatalogueConnection>>;
+
+    /// Add an organization-level connection to the organization, its token
+    /// tested and kept like any connection's; answers its id.
+    async fn create_organization_connection(
+        &self,
+        org: Uuid,
+        provider: &str,
+        label: &str,
+        base_url: &str,
+        token: &str,
+    ) -> anyhow::Result<Uuid>;
+
+    /// The organization `scope` belongs to, as `ctx` reaches it; `None` when
+    /// the caller does not reach it.
+    async fn organization_of(&self, ctx: &SecurityContext, scope: Uuid) -> Option<Uuid>;
+}

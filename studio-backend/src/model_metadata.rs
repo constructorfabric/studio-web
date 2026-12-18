@@ -137,6 +137,10 @@ pub struct ModelMetadata {
 }
 
 fn internal(e: &anyhow::Error) -> CanonicalError {
+    // A type not in use here answers as the domain model does (ADR-0070 §4).
+    if let Some(absence) = crate::domain_model::port::type_absence(e) {
+        return crate::domain_model::port::absence_problem(absence);
+    }
     if crate::domain_model::port::is_refusal(e) {
         return StudioTenantDocumentError::permission_denied()
             .with_reason("DOMAIN_OBJECT_ACCESS_DENIED")

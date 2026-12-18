@@ -53,6 +53,8 @@ inventory::submit! {
 #[cfg(test)]
 mod claimed_types_tests;
 #[cfg(test)]
+mod dormant_tests;
+#[cfg(test)]
 mod gear_types_snapshot_tests;
 #[cfg(test)]
 mod held_tests;
@@ -308,8 +310,14 @@ impl RestApiCapability for StudioDomainModelGear {
         }
         // What another gear writes and reads objects through (`port.rs`): the
         // same path as the REST routes, under its caller's context.
+        let objects: Arc<dyn port::DomainObjects> = Arc::new(port::Objects(service.clone()));
         ctx.client_hub()
-            .register::<dyn port::DomainObjects>(Arc::new(port::Objects(service.clone())));
+            .register::<dyn port::DomainObjects>(Arc::clone(&objects));
+        // The same, as a kit's own crate reaches it (the objects port).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::objects::OrgObjects>(Arc::new(port::KitObjectsPort(
+                objects,
+            )));
         // Who may change the model (ADR-0035 §1). studio-user publishes it in
         // its `init`, which runs before any gear's REST phase. Absent, nobody
         // can be shown to hold the authority, and model edits are refused.
@@ -334,7 +342,7 @@ impl RestApiCapability for StudioDomainModelGear {
                     crate::studio_session::sdk::TenantMembership::new(am),
                 ))
             });
-        Ok(crate::studio_session::gate_api(rest::register_routes(
+        Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router, openapi, service, authority, access,
         )))
     }

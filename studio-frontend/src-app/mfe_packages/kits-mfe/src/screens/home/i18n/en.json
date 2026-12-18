@@ -35,6 +35,8 @@
   "not_installed": "not installed",
   "not_in_deployment": "Not in this deployment",
   "not_in_deployment_reason": "This deployment of Studio does not run this kit, so it cannot be installed or used here.",
+  "required_by_edition": "Required by {edition}",
+  "required_by_edition_reason": "The {edition} edition of Studio cannot run without this kit, so it cannot be removed here.",
   "make_base": "Make a base kit",
   "remove_base": "Remove the base kit",
   "install_for": "Install for {organization}",

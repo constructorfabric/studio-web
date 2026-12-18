@@ -1,7 +1,7 @@
 {
   "name": "@constructor-studio/shell-sdk",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "What a kit's micro-frontend takes from the Studio shell beside mfe-shared: the shared-dependency contract, the kit.json studio range, and the build and test helpers. Published on a tag shell-sdk-v* as @constructorfabric/studio-shell-sdk.",
   "files": [

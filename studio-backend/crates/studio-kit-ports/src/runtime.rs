@@ -59,6 +59,10 @@ pub enum Refusal {
     /// 400 `failed_precondition`: what the function needs first is not there:
     /// `(subject, description, kind)`.
     Precondition(&'static str, String, &'static str),
+    /// The domain type is not in use here (ADR-0070 §4): dormant, or its
+    /// kit not installed. Answered as the domain model answers it, with
+    /// `DOMAIN_TYPE_DORMANT` or `DOMAIN_TYPE_NOT_INSTALLED` and the kit.
+    TypeAbsent(crate::model::TypeAbsence),
     /// The core's own refusal, already answered as the core answers it.
     Answered(CanonicalError),
     /// 500.
