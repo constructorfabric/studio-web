@@ -221,6 +221,28 @@ describe('ProjectsGrid rows', () => {
     expect(document.querySelector('[data-project-phase="none"]')?.textContent).toBe('—');
   });
 
+  it('draws the icon and the description Settings › General chose, and finds a project by its description', async () => {
+    scope.projects = [PROJECT, tenant('other')];
+    await mount({ proj: { id: 'proj', name: 'proj', kind: 'project', brief: 'Sample billing work', icon_glyph: 'rocket', icon_color: 'blue' } });
+    await screen.findByText('other');
+    expect(document.querySelector('[data-project-icon="rocket:blue"]')).toBeTruthy();
+    expect(document.querySelector('[data-project-description]')?.textContent).toBe('Sample billing work');
+    const { PROJECT_GRID_OPTIONS } = await import('./ProjectsGrid');
+    expect(PROJECT_GRID_OPTIONS.search({ ...PROJECT, phase: null, description: 'Sample billing work' })).toContain('billing');
+  });
+
+  it('hides an archived project until the archive filter asks for it, and marks it then', async () => {
+    scope.projects = [PROJECT, tenant('other')];
+    await mount({ proj: { id: 'proj', name: 'proj', kind: 'project', archived: true } });
+    await screen.findByText('other');
+    const { keepsProject } = await import('./ProjectsGrid');
+    const archived = { ...PROJECT, phase: null, archived: true };
+    expect(keepsProject(archived, {})).toBe(false);
+    expect(keepsProject(archived, { archive: { value: ['archived'] } })).toBe(true);
+    expect(keepsProject({ ...PROJECT, phase: null }, {})).toBe(true);
+    expect(screen.queryByText('proj')).toBeNull();
+  });
+
   it('offers no phase filter while no project has a phase', async () => {
     await mount();
     await screen.findByText('proj');

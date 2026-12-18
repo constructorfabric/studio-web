@@ -186,6 +186,7 @@ pub(crate) fn template_refs(template: &str) -> Result<Vec<TemplateRef>, String> 
 
 /// The variable a gear's configuration reads a capability as:
 /// `oidc.issuer` -> `OIDC_ISSUER`.
+#[cfg(test)]
 pub(crate) fn variable(key: &str) -> String {
     key.chars()
         .map(|c| {

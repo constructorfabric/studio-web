@@ -69,6 +69,8 @@ describe('blank-mfe lifecycle', () => {
     getServiceMock.mockReturnValue({
       getStatus: { type: 'status' },
       platformShelf: { fetch: () => Promise.resolve({ items: [], total: 0 }) },
+      // The deployment's edition (#1222).
+      edition: { fetch: () => Promise.resolve({ edition: 'studio', levels: [], kits: [], total: 0 }) },
       // Platform › Kits reads what is installed without an organization too.
       installed: () => ({
         fetch: () => Promise.resolve({ organization_id: 'root', base: [], organization: [], project: [], effective: [] }),

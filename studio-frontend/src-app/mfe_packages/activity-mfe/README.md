@@ -5,8 +5,9 @@ Project › Activity and Project › Timeline, carried over from the prototype
 `project-lifecycle` kit's (ADR-0071 §6, step 4): built-in kits (ADR-0068
 §7) and, until a platform administrator removes them, base kits (ADR-0069 §4).
 
-- `src/model/activity.ts` — the prototype's `activity-filter.ts` (runs of one
-  check folded into one row) and the choices `activity-view.tsx` made inline.
+- `src/model/activity.ts` — the feed folded into what happened to one
+  document on one day (a day's checks are one row), bots left out unless
+  asked for, and the last week's summary.
 - `src/model/timeline.ts`, `src/model/fields.ts` — the rules of the
   prototype's `project-timeline.tsx` and the pure parts of its domain runtime.
 - `src/api/ActivityApiService.ts` — the activity feed

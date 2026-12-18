@@ -1,0 +1,20 @@
+# Studio Audit: what Gearbox needs to place it in a product.
+#
+# Projected from #[toolkit::gear] in src/lib.rs, so not written here: the id,
+# the capabilities, the co-located dependencies. The gear is the Audit kit's
+# own crate, audit-kit, beside this file (ADR-0092); `attr` names the file the
+# attribute is in, from the crate's root.
+
+gear(
+    maturity = "preview",
+    name = "Studio Audit",
+    description = "The audit trail: every gear's events kept in each organization's append-only hash chain, and the recorder the core's audit guarantee needs (ADR-0092).",
+    category = "core-functionality",
+    visibility = "internal",
+    package = cargo(
+        crate_name = "audit-kit",
+        lib = "audit_kit",
+        path = ".",
+        attr = "src/lib.rs",
+    ),
+)

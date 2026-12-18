@@ -10,15 +10,20 @@ use serde_json::{Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::audit::{AuditEvent, AuditRecorder};
+use studio_kit_ports::audit::{Audit as AuditHandle, AuditEvent, AuditRecorder, Outcome};
 use studio_kit_ports::git::{GitConnection, GitSpace, GitSpaces};
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
+use studio_kit_ports::project::{
+    NewProject, ProjectConfig, ProjectConfigs, ProjectCreation, SourceConnection,
+};
 use studio_kit_ports::tasks::{NewRun, RunView, TaskQueue};
 
-use super::service::{Artifacts, Denied, Frozen, Ports, Seen, record_part};
+use super::service::{
+    Artifacts, Denied, Frozen, Ports, Seen, ShareProject, ensure_linked, record_part,
+};
 use super::share::{
-    CopiedPart, PartKind, PartState, RepositoryPart, SHARE_REVOKED, SharePart, ShareState,
-    VersionState,
+    CopiedPart, PartKind, PartState, RepositoryChoice, RepositoryPart, SHARE_REVOKED, SharePart,
+    ShareState, VersionState, linked_project_id,
 };
 use super::store::memory::Records;
 use super::task::SnapshotPayload;
@@ -87,7 +92,7 @@ impl OrganizationDirectory for Directory {
 
     async fn name_of(&self, tenant: Uuid) -> anyhow::Result<Option<String>> {
         Ok(match tenant {
-            PROJECT => Some("Learn".to_owned()),
+            PROJECT => Some("Shop".to_owned()),
             t => self.organization(t).await?,
         })
     }
@@ -170,33 +175,91 @@ impl GitSpaces for Spaces {
     }
 }
 
+/// The vendor's project's Sources, as the vendor's member reads them.
+#[derive(Default)]
+struct Configs(Mutex<Vec<SourceConnection>>);
+
+impl Configs {
+    fn add(&self, path: &str, branch: Option<&str>) {
+        self.0.lock().unwrap().push(SourceConnection {
+            full_path: path.to_owned(),
+            connection_id: Some(Uuid::from_u128(0xc0e)),
+            branch: branch.map(str::to_owned),
+        });
+    }
+}
+
+#[async_trait]
+impl ProjectConfigs for Configs {
+    async fn config(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+    ) -> Result<Option<ProjectConfig>, String> {
+        Ok(None)
+    }
+
+    async fn source_connections(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Vec<SourceConnection>, String> {
+        if project_id == PROJECT && ctx.subject_tenant_id() == VENDOR {
+            Ok(self.0.lock().unwrap().clone())
+        } else {
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// The projects asked for, as the core's creation run would take them.
+#[derive(Default)]
+struct Creation(Mutex<Vec<NewProject>>);
+
+#[async_trait]
+impl ProjectCreation for Creation {
+    async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid> {
+        let mut asked = self.0.lock().unwrap();
+        asked.push(project);
+        Ok(Uuid::from_u128(0x2000 + asked.len() as u128))
+    }
+}
+
 struct World {
     ports: Ports,
     records: Arc<Records>,
     audit: Arc<Audit>,
     queue: Arc<Queue>,
+    configs: Arc<Configs>,
+    creation: Arc<Creation>,
 }
 
 fn world(map: bool, space: bool) -> World {
     let records = Arc::new(Records::default());
     let audit = Arc::new(Audit::default());
     let queue = Arc::new(Queue::default());
+    let configs = Arc::new(Configs::default());
+    let creation = Arc::new(Creation::default());
     World {
         ports: Ports {
             records: records.clone(),
             vendors: Arc::new(Vendors),
             directory: Arc::new(Directory),
-            audit: Some(audit.clone()),
+            audit: AuditHandle::fixed(audit.clone()),
             artifacts: Arc::new(Parts {
                 map,
                 broken: HashSet::new(),
             }),
             spaces: space.then(|| Arc::new(Spaces) as Arc<dyn GitSpaces>),
             queue: Some(queue.clone()),
+            configs: Some(configs.clone()),
+            creation: Some(creation.clone()),
         },
         records,
         audit,
         queue,
+        configs,
+        creation,
     }
 }
 
@@ -245,7 +308,7 @@ async fn a_vendor_starts_a_share_and_the_company_owner_finds_the_invitation() {
         .unwrap();
     assert_eq!(share.state, ShareState::Invited);
     assert_eq!(share.vendor_organization_id, VENDOR);
-    assert_eq!(share.project_name.as_deref(), Some("Learn"));
+    assert_eq!(share.project_name.as_deref(), Some("Shop"));
     assert_eq!(share.company_name.as_deref(), Some("Constructor Labs"));
     // Repositories first, artifacts after.
     assert_eq!(share.selection[0].kind, PartKind::Repository);
@@ -266,12 +329,58 @@ async fn a_vendor_starts_a_share_and_the_company_owner_finds_the_invitation() {
     assert_eq!(seen, Seen::Company);
     let (_, seen) = w.ports.find(&vendor(), share.id, None).await.unwrap();
     assert_eq!(seen, Seen::Vendor);
-    assert_eq!(actions(&w), ["project_share.started"]);
-    let event = &w.audit.0.lock().unwrap()[0];
+    // Written ahead, then done (ADR-0092 D6).
+    assert_eq!(
+        actions(&w),
+        ["project_share.started", "project_share.started"]
+    );
+    let events = w.audit.0.lock().unwrap().clone();
+    assert_eq!(
+        events.iter().map(|e| e.outcome).collect::<Vec<_>>(),
+        [Outcome::Attempted, Outcome::Done]
+    );
+    assert_eq!(events[1].refers_to, Some(events[0].id));
+    let event = &events[0];
     assert_eq!(event.actor, VENDOR_MEMBER);
     assert_eq!(event.tenant, VENDOR);
     assert_eq!(event.detail["company_organization_id"], json!(COMPANY));
     assert_eq!(event.detail["share_id"], json!(share.id));
+    // The company reads the vendor's step too.
+    assert_eq!(event.parties, [COMPANY]);
+}
+
+/// Fails every event: the audit's store is down.
+struct Down;
+
+#[async_trait]
+impl AuditRecorder for Down {
+    async fn record(&self, _ctx: &SecurityContext, _: Vec<AuditEvent>) -> anyhow::Result<()> {
+        anyhow::bail!("the audit store is down")
+    }
+}
+
+/// ADR-0092 D2: under the guarantee a share whose start is not kept is not
+/// started, and says why; without it the share starts.
+#[tokio::test]
+async fn a_share_the_guaranteed_audit_cannot_keep_is_not_started() {
+    let mut w = world(false, true);
+    w.ports.audit = AuditHandle::fixed(Arc::new(Down)).guaranteed(true);
+    let refused = w
+        .ports
+        .start(&vendor(), PROJECT, COMPANY, vec![specs()])
+        .await;
+    let Err(Denied::Unavailable(why)) = refused else {
+        panic!("not refused for the audit");
+    };
+    assert!(why.starts_with("AUDIT_UNAVAILABLE"), "{why}");
+    assert!(w.ports.received(&owner(), None).await.unwrap().is_empty());
+
+    w.ports.audit = AuditHandle::fixed(Arc::new(Down)).guaranteed(false);
+    w.ports
+        .start(&vendor(), PROJECT, COMPANY, vec![specs()])
+        .await
+        .unwrap();
+    assert_eq!(w.ports.received(&owner(), None).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -598,4 +707,328 @@ async fn the_vendor_lists_its_shares_by_project_and_organization() {
     );
     // A project the caller does not reach is not listed.
     assert!(w.ports.given(&owner(), None, Some(PROJECT)).await.is_err());
+}
+
+// Share project (ADR-0086 Amendment 1): the whole project, one company.
+
+fn whole(choices: Vec<RepositoryChoice>) -> ShareProject {
+    ShareProject {
+        project: PROJECT,
+        company: COMPANY,
+        repositories: choices,
+        artifacts: vec![PartKind::Specifications],
+        private: Some(false),
+        product_name: Some("Storefront".to_owned()),
+    }
+}
+
+fn payloads(w: &World) -> Vec<SnapshotPayload> {
+    w.queue
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|v| serde_json::from_value(v.clone()).unwrap())
+        .collect()
+}
+
+/// The run of every queued snapshot of `version` reports it copied.
+async fn copy_all(w: &World, share: Uuid, version: u32) {
+    for p in payloads(w) {
+        let link = p.share.clone().unwrap();
+        if link.version != version {
+            continue;
+        }
+        record_part(
+            w.records.as_ref(),
+            VENDOR,
+            share,
+            version,
+            &link.part,
+            CopiedPart {
+                state: Some(PartState::Copied),
+                source_commit: Some("abc".to_owned()),
+                target_repository: Some(p.target.repository.clone()),
+                branch: Some("main".to_owned()),
+                commit: Some("def".to_owned()),
+                clone_url: Some(format!("https://git.example/{}.git", p.target.repository)),
+                ..CopiedPart::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_plan_proposes_a_company_repository_for_every_repository_of_the_project() {
+    let w = world(true, true);
+    w.configs.add("acme/web/shop", Some("develop"));
+    w.configs.add("acme/billing/core", None);
+    w.configs.add("acme/mobile/shop", None);
+    let plan = w.ports.plan(&vendor(), PROJECT, COMPANY).await.unwrap();
+    assert_eq!(plan.company_name, "Constructor Labs");
+    assert_eq!(plan.space.as_ref().unwrap().owner, "constructor-labs");
+    let rows: Vec<(String, String, String)> = plan
+        .parts
+        .iter()
+        .map(|p| {
+            let r = p.repository.as_ref().unwrap();
+            (
+                r.full_path.clone(),
+                super::share::target_name(r),
+                r.git_ref.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("acme/web/shop".into(), "web-shop".into(), "develop".into()),
+            ("acme/billing/core".into(), "core".into(), "main".into()),
+            (
+                "acme/mobile/shop".into(),
+                "mobile-shop".into(),
+                "main".into()
+            ),
+        ]
+    );
+    assert_eq!(
+        plan.offered,
+        [PartKind::Specifications, PartKind::DependencyMap]
+    );
+    assert!(plan.share.is_none());
+    // Only the vendor's side plans.
+    assert!(w.ports.plan(&owner(), PROJECT, COMPANY).await.is_err());
+    assert!(matches!(
+        w.ports.plan(&vendor(), PROJECT, VENDOR).await,
+        Err(Denied::Invalid { .. })
+    ));
+}
+
+#[tokio::test]
+async fn share_project_copies_every_repository_as_one_version() {
+    let w = world(false, true);
+    w.configs.add("acme/web", None);
+    w.configs.add("acme/api", Some("release"));
+    let (share, version) = w
+        .ports
+        .share_project(
+            &vendor(),
+            whole(vec![RepositoryChoice {
+                full_path: "acme/api".to_owned(),
+                name: Some("backend".to_owned()),
+                git_ref: None,
+            }]),
+        )
+        .await
+        .unwrap();
+    assert!(share.whole_project && !share.private);
+    assert_eq!(share.state, ShareState::Invited);
+    assert_eq!(share.product_name.as_deref(), Some("Storefront"));
+    assert_eq!(version.number, 1);
+    // Both repositories and the specifications, one version.
+    assert_eq!(version.parts.len(), 3);
+    let runs = payloads(&w);
+    let targets: Vec<&str> = runs.iter().map(|p| p.target.repository.as_str()).collect();
+    assert_eq!(
+        targets,
+        ["constructor-labs/web", "constructor-labs/backend"]
+    );
+    assert_eq!(runs[1].git_ref, "release");
+    assert!(runs.iter().all(|p| !p.private && p.label == "Storefront"));
+    assert!(actions(&w).contains(&"project_share.project_shared".to_owned()));
+
+    // Nothing for the company's project while it has not accepted.
+    copy_all(&w, share.id, 1).await;
+    assert!(w.creation.0.lock().unwrap().is_empty());
+    let v = w.ports.versions(&vendor(), share.id, None).await.unwrap().2;
+    assert_eq!(v[0].state, VersionState::Published);
+
+    // Shared again: the same share, the names kept, a repository added since joins.
+    w.configs.add("acme/docs", None);
+    let (again, v2) = w
+        .ports
+        .share_project(&vendor(), whole(vec![]))
+        .await
+        .unwrap();
+    assert_eq!(again.id, share.id);
+    assert_eq!(v2.number, 2);
+    let targets: Vec<String> = payloads(&w)
+        .iter()
+        .filter(|p| p.share.as_ref().unwrap().version == 2)
+        .map(|p| p.target.repository.clone())
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            "constructor-labs/web",
+            "constructor-labs/backend",
+            "constructor-labs/docs"
+        ]
+    );
+    // One run per part of a version.
+    assert_eq!(payloads(&w).len(), 5);
+}
+
+#[tokio::test]
+async fn share_project_refuses_a_row_the_project_lacks_and_a_project_without_repositories() {
+    let w = world(false, true);
+    assert!(matches!(
+        w.ports.share_project(&vendor(), whole(vec![])).await,
+        Err(Denied::Invalid { .. })
+    ));
+    w.configs.add("acme/web", None);
+    assert!(matches!(
+        w.ports
+            .share_project(
+                &vendor(),
+                whole(vec![RepositoryChoice {
+                    full_path: "acme/none".to_owned(),
+                    ..RepositoryChoice::default()
+                }])
+            )
+            .await,
+        Err(Denied::Invalid { .. })
+    ));
+    // Two rows named alike.
+    w.configs.add("acme/api", None);
+    assert!(matches!(
+        w.ports
+            .share_project(
+                &vendor(),
+                whole(vec![
+                    RepositoryChoice {
+                        full_path: "acme/web".to_owned(),
+                        name: Some("site".to_owned()),
+                        git_ref: None,
+                    },
+                    RepositoryChoice {
+                        full_path: "acme/api".to_owned(),
+                        name: Some("SITE".to_owned()),
+                        git_ref: None,
+                    }
+                ])
+            )
+            .await,
+        Err(Denied::Invalid { .. })
+    ));
+    // The company does not share the vendor's project.
+    assert!(
+        w.ports
+            .share_project(&owner(), whole(vec![]))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn the_company_project_is_made_once_accepted_and_published_with_the_map() {
+    let w = world(false, true);
+    w.configs.add("acme/web", None);
+    w.configs.add("acme/api", None);
+    let (share, _) = w
+        .ports
+        .share_project(&vendor(), whole(vec![]))
+        .await
+        .unwrap();
+    // Accepted before the version landed: nothing to make yet.
+    w.ports
+        .answer(&owner(), share.id, None, true)
+        .await
+        .unwrap();
+    assert!(w.creation.0.lock().unwrap().is_empty());
+    // The last snapshot settles it; the run then asks for the project.
+    copy_all(&w, share.id, 1).await;
+    let made = ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(made.0, linked_project_id(share.id));
+    {
+        let asked = w.creation.0.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        let p = &asked[0];
+        assert_eq!(p.organization_id, COMPANY);
+        assert_eq!(p.owner_id, Some(COMPANY_OWNER));
+        assert_eq!(p.name, "Shop");
+        assert_eq!(p.project_type_kit.as_deref(), Some("vendor-code"));
+        let sources: Vec<&str> = p.sources.iter().map(|s| s.full_path.as_str()).collect();
+        // The vendor project's repositories, in its order.
+        assert_eq!(sources, ["constructor-labs/web", "constructor-labs/api"]);
+        assert!(p.sources.iter().all(|s| s.connection_id == SPACE_CONNECTION
+            && s.clone_url.ends_with(".git")
+            && s.branch.as_deref() == Some("main")));
+        assert_eq!(p.fields["share"], json!(share.id.to_string()));
+        assert_eq!(p.fields["share_version"], json!(1));
+    }
+    // Asked again for the same version: nothing more.
+    assert!(
+        ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let (kept, _) = w.ports.find(&vendor(), share.id, None).await.unwrap();
+    assert_eq!(kept.linked_project_id, Some(linked_project_id(share.id)));
+    assert_eq!(kept.linked_version, Some(1));
+
+    // A later version with a new repository extends the same project.
+    w.configs.add("acme/docs", None);
+    w.ports
+        .share_project(&vendor(), whole(vec![]))
+        .await
+        .unwrap();
+    copy_all(&w, share.id, 2).await;
+    ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let asked = w.creation.0.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].project_id, asked[0].project_id);
+    assert_eq!(asked[1].sources.len(), 3);
+    assert_eq!(asked[1].fields["share_version"], json!(2));
+}
+
+#[tokio::test]
+async fn accepting_a_share_with_a_published_version_makes_the_company_project_at_once() {
+    let w = world(false, true);
+    w.configs.add("acme/web", None);
+    let (share, _) = w
+        .ports
+        .share_project(&vendor(), whole(vec![]))
+        .await
+        .unwrap();
+    copy_all(&w, share.id, 1).await;
+    // The run's report found the share invited: no project.
+    assert!(
+        ensure_linked(w.records.as_ref(), w.creation.as_ref(), VENDOR, share.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let accepted = w
+        .ports
+        .answer(&owner(), share.id, None, true)
+        .await
+        .unwrap();
+    assert_eq!(accepted.state, ShareState::Accepted);
+    assert_eq!(w.creation.0.lock().unwrap().len(), 1);
+    assert!(actions(&w).contains(&"project_share.company_project".to_owned()));
+    // A declined share never gets one.
+    let other = world(false, true);
+    other.configs.add("acme/web", None);
+    let (declined, _) = other
+        .ports
+        .share_project(&vendor(), whole(vec![]))
+        .await
+        .unwrap();
+    copy_all(&other, declined.id, 1).await;
+    other
+        .ports
+        .answer(&owner(), declined.id, None, false)
+        .await
+        .unwrap();
+    assert!(other.creation.0.lock().unwrap().is_empty());
 }

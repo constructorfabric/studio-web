@@ -34,10 +34,15 @@
 //! that is neither done nor unknown -- the one to look at; when it is merely
 //! to do, it is `current`.
 
-use uuid::Uuid;
-
 use crate::organizations::status::{self, BuildFacts, Kits, ProductFacts, Step};
 use crate::plural::plural;
+
+// What the delivering kit and the core both name of the path: a delivery
+// step in the kit's words, an action, a stage on the wire. The ports' (moved
+// there for the delivery kit's crate, #1201).
+pub use studio_kit_ports::path::{
+    DeliveryState, DeliveryStep, ProjectStageActionDto, ProjectStageDto, StageAction,
+};
 
 /// The stages, in the order a project goes through them. A stage's number
 /// is its place here, the same on every tab.
@@ -85,61 +90,6 @@ impl StageState {
             Self::Stale => "stale",
         }
     }
-}
-
-/// What moves a stage on: the action's kind (`open` a tab, `build`,
-/// `deploy`, `save_product`, `open_product`, and path.rs' kinds) and its
-/// label in English. The screen words it by the kind where it can.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StageAction {
-    pub kind: String,
-    pub label: String,
-    /// The commit a `build` takes: the tip of the branch, for a new release.
-    pub commit: Option<String>,
-}
-
-impl StageAction {
-    fn new(kind: &str, label: &str) -> Self {
-        Self {
-            kind: kind.to_owned(),
-            label: label.to_owned(),
-            commit: None,
-        }
-    }
-}
-
-/// Where a delivery step stands, as the kit that delivers says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeliveryState {
-    /// Nothing waits here.
-    Done,
-    /// Something runs: a build, a deploy.
-    Active,
-    /// The last attempt failed.
-    Failed,
-    /// Something is missing before it can go on.
-    Blocked,
-    /// The step to do now.
-    Next,
-    /// Waits for an earlier step.
-    Later,
-    /// Was done, but holds code older than the tip of the project's branch.
-    Stale,
-}
-
-/// One step of the delivery path, what stages 6-9 are decided from: the
-/// delivering kit (studio-environments' `path.rs`) hands its steps here in
-/// these words, so the core never names it (ADR-0079).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeliveryStep {
-    /// `product`, `build`, `image`, `environment`, `running`.
-    pub id: &'static str,
-    pub state: DeliveryState,
-    pub reason: String,
-    pub action: Option<StageAction>,
-    pub build_id: Option<String>,
-    pub environment_id: Option<Uuid>,
-    pub deployment_id: Option<Uuid>,
 }
 
 /// One stage of the path.
@@ -493,54 +443,6 @@ pub fn join(upstream: Vec<Stage>, delivery: Vec<Stage>, kits: &Kits) -> Vec<Stag
 
 // ── On the wire ─────────────────────────────────────────────────────────────
 
-/// What moves a stage on.
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct ProjectStageActionDto {
-    /// `open` (the stage's tab), `open_product`, `save_product`, `build`,
-    /// `deploy`, and the delivery path's own kinds (`open_build`,
-    /// `bind_profile`, `provide_secret`, `sign_in`, `open_deployment`,
-    /// `open_app`, `ask_admin`, `open_gear`, `choose_hardware`,
-    /// `ask_organization`, `check_environment`, `open_log`).
-    pub kind: String,
-    /// The button in English; a screen words it by `kind` where it can.
-    pub label: String,
-    /// The commit a `build` takes: the tip of the project's branch, when the
-    /// build starts a new release.
-    pub commit: Option<String>,
-}
-
-/// One stage of a project's path from its sources to its running product:
-/// the same stage, number and words on Overview, Product and Releases.
-#[derive(Debug, Clone)]
-#[toolkit_macros::api_dto(response)]
-pub struct ProjectStageDto {
-    /// `sources`, `documents`, `model`, `findings`, `product`, `build`,
-    /// `images`, `environment`, `deploy`.
-    pub id: String,
-    /// Its place on the whole path, from 1: Product is 5 on every tab.
-    pub number: u32,
-    /// "Sources", "Documents", ... in English.
-    pub title: String,
-    /// `done`, `current`, `blocked`, `todo`, `running`, `failed`, `stale`
-    /// (done, but older than the tip of the project's branch), or `unknown`
-    /// when its read failed.
-    pub state: String,
-    /// Why it is where it is, in one line.
-    pub cause: String,
-    /// The project tab that holds the evidence: `sources`, `specs`, `model`,
-    /// `issues`, `product`, `releases`.
-    pub tab: String,
-    /// The object there the cause is about: a build id, a deploy or an
-    /// environment id.
-    pub object: Option<String>,
-    pub action: Option<ProjectStageActionDto>,
-    /// The kit whose tab that is; null for Sources, the shell's own.
-    pub kit: Option<String>,
-    /// The stage to look at now: the first that is neither done nor unknown.
-    pub focus: bool,
-}
-
 impl From<&Stage> for ProjectStageDto {
     fn from(s: &Stage) -> Self {
         Self {
@@ -565,6 +467,33 @@ impl From<&Stage> for ProjectStageDto {
 /// The stages as the wire carries them.
 pub fn stages_dto(stages: &[Stage]) -> Vec<ProjectStageDto> {
     stages.iter().map(ProjectStageDto::from).collect()
+}
+
+/// A stage the wire carried back (the delivering kit's stages 5-9, through
+/// `studio_kit_ports::path::ProjectDeliveryStages`): `None` for an id that is
+/// not one of [`STAGES`]. Its title, tab and kit are said here again, as
+/// [`Stage::new`] says them.
+pub fn stage_of(dto: &ProjectStageDto) -> Option<Stage> {
+    let id = *STAGES.iter().find(|s| **s == dto.id)?;
+    let state = match dto.state.as_str() {
+        "done" => StageState::Done,
+        "current" => StageState::Current,
+        "blocked" => StageState::Blocked,
+        "todo" => StageState::Todo,
+        "running" => StageState::Running,
+        "failed" => StageState::Failed,
+        "stale" => StageState::Stale,
+        _ => StageState::Unknown,
+    };
+    let mut stage = Stage::new(id, state, dto.cause.clone());
+    stage.object = dto.object.clone();
+    stage.action = dto.action.as_ref().map(|a| StageAction {
+        kind: a.kind.clone(),
+        label: a.label.clone(),
+        commit: a.commit.clone(),
+    });
+    stage.focus = dto.focus;
+    Some(stage)
 }
 
 #[cfg(test)]

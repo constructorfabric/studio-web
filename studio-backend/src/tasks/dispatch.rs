@@ -677,7 +677,13 @@ impl LeasedMessageHandler for TaskDispatcher {
             progress: Arc::clone(&self.progress),
         };
 
-        let outcome = handler.run(&ctx).await;
+        // What the audit reads of a run (ADR-0092 D6): the service's
+        // channel, the run's id, and the person who asked for it.
+        let facts = studio_kit_ports::audit::RequestFacts::for_run(
+            run_id,
+            asked_by_person(row.requested_by).then_some(row.requested_by),
+        );
+        let outcome = facts.scope(handler.run(&ctx)).await;
         // Stop the poller whichever way the handler went.
         token.cancel();
         poller.abort();

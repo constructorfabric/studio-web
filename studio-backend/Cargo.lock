@@ -456,6 +456,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "audit-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-db",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "hex",
+ "inventory",
+ "libc",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "testcontainers",
+ "testcontainers-modules",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "tokio-util",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2647,6 +2678,7 @@ dependencies = [
  "anyhow",
  "assistant-kit",
  "async-trait",
+ "audit-kit",
  "aws-lc-rs",
  "axum",
  "base64 0.22.1",
@@ -2697,6 +2729,7 @@ dependencies = [
  "clap",
  "constructor-research-kit",
  "crc32fast",
+ "delivery-kit",
  "dependency-map-kit",
  "flate2",
  "futures-util",
@@ -2734,6 +2767,7 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "spec-graph-kit",
+ "spec-mapping-kit",
  "studio-kit-ports",
  "studio-postgres-usage-collector-plugin",
  "testcontainers",
@@ -3264,6 +3298,50 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "delivery-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-db",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "clap",
+ "futures-util",
+ "gts",
+ "hex",
+ "inventory",
+ "k8s-openapi",
+ "kube",
+ "libc",
+ "regex",
+ "reqwest 0.12.28",
+ "sea-orm",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "testcontainers",
+ "testcontainers-modules",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "tokio-util",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -8116,6 +8194,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "spec-mapping-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "cf-gears-account-management-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "hex",
+ "inventory",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8455,16 +8558,19 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "cf-gears-account-management-sdk",
  "cf-gears-toolkit",
  "cf-gears-toolkit-canonical-errors",
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
  "clap",
+ "hex",
  "inventory",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "time",
  "tokio",
  "tokio-util",

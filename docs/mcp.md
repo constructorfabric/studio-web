@@ -188,6 +188,7 @@ person see the same rows.
 | `project_status` | one verdict (`blocked`, `at_risk`, `on_track`) with its reason, the signals behind it worst first, and the path to a build with the next step; `unread` names what could not be read |
 | `project_create` | *changes:* creates a project as one background run -- the tenant, its configuration, its sources, a repository for its gears with a starter gear, a PRD from the brief, its kits; checked as you, carried out by Studio; answers `run_id` and `project_id`. The same `idempotency_key` again continues a run that stopped |
 | `project_create_status` | where a creation stands: the run's state and each step's |
+| `project_activity` | what happened in the project: comments and checks folded by the pull request, issue or document they happened to, most recently active first, with who took part and the latest words; automation accounts left out unless `include_bots`; `document` reads one document's events one by one |
 
 **The pipeline.** A project goes from its sources to a running product
 without the portal; each step is the REST route the portal calls for it.
@@ -281,7 +282,8 @@ and `spec_check_result` Specs'; `project_phase*` Planning's
 `constructor-research` requires); `research_*` Constructor Research's;
 the `mna_*` tools M&A due diligence's (`mna`, studio-web#1024)
 (ADR-0071 §6; until step 5 the last three were `product-releases` and
-`org-infrastructure`, now aliases of these for one release). The kit library, the Studio domain
+`org-infrastructure`, now aliases of these for one release). `audit_status`
+is the Audit kit's (`audit`, ADR-0092). The kit library, the Studio domain
 model, a project's creation, status and sources, connections, the Inbox and
 runs are the shell's and always answer. Where the claiming kit does not apply
 to the project (`project_id`) or organization the call acts in, the tool
@@ -295,6 +297,7 @@ The tool list itself does not change with the kits.
 | `kits_describe` | one kit and what is inside it before install: screens, types, rules, functions, services, inbox, MCP tools (with descriptions), gear claims, permissions, material, kinds, docs, its `kind`, and the manifest it was read from |
 | `kit_gdl` | one kit's manifest as `kit.gdl` text (GDL 1.7, ADR-0068 §3): authored, or rendered by Studio from the manifest it read, which its first line says |
 | `kits_installed` | an organization's kits, or a project's with `project_id`: `base`, the organization's, the project's, and `effective`; each entry's `required_by_edition` names the edition that requires the kit |
+| `kits_edition` | the edition this deployment runs and its kit set from the edition's file: each kit's `level` (`required`: never removed or switched off, with its `reason`; `default`: a base kit a deployment may switch off; `optional`: installed only where somebody asks), and whether the deployment `runs` it; and its `guarantees`: `audit` where a gated action whose audit event is not kept is refused (`AUDIT_UNAVAILABLE`, ADR-0092) |
 | `kit_base_install` | *changes:* installs a kit for every organization (platform administrators); a kit whose required kits (`requires`, ADR-0071 §5) are not base kits is refused (`KIT_REQUIRES_KIT`) |
 | `kit_base_uninstall` | *changes:* stops a kit being a base kit (platform administrators); refused while another base kit requires it (`KIT_REQUIRED_BY`), and for a kit the deployment's edition requires (`KIT_REQUIRED_BY_EDITION`) |
 | `kit_organization_install` | *changes:* installs a kit for one organization (its administrators); refused where a kit it requires does not apply (`KIT_REQUIRES_KIT`, naming it) |
@@ -320,6 +323,7 @@ The tool list itself does not change with the kits.
 | `mna_finding_upsert` | *changes:* records a finding, or replaces one by `finding_id` |
 | `mna_risks` | a deal's risk ledger |
 | `mna_risk_upsert` | *changes:* records a risk, or replaces one by `risk_id` |
+| `audit_status` | whether the audit keeps what the gears give it (platform administrators): `recording` (an audit recorder runs), the `store` (`ok`, `unavailable`, `none`), whether the edition `guaranteed` it, the buffer's noted events (`buffered` of `buffer_capacity`), `kept_total`, `dropped_total` (each organization's in its trail as `audit.events_dropped`), `not_kept_total`, `last_kept_at` and `last_error` (ADR-0092) |
 | `kits_inbox_sources` | the Inbox sources of the kits installed for an organization: each query over a kit's objects that says what waits on whom |
 
 **The inbox.** Everything that waits for you in one organization, as the

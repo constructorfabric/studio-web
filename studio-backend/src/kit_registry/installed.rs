@@ -223,6 +223,9 @@ pub enum Refusal {
         edition: String,
         reason: Option<String>,
     },
+    /// 503 `AUDIT_UNAVAILABLE`: the edition guarantees the audit and the
+    /// change's audit event was not kept (ADR-0092 D2); nothing changed.
+    AuditUnavailable(crate::audit::AuditUnavailable),
     Internal(anyhow::Error),
 }
 
@@ -292,6 +295,7 @@ impl std::fmt::Display for Refusal {
             Self::RequiredByEdition { kit, edition, .. } => {
                 write!(f, "the {edition} edition requires `{kit}`")
             }
+            Self::AuditUnavailable(unavailable) => unavailable.fmt(f),
             Self::Internal(error) => write!(f, "{error:#}"),
         }
     }
@@ -357,6 +361,43 @@ pub trait KitAuthority: Send + Sync {
     /// May the caller install kits for `org`? Its owner, a role carrying
     /// [`MANAGE_PRIVILEGE`], or a platform administrator.
     async fn may_manage(&self, ctx: &SecurityContext, org: Uuid) -> bool;
+}
+
+/// A kit installed for the platform (a base kit), an organization or a
+/// project: the audit's action (ADR-0092 D4).
+const KIT_INSTALLED: &str = "kit.installed";
+/// A kit's installation removed, at any of the three.
+const KIT_UNINSTALLED: &str = "kit.uninstalled";
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: "studio-kits",
+        action: KIT_INSTALLED,
+        gate: crate::audit::Gate::Gated,
+        routes: &[
+            "PUT /studio-kits/v1/base-kits/{kit_slug}",
+            "PUT /studio-kits/v1/organization-kits/{kit_slug}",
+            "PUT /studio-kits/v1/project-kits/{kit_slug}",
+        ],
+        detail: &["version"],
+        summary: "A kit was installed for the platform, an organization or a project.",
+    }
+}
+
+inventory::submit! {
+    crate::audit::AuditAction {
+        gear: "studio-kits",
+        action: KIT_UNINSTALLED,
+        gate: crate::audit::Gate::Gated,
+        routes: &[
+            "DELETE /studio-kits/v1/base-kits/{kit_slug}",
+            "DELETE /studio-kits/v1/organization-kits/{kit_slug}",
+            "DELETE /studio-kits/v1/project-kits/{kit_slug}",
+        ],
+        detail: &["version"],
+        summary: "A kit's installation was removed from the platform, an organization or a \
+                  project.",
+    }
 }
 
 pub struct KitInstaller {
@@ -427,21 +468,30 @@ impl KitInstaller {
         self
     }
 
-    /// Audit that `ctx` did `action` to kit `slug` in `tenant`. The install
-    /// stands whatever the audit answers.
-    async fn audit(
+    /// Write ahead that `ctx` is doing `action` to kit `slug` in `tenant`
+    /// ([`KIT_INSTALLED`], [`KIT_UNINSTALLED`]; ADR-0092 D6), before the
+    /// change: `None` with no audit handle. Where the edition guarantees the
+    /// audit and the attempt is not kept, the change is refused
+    /// ([`Refusal::AuditUnavailable`]) and nothing is made.
+    async fn attempt(
         &self,
         ctx: &SecurityContext,
         tenant: Uuid,
         action: &str,
         slug: &str,
         version: Option<&str>,
-    ) {
-        let Some(audit) = &self.audit else { return };
+    ) -> Result<Option<crate::audit::Attempt>, Refusal> {
+        let Some(audit) = &self.audit else {
+            return Ok(None);
+        };
         let event = crate::audit::AuditEvent::new(ctx, tenant, "studio-kits", action)
             .on(slug)
             .with(serde_json::json!({ "version": version }));
-        audit.note(ctx, event).await;
+        audit
+            .attempt(ctx, event)
+            .await
+            .map(Some)
+            .map_err(Refusal::AuditUnavailable)
     }
 
     fn announce(&self, kind: &str, level: super::events::Level, slug: &str, version: Option<&str>) {
@@ -573,17 +623,18 @@ impl KitInstaller {
         Ok(installed)
     }
 
-    /// Install `slug` for `project` only, at `version` or the kit's default.
-    /// The kit's `levels` must name `project`.
+    /// Install `slug` for `project` of `org` only, at `version` or the kit's
+    /// default, the caller's authority settled. The kit's `levels` must name
+    /// `project`.
     async fn install_for_project_one(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
+        org: Uuid,
         slug: &str,
         version: Option<&str>,
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
-        let org = self.require_project_admin(ctx, project).await?;
         self.install_project_kit(ctx, ctx, project, org, slug, version)
             .await
     }
@@ -714,16 +765,17 @@ impl KitInstaller {
         Ok(installed)
     }
 
-    /// Stop `project` having `slug` as its own. Refused for a kit it has only
-    /// from its organization or the platform.
+    /// Stop `project` of `org` having `slug` as its own, the caller's
+    /// authority settled. Refused for a kit it has only from its organization
+    /// or the platform.
     async fn uninstall_for_project_one(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
+        org: Uuid,
         slug: &str,
     ) -> Result<(), Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
-        let org = self.require_project_admin(ctx, project).await?;
         let above = self.installed(ctx, project).await?;
         let mut doc = self.store.read(&service_context(project)?, project).await?;
         if uninstall_project(&mut doc, &slug, &above.base, &above.organization).is_ok() {
@@ -771,21 +823,9 @@ impl KitInstaller {
         }
     }
 
-    /// Install `slug` as a base kit, at `version` or the kit's default.
-    async fn install_base_one(
-        &self,
-        ctx: &SecurityContext,
-        slug: &str,
-        version: Option<&str>,
-    ) -> Result<InstalledKit, Refusal> {
-        let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
-        self.require_platform_admin(ctx).await?;
-        self.record_base(ctx, &slug, version).await
-    }
-
     /// Record `slug` as a base kit, the caller's authority already settled:
-    /// a platform administrator's by [`Self::install_base_one`], the gear's
-    /// own by [`Self::install_base_as_gear`].
+    /// a platform administrator's by [`Self::install_base`], the gear's own
+    /// by [`Self::install_base_as_gear`].
     async fn record_base(
         &self,
         ctx: &SecurityContext,
@@ -830,11 +870,10 @@ impl KitInstaller {
         Ok(installed)
     }
 
-    /// Stop `slug` being a base kit. A built-in kit stays removed until it is
-    /// installed again.
-    async fn uninstall_base_one(&self, ctx: &SecurityContext, slug: &str) -> Result<(), Refusal> {
+    /// Stop `slug` being a base kit, the caller's authority settled. A
+    /// built-in kit stays removed until it is installed again.
+    async fn uninstall_base_one(&self, slug: &str) -> Result<(), Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
-        self.require_platform_admin(ctx).await?;
         let catalogue = &self.catalogue;
         let mut root = self
             .store
@@ -859,17 +898,16 @@ impl KitInstaller {
         Ok(())
     }
 
-    /// Install `slug` for the organization `tenant`, at `version` or the
-    /// kit's default.
+    /// Install `slug` for the organization `org`, at `version` or the kit's
+    /// default, the caller's authority settled.
     async fn install_for_organization_one(
         &self,
         ctx: &SecurityContext,
-        tenant: Uuid,
+        org: Uuid,
         slug: &str,
         version: Option<&str>,
     ) -> Result<InstalledKit, Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
-        let org = self.require_org_admin(ctx, tenant).await?;
         let kit = self.kit_for(org, &slug).await?;
         let record = record_for(&kit, version, ctx, now_rfc3339()?)?;
         self.check_edition(org, &kit, &record.version).await?;
@@ -936,16 +974,10 @@ impl KitInstaller {
         Ok(installed)
     }
 
-    /// Stop the organization `tenant` having `slug`. Refused for a kit it
-    /// has only as a base kit.
-    async fn uninstall_for_organization_one(
-        &self,
-        ctx: &SecurityContext,
-        tenant: Uuid,
-        slug: &str,
-    ) -> Result<(), Refusal> {
+    /// Stop the organization `org` having `slug`, the caller's authority
+    /// settled. Refused for a kit it has only as a base kit.
+    async fn uninstall_for_organization_one(&self, org: Uuid, slug: &str) -> Result<(), Refusal> {
         let slug = normalize_slug(slug).map_err(|e| Refusal::Invalid(e.to_string()))?;
-        let org = self.require_org_admin(ctx, tenant).await?;
         let root = self
             .store
             .read(&service_context(PLATFORM_TENANT)?, PLATFORM_TENANT)
@@ -1038,9 +1070,30 @@ fn requested(slug: &str) -> Result<Vec<String>, Refusal> {
     }
 }
 
+/// Close a kit change's `attempt` with what the change came to: `done` with
+/// the version installed, `refused` for a check after the attempt, `failed`
+/// for an error.
+async fn close<T>(
+    attempt: Option<crate::audit::Attempt>,
+    result: &Result<T, Refusal>,
+    version: impl FnOnce(&T) -> Option<String>,
+) {
+    let Some(attempt) = attempt else { return };
+    match result {
+        Ok(made) => {
+            attempt
+                .done(serde_json::json!({ "version": version(made) }))
+                .await;
+        }
+        Err(Refusal::Internal(_)) => attempt.failed("the change failed").await,
+        Err(refusal) => attempt.refused(refusal.to_string()).await,
+    }
+}
+
 impl KitInstaller {
     /// Install `slug` for `project` only, at `version` or the kit's default.
-    /// The kit's `levels` must name `project`.
+    /// The kit's `levels` must name `project`. Each kit is written ahead to
+    /// the audit, after the caller's authority is settled (ADR-0092 D6).
     pub async fn install_for_project(
         &self,
         ctx: &SecurityContext,
@@ -1048,13 +1101,17 @@ impl KitInstaller {
         slug: &str,
         version: Option<&str>,
     ) -> Result<InstalledKit, Refusal> {
+        let org = self.require_project_admin(ctx, project).await?;
         let mut last = None;
         for s in requested(slug)? {
-            last = Some(
-                self.install_for_project_one(ctx, project, &s, version)
-                    .await?,
-            );
-            self.audit(ctx, project, "kit.installed", &s, version).await;
+            let attempt = self
+                .attempt(ctx, project, KIT_INSTALLED, &s, version)
+                .await?;
+            let made = self
+                .install_for_project_one(ctx, project, org, &s, version)
+                .await;
+            close(attempt, &made, |k| Some(k.version.clone())).await;
+            last = Some(made?);
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
     }
@@ -1066,9 +1123,14 @@ impl KitInstaller {
         project: Uuid,
         slug: &str,
     ) -> Result<(), Refusal> {
+        let org = self.require_project_admin(ctx, project).await?;
         for s in requested(slug)? {
-            self.uninstall_for_project_one(ctx, project, &s).await?;
-            self.audit(ctx, project, "kit.uninstalled", &s, None).await;
+            let attempt = self
+                .attempt(ctx, project, KIT_UNINSTALLED, &s, None)
+                .await?;
+            let made = self.uninstall_for_project_one(ctx, project, org, &s).await;
+            close(attempt, &made, |()| None).await;
+            made?;
         }
         Ok(())
     }
@@ -1080,11 +1142,15 @@ impl KitInstaller {
         slug: &str,
         version: Option<&str>,
     ) -> Result<InstalledKit, Refusal> {
+        self.require_platform_admin(ctx).await?;
         let mut last = None;
         for s in requested(slug)? {
-            last = Some(self.install_base_one(ctx, &s, version).await?);
-            self.audit(ctx, PLATFORM_TENANT, "kit.installed", &s, version)
-                .await;
+            let attempt = self
+                .attempt(ctx, PLATFORM_TENANT, KIT_INSTALLED, &s, version)
+                .await?;
+            let made = self.record_base(ctx, &s, version).await;
+            close(attempt, &made, |k| Some(k.version.clone())).await;
+            last = Some(made?);
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
     }
@@ -1102,18 +1168,24 @@ impl KitInstaller {
         if root.kits.iter().any(|r| r.kit_slug == slug) {
             return Ok(None);
         }
-        let installed = self.record_base(&ctx, slug, None).await?;
-        self.audit(&ctx, PLATFORM_TENANT, "kit.installed", slug, None)
-            .await;
-        Ok(Some(installed))
+        let attempt = self
+            .attempt(&ctx, PLATFORM_TENANT, KIT_INSTALLED, slug, None)
+            .await?;
+        let made = self.record_base(&ctx, slug, None).await;
+        close(attempt, &made, |k| Some(k.version.clone())).await;
+        Ok(Some(made?))
     }
 
     /// Stop `slug` being a base kit.
     pub async fn uninstall_base(&self, ctx: &SecurityContext, slug: &str) -> Result<(), Refusal> {
+        self.require_platform_admin(ctx).await?;
         for s in requested(slug)? {
-            self.uninstall_base_one(ctx, &s).await?;
-            self.audit(ctx, PLATFORM_TENANT, "kit.uninstalled", &s, None)
-                .await;
+            let attempt = self
+                .attempt(ctx, PLATFORM_TENANT, KIT_UNINSTALLED, &s, None)
+                .await?;
+            let made = self.uninstall_base_one(&s).await;
+            close(attempt, &made, |()| None).await;
+            made?;
         }
         Ok(())
     }
@@ -1126,13 +1198,15 @@ impl KitInstaller {
         slug: &str,
         version: Option<&str>,
     ) -> Result<InstalledKit, Refusal> {
+        let org = self.require_org_admin(ctx, tenant).await?;
         let mut last = None;
         for s in requested(slug)? {
-            last = Some(
-                self.install_for_organization_one(ctx, tenant, &s, version)
-                    .await?,
-            );
-            self.audit(ctx, tenant, "kit.installed", &s, version).await;
+            let attempt = self.attempt(ctx, org, KIT_INSTALLED, &s, version).await?;
+            let made = self
+                .install_for_organization_one(ctx, org, &s, version)
+                .await;
+            close(attempt, &made, |k| Some(k.version.clone())).await;
+            last = Some(made?);
         }
         last.ok_or_else(|| Refusal::Internal(anyhow!("nothing to install")))
     }
@@ -1144,9 +1218,12 @@ impl KitInstaller {
         tenant: Uuid,
         slug: &str,
     ) -> Result<(), Refusal> {
+        let org = self.require_org_admin(ctx, tenant).await?;
         for s in requested(slug)? {
-            self.uninstall_for_organization_one(ctx, tenant, &s).await?;
-            self.audit(ctx, tenant, "kit.uninstalled", &s, None).await;
+            let attempt = self.attempt(ctx, org, KIT_UNINSTALLED, &s, None).await?;
+            let made = self.uninstall_for_organization_one(org, &s).await;
+            close(attempt, &made, |()| None).await;
+            made?;
         }
         Ok(())
     }

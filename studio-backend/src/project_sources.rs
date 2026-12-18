@@ -885,45 +885,10 @@ impl studio_kit_ports::git::ProjectRemotes for HubProjectSources {
     }
 }
 
-/// The repository a write or a read goes to, through which connection, and
-/// its base branch: a project's home repository as [`ProjectRepository`]
-/// answers it (studio-product's writers take the same target).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RepositoryTarget {
-    /// The tenant whose connection reaches the repository.
-    pub tenant: Uuid,
-    pub connection_id: Option<Uuid>,
-    /// `owner/name`.
-    pub repo: String,
-    pub base_branch: String,
-}
-
-/// A project's home repository and its files, as a gear that builds or reads
-/// the project's code needs them (the delivery kit's own build, ADR-0054
-/// §7): the core's port (ADR-0079), filled by studio-organizations over the
-/// project's config, the connections and the checkout port. No kit's gear
-/// has to run for it -- a Vendor code project in Glasshouse, where Project
-/// product does not run, builds from its repository through it (#1199).
-#[async_trait::async_trait]
-pub trait ProjectRepository: Send + Sync {
-    /// The project's home repository (the source its description travels
-    /// with, [`description_home`]), through a connection the project's
-    /// organization holds.
-    async fn repository(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-    ) -> anyhow::Result<RepositoryTarget>;
-
-    /// `path`'s text in the home repository, at the commit its last sync read,
-    /// from the server's checkout (never the provider); `None` when absent.
-    async fn read(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-        path: &str,
-    ) -> anyhow::Result<Option<String>>;
-}
+// A project's home repository and its files, as a gear that builds or reads
+// the project's code needs them: the ports' (moved there for the delivery
+// kit's crate, #1201), named here as before.
+pub use studio_kit_ports::project::{ProjectRepository, RepositoryTarget};
 
 /// The core's [`ProjectRepository`]: resolved per call from the hub, so the
 /// gear that publishes it does not wait for the connectors' or the syncing
@@ -1051,6 +1016,35 @@ impl studio_kit_ports::project::ProjectConfigs for HubProjectSources {
                 .collect(),
         }))
     }
+
+    async fn source_connections(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Vec<studio_kit_ports::project::SourceConnection>, String> {
+        let am = self.0.get::<dyn AccountManagementClient>().map_err(|_| {
+            "the project's config could not be read: account-management is not running here"
+                .to_owned()
+        })?;
+        let config = match am
+            .get_metadata(ctx, project_id, GtsTypeId::new(PROJECT_CONFIG_TYPE))
+            .await
+        {
+            Ok(entry) => entry.value,
+            Err(toolkit_canonical_errors::CanonicalError::NotFound { .. }) => {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(format!("the project's config could not be read: {e}")),
+        };
+        Ok(parse(&config)
+            .into_iter()
+            .map(|s| studio_kit_ports::project::SourceConnection {
+                full_path: s.full_path,
+                connection_id: s.connection_id,
+                branch: s.branch,
+            })
+            .collect())
+    }
 }
 
 /// A source's history as the kits' port has it
@@ -1079,6 +1073,82 @@ impl studio_kit_ports::project::SourceHistory for HubProjectSources {
             .authors(max_commits)
             .await
             .map_err(|e| format!("{e:#}"))
+    }
+}
+
+/// The core's [`studio_kit_ports::project::SourceCheckouts`]: the project's
+/// config read as the caller ([`read_checked`]), and the checkout of each
+/// source through the checkout port the syncing kit fills, resolved per call.
+pub struct HubSourceCheckouts(pub std::sync::Arc<toolkit::client_hub::ClientHub>);
+
+fn source_entry(s: &ProjectSource) -> studio_kit_ports::project::ProjectSourceEntry {
+    studio_kit_ports::project::ProjectSourceEntry {
+        connection_id: s.connection_id,
+        full_path: s.full_path.clone(),
+        clone_url: s.clone_url.clone(),
+        branch: s.branch.clone(),
+        publish_here: s.publish_here,
+    }
+}
+
+fn checkout_dir_of(
+    c: crate::project_checkout::SourceCheckout,
+) -> studio_kit_ports::project::CheckoutDir {
+    studio_kit_ports::project::CheckoutDir {
+        full_path: c.full_path,
+        dir: c.dir,
+        commit: c.commit,
+        shallow: c.shallow,
+    }
+}
+
+#[async_trait::async_trait]
+impl studio_kit_ports::project::SourceCheckouts for HubSourceCheckouts {
+    async fn sources(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Option<Vec<studio_kit_ports::project::ProjectSourceEntry>>, String> {
+        let am = self
+            .0
+            .get::<dyn AccountManagementClient>()
+            .map_err(|_| "account-management is not available here".to_owned())?;
+        Ok(read_checked(am.as_ref(), ctx, project_id)
+            .await?
+            .map(|sources| sources.iter().map(source_entry).collect()))
+    }
+
+    async fn checkouts(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Vec<(
+        studio_kit_ports::project::ProjectSourceEntry,
+        Option<studio_kit_ports::project::CheckoutDir>,
+    )> {
+        let Ok(port) = self.0.get::<dyn crate::project_checkout::ProjectCheckout>() else {
+            return Vec::new();
+        };
+        port.project_checkouts(ctx, project_id)
+            .await
+            .into_iter()
+            .map(|(s, c)| (source_entry(&s), c.map(checkout_dir_of)))
+            .collect()
+    }
+
+    async fn checkout_of(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        full_path: &str,
+    ) -> Option<studio_kit_ports::project::CheckoutDir> {
+        let port = self
+            .0
+            .get::<dyn crate::project_checkout::ProjectCheckout>()
+            .ok()?;
+        port.checkout_of(ctx, project_id, full_path)
+            .await
+            .map(checkout_dir_of)
     }
 }
 

@@ -23,6 +23,7 @@ import { apiRegistry, createStore, frontxApiTransport, RestProtocol } from '@gea
 import type { AuthProvider, RestPlugin, RestPluginHooks, RestRequestContext } from '@gears-frontx/react';
 import type { AuthSession } from '@gears-frontx/auth';
 import { authShared } from './authShared';
+import { STUDIO_CHANNEL_HEADER } from './authTransportCore';
 import {
   clearSharedAuthSession,
   publishSharedAuthSession,
@@ -114,6 +115,19 @@ describe('authShared plugin', () => {
     const result = (await plugin.onRequest?.(makeReqCtx('/api'))) as RestRequestContext;
 
     expect(result.headers['Authorization']).toBe('Bearer tok-child');
+  });
+
+  it("says the portal's channel to Studio's own origin, and nowhere else", async () => {
+    publishBearer('tok-child');
+    const plugin = childPlugin();
+
+    const own = (await plugin.onRequest?.(makeReqCtx('/api'))) as RestRequestContext;
+    const elsewhere = (await plugin.onRequest?.(
+      makeReqCtx('https://elsewhere.example/api')
+    )) as RestRequestContext;
+
+    expect(own.headers[STUDIO_CHANNEL_HEADER]).toBe('ui');
+    expect(elsewhere.headers[STUDIO_CHANNEL_HEADER]).toBeUndefined();
   });
 
   // -------------------------------------------------------------------------

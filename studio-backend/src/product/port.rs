@@ -26,12 +26,9 @@ use uuid::Uuid;
 /// Each gear's `config` in a description, as JSON, by gear or plugin id.
 pub use super::description_edit::gear_configs;
 use super::gearbox::Gearbox;
-/// Where a product's description goes when nothing recorded another path:
-/// `products/<id>/product.gdl`.
-pub use super::gearbox::product_gdl_path;
 /// The commits a build takes for each source a description uses (ADR-0060
 /// §3): studio-environments resolves them before it queues a build.
-pub use super::sources_lock::{SourceRefs, build_refs};
+pub use super::sources_lock::build_refs;
 
 #[async_trait]
 pub trait ProjectProducts: Send + Sync + 'static {
@@ -345,33 +342,15 @@ pub struct DeclarationSpec {
 /// Which manifest a declaration's paths write: `gear.gdl` or `gear.toml`.
 pub use super::skeleton::declaration_manifest;
 
-/// One file a declaration writes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeclarationFile {
-    pub path: String,
-    pub content: String,
-}
+/// One file a declaration writes, the words of its commit and pull request,
+/// and where it landed: the ports' types (`studio_kit_ports::product`), which
+/// a kit's crate writes into a project's repository with.
+pub use studio_kit_ports::product::{DeclarationFile, DeclarationWritten, PullRequestText};
 
 /// The repository a declaration is written into, through which connection,
 /// and the branch its pull request goes back to: the core's type
 /// (`crate::project_sources`), which the project repository port answers.
-pub use crate::project_sources::RepositoryTarget;
-
-/// The words of a declaration's commit and pull request.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PullRequestText {
-    pub message: String,
-    pub title: String,
-    pub body: String,
-}
-
-/// Where a declaration landed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeclarationWritten {
-    pub branch: String,
-    pub commit_sha: String,
-    pub pr_url: Option<String>,
-}
+pub use studio_kit_ports::project::RepositoryTarget;
 
 /// What studio-product offers for declaring existing code a gear: the files
 /// (`gear.toml`, and `gear.gdl` from the engine when one is configured), and
@@ -399,43 +378,9 @@ pub trait GearDeclarations: Send + Sync {
 }
 
 /// How another gear writes into a project's repository, the one its product
-/// description goes to: read a file there, and commit files the way the
-/// repository takes changes (its source's `share_mode`), or always as a
-/// pull request when what is written is only a proposal.
-#[async_trait]
-pub trait ProjectFiles: Send + Sync {
-    /// `path`'s text on the repository's base branch; `None` when absent.
-    async fn read(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-        path: &str,
-    ) -> anyhow::Result<Option<String>>;
-
-    /// Commit `files`. With `propose`, or when the repository takes changes
-    /// as pull requests, they go on `branch` with a pull request; when it
-    /// takes them straight onto its branch, they are committed there.
-    async fn write(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-        branch: &str,
-        files: &[DeclarationFile],
-        text: &PullRequestText,
-        propose: bool,
-    ) -> anyhow::Result<DeclarationWritten>;
-
-    /// Open an issue in the project's repository, assigned to the given host
-    /// accounts: `(number, url)`.
-    async fn create_issue(
-        &self,
-        ctx: &SecurityContext,
-        project_id: &str,
-        title: &str,
-        body: &str,
-        assignees: &[String],
-    ) -> anyhow::Result<(i64, Option<String>)>;
-}
+/// description goes to: the ports' trait (`studio_kit_ports::product`), which
+/// a kit's crate asks for on the ClientHub.
+pub use studio_kit_ports::product::ProjectFiles;
 
 /// studio-product's [`ProjectFiles`]: its own project writer.
 pub struct Files {
@@ -509,6 +454,62 @@ impl ProjectFiles for Files {
         self.service
             .create_project_issue(ctx, project_id, title, body, assignees)
             .await
+    }
+}
+
+/// studio-product's answer to the kit port a kit's crate reads a project's
+/// product through (`studio_kit_ports::product::ProductDescriptions`): the
+/// in-process [`ProjectProducts`], with the parsers a kit names no copy of
+/// (a gear's `config`, the refs a revision pins) applied here. A thin
+/// adapter: the product gear's own store and parsers stay in the core.
+pub struct Descriptions(pub Arc<dyn ProjectProducts>);
+
+#[async_trait]
+impl studio_kit_ports::product::ProductDescriptions for Descriptions {
+    async fn product_record(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<Option<Value>> {
+        self.0.product_record(ctx, project_id).await
+    }
+
+    async fn saved_description(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<Option<studio_kit_ports::product::SavedDescription>> {
+        Ok(self.0.saved_description(ctx, project_id).await?.map(|s| {
+            studio_kit_ports::product::SavedDescription {
+                path: s.path,
+                branch: s.branch,
+            }
+        }))
+    }
+
+    async fn latest_description(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> anyhow::Result<Option<studio_kit_ports::product::DescriptionRevision>> {
+        Ok(self.0.latest_description(ctx, project_id).await?.map(|d| {
+            studio_kit_ports::product::DescriptionRevision {
+                dev_refs: build_refs(d.sources_lock.as_ref(), &d.planned, false)
+                    .unwrap_or_default(),
+                pinned_refs: build_refs(d.sources_lock.as_ref(), &d.planned, true),
+                revision: d.revision,
+                text: d.text,
+                path: d.path,
+            }
+        }))
+    }
+
+    fn gear_configs(&self, text: &str) -> std::collections::BTreeMap<String, Value> {
+        gear_configs(text)
+    }
+
+    fn engine_pin(&self) -> (String, Option<String>) {
+        super::gearbox::engine_pin()
     }
 }
 

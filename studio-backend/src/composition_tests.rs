@@ -46,6 +46,8 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("llm-gateway-connector-plugin", "assistant"),
     ("openai-gateway-connector-plugin", "assistant"),
     ("studio-theia", "ide"),
+    // The audit's store and the recorder its guarantee needs (ADR-0092).
+    ("studio-audit", "audit"),
 ];
 
 fn vendor(kits: Value) -> Value {
@@ -72,12 +74,24 @@ impl toolkit::config::ConfigProvider for NoConfig {
     }
 }
 
+/// The kit registry's claimed-route check, as a kit's own crate finds it on
+/// the ClientHub (studio-kits publishes it at `init`): these tests count the
+/// operations a gear mounts, not what the check refuses.
+struct PassClaims;
+impl studio_kit_ports::claims::RouteClaims for PassClaims {
+    fn with_claimed_routes(&self, router: Router, _gear: &'static str) -> Router {
+        router
+    }
+}
+
 fn ctx(gear: &'static str) -> GearCtx {
+    let hub = Arc::new(ClientHub::new());
+    hub.register::<dyn studio_kit_ports::claims::RouteClaims>(Arc::new(PassClaims));
     GearCtx::new(
         gear,
         Uuid::nil(),
         Arc::new(NoConfig),
-        Arc::new(ClientHub::new()),
+        hub,
         CancellationToken::new(),
     )
 }
@@ -114,12 +128,15 @@ fn no_setting_runs_every_studio_kit() {
     // A kit loaded at run time is not the switch's: it runs where installed.
     assert!(studio.kit_on("someone-elses-kit"));
     assert!(no_kits().kit_on("someone-elses-kit"));
-    // Every kit, named, is every kit.
-    let every: Vec<String> = known_kits().into_iter().collect();
+    // Every kit of the edition, named, is the edition; a kit of another
+    // edition cannot be named (#1222).
+    let every: Vec<String> = studio_kits().into_iter().collect();
     assert_eq!(
         from_vendor(Some(&vendor(json!({ "enabled": every })))).unwrap(),
-        Composition::All
+        studio
     );
+    let known: Vec<String> = known_kits().into_iter().collect();
+    assert!(from_vendor(Some(&vendor(json!({ "enabled": known })))).is_err());
     assert!(Composition::All.kit_on("org-reports"));
     assert!(Composition::All.off().is_empty());
 }
@@ -159,8 +176,10 @@ fn enabled_lists_the_only_kits_that_run() {
 /// The built-in kits that run in Glasshouse (`docs/glasshouse-plan.md`,
 /// "Editions"): the demo's -- a company's project on its vendor's code,
 /// its specs, domain model and spec graph, the IDE, builds and deploys.
-const GLASSHOUSE_KITS: [&str; 12] = [
+const GLASSHOUSE_KITS: [&str; 13] = [
     "assistant",
+    // The audit trail Glasshouse guarantees (ADR-0092).
+    "audit",
     "delivery",
     // A project's map from its own repositories (#1220): an existing
     // product's repositories, and the vendor's code a company works on.
@@ -245,14 +264,16 @@ fn the_glasshouse_edition_runs_its_kits_only() {
     assert!(c2.kit_on("ide"));
     assert!(!c2.kit_on("org-costs"));
     assert!(!c2.kit_on("org-reports"));
-    // A list names kits of any edition, on purpose; the kits the edition
-    // requires among them (#1222, `composition_editions_tests`).
+    // A list narrows the edition to its kits, the kits the edition requires
+    // among them; it adds none from outside the edition (#1222,
+    // `composition_editions_tests`).
     let c3 = from_vendor(Some(&vendor(
-        json!({ "edition": "glasshouse", "enabled": ["ide", "org-reports", "assistant"] }),
+        json!({ "edition": "glasshouse", "enabled": ["ide", "assistant", "audit"] }),
     )))
     .unwrap();
-    assert!(c3.kit_on("org-reports"));
+    assert!(c3.kit_on("ide"));
     assert!(!c3.kit_on("delivery"));
+    assert!(!c3.kit_on("org-reports"));
 }
 
 #[test]
@@ -681,8 +702,11 @@ fn vendor_code_builds_without_project_product() {
             "{gear} registers for the vendor-code kit: {kits:?}"
         );
     }
+    // Vendor code is Glasshouse's; the edition requires `assistant` (#1222)
+    // and `audit` (ADR-0092).
     let only = from_vendor(Some(&vendor(json!({
-        "enabled": ["vendor-code", "delivery", "project-git"]
+        "edition": "glasshouse",
+        "enabled": ["assistant", "audit", "vendor-code", "delivery", "project-git"]
     }))))
     .unwrap();
     assert!(only.kit_on("vendor-code") && !only.kit_on("project-product"));
@@ -716,4 +740,60 @@ fn a_linked_kit_built_for_another_studio_does_not_run() {
     }
     // In this build every linked kit is built for this Studio.
     assert!(crate::kit_registry::builtin_outside_studio_range().is_empty());
+}
+
+/// Glasshouse (a vendor's code never leaves): Claude Code gets the specs, the
+/// findings, the domain model and the ship tools; no tool that answers a file
+/// of the repository (the product description, a gear's GDL) is served.
+#[test]
+fn glasshouse_serves_specs_domain_model_and_shipping_but_no_repository_file() {
+    let glasshouse = from_vendor(Some(&json!({ "kits": { "edition": "glasshouse" } }))).unwrap();
+    let names: Vec<&str> = with(glasshouse, || {
+        crate::mcp::tools().iter().map(|t| t.name).collect()
+    });
+    for kept in [
+        // The Studio domain model (the shell's).
+        "domain_model_types",
+        "domain_type",
+        "domain_model_query",
+        // Project model (project-domain-model).
+        "project_capabilities",
+        "project_requirements",
+        "project_domain_model_issues",
+        "project_domain_model_readiness",
+        "project_domain_model_facts",
+        "project_domain_model_build",
+        "project_domain_model_build_status",
+        "project_domain_model_coverage",
+        "project_domain_model_doc_quality",
+        "project_domain_model_fact_review",
+        "project_domain_model_finding_decide",
+        // Specs (project-specs) and the spec graph (spec-graph).
+        "spec_check",
+        "spec_check_result",
+        "review_requests",
+        "review_verdict",
+        "spec_graph_check",
+        "spec_graph_findings",
+        "spec_graph_search",
+        // Shipping (delivery).
+        "project_build_start",
+        "project_build_status",
+        "project_deploy",
+        "project_deployment_status",
+        "deploy_targets",
+    ] {
+        assert!(names.contains(&kept), "{kept} is not served in Glasshouse");
+    }
+    for gone in [
+        "gdl_file",
+        "product_description",
+        "product_description_revision",
+        "product_description_revisions",
+        "product_description_outline",
+        "project_findings",
+        "project_plan",
+    ] {
+        assert!(!names.contains(&gone), "{gone} is served in Glasshouse");
+    }
 }

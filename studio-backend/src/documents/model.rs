@@ -236,6 +236,21 @@ pub struct Capability {
     pub hidden: bool,
 }
 
+impl Capability {
+    /// The capability as a reader matches it (the document-capability port's
+    /// shape): its words, contracts and kind, without who owns it.
+    pub fn words(&self) -> studio_kit_ports::spec_needs::CapabilityWords {
+        studio_kit_ports::spec_needs::CapabilityWords {
+            key: self.key.clone(),
+            label: self.label.clone(),
+            terms: self.terms.clone(),
+            contracts: self.contracts.clone(),
+            nonfunctional: self.nonfunctional,
+            hidden: self.hidden,
+        }
+    }
+}
+
 impl CatalogEntry for Capability {
     fn key(&self) -> &str {
         &self.key
@@ -728,13 +743,13 @@ pub struct Document {
     #[serde(default)]
     pub capabilities: Vec<String>,
     /// The non-functional statements its NFR, operational and deployment
-    /// sections make ([`crate::spec_mapping::sdk::declared_requirements`]).
+    /// sections make ([`super::reading::declared_requirements`]).
     #[serde(default)]
     pub requirements: Vec<String>,
     /// What its functional requirements imply when its front matter declares
-    /// no capability ([`crate::spec_mapping::sdk::inferred_capabilities`]).
+    /// no capability ([`super::reading::inferred_capabilities`]).
     #[serde(default)]
-    pub inferred_capabilities: Vec<crate::spec_mapping::sdk::InferredCapability>,
+    pub inferred_capabilities: Vec<studio_kit_ports::spec_reading::InferredCapability>,
     /// Subject id of the creator (as a string principal).
     pub created_by: String,
     /// RFC 3339 UTC timestamps.
@@ -901,7 +916,7 @@ pub struct DocumentBinding {
     pub requirements: Vec<String>,
     /// What the file's functional requirements imply, as for a document.
     #[serde(default)]
-    pub inferred_capabilities: Vec<crate::spec_mapping::sdk::InferredCapability>,
+    pub inferred_capabilities: Vec<studio_kit_ports::spec_reading::InferredCapability>,
     /// Digest of the content last classified/validated, so the caller can tell
     /// a stale verdict from a current one after a re-sync.
     pub content_sha: String,

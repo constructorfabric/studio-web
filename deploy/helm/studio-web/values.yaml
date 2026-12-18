@@ -175,9 +175,15 @@ backend:
   # STUDIO_EDITION / STUDIO_KITS_ENABLED / STUDIO_KITS_DISABLED, which
   # config/k8s.yaml reads as `vendor.studio.kits`. A slug no kit has, or an
   # edition the build does not know, stops the boot.
-  #   edition:  `studio` (default) or `glasshouse`: the kits of that edition
-  #   enabled:  `all` (every kit of the edition), `none`, or a list of slugs
-  #   disabled: kit slugs taken out of `enabled` (default: none)
+  #   edition:  `studio` (default) or `glasshouse`. The edition's file in the
+  #             image (studio-backend/editions/<edition>.json) is the single
+  #             source of its kits, each `required`, `default` or `optional`;
+  #             an edition overlay sets nothing but this.
+  #   enabled:  `all` (every kit of the edition, the default), `none`, or a
+  #             list narrowing the edition to those kits; a kit outside the
+  #             edition stops the boot (add it to the edition's file instead)
+  #   disabled: `default` or `optional` kits switched off (default: none); a
+  #             `required` kit stops the boot
   # e.g. `disabled: [org-reports, gears-matcher]`.
   kits:
     edition: studio

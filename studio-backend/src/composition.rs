@@ -29,17 +29,15 @@
 //!       disabled: []        # slugs taken out of `enabled`
 //! ```
 //!
-//! An **edition** is a set of kits: each built-in kit names the editions it
-//! runs in (`editions` in its `kit.json`; none named is `studio`). `all` means
-//! every kit of the deployment's edition. A list in `enabled` names kits of any
-//! edition, so a deployment can add one kit from another edition on purpose.
-//! Every kit that predates editions is `studio`'s, so a deployment that does
-//! not name an edition runs exactly what it ran before.
-//!
-//! Both take a YAML list or one comma-separated string, so an environment
-//! variable can carry them (`${STUDIO_KITS_DISABLED:-}`). A slug no kit has
-//! fails the start: a typo must not leave a kit running that was meant off.
-//! Switching a kit on or off needs a restart, not a rebuild.
+//! An **edition** is a set of kits, and its file is the single source of it
+//! (`studio-backend/editions/<edition>.json`, [`editions`], #1222): each
+//! built-in kit of the edition on one level, `required`, `default` or
+//! `optional`. A built-in kit the file does not list is not part of the
+//! edition and does not run. `all` means every kit of the deployment's
+//! edition; `none` no kit (only possible where the edition requires none); a
+//! list narrows the edition to those kits, and a slug outside the edition
+//! fails the start (add it to the edition's file instead). `disabled` takes a
+//! `default` or `optional` kit out; a `required` one fails the start.
 //!
 //! Which kits are linked is the build's: each kit crate studio-backend's
 //! `Cargo.toml` depends on (a path under `kits/`, or a git dependency pinned
@@ -71,12 +69,15 @@ pub const EDITION_GLASSHOUSE: &str = "glasshouse";
 /// Every edition this binary knows.
 pub const EDITIONS: [&str; 2] = [EDITION_STUDIO, EDITION_GLASSHOUSE];
 
-// What each edition requires (#1222): `editions/<edition>.json`.
+// Each edition's kit set (#1222): `editions/<edition>.json`.
 #[path = "composition_editions.rs"]
 mod editions;
+pub use editions::{
+    KitLevel, edition_manifest, guaranteed, is_opt_in, legacy_kit_fields, required_by_edition,
+    required_kit, required_kits_of,
+};
 #[cfg(test)]
-pub use editions::required_kits_for_test;
-pub use editions::{required_by_edition, required_kit, required_kits_of};
+pub use editions::{edition_kits, kit_editions, required_kits_for_test};
 
 /// Which kits run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,19 +162,6 @@ fn linked_kits() -> &'static BTreeSet<String> {
     LINKED.get_or_init(known_kits)
 }
 
-/// The editions kit `slug` runs in.
-pub fn kit_editions(slug: &str) -> Vec<String> {
-    crate::kit_registry::builtin_editions(slug)
-}
-
-/// The kits of `edition`, sorted.
-pub fn edition_kits(edition: &str) -> BTreeSet<String> {
-    known_kits()
-        .into_iter()
-        .filter(|k| kit_editions(k).iter().any(|e| e == edition))
-        .collect()
-}
-
 /// `vendor.studio.kits`, read; no section is the default setting.
 fn setting_of(section: Option<&Value>) -> Result<KitsSetting> {
     match section.and_then(|s| s.get("kits")) {
@@ -228,12 +216,26 @@ fn from_vendor_outside(section: Option<&Value>, outside: &[String]) -> Result<Co
         }
         Ok(())
     };
+    // The edition's file is read and checked before anything is chosen.
+    let manifest = editions::edition_manifest(&edition).map_err(|e| anyhow::anyhow!(e))?;
+    let of_edition = manifest.slugs();
     let enabled: BTreeSet<String> = match setting.enabled.as_ref().map(Slugs::items) {
-        None => edition_kits(&edition),
-        Some(items) if items.len() == 1 && items[0] == "all" => edition_kits(&edition),
+        None => of_edition.clone(),
+        Some(items) if items.is_empty() => of_edition.clone(),
+        Some(items) if items.len() == 1 && items[0] == "all" => of_edition.clone(),
         Some(items) if items.len() == 1 && items[0] == "none" => BTreeSet::new(),
         Some(items) => {
             check("enabled", &items)?;
+            // The edition decides which kits it has; a deployment only
+            // narrows it (#1222).
+            let foreign: Vec<&String> = items.iter().filter(|k| !of_edition.contains(*k)).collect();
+            if !foreign.is_empty() {
+                bail!(
+                    "vendor.{VENDOR}.kits.enabled names kits the {edition} edition does not have: \
+                     {foreign:?}; a deployment narrows its edition's kit set, it does not add to \
+                     it (editions/{edition}.json lists the kits: {of_edition:?})"
+                );
+            }
             items.into_iter().collect()
         }
     };
@@ -243,6 +245,17 @@ fn from_vendor_outside(section: Option<&Value>, outside: &[String]) -> Result<Co
         .map(Slugs::items)
         .unwrap_or_default();
     check("disabled", &disabled)?;
+    let required_off: Vec<&String> = disabled
+        .iter()
+        .filter(|k| manifest.level_of(k) == Some(KitLevel::Required))
+        .collect();
+    if !required_off.is_empty() {
+        bail!(
+            "vendor.{VENDOR}.kits.disabled names kits the {edition} edition requires: \
+             {required_off:?} (editions/{edition}.json); a required kit cannot be switched off: \
+             deploy another edition"
+        );
+    }
     // A linked kit built for other Studio versions (its `kit.json` `studio`,
     // #1200) does not run, whatever the setting names: it stays dormant.
     let on: BTreeSet<String> = enabled
@@ -281,6 +294,15 @@ pub fn configure(config: &toolkit::bootstrap::AppConfig) -> Result<()> {
     let edition = edition_from_vendor(section)?;
     let composition = from_vendor(section)?;
     let off = composition.off();
+    for (kit, fields) in legacy_kit_fields() {
+        tracing::warn!(
+            kit,
+            fields = ?fields,
+            "kits: a built-in kit's kit.json says `editions` or `opt_in`, which no longer \
+             count: the edition's file (editions/<edition>.json) owns the kit set; drop them from \
+             the kit"
+        );
+    }
     let outside = crate::kit_registry::builtin_outside_studio_range();
     if !outside.is_empty() {
         tracing::warn!(
@@ -442,7 +464,7 @@ pub fn stands_down(gear: &str) -> bool {
 // A kit's own crate asks through its port (`studio_kit_ports::composition`),
 // and this module answers it: the same answer, a test's override included.
 inventory::submit! {
-    studio_kit_ports::composition::Composition { gear_on, stands_down, kit_on }
+    studio_kit_ports::composition::Composition { gear_on, stands_down, kit_on, guaranteed }
 }
 
 /// Whether a contribution to a core port registered by `gear` counts.
