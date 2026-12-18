@@ -1,7 +1,8 @@
 /**
- * What Organization › Vendor snapshots and Project › Shared with read and
- * write, through the gateway (`/cf`) with every gear named in its path: the
- * snapshots (studio-vendor-code), the run that publishes one (studio-tasks),
+ * What Organization › Vendor snapshots, Project › Shared with and the
+ * company's "Invitations from vendors" block read and write, through the
+ * gateway (`/cf`) with every gear named in its path: the snapshots and the
+ * shares (studio-vendor-code), the run that publishes one (studio-tasks),
  * the organizations the caller sees (account-management, studio-user), their
  * Git connections and repositories (studio-connector), and a vendor's
  * project's repositories (its `project.config` in account-management). The
@@ -34,12 +35,15 @@ import {
   type Tenant,
 } from '@constructor-studio/mfe-shared';
 import type {
+  AcceptShareBody,
   MembershipList,
+  ProjectShare,
   ProjectShareList,
   PublishSnapshotBody,
   ShareProjectAccepted,
   ShareProjectBody,
   SharePlan,
+  ShareWorkspacePlan,
   SnapshotAccepted,
   VendorSnapshotList,
 } from './types';
@@ -81,6 +85,42 @@ export function sharePlanPath({ projectId, companyId }: { projectId: string; com
   return `/studio-vendor-code/v1/share-plan?${new URLSearchParams({
     project_id: projectId,
     company_organization_id: companyId,
+  }).toString()}`;
+}
+
+/**
+ * The shares a company organization received (ADR-0086 §5): its invitations
+ * and the shares it answered, newest first, at most 200. Its owners' only
+ * (403 `NOT_AN_OWNER` for anybody else).
+ */
+export function invitationsPath({ organizationId }: { organizationId: string }): string {
+  return `/studio-vendor-code/v1/share-invitations?${new URLSearchParams({
+    organization_id: organizationId,
+    limit: '200',
+  }).toString()}`;
+}
+
+/** An owner of the company organization accepts or declines a share. */
+export type ShareAnswer = 'accept' | 'decline';
+
+export function answerPath({
+  shareId,
+  organizationId,
+  answer,
+}: {
+  shareId: string;
+  organizationId: string;
+  answer: ShareAnswer;
+}): string {
+  return `/studio-vendor-code/v1/shares/${encodeURIComponent(shareId)}/${answer}?${new URLSearchParams({
+    organization_id: organizationId,
+  }).toString()}`;
+}
+
+/** Where an invitation's company project would go if accepted now (ADR-0086 Amendment 3). */
+export function shareWorkspacePath({ shareId, organizationId }: { shareId: string; organizationId: string }): string {
+  return `/studio-vendor-code/v1/shares/${encodeURIComponent(shareId)}/workspace?${new URLSearchParams({
+    organization_id: organizationId,
   }).toString()}`;
 }
 
@@ -173,6 +213,36 @@ export class VendorCodeApiService extends BaseApiService {
     'POST',
     PROJECT_SHARES_PATH
   );
+
+  /** The shares the company organization received, each answered or waiting. Read with `staleTime: 0`. */
+  readonly invitations = this.protocol(RestEndpointProtocol).queryWith<ProjectShareList, { organizationId: string }>(
+    invitationsPath
+  );
+
+  /**
+   * Where an invitation's company project would go if accepted now: the
+   * vendor's workspace when the company has one, and the company's
+   * workspaces (`project_share_workspace`). Read with `staleTime: 0`.
+   */
+  readonly shareWorkspace = this.protocol(RestEndpointProtocol).queryWith<
+    ShareWorkspacePlan,
+    { shareId: string; organizationId: string }
+  >(shareWorkspacePath);
+
+  /**
+   * Accept or decline a share, as an owner of the company organization: the
+   * same call as the `project_share_accept` and `project_share_decline` MCP
+   * tools. An accept may say where the company's project goes
+   * ({@link AcceptShareBody}); without it, the vendor's workspace. The answer
+   * is the share as the company sees it, with the accept's `workspace` and
+   * `project_error`.
+   */
+  answerShare(params: { shareId: string; organizationId: string; answer: ShareAnswer }) {
+    return this.protocol(RestEndpointProtocol).mutation<ProjectShare, AcceptShareBody | void>(
+      'POST',
+      answerPath(params)
+    );
+  }
 
   /** The organizations the caller is a member of. */
   readonly memberships = this.protocol(RestEndpointProtocol).query<MembershipList>('/studio-user/v1/me/memberships');

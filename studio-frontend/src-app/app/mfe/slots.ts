@@ -39,9 +39,15 @@
  * | `screen.toolbar.actions` | the end of the level's tab row | an action button for the level or one screen |
  * | `screen.panels` | above the screen, for the screen it names | a panel on Project › Overview |
  *
- * Overview and Inbox also expose named anchors inside their screen. The host
- * mounts the slot domain into each anchor while keeping ownership of the
- * lifecycle and contribution visibility.
+ * Overview, Inbox and a workspace's Projects also expose named anchors inside
+ * their screen. The host mounts the slot domain into each anchor while keeping
+ * ownership of the lifecycle and contribution visibility:
+ *
+ * | Slot | Where |
+ * |---|---|
+ * | `organization.overview.content` | Organization › Overview, after its tiles |
+ * | `organization.inbox.content` | the Inbox, above its list |
+ * | `workspace.projects.content` | a workspace's Projects, above the project list (a block about projects not in the list yet, such as an invitation to answer) |
  *
  * Project › Overview is laid out like a repository's home page: a wide main
  * column and a narrow sidebar. Where a kit's block goes is the slot its
@@ -76,6 +82,7 @@ export const SHELL_SLOTS = {
   projectOverviewSide: { name: 'project.overview.side', domainId: slotDomain('project_overview_side') },
   organizationOverviewContent: { name: 'organization.overview.content', domainId: slotDomain('organization_overview_content') },
   organizationInboxContent: { name: 'organization.inbox.content', domainId: slotDomain('organization_inbox_content') },
+  workspaceProjectsContent: { name: 'workspace.projects.content', domainId: slotDomain('workspace_projects_content') },
 } as const;
 
 export type ShellSlot = (typeof SHELL_SLOTS)[keyof typeof SHELL_SLOTS];

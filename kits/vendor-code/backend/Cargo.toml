@@ -35,7 +35,9 @@ utoipa = "5"
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 
 account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
+gts = "0.17.3"
 toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }

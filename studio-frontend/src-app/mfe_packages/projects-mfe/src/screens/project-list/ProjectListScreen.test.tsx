@@ -96,3 +96,26 @@ describe('the projects list states', () => {
     expect(screen.getByTestId('grid')).toBeTruthy();
   });
 });
+
+describe("the kits' place on the projects list", () => {
+  const anchor = () => document.querySelector('[data-project-list] [data-kit-content-anchor="workspace.projects.content"]');
+
+  it('offers the workspace.projects.content slot above the grid', () => {
+    render(<ProjectListScreen />);
+
+    const list = document.querySelector('[data-project-list]');
+    expect(anchor()).not.toBeNull();
+    expect(list?.firstElementChild).toBe(anchor());
+  });
+
+  it('keeps the slot while the projects are read or the read failed', () => {
+    scope.current = { ...scope.current, loading: true };
+    const { unmount } = render(<ProjectListScreen />);
+    expect(anchor()).not.toBeNull();
+    unmount();
+
+    scope.current = { ...scope.current, loading: false, failed: true };
+    render(<ProjectListScreen />);
+    expect(anchor()).not.toBeNull();
+  });
+});

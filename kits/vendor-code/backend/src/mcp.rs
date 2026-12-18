@@ -64,6 +64,18 @@ fn one() -> Value {
     )
 }
 
+fn accept() -> Value {
+    object(
+        json!({
+            "share_id": { "type": "string", "description": SHARE },
+            "organization_id": { "type": "string", "description": ORG },
+            "workspace_id": { "type": "string", "description": "Put the company's project in this workspace of the company (one of project_share_workspace's `workspaces`) instead of the vendor's." },
+            "workspace_name": { "type": "string", "description": "Put it in the company's workspace of this name, made and marked as the vendor's when there is none. Not with workspace_id." }
+        }),
+        &["share_id"],
+    )
+}
+
 fn select() -> Value {
     object(
         json!({
@@ -256,10 +268,29 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Get("/studio-vendor-code/v1/share-invitations"),
         },
         Tool {
+            name: "project_share_workspace",
+            description: "Where a vendor share's company project would go if accepted now \
+                (ADR-0086 Amendment 3): the vendor's workspace in the company when it has one \
+                (`workspace`, found by the vendor's mark, else by the default name), the name a \
+                new one gets (`default_name`, `<vendor> — projects`) and the company's \
+                `workspaces`. Its owners' only. Read it before project_share_accept and say \
+                where the project goes.",
+            input_schema: one,
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-vendor-code/v1/shares/{share_id}/workspace"),
+        },
+        Tool {
             name: "project_share_accept",
             description: "Accept a vendor's project share, as an owner of the company \
-                organization (refused NOT_AN_OWNER otherwise).",
-            input_schema: one,
+                organization (refused NOT_AN_OWNER otherwise). The company's \"Work on vendor \
+                code\" project goes to the vendor's workspace in the company, made as \
+                `<vendor> — projects` when there is none (project_share_workspace says which); \
+                pass workspace_id for another workspace of the company, or workspace_name for \
+                one by that name. The answer says the `workspace` (and whether it was \
+                `created`), `linked_project_id` once the project is asked for, and \
+                `project_error` when it could not be made now.",
+            input_schema: accept,
             effect: Effect::Write,
             experimental: true,
             run: Run::Post {
@@ -337,6 +368,23 @@ mod tests {
         assert_eq!(r.body["repositories"][0]["name"], "storefront");
         assert_eq!(r.body["private"], false);
         assert!(r.query.is_empty());
+        let r = request_of(
+            &all,
+            "project_share_accept",
+            json!({ "share_id": "s1", "organization_id": "o1", "workspace_name": "Acme — projects" }),
+        );
+        assert_eq!(r.method, Method::Post);
+        assert_eq!(r.path, "/studio-vendor-code/v1/shares/s1/accept");
+        assert_eq!(r.query, [("organization_id".to_owned(), "o1".to_owned())]);
+        assert_eq!(r.body["workspace_name"], "Acme — projects");
+        let r = request_of(
+            &all,
+            "project_share_workspace",
+            json!({ "share_id": "s1", "organization_id": "o1" }),
+        );
+        assert_eq!(r.method, Method::Get);
+        assert_eq!(r.path, "/studio-vendor-code/v1/shares/s1/workspace");
+        assert_eq!(r.query, [("organization_id".to_owned(), "o1".to_owned())]);
         for t in &all {
             assert!(t.name.starts_with("project_share_"), "{}", t.name);
             if t.effect != Effect::Read {
