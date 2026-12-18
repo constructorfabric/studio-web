@@ -545,7 +545,8 @@ person does not have to re-measure it.
 
 `browser-app`'s `bundle` script builds with `theia build --mode production`.
 In this app's esbuild configuration that flag is precisely `minify: true` and
-no source maps (`gen-esbuild.browser.mjs:30-32`) — there is no separate
+no source maps (`browser-app/gen-esbuild.browser.mjs`, which `theia build`
+generates: `minify = production`, `sourcemap = production ? false : 'linked'`) — there is no separate
 optimizer to configure. It used to build `--mode development`, which arrived
 with the initial import of the image rather than from a decision. Both modes
 built from the same inputs:

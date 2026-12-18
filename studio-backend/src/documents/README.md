@@ -21,7 +21,7 @@ This README is what you need to work in the directory.
 - `config.analyze_on_sync` (default `true`) has a source sync queue Spec
   Quality over the documents it found new or changed;
   `config.analyze_on_sync_max_documents` (default `50`) caps one sync. Neither
-  does anything while [`../spec_quality`](../spec_quality) has no key.
+  does anything while studio-spec-quality ([`kits/project-specs/backend`](../../../kits/project-specs/backend)) has no key.
 - Storage has the same shape as [`../credstore_pg`](../credstore_pg); tenant
   access is authorized through account-management, as
   [`../kit_registry`](../kit_registry) does for its project routes.

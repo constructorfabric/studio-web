@@ -2322,7 +2322,7 @@ wherever either kit runs; the plan and the findings ask for Spec mapping.
 
 ## 4. Additional context
 
-[`docs/kit-registry-prototype.md`](../kit-registry-prototype.md) is the
+[`docs/inbox/kit-registry-prototype.md`](../inbox/kit-registry-prototype.md) is the
 prototype slice: the user flow in `studio-frontend`, the installation
 boundary inside the session, and how the session image pins `cfs`.
 

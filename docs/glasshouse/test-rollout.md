@@ -272,4 +272,4 @@ administrator runs that step there.
    worker). Raising `studio-test`'s max to 8 CPU / 16Gi is needed only if IDE
    sessions should compile (the Rust session image), which this demo does not.
 
-[deploy-without-github]: ../../deploy/DEPLOY_STEPS.md
+[deploy-without-github]: ../deploy/editions.md#by-hand

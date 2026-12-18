@@ -56,7 +56,7 @@ plugin cannot claim this; a hosted IDE without the tenant model cannot either.
 ## Capabilities and Constraints
 
 - **Terminology, and where the UI and the platform disagree on purpose.** Concept v2
-  (`docs/concept-v2-project-is-the-unit.md`, status: exploration, not accepted) says
+  (`docs/inbox/concept-v2-project-is-the-unit.md`, status: exploration, not accepted) says
   *project* at two granularities — a **root project** (AM tenant of type `workspace`) and
   the **nested projects** inside it. Wire words are deliberately untouched:
   `tenant_type: workspace`, `workspace_id`, `.cf-workspace.toml`, and the frontend type
@@ -108,7 +108,7 @@ stock Theia.
 
 Real: the running system (compose brings up Postgres, Keycloak, backend, portal 8080,
 prototype 8081, API docs at 8090/cf/docs), the ADR set in `docs/adr/`, the domain model
-in `domain-model/`, the deploy contract in `deploy/PIPELINES.md`, and a working Theia
+in `studio-backend/src/domain_model/`, the deploy contract in `deploy/PIPELINES.md`, and a working Theia
 image published to ghcr.
 
 Absent — must not be fabricated: no customers, testimonials, case studies, press,

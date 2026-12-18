@@ -19,12 +19,12 @@ Open **http://localhost:5173**. The host faces the shared `dev` stand — sign i
 with GitHub; `STUDIO_STAND=local npm run dev:all` faces the compose stack
 instead (see [`docs/stands.md`](docs/stands.md)). The host shell boots, fetches the MFE manifest,
 and the left menu fills in with screens contributed by whatever MFE packages
-are present under `src-app/mfe_packages/`. This guide assumes the
-[`frontx-template-mfe`](.frontx/ai/@gears-frontx/frontx-template-mfe/workflows/add-mfe-package-workflow.md) packages have been added —
-`demo-mfe` `:3001`, `_blank-mfe` `:3099`, widget fixtures `:3201` / `:3202` —
-a shell-only seed has none yet: the menu stays empty and
-`generate:mfe-manifests` writes an empty manifest set, both expected until
-you add some.
+are present: the portal's own under `src-app/mfe_packages/` (with
+`_blank-mfe`, the copy-from scaffold of
+[`frontx-template-mfe`](.frontx/ai/@gears-frontx/frontx-template-mfe/workflows/add-mfe-package-workflow.md))
+and each kit's under `../kits/<slug>/mfe`. A shell-only seed of the template has
+none yet: the menu stays empty and `generate:mfe-manifests` writes an empty
+manifest set, both expected until you add some.
 
 > First paint may briefly show an empty menu — the MFE system registers screens
 > asynchronously after the manifest loads, then the menu populates.
@@ -40,10 +40,9 @@ src-app/
 │   ├── mfe/                  # bootstrap.ts + generated-mfe-manifests.json
 │   ├── themes/               # Themes: appearance, --font-sans, Dracula overrides
 │   └── globals.css           # Tailwind entry; imports ui-kit theme.css
-└── mfe_packages/             # Microfrontends (from `frontx-template-mfe`; empty in a shell-only seed)
-    ├── demo-mfe/             # Hello World, Profile, Theme, UIKit, Widgets Host
-    ├── _blank-mfe/           # Minimal MFE — copy this to start a new one
-    └── widgets-fixture-a|b/  # Widgets that mount into demo-mfe's widgets domain
+└── mfe_packages/             # The portal's microfrontends (empty in a shell-only seed)
+    ├── projects-mfe/ …       # One package per area: projects, people, admin, kits, …
+    └── _blank-mfe/           # Minimal MFE — copy this to start a new one
 src/                          # Shared solution lib (api, build, gts)
 ```
 
@@ -64,7 +63,9 @@ You extend the app by adding screens/MFEs, not by editing a central registry.
 
 ## Create a screen
 
-Add a screen to an existing MFE (e.g. `src-app/mfe_packages/demo-mfe`):
+Add a screen to an existing MFE. [`examples/kits/hello-kit`](examples/kits/hello-kit)
+is a small worked one: its screen (`src/HelloScreen.tsx`), lifecycle
+(`src/lifecycle.tsx`), `mfe.json` and `vite.config.ts` are the four steps below.
 
 1. **Write the screen component**
    ```tsx
@@ -231,8 +232,8 @@ npm run test:unit         # unit tests (package + app + workspace MFEs)
 
 ## Getting help
 
-- `src-app/mfe_packages/demo-mfe/` — a worked reference for screens, the bridge,
-  theming, and the widgets host.
+- [`examples/kits/hello-kit/`](examples/kits/hello-kit/) — a worked reference for a
+  screen, its lifecycle and the bridge, and contributions into the shell's slots.
 - `src-app/app/mfe/bootstrap.ts` and `layout/Menu.tsx` — how MFEs register and
   the menu is built.
 - Refer to `@gears-frontx/react` types for the hook and provider APIs.

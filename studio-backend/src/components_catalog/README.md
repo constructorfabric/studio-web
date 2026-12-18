@@ -40,7 +40,8 @@ This README is what you need to work in the directory.
   mapping kit's crate ([`kits/spec-mapping/backend`](../../../kits/spec-mapping/backend))
   reads the components through (`ComponentCatalog`, the ports' `catalogue`);
   activity comes from
-  [`../insight`](../insight)'s `port::ComponentDelivery`.
+  Insight ([`kits/insight/backend`](../../../kits/insight/backend)) through the ports'
+  `delivery::ComponentDelivery`.
 
 ## Where the rules are
 

@@ -209,7 +209,7 @@ stands aside rather than fight a plugin.
 ## Checking it
 
 The checks are 5g–5k in
-[verifying-the-collaboration-work.md](verifying-the-collaboration-work.md).
+[verifying-the-collaboration-work.md](inbox/verifying-the-collaboration-work.md).
 Unit tests:
 
 - `document-share-service.test.ts` (real git, a bare remote; the pull-request
