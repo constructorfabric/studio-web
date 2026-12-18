@@ -136,7 +136,7 @@ list-envelope	GET /studio-user/v1/organizations/{org_id}/invitations
 list-envelope	GET /studio-user/v1/users/{user_id}/memberships
 list-envelope	POST /studio-artifact-ingest/v1/search
 
-# --- op-id-verb (33) ---------------------------------------------------
+# --- op-id-verb (32) ---------------------------------------------------
 # Rule A2. The operation_id does not start with a verb from the closed
 # list. Two kinds: a synonym of a lifecycle verb (`save`/`set`/`put`/`edit` for
 # update or upsert, `add` for create, `remove` for delete) and a bare noun
@@ -146,7 +146,6 @@ op-id-verb	DELETE /studio-domain-model/v1/types/{id}/fields/{name}
 op-id-verb	DELETE /studio-kits/v1/projects/{project_id}/installations/{kit_slug}
 op-id-verb	GET /studio-spec-quality/v1/health
 op-id-verb	GET /studio-spec-quality/v1/status
-op-id-verb	GET /studio-artifact-ingest/v1/repo-files
 op-id-verb	GET /studio-documents/v1/workspaces/{workspace_id}/projects/{project_id}/stage-status
 op-id-verb	GET /studio-domain-model/v1/model/graph
 op-id-verb	GET /studio-domain-model/v1/objects/graph

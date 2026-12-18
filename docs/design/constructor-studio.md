@@ -524,7 +524,7 @@ A repository's meaning is spread over the provider API and the checkout; one typ
 
 ##### Responsibility scope
 
-`studio-backend/src/artifact_ingest/`: sync issues, pull requests and files into `gts.cf.studio.artifact.*` nodes with deterministic ids; serve `/studio-artifact-ingest/v1/{nodes,edges,files,repo-files,activity,source-activity,quality,search,sync,reconcile}`; a sync is polled as a `studio-tasks` run. Keeps the `studio_artifact_index` mirror of the graph for scoped listings. Files come from the session checkout, an opt-in shallow clone, or the connector tree API, in that order.
+`studio-backend/src/artifact_ingest/`: sync issues, pull requests and files into `gts.cf.studio.artifact.*` nodes with deterministic ids; serve `/studio-artifact-ingest/v1/{nodes,edges,files,activity,source-activity,quality,search,sync,reconcile}`; a sync is polled as a `studio-tasks` run. Keeps the `studio_artifact_index` mirror of the graph for scoped listings. Files come from the session checkout, an opt-in shallow clone, or the connector tree API, in that order.
 
 ##### Responsibility boundaries
 
