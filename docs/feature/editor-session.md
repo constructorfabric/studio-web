@@ -104,7 +104,9 @@ and each changes the code:
   stands (a local Docker backend answers on another port, so on another
   origin). #323 kept it that way — no `sandbox`, for the reasons in the
   contract's §6 (`docs/theia-bridge-contract-v1.md`, Trust); a separate origin
-  for `/studio/` is the step if the boundary has to hold.
+  for `/studio/` is the step if the boundary has to hold. ADR-0093 (proposed)
+  would mount the IDE in the portal's own document instead, which needs the
+  one origin for as long as it is on.
 - **Leaving the editor does not stop the session.** Stopping is the backend's
   (`session.reap`). Unsaved buffers are still lost when the frame unmounts;
   that is #582, not this feature's.
@@ -171,7 +173,7 @@ Actor ids are defined in the [PRD](../prd/constructor-studio.md); a gear taking 
 - **Feature**: [The editor's bridge](editor-bridge.md) — the IDE's answer ends the launching state (#323)
 - **Feature**: [Create a project](project-create.md) — where the sources are written
 - **Feature**: [Project artifacts](project-artifacts.md) — the same sources and connections, resolved for the import
-- **ADR**: [ADR-0003 — Theia sessions](../adr/0003-theia-sessions.md), [ADR-0010 — a project is an AM tenant](../adr/0010-projects-are-am-tenants.md), [ADR-0021 — an MFE entry may be a frame](../adr/0021-an-mfe-entry-may-be-a-frame.md), [ADR-0026 — studio-events](../adr/0026-studio-events-push-channel.md), [ADR-0030 — a shared session is many people, each as themselves](../adr/0030-a-shared-session-is-many-people-each-as-themselves.md)
+- **ADR**: [ADR-0003 — Theia sessions](../adr/0003-theia-sessions.md), [ADR-0010 — a project is an AM tenant](../adr/0010-projects-are-am-tenants.md), [ADR-0021 — an MFE entry may be a frame](../adr/0021-an-mfe-entry-may-be-a-frame.md), [ADR-0026 — studio-events](../adr/0026-studio-events-push-channel.md), [ADR-0030 — a shared session is many people, each as themselves](../adr/0030-a-shared-session-is-many-people-each-as-themselves.md), [ADR-0093 — the IDE is a micro-frontend in the portal's document (proposed)](../adr/0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md) — the session's IDE in the portal's document, kept while the document lives
 - **Issues**: #322 (this), #310 (the editor epic), #323 (the editor's bridge), #582 (unsaved edits on leaving the editor)
 - **Dependencies**: studio-session (`/cf/studio-session/v1`, and its readiness probe in `studio-backend/src/studio_session/`), studio-tasks (`/cf/studio-tasks/v1`), studio-events (`/cf/studio-events/v1`), account-management (`/cf/account-management/v1`), studio-connector (`/cf/studio-connector/v1`)
 
