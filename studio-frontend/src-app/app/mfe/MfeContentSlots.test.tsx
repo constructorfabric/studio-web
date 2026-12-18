@@ -62,3 +62,21 @@ it("mounts each of the Overview's placements into its own anchor: lead, content 
 
   await act(() => screenRoot.unmount());
 });
+
+it("mounts the workspace Projects list's slot into its anchor", async () => {
+  function Host() {
+    const screens = useRef<HTMLDivElement>(null);
+    return <div ref={screens} data-testid="projects"><MfeContentSlots screens={screens} /></div>;
+  }
+
+  const { getByTestId } = render(<Host />);
+  const element = document.createElement('div');
+  getByTestId('projects').append(element);
+  const shadow = element.attachShadow({ mode: 'open' });
+  const screenRoot = createRoot(shadow);
+
+  await act(() => screenRoot.render(<section><KitContentSlot name="workspace.projects.content" /></section>));
+  expect(shadow.querySelector('section [data-kit-content-anchor]')?.textContent).toBe('workspace.projects.content contribution');
+
+  await act(() => screenRoot.unmount());
+});
