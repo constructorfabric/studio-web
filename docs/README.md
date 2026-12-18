@@ -104,8 +104,9 @@ not maintained.
 - [deploy-k8s-cicd.md](deploy-k8s-cicd.md) — an earlier Kubernetes and CI/CD proposal; the current procedure is [`deploy/README.md`](../deploy/README.md) and [`deploy/PIPELINES.md`](../deploy/PIPELINES.md).
 - [verifying-the-collaboration-work.md](verifying-the-collaboration-work.md) — how to check the collaborative editing work end to end.
 
-Elsewhere in the repository, the READMEs (the root, `studio-backend/`, each gear
-under `studio-backend/src/`, `theia/` and its packages, `deploy/`, `keycloak/`),
+Elsewhere in the repository, the READMEs (the root, `studio-backend/`, each core
+gear under `studio-backend/src/`, each kit's crate under `kits/<kit>/backend/`,
+`theia/` and its packages, `deploy/`, `keycloak/`),
 `studio-backend/docs/` (the API contract, its baseline, the GTS type inventory
 and the backend architecture diagram, all read by tests or tools),
 `studio-frontend/docs/`, `PRODUCT.md` and `TASKS.md` are likewise not

@@ -4,15 +4,15 @@ Where an organization's products run.
 
 The decision — why environments are the organization's, why a deploy runs on
 the server, what a record of it holds — is
-[ADR-0043](../../../docs/adr/0043-an-organization-deploys-products-to-its-environments.md);
+[ADR-0043](../../../../docs/adr/0043-an-organization-deploys-products-to-its-environments.md);
 how a product's images and chart reach it through the organization's registry
-is [ADR-0048](../../../docs/adr/0048-a-product-ships-as-images-and-a-chart-in-the-organizations-registry.md);
+is [ADR-0048](../../../../docs/adr/0048-a-product-ships-as-images-and-a-chart-in-the-organizations-registry.md);
 previews are
-[ADR-0055](../../../docs/adr/0055-a-build-is-previewed-in-a-namespace-of-its-own-that-expires.md);
+[ADR-0055](../../../../docs/adr/0055-a-build-is-previewed-in-a-namespace-of-its-own-that-expires.md);
 what keeps a project's build, images and namespaces its own -- the builder by
 digest, push and pull apart, project paths, image records, recorded
 namespaces, the build namespace, the build plan, the IdP preflight -- is
-[ADR-0062](../../../docs/adr/0062-a-projects-build-and-its-images-are-its-own-not-the-platforms.md).
+[ADR-0062](../../../../docs/adr/0062-a-projects-build-and-its-images-are-its-own-not-the-platforms.md).
 This README is what you need to work in the directory.
 
 ## REST
@@ -243,7 +243,7 @@ labelled.
 
 ## A build derived from the repositories
 
-`build_recipe.rs`, [ADR-0089](../../../docs/adr/0089-a-projects-build-is-derived-from-its-repositories.md).
+`build_recipe.rs`, [ADR-0089](../../../../docs/adr/0089-a-projects-build-is-derived-from-its-repositories.md).
 `GET /build-setup?project_id=` (member) reads every source's checkout at its
 synced commit (`wanted`: manifests, Dockerfiles, charts, compose files, CI
 pipelines, at most 300 files a repository) and answers the **build plan**:

@@ -17,8 +17,9 @@
  * leaves its readers on a 404 that no review notices. So are `ADR-NNNN`
  * citations: Studio's Open questions list one to a record that does not exist
  * as a problem that stops a build. Both checks also cover the Markdown Studio
- * reads outside docs/ (the root's, deploy/'s, keycloak/'s), where a dead link
- * turns up in the same list.
+ * reads outside docs/ (the root's, deploy/'s, keycloak/'s, and the READMEs
+ * beside the code in kits/, studio-backend/src/, theia/ and
+ * studio-frontend/docs/), where a dead link turns up in the same list.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -57,13 +58,32 @@ const ADR_CITATION = /\bADR[- ]0*(\d{1,4})\b/g;
  */
 const ADRS_NOT_ON_MAIN = new Map([[17, 'docs/adr/README.md: "ADR-0017 is not on `main`"']]);
 
-/** Markdown outside docs/ that Studio reads as documentation: links and ADR citations only. */
-const OTHER_DOCS = ['.', 'deploy', 'keycloak'];
+/**
+ * Markdown outside docs/ that Studio reads as documentation: links and ADR
+ * citations only. The READMEs beside the code (a gear's, a kit's, an IDE
+ * package's) are where a moved module leaves its readers first.
+ */
+const OTHER_DOCS = ['.', 'deploy', 'keycloak', 'kits', 'studio-backend/src', 'theia', 'studio-frontend/docs'];
+
+/**
+ * Trees under those that are not documentation: installed and downloaded
+ * code, build output, and Markdown that is data — the templates a new spec is
+ * written from, test fixtures — whose links are written for wherever it ends
+ * up, not for this repository.
+ */
+const NOT_DOCS = new Set(['node_modules', '.git', 'target', 'dist', 'lib']);
+const NOT_DOCS_PATHS = [
+  'studio-backend/src/documents/templates',
+  'theia/plugins',
+  'theia/product-ext/test/fixtures',
+  'gears-matcher/tests/fixtures',
+].map((path) => join(path));
 
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    return statSync(path).isDirectory() ? walk(path) : path.endsWith('.md') ? [path] : [];
+    if (!statSync(path).isDirectory()) return path.endsWith('.md') ? [path] : [];
+    return NOT_DOCS.has(name) || NOT_DOCS_PATHS.includes(path) ? [] : walk(path);
   });
 }
 

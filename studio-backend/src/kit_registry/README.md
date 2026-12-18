@@ -21,7 +21,7 @@ This README is what you need to work in the directory.
   from that kit's own repository: the installer installs by slug.
 - Materialize, reconcile and the repository list call the project's session
   through the core's IDE port (`ide_bridge.rs`, filled by
-  [`../studio_theia`](../studio_theia)), so they need a backend built
+  [`kits/ide/backend`](../../../kits/ide/backend)), so they need a backend built
   with the `theia-bridge` feature and a running session; without either they
   answer 503.
 - A project's installations are one tenant-metadata document,

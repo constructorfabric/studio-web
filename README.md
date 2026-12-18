@@ -79,13 +79,20 @@ The full architecture — gears, storage, interfaces — is in the
 
 ```
 studio-web/
-├── studio-backend/             Rust backend: the Gears host, its config and Studio's gears (`src/`)
+├── studio-backend/             Rust backend: the Gears host, its config and the core gears (`src/`)
+├── kits/                       Built-in kits: each a `kit.json`, its backend crate and, for most, portal screens (`mfe/`)
 ├── studio-frontend/            Portal: FrontX shell, kits and microfrontends, e2e tests
 ├── theia/                      IDE: browser session image, desktop app, Studio extensions
+├── ide-bridge/                 The IDE bridge protocol (`protocol.json`) the backend, portal and IDEs test against
+├── gears-matcher/              Python service: which Gears cover a specification's requirements
 ├── keycloak/                   Keycloak image, "studio" realm, GitHub SSO
 ├── docker/keycloak/            Local TLS certificates for Compose
+├── docker/session-base/        Base image every IDE session image builds on
+├── docker/ide-vscode/          The VS Code (openvscode-server) session image
+├── infra/                      Infra services a product can run beside it, one `service.gdl` each
+├── products/                   A sample product description (`product.gdl`)
 ├── deploy/                     Helm chart, environment values, K8s manifests, runbooks
-├── scripts/                    Local gates, smoke tests, one-off migrations
+├── scripts/                    Local gates and checks, smoke tests, kit packaging, generators
 ├── docs/                       Specifications (PRD, design, features, ADRs) and contracts
 ├── docker-compose.yml          The full local stack, built from this checkout
 └── docker-compose.published.yml  Override: run the images CI published instead

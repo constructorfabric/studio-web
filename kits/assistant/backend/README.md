@@ -33,7 +33,7 @@ This README is what you need to work in the directory.
   for Studio's own calls, and `chat_model` / `chat_path` /
   `developer_message_settings` for the IDE's chat (defaults: Anthropic
   `claude-sonnet-5-5`, then OpenAI `gpt-4.1-mini`).
-- Same shape as [`../spec_quality`](../spec_quality): bytes in, bytes out,
+- Same shape as [`kits/project-specs/backend`](../../project-specs/backend) (studio-spec-quality): bytes in, bytes out,
   upstream status preserved, credential server-side.
 - Every successful `POST` is metered on its way back (`usage_tap.rs`) and
   recorded with the platform's `usage-collector` through the metering port (`crate::metering`)

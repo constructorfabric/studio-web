@@ -954,18 +954,18 @@ Criticality follows `README.md`: without PostgreSQL, gears-rust or an identity p
 | `cpt-studio-fr-ide-session` | `studio-backend/src/studio_session/`; `/studio-session/v1`; `theia/Dockerfile`, `theia/browser-app/`; prototype "Open Studio" launcher and `home` (live sessions) |
 | `cpt-studio-fr-theia-bridge` | `kits/ide/backend/`; `/studio-theia/v1`; `theia/studio/src/node/studio-control-api.ts` |
 | `cpt-studio-fr-ide-product-surface` | `theia/studio/`, `theia/product-ext/`, `theia/drawio-editor/` |
-| `cpt-studio-fr-ide-llm-proxy` | `studio-backend/src/llm_proxy/`; `/studio-llm/v1` |
+| `cpt-studio-fr-ide-llm-proxy` | `kits/assistant/backend/`; `/studio-llm/v1` |
 | `cpt-studio-fr-workspace-ai-chat` | platform `mini_chat`, `api_egress`; prototype `chats` (hidden) |
 | `cpt-studio-fr-document-catalogue` | `studio-backend/src/documents/`; `/studio-documents/v1/{organizations,workspaces}/{id}/{types,stages,capabilities}`; prototype workspace tabs `types` and `process` |
 | `cpt-studio-fr-documents` | `studio-backend/src/documents/`; `/studio-documents/v1/workspaces/{workspace_id}/documents`, `…/projects/{project_id}/stage-status`; prototype project tabs `overview` and `specs` |
 | `cpt-studio-fr-repository-documents` | `studio-backend/src/documents/{classify,validate,intake}.rs`; `/studio-documents/v1/workspaces/{workspace_id}/document-bindings`, `/studio-documents/v1/{spec-rows,spec-pipeline,specs-per-source}`; prototype project tab `specs` |
-| `cpt-studio-fr-spec-quality` | `studio-backend/src/spec_quality/`; `/studio-spec-quality/v1`; `studio-frontend-poc/src/spec-quality.tsx` |
+| `cpt-studio-fr-spec-quality` | `kits/project-specs/backend/`; `/studio-spec-quality/v1`; `studio-frontend-poc/src/spec-quality.tsx` |
 | `cpt-studio-fr-artifact-ingest` | `studio-backend/src/artifact_ingest/`, platform `graph_storage`; `/studio-artifact-ingest/v1`; `projects-mfe` project screen; prototype project tabs `artifacts` and `activity`, and the hidden `files` view's repository files |
 | `cpt-studio-fr-domain-model` | `studio-backend/src/domain_model/`; `/studio-domain-model/v1`; prototype `objects` |
 | `cpt-studio-fr-gear-catalogue` | `studio-backend/src/components_catalog/`; `/studio-components-catalog/v1/{components,versions,sync,reference,component-values,component-history,types,field-schemas,profiles,activity}`; prototype `gears` |
 | `cpt-studio-fr-gear-scaffold` | `studio-backend/src/product/{scaffold,skeleton}.rs`; `/studio-product/v1/projects/{project_id}/{gear-repo,create-repo,scaffold}` |
 | `cpt-studio-fr-gearbox-product` | `studio-backend/src/product/` (`gearbox.rs`, `service.rs`); `/studio-product/v1/gearbox`, `/studio-product/v1/projects/{project_id}/product`, `/studio-spec-mapping/v1/plan`; `theia/gearbox-studio/`, `theia/gdl-language/`; prototype project tab `components` |
-| `cpt-studio-fr-delivery-insight` | `studio-backend/src/insight/`; `/studio-insight/v1`; prototype `gears` component page |
+| `cpt-studio-fr-delivery-insight` | `kits/insight/backend/`; `/studio-insight/v1`; prototype `gears` component page |
 | `cpt-studio-fr-kits` | `studio-backend/src/kit_registry/`; `/studio-kits/v1`; `theia/studio/src/node/kit-installer.ts`; prototype project tab `components` |
 | `cpt-studio-fr-background-runs` | `studio-backend/src/tasks/`; `/studio-tasks/v1`; prototype `tasks` |
 | `cpt-studio-fr-schedules` | `studio-backend/src/scheduler/`; `/studio-scheduler/v1`; prototype `tasks` |
@@ -987,7 +987,7 @@ Platform gears that serve every requirement rather than one — `gear_orchestrat
 | Criterion | Implemented in |
 |---|---|
 | AC1 | `studio-backend/src/studio_session/`; `theia/Dockerfile`; `cpt-studio-fr-ide-session`, `cpt-studio-fr-sign-in` |
-| AC2 | `studio-backend/src/llm_proxy/`, `studio-backend/src/studio_session/`; `cpt-studio-nfr-credential-isolation` |
+| AC2 | `kits/assistant/backend/`, `studio-backend/src/studio_session/`; `cpt-studio-nfr-credential-isolation` |
 | AC3 | `studio-backend/src/connectors/rest.rs`; `cpt-studio-fr-connections` |
 | AC4 | `studio-backend/src/organizations/`; `cpt-studio-fr-org-create` |
 | AC5 | `studio-backend/src/user_profile/`, `studio-backend/src/identity_directory/`; `cpt-studio-fr-invitations-membership`, `cpt-studio-fr-identity-directory` |
