@@ -187,6 +187,13 @@ jobs:
               - 'kits/*/backend/**'
               - '!studio-backend/docker/graph-postgres/**'
               - 'rust-toolchain.toml'
+              # The IDE bridge protocol: the core's ide_runtime_tests and the
+              # ide kit's sink tests hold their names against
+              # ide-bridge/protocol.json.
+              - 'ide-bridge/**'
+              # A product's infra services: service_gdl_tests reads each
+              # infra/*/service.gdl.
+              - 'infra/**'
               # These workflows change how a service commit is tested or
               # published, so prove the complete service path after editing
               # them. Deployment-only workflow edits intentionally do not
@@ -199,6 +206,8 @@ jobs:
               - 'kits/**'
               # Shown in its "Connect a cluster" form, read at build time.
               - 'deploy/k8s/studio-environments/**'
+              # The ide kit's protocol test reads ide-bridge/protocol.json.
+              - 'ide-bridge/**'
               - '.github/workflows/studio-delivery.yml'
             theia:
               - 'theia/**'
