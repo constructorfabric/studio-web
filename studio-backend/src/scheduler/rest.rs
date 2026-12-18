@@ -4,6 +4,12 @@
 //! work through the API. That is deliberate: the schedule has already named a
 //! task type and a payload, both validated when it was written, so there is no
 //! endpoint that runs an arbitrary handler with arbitrary input.
+//!
+//! Every route is a platform administrator's ([`Scheduler::for_platform_admin`]).
+//! A schedule is the platform's: it lives in the platform tenant, its runs are
+//! the task worker's there, and its payload may name any organization. A gear
+//! that keeps a schedule of its own uses the in-process port
+//! ([`super::port::Schedules`]), not these routes.
 
 use std::sync::Arc;
 
@@ -12,6 +18,7 @@ use axum::{Extension, Router};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
+use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -23,13 +30,44 @@ use super::service::{NewSchedule, ScheduleUpdate, SchedulerService};
 #[resource_error(gts_id!("cf.studio.scheduler.schedule.v1~"))]
 pub struct StudioSchedulerError;
 
-/// Service handle. `None` = the gear booted without a database.
+/// The reason a caller who is not a platform administrator is refused with
+/// (403).
+pub const PLATFORM_ADMIN_REQUIRED: &str = "PLATFORM_ADMIN_REQUIRED";
+
+/// The service handle (`None`: the gear booted without a database), and the
+/// hub studio-user's authority is asked through.
 #[derive(Clone)]
-pub struct Scheduler(pub Option<Arc<SchedulerService>>);
+pub struct Scheduler {
+    service: Option<Arc<SchedulerService>>,
+    hub: Arc<ClientHub>,
+}
 
 impl Scheduler {
-    fn get(&self) -> ApiResult<&Arc<SchedulerService>> {
-        self.0.as_ref().ok_or_else(|| {
+    pub fn new(service: Option<Arc<SchedulerService>>, hub: Arc<ClientHub>) -> Self {
+        Self { service, hub }
+    }
+
+    /// The service, for a platform administrator and nobody else: a
+    /// membership of the platform root, as studio-user answers it
+    /// (`OrgAuthority::may_administer_platform`, the rule every platform
+    /// route uses). Looked up per request, since studio-user publishes it in
+    /// its own `init`; without it nobody is one, and every route refuses.
+    /// The only way to the service, so no handler can skip the check.
+    async fn for_platform_admin(&self, ctx: &SecurityContext) -> ApiResult<&Arc<SchedulerService>> {
+        let admin = match self
+            .hub
+            .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
+                crate::user_profile::IDENTITY_INSTANCE_ID,
+            )) {
+            Ok(authority) => authority.may_administer_platform(ctx).await,
+            Err(_) => false,
+        };
+        if !admin {
+            return Err(StudioSchedulerError::permission_denied()
+                .with_reason(PLATFORM_ADMIN_REQUIRED)
+                .create());
+        }
+        self.service.as_ref().ok_or_else(|| {
             CanonicalError::service_unavailable()
                 .with_detail(
                     "schedules are not available in this deployment \
@@ -187,10 +225,10 @@ fn bad_request(e: &anyhow::Error) -> CanonicalError {
 /* ── Handlers ── */
 
 async fn list_schedules(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(scheduler): Extension<Scheduler>,
 ) -> ApiResult<JsonBody<ScheduleListDto>> {
-    let svc = scheduler.get()?;
+    let svc = scheduler.for_platform_admin(&ctx).await?;
     let items = svc
         .list()
         .await
@@ -201,11 +239,11 @@ async fn list_schedules(
 }
 
 async fn get_schedule(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(scheduler): Extension<Scheduler>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<JsonBody<ScheduleDto>> {
-    let svc = scheduler.get()?;
+    let svc = scheduler.for_platform_admin(&ctx).await?;
     let row = svc
         .get(id)
         .await
@@ -223,7 +261,7 @@ async fn create_schedule(
     Extension(scheduler): Extension<Scheduler>,
     Json(req): Json<CreateScheduleRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<ScheduleDto>)> {
-    let svc = scheduler.get()?;
+    let svc = scheduler.for_platform_admin(&ctx).await?;
     let row = svc
         .create(
             &ctx,
@@ -251,7 +289,7 @@ async fn patch_schedule(
     Path(id): Path<Uuid>,
     Json(req): Json<PatchScheduleRequest>,
 ) -> ApiResult<JsonBody<ScheduleDto>> {
-    let svc = scheduler.get()?;
+    let svc = scheduler.for_platform_admin(&ctx).await?;
     let row = svc
         .patch(
             &ctx,
@@ -273,11 +311,11 @@ async fn patch_schedule(
 }
 
 async fn delete_schedule(
-    Extension(_ctx): Extension<SecurityContext>,
+    Extension(ctx): Extension<SecurityContext>,
     Extension(scheduler): Extension<Scheduler>,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let svc = scheduler.get()?;
+    let svc = scheduler.for_platform_admin(&ctx).await?;
     let removed = svc
         .delete(id)
         .await
@@ -296,8 +334,8 @@ async fn run_now(
     Path(id): Path<Uuid>,
     headers: axum::http::HeaderMap,
 ) -> ApiResult<(StatusCode, JsonBody<FiredDto>)> {
+    let svc = scheduler.for_platform_admin(&ctx).await?;
     let request_key = crate::idempotency::key(&headers)?;
-    let svc = scheduler.get()?;
     let run_id = svc
         .run_now(&ctx, id, request_key.as_deref())
         .await
@@ -318,7 +356,7 @@ async fn run_now(
 pub fn register_routes(
     mut router: Router,
     openapi: &dyn OpenApiRegistry,
-    service: Option<Arc<SchedulerService>>,
+    scheduler: Scheduler,
 ) -> Router {
     router = OperationBuilder::get("/studio-scheduler/v1/schedules")
         .operation_id("studio_scheduler.list")
@@ -326,7 +364,8 @@ pub fn register_routes(
         .description(
             "Schedules are platform-level: one list for the deployment, owned by the \
              platform tenant. A schedule that acts on a workspace's data names that \
-             workspace in its payload.",
+             workspace in its payload. Every schedules route is a platform \
+             administrator's; anyone else is refused with 403.",
         )
         .tag("StudioScheduler")
         .authenticated()
@@ -334,6 +373,7 @@ pub fn register_routes(
         .handler(list_schedules)
         .json_response_with_schema::<ScheduleListDto>(openapi, StatusCode::OK, "Schedules")
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -355,6 +395,7 @@ pub fn register_routes(
         .json_response_with_schema::<ScheduleDto>(openapi, StatusCode::CREATED, "Created")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
@@ -372,6 +413,7 @@ pub fn register_routes(
         .handler(get_schedule)
         .json_response_with_schema::<ScheduleDto>(openapi, StatusCode::OK, "The schedule")
         .error_401(openapi)
+        .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
@@ -393,6 +435,7 @@ pub fn register_routes(
         .json_response_with_schema::<ScheduleDto>(openapi, StatusCode::OK, "Updated")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
@@ -412,6 +455,7 @@ pub fn register_routes(
         .handler(delete_schedule)
         .no_content_response(StatusCode::NO_CONTENT, "Removed")
         .error_401(openapi)
+        .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
@@ -436,9 +480,14 @@ pub fn register_routes(
         .json_response_with_schema::<FiredDto>(openapi, StatusCode::ACCEPTED, "Queued")
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_404(openapi)
         .error_500(openapi)
         .register(router, openapi);
 
-    router.layer(Extension(Scheduler(service)))
+    router.layer(Extension(scheduler))
 }
+
+#[cfg(test)]
+#[path = "rest_tests.rs"]
+mod rest_tests;

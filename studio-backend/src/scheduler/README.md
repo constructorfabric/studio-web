@@ -18,6 +18,9 @@ you need to work in the directory.
 | `GET`/`PATCH`/`DELETE /schedules/{id}` | one schedule |
 | `POST /schedules/{id}/run-now` | fire it without waiting for the clock |
 
+Every route is a platform administrator's (403 `PLATFORM_ADMIN_REQUIRED` for
+anyone else); `rest_tests.rs` asks each one.
+
 ## In the assembly
 
 - Gear `studio-scheduler`, capabilities `[rest, db, stateful]`, deps
