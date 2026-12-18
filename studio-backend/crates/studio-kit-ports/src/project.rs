@@ -151,6 +151,83 @@ pub trait ProjectConfigs: Send + Sync + 'static {
         ctx: &SecurityContext,
         project_id: Uuid,
     ) -> Result<Option<ProjectConfig>, String>;
+
+    /// The project's Git sources with the connection each is read through,
+    /// in the project's order, read with `ctx` (ADR-0086 Amendment 1: a
+    /// vendor's whole project, shared). `Ok(vec![])` when it has none. A
+    /// port that predates it answers none (0.3.0).
+    async fn source_connections(
+        &self,
+        _ctx: &SecurityContext,
+        _project_id: Uuid,
+    ) -> Result<Vec<SourceConnection>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// One of a project's Git sources with its connection, as
+/// [`ProjectConfigs::source_connections`] lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceConnection {
+    /// `owner/repo` (or a GitLab group path) on the provider.
+    pub full_path: String,
+    /// The connection it is read through; `None` when the entry names none.
+    pub connection_id: Option<Uuid>,
+    /// The branch it is checked out at; the repository's default when `None`.
+    pub branch: Option<String>,
+}
+
+/// One repository of a project a kit creates: [`NewProject::sources`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewProjectSource {
+    /// The connection it is read through, one the organization reaches.
+    pub connection_id: Uuid,
+    /// `owner/repo` (or a GitLab group path) on the provider.
+    pub full_path: String,
+    /// What the project's sessions clone: no credential in it.
+    pub clone_url: String,
+    /// The branch to check out; the repository's default when `None`.
+    pub branch: Option<String>,
+}
+
+/// A project a kit creates in an organization, as Studio, with no person
+/// behind the request (ADR-0086 Amendment 1: the company's project of a
+/// vendor's share). The kit has decided before that it may.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewProject {
+    /// The organization it is created in: in its first workspace.
+    pub organization_id: Uuid,
+    /// Chosen by the kit: the same id is the same project, so asking again
+    /// brings the one made before up to this one rather than making another.
+    pub project_id: Uuid,
+    pub name: String,
+    /// Recorded as who asked (the creation's author).
+    pub asked_by: Uuid,
+    /// Who owns it (`project.config` `owner_id`); `asked_by` when `None`.
+    pub owner_id: Option<Uuid>,
+    /// Its type: the kit that defines it and the subtype's GTS id
+    /// (ADR-0073).
+    pub project_type_kit: Option<String>,
+    pub project_type_id: Option<String>,
+    /// Further `project.config` fields, the kit's own (a status already
+    /// there is kept).
+    pub fields: serde_json::Map<String, serde_json::Value>,
+    /// Its repositories, in order: each added once, none removed.
+    pub sources: Vec<NewProjectSource>,
+    /// Kits it asks for, by slug.
+    pub kits: Vec<String>,
+}
+
+/// Creating a project for a kit (ADR-0086 Amendment 1). Filled by the core
+/// (studio-organizations), over its project creation run: as Studio, step by
+/// step, resumable.
+#[async_trait]
+pub trait ProjectCreation: Send + Sync + 'static {
+    /// Create `project`, or bring the project made before under its id up to
+    /// it (its sources and kits added, its fields set): one creation run,
+    /// queued. Answers the run's id. `Err` when the organization has no
+    /// workspace, or the run could not be queued.
+    async fn ensure_project(&self, project: NewProject) -> anyhow::Result<Uuid>;
 }
 
 /// The history of a project's sources, from this server's checkout of each
@@ -187,6 +264,135 @@ pub trait ProjectPhases: Send + Sync + 'static {
         ctx: &SecurityContext,
         org: Uuid,
     ) -> anyhow::Result<Option<std::collections::HashMap<Uuid, String>>>;
+}
+
+/// The repository a write or a read goes to, through which connection, and
+/// its base branch: a project's home repository as [`ProjectRepository`]
+/// answers it (studio-product's writers take the same target).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepositoryTarget {
+    /// The tenant whose connection reaches the repository.
+    pub tenant: Uuid,
+    pub connection_id: Option<Uuid>,
+    /// `owner/name`.
+    pub repo: String,
+    pub base_branch: String,
+}
+
+/// A project's home repository and its files, as a gear that builds or reads
+/// the project's code needs them (the delivery kit's own build, ADR-0054
+/// §7): the core's port (ADR-0079), filled by the core's studio-organizations over
+/// the project's config, the connections and the checkout port. No kit's gear
+/// has to run for it -- a Vendor code project in Glasshouse, where Project
+/// product does not run, builds from its repository through it (#1199).
+#[async_trait]
+pub trait ProjectRepository: Send + Sync {
+    /// The project's home repository (the source its description travels
+    /// with: the one marked to publish, else the first with a connection,
+    /// else the first), through a connection the project's
+    /// organization holds.
+    async fn repository(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<RepositoryTarget>;
+
+    /// `path`'s text in the home repository, at the commit its last sync read,
+    /// from the server's checkout (never the provider); `None` when absent.
+    async fn read(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+        path: &str,
+    ) -> anyhow::Result<Option<String>>;
+}
+
+/// One of a project's sources as its configuration names it, with what a
+/// build clones it through ([`SourceCheckouts::sources`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectSourceEntry {
+    /// The connection it is read through. `None` when the entry names none or
+    /// names it unreadably: it is still cloned, without credentials.
+    pub connection_id: Option<Uuid>,
+    /// `owner/repo` (or a GitLab group path) on the provider.
+    pub full_path: String,
+    /// The source host's clone URL.
+    pub clone_url: String,
+    /// The branch to check out; the repository's default when absent.
+    pub branch: Option<String>,
+    /// A published `product.gdl` goes here.
+    pub publish_here: bool,
+}
+
+/// The source a project's description travels with: the one marked to
+/// publish, else the first with a connection, else the first. The core's
+/// rule for its own sources (`project_sources::description_home`), said for
+/// [`ProjectSourceEntry`].
+pub fn description_home(sources: &[ProjectSourceEntry]) -> Option<&ProjectSourceEntry> {
+    sources
+        .iter()
+        .find(|s| s.publish_here)
+        .or_else(|| sources.iter().find(|s| s.connection_id.is_some()))
+        .or_else(|| sources.first())
+}
+
+/// This server's checkout of one source of a project, as the last sync left
+/// it: a directory a kit reads through local `git`, at [`Self::commit`],
+/// never through the working tree and never through the provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckoutDir {
+    /// `owner/repo` (or a GitLab group path).
+    pub full_path: String,
+    /// The checkout's directory.
+    pub dir: std::path::PathBuf,
+    /// The full SHA the last sync read, or `HEAD` for a checkout no sync has
+    /// marked yet.
+    pub commit: String,
+    /// The checkout holds only part of its history.
+    pub shallow: bool,
+}
+
+/// A project's sources with their connections, and this server's checkout of
+/// each (#1201). Filled by the core (studio-organizations) over the
+/// project's config and the checkout port the syncing kit fills. Every read
+/// is the caller's: reading the project's configuration is the access
+/// decision.
+#[async_trait]
+pub trait SourceCheckouts: Send + Sync + 'static {
+    /// The project's sources, in the project's order, read with `ctx`:
+    /// `Ok(None)` when it has no config, `Err` with the reason, in words, when
+    /// the config could not be read (never "no sources").
+    async fn sources(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Result<Option<Vec<ProjectSourceEntry>>, String>;
+
+    /// Every source of the project, read as `ctx` reads its config, with its
+    /// checkout on this server; `None` for one never synced here. Empty when
+    /// the config cannot be read by `ctx`.
+    async fn checkouts(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Vec<(ProjectSourceEntry, Option<CheckoutDir>)>;
+
+    /// The checkout of the project's source `full_path` (`owner/repo`, any
+    /// case). `None` when it is no source of the project's or was never
+    /// synced.
+    async fn checkout_of(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        full_path: &str,
+    ) -> Option<CheckoutDir> {
+        let wanted = full_path.trim().trim_matches('/');
+        self.checkouts(ctx, project_id)
+            .await
+            .into_iter()
+            .find(|(s, _)| s.full_path.trim().eq_ignore_ascii_case(wanted))
+            .and_then(|(_, c)| c)
+    }
 }
 
 // Which kit owns which part of a project's status and delivery path

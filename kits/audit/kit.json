@@ -1,0 +1,32 @@
+{
+  "manifest_version": "1",
+  "slug": "audit",
+  "version": "0.1.0",
+  "icon": "lucide:scroll-text",
+  "organization_removable": false,
+  "name": "Audit",
+  "description": "The audit trail: who did what, in which organization, when and how, as every gear writes it. Each event is kept in its organization's append-only chain, each linked to the one before it by a hash, on the audit's own database. Where the edition guarantees the audit, a gated action whose event is not kept is refused, and Studio does not start without it.",
+  "publisher": "Constructor Fabric",
+  "levels": [
+    "organization"
+  ],
+  "mcp_tools": [
+    {
+      "name": "audit_status",
+      "description": "Whether the audit keeps what the gears give it: the recorder, the store, the buffer and the guarantee"
+    }
+  ],
+  "permissions": {
+    "reads": [
+      "GET /studio-audit/v1/status"
+    ]
+  },
+  "gears": [
+    {
+      "gear": "studio-audit",
+      "mcp_tools": [
+        "audit_status"
+      ]
+    }
+  ]
+}

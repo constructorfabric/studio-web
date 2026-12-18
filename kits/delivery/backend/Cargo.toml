@@ -1,0 +1,86 @@
+# The delivery kit's backend: studio-environments, where an organization's
+# products are built, released and run (ADR-0043, ADR-0048), and the
+# Kubernetes connector plugin (#1201).
+#
+# A crate of its own, as the other kits' are: it depends on the kits' ports
+# (`studio-kit-ports`) and on external crates only, never on
+# cf-studio-backend. Until the kit has its own repository the Studio backend
+# links it by path (studio-backend/Cargo.toml, src/registered_gears.rs) and
+# its Cargo.lock records every version this crate resolves to. A path
+# dependency that is not a workspace member gets no dev-dependencies resolved,
+# so what its tests use is a dependency here (the PostgreSQL ones behind
+# `test-support`, which the Studio backend turns on in its dev-dependencies).
+[package]
+name = "delivery-kit"
+description = "Constructor Studio delivery kit: builds, images, environments and deploys of an organization's products"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "delivery_kit"
+doctest = false
+
+[features]
+# The records tests' throwaway PostgreSQL (`src/test_pg.rs`). Cargo takes no
+# `--features` for a package outside the workspace, so the Studio backend
+# turns it on from its dev-dependencies.
+test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+# A metadata document's type id.
+gts = "0.17.3"
+hex = "0.4"
+inventory = "0.3"
+# The cluster a deploy and a build run in (ADR-0043, ADR-0048 §9), at the
+# versions the Studio backend links.
+k8s-openapi = { version = "0.28.0", features = ["v1_32"] }
+kube = { version = "4.2.0", default-features = false, features = ["client", "runtime", "rustls-tls"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart"] }
+# The gear's own tables (ADR-0062); the feature set mirrors the Studio
+# backend's (runtime-tokio, never the rustls variant: see its Cargo.toml).
+sea-orm = { version = "2.0", default-features = false, features = [
+    "runtime-tokio",
+    "with-uuid",
+    "with-time",
+    "with-json",
+    "macros",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+tracing = "0.1"
+utoipa = "5"
+uuid = { version = "1", features = ["serde", "v4", "v5"] }
+
+# The gears studio-environments and its plugin name in their `deps`, the
+# clients they reach, and the gears-rust pins the Studio backend links.
+account_management = { package = "cf-gears-account-management", version = "=0.16.0" }
+types_registry = { package = "cf-gears-types-registry", version = "=0.9.0" }
+account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
+credstore-sdk = { package = "cf-gears-credstore-sdk", version = "=0.2.27" }
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg", "sqlite"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+
+# `test-support` only: one PostgreSQL per test process (`src/test_pg.rs`).
+testcontainers = { version = "0.23", optional = true }
+testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
+libc = { version = "0.2", optional = true }
+tokio-postgres = { version = "0.7", optional = true }

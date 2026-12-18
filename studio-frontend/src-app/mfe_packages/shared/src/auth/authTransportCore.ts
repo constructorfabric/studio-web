@@ -119,6 +119,20 @@ export function shouldIncludeCredentials(
   return allowedOrigins.includes(origin);
 }
 
+/**
+ * The header a request names its channel with, for Studio's audit (ADR-0092
+ * D3): the portal says `ui`. What the request says, never proof; the backend
+ * reads nothing into it but the trail.
+ */
+export const STUDIO_CHANNEL_HEADER = 'X-Studio-Channel';
+export const STUDIO_CHANNEL_UI = 'ui';
+
+/** The request, saying it comes from the portal when it goes to Studio's own origin. */
+function withChannel(ctx: RestRequestContext, options: AuthTransportOptions): RestRequestContext {
+  if (!shouldIncludeCredentials(ctx.url, options.allowedCookieOrigins)) return ctx;
+  return { ...ctx, headers: { ...ctx.headers, [STUDIO_CHANNEL_HEADER]: STUDIO_CHANNEL_UI } };
+}
+
 // ---------------------------------------------------------------------------
 // The plugin
 // ---------------------------------------------------------------------------
@@ -152,13 +166,14 @@ export abstract class BaseAuthRestPlugin extends RestPlugin {
    */
   protected abstract resolveTransport(): ResolvedAuthTransport | null;
 
-  async onRequest(ctx: RestRequestContext): Promise<RestRequestContext> {
+  async onRequest(request: RestRequestContext): Promise<RestRequestContext> {
     const resolved = this.resolveTransport();
-    if (!resolved) return ctx;
+    if (!resolved) return request;
     const { source, options } = resolved;
 
-    const session = await source.getSession({ signal: ctx.signal });
-    if (!session) return ctx;
+    const session = await source.getSession({ signal: request.signal });
+    if (!session) return request;
+    const ctx = withChannel(request, options);
 
     if (session.kind === 'cookie') {
       if (!shouldIncludeCredentials(ctx.url, options.allowedCookieOrigins)) return ctx;

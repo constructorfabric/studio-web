@@ -15,8 +15,6 @@
 //! below always are.
 
 #[cfg(feature = "bridge")]
-pub mod audit;
-#[cfg(feature = "bridge")]
 pub mod commands;
 #[cfg(feature = "bridge")]
 pub mod config;

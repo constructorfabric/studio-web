@@ -31,7 +31,11 @@ export type EditorSessionFailure =
   | { kind: 'timeout' }
   /** The run or the record could not be read several times in a row (401, 403, 5xx); the console has the first. */
   | { kind: 'read' }
-  /** The session is up, but the IDE in the frame said nothing for two minutes; a late answer still opens it. */
+  /**
+   * The session is up, but the IDE in the frame said nothing two minutes after
+   * the frame's latest load, or five after the frame was made; a late answer
+   * still opens it.
+   */
   | { kind: 'unanswered' }
   /** The portal itself threw while launching; the console has the error. */
   | { kind: 'unexpected' };

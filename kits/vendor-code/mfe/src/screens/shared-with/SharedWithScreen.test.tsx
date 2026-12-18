@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { VendorSnapshot } from '../../api/types';
+import type { ProjectShare, SharePlan } from '../../api/types';
 
 const ROOT = '00000000-0000-0000-0000-000000000001';
 
@@ -15,7 +15,7 @@ vi.mock('../../i18n', () => {
 });
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
-  useOrganization: () => ({ org: { id: 'vendor', name: 'Learn vendor' }, loading: false, failed: false }),
+  useOrganization: () => ({ org: { id: 'vendor', name: 'Acme' }, loading: false, failed: false }),
   useHostChrome: () => ({ containerRef: { current: null }, dataTheme: 'light', language: 'en' }),
 }));
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
@@ -32,141 +32,181 @@ const answer = (value: unknown) => ({
 
 const tenant = (id: string, name: string) => ({ id, name, status: 'active', self_managed: false, depth: 1, child_count: 0 });
 
-const connection = (id: string, provider: string, base_url: string, owner: string) => ({
-  id,
-  owner_tenant_id: owner,
-  provider,
-  label: id,
-  account: 'bot',
-  base_url,
-  scope: 'organization',
-  secret_ref: '',
-  created_at_epoch_secs: 0,
-});
-
-const shared: VendorSnapshot = {
-  run_id: 'r0',
-  status: 'succeeded',
-  source_connection_id: 'gh',
-  source_repository: 'frontend/learn',
-  git_ref: 'v1.3',
-  target_tenant: 'company',
-  target_connection_id: 'gitea',
-  target_repository: 'glasshouse/learn',
-  label: 'Learn',
-  company: 'Constructor Labs',
-  private: true,
+const accepted: ProjectShare = {
+  id: 's1',
+  side: 'vendor',
+  vendor_organization_id: 'vendor',
   project_id: 'p1',
-  branch: 'main',
-  commit: '0123456789abcdef',
-  requested_by: 'me',
-  created_at: '2026-12-01T10:00:00Z',
+  project_name: 'Shop',
+  company_organization_id: 'company',
+  company_name: 'Northwind',
+  state: 'accepted',
+  parts: [
+    { kind: 'repository', repository: 'acme/web', git_ref: 'main', name: 'web' },
+    { kind: 'repository', repository: 'acme/api', git_ref: 'main', name: 'api' },
+  ],
+  latest_version: 1,
+  invited_by: 'me',
+  invited_at: '2026-12-01T10:00:00Z',
+  linked_project_id: 'cp1',
+  linked_version: 1,
+  updated_at: '2026-12-01T11:00:00Z',
+  whole_project: true,
+  private: true,
+  newest_version: {
+    number: 1,
+    state: 'published',
+    created_at: '2026-12-01T10:00:00Z',
+    finished_at: '2026-12-01T10:05:00Z',
+    parts: [
+      { kind: 'repository', state: 'copied', source_repository: 'acme/web', target_repository: 'northwind/web', commit: '0123456789abcdef', branch: 'main' },
+      { kind: 'repository', state: 'failed', source_repository: 'acme/api', target_repository: 'northwind/api', error: 'TARGET_TAKEN: choose another name' },
+    ],
+  },
 };
 
-let publish: ReturnType<typeof vi.fn>;
+const plan = (company: string): SharePlan => ({
+  project_id: 'p1',
+  company_organization_id: company,
+  company_name: company === 'company' ? 'Northwind' : 'Contoso',
+  git_space_owner: company === 'company' ? 'northwind' : 'contoso',
+  rows: [
+    { connection_id: 'gh', full_path: 'acme/web', git_ref: 'develop', name: 'web', target_repository: null },
+    { connection_id: 'gh', full_path: 'acme/api', git_ref: 'main', name: 'api', target_repository: null },
+  ],
+  share_id: company === 'company' ? 's1' : null,
+  share_state: company === 'company' ? 'accepted' : null,
+  private: true,
+  product_name: null,
+  offered: ['specifications'],
+  selected: [],
+});
+
+let shareProject: ReturnType<typeof vi.fn>;
+let plans: string[];
 
 beforeEach(() => {
   project.value = 'p1';
-  publish = vi.fn(() => Promise.resolve({ run_id: 'r1', status: 'queued' }));
+  plans = [];
+  shareProject = vi.fn(() =>
+    Promise.resolve({ share: accepted, version: { number: 2, state: 'publishing', created_at: '', parts: [] } })
+  );
   Object.assign(service, {
     me: answer({ subject_id: 'me', subject_tenant_id: ROOT }),
-    organizations: () => answer({ items: [tenant('vendor', 'Learn vendor'), tenant('company', 'Constructor Labs')] }),
+    organizations: () =>
+      answer({ items: [tenant('vendor', 'Acme'), tenant('company', 'Northwind'), tenant('other', 'Contoso')] }),
     memberships: answer({ items: [] }),
     tenant: () => answer(null),
     projectConfig: () =>
       answer({
         value: {
           sources: [
-            { connection_id: 'gh', full_path: 'frontend/learn', clone_url: '', branch: 'develop' },
-            { connection_id: 'gh', full_path: 'backend/learn-api', clone_url: '' },
+            { connection_id: 'gh', full_path: 'acme/web', clone_url: '', branch: 'develop' },
+            { connection_id: 'gh', full_path: 'acme/api', clone_url: '' },
           ],
         },
       }),
-    snapshots: () =>
-      answer({
-        items: [
-          shared,
-          // Another product's, and one from Vendor snapshots of a repository the project does not have.
-          { ...shared, run_id: 'rx', project_id: 'p2', target_tenant: 'other' },
-          { ...shared, run_id: 'ry', project_id: null, source_repository: 'frontend/elsewhere', target_tenant: 'other' },
-        ],
-        total: 3,
-      }),
-    connections: ({ tenantId }: { tenantId: string }) =>
-      answer({
-        items:
-          tenantId === 'vendor'
-            ? [connection('gh', 'github', 'https://api.github.com', 'vendor')]
-            : [connection('gitea', 'gitea', 'https://git.glasshouse.example/', 'company')],
-      }),
-    connectionTest: () => answer({ connection: {}, account: 'bot' }),
-    repositories: () => answer({ items: [{ id: '2', name: 'core', full_path: 'glasshouse-labs/core', clone_url: '' }] }),
-    publish: { fetch: publish },
-    run: () => answer({ id: 'r1', state: 'running', progress: 'publishing', result: null, last_error: null }),
+    shares: () => answer({ items: [accepted], total: 1 }),
+    sharePlan: ({ companyId }: { companyId: string }) => {
+      plans.push(companyId);
+      return answer(plan(companyId));
+    },
+    shareProject: { fetch: shareProject },
   });
 });
 
-const box = (id: string) => document.querySelector(`[data-box="${id}"]`) as HTMLElement;
-const submit = () => screen.getByText('publish_submit').closest('button') as HTMLButtonElement;
+const submit = () => document.querySelector('[data-share-submit]') as HTMLButtonElement;
 
 describe('Project › Shared with', () => {
-  it("lists the companies the product is shared with, from this project's snapshots only", async () => {
+  it('lists each company with its share, its project and every repository of the newest version', async () => {
     render(<SharedWithScreen />);
-    const table = await screen.findByRole('table');
-    const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows).toHaveLength(1);
-    await waitFor(() => expect(within(rows[0]).getByText('Constructor Labs')).toBeTruthy());
-    expect(within(rows[0]).getByText('glasshouse/learn')).toBeTruthy();
-    expect(within(rows[0]).getByText('frontend/learn@v1.3')).toBeTruthy();
-    expect(within(rows[0]).getByText(/0123456789ab/).textContent).toContain('(main)');
-    expect(document.querySelector('[data-product-repositories]')?.textContent).toContain('backend/learn-api');
-  });
-
-  it("shares with a company from one of the project's repositories, at its branch, recording the project", async () => {
-    render(<SharedWithScreen />);
-    fireEvent.click(await screen.findByText('share_with_company'));
-    expect(screen.getByText('share_dialog_title')).toBeTruthy();
-    // Only the project's repositories are offered.
-    const picker = (await screen.findByLabelText('repository')) as HTMLSelectElement;
-    expect([...picker.options].map((o) => o.textContent)).toEqual(['choose', 'frontend/learn', 'backend/learn-api']);
-    fireEvent.change(picker, { target: { value: 'gh|frontend/learn' } });
-    expect((screen.getByLabelText('ref') as HTMLInputElement).value).toBe('develop');
-    fireEvent.change(screen.getByLabelText('organization'), { target: { value: 'company' } });
-    await waitFor(() => expect(box('target').dataset.tone).toBe('ready'));
-    await waitFor(() => expect(submit().disabled).toBe(false));
-    fireEvent.click(submit());
-    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
-    expect(publish.mock.calls[0][0]).toMatchObject({
-      source: { connection_id: 'gh', tenant: 'vendor', repository: 'frontend/learn' },
-      git_ref: 'develop',
-      target: { connection_id: 'gitea', tenant: 'company', repository: 'glasshouse-labs/learn' },
-      project_id: 'p1',
+    const entry = await waitFor(() => {
+      const e = document.querySelector('[data-shared-company="company"]') as HTMLElement;
+      expect(e).toBeTruthy();
+      return e;
     });
+    await waitFor(() => expect(within(entry).getByText('Northwind')).toBeTruthy());
+    expect(within(entry).getByText('share_state_accepted')).toBeTruthy();
+    expect(entry.querySelector('[data-company-project]')?.getAttribute('data-company-project')).toBe('cp1');
+    const rows = within(entry).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText('northwind/web')).toBeTruthy();
+    expect(within(rows[0]).getByText(/0123456789ab/).textContent).toContain('(main)');
+    expect(within(rows[1]).getByText('part_state_failed')).toBeTruthy();
+    expect(within(rows[1]).getByText(/TARGET_TAKEN/)).toBeTruthy();
+    expect(document.querySelector('[data-product-repositories]')?.textContent).toContain('acme/api');
   });
 
-  it('shares again into a company it is shared with, at the repository\'s branch', async () => {
+  it('shares the whole project with a company chosen once, sending only the rows renamed', async () => {
+    render(<SharedWithScreen />);
+    fireEvent.click(await screen.findByText('share_project'));
+    expect(screen.getByText('share_dialog_title')).toBeTruthy();
+    const picker = (await screen.findByLabelText('company')) as HTMLSelectElement;
+    await waitFor(() => expect([...picker.options].map((o) => o.textContent)).toEqual(['choose', 'Contoso', 'Northwind']));
+    fireEvent.change(picker, { target: { value: 'other' } });
+    // Every repository of the project, each with the company repository it goes to.
+    const table = await waitFor(() => {
+      const t = document.querySelector('[data-share-rows]') as HTMLElement;
+      expect(t).toBeTruthy();
+      return t;
+    });
+    expect(plans).toEqual(['other']);
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(2);
+    expect(within(table).getAllByText('contoso/')).toHaveLength(2);
+    const name = document.querySelector('[data-row-name="acme/api"]') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: 'web' } });
+    // Two rows to one company repository: refused before it is sent.
+    expect(document.querySelectorAll('[data-row-problem="duplicate"]')).toHaveLength(2);
+    expect(submit().disabled).toBe(true);
+    fireEvent.change(name, { target: { value: 'backend' } });
+    expect(submit().disabled).toBe(false);
+    // The artifacts the project offers are offered, off until switched on (the model's test switches them).
+    expect(document.querySelector('[data-share-artifact="specifications"]')).toBeTruthy();
+    fireEvent.click(submit());
+    await waitFor(() => expect(shareProject).toHaveBeenCalledTimes(1));
+    expect(shareProject.mock.calls[0][0]).toEqual({
+      project_id: 'p1',
+      company_organization_id: 'other',
+      repositories: [{ full_path: 'acme/api', name: 'backend' }],
+      artifacts: [],
+      private: true,
+    });
+    expect(await screen.findByText(/shared_version/)).toBeTruthy();
+  });
+
+  it('shares again with a company it is shared with, the company fixed and its names kept', async () => {
     render(<SharedWithScreen />);
     fireEvent.click(await screen.findByText('share_again'));
-    await waitFor(() => expect((screen.getByLabelText('ref') as HTMLInputElement).value).toBe('develop'));
-    expect((screen.getByLabelText('target_repository') as HTMLInputElement).value).toBe('glasshouse/learn');
-    await waitFor(() => expect(submit().disabled).toBe(false));
+    await waitFor(() => expect(document.querySelector('[data-share-again-note]')).toBeTruthy());
+    expect(document.querySelector('[data-share-company-picker]')).toBeNull();
+    expect(plans).toEqual(['company']);
+    expect((document.querySelector('[data-row-name="acme/web"]') as HTMLInputElement).value).toBe('web');
+    expect((document.querySelector('[data-row-ref="acme/web"]') as HTMLInputElement).value).toBe('develop');
     fireEvent.click(submit());
-    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
-    expect(publish.mock.calls[0][0]).toMatchObject({
-      source: { repository: 'frontend/learn' },
-      git_ref: 'develop',
-      target: { tenant: 'company', connection_id: 'gitea', repository: 'glasshouse/learn' },
+    await waitFor(() => expect(shareProject).toHaveBeenCalledTimes(1));
+    expect(shareProject.mock.calls[0][0]).toEqual({
       project_id: 'p1',
+      company_organization_id: 'company',
+      artifacts: [],
+      private: true,
     });
   });
 
-  it('asks for repositories first when the project has none, and for a project when none is open', async () => {
+  it('says when the company has no Git space, and the project has no repositories or none is open', async () => {
+    service.sharePlan = () => answer({ ...plan('other'), git_space_owner: null });
+    const first = render(<SharedWithScreen />);
+    fireEvent.click(await screen.findByText('share_project'));
+    fireEvent.change(await screen.findByLabelText('company'), { target: { value: 'other' } });
+    expect(await screen.findByText(/plan_no_space/)).toBeTruthy();
+    expect(submit().disabled).toBe(true);
+    first.unmount();
+
     service.projectConfig = () => answer({ value: {} });
-    service.snapshots = () => answer({ items: [], total: 0 });
+    service.shares = () => answer({ items: [], total: 0 });
     const { unmount } = render(<SharedWithScreen />);
     expect(await screen.findByText('shared_no_repositories')).toBeTruthy();
     expect(screen.getByText('shared_empty')).toBeTruthy();
-    expect((screen.getByText('share_with_company').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('share_project').closest('button') as HTMLButtonElement).disabled).toBe(true);
     unmount();
     project.value = null;
     render(<SharedWithScreen />);

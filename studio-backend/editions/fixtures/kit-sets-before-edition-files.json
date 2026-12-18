@@ -1,0 +1,54 @@
+{
+  "studio": {
+    "required": [],
+    "default": [
+      "assistant",
+      "audit",
+      "components",
+      "delivery",
+      "dependency-map",
+      "gitea",
+      "ide",
+      "insight",
+      "org-costs",
+      "org-reports",
+      "project-domain-model",
+      "project-git",
+      "project-lifecycle",
+      "project-product",
+      "project-specs",
+      "project-tests",
+      "spec-mapping",
+      "studio-api-docs"
+    ],
+    "optional": [
+      "constructor-research",
+      "gears-matcher",
+      "gears-project",
+      "mna",
+      "quotas",
+      "spec-graph"
+    ]
+  },
+  "glasshouse": {
+    "required": [
+      "assistant",
+      "audit"
+    ],
+    "default": [
+      "delivery",
+      "dependency-map",
+      "gitea",
+      "ide",
+      "org-costs",
+      "project-domain-model",
+      "project-git",
+      "project-specs",
+      "project-tests"
+    ],
+    "optional": [
+      "spec-graph",
+      "vendor-code"
+    ]
+  }
+}

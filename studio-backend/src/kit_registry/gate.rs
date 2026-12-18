@@ -16,6 +16,11 @@
 //! No gear writes the answer itself. A gear may also skip an expensive sync
 //! of a type whose claim opts in (`sync_only_with_kit`): [`sync_wanted`].
 //!
+//! The same layer refuses a write to an **archived project**
+//! (`organizations::archive`): every gear already puts it on its router, so
+//! a write that names an archived project answers `PROJECT_ARCHIVED` in
+//! every gear, claimed by a kit or not.
+//!
 //! Where the call acts: the most specific tenant it names -- a project, a
 //! workspace, an organization (`project_id`, `workspace_id`,
 //! `organization_id`/`org_id` in the path, the query or a JSON body) -- else
@@ -256,7 +261,8 @@ pub async fn tool_refusal(
 
 /// `router` with `gear`'s claimed write routes checked on the way in: where
 /// the claiming kit does not apply, `KIT_NOT_INSTALLED` before the handler
-/// runs. Put on a gear's router after its routes, as the last thing its
+/// runs. A write to an archived project answers `PROJECT_ARCHIVED` first
+/// (see [`archived_project`]). Put on a gear's router after its routes, as the last thing its
 /// `register_rest` does; only that gear's claims are looked at, so a layer
 /// that also wraps another gear's routes leaves them alone.
 pub fn with_claimed_routes(
@@ -267,7 +273,13 @@ pub fn with_claimed_routes(
     router.layer(axum::middleware::from_fn(
         move |request: Request, next: Next| {
             let hub = Arc::clone(&hub);
-            async move { claimed_route(&hub, gear, request, next).await }
+            async move {
+                let request = match archived_project(&hub, request).await {
+                    Ok(request) => request,
+                    Err(refusal) => return refusal,
+                };
+                claimed_route(&hub, gear, request, next).await
+            }
         },
     ))
 }
@@ -319,6 +331,73 @@ impl studio_kit_ports::claims::KitGate for HubKitGate {
                 detail: refusal.detail(),
                 problem: refusal.problem(),
             })
+    }
+}
+
+/// Marks a request whose project was already looked at: the layers of the
+/// gears that wrap the same router look once between them.
+#[derive(Clone, Copy)]
+struct ArchiveLooked;
+
+/// The request, unless it writes to an archived project: then
+/// `PROJECT_ARCHIVED`. Reads, the routes an archived project still takes
+/// (`archive::EXEMPT`), an unsigned request, and a request that names no
+/// project pass. The project is the one its path (`/projects/{id}`), its
+/// query (`project_id`) or -- when neither names one -- its JSON body's
+/// top-level `project_id` names; a body is read only when its length is
+/// known and at most [`MAX_BODY_BYTES`], so a large upload is never held
+/// here.
+async fn archived_project(hub: &ClientHub, request: Request) -> Result<Request, Response> {
+    use crate::organizations::sdk::archive::{self, ProjectArchive};
+    if request.extensions().get::<ArchiveLooked>().is_some()
+        || request.extensions().get::<SecurityContext>().is_none()
+        || !archive::is_guarded_write(request.method().as_str(), request.uri().path())
+    {
+        return Ok(request);
+    }
+    let Ok(reader) = hub.get::<dyn ProjectArchive>() else {
+        return Ok(request);
+    };
+    let mut request = request;
+    request.extensions_mut().insert(ArchiveLooked);
+    let mut project = archive::project_in(request.uri().path(), request.uri().query());
+    if project.is_none() {
+        let json = request
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("application/json"));
+        let small = request
+            .headers()
+            .get(axum::http::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<usize>().ok())
+            .is_some_and(|n| n <= MAX_BODY_BYTES);
+        if json && small {
+            let (parts, body) = request.into_parts();
+            let bytes = axum::body::to_bytes(body, MAX_BODY_BYTES)
+                .await
+                .map_err(|e| {
+                    KitRegistryError::invalid_argument()
+                        .with_constraint(format!("the request body could not be read: {e}"))
+                        .create()
+                        .into_response()
+                })?;
+            project = archive::project_in_body(&bytes);
+            request = Request::from_parts(parts, axum::body::Body::from(bytes));
+        }
+    }
+    match project {
+        Some(project) if reader.archived(project).await => {
+            tracing::info!(
+                %project,
+                method = %request.method(),
+                path = request.uri().path(),
+                "studio-organizations: write refused, the project is archived"
+            );
+            Err(archive::refusal(project).into_response())
+        }
+        _ => Ok(request),
     }
 }
 

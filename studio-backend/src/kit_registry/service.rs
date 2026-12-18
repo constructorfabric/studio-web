@@ -67,8 +67,8 @@ pub struct KitDescriptor {
 
 /// Shipped in Studio's image and versioned with it (ADR-0068 §4). Installed
 /// for every organization as a base kit until a platform administrator
-/// removes it (ADR-0069 §4), except the kits whose `kit.json` says `opt_in`
-/// ([`is_opt_in_builtin`]).
+/// removes it (ADR-0069 §4), except the kits the deployment's edition lists
+/// as `optional` ([`is_opt_in_builtin`]).
 pub const SHELF_BUILTIN: &str = "builtin";
 
 /// May an organization uninstall the base kit `slug` for itself? A built-in
@@ -78,9 +78,10 @@ pub fn is_organization_removable_base(slug: &str) -> bool {
 }
 
 /// Is `slug` a built-in kit only where somebody installs it (ADR-0068 §7)?
-/// A built-in kit whose `kit.json` says `opt_in`.
+/// A built-in kit the deployment's edition lists as `optional`
+/// (`studio-backend/editions/<edition>.json`, #1222).
 pub fn is_opt_in_builtin(slug: &str) -> bool {
-    super::manifest::builtin_manifest_ref(slug).is_some_and(|m| m.opt_in)
+    super::manifest::builtin_manifest_ref(slug).is_some() && crate::composition::is_opt_in(slug)
 }
 /// Constructor's kits in their own repositories, pinned by version.
 pub const SHELF_OFFICIAL: &str = "official";
@@ -1197,7 +1198,8 @@ mod tests {
                 "vendor-code",
                 "assistant",
                 "insight",
-                "project-git"
+                "project-git",
+                "audit"
             ]
         );
         for kit in &kits {

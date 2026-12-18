@@ -855,6 +855,22 @@
     },
     {
       "method": "GET",
+      "path": "/studio-audit/v1/status",
+      "operation_id": "studio_audit.get_status",
+      "tag": "StudioAudit",
+      "summary": "Whether the audit keeps what Studio's gears give it",
+      "authenticated": true,
+      "responses": [
+        "AuditStatusDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-components-catalog/v1/activity",
       "operation_id": "studio_components_catalog.list_gear_activity",
       "tag": "StudioComponentsCatalog",
@@ -3503,6 +3519,21 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/edition",
+      "operation_id": "studio_kits.get_edition",
+      "tag": "StudioKits",
+      "summary": "The edition this deployment runs and its kits, by level",
+      "authenticated": true,
+      "responses": [
+        "KitEditionDto"
+      ],
+      "errors": [
+        "401",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-kits/v1/inbox-sources",
       "operation_id": "studio_kits.list_inbox_sources",
       "tag": "StudioKits",
@@ -4028,6 +4059,23 @@
       "authenticated": true,
       "responses": [
         "ProjectCreationDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-organizations/v1/project-settings",
+      "operation_id": "studio_organizations.get_project_settings",
+      "tag": "StudioOrganizations",
+      "summary": "A project's own settings",
+      "authenticated": true,
+      "responses": [
+        "ProjectSettingsDto"
       ],
       "errors": [
         "400",
@@ -5652,6 +5700,24 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-vendor-code/v1/share-plan",
+      "operation_id": "studio_vendor_code.get_share_plan",
+      "tag": "StudioVendorCode",
+      "summary": "What Share project proposes for a vendor's project and a company",
+      "authenticated": true,
+      "responses": [
+        "ProjectSharePlanDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -9361,6 +9427,25 @@
     },
     {
       "method": "POST",
+      "path": "/studio-vendor-code/v1/project-shares",
+      "operation_id": "studio_vendor_code.create_project_share",
+      "tag": "StudioVendorCode",
+      "summary": "Share a vendor's whole project with a company organization",
+      "authenticated": true,
+      "request": "ProjectShareProjectRequest",
+      "responses": [
+        "ProjectShareProjectDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-vendor-code/v1/shares",
       "operation_id": "studio_vendor_code.start_share",
       "tag": "StudioVendorCode",
@@ -10179,6 +10264,44 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-organizations/v1/project-archive",
+      "operation_id": "studio_organizations.update_project_archive",
+      "tag": "StudioOrganizations",
+      "summary": "Archive a project, or restore it",
+      "authenticated": true,
+      "request": "PutProjectArchiveRequest",
+      "responses": [
+        "ProjectArchiveDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-organizations/v1/project-settings",
+      "operation_id": "studio_organizations.update_project_settings",
+      "tag": "StudioOrganizations",
+      "summary": "Change a project's own settings",
+      "authenticated": true,
+      "request": "PutProjectSettingsRequest",
+      "responses": [
+        "ProjectSettingsDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

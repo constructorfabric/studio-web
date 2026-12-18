@@ -10,6 +10,7 @@ mod archive;
 mod bundles;
 mod claims;
 mod contents;
+mod edition; // GET /studio-kits/v1/edition: the deployment's edition and its kit set (#1222)
 mod events;
 mod gate;
 mod gdl;
@@ -40,10 +41,11 @@ mod sweep;
 pub(crate) mod testing; // an installer over memory, for a kit function's tests // M&A due diligence's crate over this registry's kit-runtime port (#1201)
 
 pub(crate) use installed::KITS_INSTALLED_METADATA_TYPE;
-// The editions a built-in kit runs in, read by the composition switch.
-pub(crate) use manifest::{STUDIO_VERSION, builtin_editions, builtin_outside_studio_range};
-// What an edition's manifest checks its required kits against (#1222).
-pub(crate) use manifest::builtin_manifest;
+// What the composition switch reads of the built-in kits.
+pub(crate) use manifest::{STUDIO_VERSION, builtin_outside_studio_range};
+// What an edition's file checks its kits against, and the built-in kits
+// whose `kit.json` still says `editions` or `opt_in` (#1222).
+pub(crate) use manifest::{builtin_manifest, builtin_manifests_ref};
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // The kit library, and installing kits for everyone or one organization.
 inventory::submit! {
@@ -196,6 +198,13 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
+        // Every gear has initialised by now, the audit's recorder too where
+        // it runs: under the guarantee the start needs one (ADR-0092 D2).
+        crate::audit::boot_check(
+            &ctx.client_hub(),
+            &crate::composition::edition(),
+            crate::composition::guaranteed(studio_kit_ports::audit::GUARANTEE),
+        )?;
         let service = self
             .service
             .get()

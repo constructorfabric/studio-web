@@ -1,4 +1,5 @@
-//! A project's status, and a project's creation, as MCP tools (`crate::mcp`).
+//! A project's status, its creation, its own settings and its archive, as MCP tools
+//! (`crate::mcp`).
 
 use serde_json::json;
 
@@ -192,6 +193,67 @@ pub fn tools() -> Vec<Tool> {
             run: Run::Put {
                 path: "/studio-organizations/v1/ci",
                 query: &["organization_id"],
+            },
+        },
+        Tool {
+            name: "project_settings",
+            description: "A project's own settings, as Project › Settings shows them: its \
+                `name`, `description` (what it is for, in its team's words) and icon \
+                (`icon_glyph` and `icon_color`, both null when none was chosen), with \
+                `glyphs` and `colors`, the values an icon may take.",
+            input_schema: || object(json!({ "project_id": project_id() }), &["project_id"]),
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-organizations/v1/project-settings"),
+        },
+        Tool {
+            name: "project_settings_set",
+            description: "Change a project's own settings: each field sent changes, each left \
+                out stays. `name` renames it; `description` (empty clears it); `icon_glyph` \
+                with `icon_color`, out of the `glyphs` and `colors` `project_settings` lists \
+                (both empty clear the icon). The project's other configuration is kept. \
+                Answers the settings as they now read.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "name": { "type": "string" },
+                        "description": { "type": "string" },
+                        "icon_glyph": { "type": "string" },
+                        "icon_color": { "type": "string" }
+                    }),
+                    &["project_id"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-organizations/v1/project-settings",
+                query: &["project_id"],
+            },
+        },
+        Tool {
+            name: "project_archive_set",
+            description: "Archive a project (`archived: true`) or restore it (`archived: \
+                false`). An archived project stays as it is but is read only: every write \
+                that names it, through any tool or screen, answers `PROJECT_ARCHIVED` until \
+                it is restored, and its workspace's list hides it by default (the rollup's \
+                `archived`). Only an administrator of its organization may. \
+                `project_settings` says whether it is archived now.",
+            input_schema: || {
+                object(
+                    json!({
+                        "project_id": project_id(),
+                        "archived": { "type": "boolean" }
+                    }),
+                    &["project_id", "archived"],
+                )
+            },
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Put {
+                path: "/studio-organizations/v1/project-archive",
+                query: &["project_id"],
             },
         },
     ]

@@ -168,6 +168,12 @@ pub struct Api {
     /// Who is calling, for the limits; and the limits.
     who: String,
     limits: Option<Arc<Limits>>,
+    /// The channel said on every request ([`crate::audit::CHANNEL_HEADER`]):
+    /// `mcp` from the MCP endpoint; none for a gear composing an answer,
+    /// which passes on what its own request said.
+    channel: Option<crate::audit::Channel>,
+    /// The tool making the calls, said with the `mcp` channel.
+    tool: Option<&'static str>,
 }
 
 /// How much of a failed answer is passed to the agent.
@@ -181,7 +187,22 @@ impl Api {
             auth,
             who: String::new(),
             limits: None,
+            channel: None,
+            tool: None,
         }
+    }
+
+    /// The same API, saying `channel` on every request it sends: the MCP
+    /// endpoint's is `mcp` (ADR-0092 D3). What the request says, not proof.
+    pub fn via(mut self, channel: crate::audit::Channel) -> Self {
+        self.channel = Some(channel);
+        self
+    }
+
+    /// The same API, naming `tool` as the one making the calls.
+    pub fn for_tool(mut self, tool: &'static str) -> Self {
+        self.tool = Some(tool);
+        self
     }
 
     /// The same API, counting `who`'s calls against `limits`.
@@ -272,6 +293,31 @@ impl Api {
         format!("{}{path}", self.base)
     }
 
+    /// What the request says of itself for the audit (ADR-0092 D6): this
+    /// API's channel and tool, or what the request being served said; and
+    /// that request's correlation id, so the events of both read together.
+    fn said(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        use crate::audit::{CHANNEL_HEADER, Channel, REQUEST_ID_HEADER, RequestFacts, TOOL_HEADER};
+        let facts = RequestFacts::current();
+        let (channel, tool) = match self.channel {
+            Some(channel) => (channel, self.tool.map(str::to_owned)),
+            None => facts
+                .as_ref()
+                .map_or((Channel::Unknown, None), |f| (f.channel, f.tool.clone())),
+        };
+        let mut req = req;
+        if !matches!(channel, Channel::Unknown | Channel::Service) {
+            req = req.header(CHANNEL_HEADER, channel.as_str());
+            if let Some(tool) = tool.filter(|_| channel == Channel::Mcp) {
+                req = req.header(TOOL_HEADER, tool);
+            }
+        }
+        if let Some(correlation) = facts.and_then(|f| f.correlation) {
+            req = req.header(REQUEST_ID_HEADER, correlation);
+        }
+        req
+    }
+
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<Value, ToolError> {
         let answer = self.exchange(req).await?;
         if !answer.ok() {
@@ -285,6 +331,7 @@ impl Api {
             Some(auth) => req.header(axum::http::header::AUTHORIZATION, auth.clone()),
             None => req,
         };
+        let req = self.said(req);
         let res = req
             .send()
             .await
@@ -414,6 +461,8 @@ fn refusal(status: u16, body: &str) -> String {
 
 /// Run one tool with the arguments the agent sent.
 pub async fn call(tool: &Tool, api: Api, args: Map<String, Value>) -> Result<Value, ToolError> {
+    // Every request the tool makes names it, for the audit (ADR-0092 D10).
+    let api = api.for_tool(tool.name);
     if let Run::Custom(run) = &tool.run {
         return run(api, args).await;
     }
@@ -654,6 +703,43 @@ mod tests {
 
     fn map(v: Value) -> Map<String, Value> {
         v.as_object().cloned().unwrap()
+    }
+
+    fn sent(api: &Api) -> reqwest::Request {
+        api.said(reqwest::Client::new().get("http://127.0.0.1:1/cf/x"))
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_mcp_endpoints_calls_say_their_channel_and_tool() {
+        use crate::audit::{CHANNEL_HEADER, Channel, TOOL_HEADER};
+        let api = Api::new(reqwest::Client::new(), "http://127.0.0.1:1/cf", None)
+            .via(Channel::Mcp)
+            .for_tool("kits_list");
+        let req = sent(&api);
+        assert_eq!(req.headers()[CHANNEL_HEADER], "mcp");
+        assert_eq!(req.headers()[TOOL_HEADER], "kits_list");
+        // A gear's own call outside any request says nothing.
+        let req = sent(&Api::new(
+            reqwest::Client::new(),
+            "http://127.0.0.1:1/cf",
+            None,
+        ));
+        assert!(req.headers().get(CHANNEL_HEADER).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_composed_answer_passes_on_what_its_request_said() {
+        use crate::audit::{CHANNEL_HEADER, REQUEST_ID_HEADER, RequestFacts};
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(CHANNEL_HEADER, HeaderValue::from_static("ui"));
+        headers.insert(REQUEST_ID_HEADER, HeaderValue::from_static("req-1"));
+        let facts = RequestFacts::from_request(&headers, None);
+        let api = Api::new(reqwest::Client::new(), "http://127.0.0.1:1/cf", None);
+        let req = facts.scope(async { sent(&api) }).await;
+        assert_eq!(req.headers()[CHANNEL_HEADER], "ui");
+        assert_eq!(req.headers()[REQUEST_ID_HEADER], "req-1");
     }
 
     #[test]

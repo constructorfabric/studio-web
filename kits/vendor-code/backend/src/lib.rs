@@ -28,6 +28,13 @@
 //! - `share_rest`: `/studio-vendor-code/v1/shares…`, `share-invitations` and
 //!   `share-inbox` (the kit's Inbox source); `mcp`: a tool per route.
 //!
+//! Since ADR-0086 Amendment 1 a project is shared **as a whole**:
+//! `GET share-plan` proposes a company repository for every repository of the
+//! project, `POST project-shares` starts the share (or shares the live one
+//! again) and publishes the version, and once the company accepted and a
+//! version is published the company's "Work on vendor code" project is made
+//! with the same repositories through `studio_kit_ports::project::ProjectCreation`.
+//!
 //! The company's `vendor-code` project is then made on that repository, with
 //! `vendor_repository` the source and `base_ref` the snapshot's ref
 //! (`docs/glasshouse/learn-demo.md`, "Vendor snapshot").

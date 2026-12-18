@@ -677,7 +677,7 @@ async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
         .await
         .unwrap();
     for kit in installed["base"].as_array().unwrap() {
-        let expected = if kit["kit_slug"] == "assistant" {
+        let expected = if kit["kit_slug"] == "assistant" || kit["kit_slug"] == "audit" {
             json!("glasshouse")
         } else {
             Value::Null
@@ -701,12 +701,13 @@ async fn a_kit_the_edition_requires_is_marked_and_not_removed() {
         .json()
         .await
         .unwrap();
-    let marked: Vec<&str> = catalog["items"]
+    let mut marked: Vec<&str> = catalog["items"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|k| !k["required_by_edition"].is_null())
         .map(|k| k["slug"].as_str().unwrap())
         .collect();
-    assert_eq!(marked, ["assistant"], "{catalog}");
+    marked.sort_unstable();
+    assert_eq!(marked, ["assistant", "audit"], "{catalog}");
 }

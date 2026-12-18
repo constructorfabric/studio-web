@@ -24,58 +24,16 @@
 //! point in the order silently overwrites a person's edit with an old flat
 //! field.
 
-use serde_json::{Map, Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
+#[cfg(test)]
+use studio_kit_ports::catalogue::{LEGACY_KEYS, Values, from_crate, to_field_val};
 
-/// Every field that has an answer, keyed by schema field id.
-///
-/// An answer is the shape the catalogue has always stored: `v` the full value,
-/// `b` the badge a table shows, `n` a number to sort on, `s` a grade, `l` a
-/// link, `u` a date. Every part optional, because a source that knows the
-/// value but not its grade should say so rather than invent one.
-pub type Values = Map<String, Value>;
-
-/// Flat profile keys the old editor wrote, and the schema field each means.
-///
-/// These fill ONLY where nothing is set yet — they are the oldest source and
-/// the least trustworthy, and a component edited since has better answers.
-const LEGACY_KEYS: [(&str, &str); 16] = [
-    ("category", "category"),
-    ("domain", "category"),
-    ("lifecycle_status", "lifecycle"),
-    ("maintainers", "maintainer"),
-    ("repository", "path"),
-    ("code_coverage", "coverage"),
-    ("code_loc", "codeloc"),
-    ("spec_loc", "specloc"),
-    ("unit_test_loc", "unitloc"),
-    ("e2e_test_loc", "e2eloc"),
-    ("supported_databases", "dbs"),
-    ("plugins", "plugins"),
-    ("dependencies", "deps"),
-    ("events_published", "events"),
-    ("feature_flags", "flags"),
-    ("api_spec_link", "openapi"),
-];
-
-/// `https://github.com/owner/name/` → `github.com/owner/name`.
-fn short_repo(url: &str) -> String {
-    let url = url.trim_end_matches('/');
-    let url = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .unwrap_or(url);
-    url.strip_prefix("www.").unwrap_or(url).to_owned()
-}
-
-fn field(pairs: &[(&str, Value)]) -> Value {
-    let mut out = Map::new();
-    for (key, value) in pairs {
-        if !value.is_null() {
-            out.insert((*key).to_owned(), value.clone());
-        }
-    }
-    Value::Object(out)
-}
+// The precedence itself -- crates.io < scan < profile -- is the catalogue
+// port's (`studio_kit_ports::catalogue`), so a kit that reads a component's
+// fields (Spec mapping's plan) resolves them by the same rule.
+pub use studio_kit_ports::catalogue::resolve;
 
 fn text(value: &Value, key: &str) -> Option<String> {
     value
@@ -98,172 +56,6 @@ fn list(value: &Value, key: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-/// Everything the crates.io payload can answer.
-///
-/// The version falls back `max_stable_version` → `newest_version` →
-/// `max_version`: the first is what a consumer should depend on, the last is
-/// whatever exists including pre-releases, and offering the last when the
-/// first is known would advertise a version nobody should take.
-#[must_use]
-pub fn from_crate(node: &Value) -> Values {
-    let mut out = Values::new();
-    let name = text(node, "name").unwrap_or_default();
-    let crate_url = (!name.is_empty())
-        .then(|| format!("https://crates.io/crates/{}", urlencoding_component(&name)));
-
-    if let Some(description) = text(node, "description") {
-        out.insert(
-            "description".to_owned(),
-            field(&[("v", json!(description)), ("b", json!(description))]),
-        );
-    }
-    if let Some(repository) = text(node, "repository") {
-        out.insert(
-            "path".to_owned(),
-            field(&[
-                ("v", json!(repository)),
-                ("b", json!(short_repo(&repository))),
-                ("l", json!(repository)),
-            ]),
-        );
-    }
-    let latest = text(node, "max_stable_version")
-        .or_else(|| text(node, "newest_version"))
-        .or_else(|| text(node, "max_version"));
-    if let Some(latest) = latest {
-        let link = crate_url.clone().map(Value::from).unwrap_or(Value::Null);
-        let version = field(&[
-            ("v", json!(latest)),
-            ("b", json!(latest)),
-            ("l", link.clone()),
-        ]);
-        out.insert("version".to_owned(), version.clone());
-        out.insert("lastrelease".to_owned(), version);
-        out.insert(
-            "published".to_owned(),
-            field(&[
-                ("v", json!(format!("On crates.io — {name} {latest}"))),
-                ("b", json!("crates.io")),
-                ("s", json!("good")),
-                ("l", link),
-            ]),
-        );
-    }
-    if let Some(updated) = text(node, "updated_at") {
-        let day: String = updated.chars().take(10).collect();
-        out.insert(
-            "lastchange".to_owned(),
-            field(&[("v", json!(day)), ("b", json!(day)), ("u", json!(day))]),
-        );
-    }
-    // Categories first, keywords only when there are none: a category is what
-    // the publisher filed it under, a keyword is what they hoped it is found by.
-    let categories = list(node, "categories");
-    let keywords = list(node, "keywords");
-    let (all, first) = if !categories.is_empty() {
-        (categories.join(", "), categories[0].clone())
-    } else if !keywords.is_empty() {
-        (keywords.join(", "), keywords[0].clone())
-    } else {
-        (String::new(), String::new())
-    };
-    if !all.is_empty() {
-        out.insert(
-            "category".to_owned(),
-            field(&[("v", json!(all)), ("b", json!(first))]),
-        );
-    }
-    if let Some(license) = text(node, "license") {
-        out.insert(
-            "licence".to_owned(),
-            field(&[("v", json!(license)), ("b", json!(license))]),
-        );
-    }
-    out
-}
-
-/// Percent-encode the parts of a crate name a URL path cannot carry.
-///
-/// Crate names are `[A-Za-z0-9_-]`, so this encodes nothing in practice — it
-/// is here so a name that somehow is not cannot build a URL that points
-/// somewhere else.
-fn urlencoding_component(value: &str) -> String {
-    value
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~') {
-                c.to_string()
-            } else {
-                c.to_string()
-                    .bytes()
-                    .map(|b| format!("%{b:02X}"))
-                    .collect::<String>()
-            }
-        })
-        .collect()
-}
-
-/// Turn a bare stored value into a field answer, if it can be one.
-///
-/// A profile may hold the rich shape already, or a bare string, number or
-/// list from an older editor. `None` means "this says nothing" — an empty
-/// string is not an answer, and storing it as one would hide the source below.
-#[must_use]
-pub fn to_field_val(raw: &Value) -> Option<Value> {
-    match raw {
-        Value::Null => None,
-        Value::String(s) if s.is_empty() => None,
-        Value::String(s) => Some(field(&[("v", json!(s)), ("b", json!(s))])),
-        Value::Number(n) => {
-            // `n` is the number itself, for sorting and for whoever draws it.
-            // The badge is the plain digits: thousands separators are a LOCALE
-            // decision, and this side does not hold one — the portal that does
-            // formats `n` when it is there. The same reason the access
-            // catalogue serves privilege ids and not their English names.
-            let shown = n.to_string();
-            Some(field(&[
-                ("v", json!(shown)),
-                ("b", json!(shown)),
-                ("n", raw.clone()),
-            ]))
-        }
-        Value::Bool(b) => {
-            let shown = b.to_string();
-            Some(field(&[("v", json!(shown)), ("b", json!(shown))]))
-        }
-        Value::Array(items) => {
-            let joined: Vec<String> = items
-                .iter()
-                .map(|item| match item {
-                    Value::String(s) => s.clone(),
-                    other => other.to_string(),
-                })
-                .collect();
-            let joined = joined.join(", ");
-            (!joined.is_empty()).then(|| {
-                field(&[
-                    ("v", json!(joined)),
-                    ("b", json!(joined)),
-                    ("n", json!(items.len())),
-                ])
-            })
-        }
-        Value::Object(object) => {
-            // Already the rich shape when it carries any of its keys.
-            if ["v", "b", "n", "s", "l", "u"]
-                .iter()
-                .any(|k| object.contains_key(*k))
-            {
-                return Some(raw.clone());
-            }
-            // An object nobody recognises: shown compactly rather than dropped,
-            // because a value that exists and cannot be read is still a fact.
-            let shown = raw.to_string();
-            Some(field(&[("v", json!(shown)), ("b", json!(shown))]))
-        }
-    }
 }
 
 /// One place a component's facts came from.
@@ -331,63 +123,6 @@ pub fn sources_of(type_id: &str, node: &Value, profile: Option<&Value>) -> Vec<S
         .is_some_and(|v| !v.is_empty())
     {
         add("person", "edited by hand");
-    }
-    out
-}
-
-/// Merge the three sources in precedence order: crates.io < scan < profile.
-#[must_use]
-pub fn resolve(node: &Value, profile: Option<&Value>) -> Values {
-    let mut out = from_crate(node);
-
-    // A planned gear -- one a roadmap board plans and no repository has yet --
-    // carries its plan on the node itself, where a gear's profile would: the
-    // board is its only source, and it is layered like a scan.
-    if node.get("kind").and_then(Value::as_str) == Some("planned")
-        && let Some(auto) = node.get("auto").and_then(Value::as_object)
-    {
-        for (key, raw) in auto {
-            if let Some(value) = to_field_val(raw) {
-                out.insert(key.clone(), value);
-            }
-        }
-    }
-
-    let Some(profile) = profile else {
-        return out;
-    };
-
-    // What reading the checkout found, refreshed on every sync.
-    if let Some(auto) = profile.get("auto").and_then(Value::as_object) {
-        for (key, raw) in auto {
-            if let Some(value) = to_field_val(raw) {
-                out.insert(key.clone(), value);
-            }
-        }
-    }
-
-    // What a person set. The only decision of the three, so it wins — and it
-    // is inserted even when it says nothing, because clearing a field is also
-    // a decision and must not fall back to what the scan found.
-    if let Some(values) = profile.get("values").and_then(Value::as_object) {
-        for (key, raw) in values {
-            match to_field_val(raw) {
-                Some(value) => out.insert(key.clone(), value),
-                None => out.insert(key.clone(), Value::Null),
-            };
-        }
-    }
-
-    // The oldest source, filling only what is still unanswered.
-    for (flat, key) in LEGACY_KEYS {
-        if out.contains_key(key) {
-            continue;
-        }
-        if let Some(raw) = profile.get(flat)
-            && let Some(value) = to_field_val(raw)
-        {
-            out.insert(key.to_owned(), value);
-        }
     }
     out
 }

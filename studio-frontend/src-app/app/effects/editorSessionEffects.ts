@@ -74,22 +74,37 @@ const RECORD_DEADLINE_MS = 3 * 60_000;
 /** Consecutive reads of the run or the record that may fail (not 404) before the wait ends: ten seconds of 401, 403 or 5xx. */
 const MAX_READ_FAILURES = 5;
 /**
- * How long the IDE in the frame may stay silent once the session is up. The
- * backend calls a session ready when its gate takes a connection, which is
- * before Theia is serving: a new session can show the gate's splash for tens
- * of seconds before the IDE loads and answers.
+ * How long the IDE may stay silent after its frame loaded before the frame is
+ * drawn again, once per launch, on a session asked for anew.
+ *
+ * Counted from the frame's own `load`, never from the address: the event
+ * comes once the frame's document and its synchronous scripts are in, Theia's
+ * bundle among them (21 MB, 5.8 MB gzipped, revalidated on every load). On a
+ * slow link that alone took up to ~50 s; once it is in, the IDE's plugins
+ * start 3–8 s later and it answers. A frame that has not loaded is still
+ * downloading, and drawing it again would throw that progress away. A frame
+ * still silent this long after its load sits on a session that went away
+ * under it (a launch that reused one being stopped) or on a load the bridge
+ * missed. The relaunch is the same idempotent `POST`: a live session comes
+ * back as it is, a gone one is started again with a fresh address. A session
+ * found gone under a frame that loaded is not waited on (`checkSessionUnder`).
+ */
+const RELOAD_AFTER_LOAD_MS = 30_000;
+/**
+ * How long the IDE may stay silent after its frame's latest load before it
+ * fails as unanswered. The backend calls a session ready when its gate takes a
+ * connection, which is before Theia is serving: the gate's splash, refreshing
+ * itself every two seconds, is a load too, and the next one may be the IDE.
  */
 const ANSWER_DEADLINE_MS = 2 * 60_000;
 /**
- * How long the IDE in the frame may stay silent before the frame is drawn
- * again, once per launch, on a session asked for anew. A warm Theia answers
- * in about ten seconds from its container's start (Test, 2026-12-02); a frame
- * still silent after this sits on a session that went away under it (a
- * launch that reused one being stopped) or on a load the bridge missed.
- * The relaunch is the same idempotent `POST`: a live session comes back as it
- * is, a gone one is started again with a fresh address.
+ * The longest the IDE in one frame may stay silent, loaded or not, from when
+ * the wait on it began: the frame made, its address published again, or the
+ * IDE in it reloading. It ends the wait on a frame that never loads, and on
+ * one that keeps loading without an answer (the gate's splash over a Theia that
+ * never binds its port), while giving a slow link its time.
  */
-const RELOAD_AFTER_MS = 40_000;
+const FRAME_DEADLINE_MS = 5 * 60_000;
 
 /**
  * The frame the editor's bridge attaches to: the one whose address is the
@@ -191,8 +206,12 @@ export function createEditorSession(app: FrontXApp): EditorSession {
   let answered = false;
   let answerTimer: ReturnType<typeof setTimeout> | undefined;
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
-  /** This launch has drawn its frame again once already (`RELOAD_AFTER_MS`); never twice. */
+  /** This launch has drawn its frame again once already (`RELOAD_AFTER_LOAD_MS`); never twice. */
   let reloadedOnce = false;
+  /** The editor's frame has loaded since it was made (its `load` event): what is left is the IDE starting. */
+  let frameLoaded = false;
+  /** When the wait on the editor's frame began, for `FRAME_DEADLINE_MS`. */
+  let waitingSince = 0;
   let token: string | undefined;
   /** The session the frame shows, and its address: kept for Reload and Stop, never in the store. */
   let live: { sessionId: string; url: string } | null = null;
@@ -460,8 +479,8 @@ export function createEditorSession(app: FrontXApp): EditorSession {
    * (the launch `POST` is idempotent: a live one answers as it is, a gone one
    * starts anew with a fresh address and token), and a new frame drawn on
    * what comes back. The loader says so. Before this, a frame on a session
-   * that went away under it showed "Opening" until the two-minute deadline,
-   * and a frame whose first load the bridge missed was never greeted at all.
+   * that went away under it showed "Opening" until the deadline, and a frame
+   * whose first load the bridge missed was never greeted at all.
    */
   const reloadOnce = (why: string): void => {
     if (answered || inFlight || reloadedOnce || !project || !org) return;
@@ -472,16 +491,45 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     void launch(project, org, false, true);
   };
 
-  const armAnswerTimer = (): void => {
-    clearAnswerTimer();
+  const armDeadline = (ms: number): void => {
+    clearTimeout(answerTimer);
     answerTimer = setTimeout(() => {
       // A launch in flight speaks for itself, and waits again once it publishes.
       if (answered || inFlight) return;
+      // The wait ends here: no reload after it.
+      clearTimeout(reloadTimer);
       dispatch(editorSessionFailed({ kind: 'unanswered' }));
-    }, ANSWER_DEADLINE_MS);
+    }, ms);
+  };
+
+  /**
+   * The frame has loaded: its IDE has `RELOAD_AFTER_LOAD_MS` to answer before
+   * the frame is drawn again (once), and `ANSWER_DEADLINE_MS` before it fails,
+   * within `FRAME_DEADLINE_MS` of the wait's start. Every load before the
+   * answer starts both over.
+   */
+  const armAfterLoad = (): void => {
+    const left = waitingSince + FRAME_DEADLINE_MS - Date.now();
+    armDeadline(Math.max(0, Math.min(ANSWER_DEADLINE_MS, left)));
+    clearTimeout(reloadTimer);
     if (!reloadedOnce) {
-      reloadTimer = setTimeout(() => reloadOnce(`no answer from the IDE in ${RELOAD_AFTER_MS / 1000} s`), RELOAD_AFTER_MS);
+      reloadTimer = setTimeout(
+        () => reloadOnce(`no answer from the IDE ${RELOAD_AFTER_LOAD_MS / 1000} s after its frame loaded`),
+        RELOAD_AFTER_LOAD_MS
+      );
     }
+  };
+
+  /**
+   * The wait on the editor's frame starts (again) now. A frame still loading
+   * is left to load, however long it takes, up to `FRAME_DEADLINE_MS`; one
+   * that has loaded is waited on as from a load now.
+   */
+  const armAnswerTimer = (): void => {
+    clearAnswerTimer();
+    waitingSince = Date.now();
+    if (frameLoaded) armAfterLoad();
+    else armDeadline(FRAME_DEADLINE_MS);
   };
 
   /**
@@ -622,6 +670,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
     bridge?.dispose();
     bridge = null;
     answered = false;
+    frameLoaded = false;
     const connect = shellPort('editor.connect');
     if (!connect || !project) {
       // No kit talks to this frame: there is nobody to wait for an answer from.
@@ -649,8 +698,10 @@ export function createEditorSession(app: FrontXApp): EditorSession {
         stopCloneReads();
         dispatch(editorSessionReady());
       },
+      // The frame loaded again after an answer: a new wait, from this load.
       onReload: () => {
         answered = false;
+        frameLoaded = true;
         dispatch(editorSessionLaunching());
         armAnswerTimer();
       },
@@ -679,14 +730,19 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       },
       (error: unknown) => console.warn('[editor-session] no session for the editor:', errorMessage(error))
     );
-    // A frame that has just been made has not answered yet.
+    // A frame that has just been made has not answered yet, and is loading.
     dispatch(editorSessionLaunching());
     armAnswerTimer();
-    // Each load before the answer: is the session the frame shows still there?
+    // Each load before the answer: the IDE's page is in, and the wait on its
+    // start begins (the handler tells this hook of the frame before it loads,
+    // so no load is missed). Is the session the frame shows still there?
     const shownSession = live?.sessionId;
     const onLoad = (): void => {
-      if (answered || !shownSession) return;
-      void checkSessionUnder(shownSession, () => bridge === mine);
+      if (answered || bridge !== mine) return;
+      frameLoaded = true;
+      // A wait that has failed stays failed until an answer or Try again.
+      if (readEditorSession(app).phase !== 'failed') armAfterLoad();
+      if (shownSession) void checkSessionUnder(shownSession, () => bridge === mine);
     };
     element.addEventListener('load', onLoad);
 
@@ -698,6 +754,7 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       if (bridge !== mine) return;
       bridge = null;
       answered = false;
+      frameLoaded = false;
       clearAnswerTimer();
     };
   };

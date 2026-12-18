@@ -626,7 +626,7 @@ The path from a project's specification to the gears that build it had its rules
 
 ##### Responsibility scope
 
-`studio-backend/src/spec_mapping/`: reading what a specification needs as it is written (`reading.rs`: capabilities from the front matter or inferred from the functional requirements, and the non-functional statements); the plan (`plan.rs`: contract first, evidence second, gap last, ranked by members' decisions, and the deployment profile); conformance of a project's code; recording decisions. Routes under `/studio-spec-mapping/v1`.
+`kits/spec-mapping/backend/`: reading what a specification needs as it is written (`reading.rs`: capabilities from the front matter or inferred from the functional requirements, and the non-functional statements); the plan (`plan.rs`: contract first, evidence second, gap last, ranked by members' decisions, and the deployment profile); conformance of a project's code; recording decisions. Routes under `/studio-spec-mapping/v1`.
 
 ##### Responsibility boundaries
 

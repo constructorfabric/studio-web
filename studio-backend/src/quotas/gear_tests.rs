@@ -66,5 +66,7 @@ fn the_kit_is_opt_in_requires_costs_and_owns_its_gear() {
         serde_json::from_str(include_str!("../kit_registry/builtin/quotas.kit.json")).unwrap();
     assert_eq!(manifest["requires"], serde_json::json!(["org-costs"]));
     assert_eq!(manifest["version"], "0.1.0");
-    assert_eq!(manifest["editions"], serde_json::json!(["studio"]));
+    // Studio's only, optional there (#1222: the edition's file says so).
+    assert_eq!(crate::composition::kit_editions(QUOTAS_KIT), ["studio"]);
+    assert!(manifest.get("editions").is_none() && manifest.get("opt_in").is_none());
 }

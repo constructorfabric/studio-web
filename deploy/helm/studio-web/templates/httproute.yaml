@@ -1,0 +1,14 @@
+{{- /* The Gateway API counterpart of templates/ingress.yaml: the same hosts, paths and
+       backends (studio-web.portalRoutes), attached to a Gateway listener. `| default dict`:
+       a values set without httpRoute (helm upgrade --reuse-values) renders nothing. */}}
+{{- $route := .Values.httpRoute | default dict }}
+{{- if $route.enabled }}
+{{- include "studio-web.httpRoute" (dict
+      "root" .
+      "name" (include "studio-web.fullname" .)
+      "what" "httpRoute"
+      "routes" (include "studio-web.portalRoutes" . | fromJson)
+      "parentRefs" $route.parentRefs
+      "annotations" $route.annotations
+      "timeouts" $route.timeouts) }}
+{{- end }}

@@ -30,10 +30,11 @@ use super::driver::{
     Holder, SignedIn,
 };
 use super::oauth::{OAuthClient, Pkce, Tokens};
-use super::research_api::{ACCESS_KEY_PREFIX, ResearchApi};
+use super::research_account::{ACCESS_KEY_PREFIX, ResearchAccount};
 
-/// How long a key Studio makes lasts.
-pub const KEY_LIFETIME_DAYS: i64 = 90;
+/// How long a key Studio makes lasts: the connectors port's, which the
+/// delivery kit reads too.
+pub use studio_kit_ports::connectors::RESEARCH_KEY_LIFETIME_DAYS as KEY_LIFETIME_DAYS;
 
 /// What a connection stores: the member's key, its id (to delete it by) and
 /// when it runs out.
@@ -44,7 +45,7 @@ struct StoredKey {
     expires_at: String,
 }
 
-pub const PROVIDER: &str = "research";
+pub use studio_kit_ports::connectors::RESEARCH_PROVIDER as PROVIDER;
 
 pub struct ResearchDriver {
     http: reqwest::Client,
@@ -164,7 +165,7 @@ impl ConnectorDriver for ResearchDriver {
     async fn signed_in(&self, base_url: &str, tokens: Tokens) -> anyhow::Result<SignedIn> {
         let expires_at = (chrono::Utc::now() + chrono::Duration::days(KEY_LIFETIME_DAYS))
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let made = ResearchApi::new(self.http.clone(), base_url, tokens.access_token)
+        let made = ResearchAccount::new(self.http.clone(), base_url, tokens.access_token)
             .create_access_key("studio", &expires_at)
             .await?;
         let stored = serde_json::to_string(&StoredKey {
@@ -204,7 +205,7 @@ impl ConnectorDriver for ResearchDriver {
     }
 
     async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
-        let me = ResearchApi::new(self.http.clone(), auth.root(), auth.token.clone())
+        let me = ResearchAccount::new(self.http.clone(), auth.root(), auth.token.clone())
             .me()
             .await?;
         Ok(DriverIdentity {
@@ -293,3 +294,11 @@ mod tests {
         assert!(err.contains("paste a Research access key"), "{err}");
     }
 }
+
+// Studio's Research client (the delivery kit's) against the Research
+// emulator (the Constructor Research kit's), signed in through this
+// connector's OAuth client: the one test that needs all three, so it stays
+// with the core, which links both kits.
+#[cfg(test)]
+#[path = "research_emulator_tests.rs"]
+mod emulator_tests;

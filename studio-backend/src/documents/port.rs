@@ -234,38 +234,10 @@ pub trait CapabilityVocabulary: Send + Sync + 'static {
 pub fn builtin_vocabulary() -> Vec<Capability> {
     super::model::builtin_capabilities()
 }
-pub use super::service::{CapabilitySource, DeclaredCapability, DeclaredRequirement};
-
-/// What a project's specifications need, as the documents gear indexes them,
-/// for the spec-mapping gear (`crate::spec_mapping`). The documents are read as
-/// written: front matter when it says, the functional requirements otherwise.
-#[async_trait]
-pub trait SpecNeeds: Send + Sync + 'static {
-    /// The project's parent workspace, after checking the caller reaches both.
-    /// `None` when the caller does not, or there is no such project: one
-    /// answer, so a caller learns nothing about a project not theirs.
-    async fn project_workspace(
-        &self,
-        ctx: &SecurityContext,
-        project_id: Uuid,
-    ) -> anyhow::Result<Option<Uuid>>;
-
-    /// The workspace's effective capability vocabulary.
-    async fn vocabulary(
-        &self,
-        ctx: &SecurityContext,
-        workspace_id: Uuid,
-    ) -> anyhow::Result<Vec<Capability>>;
-
-    /// The capabilities the project's documents need, and their
-    /// non-functional statements, each with the document that says it.
-    async fn needs(
-        &self,
-        ctx: &SecurityContext,
-        workspace_id: Uuid,
-        project_id: Uuid,
-    ) -> anyhow::Result<(Vec<DeclaredCapability>, Vec<DeclaredRequirement>)>;
-}
+// What a project's specifications need, for the Spec mapping kit's
+// studio-spec-mapping: the document-capability port
+// (`studio_kit_ports::spec_needs`), answered by this gear's service.
+pub use studio_kit_ports::spec_needs::SpecNeeds;
 
 /// A project's first document, written by its creation run
 /// (studio-organizations, `organizations.project_create`): the same write

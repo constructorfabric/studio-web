@@ -33,10 +33,9 @@ use std::future::Future;
 use std::pin::Pin;
 
 use serde_json::Value;
-use time::OffsetDateTime;
 
 pub use super::inbox::Item;
-pub use crate::mcp::sdk::{Api, ToolError};
+pub use crate::mcp::sdk::Api;
 
 /// What a source read in one workspace.
 pub struct WorkspaceRows {
@@ -101,62 +100,20 @@ pub fn first_at_equal_due(source: &str) -> bool {
         .any(|s| s.id == source && s.first_at_equal_due)
 }
 
-/// Who asks the MCP `inbox` tool, and where.
-#[derive(Clone)]
-pub struct InboxScope {
-    pub organization_id: String,
-    /// The organization's workspaces.
-    pub workspaces: Vec<String>,
-    /// The ids the person is known by: their sign-in subject, their Studio
-    /// profile.
-    pub me: Vec<String>,
-    pub now: OffsetDateTime,
-}
-
-pub type ToolItemsFuture = Pin<Box<dyn Future<Output = Result<Vec<Value>, ToolError>> + Send>>;
-
-/// One kind of item of the MCP `inbox` tool: each item says how to act on it
-/// (`act`).
-pub struct InboxToolSource {
-    /// Each item's `source`: `deploy`, `review`, `pull`.
-    pub kind: &'static str,
-    /// The gear that registered it: a switched-off kit's gear lists nothing.
-    pub gear: &'static str,
-    /// Where its items are listed when nothing else orders them, lowest first.
-    pub order: u16,
-    pub read: fn(Api, InboxScope) -> ToolItemsFuture,
-}
-
-inventory::collect!(InboxToolSource);
+/// The MCP `inbox` tool's kinds of item, their scope and the helpers a kind
+/// reads with: the ports' (`studio_kit_ports::inbox`), where a kit's crate
+/// submits its own (the delivery kit's `deploy`, #1201).
+pub use studio_kit_ports::inbox::{
+    InboxScope, InboxToolSource, ToolItemsFuture, list_or_none, text,
+};
 
 /// Every registered kind, lowest `order` first, then by kind.
 pub fn tool_sources() -> Vec<&'static InboxToolSource> {
-    let mut out: Vec<&'static InboxToolSource> = inventory::iter::<InboxToolSource>
-        .into_iter()
+    let mut out: Vec<&'static InboxToolSource> = studio_kit_ports::inbox::tool_sources()
         .filter(|s| crate::composition::contributes(s.gear))
         .collect();
     out.sort_by_key(|s| (s.order, s.kind));
     out
-}
-
-/// `GET path` with `query` as the person; a route this deployment does not
-/// have (404) is a source with nothing to say.
-pub async fn list_or_none(
-    api: &Api,
-    path: &str,
-    query: &[(String, String)],
-) -> Result<Value, ToolError> {
-    let answer = api.get_answer(path, query).await?;
-    match answer.status {
-        404 => Ok(serde_json::json!({ "items": [] })),
-        _ if answer.ok() => Ok(answer.body),
-        _ => Err(answer.refusal()),
-    }
-}
-
-/// A field's text, `""` when it has none.
-pub fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    v[key].as_str().unwrap_or_default()
 }
 
 // ADR-0081: what studio-user answers about the platform's roles, its grants to

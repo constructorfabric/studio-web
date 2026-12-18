@@ -25,10 +25,6 @@ mod database_bootstrap; // config-discovered PostgreSQL provisioning + migration
 mod derived_view; // what a gear computes from a project's synced repositories, kept until they move
 mod documents; // document management: types + templates + section-checklist validation
 mod domain_model; // store the Studio domain model as GTS types in the graph; create/extend objects
-// studio-environments: an organization's deployment environments and deploys
-// (ADR-0043), the delivery kit's gear in its folder (kits/delivery/, #1201).
-#[path = "../../kits/delivery/backend/environments/mod.rs"]
-mod environments;
 mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
@@ -67,7 +63,6 @@ mod registered_gears;
 mod repository_synced; // who is told that a repository's sync finished: a core port the syncing kit calls
 mod scheduler; // studio-scheduler: cron/interval schedules that enqueue into studio-tasks
 mod secrets_bootstrap; // self-heal for config-seeded credstore secrets at boot
-mod spec_mapping; // studio-spec-mapping: from a project's specification to the gears that build it
 mod studio_authz_plugin; // Studio PDP: the AuthZ resolver plugin (ADR-0009)
 mod studio_events; // studio-events: the assembly's one push channel to the portal (SSE + replay)
 mod studio_session; // Studio's own gear: per-workspace Theia IDE containers
@@ -493,7 +488,7 @@ mod operation_docs_tests {
     /// A module missing from this list is simply not checked, so add the entry
     /// with the module: [`every_rest_module_is_listed`] catches the common way
     /// of forgetting, but it cannot see a module nobody mentioned anywhere.
-    const REST_MODULES: [(&str, &str); 27] = [
+    const REST_MODULES: [(&str, &str); 31] = [
         // A kit whose backend is a crate of its own (#1158), by its crate's
         // name: not a module of this crate, still the same operation rules.
         ("artifact_ingest", include_str!("artifact_ingest/rest.rs")),
@@ -514,6 +509,11 @@ mod operation_docs_tests {
             include_str!("../../kits/insight/backend/src/rest.rs"),
         ),
         ("kit_registry", include_str!("kit_registry/rest.rs")),
+        // The edition read (#1222), a route of studio-kits in its own file.
+        (
+            "kit_registry-edition",
+            include_str!("kit_registry/edition.rs"),
+        ),
         (
             "assistant-kit",
             include_str!("../../kits/assistant/backend/src/rest.rs"),
@@ -538,6 +538,10 @@ mod operation_docs_tests {
         ("product", include_str!("product/rest.rs")),
         ("scheduler", include_str!("scheduler/rest.rs")),
         (
+            "spec-mapping-kit",
+            include_str!("../../kits/spec-mapping/backend/src/rest.rs"),
+        ),
+        (
             "spec-graph-kit",
             include_str!("../../kits/spec-graph/backend/src/rest.rs"),
         ),
@@ -561,12 +565,20 @@ mod operation_docs_tests {
             include_str!("../../kits/project-git/backend/src/rest.rs"),
         ),
         (
+            "delivery-kit",
+            include_str!("../../kits/delivery/backend/src/rest.rs"),
+        ),
+        (
             "vendor-code-kit",
             include_str!("../../kits/vendor-code/backend/src/rest.rs"),
         ),
         (
             "vendor-code-kit-shares",
             include_str!("../../kits/vendor-code/backend/src/share_rest.rs"),
+        ),
+        (
+            "audit-kit",
+            include_str!("../../kits/audit/backend/src/rest.rs"),
         ),
     ];
 

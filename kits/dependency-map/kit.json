@@ -6,10 +6,6 @@
   "name": "Dependency map",
   "description": "What a project is, what it is made of and how it is built and deployed, read from its own repositories and documents: its repositories, services, apps and libraries and how they depend on each other, and the Dockerfiles, charts, pipelines and environments that build and deploy them. Needs no components catalogue: it works on any project, a vendor's product made of several existing repositories too.",
   "publisher": "Constructor Fabric",
-  "editions": [
-    "studio",
-    "glasshouse"
-  ],
   "levels": [
     "project"
   ],
