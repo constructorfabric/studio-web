@@ -4,9 +4,8 @@
  *
  * NB it lives HERE and not at the repository root. `build:browser` runs
  * `npm --prefix browser-app run bundle`, so `theia build` executes with this
- * directory as its working directory and reads this file; the root-level
- * esbuild.mjs/gen-esbuild.*.mjs are leftovers from the flat fabric-poc layout
- * and are not consulted. `.gitignore` ignores `*-app/*`, so this file is
+ * directory as its working directory and reads this file (theia/ itself has
+ * no esbuild.mjs; the flat layout's copies were removed). `.gitignore` ignores `*-app/*`, so this file is
  * exempted there explicitly — without that it would vanish from a fresh
  * checkout and the image would silently build without the two corrections
  * below.

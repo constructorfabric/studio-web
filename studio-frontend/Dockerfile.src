@@ -37,6 +37,14 @@ RUN apk upgrade --no-cache \
     /docker-entrypoint.d/16-construct-gate.envsh \
  && touch /usr/share/nginx/html/env.js \
  && chown 101:101 /usr/share/nginx/html/env.js
+# /version.json, as in Dockerfile: pass the build arguments for a build that
+# should say which one it is (compose passes none; it says null).
+ARG STUDIO_BUILD_COMMIT=""
+ARG STUDIO_BUILD_REF=""
+ARG STUDIO_BUILD_TIME=""
+LABEL org.opencontainers.image.revision="${STUDIO_BUILD_COMMIT}"
+COPY studio-frontend/docker/version-json.sh /tmp/version-json.sh
+RUN sh /tmp/version-json.sh /usr/share/nginx/html/version.json && rm /tmp/version-json.sh
 USER 101
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \

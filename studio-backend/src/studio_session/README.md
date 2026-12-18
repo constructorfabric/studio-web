@@ -24,7 +24,7 @@ README is what you need to work in the directory.
   [`../tasks`](../tasks), and asks [`../scheduler`](../scheduler) for the
   `session-reaper` schedule (`platform_schedules()` in `mod.rs`).
 - Publishes `StudioSessionDiscoveryClientV1` (`sdk.rs`) for
-  [`../studio_theia`](../studio_theia); it resolves nothing unless
+  studio-theia ([`kits/ide/backend`](../../../kits/ide/backend)); it resolves nothing unless
   `theia_control_enabled`.
 - The Helm chart refuses a second backend replica while sessions are on — see
   the note in `deploy/helm/studio-web/values.yaml`.

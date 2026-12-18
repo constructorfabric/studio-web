@@ -365,6 +365,12 @@ Each of these steps has its own route: `GET /studio-environments/v1/builds/{buil
 `GET …/deployments/{deployment_id}`, `GET …/config-secrets` (all with
 `?project_id=`) and `POST /studio-product/v1/product-description-checks?project_id=`.
 
+**Which build is this?** `studio_versions` answers what About this Studio in
+the portal shows: the backend's commit, ref, build time and version; the Helm
+chart and release revision; the edition and the kits it runs, with versions;
+every image by name and tag, without its registry; and the platform release's
+pins. Paste it into a bug report. The portal's own build is its `/version.json`.
+
 **Changes.** Every tool that changes something (marked *changes* above) is
 annotated for your agent (`readOnlyHint: false`, and `destructiveHint` for one
 that replaces or removes), so it asks you before calling it, and is marked

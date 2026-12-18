@@ -36,13 +36,16 @@ electron-app/scripts/*
 !electron-app/scripts/smoke.mjs
 !electron-app/scripts/smoke.test.mjs
 
-# Generated plugin download and test output.
-/plugins/FedaykinDev.openchamber/
-/plugins/openai.chatgpt/
-/plugins/vscode.javascript/
-/plugins/vscode.rust/
-/plugins/vscode.typescript/
+# Generated plugin download and test output. `theia download:plugins` (the
+# first step of each app's `bundle`) fills plugins/ from `theiaPlugins`; the
+# session image and the desktop build download their own.
+/plugins/
 /test-results/
+
+# Constructor Studio's local working state: its cache and the plans a session
+# writes. Both hold paths of the machine they ran on.
+/.cf-studio/.cache/
+/.cf-studio/.plans/
 
 # Native Claude Code runtime state is local to the workspace.
 /.claude/settings.local.json

@@ -876,6 +876,7 @@ request	POST /studio-insight/v1/components/metrics	depth	u8	optional
 request	POST /studio-insight/v1/components/metrics	from	String	optional
 request	POST /studio-insight/v1/components/metrics	include_other	bool	optional
 request	POST /studio-insight/v1/components/metrics	limit	u32	optional
+request	POST /studio-insight/v1/components/metrics	project_id	Uuid	optional
 request	POST /studio-insight/v1/components/metrics	repository	String	required
 request	POST /studio-insight/v1/components/metrics	to	String	optional
 request	POST /studio-insight/v1/components/pull-requests	components	Vec<{}>	optional
@@ -886,8 +887,12 @@ request	POST /studio-insight/v1/components/pull-requests	depth	u8	optional
 request	POST /studio-insight/v1/components/pull-requests	from	String	optional
 request	POST /studio-insight/v1/components/pull-requests	include_other	bool	optional
 request	POST /studio-insight/v1/components/pull-requests	limit	u32	optional
+request	POST /studio-insight/v1/components/pull-requests	project_id	Uuid	optional
 request	POST /studio-insight/v1/components/pull-requests	repository	String	required
 request	POST /studio-insight/v1/components/pull-requests	to	String	optional
+request	POST /studio-insight/v1/people/figures	days	u32	optional
+request	POST /studio-insight/v1/people/figures	logins	Vec<String>	required
+request	POST /studio-insight/v1/people/figures	organization_id	Uuid	required
 request	POST /studio-insight/v1/pull	params	HashMap<String,String>	optional
 request	POST /studio-insight/v1/pull	resource	String	required
 request	POST /studio-insight/v1/push	payload	Value	required
@@ -1800,9 +1805,6 @@ response	GET /studio-artifact-ingest/v1/outputs	items.title	String	always
 response	GET /studio-artifact-ingest/v1/outputs	items.url	String	optional
 response	GET /studio-artifact-ingest/v1/outputs	total	u32	always
 response	GET /studio-artifact-ingest/v1/outputs/{}/download	url	String	always
-response	GET /studio-artifact-ingest/v1/repo-files	files	Vec<{}>	always
-response	GET /studio-artifact-ingest/v1/repo-files	files.path	String	always
-response	GET /studio-artifact-ingest/v1/repo-files	files.text	String	always
 response	GET /studio-artifact-ingest/v1/runs	items	Vec<{}>	always
 response	GET /studio-artifact-ingest/v1/runs	items.branch	String	optional
 response	GET /studio-artifact-ingest/v1/runs	items.conclusion	String	optional
@@ -1872,8 +1874,11 @@ response	GET /studio-artifact-ingest/v1/sources/languages	project.languages.name
 response	GET /studio-artifact-ingest/v1/sources/languages	project.languages.share	f64	always
 response	GET /studio-artifact-ingest/v1/sources/languages	total	u32	always
 response	GET /studio-assembly/v1/manifest	build	{}	always
+response	GET /studio-assembly/v1/manifest	build.built_at	String	optional
 response	GET /studio-assembly/v1/manifest	build.commit	String	optional
 response	GET /studio-assembly/v1/manifest	build.features	Vec<String>	always
+response	GET /studio-assembly/v1/manifest	build.source_ref	String	optional
+response	GET /studio-assembly/v1/manifest	build.version	String	always
 response	GET /studio-assembly/v1/manifest	data	Vec<{}>	always
 response	GET /studio-assembly/v1/manifest	data.gear	String	always
 response	GET /studio-assembly/v1/manifest	data.stores	Vec<{}>	always
@@ -1896,6 +1901,32 @@ response	GET /studio-assembly/v1/manifest	gears.uses.items	Vec<String>	always
 response	GET /studio-assembly/v1/manifest	gears.uses.via	String	always
 response	GET /studio-assembly/v1/manifest	session_image	String	optional
 response	GET /studio-assembly/v1/manifest	sessions_enabled	bool	always
+response	GET /studio-assembly/v1/versions	backend	{}	always
+response	GET /studio-assembly/v1/versions	backend.built_at	String	optional
+response	GET /studio-assembly/v1/versions	backend.commit	String	optional
+response	GET /studio-assembly/v1/versions	backend.features	Vec<String>	always
+response	GET /studio-assembly/v1/versions	backend.source_ref	String	optional
+response	GET /studio-assembly/v1/versions	backend.version	String	always
+response	GET /studio-assembly/v1/versions	chart	{}	optional
+response	GET /studio-assembly/v1/versions	chart.app_version	String	optional
+response	GET /studio-assembly/v1/versions	chart.name	String	optional
+response	GET /studio-assembly/v1/versions	chart.revision	u32	optional
+response	GET /studio-assembly/v1/versions	chart.version	String	optional
+response	GET /studio-assembly/v1/versions	edition	String	always
+response	GET /studio-assembly/v1/versions	images	Vec<{}>	always
+response	GET /studio-assembly/v1/versions	images.component	String	always
+response	GET /studio-assembly/v1/versions	images.digest	String	optional
+response	GET /studio-assembly/v1/versions	images.name	String	always
+response	GET /studio-assembly/v1/versions	images.runtime	String	optional
+response	GET /studio-assembly/v1/versions	images.tag	String	optional
+response	GET /studio-assembly/v1/versions	kits	Vec<{}>	always
+response	GET /studio-assembly/v1/versions	kits.level	String	always
+response	GET /studio-assembly/v1/versions	kits.slug	String	always
+response	GET /studio-assembly/v1/versions	kits.version	String	optional
+response	GET /studio-assembly/v1/versions	upstreams	Vec<{}>	always
+response	GET /studio-assembly/v1/versions	upstreams.commit	String	optional
+response	GET /studio-assembly/v1/versions	upstreams.name	String	always
+response	GET /studio-assembly/v1/versions	upstreams.version	String	optional
 response	GET /studio-audit/v1/status	buffer_capacity	u64	always
 response	GET /studio-audit/v1/status	buffered	u64	always
 response	GET /studio-audit/v1/status	dropped_total	u64	always
@@ -9303,6 +9334,10 @@ response	POST /studio-insight/v1/components/pull-requests	from	String	always
 response	POST /studio-insight/v1/components/pull-requests	repository	String	always
 response	POST /studio-insight/v1/components/pull-requests	to	String	always
 response	POST /studio-insight/v1/components/pull-requests	truncated	bool	always
+response	POST /studio-insight/v1/people/figures	authored	Vec<Value>	always
+response	POST /studio-insight/v1/people/figures	logins	Vec<String>	always
+response	POST /studio-insight/v1/people/figures	reviewed	Vec<Value>	always
+response	POST /studio-insight/v1/people/figures	truncated	bool	always
 response	POST /studio-insight/v1/pull	data	Value	always
 response	POST /studio-insight/v1/push	data	Value	always
 response	POST /studio-insight/v1/query	columns	Vec<{}>	always
@@ -12028,12 +12063,12 @@ route	GET /studio-artifact-ingest/v1/open-pull-requests
 route	GET /studio-artifact-ingest/v1/outputs
 route	GET /studio-artifact-ingest/v1/outputs/{}/content
 route	GET /studio-artifact-ingest/v1/outputs/{}/download
-route	GET /studio-artifact-ingest/v1/repo-files
 route	GET /studio-artifact-ingest/v1/runs
 route	GET /studio-artifact-ingest/v1/source-activity
 route	GET /studio-artifact-ingest/v1/sources/clone-status
 route	GET /studio-artifact-ingest/v1/sources/languages
 route	GET /studio-assembly/v1/manifest
+route	GET /studio-assembly/v1/versions
 route	GET /studio-audit/v1/status
 route	GET /studio-components-catalog/v1/activity
 route	GET /studio-components-catalog/v1/component-history
@@ -12458,6 +12493,7 @@ route	POST /studio-identity/v1/memberships/backfill
 route	POST /studio-identity/v1/users/{}/assignment
 route	POST /studio-insight/v1/components/metrics
 route	POST /studio-insight/v1/components/pull-requests
+route	POST /studio-insight/v1/people/figures
 route	POST /studio-insight/v1/pull
 route	POST /studio-insight/v1/push
 route	POST /studio-insight/v1/query

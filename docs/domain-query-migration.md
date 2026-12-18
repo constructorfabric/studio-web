@@ -196,7 +196,7 @@ no store yet, built straight on the model.
 *Done 2026-10-07: **saved views**.* A risk register was considered and set
 aside: nothing in the PRD or the roadmap asks for one, so it would have proved
 the approach and given the product nothing. Views are a gap the portal already
-names ("saved views — future" in [domain-alignment.md](domain-alignment.md)).
+names ("saved views — future" in [domain-alignment.md](inbox/domain-alignment.md)).
 They are also the strongest form of the claim, because a view is a screen
 stored as data.
 
@@ -226,7 +226,7 @@ stored as data.
 **Then the graph kind.** A view can also be drawn as a graph: the same stored
 query, with its included relations as edges, on the canvas the model graph
 already uses. That makes the Knowledge Graph surface that
-[domain-alignment.md](domain-alignment.md) reserved a saved view as well, and
+[domain-alignment.md](inbox/domain-alignment.md) reserved a saved view as well, and
 it, too, needed no backend change.
 
 Moving an existing relational store onto the model is a separate decision per

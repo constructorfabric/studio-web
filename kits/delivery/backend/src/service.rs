@@ -951,8 +951,7 @@ impl EnvironmentService {
         registry: Option<Uuid>,
         build: bool,
     ) -> Result<()> {
-        let from = env.connections_from(org);
-        let reader = self.service(from)?;
+        let (from, reader) = self.connection_reader(org, Some(project), env)?;
         if let Some(id) = registry.filter(|id| !id.is_nil()) {
             let (seen, auth) = self.read_connection(&reader, from, id).await;
             if let Some((code, why)) =
@@ -991,7 +990,7 @@ impl EnvironmentService {
                 }
             }
         }
-        let client = self.cluster_client(org, env).await?;
+        let client = self.cluster_client(org, Some(project), env).await?;
         let given = env.boundaries.namespaces.clone().unwrap_or_default();
         let mut wanted = vec![place.namespace.as_str()];
         if build && place.build_namespace != place.namespace {
@@ -1040,10 +1039,14 @@ impl EnvironmentService {
     }
 
     /// A client of the environment's cluster, its connection read as a run
-    /// reads it.
-    async fn cluster_client(&self, org: Uuid, env: &Environment) -> Result<kube::Client> {
-        let from = env.connections_from(org);
-        let reader = self.service(from)?;
+    /// reads it, for a request about `org` and, when it names one, `project`.
+    async fn cluster_client(
+        &self,
+        org: Uuid,
+        project: Option<Uuid>,
+        env: &Environment,
+    ) -> Result<kube::Client> {
+        let (from, reader) = self.connection_reader(org, project, env)?;
         let (seen, auth) = self.read_connection(&reader, from, env.connection_id).await;
         if let Some((code, why)) = readiness::connection_refusal(
             Role::Cluster,
@@ -1097,7 +1100,7 @@ impl EnvironmentService {
                 format!("'{}' is not a Kubernetes environment", env.name),
             ));
         }
-        let client = self.cluster_client(org, &env).await?;
+        let client = self.cluster_client(org, project, &env).await?;
         let given = env.boundaries.namespaces.clone().unwrap_or_default();
         let report = tokio::time::timeout(
             std::time::Duration::from_secs(30),
@@ -1123,18 +1126,70 @@ impl EnvironmentService {
 
     /* ── a project's own environments (ADR-0054) ── */
 
-    /// The project's own environments, read as the caller.
+    /// The project's own environments, read as the caller: each one the
+    /// project's, found from the project (`model::own_environments_of`).
     async fn own_environments(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
     ) -> Result<Vec<Environment>> {
-        Ok(self
+        let stored = self
             .store
             .read::<BindingList>(ctx, project, BINDINGS_METADATA_TYPE)
             .await?
             .0
-            .environments)
+            .environments;
+        let (kept, refused) = model::own_environments_of(project, stored);
+        for env in &refused {
+            tracing::warn!(
+                %project,
+                environment = %env.id,
+                "studio-environments: an environment in the project's bindings names another project; it is left out"
+            );
+        }
+        Ok(kept)
+    }
+
+    /// Change `project`'s bindings, for a caller who reaches the project.
+    /// The document is this gear's alone (`GearHeldMetadata` in `lib.rs`):
+    /// the caller's own write is refused, so it is written as the service in
+    /// the project, after the caller's reach is checked here and the change
+    /// by the route's own rules.
+    async fn update_bindings<R>(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        change: impl FnMut(&mut BindingList) -> Result<R>,
+    ) -> Result<(BindingList, R)> {
+        // The platform's visibility rule, as the generic write applied it.
+        if let Err(e) = self.store.am().get_tenant(ctx, project).await {
+            tracing::debug!(%project, "studio-environments: the project is not reachable by this caller ({e})");
+            return Err(Refusal::NotFound(
+                project.to_string(),
+                format!("there is no project {project} for this caller"),
+            ));
+        }
+        let svc = self.service(project)?;
+        self.store
+            .update::<BindingList, R, Refusal>(&svc, project, BINDINGS_METADATA_TYPE, change)
+            .await?
+    }
+
+    /// The context an environment's connections are read as, and the tenant
+    /// they are found from, for a request about `org` and, when it names
+    /// one, `project`: the organization's service, or the project's for its
+    /// own environment. A tenant that is neither is refused.
+    fn connection_reader(
+        &self,
+        org: Uuid,
+        project: Option<Uuid>,
+        env: &Environment,
+    ) -> Result<(Uuid, SecurityContext)> {
+        let from = env.checked_connections_from(org, project).map_err(|why| {
+            tracing::warn!(%org, ?project, environment = %env.id, "studio-environments: {why}");
+            Refusal::Forbidden("ENVIRONMENT_NOT_FOR_THIS_PROJECT")
+        })?;
+        Ok((from, self.service(from)?))
     }
 
     /// What `project` sees: the organization's environments that admit it,
@@ -1239,54 +1294,48 @@ impl EnvironmentService {
             .collect();
         let by = self.person(ctx).await.id;
         let at = now();
-        self.store
-            .update::<BindingList, Environment, Refusal>(
-                ctx,
+        self.update_bindings(ctx, project, |row| {
+            if let Some(id) = id
+                && !row.environments.iter().any(|e| e.id == id)
+            {
+                return Err(Refusal::NotFound(
+                    id.to_string(),
+                    format!("the project has no environment {id} of its own"),
+                ));
+            }
+            // One Research environment per Research project (#1053):
+            // adding one for a Research project the project has one
+            // for changes that one -- its hardware, its sign-in --
+            // under its own name, whatever name was asked for.
+            let mut input = input.clone();
+            let id = match id {
+                Some(id) => Some(id),
+                None => research_envs::reused(&row.environments, &input).map(|had| {
+                    input.name.clone_from(&had.name);
+                    if input.description.trim().is_empty() {
+                        input.description.clone_from(&had.description);
+                    }
+                    had.id
+                }),
+            };
+            let env = model::checked_for_project(
+                &admitted,
+                &row.environments,
                 project,
-                BINDINGS_METADATA_TYPE,
-                |row| {
-                    if let Some(id) = id
-                        && !row.environments.iter().any(|e| e.id == id)
-                    {
-                        return Err(Refusal::NotFound(
-                            id.to_string(),
-                            format!("the project has no environment {id} of its own"),
-                        ));
-                    }
-                    // One Research environment per Research project (#1053):
-                    // adding one for a Research project the project has one
-                    // for changes that one -- its hardware, its sign-in --
-                    // under its own name, whatever name was asked for.
-                    let mut input = input.clone();
-                    let id = match id {
-                        Some(id) => Some(id),
-                        None => research_envs::reused(&row.environments, &input).map(|had| {
-                            input.name.clone_from(&had.name);
-                            if input.description.trim().is_empty() {
-                                input.description.clone_from(&had.description);
-                            }
-                            had.id
-                        }),
-                    };
-                    let env = model::checked_for_project(
-                        &admitted,
-                        &row.environments,
-                        project,
-                        id,
-                        input,
-                        by.clone(),
-                        at.clone(),
-                    )?;
-                    match row.environments.iter_mut().find(|e| e.id == env.id) {
-                        Some(slot) => *slot = env.clone(),
-                        None => row.environments.push(env.clone()),
-                    }
-                    row.environments.sort_by(|a, b| a.name.cmp(&b.name));
-                    Ok(env)
-                },
-            )
-            .await?
-            .map(|(_, env)| env)
+                id,
+                input,
+                by.clone(),
+                at.clone(),
+            )?;
+            match row.environments.iter_mut().find(|e| e.id == env.id) {
+                Some(slot) => *slot = env.clone(),
+                None => row.environments.push(env.clone()),
+            }
+            row.environments.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(env)
+        })
+        .await
+        .map(|(_, env)| env)
     }
 
     /// Remove one of the project's own environments, and the bindings to it.
@@ -1299,21 +1348,20 @@ impl EnvironmentService {
         id: Uuid,
     ) -> Result<()> {
         self.organization_of_project(ctx, project).await?;
-        self.store
-            .update::<BindingList, (), Refusal>(ctx, project, BINDINGS_METADATA_TYPE, |row| {
-                let before = row.environments.len();
-                row.environments.retain(|e| e.id != id);
-                if row.environments.len() == before {
-                    return Err(Refusal::NotFound(
-                        id.to_string(),
-                        format!("the project has no environment {id} of its own"),
-                    ));
-                }
-                row.items.retain(|b| b.environment_id != id);
-                Ok(())
-            })
-            .await?
-            .map(|_| ())
+        self.update_bindings(ctx, project, |row| {
+            let before = row.environments.len();
+            row.environments.retain(|e| e.id != id);
+            if row.environments.len() == before {
+                return Err(Refusal::NotFound(
+                    id.to_string(),
+                    format!("the project has no environment {id} of its own"),
+                ));
+            }
+            row.items.retain(|b| b.environment_id != id);
+            Ok(())
+        })
+        .await
+        .map(|_| ())
     }
 
     /// How the project builds (ADR-0054 §7): `None` on gears, from its
@@ -1358,18 +1406,12 @@ impl EnvironmentService {
                 studio_kit_ports::project::description_home(&sources).map(|s| s.full_path.as_str());
             model::check_own_sources(b, &paths, home)?;
         }
-        self.store
-            .update::<BindingList, Option<model::OwnBuild>, Refusal>(
-                ctx,
-                project,
-                BINDINGS_METADATA_TYPE,
-                |row| {
-                    row.build = build.clone();
-                    Ok(build.clone())
-                },
-            )
-            .await?
-            .map(|(_, b)| b)
+        self.update_bindings(ctx, project, |row| {
+            row.build = build.clone();
+            Ok(build.clone())
+        })
+        .await
+        .map(|(_, b)| b)
     }
 
     /// The text of a JSON file in the project's repository that describes
@@ -1666,17 +1708,11 @@ impl EnvironmentService {
         super::build_recipe::check_overrides(&proposal, &configuration.parts, &stored.parts)
             .map_err(Refusal::Invalid)?;
         let saved = self
-            .store
-            .update::<BindingList, model::BuildConfiguration, Refusal>(
-                ctx,
-                project,
-                BINDINGS_METADATA_TYPE,
-                |row| {
-                    row.build_configuration = configuration.clone();
-                    Ok(configuration.clone())
-                },
-            )
-            .await?
+            .update_bindings(ctx, project, |row| {
+                row.build_configuration = configuration.clone();
+                Ok(configuration.clone())
+            })
+            .await
             .map(|(_, c)| c)?;
         let mut setup = BuildSetup::of(proposal, saved);
         setup.build_on_default = self.build_on_default(ctx, project).await;
@@ -1972,8 +2008,7 @@ impl EnvironmentService {
                 self.environment(ctx, org, id).await?
             }
         };
-        let from = env.connections_from(org);
-        let svc = self.service(from)?;
+        let (from, svc) = self.connection_reader(org, project, &env)?;
         if env.kind == EnvironmentKind::Research {
             let project_tenant = project;
             let project = env
@@ -2122,17 +2157,16 @@ impl EnvironmentService {
                 )));
             }
         }
-        // The project's own setting, written as its member: a binding grants
+        // The project's own setting, changed by its member: a binding grants
         // nothing -- a deploy is still checked against the environment.
-        self.store
-            .update::<BindingList, (), Refusal>(ctx, project, BINDINGS_METADATA_TYPE, |row| {
-                // The secrets' keys and the project's own environments are
-                // kept: they are set one by one.
-                row.items = list.items.clone();
-                Ok(())
-            })
-            .await?
-            .map(|(row, ())| row.items)
+        self.update_bindings(ctx, project, |row| {
+            // The secrets' keys and the project's own environments are
+            // kept: they are set one by one.
+            row.items = list.items.clone();
+            Ok(())
+        })
+        .await
+        .map(|(row, ())| row.items)
     }
 
     /// Set (`Some`) or remove (`None`) one secret of the project's
@@ -2232,39 +2266,27 @@ impl EnvironmentService {
                             Refusal::Internal(format!("the secret could not be stored: {e}"))
                         })?;
                 }
-                self.store
-                    .update::<BindingList, (), Refusal>(
-                        ctx,
-                        project,
-                        BINDINGS_METADATA_TYPE,
-                        |row| {
-                            if !row.secrets.contains(&entry) {
-                                row.secrets.push(entry.clone());
-                            }
-                            Ok(())
-                        },
-                    )
-                    .await??;
+                self.update_bindings(ctx, project, |row| {
+                    if !row.secrets.contains(&entry) {
+                        row.secrets.push(entry.clone());
+                    }
+                    Ok(())
+                })
+                .await?;
             }
             None => {
-                self.store
-                    .update::<BindingList, (), Refusal>(
-                        ctx,
-                        project,
-                        BINDINGS_METADATA_TYPE,
-                        |row| {
-                            let before = row.secrets.len();
-                            row.secrets.retain(|s| s != &entry);
-                            if row.secrets.len() == before {
-                                return Err(Refusal::NotFound(
-                                    key.clone(),
-                                    format!("no secret {key} is set for this environment"),
-                                ));
-                            }
-                            Ok(())
-                        },
-                    )
-                    .await??;
+                self.update_bindings(ctx, project, |row| {
+                    let before = row.secrets.len();
+                    row.secrets.retain(|s| s != &entry);
+                    if row.secrets.len() == before {
+                        return Err(Refusal::NotFound(
+                            key.clone(),
+                            format!("no secret {key} is set for this environment"),
+                        ));
+                    }
+                    Ok(())
+                })
+                .await?;
                 if let Err(e) = credstore
                     .delete(&svc, &sref, credstore_sdk::WritePrecondition::Exists)
                     .await
@@ -2539,14 +2561,13 @@ impl EnvironmentService {
             environment_id: environment,
             key: key.to_owned(),
         };
-        self.store
-            .update::<BindingList, (), Refusal>(ctx, project, BINDINGS_METADATA_TYPE, |row| {
-                if !row.secrets.contains(&entry) {
-                    row.secrets.push(entry.clone());
-                }
-                Ok(())
-            })
-            .await??;
+        self.update_bindings(ctx, project, |row| {
+            if !row.secrets.contains(&entry) {
+                row.secrets.push(entry.clone());
+            }
+            Ok(())
+        })
+        .await?;
         tracing::info!(%project, %environment, key, made = kept.is_none(), "studio-environments: a configuration secret the deployment owns is kept");
         Ok(())
     }
@@ -4600,8 +4621,7 @@ impl EnvironmentService {
         // Only under the project's own path (ADR-0062 §2).
         let place = self.place(ctx, org, project, &env).await?;
         let paths = model::push_paths(&place.prefix, &repositories)?;
-        let from = env.connections_from(org);
-        let svc = self.service(from)?;
+        let (from, svc) = self.connection_reader(org, Some(project), &env)?;
         let access = deploy::registry_access(&self.hub, &svc, from, connection)
             .await
             .map_err(|e| Refusal::Invalid(format!("{e:#}")))?;
@@ -4912,8 +4932,7 @@ impl EnvironmentService {
         // The member asked through a deployment they can see; the cluster is
         // read as the service, which can read the connection: the
         // organization's, or the project's for its own environment.
-        let from = env.connections_from(org);
-        let svc = self.service(from)?;
+        let (from, svc) = self.connection_reader(org, Some(d.project_id), &env)?;
         let access = deploy::cluster_access(&self.hub, &svc, from, env.connection_id)
             .await
             .map_err(|e| Refusal::Precondition("ENVIRONMENT_CLUSTER_UNUSABLE", format!("{e:#}")))?;
@@ -4953,8 +4972,7 @@ impl EnvironmentService {
                     Refusal::Precondition("ENVIRONMENT_RESEARCH_UNREACHABLE", format!("{e:#}"))
                 });
         }
-        let from = env.connections_from(org);
-        let svc = self.service(from)?;
+        let (from, svc) = self.connection_reader(org, Some(d.project_id), &env)?;
         let access = deploy::cluster_access(&self.hub, &svc, from, env.connection_id)
             .await
             .map_err(|e| Refusal::Precondition("ENVIRONMENT_CLUSTER_UNUSABLE", format!("{e:#}")))?;
@@ -5007,8 +5025,7 @@ impl EnvironmentService {
             if ran_in.as_deref().is_some_and(|id| id != env.id.to_string()) {
                 continue;
             }
-            let from = env.connections_from(org);
-            let svc = self.service(from)?;
+            let (from, svc) = self.connection_reader(org, Some(project), &env)?;
             // Where it ran, as its record says; else the project's build
             // namespace there, then its namespace (a build from before
             // builds had their own).

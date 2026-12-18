@@ -26,10 +26,18 @@
 //! A request about a tenant the PEP names (`context_tenant_id`; graph-storage
 //! does it for `?tenant=`) is answered for that tenant alone, and only when
 //! the caller reaches it: the target, or a tenant above it, is one of their
-//! organizations, or their home when that is not a root. Before this, the
+//! organizations, or a service's home when that is not a root. Before this, the
 //! named target was taken as the caller's own tenant, so any token reached any
 //! tenant's graph by naming it. A service a gear vouches for (`rules`, the
 //! ADR-0079 access-rules port) is answered by its rule alone.
+//!
+//! The home a person's token names (`tenant_id`) is a claim the identity
+//! provider carries, not a membership. It joins what the person reaches only
+//! while an active membership of it, or of an organization above it, says it
+//! is theirs; or when it is the shared sandbox, which holds nothing of anybody
+//! else's. Leaving an organization, being removed from it or suspended in it
+//! ends its reach on the next request, whatever the token still names.
+//!
 //! The metadata read is itself PEP-gated, so a recursion guard short-circuits
 //! authorizing reads of AM tenant-metadata to the tenant clamp.
 //!
@@ -77,12 +85,19 @@ pub(crate) const ACCESS_METADATA_TYPE: &str =
 pub struct StudioAuthZPluginConfig {
     pub vendor: String,
     pub priority: i16,
+    /// The shared sandbox tenant (`organizations::sandbox`): the home the
+    /// realm's brokers give a person, and the one home that counts without a
+    /// membership. The same value as `studio-organizations.sandbox_tenant_id`
+    /// (chart value `global.sandboxTenantId`). Blank: no home counts without
+    /// a membership.
+    pub sandbox_tenant_id: String,
 }
 impl Default for StudioAuthZPluginConfig {
     fn default() -> Self {
         Self {
             vendor: "constructorfabric".to_owned(),
             priority: 40,
+            sandbox_tenant_id: crate::organizations::sandbox::DEFAULT_SANDBOX_TENANT_ID.to_string(),
         }
     }
 }
@@ -137,7 +152,15 @@ impl Gear for StudioAuthZPlugin {
         info!(vendor = %cfg.vendor, priority = cfg.priority, "Loaded Studio AuthZ plugin config");
 
         let am = ctx.client_hub().get::<dyn AccountManagementClient>()?;
-        let service = Arc::new(Service::new(am, ctx.client_hub()));
+        // A value that does not parse is no sandbox: every home then needs a
+        // membership, which reaches less, never more.
+        let sandbox =
+            crate::organizations::sandbox::configured(&cfg.sandbox_tenant_id, PLATFORM_ROOT)
+                .unwrap_or_else(|error| {
+                    warn!("studio-authz: no home counts without a membership: {error:#}");
+                    None
+                });
+        let service = Arc::new(Service::new(am, ctx.client_hub()).with_sandbox(sandbox));
         self.service
             .set(service.clone())
             .map_err(|_| anyhow::anyhow!("{} gear already initialized", Self::MODULE_NAME))?;
@@ -277,6 +300,9 @@ pub struct Service {
     /// Whether a service rule's kit applies where a target tenant is, by
     /// (tenant, kit). Short-lived: an uninstall stops the service within it.
     kits: crate::ttl_cache::TtlCache<(Uuid, &'static str), Option<bool>>,
+    /// The shared sandbox tenant, when this installation has one: the one
+    /// home a person's token names that counts without a membership.
+    sandbox: Option<Uuid>,
     batch: BatchConcurrency,
 }
 
@@ -339,8 +365,16 @@ impl Service {
             configs: Mutex::new(HashMap::new()),
             parents: Mutex::new(HashMap::new()),
             kits: crate::ttl_cache::TtlCache::new(KIT_PRESENCE_TTL, 1024),
+            sandbox: None,
             batch: BatchConcurrency::default(),
         }
+    }
+
+    /// The shared sandbox tenant ([`StudioAuthZPluginConfig::sandbox_tenant_id`]).
+    #[must_use]
+    pub fn with_sandbox(mut self, sandbox: Option<Uuid>) -> Self {
+        self.sandbox = sandbox;
+        self
     }
 
     /// The tenants the clamp admits for this request. A request that names a
@@ -355,7 +389,8 @@ impl Service {
     }
 
     /// Does the caller reach `target`: is it, or one of the tenants above it,
-    /// the caller's home or an organization they are a member of?
+    /// an organization they are a member of, or a home that counts on its own
+    /// ([`home_in_reach`])?
     ///
     /// This is the platform's own visibility rule, the one account-management
     /// answers `get_tenant` by (a tenant sees its subtree). Before it, the
@@ -366,12 +401,22 @@ impl Service {
             return false;
         };
         let mut reach: Vec<Uuid> = self.memberships(request).await.to_vec();
-        // The home counts unless it is a root (no parent, or unreadable): every
-        // service account's token names the platform root, whose subtree is
-        // every tenant. A platform administrator reaches through their
-        // membership of the root instead; a service through a rule (`rules`),
-        // or not at all.
-        if !reach.contains(&home) && self.parent_of(request, home).await.is_some() {
+        // A person's home adds nothing here: one a membership vouches for lies
+        // under that membership already, and one none does is not theirs. A
+        // service's counts, and the shared sandbox, which has nothing under
+        // it. Never a root (no parent, or unreadable): every service account's
+        // token names the platform root, whose subtree is every tenant. A
+        // platform administrator reaches through their membership of the
+        // root instead; a service through a rule (`rules`), or not at all.
+        if !reach.contains(&home)
+            && home_in_reach(
+                home,
+                request.subject.subject_type.as_deref(),
+                false,
+                self.sandbox,
+            )
+            && self.parent_of(request, home).await.is_some()
+        {
             reach.push(home);
         }
         target_reached(target, &reach, |t| self.parent_of(request, t)).await
@@ -476,9 +521,9 @@ impl Service {
 
     /// The reader, looked up once.
     ///
-    /// `None` when `studio-user` is not in this assembly or has no database. The
-    /// clamp then behaves exactly as it did before memberships existed, which
-    /// is the safe direction: it reaches less, never more.
+    /// `None` when `studio-user` is not in this assembly or has no database. A
+    /// person then reaches no organization: nothing can say which home is
+    /// theirs. That is the safe direction: it reaches less, never more.
     fn organization_reader(&self) -> Option<&Arc<dyn crate::user_profile::OrganizationReader>> {
         self.organizations
             .get_or_init(|| {
@@ -490,9 +535,8 @@ impl Service {
                     .ok();
                 if reader.is_none() {
                     warn!(
-                        "studio-authz: studio-user is not available — the tenant clamp stays on \
-                         the token's tenant, so a person cannot reach an organization they are \
-                         only a member of"
+                        "studio-authz: studio-user is not available — no membership can vouch \
+                         for a home, so a person reaches no organization"
                     );
                 }
                 reader
@@ -502,36 +546,58 @@ impl Service {
 
     /// Every tenant this request may reach.
     ///
-    /// The tenant the request arrived with, plus the organizations the caller is
-    /// a member of. The first is kept deliberately: it is what the clamp has
-    /// always been, so this change can only widen, and nothing that works today
-    /// stops working — including service accounts, which have a tenant and no
-    /// memberships. Dropping it is a separate step, after the things that still
-    /// depend on it are gone (ADR-0018 §3).
+    /// The organizations the caller is an active member of, and the tenant the
+    /// request arrived with when it counts ([`Self::home_counts`]): a service's
+    /// and the artifact sync's always, the shared sandbox, and a person's home
+    /// while a membership vouches for it. Service accounts have a tenant and
+    /// no memberships, so theirs is the one their token names.
     ///
-    /// Except the platform root, whose subtree is every organization: as the
-    /// home of anyone but a service it counts no more here than in
-    /// [`Self::reaches_target`]. A platform administrator reaches it through
-    /// their membership of the root; anyone else whose token names the root
-    /// reaches only the organizations they are a member of.
+    /// The platform root's subtree is every organization: as the home of
+    /// anyone but a service it counts only through a membership of the root,
+    /// which a platform administrator holds.
     async fn reachable_tenants(&self, request: &EvaluationRequest, tid: Uuid) -> Vec<Uuid> {
         let memberships = self.memberships(request).await;
-        // The sync's token arrives untyped through the gateway (see
-        // `could_be_the_sync`); only then is it worth asking who the sync is.
-        let is_sync = tid == PLATFORM_ROOT
-            && !memberships.contains(&tid)
-            && request.subject.subject_type.is_none()
-            && self.mirror_sync_subject().await == Some(request.subject.id);
         let mut tids = Vec::new();
-        if home_in_reach(tid, request.subject.subject_type.as_deref(), is_sync) {
+        if self.home_counts(request, tid, &memberships).await {
             tids.push(tid);
         }
         extend_unique(&mut tids, &memberships);
         tids
     }
 
-    /// The organizations the caller is a member of; none when `studio-user`
-    /// is not here or the read fails.
+    /// Does the tenant the request arrived with join what the caller reaches?
+    ///
+    /// For a service and the artifact sync, and for the shared sandbox, on its
+    /// own word ([`home_in_reach`]). For anyone else it is the identity
+    /// provider's `tenant_id` claim, which a membership has to vouch for
+    /// ([`home_vouched`]): it, or an organization above it, is one the caller
+    /// is an active member of. A home a person left, was removed from or is
+    /// suspended in reaches nothing from the next request on.
+    async fn home_counts(
+        &self,
+        request: &EvaluationRequest,
+        tid: Uuid,
+        memberships: &[Uuid],
+    ) -> bool {
+        // The sync's token arrives untyped through the gateway (see
+        // `could_be_the_sync`); only then is it worth asking who the sync is.
+        let is_sync = tid == PLATFORM_ROOT
+            && !memberships.contains(&tid)
+            && request.subject.subject_type.is_none()
+            && self.mirror_sync_subject().await == Some(request.subject.id);
+        if home_in_reach(
+            tid,
+            request.subject.subject_type.as_deref(),
+            is_sync,
+            self.sandbox,
+        ) {
+            return true;
+        }
+        home_vouched(tid, memberships, |t| self.parent_of(request, t)).await
+    }
+
+    /// The organizations the caller is an active member of; none when
+    /// `studio-user` is not here or the read fails.
     async fn memberships(&self, request: &EvaluationRequest) -> Arc<Vec<Uuid>> {
         let Some(reader) = self.organization_reader() else {
             return Arc::default();
@@ -557,9 +623,10 @@ impl Service {
                 orgs
             }
             Err(error) => {
-                // Not fatal, and not a denial: the caller keeps the reach they
-                // had before memberships were consulted. Failing closed here
-                // would make a database hiccup look like a revoked membership.
+                // Not cached, so the next request asks again. Until it reads,
+                // the caller reaches what needs no membership (a service's
+                // tenant, the shared sandbox) and nothing a membership would
+                // have to vouch for: an unreadable membership is not one.
                 warn!(%subject, "studio-authz: cannot read memberships: {error:#}");
                 Arc::default()
             }
@@ -1287,7 +1354,19 @@ impl AuthZResolverPluginClient for Service {
                     }
                 });
             }
-            Plan::Roles { tid, privilege } => (tid, privilege),
+            Plan::Roles { tid, privilege } => {
+                // The role path answers from the access config of the
+                // organization the home names. A home the caller does not
+                // reach names none of theirs: answered as for a home that is
+                // the root, by the organizations they are a member of.
+                if foreign_target(&request).is_none() {
+                    let memberships = self.memberships(&request).await;
+                    if !self.home_counts(&request, tid, &memberships).await {
+                        return Ok(tenant_clamp(&request, &memberships));
+                    }
+                }
+                (tid, privilege)
+            }
         };
 
         // Read the org access config and decide from it. The decision itself is
@@ -1444,8 +1523,9 @@ where
 /// root, which is why the subtree arms are one per tenant rather than one with
 /// a list.
 ///
-/// `tids` is never empty: it always contains the tenant the request arrived
-/// with, so this can only ever widen what a caller could already reach.
+/// `tids` may be empty (a person whose home no membership vouches for, and
+/// who is a member of nothing): [`tenant_clamp`] answers that with a refusal
+/// before it gets here.
 ///
 /// Only properties the PEP declared (`context.supported_properties`). The
 /// PEP compiler fails a constraint naming anything else, and when that is the
@@ -1493,22 +1573,49 @@ fn tenant_constraints(request: &EvaluationRequest, tids: &[Uuid]) -> Vec<Constra
     constraints
 }
 
-/// static-authz behaviour: allow, clamped to the context tenant (+ subtree).
-/// Append the ones that are not already there, preserving order.
-/// Does the tenant a request arrived with join the clamp?
+/// Does the tenant a request arrived with join the clamp on its own word,
+/// without a membership to vouch for it?
 ///
-/// Any tenant but the platform root does. The root does for a service — a
-/// gear acting as itself, a client-credentials token — and for the artifact
-/// sync, which has a tenant and no memberships. For anyone else the root's
-/// subtree, every organization, is reached through a membership of the root
-/// (a platform administrator) or not at all: an organization's objects need
-/// its membership.
-fn home_in_reach(tid: Uuid, subject_type: Option<&str>, is_sync: bool) -> bool {
-    tid != PLATFORM_ROOT
-        || is_sync
+/// A service's does, whichever tenant it names — a gear acting as itself, a
+/// client-credentials token — and the artifact sync's, which has a tenant and
+/// no memberships. So does the shared sandbox (`sandbox`), the home the
+/// realm's brokers give everybody: no tenant type admits it as a parent, so
+/// its reach is itself, which holds only what credstore keeps private to each
+/// person. Never the platform root for anyone else: its subtree is every
+/// organization.
+///
+/// Any other home is a claim the token carries, and counts only through
+/// [`home_vouched`].
+fn home_in_reach(
+    tid: Uuid,
+    subject_type: Option<&str>,
+    is_sync: bool,
+    sandbox: Option<Uuid>,
+) -> bool {
+    is_sync
         || matches!(subject_type, Some("service" | SERVICE_SUBJECT_TYPE))
+        || (tid != PLATFORM_ROOT && sandbox == Some(tid))
 }
 
+/// Does a membership vouch for `home`: is it, or a tenant above it, an
+/// organization the caller is an active member of? The platform root only
+/// through a membership of the root itself. `parent_of` walks up; a tenant it
+/// cannot place ends the walk, and the answer is no.
+async fn home_vouched<F, Fut>(home: Uuid, memberships: &[Uuid], parent_of: F) -> bool
+where
+    F: Fn(Uuid) -> Fut,
+    Fut: std::future::Future<Output = Option<Uuid>>,
+{
+    if memberships.contains(&home) {
+        return true;
+    }
+    if home == PLATFORM_ROOT || memberships.is_empty() {
+        return false;
+    }
+    target_reached(home, memberships, parent_of).await
+}
+
+/// Append the ones that are not already there, preserving order.
 fn extend_unique(into: &mut Vec<Uuid>, more: &[Uuid]) {
     for id in more {
         if !into.contains(id) {
@@ -1907,15 +2014,18 @@ mod tests {
         }
     }
 
-    /// Environments and deployment records are written by their gear alone:
-    /// a member's write is refused, the gear's (a service token) goes
-    /// through, and reading them stays a member's right.
+    /// Environments, deployment records and a project's bindings are written
+    /// by their gear alone: a member's write is refused, the gear's (a
+    /// service token) goes through, and reading them stays a member's right.
     #[test]
     fn environments_and_deployments_are_written_by_their_gear_alone() {
         // Every document that was gear-held before the access-rules port
-        // (ADR-0079 §4), whether the core or a kit's gear registers it now.
+        // (ADR-0079 §4), whether the core or a kit's gear registers it now,
+        // and a project's bindings, which the delivery kit's gear writes as
+        // the service once it has checked the caller reaches the project.
         let held = [
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.list.v1~",
+            "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~",
             // The Costs kit's price list and budgets (`kits/org-costs`).
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.prices.v1~",
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.usage.budgets.v1~",
@@ -1946,12 +2056,6 @@ mod tests {
             service.subject.subject_type = Some(SERVICE_SUBJECT_TYPE.to_owned());
             assert_eq!(Plan::for_request(&service), Plan::Clamp(TENANT));
         }
-        // Bindings are a project's own setting, which its members change.
-        let bindings = "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.bindings.v1~";
-        assert_eq!(
-            Plan::for_request(&metadata_request("write", bindings, Some(ORG))),
-            Plan::Clamp(TENANT)
-        );
     }
 
     struct FixedSync(Uuid);

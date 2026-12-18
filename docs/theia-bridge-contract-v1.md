@@ -239,6 +239,21 @@ hold. The frame is allowed `clipboard-read; clipboard-write`, which only a
 session on another origin needs — a local Docker session answers on its own
 port.
 
+**Proposed: a second host.**
+[ADR-0093](adr/0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md)
+would mount the session's IDE in the portal's document instead of a frame. It
+would do so behind a switch. On that host the messages are the protocol's v2
+names (`ide.*`, `frame.v2` in `ide-bridge/protocol.json`; ADR-0080 §4), not
+the v1 `studio.*` names in the tables below, and they become calls (portal →
+IDE) and events (IDE → portal) on the mounted IDE's handle;
+`studio.openComponent` is `ide.openArtifact` there. The frame, and this
+section's `postMessage` channel, would stay for a Theia session on another
+origin and as the fallback. VS Code stays in a frame too, but this section is
+not its channel: it has no frame channel (`frame_channel` is not flagged), and
+the portal reaches it through the backend's control calls and studio-events
+(ADR-0080 §4). In the document the IDE needs the portal's origin, so the
+separate origin above is not open while that host is on.
+
 ### portal → IDE
 
 | Message | Payload | Effect |

@@ -187,6 +187,13 @@ jobs:
               - 'kits/*/backend/**'
               - '!studio-backend/docker/graph-postgres/**'
               - 'rust-toolchain.toml'
+              # The IDE bridge protocol: the core's ide_runtime_tests and the
+              # ide kit's sink tests hold their names against
+              # ide-bridge/protocol.json.
+              - 'ide-bridge/**'
+              # A product's infra services: service_gdl_tests reads each
+              # infra/*/service.gdl.
+              - 'infra/**'
               # These workflows change how a service commit is tested or
               # published, so prove the complete service path after editing
               # them. Deployment-only workflow edits intentionally do not
@@ -199,6 +206,8 @@ jobs:
               - 'kits/**'
               # Shown in its "Connect a cluster" form, read at build time.
               - 'deploy/k8s/studio-environments/**'
+              # The ide kit's protocol test reads ide-bridge/protocol.json.
+              - 'ide-bridge/**'
               - '.github/workflows/studio-delivery.yml'
             theia:
               - 'theia/**'
@@ -825,10 +834,14 @@ jobs:
         # profile. Its database runtime is versioned independently by
         # infra-v* releases and Deploy Infra.
         # STUDIO_BUILD_COMMIT is the commit studio-assembly reports
-        # (/studio-assembly/v1/manifest); the checkout's HEAD, because
-        # SOURCE_SHA may be a branch or tag name.
+        # (/studio-assembly/v1/manifest and /versions); the checkout's HEAD,
+        # because SOURCE_SHA may be a branch or tag name. STUDIO_BUILD_REF
+        # (that branch or tag) and STUDIO_BUILD_TIME are reported beside it.
         run: |
-          STUDIO_BUILD_COMMIT="$(git rev-parse HEAD)"             cargo build --locked --release --no-default-features --features graph,theia-bridge,github-mirror
+          STUDIO_BUILD_COMMIT="$(git rev-parse HEAD)" \
+          STUDIO_BUILD_REF="$SOURCE_REF_NAME" \
+          STUDIO_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            cargo build --locked --release --no-default-features --features graph,theia-bridge,github-mirror
 
       - uses: actions/upload-artifact@v6
         with:
@@ -1112,6 +1125,7 @@ jobs:
           # shellcheck disable=SC2046 # the helper's arguments are meant to split
           docker buildx build $(ci-cache-buildx-args studio-backend) --push \
             --build-arg "STUDIO_BUILDER_IMAGE_BUILT=${{ steps.builder.outputs.image }}" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             -f studio-backend/Dockerfile -t "$IMAGE_PREFIX/studio-backend:$tag" studio-backend
 
       - name: Build and push file-storage sidecar image
@@ -1126,6 +1140,9 @@ jobs:
             -f studio-backend/Dockerfile.file-storage-sidecar \
             -t "$IMAGE_PREFIX/file-storage-sidecar:$tag" studio-backend
 
+      # The portal's /version.json (the About this Studio panel) is written
+      # from these build arguments; the Dockerfile also labels the image with
+      # the commit (org.opencontainers.image.revision).
       - name: Build & push frontend image
         if: needs.build-require-ci.outputs.frontend == 'true'
         run: |
@@ -1133,6 +1150,9 @@ jobs:
           tag="${{ steps.tags.outputs.immutable }}"
           # shellcheck disable=SC2046
           docker buildx build $(ci-cache-buildx-args studio-frontend) --push \
+            --build-arg "STUDIO_BUILD_COMMIT=$SOURCE_SHA" \
+            --build-arg "STUDIO_BUILD_REF=$SOURCE_REF_NAME" \
+            --build-arg "STUDIO_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -f studio-frontend/Dockerfile -t "$IMAGE_PREFIX/studio-frontend:$tag" studio-frontend
 
       # buildx, for the Theia image's layer cache below. The default `docker`
@@ -1167,6 +1187,7 @@ jobs:
             --secret id=github_token,env=GITHUB_TOKEN \
             --cache-from "type=registry,ref=$cache" \
             --cache-to "type=registry,ref=$cache,mode=max,image-manifest=true,oci-mediatypes=true" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --push \
             -t "$IMAGE_PREFIX/cf-studio-theia:$tag" theia
 
@@ -1331,6 +1352,7 @@ jobs:
             --cache-from "type=registry,ref=$session_cache" \
             --cache-from "type=registry,ref=$rust_cache" \
             --cache-to "type=registry,ref=$rust_cache,mode=max,image-manifest=true,oci-mediatypes=true" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             --push \
             "${names[@]}" theia
           {
@@ -1393,6 +1415,7 @@ jobs:
           tag="${{ steps.tags.outputs.immutable }}"
           docker build \
             -f keycloak/Dockerfile \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             -t "$IMAGE_PREFIX/cf-studio-keycloak:$tag" \
             keycloak
 

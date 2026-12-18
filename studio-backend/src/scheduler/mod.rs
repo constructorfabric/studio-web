@@ -294,14 +294,14 @@ async fn register_platform_schedules(service: &Arc<SchedulerService>) -> anyhow:
 impl toolkit::contracts::RestApiCapability for StudioSchedulerGear {
     fn register_rest(
         &self,
-        _ctx: &GearCtx,
+        ctx: &GearCtx,
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
         Ok(studio_kit_ports::gate::gate_api(rest::register_routes(
             router,
             openapi,
-            self.service.get().cloned().flatten(),
+            rest::Scheduler::new(self.service.get().cloned().flatten(), ctx.client_hub()),
         )))
     }
 }

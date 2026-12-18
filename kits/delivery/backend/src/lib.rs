@@ -132,13 +132,20 @@ pub const BINDINGS_METADATA_TYPE: &str =
 pub const DEPLOYMENTS_METADATA_TYPE: &str =
     "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~";
 
-// Only this gear writes the environments and the deployment records: it
-// checks who may, then writes as the service. The PDP refuses a caller's own
-// write (ADR-0043; ADR-0079 §4 access rules). Bindings stay a project's own.
+// Only this gear writes the environments, the deployment records and a
+// project's bindings: it checks who may, then writes as the service. The PDP
+// refuses a caller's own write (ADR-0043; ADR-0079 §4 access rules). A
+// project's bindings hold its own environments, whose connections a deploy
+// reads as the service, so they are checked here as the organization's are,
+// never written through the generic metadata route.
 inventory::submit! {
     studio_kit_ports::access::GearHeldMetadata {
         gear: "studio-environments",
-        type_ids: &[ENVIRONMENTS_METADATA_TYPE, DEPLOYMENTS_METADATA_TYPE],
+        type_ids: &[
+            ENVIRONMENTS_METADATA_TYPE,
+            DEPLOYMENTS_METADATA_TYPE,
+            BINDINGS_METADATA_TYPE,
+        ],
     }
 }
 
@@ -344,3 +351,26 @@ inventory::submit! {
     }
 }
 inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-environments") }
+
+#[cfg(test)]
+mod held_tests {
+    /// A project's bindings are written by this gear alone, as its
+    /// environments and deployment records are: the PDP refuses a member's
+    /// own write of each through the generic metadata route
+    /// (`PUT /account-management/v1/tenants/{id}/metadata/{type}`).
+    #[test]
+    fn bindings_are_written_by_this_gear_alone() {
+        let held: Vec<&str> = inventory::iter::<studio_kit_ports::access::GearHeldMetadata>
+            .into_iter()
+            .filter(|h| h.gear == "studio-environments")
+            .flat_map(|h| h.type_ids.iter().copied())
+            .collect();
+        for type_id in [
+            super::ENVIRONMENTS_METADATA_TYPE,
+            super::DEPLOYMENTS_METADATA_TYPE,
+            super::BINDINGS_METADATA_TYPE,
+        ] {
+            assert!(held.contains(&type_id), "{type_id} is not gear-held");
+        }
+    }
+}

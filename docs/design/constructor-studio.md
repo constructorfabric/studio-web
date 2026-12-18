@@ -121,6 +121,7 @@ This table maps non-functional requirements from PRD to specific design/architec
 | `cpt-studio-adr-studio-events-push-channel` | One push channel to the portal (ADR-0026). |
 | `cpt-studio-adr-a-desktop-session-keeps-the-secrets-on-the-server` | A desktop Studio is a session on the member's machine; Git and the LLM are proxied, secrets stay on the server (ADR-0027). |
 | `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` | One IDE session per workspace, one identity per connection; nothing personal in the container (ADR-0030, proposed). |
+| `cpt-studio-adr-the-ide-is-a-micro-frontend-of-the-portal` | The IDE's frontend mounted in the portal's document, loaded from its session, behind a switch; the frame stays the fallback (ADR-0093, proposed). |
 
 ### 1.3 Architecture Layers
 
@@ -267,7 +268,7 @@ Every IDE capability is hung on a published Theia contribution point so Theia ca
 
 **Technology**: GTS types registered in the types-registry and graph-storage ontology; Rust structs with SeaORM entities per gear.
 
-**Location**: [`domain-model/`](../../domain-model/), [`studio-backend/src/domain_model/ontology.core.json`](../../studio-backend/src/domain_model/ontology.core.json), [`studio-backend/docs/gts-types.json`](../../studio-backend/docs/gts-types.json)
+**Location**: [`studio-backend/src/domain_model/ontology.core.json`](../../studio-backend/src/domain_model/ontology.core.json), [`studio-backend/docs/gts-types.json`](../../studio-backend/docs/gts-types.json)
 
 **Core Entities**:
 
@@ -524,7 +525,7 @@ A repository's meaning is spread over the provider API and the checkout; one typ
 
 ##### Responsibility scope
 
-`studio-backend/src/artifact_ingest/`: sync issues, pull requests and files into `gts.cf.studio.artifact.*` nodes with deterministic ids; serve `/studio-artifact-ingest/v1/{nodes,edges,files,repo-files,activity,source-activity,quality,search,sync,reconcile}`; a sync is polled as a `studio-tasks` run. Keeps the `studio_artifact_index` mirror of the graph for scoped listings. Files come from the session checkout, an opt-in shallow clone, or the connector tree API, in that order.
+`studio-backend/src/artifact_ingest/`: sync issues, pull requests and files into `gts.cf.studio.artifact.*` nodes with deterministic ids; serve `/studio-artifact-ingest/v1/{nodes,edges,files,activity,source-activity,quality,search,sync,reconcile}`; a sync is polled as a `studio-tasks` run. Keeps the `studio_artifact_index` mirror of the graph for scoped listings. Files come from the session checkout, an opt-in shallow clone, or the connector tree API, in that order.
 
 ##### Responsibility boundaries
 
@@ -1216,6 +1217,8 @@ The FrontX host that mounts microfrontends and owns navigation (ADR-0006, ADR-00
 
 Never names an MFE package; the shell scans `src-app/mfe_packages/`. The frame property starts `null`, and the editor's session publishes the gate's address to it once the session is ready (`cpt-studiofrontend-dod-editor-session-address`).
 
+Proposed (ADR-0093): a persistent layer in the light DOM, outside FrontX's shadow roots, that a kit's screen may ask for and that is hidden rather than removed when the screen is left; the `ide` kit would hold the IDE there, framed or mounted in the document. A hidden IDE keeps its socket either way, so presence follows visibility for both: the portal reports presence while the IDE is shown, and an open websocket alone no longer keeps the session from idling out (ADR-0093, open question 3).
+
 ##### Related components (by ID)
 
 - `cpt-studio-component-organization-mfe` — mounts
@@ -1371,11 +1374,13 @@ The IDE a session runs.
 
 ##### Responsibility scope
 
-`theia/Dockerfile` builds Eclipse Theia 1.74.0 from `theia/browser-app/` with the Studio extensions, the built-in VS Code plugins under `theia/plugins/` and the Gearbox engine from the constructorfabric/gearbox release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`, archive SHA-256 pinned); `theia/docker/entrypoint.sh` clones sources and starts the IDE. Published to GHCR; built locally as `cf-studio-theia:local` by the Compose `session-image` service.
+`theia/Dockerfile` builds Eclipse Theia 1.74.0 from `theia/browser-app/` with the Studio extensions, the built-in VS Code plugins `theia download:plugins` fetches into `theia/plugins/` and the Gearbox engine from the constructorfabric/gearbox release `STUDIO_GEARBOX_RELEASE` (commit `STUDIO_GEARBOX_REF`, archive SHA-256 pinned); `theia/docker/entrypoint.sh` clones sources and starts the IDE. Published to GHCR; built locally as `cf-studio-theia:local` by the Compose `session-image` service.
 
 ##### Responsibility boundaries
 
 `theia/electron-app/` is a desktop assembly that is not built into this image.
+
+Proposed (ADR-0093): the same bundle with a guest mode, so the portal can mount the session's IDE in its own document; without the guest configuration it starts as today.
 
 ##### Related components (by ID)
 
@@ -1596,6 +1601,7 @@ Stability is `unstable` except where an ADR fixes the contract (`studio-events`,
 - **Contracts**: [`docs/theia-bridge-contract-v1.md` §6](../theia-bridge-contract-v1.md#6-portal--ide-browser-channel-postmessage)
 - **Technology**: `window.postMessage` between the portal and the embedded IDE, origin-checked on both ends and never posted to `*`; the IDE accepts only `window.parent`. Portal → IDE: `studio.init`, `studio.theme`, `studio.token`, `studio.openInEditor`, `studio.openGraph`, `studio.openDocument`, `studio.openProduct`, `studio.openGear`, `studio.notify`. IDE → portal: `studio.status`, `studio.documentSaved`, `studio.openComponent`.
 - **Location**: [`theia/studio/src/browser/portal-bridge-contribution.ts`](../../theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`studio-frontend/src-app/kits/ide/frameBridge.ts`](../../studio-frontend/src-app/kits/ide/frameBridge.ts) (the portal)
+- **Proposed** (ADR-0093): with the IDE mounted in the portal's document, the protocol's v2 messages (`ide.*`, `frame.v2` in `ide-bridge/protocol.json`), not the v1 `studio.*` names above, become calls (portal → IDE) and events (IDE → portal) on the mounted IDE's handle; the frame and `postMessage` stay for Theia sessions on another origin and as the fallback. VS Code stays framed but without this channel: the portal reaches it through the backend's control calls and studio-events (ADR-0080 §4).
 
 - [x] `p2` - **ID**: `cpt-studio-interface-session-control`
 
@@ -1817,7 +1823,7 @@ Docker Compose (`docker-compose.yml`): `keycloak` (8443), `graph-postgres` (5433
 
 - [x] `p3` - **ID**: `cpt-studio-topology-kubernetes`
 
-Kubernetes: the Helm chart `deploy/helm/studio-web` in namespaces `studio-dev` and `studio-test` (values examples in `deploy/helm/values-*.example.yaml`), graph PostgreSQL on CloudNativePG (`deploy/k8s/cloudnative-pg/`), the Keycloak image, the file-storage S3 sidecar, and metrics in `studio-monitoring` (`deploy/observability/`). Delivery is the Studio Delivery workflow (`.github/workflows/studio-delivery.yml`, `deploy/PIPELINES.md`) with a namespace-scoped `studio-deployer` kubeconfig. The kustomize files directly under `deploy/k8s/` belong to the earlier proposal in `docs/deploy-k8s-cicd.md` and are not the supported path.
+Kubernetes: the Helm chart `deploy/helm/studio-web` in namespaces `studio-dev` and `studio-test` (values examples in `deploy/helm/values-*.example.yaml`), graph PostgreSQL on CloudNativePG (`deploy/k8s/cloudnative-pg/`), the Keycloak image, the file-storage S3 sidecar, and metrics in `studio-monitoring` (`deploy/observability/`). Delivery is the Studio Delivery workflow (`.github/workflows/studio-delivery.yml`, `deploy/PIPELINES.md`) with a namespace-scoped `studio-deployer` kubeconfig. The kustomize files directly under `deploy/k8s/` belong to the earlier proposal in `docs/inbox/deploy-k8s-cicd.md` and are not the supported path.
 
 ## 4. Additional context
 

@@ -289,4 +289,4 @@ Two people need two browser profiles, each named before the IDE boots (navigate
 to `/favicon.ico`, set `localStorage` `studio-identity-name` and
 `studio-identity-id`, then load the IDE), and a workspace on a **Docker
 volume**, not a bind mount from `C:\` — see the limit above. The scenarios are
-5a and 5b in [verifying-the-collaboration-work.md](verifying-the-collaboration-work.md).
+5a and 5b in [verifying-the-collaboration-work.md](inbox/verifying-the-collaboration-work.md).

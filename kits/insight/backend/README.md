@@ -38,3 +38,9 @@ README is what you need to work in the directory.
   is validated and passed through `sql_string`, both.
 - A new typed operation is a change here and nowhere else; `pull`/`push` stay
   as the escape hatch until it exists.
+- Every route decides who may in `access.rs`: Insight is reached with the
+  installation's token, so `query` and `pull`/`push` are a platform
+  administrator's (`pull`/`push` only to `passthrough_resources`), the
+  component routes take a repository of a project the caller reads, and
+  `people/figures` builds its statements (`people.rs`) from the logins an
+  organization's members confirmed.

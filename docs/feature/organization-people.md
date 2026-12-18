@@ -130,7 +130,7 @@ What the answers mean, and what a screen must not assume:
   Anything else is `400`. The set is written in `studio-backend/src/user_profile/rest.rs`
   (`MEMBERSHIP_ROLES`) and `invitations.rs` (`INVITABLE_ROLES`) — the OpenAPI
   types `role` as a string, so this is one of the facts
-  [frontend-handover-hardcode.md](../frontend-handover-hardcode.md) warns about:
+  [frontend-handover-hardcode.md](../inbox/frontend-handover-hardcode.md) warns about:
   copy it knowingly, or ask for an enum.
 - **"Owner" is one thing.** Only an **active** `owner` membership administers:
   the backend gives that person the organization's owner grant in the access
@@ -453,7 +453,7 @@ A row written before the backend validated roles may carry anything; hiding it
 would hide a person.
 
 **Touches**:
-- Entities: `PeopleApiService` types; see `frontend-handover-hardcode.md`
+- Entities: `PeopleApiService` types; see `docs/inbox/frontend-handover-hardcode.md`
 
 ### An invitation is accepted where the person signs in
 

@@ -31,8 +31,8 @@ impl LicenseFeature for License {}
 pub struct CreateOrganizationRequest {
     /// Free text. Not unique — two organizations may share a name.
     pub name: String,
-    /// The id a previous attempt reported, to finish what it started. Omit to
-    /// create a new organization.
+    /// The id a previous attempt reported, to finish what it started: the
+    /// caller's own creation only. Omit to create a new organization.
     #[serde(default)]
     pub organization_id: Option<String>,
 }
@@ -763,6 +763,13 @@ async fn create_organization(
         Err((Step::Tenant, error, None)) => Err(OrganizationError::invalid_argument()
             .with_constraint(format!("{error:#}"))
             .create()),
+        // Not a creation of the caller's to finish: nothing was written.
+        Err((Step::Resume, error, _)) => {
+            tracing::info!(error = %format!("{error:#}"), "studio-organizations: a creation resume was refused");
+            Err(OrganizationError::permission_denied()
+                .with_reason("ORGANIZATION_CREATION_NOT_RESUMABLE")
+                .create())
+        }
         // Past the first write: the organization exists but is not finished.
         // The response names it, because that id is the only way to finish it
         // and the caller is the only one holding it.
@@ -770,7 +777,7 @@ async fn create_organization(
             "the organization was created as {id} but {} could not be written: {error:#}. \
              Repeat this request with organization_id={id} to finish it.",
             match step {
-                Step::Tenant => "its record",
+                Step::Tenant | Step::Resume => "its record",
                 Step::Membership => "your membership of it and your owner grant on it",
             }
         ))
@@ -2466,7 +2473,10 @@ pub fn register_routes(
              membership, and the owner grant the authorization policy reads — and there is no \
              transaction across the two systems that hold them. If a later write fails the \
              response names the organization it created; repeating the request with that \
-             `organization_id` finishes it, and each write is idempotent so repeating is safe. \
+             `organization_id` finishes it. Only its creator finishes it -- the person whose \
+             owner membership the creation recorded -- and finishing writes only the owner \
+             grant, never a membership; anybody else's is 403 \
+             `ORGANIZATION_CREATION_NOT_RESUMABLE`. \
              Answers 201; the new organization is listed by `GET /studio-user/v1/me/memberships`.",
         )
         .tag("StudioOrganizations")
@@ -2481,6 +2491,7 @@ pub fn register_routes(
         )
         .error_400(openapi)
         .error_401(openapi)
+        .error_403(openapi)
         .error_500(openapi)
         .register(router, openapi);
 

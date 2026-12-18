@@ -136,7 +136,7 @@ Actor ids are defined in the [PRD](../prd/constructor-studio.md); a gear taking 
 - **Decomposition**: [DECOMPOSITION](../decomposition/constructor-studio.md), entry `cpt-studio-feature-editor-bridge`
 - **Contract**: [`docs/theia-bridge-contract-v1.md` §6](../theia-bridge-contract-v1.md#6-portal--ide-browser-channel-postmessage)
 - **Feature**: [The editor's session](editor-session.md) — the address, and the state this feature ends
-- **ADR**: [ADR-0021 — an MFE entry may be a frame](../adr/0021-an-mfe-entry-may-be-a-frame.md), [ADR-0030 — a shared session is many people, each as themselves](../adr/0030-a-shared-session-is-many-people-each-as-themselves.md)
+- **ADR**: [ADR-0021 — an MFE entry may be a frame](../adr/0021-an-mfe-entry-may-be-a-frame.md), [ADR-0030 — a shared session is many people, each as themselves](../adr/0030-a-shared-session-is-many-people-each-as-themselves.md), [ADR-0093 — the IDE is a micro-frontend in the portal's document (proposed)](../adr/0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md) — the protocol's v2 messages (`ide.*`, `frame.v2`) as calls and events on the mounted IDE, the frame kept as the fallback
 - **Issues**: #323 (this), #310 (the editor epic), #582 (unsaved edits on leaving the editor), #583 (the component's page)
 
 ## 2. Actor Flows (CDSL)

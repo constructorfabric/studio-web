@@ -264,18 +264,16 @@ export function useOrgActivity(
       });
 
       // Insight last: the slowest, and only for people with a git account.
-      const sql = insightStatements([...dir.byLogin.keys()]);
+      // The server asks about the logins the members confirmed.
+      const handles = [...dir.byLogin.keys()];
       let insight: InsightState;
-      if (!sql) insight = { state: 'no_handles' };
+      if (!insightStatements(handles)) insight = { state: 'no_handles' };
       else {
         try {
-          const [a, r] = await Promise.all([
-            signals.insightQuery.fetch({ sql: sql.authored }),
-            signals.insightQuery.fetch({ sql: sql.reviewed }),
-          ]);
-          const figures = insightFigures(a.rows, r.rows);
+          const f = await signals.insightPeople.fetch({ organization_id: orgId, logins: handles, days: INSIGHT_DAYS });
+          const figures = insightFigures(f.authored, f.reviewed);
           addInsight(index, dir, figures, repos);
-          insight = { state: 'ok', figures, truncated: a.truncated || r.truncated };
+          insight = { state: 'ok', figures, truncated: f.truncated };
         } catch (e) {
           insight = kitAbsent(e, { kit: INSIGHT_KIT }) ? { state: 'absent' } : { state: 'failed', detail: message(e) };
         }

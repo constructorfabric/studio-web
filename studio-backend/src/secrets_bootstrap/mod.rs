@@ -14,6 +14,13 @@
 //! documented healing path for fence-poisoned references (credstore ADR-0003)
 //! — falling back to `create` when no metadata exists at all. Boot never
 //! fails because of a seed: problems are warnings, consumers keep retrying.
+//!
+//! A seed lives in the platform root and is the root's alone (`tenant`)
+//! unless it says otherwise. `shared` hands it to every tenant below the
+//! root, so only a reference in [`SHARED_ON_PURPOSE`] may ask for it; any
+//! other seed asking is not written. A seed whose stored sharing differs from
+//! its configuration is rewritten, so narrowing one takes effect on the next
+//! start.
 
 use async_trait::async_trait;
 use credstore_sdk::{CredStoreClientV1, SecretRef, SecretValue, SharingMode, WritePrecondition};
@@ -32,13 +39,32 @@ pub struct SeedSpec {
     pub reference: String,
     /// Environment variable holding the value. Empty/unset = skip (warn).
     pub value_env: String,
-    /// "shared" (default — cross-tenant, what LLM egress needs) | "tenant" | "private".
+    /// "tenant" (default: the root's alone) | "private" | "shared" (every
+    /// tenant below the root; only for a reference in [`SHARED_ON_PURPOSE`]).
     #[serde(default = "default_sharing")]
     pub sharing: String,
 }
 
 fn default_sharing() -> String {
-    "shared".into()
+    "tenant".into()
+}
+
+/// The references a seed may share with every tenant below the root.
+///
+/// `studio-assistant-llm-key` is mini-chat's provider key (Ask AI). Its
+/// OAGW upstream reads it in the tenant of the member who chats, so it has to
+/// resolve there. Nothing else a deployment seeds is read outside the root.
+pub const SHARED_ON_PURPOSE: &[&str] = &["studio-assistant-llm-key"];
+
+/// The sharing a seed is written with, or why it is not written.
+fn sharing_of(seed: &SeedSpec) -> Result<SharingMode, &'static str> {
+    match seed.sharing.as_str() {
+        "tenant" => Ok(SharingMode::Tenant),
+        "private" => Ok(SharingMode::Private),
+        "shared" if SHARED_ON_PURPOSE.contains(&seed.reference.as_str()) => Ok(SharingMode::Shared),
+        "shared" => Err("only a reference listed in SHARED_ON_PURPOSE may be shared"),
+        _ => Err("sharing must be `tenant`, `private` or `shared`"),
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -131,10 +157,16 @@ async fn heal_seed(client: &dyn CredStoreClientV1, ctx: &SecurityContext, seed: 
         );
         return;
     };
-    let sharing = match seed.sharing.as_str() {
-        "private" => SharingMode::Private,
-        "tenant" => SharingMode::Tenant,
-        _ => SharingMode::Shared,
+    let sharing = match sharing_of(seed) {
+        Ok(sharing) => sharing,
+        Err(why) => {
+            warn!(
+                reference,
+                sharing = %seed.sharing,
+                "studio-secrets-bootstrap: not seeded: {why}"
+            );
+            return;
+        }
     };
     let key = match SecretRef::new(reference) {
         Ok(k) => k,
@@ -147,15 +179,24 @@ async fn heal_seed(client: &dyn CredStoreClientV1, ctx: &SecurityContext, seed: 
         }
     };
 
-    // Accessible already? Then leave it alone (the value store is re-seeded
-    // from config every boot, so an accessible secret is also current).
+    // Accessible already, as configured? Then leave it alone (the value
+    // store is re-seeded from config every boot, so an accessible secret is
+    // also current). One stored with another sharing is rewritten.
     match client.get(ctx, &key).await {
-        Ok(Some(_)) => {
+        Ok(Some(found)) if found.sharing == sharing => {
             info!(
                 reference,
                 "studio-secrets-bootstrap: secret accessible — no heal needed"
             );
             return;
+        }
+        Ok(Some(found)) => {
+            info!(
+                reference,
+                stored = ?found.sharing,
+                configured = ?sharing,
+                "studio-secrets-bootstrap: stored sharing differs from the configuration — rewriting"
+            );
         }
         Ok(None) => {
             info!(
@@ -357,6 +398,26 @@ mod tests {
                 value: SecretValue::new(b"already-there".to_vec()),
                 id: Uuid::nil(),
                 owner_tenant_id: TenantId(ROOT_TENANT),
+                sharing: SharingMode::Tenant,
+                is_inherited: false,
+                version: 1,
+                secret_type: String::new(),
+                expires_at: None,
+            }))
+        });
+        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_ACCESSIBLE", "tenant")).await;
+        assert_eq!(calls, [Call::Get], "nothing should have been written");
+    }
+
+    /// A secret stored with another sharing than its seed now asks for is
+    /// rewritten: narrowing a seed takes effect on the next start.
+    #[tokio::test]
+    async fn a_secret_stored_with_another_sharing_is_rewritten() {
+        let store = FakeCredStore::new().answering_get(|| {
+            Ok(Some(GetSecretResponse {
+                value: SecretValue::new(b"already-there".to_vec()),
+                id: Uuid::nil(),
+                owner_tenant_id: TenantId(ROOT_TENANT),
                 sharing: SharingMode::Shared,
                 is_inherited: false,
                 version: 1,
@@ -364,8 +425,8 @@ mod tests {
                 expires_at: None,
             }))
         });
-        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_ACCESSIBLE", "shared")).await;
-        assert_eq!(calls, [Call::Get], "nothing should have been written");
+        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_NARROWED", "tenant")).await;
+        assert_eq!(calls, [Call::Get, Call::Put(SharingMode::Tenant)]);
     }
 
     /// The case the gear exists for: metadata survived in Postgres, the value
@@ -374,8 +435,8 @@ mod tests {
     #[tokio::test]
     async fn a_fence_poisoned_secret_is_overwritten() {
         let store = FakeCredStore::new();
-        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_POISONED", "shared")).await;
-        assert_eq!(calls, [Call::Get, Call::Put(SharingMode::Shared)]);
+        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_POISONED", "tenant")).await;
+        assert_eq!(calls, [Call::Get, Call::Put(SharingMode::Tenant)]);
     }
 
     /// No metadata at all: the put fails its precondition, and the heal falls
@@ -390,13 +451,13 @@ mod tests {
                     CredStoreError::Conflict
                 })
             });
-            let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_CREATE", "shared")).await;
+            let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_CREATE", "tenant")).await;
             assert_eq!(
                 calls,
                 [
                     Call::Get,
-                    Call::Put(SharingMode::Shared),
-                    Call::Create(SharingMode::Shared),
+                    Call::Put(SharingMode::Tenant),
+                    Call::Create(SharingMode::Tenant),
                 ]
             );
         }
@@ -408,8 +469,8 @@ mod tests {
     async fn an_unexpected_write_failure_does_not_fall_through_to_create() {
         let store = FakeCredStore::new()
             .answering_put(|| Err(CredStoreError::internal("upstream is having a day")));
-        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_FAILURE", "shared")).await;
-        assert_eq!(calls, [Call::Get, Call::Put(SharingMode::Shared)]);
+        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_FAILURE", "tenant")).await;
+        assert_eq!(calls, [Call::Get, Call::Put(SharingMode::Tenant)]);
     }
 
     /// A `get` that errors is not evidence the secret is fine, so the heal
@@ -418,8 +479,8 @@ mod tests {
     async fn a_failing_get_still_heals() {
         let store = FakeCredStore::new()
             .answering_get(|| Err(CredStoreError::service_unavailable("no plugin yet")));
-        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_GET_ERR", "shared")).await;
-        assert_eq!(calls, [Call::Get, Call::Put(SharingMode::Shared)]);
+        let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_GET_ERR", "tenant")).await;
+        assert_eq!(calls, [Call::Get, Call::Put(SharingMode::Tenant)]);
     }
 
     /// Nothing to seed with means nothing is written — not an empty secret,
@@ -430,7 +491,7 @@ mod tests {
         heal_seed(
             &store,
             &ctx(),
-            &seed("STUDIO_TEST_SEED_NEVER_SET", "shared"),
+            &seed("STUDIO_TEST_SEED_NEVER_SET", "tenant"),
         )
         .await;
         assert!(store.calls().is_empty(), "an unset variable seeds nothing");
@@ -439,32 +500,89 @@ mod tests {
     #[tokio::test]
     async fn a_blank_variable_writes_nothing() {
         let store = FakeCredStore::new();
-        let spec = seed("STUDIO_TEST_SEED_BLANK", "shared");
+        let spec = seed("STUDIO_TEST_SEED_BLANK", "tenant");
         let ctx = ctx();
         with_var_async(&spec.value_env, "   ", heal_seed(&store, &ctx, &spec)).await;
         assert!(store.calls().is_empty(), "a blank variable seeds nothing");
     }
 
-    /// `shared` is the default because cross-tenant is what LLM egress needs;
-    /// anything unrecognised falls back to it rather than to the narrowest
-    /// mode, which would leave the seed unreadable where it is used.
+    /// A seed is the root's alone unless it says otherwise. `shared` reaches
+    /// every tenant below the root, so only a listed reference gets it; any
+    /// other seed asking for it, and an unknown word, is not written at all.
     #[tokio::test]
-    async fn the_sharing_word_selects_the_mode_and_unknown_means_shared() {
+    async fn the_sharing_word_selects_the_mode_and_shared_is_for_listed_references_alone() {
         for (word, expected) in [
-            ("private", SharingMode::Private),
-            ("tenant", SharingMode::Tenant),
-            ("shared", SharingMode::Shared),
-            ("nonsense", SharingMode::Shared),
-            ("", SharingMode::Shared),
+            ("private", Some(SharingMode::Private)),
+            ("tenant", Some(SharingMode::Tenant)),
+            ("shared", None),
+            ("nonsense", None),
+            ("", None),
         ] {
             let store = FakeCredStore::new();
             let calls = heal_with_value(&store, &seed("STUDIO_TEST_SEED_SHARING", word)).await;
+            let wanted: Vec<Call> = expected
+                .map(|mode| vec![Call::Get, Call::Put(mode)])
+                .unwrap_or_default();
+            assert_eq!(calls, wanted, "sharing `{word}`");
+        }
+        for listed in SHARED_ON_PURPOSE {
+            let store = FakeCredStore::new();
+            let spec = SeedSpec {
+                reference: (*listed).to_string(),
+                value_env: "STUDIO_TEST_SEED_LISTED".to_string(),
+                sharing: "shared".to_string(),
+            };
+            let calls = heal_with_value(&store, &spec).await;
             assert_eq!(
                 calls,
-                [Call::Get, Call::Put(expected)],
-                "sharing `{word}` must select {expected:?}"
+                [Call::Get, Call::Put(SharingMode::Shared)],
+                "{listed}"
             );
         }
+        let unsaid: SeedSpec =
+            serde_json::from_value(serde_json::json!({ "ref": "github-token", "value_env": "X" }))
+                .expect("a seed");
+        assert_eq!(sharing_of(&unsaid), Ok(SharingMode::Tenant));
+    }
+
+    /// Every shipped profile's seeds are ones the gear writes: a profile
+    /// sharing a root secret it does not list fails here, not at a boot.
+    #[test]
+    fn shipped_profiles_share_only_what_is_listed() {
+        const PROFILES: [(&str, &str); 6] = [
+            ("dev.yaml", include_str!("../../config/dev.yaml")),
+            ("docker.yaml", include_str!("../../config/docker.yaml")),
+            ("k8s.yaml", include_str!("../../config/k8s.yaml")),
+            ("oidc.yaml", include_str!("../../config/oidc.yaml")),
+            ("postgres.yaml", include_str!("../../config/postgres.yaml")),
+            (
+                "stand-product.yaml",
+                include_str!("../../config/stand-product.yaml"),
+            ),
+        ];
+        let mut seen = 0;
+        for (name, text) in PROFILES {
+            let profile: serde_yaml::Value = serde_yaml::from_str(text).expect(name);
+            let Some(secrets) = profile
+                .get("gears")
+                .and_then(|g| g.get("studio-secrets-bootstrap"))
+                .and_then(|g| g.get("config"))
+                .and_then(|c| c.get("secrets"))
+            else {
+                continue;
+            };
+            let seeds: Vec<SeedSpec> = serde_yaml::from_value(secrets.clone()).expect(name);
+            for seed in &seeds {
+                seen += 1;
+                assert!(
+                    sharing_of(seed).is_ok(),
+                    "{name}: seed `{}` asks for sharing `{}`",
+                    seed.reference,
+                    seed.sharing
+                );
+            }
+        }
+        assert!(seen > 0, "the scan found no seeds at all");
     }
 
     /// A reference the SDK refuses is a config mistake, and it must not reach
@@ -475,7 +593,7 @@ mod tests {
         let spec = SeedSpec {
             reference: String::new(),
             value_env: "STUDIO_TEST_SEED_BAD_REF".to_string(),
-            sharing: "shared".to_string(),
+            sharing: "tenant".to_string(),
         };
         let calls = heal_with_value(&store, &spec).await;
         assert!(calls.is_empty(), "an invalid ref must not be written");

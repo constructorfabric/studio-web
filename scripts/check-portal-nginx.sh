@@ -60,6 +60,18 @@ for template in "${templates[@]}"; do
         note FAIL "$template: the event stream location does not disable gzip" >&2
         failures=$((failures + 1))
     fi
+
+    # 3. The portal's build (/version.json) is revalidated on every read and
+    #    is never answered with the portal's HTML: About this Studio compares
+    #    it with the backend's commit, and a stale or HTML answer would make
+    #    that comparison lie.
+    version=$(awk '/location = .version\.json/,/}/' <<<"$conf")
+    if grep -q 'no-cache' <<<"$version" && grep -q 'try_files \$uri =404' <<<"$version"; then
+        note ok "$template: /version.json is revalidated and never the portal's HTML"
+    else
+        note FAIL "$template: /version.json needs its own location with no-cache and try_files \$uri =404" >&2
+        failures=$((failures + 1))
+    fi
 done
 
 echo

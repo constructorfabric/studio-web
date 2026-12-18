@@ -1,9 +1,12 @@
 # studio-backend ↔ Theia bridge — architecture (ADR-0022)
 
-Status: phase 3. Rust side compile-verified under `--features theia-bridge` and
-`--features theia-event-broker` (build + `clippy -D warnings`). Theia (node) side
-not yet built locally (blocked on X11 dev libs, see §9). Broker *publish* not yet
-live (needs the broker linked + topic/schema registered, see §8).
+Status: the bridge is live. CI lints, builds and tests the backend with
+`--features theia-bridge`, the release image is built with it, and
+`studio-backend/config/k8s.yaml` turns on `studio-theia` and studio-session's
+`theia_control_enabled`. The Theia (node) side is built by the session image
+(`theia/Dockerfile`); a local build still needs the X11 dev libs (§9). Broker
+*publish* (`--features theia-event-broker`) is not live yet: it needs the broker
+linked and the topic/schema registered (§8).
 
 This document explains how studio-backend and the per-session Theia node backend
 talk to each other, the identity/trust model that makes it safe across tenants,
@@ -253,7 +256,7 @@ so gear init order does not matter and studio-session need not be up first.
 
 | Feature | Effect | Default | Verified |
 |---|---|---|---|
-| `theia-bridge` | Links the whole studio-theia gear (`ide-kit`'s `bridge` feature). | OFF | build + `clippy -D warnings` ✅ |
+| `theia-bridge` | Links the whole studio-theia gear (`ide-kit`'s `bridge` feature). | OFF (on in CI and the release image) | CI: clippy, build, test ✅ |
 | `theia-event-broker` | Swaps in `EventBrokerEventSink`, pulls `event-broker-sdk`. Implies `theia-bridge`. | OFF | build + `clippy -D warnings` ✅ |
 
 Config gates (runtime): `studio-theia.enabled`, studio-session `theia_control_enabled`.

@@ -629,10 +629,10 @@ longest matching rule. A component is named either by a **path prefix** or by a
 {
   "repository": "constructorfabric/studio-web",
   "components": [
-    {"key": "insight",       "path_prefix": "studio-backend/src/insight/"},
-    {"key": "graph-storage", "path_prefix": "studio-backend/src/graph_storage/"},
-    {"key": "backend",       "path_prefix": "studio-backend/"},
-    {"key": "frontend",      "path_prefix": "studio-frontend/"}
+    {"key": "insight",         "path_prefix": "kits/insight/"},
+    {"key": "artifact-ingest", "path_prefix": "studio-backend/src/artifact_ingest/"},
+    {"key": "backend",         "path_prefix": "studio-backend/"},
+    {"key": "frontend",        "path_prefix": "studio-frontend/"}
   ]
 }
 ```

@@ -118,6 +118,14 @@ switch off no layer is added. Like the IDE check, it reads a spoofable header.
   - opening the IDE screen anyway (a link, the URL) asks the backend nothing
     and shows the same reason (`editorSessionEffects.ts`, failure `device`).
 
+Proposed: [ADR-0093](../adr/0093-the-ide-is-a-micro-frontend-in-the-portals-document-not-a-frame.md)
+would mount the IDE in the portal's own document rather than a frame. Its
+requests still go to `/studio/{id}/…` through the proxy's check and the gate's
+cookie, so nothing above changes and nothing more is exempted. The one
+difference is that they come from the portal's page instead of a frame, which
+the table below covers already. That host is for the desktop only: on
+Construct's mobile app the IDE stays framed.
+
 ## Does Construct's panel send the token everywhere?
 
 Read from `constructorfabric/construct` `main` at 40dc801 (2026-12-01), via

@@ -507,14 +507,22 @@ pub fn development_profile(gdl: &str, profile: &str) -> String {
 
 /// The context a run reads an environment's connections as, and the tenant
 /// it finds them from: the project's service for a project's own
-/// environment, else the run's own (ADR-0054 §5).
+/// environment, else the run's own (ADR-0054 §5). Only the run's
+/// organization or its project: any other tenant is refused.
 pub(super) fn connection_reader(
     run: &toolkit_security::SecurityContext,
     org: Uuid,
+    project: Uuid,
     from: Option<Uuid>,
 ) -> anyhow::Result<(toolkit_security::SecurityContext, Uuid)> {
     match from {
-        Some(tenant) if tenant != org => Ok((super::store::service_context(tenant)?, tenant)),
+        Some(tenant) if tenant == project && tenant != org => {
+            Ok((super::store::service_context(tenant)?, tenant))
+        }
+        Some(tenant) if tenant != org => Err(anyhow!(
+            "the run's connections are found from {tenant}, which is neither its organization \
+             nor its project"
+        )),
         _ => Ok((run.clone(), org)),
     }
 }
@@ -1344,8 +1352,12 @@ impl TaskHandler for BuildTask {
 impl BuildTask {
     async fn start(&self, ctx: &TaskContext, p: &BuildPayload) -> anyhow::Result<String> {
         ctx.progress("reading the cluster's access").await;
-        let (reader, from) =
-            connection_reader(&ctx.security, p.organization_id, p.connections_from)?;
+        let (reader, from) = connection_reader(
+            &ctx.security,
+            p.organization_id,
+            p.project_id,
+            p.connections_from,
+        )?;
         let access = cluster_access(&self.hub, &reader, from, p.connection_id).await?;
         let client = access.client().await?;
         let build_ns = p.job_namespace().to_owned();
@@ -1902,8 +1914,12 @@ impl TaskHandler for WatchTask {
 
 impl WatchTask {
     async fn watch(&self, ctx: &TaskContext, p: &WatchPayload) -> anyhow::Result<String> {
-        let (reader, from) =
-            connection_reader(&ctx.security, p.organization_id, p.connections_from)?;
+        let (reader, from) = connection_reader(
+            &ctx.security,
+            p.organization_id,
+            p.project_id,
+            p.connections_from,
+        )?;
         let access = cluster_access(&self.hub, &reader, from, p.connection_id).await?;
         let client = access.client().await?;
         let jobs: kube::Api<Job> = kube::Api::namespaced(client.clone(), &p.namespace);
@@ -2060,8 +2076,12 @@ impl WatchTask {
         };
         let path = registry_path(prefix);
         let names = push_names(path, named)?;
-        let (reader, from) =
-            connection_reader(&ctx.security, p.organization_id, p.connections_from)?;
+        let (reader, from) = connection_reader(
+            &ctx.security,
+            p.organization_id,
+            p.project_id,
+            p.connections_from,
+        )?;
         let registry = registry_access(&self.hub, &reader, from, registry_id).await?;
         let http = reqwest::Client::builder()
             .user_agent("constructor-studio")
@@ -3716,6 +3736,24 @@ pub fn publish(work: &Path, prefix: &str, registry_config: &Path) -> anyhow::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run reads connections from its organization, or from its own
+    /// project for the project's environment, and from nowhere else.
+    #[test]
+    fn a_run_reads_connections_only_from_its_organization_or_project() {
+        let org = Uuid::from_u128(1);
+        let project = Uuid::from_u128(2);
+        let elsewhere = Uuid::from_u128(3);
+        let run = crate::store::service_context(org).unwrap();
+        let (_, from) = connection_reader(&run, org, project, None).unwrap();
+        assert_eq!(from, org);
+        let (_, from) = connection_reader(&run, org, project, Some(org)).unwrap();
+        assert_eq!(from, org);
+        let (reader, from) = connection_reader(&run, org, project, Some(project)).unwrap();
+        assert_eq!((from, reader.subject_tenant_id()), (project, project));
+        let refused = connection_reader(&run, org, project, Some(elsewhere)).unwrap_err();
+        assert!(refused.to_string().contains("neither"), "{refused}");
+    }
 
     const BUILD_SH: &str = "#!/bin/sh\nset -eu\nSCRIPT_DIR=$(CDPATH= cd -- \"$(dirname \"$0\")\" && pwd)\nCONTEXT=$(CDPATH= cd -- \"$SCRIPT_DIR/\"'../../..' && pwd)\nbuild_one() {\n  :\n}\nif [ \"$#\" -eq 0 ]; then\n  build_one api-gateway 'gbx-api-gateway:0.1.0'\n  build_one worker 'gbx-worker:0.1.0'\n  exit 0\nfi\nfor name in \"$@\"; do\n  case \"$name\" in\n    api-gateway) build_one api-gateway 'gbx-api-gateway:0.1.0' ;;\n  esac\ndone\n";
 

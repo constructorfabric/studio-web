@@ -1,7 +1,8 @@
 # Inbox
 
-Material that is not maintained: reports of something done once, and drafts
-that have already been sent. It is kept because the reasoning in it is cited or
+Material that is not maintained: reports of something done once, drafts that
+have already been sent, and handovers, alignments and proposals the code has
+since moved past. It is kept because the reasoning in it is cited or
 may be wanted again, not because it describes Studio as it is now. Nothing here
 is a specification, and nothing here should be read as current without checking
 the code.
@@ -20,6 +21,24 @@ When nobody has needed it for a long time, delete it; git keeps it.
   [load](graph-storage-integration-3/03-load.md),
   [consumers and fixes](graph-storage-integration-3/04-consumers-and-fixes.md),
   [first deploy onto an existing environment](graph-storage-integration-3/05-first-deploy.md).
+- [verifying-the-collaboration-work.md](verifying-the-collaboration-work.md) — how the collaborative editing pull requests were checked end to end.
+
+## Handovers
+
+Written for whoever took a part over, at the time it was handed over; the
+kits move and later work changed much of what they describe.
+
+- [backend-handover.md](backend-handover.md) — how the backend worked: Gears, the assembly, daily development, the traps already paid for.
+- [frontend-handover-hardcode.md](frontend-handover-hardcode.md) — what the retired prototype knew that the contract did not tell it, for the port to the FrontX portal.
+- [graph-storage-handover.md](graph-storage-handover.md) — graph-storage as a crate dependency instead of a vendored copy.
+
+## Alignments and superseded proposals
+
+- [roadmap-alignment.md](roadmap-alignment.md) — the Q3 roadmap against what the prototype had de-risked.
+- [domain-alignment.md](domain-alignment.md) — the portal against a draft of the Studio product domain model.
+- [concept-v2-project-is-the-unit.md](concept-v2-project-is-the-unit.md) — an exploration, not accepted.
+- [kit-registry-prototype.md](kit-registry-prototype.md) — the kit registry's slice in the retired prototype; the design is [`../design/studio-kits.md`](../design/studio-kits.md).
+- [deploy-k8s-cicd.md](deploy-k8s-cicd.md) — an earlier Kubernetes and CI/CD proposal; the current procedure is [`deploy/README.md`](../../deploy/README.md) and [`deploy/PIPELINES.md`](../../deploy/PIPELINES.md).
 
 ## Sent drafts
 

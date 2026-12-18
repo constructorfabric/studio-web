@@ -9,7 +9,7 @@
 //! pod (CrashLoopBackOff in a cluster), never as a red check on the pull
 //! request that introduced it. That has happened repeatedly: see
 //! `docs/upstream/gears-rust-issues.md` §1 (the registry reports a bare "Request
-//! validation failed"), `docs/graph-storage-handover.md` §4 (ten free-form
+//! validation failed"), `docs/inbox/graph-storage-handover.md` §4 (ten free-form
 //! types refused at once by gts 0.12) and `src/connectors/gts.rs`
 //! (`cf.studio.connections.v1` — four name tokens where the grammar wants
 //! five).
@@ -506,7 +506,7 @@ mod tests {
     /// is how the fourth entry left: `studio-user` was recorded here as an open
     /// question, the question was answered, and the test demanded the entry go
     /// with it.
-    const DATABASE_OMISSIONS: [(&str, &str, &str); 12] = [
+    const DATABASE_OMISSIONS: [(&str, &str, &str); 11] = [
         (
             "dev.yaml",
             "studio-product",
@@ -582,7 +582,6 @@ mod tests {
             "the mirror is linked only with the `github-mirror` feature, which \
              no default build turns on; it is tried on postgres.yaml first (#895)",
         ),
-        ("docker.yaml", "github-mirror", "same reason as dev.yaml"),
     ];
 
     #[test]
