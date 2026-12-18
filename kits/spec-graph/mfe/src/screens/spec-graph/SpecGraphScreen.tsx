@@ -123,6 +123,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
   // The graph's ontology with the project's counts: how many nodes it holds, read again after a run.
   const [ontology, setOntology] = useState<Ontology | null>(null);
   const [ontologyError, setOntologyError] = useState<string | null>(null);
+  // reads the ontology again alone (a retry), without remounting the views keyed on graphRead
+  const [ontologyRead, setOntologyRead] = useState(0);
   // a build asked with the setup that did not start (the setup itself was saved)
   const [buildError, setBuildError] = useState<string | null>(null);
   const [graphRead, setGraphRead] = useState(0);
@@ -152,7 +154,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
     return () => {
       live = false;
     };
-  }, [api, projectId, setup?.registered, graphRead]);
+  }, [api, projectId, setup?.registered, graphRead, ontologyRead]);
 
   useEffect(() => {
     let live = true;
@@ -368,6 +370,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
           projectId={projectId}
           start={graphStart}
           counts={ontology?.counts ?? null}
+          countsError={ontologyError}
+          onRetryCounts={() => setOntologyRead((n) => n + 1)}
           t={t}
         />
       )}
@@ -377,7 +381,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; t: Text }> = ({ projectId,
         ) : ontologyError ? (
           <div className={styles.rowActions}>
             <p className={styles.error}>{ontologyError}</p>
-            <Button size="sm" variant="outline" onClick={() => setGraphRead((n) => n + 1)}>
+            <Button size="sm" variant="outline" onClick={() => setOntologyRead((n) => n + 1)}>
               {t('refresh')}
             </Button>
           </div>

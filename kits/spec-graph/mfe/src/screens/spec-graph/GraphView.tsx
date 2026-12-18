@@ -73,7 +73,10 @@ export const GraphView: React.FC<{
   t: Text;
   /** How many nodes the project's graph holds, by type (the ontology's counts); null while unknown. */
   counts?: Record<string, number> | null;
-}> = ({ projectId, start, t, counts = null }) => {
+  /** Why the counts could not be read, and a way to read them again: Whole needs them. */
+  countsError?: string | null;
+  onRetryCounts?: () => void;
+}> = ({ projectId, start, t, counts = null, countsError = null, onRetryCounts }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [trail, setTrail] = useState<string[]>(start ? [start] : []);
   const [centred, setCentred] = useState<Centred | null>(null);
@@ -267,7 +270,17 @@ export const GraphView: React.FC<{
       )}
       {mode === 'findings' && <FindingsGraph projectId={projectId} onOpen={openFromPicture} t={t} />}
       {mode === 'depth' && !current && <p className={styles.muted}>{t('graph_hint')}</p>}
-      {((ask && !pic) || (mode === 'whole' && !counts)) && <Skeleton className={styles.skeleton} />}
+      {((ask && !pic) || (mode === 'whole' && !counts && !countsError)) && <Skeleton className={styles.skeleton} />}
+      {mode === 'whole' && !counts && countsError && (
+        <div className={styles.rowActions}>
+          <p className={styles.error}>{countsError}</p>
+          {onRetryCounts && (
+            <Button size="sm" variant="outline" onClick={onRetryCounts}>
+              {t('refresh')}
+            </Button>
+          )}
+        </div>
+      )}
       {pic?.error && <p className={styles.error}>{pic.error}</p>}
       {drawn && (
         <>

@@ -218,5 +218,45 @@ describe('PullsView', () => {
     const card = await screen.findByText(/^review_of /);
     expect(card.textContent).toContain('"number":6');
   });
-});
 
+  it('keeps a review finished here when the saved reviews answer later', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    service.reviews = () => ({ fetch: () => new Promise((ok) => (answer = ok)) });
+    const second = { ...pull, id: 'pr7', number: 7, title: 'another', source_branch: 'other' };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [pull, second], total: 2 }) });
+    service.review = () => ({ fetch: () => Promise.resolve({ review }) });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    fireEvent.click((await screen.findAllByText('review'))[0]);
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    answer({ items: [], total: 0 });
+    await new Promise((ok) => setTimeout(ok, 0));
+    // another pull's review takes the card: the first pull's saved review is still offered
+    fireEvent.click(screen.getAllByText('review')[1]);
+    expect(await screen.findByText(/^last_review /)).toBeTruthy();
+  });
+
+  it('follows a saved run again when its review is chosen after a failed read', async () => {
+    let reads = 0;
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 1,
+          items: [{ kind: 'model', base: 'main', head: pull.source_branch, at: '2026-11-26T12:00:00Z',
+                    run: { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: null } }],
+        }),
+    });
+    service.run = () => ({
+      fetch: () => {
+        reads += 1;
+        return reads === 1
+          ? Promise.reject(new Error('read failed'))
+          : Promise.resolve({ run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review } } });
+      },
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText('read failed')).toBeTruthy();
+    fireEvent.click(await screen.findByText(/^last_model /));
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    expect(reads).toBe(2);
+  });
+});

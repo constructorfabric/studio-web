@@ -334,6 +334,18 @@ describe('GraphView', () => {
     await waitFor(() => expect(overview).toHaveBeenCalledWith({ projectId: 'p1', types: 'document' }));
   });
 
+  it('says why Whole cannot draw when the counts could not be read, and reads them again', async () => {
+    const overview = vi.fn();
+    Object.assign(service, { overview });
+    const retry = vi.fn();
+    render(<GraphView projectId="p1" start={null} counts={null} countsError="ontology down" onRetryCounts={retry} t={t} />);
+    fireEvent.click(screen.getByText('graph_mode_whole'));
+    expect(await screen.findByText('ontology down')).toBeTruthy();
+    fireEvent.click(screen.getByText('refresh'));
+    expect(retry).toHaveBeenCalled();
+    expect(overview).not.toHaveBeenCalled();
+  });
+
   it('names the document of each section it finds', async () => {
     service.search = () => ({
       fetch: () =>

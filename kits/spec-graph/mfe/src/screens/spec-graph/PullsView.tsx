@@ -97,7 +97,14 @@ export const PullsView: React.FC<{
     api
       .reviews({ projectId })
       .fetch({ staleTime: 0 })
-      .then((r) => live && setRecords(r.items))
+      // a review finished here before this read answered stays: the read fills in the other heads
+      .then((r) => {
+        if (!live) return;
+        setRecords((local) => [
+          ...local,
+          ...r.items.filter((x) => !local.some((l) => l.kind === x.kind && l.head === x.head)),
+        ]);
+      })
       .catch(() => undefined);
     api
       .runs({ projectId, job: 'prepare' })
@@ -145,6 +152,28 @@ export const PullsView: React.FC<{
     }
   };
 
+  /** Follow a saved run still going (resumed, or its saved review chosen again after a failed read). */
+  const followSaved = async (pull: OpenPullRequest, run: Run) => {
+    setError(null);
+    try {
+      await follow(pull, run);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  // A saved review chosen while its run still goes on: followed again.
+  const [again, setAgain] = useState<{ pull: OpenPullRequest; run: Run } | null>(null);
+  useEffect(() => {
+    if (!again) return;
+    // after this render, as the resume below: following sets the row's state
+    void Promise.resolve()
+      .then(() => followSaved(again.pull, again.run))
+      .finally(() => setAgain(null));
+  }, [again]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // A model review still going (started before a reload, or elsewhere) is picked up.
   const resumed = useRef(false);
   useEffect(() => {
@@ -154,14 +183,10 @@ export const PullsView: React.FC<{
     // the graph repository's pulls only: another repository may have a branch of the same name
     const pull = going && pullsOf(pulls, repository).mine.find((p) => p.source_branch === going.head);
     const run = going?.run;
-    if (run && pull) {
-      // after this render: following sets the row's state
-      void Promise.resolve()
-        .then(() => follow(pull, run))
-        .catch((e: unknown) => setError(message(e)))
-        .finally(() => setPending(null));
-    }
+    // after this render: following sets the row's state
+    if (run && pull) void Promise.resolve().then(() => followSaved(pull, run));
   }, [records, pulls, pending]); // eslint-disable-line react-hooks/exhaustive-deps
+
 
   const start = async (pull: OpenPullRequest, model: boolean) => {
     if (!pull.source_branch) return;
@@ -192,7 +217,10 @@ export const PullsView: React.FC<{
     if (r.kind === 'review' && r.result) setReview({ pull, review: r.result });
     else if (r.run?.state === 'succeeded' && r.run.result)
       setReview({ pull, review: r.run.result as Review, cost: r.run.result.stats?.model_cost_usd });
-    else if (r.run) setError(r.run.error ?? t('review_failed', { state: r.run.state }));
+    else if (r.run && !ended(r.run)) {
+      // still going: follow it again, from an effect (one follower: not while one goes on)
+      if (!pending && !again) setAgain({ pull, run: r.run });
+    } else if (r.run) setError(r.run.error ?? t('review_failed', { state: r.run.state }));
   };
 
   if (pulls === null) return <Skeleton className={styles.skeleton} />;
