@@ -13,7 +13,9 @@ global:
   # studio-organizations seeds at start so that id exists (not an
   # organization; it reaches nothing). One value for both: the brokers'
   # `keycloak.*Idp.tenantId` default to it, the backend reads it as
-  # STUDIO_SANDBOX_TENANT_ID (config/k8s.yaml `studio-organizations`).
+  # STUDIO_SANDBOX_TENANT_ID (config/k8s.yaml `studio-organizations`, and the
+  # Studio PDP `studio-authz-plugin`, where it is the one home that counts
+  # without a membership).
   sandboxTenantId: "00000000-0000-0000-0000-000000000002"
 
 backend:

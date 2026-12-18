@@ -42,6 +42,18 @@ into the image. A deployed realm must be generated independently per environment
 - generate independent confidential-client secrets;
 - store the complete realm JSON in an environment-local Kubernetes Secret.
 
+## User attributes
+
+`tenant_id` and `studio_organization_role` are not declared in the user
+profile: they are unmanaged attributes that Studio writes through the admin
+API, and that the token mappers read. The user profile keeps unmanaged
+attributes to administrators (`unmanagedAttributePolicy: ADMIN_EDIT`): the
+admin API reads and writes them, the account console and the Account API do
+neither. `--import-realm` skips a realm that already exists, so a realm
+imported earlier keeps the policy it was imported with; set it in place
+(Realm settings, General, Unmanaged attributes: "Only administrators can
+edit").
+
 ## Service clients
 
 Confidential clients with a service account only (client credentials, no
