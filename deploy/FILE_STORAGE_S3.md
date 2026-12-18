@@ -124,6 +124,28 @@ Bucket names and the non-secret S3 endpoint live in the environment values:
 Do not apply the legacy files in `deploy/k8s` for this feature. GitHub Actions
 and the Helm chart are the deployment source of truth.
 
+### Backend first across the P-256 switch
+
+A backend image from before the P-256 signing key reads
+`STUDIO_FS_SIGNING_SEED`; the chart since then gives it `STUDIO_FS_SIGNING_KEY`
+from `studio-web-file-storage-signing-p256`. A frontend-only deploy applies the
+current chart but keeps the running backend image, so where that image predates
+the switch the backend Pod does not start. That happens on an environment's
+first deploy of a P-256 release, and again after a Helm rollback to a release
+from before the switch.
+
+In either case deploy the backend first:
+
+- run `Deploy existing images` with component `backend` or `all` and an image
+  tag built from a commit that has the P-256 change;
+- `Build, publish and deploy` with component `all` keeps the running backend
+  image when its build did not rebuild the backend, so use it only when the
+  backend was rebuilt;
+- confirm the backend container runs the new tag before any frontend-only
+  deploy.
+
+Once the backend runs a P-256 image, frontend-only deploys are safe again.
+
 ## Verification
 
 After deploying the backend or all services:
@@ -147,7 +169,8 @@ The end-to-end smoke test is an authenticated upload through the Studio UI:
 1. create a file and receive a URL under `/api/file-storage-data/v1/upload/...`;
 2. upload completes without CORS or loopback-address errors;
 3. the sidecar finalize callback succeeds;
-4. the object appears in the environment's S3 bucket;
+4. the object appears in the environment's S3 bucket, and nothing of one
+   environment (object or credential) is visible from the other;
 5. a download returns identical bytes.
 
 ## Project artifact integration

@@ -80,7 +80,7 @@ below are in gears-rust.
 Two documents have drifted from the code and should not be trusted on these
 points: the "Current state" sections of `docs/arch/toolkit-oop/DESIGN.md`
 still say there is no reverse proxy and no REST registration (both exist),
-and Studio's [backend handover](../backend-handover.md) §7 lists a
+and Studio's [backend handover](../inbox/backend-handover.md) §7 lists a
 `gear-orchestrator` that is now `service-discovery`.
 
 ## 3. What Studio does today

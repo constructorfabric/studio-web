@@ -50,15 +50,8 @@ repository.
 - [queued-notifications.md](queued-notifications.md) — why notifications are a queue in PostgreSQL and not Redis.
 - [notification-connectors.md](notification-connectors.md) — Slack, Zulip and Discord as notification destinations.
 - [theia-bridge-architecture.md](theia-bridge-architecture.md) — the backend ↔ Theia bridge end to end (ADR-0022).
-- [graph-storage-handover.md](graph-storage-handover.md) — graph-storage as a dependency, for whoever maintains it here.
-- [backend-handover.md](backend-handover.md) — how the backend works, for someone taking it over.
-- [frontend-handover-hardcode.md](frontend-handover-hardcode.md) — what the prototype knows that the contract does not tell it.
-- [concept-v2-project-is-the-unit.md](concept-v2-project-is-the-unit.md) — an exploration, not accepted.
-- [domain-alignment.md](domain-alignment.md) — the portal against the Studio product domain model.
 - [domain-query-migration.md](domain-query-migration.md) — moving the portal onto the domain-model query, step by step, and what each step waits on in graph-storage.
-- [roadmap-alignment.md](roadmap-alignment.md) — the Q3 roadmap against what the prototype has de-risked.
 - [gear-intelligence-sync.md](gear-intelligence-sync.md) — importing delivery evidence for the gear catalogue.
-- [kit-registry-prototype.md](kit-registry-prototype.md) — the kit registry's prototype slice.
 - [kits-in-their-own-repository.md](kits-in-their-own-repository.md) — a kit kept in its own repository: the SDK, build, pack and publish to `kit-dist`, the organization and platform shelves, editions (#1153).
 - [rendered-markdown-diff.md](rendered-markdown-diff.md) — two versions of a document rendered side by side: where it opens from, how it compares, how other extensions call it.
 - [project-and-product.md](project-and-product.md) — a proposal: a project, the product it makes, the links between them, and the documents checked against the product.
@@ -89,8 +82,8 @@ repository.
 of graph-storage, account-management, gears-rust and the spec-quality service,
 kept current.
 
-**Inbox** — [inbox/](inbox/README.md): reports and sent drafts that are kept but
-not maintained.
+**Inbox** — [inbox/](inbox/README.md): reports, sent drafts, handovers and
+superseded proposals that are kept but not maintained.
 
 **Runbooks:**
 
@@ -101,8 +94,6 @@ not maintained.
 - [research-emulator.md](research-emulator.md) — a stand-in for Constructor Research (ADR-0049) until a stand can reach a real one: what it answers, the gateway check, running it in compose and on Kubernetes.
 - [desktop-contributing.md](desktop-contributing.md) — the rules for changing the desktop Studio.
 - [deploy/editions.md](deploy/editions.md) — deploying edition `studio` or `glasshouse` to DEV or TEST from GitHub Actions: the edition overlays, the glasshouse session image build, the registry variables, the guardrails, and the same by hand.
-- [deploy-k8s-cicd.md](deploy-k8s-cicd.md) — an earlier Kubernetes and CI/CD proposal; the current procedure is [`deploy/README.md`](../deploy/README.md) and [`deploy/PIPELINES.md`](../deploy/PIPELINES.md).
-- [verifying-the-collaboration-work.md](verifying-the-collaboration-work.md) — how to check the collaborative editing work end to end.
 
 Elsewhere in the repository, the READMEs (the root, `studio-backend/`, each core
 gear under `studio-backend/src/`, each kit's crate under `kits/<kit>/backend/`,

@@ -195,7 +195,7 @@ host from `STUDIO_LLM_HOST`, key from `STUDIO_LLM_API_KEY`),
 `file-storage`, `simple-user-settings`.
 
 Ours (in-crate): one entry per gear in
-[`docs/design/constructor-studio.md`](design/constructor-studio.md) §3.2; the
+[`docs/design/constructor-studio.md`](../design/constructor-studio.md) §3.2; the
 live list, with who uses whom, is `GET /cf/studio-assembly/v1/manifest`.
 
 ## 8. Day-to-day development
@@ -270,7 +270,7 @@ GitHub → GitLab mirror → Harbor → Argo CD (INFRA-3721).
 
 - `docs/adr/0001…0004` — identity mapping, RG-backed projects, Theia
   sessions, onboarding/roles.
-- `docs/domain-alignment.md` — portal ↔ Studio Product Domain Model.
+- `docs/inbox/domain-alignment.md` — portal ↔ Studio Product Domain Model.
 - `gears-rust/gears/<gear>/docs/DESIGN.md` — per-gear design docs (credstore
   and account-management are the deepest ones).
 - `gts-spec/README.md` — the type system, incl. our §9.11.4.

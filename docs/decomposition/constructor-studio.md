@@ -602,7 +602,7 @@ requirements are planned (`cpt-studio-fr-authz-row-roles`,
   - the "Open Studio" launcher
 
 - **Out of scope**:
-  - porting screens into FrontX (see `docs/frontend-handover-hardcode.md`)
+  - porting screens into FrontX (see `docs/inbox/frontend-handover-hardcode.md`)
 
 - **Requirements Covered**:
 
@@ -1001,7 +1001,7 @@ requirements are planned (`cpt-studio-fr-authz-row-roles`,
 
 - [x] `p1` - **ID**: `cpt-studio-feature-kits`
 
-- **Purpose**: A kit catalogue and each project's desired kits, installed into a session's checkout by `cfs`. No feature spec is written for it; `docs/kit-registry-prototype.md` describes the prototype slice.
+- **Purpose**: A kit catalogue and each project's desired kits, installed into a session's checkout by `cfs`. No feature spec is written for it; `docs/inbox/kit-registry-prototype.md` describes the prototype slice.
 
 - **Depends On**: `cpt-studio-feature-theia-bridge`
 

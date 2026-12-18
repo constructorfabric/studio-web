@@ -193,7 +193,7 @@ Right after step 5, on B's side.
 - **Expect**: the status line reads `A edited this` and is clickable; clicking
   opens a tab `<doc> (A's changes)` with the version B had before A started on
   the left and A's on the right, A's words marked
-  ([rendered-markdown-diff.md](rendered-markdown-diff.md)). Two saves A made a
+  ([rendered-markdown-diff.md](../rendered-markdown-diff.md)). Two saves A made a
   second apart are **one** change there, not the last of them.
 - After the status line has gone back to the save state, open History.
   **Expect**: A's entry has a *What changed* button that opens the same kind of

@@ -205,7 +205,7 @@ The project's terms are kept in [the glossary](../glossary.md): one row per term
 - Customers, pricing, licensing terms and public marketing copy: `PRODUCT.md` records that none exist.
 - SSH cloning into a session.
 - A committed Studio brand identity: the FrontX marks in the tree are template scaffolding (`PRODUCT.md`, Brand Commitments).
-- The kustomize manifests in `deploy/k8s/*.yaml`: they belong to the earlier proposal in `docs/deploy-k8s-cicd.md`; the supported Kubernetes path is the Helm chart.
+- The kustomize manifests in `deploy/k8s/*.yaml`: they belong to the earlier proposal in `docs/inbox/deploy-k8s-cicd.md`; the supported Kubernetes path is the Helm chart.
 
 ## 5. Functional Requirements
 
@@ -907,14 +907,14 @@ Criticality follows `README.md`: without PostgreSQL, gears-rust or an identity p
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | `PRODUCT.md` describes authorization as allow-all and Kubernetes v1 as running without sessions, while the code clamps every request to the tenant and the dev values enable the session driver | Readers of the brief misjudge what is enforced and where sessions run | This PRD follows the code; the brief is to be reconciled |
-| Source-host tokens are stored in credstore, while the roadmap PRD decided Studio should not permanently hold host credentials (`docs/roadmap-alignment.md`) | The connection model may need to move to OAuth-app or installation tokens | Recorded as an open question |
+| Source-host tokens are stored in credstore, while the roadmap PRD decided Studio should not permanently hold host credentials (`docs/inbox/roadmap-alignment.md`) | The connection model may need to move to OAuth-app or installation tokens | Recorded as an open question |
 | `theia/gearbox-studio` is ported from a repository with no licence yet | It cannot ship beyond evaluation until its owner grants permission | Stated in `theia/gearbox-studio/README.md` |
 | Two backend replicas have never run with sessions against a real cluster | Scaling the backend with sessions on is unproven | The chart refuses more than one replica while sessions are on |
 
 ## 13. Open Questions
 
 - Whether nested projects may nest further, whether root projects derive an owner, and what the shared connection catalogue is called while organizations stay hidden (`PRODUCT.md`).
-- Whether source-host access moves from stored tokens to OAuth-app or installation tokens (`docs/roadmap-alignment.md`).
+- Whether source-host access moves from stored tokens to OAuth-app or installation tokens (`docs/inbox/roadmap-alignment.md`).
 - Which channel a notification leaves Studio by (`TASKS.md`, 2026-09-17).
 - Who owns the capability-to-contract vocabulary: the platform, the organization, or the platform with organization additions. Today the vocabulary is organization data overridable per workspace (`cpt-studio-fr-document-catalogue`).
 - Whether Gearbox should resolve a product from required contracts instead of picked gears (`requires = [...]` in `product.gdl`), which would move the choice of gear and vendor into the engine.

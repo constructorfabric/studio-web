@@ -9,7 +9,7 @@
 //! pod (CrashLoopBackOff in a cluster), never as a red check on the pull
 //! request that introduced it. That has happened repeatedly: see
 //! `docs/upstream/gears-rust-issues.md` §1 (the registry reports a bare "Request
-//! validation failed"), `docs/graph-storage-handover.md` §4 (ten free-form
+//! validation failed"), `docs/inbox/graph-storage-handover.md` §4 (ten free-form
 //! types refused at once by gts 0.12) and `src/connectors/gts.rs`
 //! (`cf.studio.connections.v1` — four name tokens where the grammar wants
 //! five).

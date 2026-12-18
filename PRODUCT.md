@@ -56,7 +56,7 @@ plugin cannot claim this; a hosted IDE without the tenant model cannot either.
 ## Capabilities and Constraints
 
 - **Terminology, and where the UI and the platform disagree on purpose.** Concept v2
-  (`docs/concept-v2-project-is-the-unit.md`, status: exploration, not accepted) says
+  (`docs/inbox/concept-v2-project-is-the-unit.md`, status: exploration, not accepted) says
   *project* at two granularities — a **root project** (AM tenant of type `workspace`) and
   the **nested projects** inside it. Wire words are deliberately untouched:
   `tenant_type: workspace`, `workspace_id`, `.cf-workspace.toml`, and the frontend type

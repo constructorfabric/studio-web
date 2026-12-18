@@ -1817,7 +1817,7 @@ Docker Compose (`docker-compose.yml`): `keycloak` (8443), `graph-postgres` (5433
 
 - [x] `p3` - **ID**: `cpt-studio-topology-kubernetes`
 
-Kubernetes: the Helm chart `deploy/helm/studio-web` in namespaces `studio-dev` and `studio-test` (values examples in `deploy/helm/values-*.example.yaml`), graph PostgreSQL on CloudNativePG (`deploy/k8s/cloudnative-pg/`), the Keycloak image, the file-storage S3 sidecar, and metrics in `studio-monitoring` (`deploy/observability/`). Delivery is the Studio Delivery workflow (`.github/workflows/studio-delivery.yml`, `deploy/PIPELINES.md`) with a namespace-scoped `studio-deployer` kubeconfig. The kustomize files directly under `deploy/k8s/` belong to the earlier proposal in `docs/deploy-k8s-cicd.md` and are not the supported path.
+Kubernetes: the Helm chart `deploy/helm/studio-web` in namespaces `studio-dev` and `studio-test` (values examples in `deploy/helm/values-*.example.yaml`), graph PostgreSQL on CloudNativePG (`deploy/k8s/cloudnative-pg/`), the Keycloak image, the file-storage S3 sidecar, and metrics in `studio-monitoring` (`deploy/observability/`). Delivery is the Studio Delivery workflow (`.github/workflows/studio-delivery.yml`, `deploy/PIPELINES.md`) with a namespace-scoped `studio-deployer` kubeconfig. The kustomize files directly under `deploy/k8s/` belong to the earlier proposal in `docs/inbox/deploy-k8s-cicd.md` and are not the supported path.
 
 ## 4. Additional context
 

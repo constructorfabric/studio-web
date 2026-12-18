@@ -363,4 +363,4 @@ This README is what you need to work in the directory.
   package. The demo is `studio-frontend/examples/kits/hello-kit`;
   the design is `docs/design/studio-kits.md` §3.12.
 - The prototype flow and the installer inside the session are in the
-  repository-root [`docs/kit-registry-prototype.md`](../../../docs/kit-registry-prototype.md).
+  repository-root [`docs/inbox/kit-registry-prototype.md`](../../../docs/inbox/kit-registry-prototype.md).
