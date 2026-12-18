@@ -185,6 +185,11 @@ spec:
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           args: ["--config", "config/{{ .Values.backend.configProfile }}.yaml", "run"]
           volumeMounts:
+            # What this release deployed (STUDIO_DEPLOYED_FILE): a directory,
+            # not a subPath, so an upgrade's new file reaches the running Pod.
+            - name: deployed
+              mountPath: /etc/studio/deployed
+              readOnly: true
             {{- if .Values.backend.configOverride.existingConfigMap }}
             - name: backend-config
               mountPath: /app/config/{{ .Values.backend.configProfile }}.yaml
@@ -222,6 +227,10 @@ spec:
               value: {{ if kindIs "slice" .Values.backend.kits.enabled }}{{ join "," .Values.backend.kits.enabled | quote }}{{ else }}{{ .Values.backend.kits.enabled | default "all" | quote }}{{ end }}
             - name: STUDIO_KITS_DISABLED
               value: {{ join "," (.Values.backend.kits.disabled | default list) | quote }}
+            # What this release deployed, read per request by studio-assembly
+            # (GET /studio-assembly/v1/versions): templates/backend/deployed-configmap.yaml.
+            - name: STUDIO_DEPLOYED_FILE
+              value: /etc/studio/deployed/deployed.json
             # Private-network hosts a connection may name (a self-hosted GitLab).
             - name: STUDIO_CONNECTOR_PRIVATE_HOSTS
               value: {{ join "," ((.Values.backend.connections).privateHosts | default list) | quote }}
@@ -736,6 +745,9 @@ spec:
           resources: {{- toYaml .Values.backend.fileStorage.resources | nindent 12 }}
         {{- end }}
       volumes:
+        - name: deployed
+          configMap:
+            name: {{ include "studio-web.fullname" . }}-deployed
         {{- if .Values.backend.configOverride.existingConfigMap }}
         - name: backend-config
           configMap:

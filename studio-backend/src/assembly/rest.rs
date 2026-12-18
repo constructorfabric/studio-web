@@ -1,4 +1,5 @@
-//! `GET /studio-assembly/v1/manifest` — the one operation of this gear.
+//! `GET /studio-assembly/v1/manifest` — what this backend is made of — and
+//! `GET /studio-assembly/v1/versions` — what is deployed.
 
 use std::sync::Arc;
 
@@ -8,6 +9,7 @@ use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseF
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
 
 use super::Snapshot;
+use super::versions::{self, Chart, Deployed};
 
 struct License;
 impl AsRef<str> for License {
@@ -24,6 +26,13 @@ pub struct AssemblyBuildDto {
     /// The commit CI built the binary from (full SHA). Null for a local build,
     /// which has no commit worth naming: its tree may not be one.
     pub commit: Option<String>,
+    /// The branch or tag CI built (`main`, `v0.4.0`). Null for a local build.
+    pub source_ref: Option<String>,
+    /// When CI built the binary, RFC 3339. Null for a local build.
+    pub built_at: Option<String>,
+    /// The backend's own version (`cf-studio-backend`), the one a kit's
+    /// `studio` range is held against.
+    pub version: String,
     /// The cargo features that decide what is linked (`llm`, `graph`,
     /// `theia-bridge`, `theia-event-broker`). A release image builds without
     /// `llm`, so it has no `mini-chat` or `oagw`; `studio-llm-proxy` is in
@@ -117,12 +126,153 @@ pub struct AssemblyStoreDto {
     pub store: String,
 }
 
+/// What is deployed here: the build of every component this backend can
+/// name. Nothing secret and no host: an image is its name, tag and digest.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AssemblyVersionsDto {
+    /// This backend's build.
+    pub backend: AssemblyBuildDto,
+    /// The Helm chart that deployed it. Null where no chart did (compose, a
+    /// local run) or its file does not read.
+    pub chart: Option<AssemblyChartDto>,
+    /// The edition this deployment runs: `studio` or `glasshouse`.
+    pub edition: String,
+    /// The kits this deployment runs, strongest level first.
+    pub kits: Vec<AssemblyKitDto>,
+    /// The images the deployment runs: `backend`, `frontend` and
+    /// `keycloak` as the chart deployed them, `session` as this backend
+    /// starts it. An image the deployment does not name is not listed.
+    pub images: Vec<AssemblyImageDto>,
+    /// The platform release this backend was built against
+    /// (`platform-release.toml`): `gears-rust`, `toolkit`, `gearbox`.
+    pub upstreams: Vec<AssemblyUpstreamDto>,
+}
+
+/// The Helm chart a deployment came from.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AssemblyChartDto {
+    pub name: Option<String>,
+    /// The chart's `version` (`Chart.yaml`).
+    pub version: Option<String>,
+    /// The chart's `appVersion`.
+    pub app_version: Option<String>,
+    /// The Helm release's revision: one more with every upgrade.
+    pub revision: Option<u32>,
+}
+
+/// One kit this deployment runs.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AssemblyKitDto {
+    pub slug: String,
+    /// The kit's version, from its `kit.json`.
+    pub version: Option<String>,
+    /// Its level in the edition: `required`, `default` or `optional`.
+    pub level: String,
+}
+
+/// One image a deployment runs, without the registry it is pulled from.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AssemblyImageDto {
+    /// `backend`, `frontend`, `session` (the IDE image a session starts
+    /// from) or `keycloak`.
+    pub component: String,
+    /// For `session`: the IDE runtime (`theia`, `vscode`). Null otherwise.
+    pub runtime: Option<String>,
+    /// The image's name: the last segment of its repository path.
+    pub name: String,
+    pub tag: Option<String>,
+    /// `sha256:…`, when the reference pins one.
+    pub digest: Option<String>,
+}
+
+/// One pin of the platform release.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct AssemblyUpstreamDto {
+    pub name: String,
+    pub version: Option<String>,
+    pub commit: Option<String>,
+}
+
+fn build_of(snapshot: &Snapshot) -> AssemblyBuildDto {
+    AssemblyBuildDto {
+        commit: snapshot.commit.clone(),
+        source_ref: snapshot.source_ref.clone(),
+        built_at: snapshot.built_at.clone(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        features: snapshot.features.clone(),
+    }
+}
+
+fn image_dto(deployed: Deployed) -> AssemblyImageDto {
+    AssemblyImageDto {
+        component: deployed.component,
+        runtime: deployed.runtime,
+        name: deployed.image.name,
+        tag: deployed.image.tag,
+        digest: deployed.image.digest,
+    }
+}
+
+/// The answer, from the snapshot and the chart's facts as read now.
+fn versions_of(snapshot: &Snapshot, chart: Option<(Chart, Vec<Deployed>)>) -> AssemblyVersionsDto {
+    let (chart, mut images) = match chart {
+        Some((chart, images)) => (Some(chart), images),
+        None => (None, Vec::new()),
+    };
+    // The session image as this backend starts it, after the chart's backend
+    // and frontend: the chart does not name it apart from the backend's.
+    let at = images
+        .iter()
+        .position(|d| d.component != "backend" && d.component != "frontend")
+        .unwrap_or(images.len());
+    if let Some(session) = snapshot.session.clone() {
+        images.insert(at, session);
+    }
+    AssemblyVersionsDto {
+        backend: build_of(snapshot),
+        chart: chart.map(|c| AssemblyChartDto {
+            name: c.name,
+            version: c.version,
+            app_version: c.app_version,
+            revision: c.revision,
+        }),
+        edition: snapshot.edition.clone(),
+        kits: snapshot
+            .kits
+            .iter()
+            .map(|k| AssemblyKitDto {
+                slug: k.slug.clone(),
+                version: k.version.clone(),
+                level: k.level.clone(),
+            })
+            .collect(),
+        images: images.into_iter().map(image_dto).collect(),
+        upstreams: versions::upstreams()
+            .into_iter()
+            .map(|u| AssemblyUpstreamDto {
+                name: u.name.to_owned(),
+                version: u.version.map(str::to_owned),
+                commit: u.commit.map(str::to_owned),
+            })
+            .collect(),
+    }
+}
+
+async fn get_versions(
+    Extension(snapshot): Extension<Arc<Snapshot>>,
+) -> ApiResult<JsonBody<AssemblyVersionsDto>> {
+    let chart = versions::read_chart(snapshot.deployed_file.as_deref()).await;
+    Ok(Json(versions_of(&snapshot, chart)))
+}
+
 fn manifest_of(snapshot: &Snapshot) -> AssemblyManifestDto {
     AssemblyManifestDto {
-        build: AssemblyBuildDto {
-            commit: snapshot.commit.clone(),
-            features: snapshot.features.clone(),
-        },
+        build: build_of(snapshot),
         sessions_enabled: snapshot.sessions_enabled,
         session_image: snapshot.session_image.clone(),
         gears: gears_of(&snapshot.gears),
@@ -179,7 +329,7 @@ pub fn register_routes(
     openapi: &dyn OpenApiRegistry,
     snapshot: Arc<Snapshot>,
 ) -> Router {
-    OperationBuilder::get("/studio-assembly/v1/manifest")
+    let router = OperationBuilder::get("/studio-assembly/v1/manifest")
         .operation_id("studio_assembly.get_manifest")
         .summary("What this backend is: the commit it was built from and every gear in it")
         .description(
@@ -203,14 +353,106 @@ pub fn register_routes(
         )
         .error_401(openapi)
         .error_500(openapi)
-        .register(router, openapi)
-        .layer(Extension(snapshot))
+        .register(router, openapi);
+    let router = OperationBuilder::get("/studio-assembly/v1/versions")
+        .operation_id("studio_assembly.get_versions")
+        .summary("What is deployed here: the build of every component")
+        .description(
+            "Any signed-in user; for a bug report and a look at a stand. The \
+             backend's build (commit, branch or tag, build time, version, cargo \
+             features); the Helm chart that deployed it (version, app version, \
+             release revision; null without one); the edition and the kits that \
+             run, each with its kit.json version and level; the images the \
+             deployment runs (backend, frontend and keycloak as the chart \
+             deployed them, the IDE image a session starts from), each as its \
+             name, tag and digest without the registry host; and the platform \
+             release the backend was built against (gears-rust, toolkit, \
+             gearbox). The portal reports its own build in /version.json. The \
+             chart's facts are read per request, so a frontend or Keycloak \
+             deploy shows here without a backend restart, within a minute or \
+             so of the rollout.",
+        )
+        .tag("StudioAssembly")
+        .authenticated()
+        .require_license_features::<License>([])
+        .handler(get_versions)
+        .json_response_with_schema::<AssemblyVersionsDto>(
+            openapi,
+            StatusCode::OK,
+            "The build of every component",
+        )
+        .error_401(openapi)
+        .error_500(openapi)
+        .register(router, openapi);
+    router.layer(Extension(snapshot))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::assembly::manifest::{Linked, describe};
+    use crate::assembly::versions::{Image, Kit};
+
+    fn snapshot(gears: Vec<crate::assembly::Described>) -> Snapshot {
+        Snapshot {
+            commit: Some("abc".into()),
+            source_ref: Some("main".into()),
+            built_at: None,
+            features: vec!["graph".into()],
+            sessions_enabled: false,
+            session_image: None,
+            gears,
+            edition: "studio".into(),
+            kits: vec![Kit {
+                slug: "a-kit".into(),
+                version: Some("0.1.0".into()),
+                level: "default".into(),
+            }],
+            session: Some(Deployed {
+                component: "session".into(),
+                runtime: Some("theia".into()),
+                image: Image {
+                    name: "cf-studio-theia".into(),
+                    tag: Some("sha-abc".into()),
+                    digest: None,
+                },
+            }),
+            deployed_file: None,
+        }
+    }
+
+    /// The chart's images first, the session image after the backend and
+    /// the frontend; no chart, and only the session image is named.
+    #[test]
+    fn the_versions_carry_every_component_the_backend_can_name() {
+        let chart = versions::chart_facts(
+            r#"{"chart": {"name": "studio-web", "version": "0.1.0"}, "revision": 3,
+                "images": {"backend": "example.org/acme/studio-backend:sha-abc",
+                           "frontend": "example.org/acme/studio-frontend:sha-abc",
+                           "keycloak": "example.org/acme/cf-studio-keycloak:infra-v1"}}"#,
+        );
+        let json =
+            serde_json::to_value(versions_of(&snapshot(Vec::new()), chart)).expect("serializes");
+        assert_eq!(json["backend"]["commit"], "abc");
+        assert_eq!(json["backend"]["source_ref"], "main");
+        assert_eq!(json["chart"]["revision"], 3);
+        assert_eq!(json["edition"], "studio");
+        assert_eq!(json["kits"][0]["slug"], "a-kit");
+        let components: Vec<&str> = json["images"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|i| i["component"].as_str().expect("named"))
+            .collect();
+        assert_eq!(components, ["backend", "frontend", "session", "keycloak"]);
+        assert_eq!(json["images"][2]["runtime"], "theia");
+        assert_eq!(json["images"][0]["name"], "studio-backend");
+
+        let json =
+            serde_json::to_value(versions_of(&snapshot(Vec::new()), None)).expect("serializes");
+        assert!(json["chart"].is_null());
+        assert_eq!(json["images"].as_array().map(Vec::len), Some(1));
+    }
 
     #[test]
     fn the_answer_carries_every_gear_in_start_order() {
@@ -226,13 +468,7 @@ mod tests {
                 capabilities: vec!["rest".into()],
             },
         ]);
-        let dto = manifest_of(&Snapshot {
-            commit: Some("abc".into()),
-            features: vec!["graph".into()],
-            sessions_enabled: false,
-            session_image: None,
-            gears,
-        });
+        let dto = manifest_of(&snapshot(gears));
         let json = serde_json::to_value(&dto).expect("serializes");
         assert_eq!(json["build"]["commit"], "abc");
         assert!(json["data"].is_array());

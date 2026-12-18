@@ -12,6 +12,9 @@
  * Profile — the person, their identities and their own connections — opens from
  * here, as the prototype's account button did: a screen no tab lists
  * (`/profile`, admin-mfe), asked for the way a tab click asks.
+ *
+ * About this Studio — which build of every part runs here, for a bug report —
+ * opens from here too, for everybody (`AboutStudio.tsx`).
  */
 
 // @cpt-dod:cpt-studiofrontend-dod-shell-levels-chain:p1
@@ -42,7 +45,7 @@ import {
 } from '@gears-frontx/ui-kit/dropdown-menu';
 import { Avatar, AvatarImage, AvatarFallback } from '@gears-frontx/ui-kit/avatar';
 import { Skeleton } from '@gears-frontx/ui-kit/skeleton';
-import { Building2, ChevronsUpDown, CircleUserRound, Inbox, Languages, LogOut, Moon, PanelLeft, PanelTop, Shield, Server, Sun } from 'lucide-react';
+import { Building2, ChevronsUpDown, CircleUserRound, Inbox, Info, Languages, LogOut, Moon, PanelLeft, PanelTop, Shield, Server, Sun } from 'lucide-react';
 import { useThemeChoice } from '@/app/preferences/theme';
 import { LANGUAGE_CHOICES, languageEntry, useLanguageChoice, type LanguageChoice } from '@/app/preferences/language';
 import { toast } from '@gears-frontx/ui-kit/toast';
@@ -52,6 +55,8 @@ import { type StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { useAdminLevels } from './usePlatformAdmin';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { OrganizationRequestsDialog, useDecidesRequests } from './OrganizationRequests';
+import { AboutStudioDialog } from './AboutStudio';
+import { env } from '@/app/config/env';
 
 /** The route of the Profile screen the menu opens. */
 export const PROFILE_ROUTE = '/profile';
@@ -124,6 +129,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
   const [layout, chooseLayout] = useShellLayout();
   const [requestsOpen, setRequestsOpen] = useState(false);
   const closeRequests = useCallback(() => setRequestsOpen(false), []);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const signOut = useCallback(async () => {
     dispatch(clearUser());
@@ -267,6 +273,10 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => setAboutOpen(true)} data-about-studio>
+            <Info aria-hidden="true" />
+            {t('user_menu_about', { product: env.productName })}
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => void signOut()}>
             <LogOut aria-hidden="true" />
             {t('user_menu_sign_out')}
@@ -274,6 +284,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
         </DropdownMenuContent>
       </DropdownMenu>
       {requestsOpen && <OrganizationRequestsDialog onClose={closeRequests} />}
+      <AboutStudioDialog open={aboutOpen} onOpenChange={setAboutOpen} />
     </>
   );
 };

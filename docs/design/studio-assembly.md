@@ -44,14 +44,17 @@ it.
 |-------------|------------------|
 | Explain the running system to people who did not build it | `GET /manifest` lists the linked gears in start order with dependencies, origin, role and purpose; the portal draws it |
 | Say which build is deployed | The commit CI built the binary from, compiled in; the cargo features; the IDE session image the backend starts |
+| Answer "which build is this?" for a bug report | `GET /versions`: the backend's build (commit, ref, time, version), the Helm chart and release, the edition and the kits it runs, every image by name and tag without its registry, the platform release's pins; About this Studio in the portal and the MCP tool `studio_versions` show it |
 
 ### 1.3 Architecture Layers
 
 | Layer | Responsibility | Technology |
 |-------|---------------|------------|
-| REST | The one read | `OperationBuilder` route in `rest.rs` |
+| REST | The two reads | `OperationBuilder` routes in `rest.rs` |
+| MCP | The versions read as a tool | `mcp.rs` |
 | Manifest | Classify the gears, find a plugin's extension point, attach purposes | `manifest.rs`, pure functions |
-| Build facts | The commit and the design purposes, fixed at compile time | `studio-backend/build.rs` |
+| Versions | The kits the edition runs, the session image, the chart's file, image names without a registry | `versions.rs` |
+| Build facts | The commit, ref and time, the design purposes and the platform release's pins, fixed at compile time | `studio-backend/build.rs` |
 
 ## 2. Principles & Constraints
 
@@ -77,7 +80,27 @@ A Studio gear's purpose is the first paragraph of section 1.1 of
 at compile time, so the answer a deployment gives is the answer of the commit
 it was built from — the design text, too, is that commit's. A local build has no
 commit and says `null` rather than guessing from `.git`: an incremental build
-would keep whichever commit last ran the build script.
+would keep whichever commit last ran the build script. `STUDIO_BUILD_REF` (the
+branch or tag) and `STUDIO_BUILD_TIME` (RFC 3339) come the same way, and so do
+the pins of `platform-release.toml` — the gears-rust commit, the toolkit
+version, the gearbox version and commit — read by `build.rs` from the file the
+binary was built against.
+
+#### What the chart deployed is read when asked
+
+- [x] `p2` - **ID**: `cpt-studio-principle-assembly-chart-file`
+
+The Helm chart knows what the binary cannot: its own version, the release's
+revision, and the frontend and Keycloak images it deployed beside the backend.
+It writes them to a ConfigMap (`<release>-deployed`, `deployed.json`) mounted
+into the backend as a directory, and `/versions` reads the file on every call.
+Not environment variables: a value in the backend's pod template that changes
+when only the portal or Keycloak is redeployed would restart the backend for
+nothing, and a restart is an outage. A mounted ConfigMap changes in place, so the
+answer follows a deploy within the kubelet's sync period (about a minute). An
+image is named by repository and tag (or digest), never with its registry host.
+Without the file — a compose or local run — `chart` is `null` and only the
+backend and session images are named.
 
 #### Which Studio gear uses which is read from the code
 
@@ -158,15 +181,24 @@ changed afterwards: two calls to one process always agree.
 
 | Method | Path | Description | Stability |
 |--------|------|-------------|-----------|
-| `GET` | `/studio-assembly/v1/manifest` | The build (`commit`, `features`), `sessions_enabled`, `session_image`, and every linked gear in start order | unstable |
+| `GET` | `/studio-assembly/v1/manifest` | The build (`commit`, `source_ref`, `built_at`, `version`, `features`), `sessions_enabled`, `session_image`, and every linked gear in start order | unstable |
+| `GET` | `/studio-assembly/v1/versions` | What is deployed: `backend` (the build), `chart` (`name`, `version`, `app_version`, `revision`; `null` without the chart), `edition`, `kits` (`slug`, `version` from `kit.json`, `level`), `images` (`component` — `backend`, `frontend`, `session` with its `runtime`, `keycloak` — `name`, `tag`, `digest`), `upstreams` (`name`, `version`, `commit`) | unstable |
 
-The route needs an authenticated caller and nothing more: it carries no tenant
-data, no secret and no config value but the session image reference.
+Both routes need an authenticated caller and nothing more: any signed-in person
+may read them, since a bug report needs them. They carry no tenant data, no
+secret and no host — the manifest's session image reference aside, which is the
+configured one. The portal's own build is not the backend's to say: the
+frontend image carries it as `/version.json` (`commit`, `source_ref`,
+`built_at`), served with `no-cache`. The MCP tool `studio_versions` reads
+`/versions`.
 
 ### 3.4 Internal Dependencies
 
 None declared. It uses `studio_session::sdk::StudioSessionConfig` to parse the
-session image, and reads the toolkit's gear registry and the config provider.
+session image and the IDE runtime's resolution to pick the image a session
+starts from; it reads the edition (`composition`) and the built-in kits'
+manifests (`kit_registry`) for the kits that run, the toolkit's gear registry
+and the config provider.
 
 ### 3.5 External Dependencies
 
@@ -197,6 +229,32 @@ is extracted from the prototype's sources when its image is built, so it
 belongs to the prototype's commit as the manifest belongs to the backend's. The
 page shows both commits and warns when they differ.
 
+#### Say which build this is
+
+**ID**: `cpt-studio-seq-assembly-versions`
+
+**Actors**: `cpt-studio-actor-member`
+
+```mermaid
+sequenceDiagram
+    participant U as About this Studio (user menu)
+    participant F as portal's nginx
+    participant A as studio-assembly
+    participant C as chart's ConfigMap
+    U->>F: GET /version.json
+    F-->>U: the portal's commit, ref, build time
+    U->>A: GET /studio-assembly/v1/versions
+    A->>C: read deployed.json
+    C-->>A: chart, revision, frontend and Keycloak images
+    A-->>U: backend build, chart, edition, kits, images, upstreams
+    U->>U: warn when the portal's commit is not the backend's; Copy as plain text
+```
+
+**Description**: The portal and the backend are images built apart; a delivery
+that rebuilds one keeps the other's last build, so their commits may differ
+without anything being wrong. The panel says so rather than hiding it, and its
+Copy text carries the note into the bug report.
+
 ### 3.7 Database schemas & tables
 
 None. The gear stores nothing.
@@ -205,9 +263,13 @@ None. The gear stores nothing.
 
 In-process in the one `studio-backend` binary: gear `studio-assembly`,
 capabilities `[rest]`, no dependencies, no config. The release build gets its
-commit from the `Build (release)` step of `.github/workflows/studio-delivery.yml`;
-`studio-backend/Dockerfile.src` copies `docs/design/` into its build stage so a
-compose build has the purposes too.
+commit, ref and time from the `Build (release)` step of
+`.github/workflows/studio-delivery.yml`; `studio-backend/Dockerfile.src` copies
+`docs/design/` and `platform-release.toml` into its build stage so a compose
+build has the purposes and pins too, and takes `STUDIO_BUILD_COMMIT`,
+`STUDIO_BUILD_REF` and `STUDIO_BUILD_TIME` as build arguments. The chart sets
+`STUDIO_DEPLOYED_FILE` and mounts its `-deployed` ConfigMap; see
+[Deploy: which build a stand runs](../../deploy/README.md#which-build-a-stand-runs).
 
 ## 4. Additional context
 

@@ -27,6 +27,16 @@ RUN apk upgrade --no-cache \
     /docker-entrypoint.d/16-construct-gate.envsh \
  && touch /usr/share/nginx/html/env.js \
  && chown 101:101 /usr/share/nginx/html/env.js
+# The portal's build, served as /version.json (nginx.conf.template) and read
+# by About this Studio: the commit, the branch or tag and the build time CI
+# passes (studio-delivery.yml). Without them it says null. Last, so a new
+# commit rebuilds only this layer.
+ARG STUDIO_BUILD_COMMIT=""
+ARG STUDIO_BUILD_REF=""
+ARG STUDIO_BUILD_TIME=""
+LABEL org.opencontainers.image.revision="${STUDIO_BUILD_COMMIT}"
+COPY docker/version-json.sh /tmp/version-json.sh
+RUN sh /tmp/version-json.sh /usr/share/nginx/html/version.json && rm /tmp/version-json.sh
 USER 101
 
 EXPOSE 8080

@@ -1,0 +1,22 @@
+{{- /*
+  What this release deployed, for studio-assembly's GET /versions (the
+  portal's About this Studio, the MCP tool `studio_versions`): the chart, the
+  release revision and the image of each component. Mounted into the backend
+  as a directory rather than set as variables, so a frontend or Keycloak
+  upgrade rewrites it without restarting the backend; the kubelet brings the
+  new file within a minute or so. The backend answers each image without its
+  registry host.
+*/}}
+{{- $images := dict "backend" (printf "%s:%s" .Values.backend.image.repository .Values.backend.image.tag) "frontend" (printf "%s:%s" .Values.frontend.image.repository .Values.frontend.image.tag) }}
+{{- if .Values.keycloak.enabled }}
+{{- $_ := set $images "keycloak" (printf "%s:%s" .Values.keycloak.image.repository .Values.keycloak.image.tag) }}
+{{- end }}
+{{- $chart := dict "name" .Chart.Name "version" .Chart.Version "app_version" .Chart.AppVersion }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "studio-web.fullname" . }}-deployed
+  labels: {{- include "studio-web.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+data:
+  deployed.json: {{ dict "chart" $chart "revision" .Release.Revision "images" $images | toJson | quote }}

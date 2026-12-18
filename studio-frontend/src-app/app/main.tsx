@@ -15,6 +15,7 @@ import { IdentityApiService, OrganizationsApiService, StudioSessionApiService } 
 import { InstalledKitsApiService } from '@/app/api/InstalledKitsApiService';
 import { PresenceApiService } from '@/app/api/PresenceApiService';
 import { InboxCountApiService } from '@/app/api/InboxCountApiService';
+import { AssemblyApiService } from '@/app/api/AssemblyApiService';
 import { MfeHandlerIframe } from '@/app/mfe/MfeHandlerIframe';
 import { contributeKits } from '@/app/ports/shellPorts';
 import './globals.css'; // Global styles with CSS variables
@@ -66,6 +67,8 @@ apiRegistry.register(ConnectorsApiService);
 apiRegistry.register(DomainModelApiService);
 // Who is in Studio now: the heartbeat, and the notes it collects (layout/Presence.tsx).
 apiRegistry.register(PresenceApiService);
+// What is deployed here, for About this Studio (layout/AboutStudio.tsx).
+apiRegistry.register(AssemblyApiService);
 // What kits hand the shell (ADR-0079 §4): each kit's `src-app/kits/<kit>/shell.ts`
 // registers its own API services and fills the shell's ports. The shell names none.
 contributeKits(import.meta.glob<{ default?: unknown }>('../kits/*/shell.ts', { eager: true }));

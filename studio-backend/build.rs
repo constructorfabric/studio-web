@@ -1,6 +1,6 @@
 //! Facts the binary carries about its own build, for `studio-assembly`.
 //!
-//! Two of them, and both are fixed here rather than read at run time, so the
+//! Three of them, all fixed here rather than read at run time, so the
 //! answer a deployment gives cannot drift from the binary that gives it:
 //!
 //! * `STUDIO_BUILD_COMMIT` — the commit CI built from. CI sets it from
@@ -8,11 +8,17 @@
 //!   the manifest says so (`commit: null`) rather than guessing. Not read from
 //!   `.git` here: an incremental build would keep the commit of whichever
 //!   build last ran this script, which is a wrong answer that looks right.
+//!   `STUDIO_BUILD_REF` (the branch or tag CI built) and `STUDIO_BUILD_TIME`
+//!   (when, RFC 3339) are the same kind of fact, unset locally alike.
 //! * the purpose of each Studio gear — the first paragraph of section 1.1 of
 //!   its design, `docs/design/<gear>.md`, compiled into a table. A checkout
 //!   without `docs/` (a build context that copied only this crate) builds
 //!   with an empty table and a warning: the gears are still listed, without
 //!   their purpose.
+//! * the platform release the build is pinned to (`platform-release.toml`,
+//!   ADR-0075): the gears-rust commit, the toolkit version and the Gearbox
+//!   engine's version and commit, as `STUDIO_PIN_*`. A build context without
+//!   the file builds with them empty and a warning.
 //!
 //! It also writes which kit crates the binary links (`linked_kits.rs`, from
 //! `Cargo.toml`, `build/kit_crates.rs`), and the tables of which module uses
@@ -32,8 +38,36 @@ fn main() {
         .map(|c| c.trim().to_owned())
         .unwrap_or_default();
     println!("cargo::rustc-env=STUDIO_BUILD_COMMIT={commit}");
+    for var in ["STUDIO_BUILD_REF", "STUDIO_BUILD_TIME"] {
+        println!("cargo::rerun-if-env-changed={var}");
+        let value: String = env::var(var)
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        println!("cargo::rustc-env={var}={value}");
+    }
 
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let release = Path::new(&manifest_dir).join("../platform-release.toml");
+    println!("cargo::rerun-if-changed={}", release.display());
+    let release = fs::read_to_string(&release).unwrap_or_else(|_| {
+        println!(
+            "cargo::warning=platform-release.toml is not in this build context: \
+             studio-assembly will not name the platform release"
+        );
+        String::new()
+    });
+    for (var, section, key) in [
+        ("STUDIO_PIN_GEARS_RUST_COMMIT", "gears_rust", "commit"),
+        ("STUDIO_PIN_TOOLKIT_VERSION", "toolkit", "version"),
+        ("STUDIO_PIN_GEARBOX_VERSION", "gearbox", "version"),
+        ("STUDIO_PIN_GEARBOX_REF", "gearbox", "ref"),
+    ] {
+        let value = release_value(&release, section, key).unwrap_or_default();
+        println!("cargo::rustc-env={var}={value}");
+    }
     let designs = Path::new(&manifest_dir).join("../docs/design");
     println!("cargo::rerun-if-changed={}", designs.display());
 
@@ -868,4 +902,31 @@ fn plain(markdown: &str) -> String {
     }
     out.push_str(rest);
     out.replace("**", "").replace('`', "")
+}
+
+/// `key = "value"` under `[section]` of `platform-release.toml`, which holds
+/// only flat string keys (ADR-0075); `None` when it is not there.
+fn release_value(toml: &str, section: &str, key: &str) -> Option<String> {
+    let mut current = "";
+    for line in toml.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            current = name.trim();
+            continue;
+        }
+        if current != section {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        if k.trim() == key {
+            let value = v.trim().trim_matches('"').trim();
+            return (!value.is_empty()).then(|| value.to_owned());
+        }
+    }
+    None
 }

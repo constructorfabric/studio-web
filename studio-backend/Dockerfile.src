@@ -86,10 +86,17 @@ COPY kits/ /src/kits/
 # into the binary (../docs/design from here). After the cook, so editing a
 # design never invalidates the dependency layer.
 COPY docs/design/ /src/docs/design/
+# The platform release (gears-rust, toolkit, Gearbox), which build.rs compiles
+# in for studio-assembly's /versions.
+COPY platform-release.toml /src/platform-release.toml
 
 # The commit, when the caller knows it (`--build-arg STUDIO_BUILD_COMMIT=$(git
 # rev-parse HEAD)`); compose does not pass it, and the manifest then says null.
+# The branch or tag and the build time likewise (STUDIO_BUILD_REF,
+# STUDIO_BUILD_TIME, RFC 3339), reported beside it by /versions.
 ARG STUDIO_BUILD_COMMIT=""
+ARG STUDIO_BUILD_REF=""
+ARG STUDIO_BUILD_TIME=""
 # CARGO_FEATURES picks the cargo features of the binary (compose passes
 # `--features theia-bridge`). Default is empty = the default features, `llm`
 # and `graph`. The cargo-chef dep layer above is unchanged by it, so every
@@ -205,6 +212,9 @@ RUN chown -R studio /app \
  && chmod +x /usr/local/bin/entrypoint.sh
 # Stays root: the entrypoint needs it to join the Docker socket's group, and
 # hands the server to `studio` via gosu as its last act.
+# The commit on the image too (OCI), as CI labels the images it publishes.
+ARG STUDIO_BUILD_COMMIT=""
+LABEL org.opencontainers.image.revision="${STUDIO_BUILD_COMMIT}"
 EXPOSE 8090
 HEALTHCHECK --interval=10s --timeout=3s --retries=10 \
   CMD curl -sf http://127.0.0.1:8090/cf/health || exit 1
