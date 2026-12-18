@@ -23,6 +23,11 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 /** Where `docker-compose.yml` publishes the `frontend` service. */
 const COMPOSE_PORTAL_PORT = '8080';
 
+/** This machine: the one place a page may be plain HTTP. */
+export function isLocalHost(hostname: string): boolean {
+  return LOCAL_HOSTS.has(hostname);
+}
+
 export interface Credentials {
   username: string;
   password: string;
@@ -43,15 +48,15 @@ export interface E2EEnv {
  *
  * Throws, rather than returning something the runner would time out on, when
  * a stand away from localhost comes without credentials or over plain HTTP —
- * the suite types a real password into the sign-in form, and a portal reached
- * over `http://` could hand the browser to anyone's form. The compose stack
- * is the one exception: its portal is `http://localhost:8080`, and its IdP is
- * still HTTPS (see `signInThroughKeycloak`).
+ * the suite types a real password into the portal's sign-in form, and a
+ * portal reached over `http://` could be anyone's form. The compose stack is
+ * the one exception: its portal is `http://localhost:8080`, and the IdP the
+ * password goes on to is still HTTPS (see `signInOnPortal`).
  */
 export function readEnv(env: Readonly<Record<string, string | undefined>> = process.env): E2EEnv {
   const baseUrl = env.E2E_BASE_URL ?? 'http://localhost:8080';
   const url = new URL(baseUrl);
-  const isLocal = LOCAL_HOSTS.has(url.hostname);
+  const isLocal = isLocalHost(url.hostname);
 
   if (!isLocal && url.protocol !== 'https:') {
     throw new Error(
