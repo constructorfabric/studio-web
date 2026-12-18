@@ -97,13 +97,16 @@ export const PullsView: React.FC<{
     api
       .reviews({ projectId })
       .fetch({ staleTime: 0 })
-      // a review finished here before this read answered stays: the read fills in the other heads
+      // a review finished here before this read answered stays, unless the read has a newer one
+      // (another tab's): per head and kind the later record wins
       .then((r) => {
         if (!live) return;
-        setRecords((local) => [
-          ...local,
-          ...r.items.filter((x) => !local.some((l) => l.kind === x.kind && l.head === x.head)),
-        ]);
+        setRecords((local) => {
+          const newer = (a: ReviewRecord, b: ReviewRecord) => (a.at ?? '') > (b.at ?? '');
+          const same = (a: ReviewRecord, b: ReviewRecord) => a.kind === b.kind && a.head === b.head;
+          const kept = local.filter((l) => !r.items.some((x) => same(x, l) && newer(x, l)));
+          return [...kept, ...r.items.filter((x) => !kept.some((l) => same(l, x)))];
+        });
       })
       .catch(() => undefined);
     api
@@ -179,10 +182,17 @@ export const PullsView: React.FC<{
   useEffect(() => {
     if (resumed.current || pending || !pulls || !records.length) return;
     resumed.current = true;
-    const going = records.find((r) => r.kind === 'model' && r.run && !ended(r.run));
-    // the graph repository's pulls only: another repository may have a branch of the same name
-    const pull = going && pullsOf(pulls, repository).mine.find((p) => p.source_branch === going.head);
-    const run = going?.run;
+    // the first run still going that has a pull here: the graph repository's pulls only (another
+    // repository may have a branch of the same name)
+    const mine = pullsOf(pulls, repository).mine;
+    const hit = records
+      .filter((r) => r.kind === 'model' && r.run && !ended(r.run))
+      .flatMap((r) => {
+        const p = mine.find((x) => x.source_branch === r.head);
+        return p && r.run ? [{ pull: p, run: r.run }] : [];
+      })[0];
+    const pull = hit?.pull;
+    const run = hit?.run;
     // after this render: following sets the row's state
     if (run && pull) void Promise.resolve().then(() => followSaved(pull, run));
   }, [records, pulls, pending]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -203,7 +213,14 @@ export const PullsView: React.FC<{
           ...rs.filter((r) => !(r.kind === 'review' && r.head === head)),
         ]);
       } else if (answer.run) {
-        await follow(pull, answer.run);
+        // saved at once, so a first read that fails leaves the run to choose and follow again
+        const head = pull.source_branch;
+        const accepted = answer.run;
+        setRecords((rs) => [
+          { kind: 'model', base: base.trim(), head, at: new Date().toISOString(), run: accepted },
+          ...rs.filter((r) => !(r.kind === 'model' && r.head === head)),
+        ]);
+        await follow(pull, accepted);
       }
     } catch (e) {
       setError(message(e));
@@ -303,7 +320,14 @@ export const PullsView: React.FC<{
                         ? t(`state_${r.run?.state ?? 'failed'}`)
                         : t(threads === 1 ? 'threads_one' : 'threads_many', { count: threads ?? 0 });
                   return (
-                    <Button key={kind} size="sm" variant="link" onClick={() => showLast(p, r)}>
+                    <Button
+                      key={kind}
+                      size="sm"
+                      variant="link"
+                      // a run still going is followed once at a time: its button waits while one is
+                      disabled={(!!pending || !!again) && r.kind === 'model' && !!r.run && !ended(r.run)}
+                      onClick={() => showLast(p, r)}
+                    >
                       {t(kind === 'model' ? 'last_model' : 'last_review', { what, at: (r.at ?? '').slice(0, 16).replace('T', ' ') })}
                     </Button>
                   );

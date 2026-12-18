@@ -259,4 +259,68 @@ describe('PullsView', () => {
     expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
     expect(reads).toBe(2);
   });
+
+  it('takes the saved review when it is newer than the one finished here', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    service.reviews = () => ({ fetch: () => new Promise((ok) => (answer = ok)) });
+    const second = { ...pull, id: 'pr7', number: 7, title: 'another', source_branch: 'other' };
+    service.openPullRequests = () => ({ fetch: () => Promise.resolve({ items: [pull, second], total: 2 }) });
+    service.review = () => ({ fetch: () => Promise.resolve({ review }) });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    fireEvent.click((await screen.findAllByText('review'))[0]);
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    // another tab's review of the same head, later than this one: it wins
+    answer({ items: [{ kind: 'review', base: 'main', head: pull.source_branch, at: '2999-01-01T00:00:00Z',
+                       result: { ...review, threads: [] } }], total: 1 });
+    await new Promise((ok) => setTimeout(ok, 0));
+    fireEvent.click(screen.getAllByText('review')[1]);
+    const saved = await screen.findByText(/^last_review /);
+    expect(saved.textContent).toContain('threads_many');
+    expect(saved.textContent).toContain('2999-01-01');
+  });
+
+  it('keeps a run it started when the first read of it fails, and follows it again', async () => {
+    let reads = 0;
+    service.review = () => ({
+      fetch: () => Promise.resolve({ run: { id: 'r8', job: 'review', state: 'queued', error: null, result: null, progress: null } }),
+    });
+    service.run = () => ({
+      fetch: () => {
+        reads += 1;
+        return reads === 1
+          ? Promise.reject(new Error('read failed'))
+          : Promise.resolve({ run: { id: 'r8', job: 'review', state: 'succeeded', error: null, result: { ...review } } });
+      },
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    fireEvent.click(await screen.findByText('review_model'));
+    // the run is saved before it is followed: once the failed follow lets go, it is picked up again
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    expect(reads).toBe(2);
+  });
+
+  it('resumes the first run still going that has a pull here', async () => {
+    service.reviews = () => ({
+      fetch: () =>
+        Promise.resolve({
+          total: 2,
+          items: [
+            { kind: 'model', base: 'main', head: 'gone-branch', at: 'b',
+              run: { id: 'r1', job: 'review', state: 'running', error: null, result: null, progress: null } },
+            { kind: 'model', base: 'main', head: pull.source_branch, at: 'a',
+              run: { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: null } },
+          ],
+        }),
+    });
+    const ids: string[] = [];
+    service.run = ({ runId }: { runId: string }) => ({
+      fetch: () => {
+        ids.push(runId);
+        return Promise.resolve({ run: { id: runId, job: 'review', state: 'succeeded', error: null, result: { ...review } } });
+      },
+    });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
+    expect(ids).toEqual(['r7']);
+  });
 });
