@@ -180,8 +180,9 @@ Everything else is a rebind in the product's own extension, one patch
     (`frontend-application.ts:81-100`).
   - It reads the socket's open and close directly
     (`ws-connection-source.ts:57-65`).
-  - The bridge's messages (`ide-bridge/protocol.json`, `frame.v2`) become calls
-    on a handle: no origin to pin, no `init` repeated every 2 s.
+  - The bridge's messages (`ide-bridge/protocol.json`, `frame.v2`, the `ide.*`
+    names) become calls and events on a handle: no origin to pin, no `init`
+    repeated every 2 s.
 - **Stale cookies.** The portal sees the 401 itself, renews the cookie with a
   `fetch`, and socket.io's endless reconnection succeeds
   (`ws-connection-source.ts:209-216`). The Theia backend keeps the connection
