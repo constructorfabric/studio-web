@@ -318,6 +318,22 @@ pub trait AssignmentRecorder: Send + Sync + 'static {
         subject: &str,
         org_id: uuid::Uuid,
     ) -> anyhow::Result<()>;
+
+    /// Finish the creation of `org_id` that `subject` started and that
+    /// stopped after its membership: the owner grant, for the creator alone.
+    /// Writes no membership. `Ok(false)` when `subject` is not the person the
+    /// creation recorded as an active owner, so there is nothing of theirs to
+    /// finish. Provided as `false`, so a recorder written before it finishes
+    /// nobody's.
+    async fn resume_creation(
+        &self,
+        ctx: &SecurityContext,
+        subject: &str,
+        org_id: uuid::Uuid,
+    ) -> anyhow::Result<bool> {
+        let _ = (ctx, subject, org_id);
+        Ok(false)
+    }
 }
 
 #[async_trait]
@@ -342,6 +358,15 @@ impl AssignmentRecorder for IdentityService {
         org_id: uuid::Uuid,
     ) -> anyhow::Result<()> {
         IdentityService::record_creation(self, ctx, subject, org_id).await
+    }
+
+    async fn resume_creation(
+        &self,
+        ctx: &SecurityContext,
+        subject: &str,
+        org_id: uuid::Uuid,
+    ) -> anyhow::Result<bool> {
+        IdentityService::resume_creation(self, ctx, subject, org_id).await
     }
 }
 

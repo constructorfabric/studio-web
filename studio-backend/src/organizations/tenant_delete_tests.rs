@@ -493,6 +493,44 @@ impl crate::user_profile::AssignmentRecorder for NoRecorder {
     }
 }
 
+/// studio-user as a resume finds it: `creator` created every organization
+/// asked about, and the organizations whose creation was finished.
+struct Creators {
+    creator: Uuid,
+    finished: Mutex<Vec<Uuid>>,
+}
+
+#[async_trait]
+impl crate::user_profile::AssignmentRecorder for Creators {
+    async fn record_assignment(
+        &self,
+        _: &SecurityContext,
+        _: &str,
+        _: Uuid,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> anyhow::Result<()> {
+        unimplemented!()
+    }
+    /// A resume never records a creation: it would write a membership.
+    async fn record_creation(&self, _: &SecurityContext, _: &str, _: Uuid) -> anyhow::Result<()> {
+        unimplemented!()
+    }
+    async fn resume_creation(
+        &self,
+        _: &SecurityContext,
+        subject: &str,
+        org: Uuid,
+    ) -> anyhow::Result<bool> {
+        let theirs = subject == self.creator.to_string();
+        if theirs {
+            self.finished.lock().unwrap().push(org);
+        }
+        Ok(theirs)
+    }
+}
+
 #[derive(Default)]
 struct Evictions(Mutex<Vec<Uuid>>);
 
@@ -607,4 +645,52 @@ async fn deleting_through_the_service_names_the_kind() {
     admin.delete_workspace(&ctx(), WS, false).await.unwrap_err();
     admin.delete_workspace(&ctx(), WS, true).await.unwrap();
     assert_eq!(tree.deleted(), vec![P2, P1, WS]);
+}
+
+/// Finishing a creation names an organization the caller reaches and is the
+/// creator's alone: anybody else, a workspace and a tenant out of reach are
+/// refused with nothing written, and no resume records a creation again.
+#[tokio::test]
+async fn a_creation_is_resumed_by_its_creator_alone_and_only_on_an_organization() {
+    use crate::organizations::service::Step;
+    let recorder = Arc::new(Creators {
+        creator: ctx().subject_id(),
+        finished: Mutex::default(),
+    });
+    let organizations = OrganizationService::new(
+        Tree::new(false),
+        recorder.clone(),
+        Arc::<Evictions>::default(),
+        Arc::new(Authority {
+            administers: Vec::new(),
+            owns: false,
+        }),
+        None,
+        None,
+        Uuid::nil(),
+    );
+    let member = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0xC1))
+        .subject_type("user")
+        .subject_tenant_id(ORG)
+        .build()
+        .expect("security context");
+    for (caller, tenant) in [
+        (&member, ORG),
+        (&ctx(), WS),
+        (&ctx(), Uuid::from_u128(0xdead)),
+    ] {
+        let Err((step, _, named)) = organizations.create(caller, "Acme", Some(tenant)).await else {
+            panic!("a resume of {tenant} was let through");
+        };
+        assert_eq!((step, named), (Step::Resume, None), "{tenant}");
+    }
+    assert!(recorder.finished.lock().unwrap().is_empty());
+
+    let finished = organizations
+        .create(&ctx(), "Acme", Some(ORG))
+        .await
+        .expect("the creator finishes it");
+    assert_eq!(finished.id, ORG);
+    assert_eq!(*recorder.finished.lock().unwrap(), vec![ORG]);
 }

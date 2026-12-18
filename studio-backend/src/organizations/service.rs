@@ -17,8 +17,13 @@
 //! There is no transaction across Postgres and account-management, so the
 //! operation is ordered and resumable instead: the writes go in the order above,
 //! and a failure names the organization it got as far as creating so the same
-//! call can be repeated with `organization_id` to finish the rest. Each write is
-//! idempotent on its own, so resuming is safe however far the first attempt got.
+//! call can be repeated with `organization_id` to finish the rest. A resume is
+//! its creator's alone -- the person whose membership the creation recorded,
+//! an active owner by creation -- and writes only the owner grant that
+//! membership implies: it never writes a membership, so nobody becomes an
+//! owner, or active again, by naming an organization they are in. A creation
+//! that stopped before its membership has no creator on record and is not
+//! resumed.
 //!
 //! The order matters. The tenant first, because the other two need its id. The
 //! membership before the grant, because membership is the authority.
@@ -63,6 +68,10 @@ pub enum Step {
     Tenant,
     /// The membership and the owner grant: one call into studio-user.
     Membership,
+    /// A resume that is not the caller's to make: the tenant is no
+    /// organization they reach, or no creation of theirs is left unfinished
+    /// there. Nothing was written.
+    Resume,
 }
 
 /// Trim a submitted name and refuse the ones that are not names.
@@ -547,8 +556,8 @@ impl OrganizationService {
     /// Create an organization owned by the caller, or finish creating one.
     ///
     /// `resume` carries the id from a previous attempt's error. With it, the
-    /// tenant is looked up rather than created and the remaining writes are
-    /// repeated; without it, a fresh organization is created.
+    /// creation the caller started there is finished ([`Self::resume`]);
+    /// without it, a fresh organization is created.
     pub async fn create(
         &self,
         ctx: &SecurityContext,
@@ -558,36 +567,25 @@ impl OrganizationService {
         let name = clean_name(name).map_err(|e| (Step::Tenant, e, None))?;
         let subject = ctx.subject_id().to_string();
 
-        let org = match resume {
-            Some(id) => self
-                .am
-                .get_tenant(ctx, id)
-                .await
-                .map(|t| Organization { id, name: t.name })
-                .map_err(|e| {
-                    (
-                        Step::Tenant,
-                        anyhow!("cannot resume organization {id}: {e}"),
-                        Some(id),
-                    )
-                })?,
-            None => {
-                let id = Uuid::new_v4();
-                let request = CreateTenantRequest::new(
-                    id,
-                    self.platform_root,
-                    name.clone(),
-                    GtsTypeId::new(ORGANIZATION_TENANT_TYPE),
-                );
-                self.am.create_tenant(ctx, request).await.map_err(|e| {
-                    (
-                        Step::Tenant,
-                        anyhow!("cannot create organization: {e}"),
-                        None,
-                    )
-                })?;
-                Organization { id, name }
-            }
+        if let Some(id) = resume {
+            return self.resume(ctx, &subject, id).await;
+        }
+        let org = {
+            let id = Uuid::new_v4();
+            let request = CreateTenantRequest::new(
+                id,
+                self.platform_root,
+                name.clone(),
+                GtsTypeId::new(ORGANIZATION_TENANT_TYPE),
+            );
+            self.am.create_tenant(ctx, request).await.map_err(|e| {
+                (
+                    Step::Tenant,
+                    anyhow!("cannot create organization: {e}"),
+                    None,
+                )
+            })?;
+            Organization { id, name }
         };
 
         // The membership, and the owner grant the PDP reads, in one call:
@@ -599,6 +597,43 @@ impl OrganizationService {
 
         self.prepare_model(ctx, org.id).await;
         Ok(org)
+    }
+
+    /// Finish the creation of organization `id` that the caller started:
+    /// only an organization they reach, only when they are its creator --
+    /// the person whose membership the creation recorded, an active owner by
+    /// creation -- and then only the owner grant that membership implies.
+    /// No membership is written, so resuming changes nobody's role; anybody
+    /// else's resume is refused with nothing written ([`Step::Resume`]).
+    async fn resume(
+        &self,
+        ctx: &SecurityContext,
+        subject: &str,
+        id: Uuid,
+    ) -> Result<Organization, (Step, anyhow::Error, Option<Uuid>)> {
+        let refused = |why: String| (Step::Resume, anyhow!(why), None);
+        let tenant = self.am.get_tenant(ctx, id).await.map_err(|e| {
+            refused(format!(
+                "there is no organization {id} for this caller: {e}"
+            ))
+        })?;
+        if tenant.tenant_type.as_deref() != Some(ORGANIZATION_TENANT_TYPE) {
+            return Err(refused(format!("{id} is not an organization")));
+        }
+        match self.memberships.resume_creation(ctx, subject, id).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(refused(format!(
+                    "organization {id} has no creation of yours left to finish"
+                )));
+            }
+            Err(e) => return Err((Step::Membership, e, Some(id))),
+        }
+        self.prepare_model(ctx, id).await;
+        Ok(Organization {
+            id,
+            name: tenant.name,
+        })
     }
 
     /// Delete an organization: what it holds (with `cascade`), then the
