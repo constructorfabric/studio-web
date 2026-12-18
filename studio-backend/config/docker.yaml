@@ -858,7 +858,11 @@ gears:
 
   # ── github-mirror (reads GitHub for platform_auth connections) ──
   # Its own database, as in k8s.yaml; without one the gear refuses to start
-  # and the whole backend with it. `backend-bootstrap` creates it.
+  # and the whole backend with it. `backend-bootstrap` creates it. Only the
+  # published image links the mirror (`--features ...,github-mirror`), and the
+  # published-snapshot E2E runs that image with this profile; a local compose
+  # build without the feature leaves the section unused. dev.yaml leaves it
+  # out (DATABASE_OMISSIONS in src/gts_inventory.rs says why).
   github-mirror:
     database:
       server: "pg_main"

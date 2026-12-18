@@ -540,21 +540,6 @@ gears:
         acquire_timeout: "10s"
         idle_timeout: "5m"
 
-  # ── github-mirror (reads GitHub for platform_auth connections) ──
-  # Its own database, as in k8s.yaml; without one the gear refuses to start
-  # and the whole backend with it. `backend-bootstrap` creates it.
-  github-mirror:
-    database:
-      server: "pg_main"
-      dbname: "studio_github_mirror"
-      pool:
-        max_conns: 2
-        min_conns: 0
-        acquire_timeout: "10s"
-        idle_timeout: "5m"
-    config:
-      api_base_url: "https://api.github.com"
-
   # ── studio-artifact-ingest (the artifact index) ──
   # A mirror of the artifact graph's listing fields — scope, repo, type,
   # updated_at — as indexed columns, so a project's artifacts, specs and

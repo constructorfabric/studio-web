@@ -506,7 +506,7 @@ mod tests {
     /// is how the fourth entry left: `studio-user` was recorded here as an open
     /// question, the question was answered, and the test demanded the entry go
     /// with it.
-    const DATABASE_OMISSIONS: [(&str, &str, &str); 12] = [
+    const DATABASE_OMISSIONS: [(&str, &str, &str); 11] = [
         (
             "dev.yaml",
             "studio-product",
@@ -582,7 +582,6 @@ mod tests {
             "the mirror is linked only with the `github-mirror` feature, which \
              no default build turns on; it is tried on postgres.yaml first (#895)",
         ),
-        ("docker.yaml", "github-mirror", "same reason as dev.yaml"),
     ];
 
     #[test]
