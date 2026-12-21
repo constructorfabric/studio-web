@@ -110,6 +110,39 @@ async fn a_member_without_a_grant_gets_a_gears_records_through_the_gear() {
     assert_eq!(rows[0].payload["path"], "epics/GRN-6.md");
 }
 
+/// A kit gear reads the platform's tier as its reader of the root
+/// (ADR-0079 Amendment 3, `TenantReach::as_gear_reading_root`): a read is
+/// admitted as the gear's own is, and a write through it is refused. The
+/// gear's own identity, which only a proof of the root makes there, writes.
+#[tokio::test]
+async fn a_kit_gears_reader_of_the_root_reads_and_writes_nothing() {
+    use crate::organizations::kit_records;
+    use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+    let gear = "studio-components-catalog";
+    let policy = GearsKeepTheirOwn(Arc::new(NoGrant));
+
+    let reader = kit_records::root_reader_context(gear).unwrap();
+    assert!(is_gear_itself(&reader));
+    assert!(
+        policy
+            .access(&reader, super::access::READ, None)
+            .await
+            .is_ok()
+    );
+    assert!(matches!(
+        policy.access(&reader, super::access::WRITE, None).await,
+        Err(AccessError::Denied)
+    ));
+
+    let own = kit_records::gear_context(gear, PLATFORM_ROOT_TENANT).unwrap();
+    assert!(
+        policy
+            .access(&own, super::access::WRITE, None)
+            .await
+            .is_ok()
+    );
+}
+
 /// A `DomainObjects` method `KeptByGear` does not forward falls to the
 /// trait's default, which answers "not offered here" or nothing at all: the
 /// gear's call then fails or comes back empty without a word. Every method the

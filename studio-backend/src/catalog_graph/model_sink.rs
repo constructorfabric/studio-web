@@ -326,7 +326,14 @@ impl ModelSink {
     }
 
     async fn ready(&self, ctx: &SecurityContext) -> Result<Option<Arc<dyn DomainObjects>>> {
+        // A kit gear's reader of the platform's root moves nothing either
+        // way: until the root's catalogue is moved (by the sweep, or by a
+        // writer's first call) it reads the graph store, where it still is.
+        let reader = reads_root_only(ctx);
         if self.returning {
+            if reader {
+                return Ok(None);
+            }
             self.back_to_graph(ctx).await;
             return Ok(None);
         }
@@ -374,6 +381,9 @@ impl ModelSink {
         let done = done
             .first()
             .is_some_and(|o| o.payload.get("status").and_then(Value::as_str) == Some("done"));
+        if !done && reader {
+            return Ok(None);
+        }
         if !done {
             // v1 did not map every type the gear now holds: its completion
             // marker must not hide those legacy rows forever. Only the types
@@ -534,6 +544,23 @@ impl ModelSink {
     }
 }
 
+/// Whether `ctx` reads the platform's root only: a kit gear's reader of it
+/// (`TenantReach::as_gear_reading_root`, ADR-0079 Amendment 3).
+fn reads_root_only(ctx: &SecurityContext) -> bool {
+    crate::organizations::kit_records::reads_root_only(ctx)
+}
+
+/// Refuses a write as a kit gear's reader of the platform's root: it reads
+/// the platform's tier for every organization, and writing that tier takes a
+/// platform administrator's proof.
+fn writes(ctx: &SecurityContext) -> Result<()> {
+    anyhow::ensure!(
+        !reads_root_only(ctx),
+        "a reader of the platform's catalogue writes nothing there"
+    );
+    Ok(())
+}
+
 #[async_trait]
 impl CatalogSink for ModelSink {
     async fn register_types(&self, ctx: &SecurityContext) -> Result<()> {
@@ -553,6 +580,7 @@ impl CatalogSink for ModelSink {
         nodes: &[GtsNode],
         edges: &[GtsEdge],
     ) -> Result<()> {
+        writes(ctx)?;
         let Some(port) = self.ready(ctx).await? else {
             return self.legacy.upsert(ctx, nodes, edges).await;
         };
@@ -600,6 +628,7 @@ impl CatalogSink for ModelSink {
     }
 
     async fn delete(&self, ctx: &SecurityContext, instance_id: &str) -> Result<()> {
+        writes(ctx)?;
         let Some(port) = self.ready(ctx).await? else {
             return self.legacy.delete(ctx, instance_id).await;
         };
@@ -692,6 +721,7 @@ impl CatalogSink for ModelSink {
     }
 
     async fn write_snapshots(&self, ctx: &SecurityContext, nodes: &[GtsNode]) -> Result<()> {
+        writes(ctx)?;
         let Some(port) = self.ready(ctx).await? else {
             return self.legacy.write_snapshots(ctx, nodes).await;
         };
@@ -749,6 +779,7 @@ impl CatalogSink for ModelSink {
     // defaults answered: every upload was dropped and every read was empty,
     // so the product map never showed a picture (stand, 2026-11-30).
     async fn write_previews(&self, ctx: &SecurityContext, nodes: &[GtsNode]) -> Result<()> {
+        writes(ctx)?;
         // A tenant on the model registers no graph types (`register_types`
         // above): the picture's type is registered where it is written.
         self.legacy.register_types(ctx).await?;
@@ -760,6 +791,7 @@ impl CatalogSink for ModelSink {
     }
 
     async fn delete_previews(&self, ctx: &SecurityContext, instance_ids: &[String]) -> Result<()> {
+        writes(ctx)?;
         self.legacy.delete_previews(ctx, instance_ids).await
     }
 }

@@ -670,10 +670,11 @@ impl CatalogService {
         &self.keyword
     }
 
-    /// The catalogue itself in the platform's tenant, to READ the platform's
-    /// tier (ADR-0042 §1: every organization reads it), which the core makes
-    /// on its proof of the caller's tenant; the caller itself where it acts
-    /// in the root already. Through the caller, the domain-object PDP refused
+    /// The catalogue's reader of the platform's tenant, to READ the
+    /// platform's tier (ADR-0042 §1: every organization reads it), which the
+    /// core makes on its proof of the caller's tenant
+    /// (`reach::as_gear_reading_root`) and whose writes the core's stores
+    /// refuse; the caller itself where it acts in the root already. Through the caller, the domain-object PDP refused
     /// a member of an organization ("not permitted on domain objects"), so
     /// members saw their organization's copies alone while a platform
     /// administrator saw the platform's shadowing them: one project, two
@@ -692,14 +693,9 @@ impl CatalogService {
             .get()
             .ok_or_else(|| anyhow::anyhow!("the core's reachability check is not running"))?;
         let within = self.reach(ctx).await?;
-        studio_kit_ports::reach::as_gear(
-            hub,
-            &within,
-            super::model_types::GEAR,
-            super::tiers::PLATFORM_TENANT,
-        )
-        .await
-        .map_err(anyhow::Error::new)
+        studio_kit_ports::reach::as_gear_reading_root(hub, &within, super::model_types::GEAR)
+            .await
+            .map_err(anyhow::Error::new)
     }
 
     /// [`Self::platform_reader`] where there is a platform tier to join --

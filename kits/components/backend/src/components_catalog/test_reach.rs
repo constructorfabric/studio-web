@@ -47,19 +47,48 @@ impl TenantReach for Reaches {
     }
 
     async fn reach_platform(&self, ctx: &SecurityContext) -> Result<Reached, NotReached> {
-        self.check(ctx, studio_kit_ports::connectors::PLATFORM_ROOT_TENANT)
+        self.check(ctx, ROOT)
     }
 
     /// The gear in `tenant`, as the core makes it: here the proof's caller
-    /// acting there, which is all a store keeping tenants apart reads.
+    /// acting there, which is all a store keeping tenants apart reads. The
+    /// platform's root only on a proof of the root, as in the core.
     async fn as_gear(
         &self,
         within: &Reached,
         _gear: &str,
         tenant: Uuid,
     ) -> Result<SecurityContext, NotReached> {
+        if tenant == ROOT && within.tenant() != ROOT {
+            return Err(NotReached::Refused(tenant));
+        }
         Ok(self.check(within.caller(), tenant)?.acting().clone())
     }
+
+    /// The gear's reader of the root, on any proof, as the core makes it:
+    /// a service subject of its own in the root.
+    async fn as_gear_reading_root(
+        &self,
+        _within: &Reached,
+        _gear: &str,
+    ) -> Result<SecurityContext, NotReached> {
+        reader()
+    }
+}
+
+/// The platform's root.
+const ROOT: Uuid = studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+
+/// The subject this double reads the platform's root as.
+pub(crate) const READER: Uuid = Uuid::from_u128(0x2ead);
+
+fn reader() -> Result<SecurityContext, NotReached> {
+    SecurityContext::builder()
+        .subject_id(READER)
+        .subject_type("service")
+        .subject_tenant_id(ROOT)
+        .build()
+        .map_err(|e| NotReached::Unavailable(e.to_string()))
 }
 
 /// A hub whose check admits `tenants` (none: no tenant but the caller's

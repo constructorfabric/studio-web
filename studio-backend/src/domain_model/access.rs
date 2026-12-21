@@ -106,7 +106,9 @@ impl ObjectPolicy for TenantOnly {
 /// has already decided who may change them, as it did when they were
 /// account-management rows only it wrote, so its reads and writes are
 /// tenant-scoped only. Every other caller is asked of `inner`. A token from
-/// outside always carries its bearer, so no request can pass as a gear.
+/// outside always carries its bearer, so no request can pass as a gear. A
+/// kit gear's reader of the platform's root
+/// (`TenantReach::as_gear_reading_root`) reads there and writes nothing.
 pub struct GearsKeepTheirOwn(pub Arc<dyn ObjectPolicy>);
 
 pub(crate) fn is_gear_itself(ctx: &SecurityContext) -> bool {
@@ -122,6 +124,9 @@ impl ObjectPolicy for GearsKeepTheirOwn {
         entity: Option<&str>,
     ) -> Result<Access, AccessError> {
         if is_gear_itself(ctx) {
+            if action != READ && crate::organizations::kit_records::reads_root_only(ctx) {
+                return Err(AccessError::Denied);
+            }
             return TenantOnly.access(ctx, action, entity).await;
         }
         self.0.access(ctx, action, entity).await

@@ -477,3 +477,49 @@ async fn screen_previews_are_kept_and_read_back_through_the_model_sink() {
             .is_empty()
     );
 }
+
+/// A kit gear's reader of the platform's root (ADR-0079 Amendment 3,
+/// `TenantReach::as_gear_reading_root`) reads the platform's catalogue and
+/// writes nothing there: no node, no delete, no snapshot, no picture. It
+/// moves nothing either: until a writer moved the root's catalogue, it reads
+/// the graph store, where the catalogue still is.
+#[tokio::test]
+async fn a_reader_of_the_root_reads_the_platforms_catalogue_and_writes_nothing() {
+    use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT as ROOT;
+    let reader =
+        crate::organizations::kit_records::root_reader_context("studio-components-catalog")
+            .unwrap();
+    let (sink, legacy, _) = rig();
+    legacy
+        .upsert(&ctx(ROOT), &[gear("auth")], &[])
+        .await
+        .unwrap();
+
+    assert_eq!(sink.list(&reader, Some("gear.v1")).await.unwrap().len(), 1);
+    assert_eq!(
+        legacy
+            .list(&ctx(ROOT), Some("gear.v1"))
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "the reader moved nothing"
+    );
+
+    sink.upsert(&ctx(ROOT), &[gear("core")], &[]).await.unwrap();
+    assert_eq!(sink.list(&reader, Some("gear.v1")).await.unwrap().len(), 2);
+
+    assert!(sink.upsert(&reader, &[gear("forged")], &[]).await.is_err());
+    assert!(
+        sink.delete(&reader, &gear("auth").instance_id)
+            .await
+            .is_err()
+    );
+    assert!(sink.write_snapshots(&reader, &[]).await.is_err());
+    assert!(sink.write_previews(&reader, &[]).await.is_err());
+    assert!(sink.delete_previews(&reader, &[]).await.is_err());
+    assert_eq!(
+        sink.list(&ctx(ROOT), Some("gear.v1")).await.unwrap().len(),
+        2
+    );
+}

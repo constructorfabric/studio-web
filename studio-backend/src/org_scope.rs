@@ -462,15 +462,16 @@ impl TenantReach for CoreReach {
     ) -> Result<SecurityContext, NotReached> {
         // A kit's gear only, on its own subject, in the tenant the proof
         // reached or one under it: never a tenant its caller does not reach.
-        // The platform's root besides, whose tier every organization reads
-        // (ADR-0042 §1).
+        // The platform's root only on a proof of the root (a platform
+        // administrator's): what every organization reads there is read as
+        // the gear's reader (`as_gear_reading_root`), which writes nothing.
         use crate::organizations::kit_records;
         if !kit_records::kit_gear(gear) {
             return Err(NotReached::Refused(tenant));
         }
-        if tenant == studio_kit_ports::connectors::PLATFORM_ROOT_TENANT {
-            return kit_records::gear_context(gear, tenant)
-                .map_err(|e| NotReached::Unavailable(format!("{e:#}")));
+        if tenant == studio_kit_ports::connectors::PLATFORM_ROOT_TENANT && within.tenant() != tenant
+        {
+            return Err(NotReached::Refused(tenant));
         }
         match kit_records::at_or_under(self.am.as_ref(), tenant, within.tenant()).await {
             Ok(true) => {}
@@ -478,6 +479,24 @@ impl TenantReach for CoreReach {
             Err(e) => return Err(NotReached::Unavailable(format!("{e:#}"))),
         }
         kit_records::gear_context(gear, tenant)
+            .map_err(|e| NotReached::Unavailable(format!("{e:#}")))
+    }
+
+    async fn as_gear_reading_root(
+        &self,
+        within: &Reached,
+        gear: &str,
+    ) -> Result<SecurityContext, NotReached> {
+        // The platform's tier, which every organization reads (ADR-0042 §1),
+        // for any caller the core proved somewhere; read as the gear's
+        // reader of the root, which the core's stores refuse any write.
+        use crate::organizations::kit_records;
+        let _ = within;
+        let root = studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+        if !kit_records::kit_gear(gear) {
+            return Err(NotReached::Refused(root));
+        }
+        kit_records::root_reader_context(gear)
             .map_err(|e| NotReached::Unavailable(format!("{e:#}")))
     }
 
@@ -758,3 +777,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "org_scope_gear_tests.rs"]
+mod gear_tests;

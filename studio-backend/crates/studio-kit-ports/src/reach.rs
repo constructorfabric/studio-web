@@ -278,15 +278,18 @@ pub trait TenantReach: Send + Sync + 'static {
 
     /// Kit gear `gear` acting as itself, on its own authority rather than
     /// its caller's, in `tenant`: the tenant `within` proves, or one under it
-    /// (a project of the organization proven), or the platform's root, whose
-    /// tier every organization reads (ADR-0042 §1). What a kit's gear reads and
+    /// (a project of the organization proven). What a kit's gear reads and
     /// writes there once its own rules decided its caller may -- the shared
     /// connection an environment deploys with, a secret it keeps for an
     /// environment -- where a caller's own context would be refused. The core
     /// makes it, for a kit's gear (`composition::KitGear`) only, as a service
     /// subject of that gear's own (so an audit says which gear acted); a
     /// kit's crate builds no context of its own. Its documents go through
-    /// [`crate::records::KitRecords`] instead. Provided as refused.
+    /// [`crate::records::KitRecords`] instead. The platform's root is
+    /// admitted only on a proof of the root itself (a platform
+    /// administrator's, [`Self::reach_platform`]); what every organization
+    /// reads there is read through [`Self::as_gear_reading_root`]. Provided
+    /// as refused.
     async fn as_gear(
         &self,
         within: &Reached,
@@ -295,6 +298,23 @@ pub trait TenantReach: Send + Sync + 'static {
     ) -> Result<SecurityContext, NotReached> {
         let _ = (within, gear);
         Err(NotReached::Refused(tenant))
+    }
+
+    /// Kit gear `gear` reading the platform's root as itself, for the
+    /// platform's tier, which every organization reads (ADR-0042 §1), on any
+    /// proof of its caller (`within`). A reading identity, not
+    /// [`Self::as_gear`]'s: a subject the core makes for reading the root
+    /// only, which the core's stores refuse to write as (the catalogue
+    /// graph's stores, a domain object's write). Writing the platform's tier
+    /// takes a platform administrator's proof ([`Self::reach_platform`]). The
+    /// core makes it for a kit's gear only. Provided as refused.
+    async fn as_gear_reading_root(
+        &self,
+        within: &Reached,
+        gear: &str,
+    ) -> Result<SecurityContext, NotReached> {
+        let _ = (within, gear);
+        Err(NotReached::Refused(crate::connectors::PLATFORM_ROOT_TENANT))
     }
 
     /// May `ctx`'s subject contribute to the platform's gear repositories?
@@ -366,6 +386,15 @@ pub async fn as_gear(
     tenant: Uuid,
 ) -> Result<SecurityContext, NotReached> {
     check(hub)?.as_gear(within, gear, tenant).await
+}
+
+/// [`TenantReach::as_gear_reading_root`] over `hub`.
+pub async fn as_gear_reading_root(
+    hub: &ClientHub,
+    within: &Reached,
+    gear: &str,
+) -> Result<SecurityContext, NotReached> {
+    check(hub)?.as_gear_reading_root(within, gear).await
 }
 
 /// [`TenantReach::contribute_to_platform`] over `hub`.

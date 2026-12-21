@@ -179,3 +179,36 @@ async fn a_refused_reach_stays_refused_with_no_fallback_to_the_runs_own_tenant()
     })
     .await;
 }
+
+/// The platform's tier is read as the catalogue's reader of the root
+/// (`reach::as_gear_reading_root`), on any member's proof. The gear's own
+/// identity, which writes, is not made at the root on that proof: the core's
+/// stores refuse the reader any write, so nothing a member does through the
+/// catalogue writes the platform's tier.
+#[tokio::test]
+async fn a_member_reads_the_platform_tier_as_the_catalogues_reader_only() {
+    let hub = test_reach::hub(&[ORG]);
+    let service = service(Arc::clone(&hub));
+    let member = ctx_in(ORG);
+
+    let reader = service
+        .platform_reader(&member)
+        .await
+        .expect("a member reads the platform's tier");
+    assert_eq!(reader.subject_tenant_id(), PLATFORM_TENANT);
+    assert_eq!(reader.subject_id(), test_reach::READER);
+
+    let within = service
+        .reach(&member)
+        .await
+        .expect("the member's organization");
+    let e = studio_kit_ports::reach::as_gear(
+        &hub,
+        &within,
+        crate::components_catalog::model_types::GEAR,
+        PLATFORM_TENANT,
+    )
+    .await
+    .expect_err("the gear's own identity is not made at the root");
+    assert_eq!(e, NotReached::Refused(PLATFORM_TENANT));
+}

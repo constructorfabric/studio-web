@@ -88,3 +88,46 @@ async fn a_run_reaches_its_own_tenant_without_asking_and_nothing_else_without_th
         Err(NotReached::Unavailable(_))
     ));
 }
+
+/// A check written before the gear's identities were provided: it builds,
+/// and makes a kit's gear nothing anywhere, the root least of all.
+struct Bare;
+
+#[async_trait]
+impl TenantReach for Bare {
+    async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+        Reached::vouch(voucher(), ctx, tenant).map_err(|e| NotReached::Unavailable(e.to_string()))
+    }
+
+    async fn reach_organization_of(
+        &self,
+        ctx: &SecurityContext,
+        scope: Uuid,
+    ) -> Result<Reached, NotReached> {
+        self.reach(ctx, scope).await
+    }
+
+    async fn reach_for_run(&self, _: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+        Err(NotReached::Refused(tenant))
+    }
+}
+
+#[tokio::test]
+async fn a_gears_identity_is_refused_where_the_core_makes_none() {
+    let hub = ClientHub::new();
+    hub.register::<dyn TenantReach>(std::sync::Arc::new(Bare));
+    let root = crate::connectors::PLATFORM_ROOT_TENANT;
+    let within = reach(&hub, &person(0xc0de), Uuid::from_u128(0xc0de))
+        .await
+        .unwrap();
+    assert_eq!(
+        as_gear(&hub, &within, "studio-example", root).await.err(),
+        Some(NotReached::Refused(root))
+    );
+    assert_eq!(
+        as_gear_reading_root(&hub, &within, "studio-example")
+            .await
+            .err(),
+        Some(NotReached::Refused(root))
+    );
+}

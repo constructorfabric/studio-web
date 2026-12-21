@@ -167,7 +167,15 @@ id to a port.
   identity in a tenant at or under the one a `Reached` proves, for what it
   reads as itself once its own rules decided the caller may (an
   environment's shared connections, the secrets it keeps). A core gear is
-  refused.
+  refused, and the platform's root is admitted only on a proof of the root
+  itself (a platform administrator's).
+- `reach::TenantReach::as_gear_reading_root` (provided; the default
+  refuses) with the function `reach::as_gear_reading_root`: the core makes
+  a kit's gear a reader of the platform's root, on any proof of its caller,
+  for the platform's tier every organization reads (ADR-0042 §1). A
+  subject apart from the gear's own, which the core's stores refuse any
+  write (the catalogue graph's sink, a domain object's write). A core gear
+  is refused.
 - `reach::TenantReach::reach_asker` (provided; the default refuses) with
   the function `reach::reach_asker`: the core's proof, for a run, that the
   person who asked for it (`RunReach::asked_by`, recorded by the core) still
@@ -177,8 +185,6 @@ id to a port.
   struct: `KeptByGear::wrap` answers the port's own reach as the gear,
   `OrgObjects::kept_by_gear` (new, provided as `None`), which the core's
   port makes, and the port itself where it has none (a test's double).
-  `TenantReach::as_gear` admits the platform's root too, whose tier every
-  organization reads.
 - `ide::StudioSessionDiscoveryClientV1::reach_control_token` (provided as
   `Ok(None)`): a control token's session with the core's proof of its
   tenant, reached by the session's own subject.

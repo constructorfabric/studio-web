@@ -69,6 +69,49 @@ pub fn gear_context(gear: &str, tenant: Uuid) -> anyhow::Result<SecurityContext>
         .map_err(|e| anyhow!("cannot build {gear}'s own context: {e}"))
 }
 
+/// The namespace a kit gear's subject for reading the platform's root is
+/// made in ([`root_reader_subject`]): not [`KIT_GEAR_SUBJECTS`], so the
+/// reader is never the gear's own subject.
+const KIT_GEAR_ROOT_READERS: Uuid = Uuid::from_u128(0x7f3e_52a1_0c6b_4d29_8a47_e1b0_9d63_c218);
+
+/// The subject a kit's gear reads the platform's root as
+/// (`TenantReach::as_gear_reading_root`): one per gear, apart from its own
+/// ([`gear_subject`]), so the core's stores tell a read of the platform's
+/// tier from a write and refuse the write ([`reads_root_only`]).
+pub fn root_reader_subject(gear: &str) -> Uuid {
+    Uuid::new_v5(&KIT_GEAR_ROOT_READERS, gear.as_bytes())
+}
+
+/// Kit gear `gear` reading the platform's root: its reader subject in the
+/// root, a service subject with no bearer, as the gear itself is.
+pub fn root_reader_context(gear: &str) -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(root_reader_subject(gear))
+        .subject_type("service")
+        .subject_tenant_id(studio_kit_ports::connectors::PLATFORM_ROOT_TENANT)
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow!("cannot build {gear}'s reader of the root: {e}"))
+}
+
+/// Whether `ctx` is a kit gear's reader of the platform's root
+/// ([`root_reader_context`]): what reads the platform's tier and writes
+/// nothing. The core's stores refuse it any write.
+pub fn reads_root_only(ctx: &SecurityContext) -> bool {
+    static READERS: std::sync::OnceLock<std::collections::HashSet<Uuid>> =
+        std::sync::OnceLock::new();
+    ctx.subject_type() == Some("service")
+        && ctx.bearer_token().is_none()
+        && READERS
+            .get_or_init(|| {
+                inventory::iter::<KitGear>
+                    .into_iter()
+                    .map(|g| root_reader_subject(g.gear))
+                    .collect()
+            })
+            .contains(&ctx.subject_id())
+}
+
 /// Whether `tenant` is `above` or hangs under it (a project under a
 /// workspace under an organization), read as Studio.
 pub async fn at_or_under(
@@ -309,6 +352,37 @@ impl studio_kit_ports::org::OrganizationOf for OrganizationOf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A kit gear's reader of the root is a subject apart from the gear's
+    /// own, and only it reads the root only: the gear itself, a core gear's
+    /// name and a person are not readers.
+    #[test]
+    fn a_kit_gears_reader_of_the_root_is_not_its_own_subject() {
+        let gear = "studio-vendor-code";
+        assert_ne!(root_reader_subject(gear), gear_subject(gear));
+        let reader = root_reader_context(gear).unwrap();
+        assert_eq!(
+            reader.subject_tenant_id(),
+            studio_kit_ports::connectors::PLATFORM_ROOT_TENANT
+        );
+        assert!(reads_root_only(&reader));
+        let own = gear_context(gear, studio_kit_ports::connectors::PLATFORM_ROOT_TENANT).unwrap();
+        assert!(!reads_root_only(&own));
+        assert!(!reads_root_only(
+            &root_reader_context("studio-core").unwrap()
+        ));
+        let person = SecurityContext::builder()
+            .subject_id(root_reader_subject(gear))
+            .subject_type("service")
+            .subject_tenant_id(studio_kit_ports::connectors::PLATFORM_ROOT_TENANT)
+            .bearer_token("t0ken".to_owned())
+            .build()
+            .unwrap();
+        assert!(
+            !reads_root_only(&person),
+            "a token from outside is no reader"
+        );
+    }
 
     #[test]
     fn a_gear_holds_only_the_types_it_registered() {

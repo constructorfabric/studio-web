@@ -454,11 +454,13 @@ caller and ids").
   reach as the gear (`OrgObjects::kept_by_gear`, which `KeptByGear::wrap` asks for);
   the core makes the identity, and `objects::as_gear` leaves the ports. The Project Git
   kit's copy of the wrapper goes. The catalogue reads the platform's tier, which every
-  organization reads (ADR-0042 §1), as itself in the platform's root through
-  `TenantReach::as_gear`, which admits the root besides the proven tenant and the ones
-  under it. That identity could write the root as well as read it: the catalogue
-  reads, and a kit that wrote there would be caught in the review a kit from another
-  publisher gets (above).
+  organization reads (ADR-0042 §1), through `TenantReach::as_gear_reading_root`: on
+  any proof of its caller the core makes the gear a reader of the root, a subject apart
+  from the gear's own, and the core's stores refuse it any write (the catalogue graph's
+  sink; a domain object's write, also where the port re-makes a caller as the gear).
+  `TenantReach::as_gear` admits the proven tenant and the ones under it, and the root
+  only on a proof of the root, a platform administrator's: writing the platform's tier
+  takes one.
 - **Closed: the IDE kit's broker identity.** The broker's producer needs an identity
   in the session's tenant by design (the broker authorizes producers by tenant). The
   core proves that tenant from the session's control token
@@ -476,7 +478,7 @@ caller and ids").
   (`reach_asker`), so it is proven the project as they reach it. The platform's
   tier (its sources, its gear curators, the publication queue, a publish through its
   catalogue source) is written only by a platform administrator; every organization
-  reads it as the catalogue itself. `registry::in_tenant` is gone, and with it the
+  reads it as the catalogue's reader of the root, which writes nothing. `registry::in_tenant` is gone, and with it the
   check's last allowlist entry: the allowlist is empty.
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
