@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
 
 stubResizeObserver();
 // The kit's Checkbox (Base UI) builds a PointerEvent on click, which jsdom lacks.

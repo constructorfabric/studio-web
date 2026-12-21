@@ -1866,7 +1866,12 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
   carved into `kits/project-lifecycle/mfe` (`project-templates-mfe`) as
   entries `timeline` and `overview_phase`; their extensions keep their ids;
 - the rest of `activity-mfe` (`kits/project-git/mfe`): Activity and the
-  Overview's path, languages and recent activity, all `project-git`'s.
+  Overview's path, languages and recent activity, all `project-git`'s;
+- `product-mfe` (`kits/project-product/mfe`), beside the kit's crate. Its
+  second entry, `gears-matcher`'s Gear match and Gears matcher, moved with
+  it: that kit requires `project-product`, so the package is there wherever
+  those screens show. Carving them into a `kits/gears-matcher/mfe` of their
+  own is still to do.
 
 A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
@@ -1878,7 +1883,6 @@ admission port, ADR-0085).
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
-| `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
 | `components-mfe` | `components` | builtin `kit.json` |
 | `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out, and are not a cut yet: the frame's Overview, Sources and Settings share about 30 modules with each (the artifact sync, document upload and spec-check slices and effects of one store, their services, `useArtifacts`, `useProjectDocuments`), so those move to `mfe-shared` or to server state first, and the frame's header actions and import watch stop naming the tabs |
 | `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
@@ -2479,7 +2483,8 @@ Issue #1201. studio-product, a project's product, its gear repository and
 the Gearbox engine that checks it, is a module of the Project product kit's
 crate (`kits/project-product/backend/src/product/`, `project-product-kit`);
 the kit's `kit.json` moved beside it. The design of the gear itself is
-[`studio-product.md`](studio-product.md); its screens stay in `product-mfe`.
+[`studio-product.md`](studio-product.md); its screens are `product-mfe`, the
+kit's `mfe/` (§3.24).
 
 - **What the gear uses of the core**, all through `studio-kit-ports` (the
   unreleased 0.3.0; ADR-0079 Amendment 4, "Implemented for the

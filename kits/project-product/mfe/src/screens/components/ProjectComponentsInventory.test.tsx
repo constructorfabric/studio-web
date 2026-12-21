@@ -2,7 +2,7 @@ import { createRef } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChildMfeBridge } from '@gears-frontx/react';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
 
 // The kit's DataGrid measures its header.
 stubResizeObserver();

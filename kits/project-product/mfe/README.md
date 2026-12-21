@@ -1,5 +1,13 @@
 # product-mfe — Project › Product and Project › Components
 
+The Project product kit's screens, in the kit's own folder
+(`kits/project-product/mfe`, issue #1201) beside its `kit.json` and its crate
+(`backend/`, gear `studio-product`): it imports only the shell SDK's packages
+and builds and tests with the shell SDK's helpers. Its second entry still
+draws the Gears matcher kit's two screens (below): that kit requires
+`project-product`, so the package is there wherever they show; carving them
+into a `kits/gears-matcher/mfe` of their own is a split still to make.
+
 The prototype's Product and Components project tabs, carried over (ADR-0069).
 One entry, two extensions switched on the shell's `section`:
 

@@ -23,11 +23,7 @@
     "strictBindCallApply": true,
     "strictPropertyInitialization": true,
     "alwaysStrict": true,
-    "noImplicitThis": true,
-    "baseUrl": ".",
-    "paths": {
-      "@frontx-test-utils/*": ["../../__test-utils__/*"]
-    }
+    "noImplicitThis": true
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist"]

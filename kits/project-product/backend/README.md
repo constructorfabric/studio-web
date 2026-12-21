@@ -21,8 +21,8 @@ its design is
 - The platform's own gear repositories are the core's to read
   (`Repositories::platform_gear_repositories`): the crate never acts in the
   platform root.
-- Its screens are the `product-mfe` microfrontend, which stays in
-  `studio-frontend/`.
+- Its screens are the `product-mfe` microfrontend, the kit's `mfe/`
+  beside this folder.
 
 ## Working here
 
