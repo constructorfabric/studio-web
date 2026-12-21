@@ -200,6 +200,21 @@ the new field:
 - `models::SessionEnv` (new): where a session's agents reach their models,
   contributed on the ClientHub by the kit that proxies model calls.
 
+The Constructor Research driver moves into its kit's crate (wave 2c), all
+additions:
+
+- `oauth`, new: OAuth 2.0 authorization code with PKCE, as a driver that is
+  signed in to uses it (`OAuthClient`, `Pkce`, `Tokens`), moved from the
+  core's connector, which re-exports `Pkce` and `Tokens`.
+- `connectors::ProviderDriver` gains provided methods for a driver that is
+  signed in to, each defaulting to a pasted credential as the core's own
+  drivers do: `signs_in`, `takes_pasted_key`, `check_pasted_key`,
+  `sign_in_url`, `exchange_code`, `signed_in` and `access_token`; and
+  `holder`. `connectors::AccessToken` and `connectors::SignedIn` move from
+  the core's driver contract, which re-exports them, and the defaults the
+  core's drivers and a kit's share are new: `default_holder`,
+  `keep_refresh_token`, `not_signed_in`.
+
 Ports for the last three kit gears still in the core (studio-documents,
 studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all
 additions:

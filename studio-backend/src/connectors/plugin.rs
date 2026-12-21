@@ -151,6 +151,52 @@ impl ConnectorDriver for KitDriver {
         self.0.form_fields()
     }
 
+    fn holder(&self) -> super::driver::Holder {
+        self.0.holder()
+    }
+
+    fn signs_in(&self) -> bool {
+        self.0.signs_in()
+    }
+
+    fn takes_pasted_key(&self) -> bool {
+        self.0.takes_pasted_key()
+    }
+
+    fn check_pasted_key(&self, token: &str) -> anyhow::Result<()> {
+        self.0.check_pasted_key(token)
+    }
+
+    fn sign_in_url(
+        &self,
+        state: &str,
+        pkce: &super::oauth::Pkce,
+        redirect_uri: Option<&str>,
+    ) -> anyhow::Result<(String, String)> {
+        self.0.sign_in_url(state, pkce, redirect_uri)
+    }
+
+    async fn exchange_code(
+        &self,
+        code: &str,
+        verifier: &str,
+        redirect_uri: &str,
+    ) -> anyhow::Result<super::oauth::Tokens> {
+        self.0.exchange_code(code, verifier, redirect_uri).await
+    }
+
+    async fn signed_in(
+        &self,
+        base_url: &str,
+        tokens: super::oauth::Tokens,
+    ) -> anyhow::Result<super::driver::SignedIn> {
+        self.0.signed_in(base_url, tokens).await
+    }
+
+    async fn access_token(&self, stored: &str) -> anyhow::Result<super::driver::AccessToken> {
+        self.0.access_token(stored).await
+    }
+
     async fn test(
         &self,
         auth: &super::driver::ConnectionAuth,

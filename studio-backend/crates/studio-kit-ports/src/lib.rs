@@ -46,8 +46,9 @@
 //!   of the project's organization, with the run's plan
 //!   ([`creation::Plan`]);
 //! - [`connectors`]: the connector-driver port -- a kit's driver of a
-//!   provider ([`connectors::ProviderDriver`], [`connectors::register_drivers`])
-//!   and the model-provider keys a caller reaches through AI connections
+//!   provider ([`connectors::ProviderDriver`], [`connectors::register_drivers`]),
+//!   pasted or signed in to ([`connectors::ProviderDriver::signs_in`], with
+//!   [`oauth`]), and the model-provider keys a caller reaches through AI connections
 //!   ([`connectors::ModelKeys`]), and every tenant's connections as a kit
 //!   reads and checks them ([`connectors::ConnectionCatalog`]);
 //! - [`gate`]: the layer on a gear's API ([`gate::gate_api`]): the
@@ -110,6 +111,9 @@
 //!   agents ask for ([`models::SessionModelNames`]);
 //! - [`objects`]: an organization's domain objects as a gear keeps and
 //!   mirrors them ([`objects::OrgObjects`]);
+//! - [`oauth`]: the sign-in a driver signed in to makes -- OAuth 2.0
+//!   authorization code with PKCE ([`oauth::OAuthClient`], [`oauth::Pkce`],
+//!   [`oauth::Tokens`]);
 //! - [`org`]: whether an organization is a vendor ([`org::OrganizationVendors`]), the build
 //!   place its CI starts a project from ([`org::OrganizationCi`]), its
 //!   projects ([`org::ProjectsOf`]), who may administer it, or the
@@ -250,6 +254,7 @@ pub mod metering;
 pub mod metrics;
 pub mod model;
 pub mod models;
+pub mod oauth;
 pub mod objects;
 #[cfg(feature = "remote")]
 pub mod oop;

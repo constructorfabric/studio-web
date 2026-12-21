@@ -49,20 +49,11 @@ pub use studio_kit_ports::git_host::{
     RemoteWorkflowRun, RepoTree, RepoTreeEntry, WrittenFile,
 };
 
-/// The credential one call is made with ([`ConnectorDriver::access_token`]).
-pub struct AccessToken {
-    pub token: String,
-    /// A replacement for the stored credential, when the provider rotated it.
-    pub rotated: Option<String>,
-}
-
-/// What a finished sign-in is kept as ([`ConnectorDriver::signed_in`]).
-pub struct SignedIn {
-    /// The credential stored for the connection.
-    pub stored: String,
-    /// The credential the connection is tested with right away.
-    pub token: String,
-}
+/// The credential one call is made with ([`ConnectorDriver::access_token`])
+/// and what a finished sign-in is kept as ([`ConnectorDriver::signed_in`]):
+/// the connector-driver port's, so a kit's driver that is signed in to
+/// answers with them too; re-exported where they were.
+pub use studio_kit_ports::connectors::{AccessToken, SignedIn};
 
 /// A pull request opened for a published change (or the one already open for
 /// the same head and base), an issue opened, and one file of a multi-file
@@ -247,9 +238,8 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         redirect_uri: Option<&str>,
     ) -> anyhow::Result<(String, String)> {
         let _ = (state, pkce, redirect_uri);
-        Err(anyhow::anyhow!(
-            "{} is not signed in to -- its credential is pasted",
-            self.display_name()
+        Err(studio_kit_ports::connectors::not_signed_in(
+            self.display_name(),
         ))
     }
 
@@ -262,9 +252,8 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         redirect_uri: &str,
     ) -> anyhow::Result<super::oauth::Tokens> {
         let _ = (code, verifier, redirect_uri);
-        Err(anyhow::anyhow!(
-            "{} is not signed in to -- its credential is pasted",
-            self.display_name()
+        Err(studio_kit_ports::connectors::not_signed_in(
+            self.display_name(),
         ))
     }
 
@@ -277,17 +266,7 @@ pub trait ConnectorDriver: Send + Sync + 'static {
         tokens: super::oauth::Tokens,
     ) -> anyhow::Result<SignedIn> {
         let _ = base_url;
-        let Some(refresh) = tokens.refresh_token.filter(|t| !t.is_empty()) else {
-            return Err(anyhow::anyhow!(
-                "{} gave no lasting sign-in (no refresh token); its client needs \
-                 the offline_access scope",
-                self.display_name()
-            ));
-        };
-        Ok(SignedIn {
-            stored: refresh,
-            token: tokens.access_token,
-        })
+        studio_kit_ports::connectors::keep_refresh_token(self.display_name(), tokens)
     }
 
     /// The credential a call is made with, from the one stored. A pasted
@@ -349,15 +328,7 @@ pub trait ConnectorDriver: Send + Sync + 'static {
     /// account is a person's own, and what only the server uses (a cluster,
     /// a registry, a service) is the organization's.
     fn holder(&self) -> Holder {
-        if self.signs_in() {
-            return Holder::Personal;
-        }
-        match self.category() {
-            ConnectorCategory::Cluster
-            | ConnectorCategory::Registry
-            | ConnectorCategory::Service => Holder::Organization,
-            _ => Holder::Any,
-        }
+        studio_kit_ports::connectors::default_holder(self.category(), self.signs_in())
     }
 
     /// Whether the [holder](Self::holder) is the only one: the form then

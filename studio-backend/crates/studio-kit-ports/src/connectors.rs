@@ -9,9 +9,11 @@
 //! `inventory::submit! { studio_kit_ports::connectors::DriverSlot { instance_id, source_host } }`
 //! so studio-connector looks for it without the core naming the kit.
 //!
-//! [`ProviderDriver`] is the part of a driver a provider that only has a key
-//! needs (a model provider): its name, its hosts, its form and its test. The
-//! core reads it as one of its own drivers.
+//! [`ProviderDriver`] is the part of a driver a provider that is not a source
+//! host needs: its name, its hosts, its form and its test, and, for one that
+//! is signed in to (Constructor Research, ADR-0049 §1), the sign-in through
+//! [`crate::oauth`] and the credential a call is made with. The core reads
+//! it as one of its own drivers.
 //!
 //! A model provider's key is read through [`ModelKeys`], which the core's
 //! studio-connector publishes on the ClientHub.
@@ -318,6 +320,64 @@ impl Holder {
     }
 }
 
+/// Who may hold a connection of a provider unless its driver says otherwise:
+/// a signed-in account is a person's own, and what only the server uses (a
+/// cluster, a registry, a service) is the organization's. The core's drivers
+/// and a kit's ([`ProviderDriver::holder`]) default to it alike.
+pub fn default_holder(category: ConnectorCategory, signs_in: bool) -> Holder {
+    if signs_in {
+        return Holder::Personal;
+    }
+    match category {
+        ConnectorCategory::Cluster | ConnectorCategory::Registry | ConnectorCategory::Service => {
+            Holder::Organization
+        }
+        _ => Holder::Any,
+    }
+}
+
+/* ── Signing in (ADR-0049 §1) ── */
+
+/// The credential one call is made with ([`ProviderDriver::access_token`]).
+pub struct AccessToken {
+    pub token: String,
+    /// A replacement for the stored credential, when the provider rotated it.
+    pub rotated: Option<String>,
+}
+
+/// What a finished sign-in is kept as ([`ProviderDriver::signed_in`]).
+pub struct SignedIn {
+    /// The credential stored for the connection.
+    pub stored: String,
+    /// The credential the connection is tested with right away.
+    pub token: String,
+}
+
+/// What a provider that is not signed in to answers a sign-in with: its
+/// credential is pasted.
+pub fn not_signed_in(display_name: &str) -> anyhow::Error {
+    anyhow::anyhow!("{display_name} is not signed in to -- its credential is pasted")
+}
+
+/// What a connection keeps from a sign-in's tokens unless its driver says
+/// otherwise: the refresh token, traded for an access token on every use. A
+/// sign-in that gave none is refused, in `display_name`'s words.
+pub fn keep_refresh_token(
+    display_name: &str,
+    tokens: crate::oauth::Tokens,
+) -> anyhow::Result<SignedIn> {
+    let Some(refresh) = tokens.refresh_token.filter(|t| !t.is_empty()) else {
+        return Err(anyhow::anyhow!(
+            "{display_name} gave no lasting sign-in (no refresh token); its client needs \
+             the offline_access scope"
+        ));
+    };
+    Ok(SignedIn {
+        stored: refresh,
+        token: tokens.access_token,
+    })
+}
+
 /* ── The connections, as a kit reads and checks them ── */
 
 /// The provider key of a Constructor Research connection (ADR-0049).
@@ -403,9 +463,9 @@ pub trait ConnectionCatalog: Send + Sync + 'static {
 
 /* ── A provider's driver ── */
 
-/// A kit's driver of one provider whose credential is a pasted key: what
-/// studio-connector asks of it. Each method's default is the one the core
-/// gives its own drivers.
+/// A kit's driver of one provider whose credential is a pasted key or a
+/// sign-in: what studio-connector asks of it. Each method's default is the
+/// one the core gives its own drivers.
 #[async_trait]
 pub trait ProviderDriver: Send + Sync + 'static {
     /// Stable provider key used in the API and the UI (`anthropic`).
@@ -460,6 +520,85 @@ pub trait ProviderDriver: Send + Sync + 'static {
             FormField::base_url(self.default_base_url()),
             FormField::token(self.credential_label(), self.credential_hint(), true),
         ]
+    }
+
+    /// Who may hold a connection of this provider ([`default_holder`]).
+    fn holder(&self) -> Holder {
+        default_holder(self.category(), self.signs_in())
+    }
+
+    /* ── Signing in (ADR-0049 §1) ──
+     *
+     * A provider whose credential is obtained by sending the person to its
+     * identity provider ([`crate::oauth`]), rather than pasted. The core keeps
+     * the state between the two halves and stores what comes back; the driver
+     * knows the provider's client and its endpoints. Defaulted to "pasted",
+     * so a driver that is not signed in to implements none of it.
+     */
+
+    /// Whether a connection is made by signing in rather than by pasting a
+    /// credential.
+    fn signs_in(&self) -> bool {
+        false
+    }
+
+    /// Whether a connection may be made with a pasted credential: every
+    /// provider that does not sign in, and one that signs in whose own access
+    /// key is a credential a call is made with as it is.
+    fn takes_pasted_key(&self) -> bool {
+        !self.signs_in()
+    }
+
+    /// Refuse a pasted credential that cannot be this provider's, in a
+    /// sentence a person can act on, before it is tested.
+    fn check_pasted_key(&self, token: &str) -> anyhow::Result<()> {
+        let _ = token;
+        Ok(())
+    }
+
+    /// Where to send the person to sign in, bound to `state` and the PKCE
+    /// challenge, and the callback they come back to: `redirect_uri` when the
+    /// portal named one this driver allows, its default when it named none.
+    fn sign_in_url(
+        &self,
+        state: &str,
+        pkce: &crate::oauth::Pkce,
+        redirect_uri: Option<&str>,
+    ) -> anyhow::Result<(String, String)> {
+        let _ = (state, pkce, redirect_uri);
+        Err(not_signed_in(self.display_name()))
+    }
+
+    /// The code the identity provider sent back, for tokens. `redirect_uri` is
+    /// the callback [`Self::sign_in_url`] chose.
+    async fn exchange_code(
+        &self,
+        code: &str,
+        verifier: &str,
+        redirect_uri: &str,
+    ) -> anyhow::Result<crate::oauth::Tokens> {
+        let _ = (code, verifier, redirect_uri);
+        Err(not_signed_in(self.display_name()))
+    }
+
+    /// What the connection keeps from a sign-in's tokens
+    /// ([`keep_refresh_token`]). `base_url` is the connection's address.
+    async fn signed_in(
+        &self,
+        base_url: &str,
+        tokens: crate::oauth::Tokens,
+    ) -> anyhow::Result<SignedIn> {
+        let _ = base_url;
+        keep_refresh_token(self.display_name(), tokens)
+    }
+
+    /// The credential a call is made with, from the one stored: a pasted
+    /// credential is both.
+    async fn access_token(&self, stored: &str) -> anyhow::Result<AccessToken> {
+        Ok(AccessToken {
+            token: stored.to_owned(),
+            rotated: None,
+        })
     }
 
     /// Whether the credential works, and what it reaches.
