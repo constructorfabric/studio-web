@@ -392,9 +392,9 @@ spec:
             {{- end }}
             # The installation's OpenAI-compatible gateways (llm_proxy); unset
             # offers none.
-            {{- with .Values.backend.llmGateways }}
+            {{- if .Values.backend.llmGateways }}
             - name: STUDIO_LLM_GATEWAYS
-              value: {{ toJson . | quote }}
+              value: {{ include "studio-web.llmGateways" . | quote }}
             {{- end }}
             # The kit catalogue (kit_registry); unset is Constructor's own kits.
             {{- with .Values.backend.kitCatalogue }}
@@ -605,6 +605,12 @@ spec:
             # disabled; the gear returns a clear configuration error instead.
             - name: STUDIO_SPEC_QUALITY_API_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: spec_quality_api_key, optional: true } }
+            # Its address (backend.specQuality.baseUrl). Unset, the detectors
+            # are off, whatever the Secret holds.
+            {{- with (.Values.backend.specQuality | default dict).baseUrl }}
+            - name: STUDIO_SPEC_QUALITY_BASE_URL
+              value: {{ . | quote }}
+            {{- end }}
             # Constructor Insight instance token (analytics over its ClickHouse
             # warehouse — the Components page reads per-gear delivery metrics
             # through it). Optional in the same way: without it the gear reports

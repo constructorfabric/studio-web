@@ -386,6 +386,21 @@ backend:
   #       baseUrl: https://llm.acme.example/v1
   #       model: acme-chat-1
   llmGateways: []
+  # A gateway's baseUrl by its id, in place of the entry's own: for an address
+  # that is not kept in a values file and is set at deploy time instead
+  # (deploy/helm/deploy-time-values.sh), e.g.
+  #   --set-string backend.llmGatewayBaseUrls.acme-llm=https://llm.acme.example/v1
+  # An id no entry has changes nothing. An entry left without an address is
+  # left out by the backend, which logs why.
+  llmGatewayBaseUrls: {}
+  # The external spec-quality detector service (studio-spec-quality): its base
+  # URL, without `/v1`, as STUDIO_SPEC_QUALITY_BASE_URL; its key is
+  # spec_quality_api_key of appSecrets. Empty, the detectors are off: the
+  # backend logs so and starts, and analysis calls answer that it is not
+  # configured. The studio-delivery deploys set it from the Environment's
+  # variable STUDIO_SPEC_QUALITY_URL (deploy/helm/deploy-time-values.sh).
+  specQuality:
+    baseUrl: ""
   # Repository syncs one backend Pod runs at once (1..=8), as
   # STUDIO_INGEST_PARALLEL. Each sync adds its own memory peak: one since the
   # OOM kills of #561 (#563); raise it only with the memory limit.

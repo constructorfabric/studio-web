@@ -98,6 +98,23 @@ Nothing names a registry owner. The deploy jobs read:
 | `STUDIO_IMAGE_PULL_SECRET` | variable | same | a docker-registry Secret in the namespace (e.g. `ghcr-pull`); set as `imagePullSecrets[0]`, which session Pods use too |
 | `STUDIO_REGISTRY_USER`, `STUDIO_REGISTRY_TOKEN` | variable, secret | same | sign-in for the manifest checks of a private package (`read:packages`); without them the job token is tried |
 | `KUBE_CONFIG_B64`, `FILE_STORAGE_*` | secrets | Environment | as before |
+| `STUDIO_SPEC_QUALITY_URL` | variable or secret | Environment `dev` and `test` | the spec-quality detector service's base URL, without `/v1` (`backend.specQuality.baseUrl`). Required in both. |
+| `STUDIO_TOKEN_FACTORY_URL` | variable or secret | Environment `test` | the Token Factory gateway's OpenAI-compatible root, ending in `/v1` (`backend.llmGatewayBaseUrls.token-factory`). Required for the `glasshouse` edition on `test`. |
+| `STUDIO_RESEARCH_ISSUER`, `STUDIO_RESEARCH_API_URL` | variables or secrets | Environment `dev` | Constructor Research's identity provider and platform-account API (`backend.research.issuer`, `.apiUrl`). Used whenever set; required once `dev`'s values turn the Research emulator off. |
+
+`STUDIO_SPEC_QUALITY_URL`, `STUDIO_TOKEN_FACTORY_URL` and the two Research
+addresses are addresses this public repository does not keep
+([`deploy/helm/deploy-time-values.sh`](../../deploy/helm/deploy-time-values.sh)
+says which environment and edition needs which). Each is read from the
+Environment's secret of that name, else from its variable. Prefer the secret:
+a variable's value is printed in the header of the step that reads it, in a
+log anyone can read for a public repository, and is masked only after that.
+The deploy checks them first, before the source, the images or the cluster,
+and stops with the name of whatever is missing, is not an http(s) address or
+names a reserved example host; it never deploys an empty or placeholder
+address instead. They reach Helm as a
+values file, never on a printed command line. gears-matcher's deploy reads
+`STUDIO_LITELLM_URL` the same way ([deploy/README.md](../../deploy/README.md#the-gears-matcher-service)).
 
 The glasshouse session image is always pulled from the prefix: the workflow
 publishes it nowhere else. The build jobs push to this repository's ghcr path
@@ -107,8 +124,10 @@ publishes it nowhere else. The build jobs push to this repository's ghcr path
 
 ```sh
 mapfile -t values < <(bash deploy/helm/edition-values.sh test glasshouse)
+# The Environment's addresses (above), exported first: STUDIO_SPEC_QUALITY_URL=...
+bash deploy/helm/deploy-time-values.sh test glasshouse > /tmp/deploy-time.yaml
 helm --kube-context webstudio -n studio-test upgrade studio deploy/helm/studio-web \
-  "${values[@]}" \
+  "${values[@]}" -f /tmp/deploy-time.yaml \
   --set-string backend.image.tag=sha-<commit> \
   --set-string backend.fileStorage.image.tag=sha-<commit> \
   --set-string backend.sessions.image.tag=sha-<commit> \

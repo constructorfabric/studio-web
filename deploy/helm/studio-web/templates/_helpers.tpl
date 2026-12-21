@@ -51,6 +51,24 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- .Values.specGraph.gatewayUrl | default (printf "http://%s-backend/cf" (include "studio-web.fullname" .)) | trimSuffix "/" -}}
 {{- end -}}
 
+{{/*
+STUDIO_LLM_GATEWAYS' JSON: backend.llmGateways, each entry's baseUrl replaced
+by backend.llmGatewayBaseUrls.<its id> when that is set (an address the deploy
+supplies rather than a values file).
+*/}}
+{{- define "studio-web.llmGateways" -}}
+{{- $urls := .Values.backend.llmGatewayBaseUrls | default dict -}}
+{{- $out := list -}}
+{{- range .Values.backend.llmGateways -}}
+{{- $entry := deepCopy . -}}
+{{- with get $urls (toString $entry.id) -}}
+{{- $_ := set $entry "baseUrl" . -}}
+{{- end -}}
+{{- $out = append $out $entry -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
 {{/* The namespace kit gears run in, beside Studio's (backend.kitGears.namespace; ADR-0077
      Amendment 2, decision 8). */}}
 {{- define "studio-web.kitGearsNamespace" -}}

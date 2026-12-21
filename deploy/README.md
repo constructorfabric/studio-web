@@ -40,6 +40,12 @@ The first builds the branch, publishes `gears-matcher:sha-<commit>` and deploys 
 image already published. The cluster pulls without credentials, so the `gears-matcher` package must be
 public, as Studio's are (a package `GITHUB_TOKEN` creates starts private).
 
+The LiteLLM gateway's address is not kept in the repository. The deploy takes it from the GitHub
+Environment's `STUDIO_LITELLM_URL` (a secret of that name, else a variable; the https root, ending in
+`/v1`) and sets it as `llm.litellmBaseUrl`, which reaches the service as `LITELLM_BASE_URL` and wins over
+the Secret's `litellm_base_url`. Without it the deploy stops at its first step. A hand deploy adds
+`--set-string llm.litellmBaseUrl=<the gateway>`.
+
 The fork publishes to its own registry and deploys nothing:
 
 ```bash
@@ -47,7 +53,7 @@ gh workflow run gears-matcher.yml -R AndrejK666/studio-web --ref main
 # then, by hand, with the fork's package and its pull Secret:
 helm upgrade gears-matcher deploy/helm/gears-matcher -n studio-dev -f deploy/helm/gears-matcher/values-dev.yaml \
   --set image.repository=ghcr.io/andrejk666/studio-web/gears-matcher --set-string image.tag=sha-<40 hex> \
-  --set 'imagePullSecrets[0].name=ghcr-pull'
+  --set 'imagePullSecrets[0].name=ghcr-pull' --set-string llm.litellmBaseUrl=<the gateway>
 ```
 
 Made by hand once per environment, before the first deploy:

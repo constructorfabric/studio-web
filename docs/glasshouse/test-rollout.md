@@ -82,9 +82,12 @@ From GitHub Actions: Studio Delivery, `Deploy existing images`, environment
 [docs/deploy/editions.md](../deploy/editions.md). By hand:
 
 ```sh
+# The Test Environment's addresses, exported first (docs/deploy/editions.md):
+bash deploy/helm/deploy-time-values.sh test glasshouse > /tmp/deploy-time.yaml
 helm --kube-context webstudio -n studio-test upgrade studio deploy/helm/studio-web \
   --reuse-values \
   -f deploy/helm/editions/glasshouse.yaml -f deploy/helm/editions/glasshouse-test.yaml \
+  -f /tmp/deploy-time.yaml \
   --set backend.image.tag=sha-<commit>-nonroot \
   --set frontend.image.tag=sha-<commit>-nonroot \
   [--set backend.builds.builderImage=ghcr.io/andrejk666/studio-web/studio-builder@sha256:<digest>] \

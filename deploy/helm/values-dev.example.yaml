@@ -126,18 +126,23 @@ backend:
   idpAdmin:
     baseUrl: "https://studio-dev.cfabric.org/auth"
   # Constructor Research DEV (ADR-0049). The client secret is the
-  # `research_client_secret` key of the studio-web-app Secret. The addresses
-  # are placeholders: the Research emulator below replaces this block while it
-  # is on, and the real stand's address is supplied at deploy time, not kept
-  # in this file.
+  # `research_client_secret` key of the studio-web-app Secret. The Research
+  # emulator below replaces this block while it is on. The stand's two
+  # addresses are not kept in this file: the deploy sets issuer and apiUrl
+  # from the Dev Environment's variables STUDIO_RESEARCH_ISSUER and
+  # STUDIO_RESEARCH_API_URL whenever they are set, and refuses to deploy with
+  # the emulator off and either one unset (deploy/helm/deploy-time-values.sh).
   research:
-    issuer: "https://dev.example.com/idp"
+    issuer: ""
     clientId: "constructor-studio"
     # The main host's callback first (the default), then the -poc host's:
     # each sign-in comes back to the host it started from. The IdP client
     # constructor-studio must allow both.
     redirectUri: "https://studio-dev.cfabric.org/connections/oauth/callback,https://studio-dev-poc.cfabric.org/connections/oauth/callback"
-    apiUrl: "https://dev.example.com/api/platform-account/v1"
+    apiUrl: ""
+  # The spec-quality detector service (backend.specQuality): the deploy sets
+  # its address from the Dev Environment's variable STUDIO_SPEC_QUALITY_URL
+  # and refuses to deploy without it (deploy/helm/deploy-time-values.sh).
   fileStorage:
     enabled: true
     s3:
@@ -196,7 +201,8 @@ ingress:
 # Constructor Research DEV is not reachable from this cluster yet (the
 # restricted gateway is still being agreed), so the Research emulator stands
 # in at https://studio-dev.cfabric.org/research-emulator and replaces
-# `backend.research` above. Turn it off once the gateway is up.
+# `backend.research` above. Turn it off once the gateway is up, with the Dev
+# Environment's STUDIO_RESEARCH_ISSUER and STUDIO_RESEARCH_API_URL set.
 researchEmulator:
   enabled: true
 

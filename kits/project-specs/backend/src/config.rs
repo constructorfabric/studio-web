@@ -7,7 +7,7 @@ use serde::Deserialize;
 /// forwarded request — it never reaches the browser. Every knob has an env
 /// override so wiring a deployment is a restart, not a config edit:
 ///
-///   STUDIO_SPEC_QUALITY_BASE_URL  — e.g. https://<host>.constructor.pro
+///   STUDIO_SPEC_QUALITY_BASE_URL  — e.g. https://spec-quality.example.com
 ///   STUDIO_SPEC_QUALITY_API_KEY   — the service's shared bearer secret
 ///
 /// Unconfigured is a valid state: the gear loads, logs that the upstream is
@@ -57,10 +57,11 @@ fn env_non_empty(name: &str) -> Option<String> {
 }
 
 impl SpecQualityConfig {
-    /// Effective base URL: env override beats YAML; trailing slash trimmed.
+    /// Effective base URL: env override beats YAML; whitespace and a
+    /// trailing slash trimmed. Empty means no upstream: the detectors are off.
     pub fn resolve_base_url(&self) -> String {
         env_non_empty(&self.base_url_env)
-            .unwrap_or_else(|| self.base_url.clone())
+            .unwrap_or_else(|| self.base_url.trim().to_string())
             .trim_end_matches('/')
             .to_string()
     }
@@ -156,6 +157,20 @@ mod tests {
         unsafe { std::env::set_var(&cfg.api_key_env, "  ") };
         assert_eq!(cfg.resolve_api_key(), None);
         unsafe { std::env::remove_var(&cfg.api_key_env) };
+    }
+
+    /// The configs read the address as `${STUDIO_SPEC_QUALITY_BASE_URL:-}`,
+    /// which is empty where a deployment sets none. Blank has to read as no
+    /// address, which turns the detectors off, rather than as a host to call.
+    #[test]
+    fn a_blank_address_is_no_address_from_either_source() {
+        let _guard = lock();
+        assert_eq!(config("  ", "", "blank_url_yaml").resolve_base_url(), "");
+
+        let cfg = config("", "", "blank_url_env");
+        unsafe { std::env::set_var(&cfg.base_url_env, " ") };
+        assert_eq!(cfg.resolve_base_url(), "");
+        unsafe { std::env::remove_var(&cfg.base_url_env) };
     }
 
     #[test]

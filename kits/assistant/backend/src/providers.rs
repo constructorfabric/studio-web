@@ -1351,7 +1351,7 @@ mod tests {
     fn gateways_join_the_defaults_in_their_order() {
         assert_eq!(with_gateways(default_providers(), &[]).len(), 2);
         let gateways = super::super::gateways::parse(
-            r#"[{"id": "token-factory", "baseUrl": "https://23.111.239.47/v1",
+            r#"[{"id": "token-factory", "baseUrl": "https://203.0.113.47/v1",
                  "model": "deepseek-v4.1-flash-1017", "insecureTls": true},
                 {"id": "acme-llm", "baseUrl": "https://llm.acme.example/v1"}]"#,
         );
@@ -1388,18 +1388,18 @@ mod tests {
     fn the_tls_exception_is_opt_in_and_limited_to_the_configured_address() {
         let mut provider = default_providers()[1].clone();
         provider.name = "token-factory".into();
-        provider.base_url = "https://23.111.239.47/v1/".into();
-        let staging = "https://23.111.239.47/v1/chat/completions";
+        provider.base_url = "https://203.0.113.47/v1/".into();
+        let staging = "https://203.0.113.47/v1/chat/completions";
         assert!(!provider.uses_insecure_tls(staging));
 
         provider.insecure_tls = true;
         assert!(provider.uses_insecure_tls(staging));
-        assert!(provider.uses_insecure_tls("https://23.111.239.47/v1/models"));
-        assert!(provider.uses_insecure_tls("https://23.111.239.47/v1/models?x=1"));
-        assert!(!provider.uses_insecure_tls("https://23.111.239.47/v1/other"));
-        assert!(!provider.uses_insecure_tls("https://23.111.239.47/v2/models"));
-        assert!(!provider.uses_insecure_tls("https://23.111.239.48/v1/models"));
-        assert!(!provider.uses_insecure_tls("https://23.111.239.47/v1x/models"));
+        assert!(provider.uses_insecure_tls("https://203.0.113.47/v1/models"));
+        assert!(provider.uses_insecure_tls("https://203.0.113.47/v1/models?x=1"));
+        assert!(!provider.uses_insecure_tls("https://203.0.113.47/v1/other"));
+        assert!(!provider.uses_insecure_tls("https://203.0.113.47/v2/models"));
+        assert!(!provider.uses_insecure_tls("https://203.0.113.48/v1/models"));
+        assert!(!provider.uses_insecure_tls("https://203.0.113.47/v1x/models"));
 
         // Another provider's address is not covered by this one's flag.
         provider.base_url = "https://llm.acme.example/v1".into();
@@ -1408,7 +1408,7 @@ mod tests {
         // The old name of the flag still reads.
         let old: ProviderConfig = serde_json::from_value(serde_json::json!({
             "name": "token-factory",
-            "base_url": "https://23.111.239.47/v1",
+            "base_url": "https://203.0.113.47/v1",
             "secret_ref": "token-factory-key",
             "key_header": "bearer",
             "allow_invalid_staging_certificate": true
@@ -1440,7 +1440,7 @@ mod tests {
     fn token_factory(model: Option<&str>) -> ProviderConfig {
         let entry = serde_json::json!([{
             "id": "token-factory",
-            "baseUrl": "https://23.111.239.47/v1",
+            "baseUrl": "https://203.0.113.47/v1",
             "model": model,
         }]);
         super::super::gateways::parse(&entry.to_string())
@@ -1513,7 +1513,7 @@ mod tests {
         assert_eq!(choice.provider.chat_path, "chat/completions");
         assert_eq!(
             choice.key.base_url(choice.provider),
-            "https://23.111.239.47/v1"
+            "https://203.0.113.47/v1"
         );
         assert_eq!(choice.key.chat_key_header(), &KeyHeader::Bearer);
 

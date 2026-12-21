@@ -179,7 +179,7 @@ its feature off with a clear message rather than breaking the stack.
 | Claude Code, Codex and the chat in IDE sessions | Nothing to set: each person adds their own key to their profile, or an owner connects one under Connections |
 | Secrets that survive a restart | `STUDIO_CREDSTORE_KEY` — generate once with `openssl rand -base64 32` and keep it; a new key makes stored values unreadable |
 | A private session image from GHCR | `STUDIO_REGISTRY_USER`, `STUDIO_REGISTRY_TOKEN` (a PAT with `read:packages`) |
-| Spec quality, Insight analytics | `STUDIO_SPEC_QUALITY_API_KEY`, `STUDIO_INSIGHT_API_KEY` |
+| Spec quality, Insight analytics | `STUDIO_SPEC_QUALITY_BASE_URL` and `STUDIO_SPEC_QUALITY_API_KEY`, `STUDIO_INSIGHT_API_KEY` |
 
 S3 file storage is not provisioned by Compose; test the S3 path on a
 Kubernetes environment ([`deploy/FILE_STORAGE_S3.md`](deploy/FILE_STORAGE_S3.md)).

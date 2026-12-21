@@ -62,12 +62,13 @@ logging:
 
 gears:
   # Wrapper over the external spec-quality detector service (bloat / purpose /
-  # leak / traceability). The service has its OWN bearer secret; it lives here
-  # (env STUDIO_SPEC_QUALITY_API_KEY) and never reaches the browser. Unset key
-  # = analysis calls 500 with a clear message; the backend still boots.
+  # leak / traceability). Its address comes from STUDIO_SPEC_QUALITY_BASE_URL
+  # and its OWN bearer secret from STUDIO_SPEC_QUALITY_API_KEY, which never
+  # reaches the browser. Either unset = the detectors are off: the backend
+  # logs so and still boots, and analysis calls 500 with a clear message.
   studio-spec-quality:
     config:
-      base_url: "https://349ddd50986c491c844d92fdaefcadfe.constructor.pro"
+      base_url: "${STUDIO_SPEC_QUALITY_BASE_URL:-}"
       api_key_env: "STUDIO_SPEC_QUALITY_API_KEY"
 
   api-gateway:

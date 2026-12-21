@@ -575,19 +575,42 @@ jobs:
           bash scripts/check-keycloak-build-options.sh static "$RUNNER_TEMP/keycloak.yaml"
 
       # Every environment x edition the deploy offers renders, names its
-      # edition, and holds no DaemonSet (the deployer cannot create one).
+      # edition, and holds no DaemonSet (the deployer cannot create one). With
+      # its deploy-time values (deploy/helm/deploy-time-values.sh), as the
+      # deploy renders it: documentation addresses (RFC 5737) stand in for the
+      # Environments' own, and each refuses to go on without what it needs.
       - name: Render each environment and edition
+        env:
+          STUDIO_SPEC_QUALITY_URL: https://192.0.2.10
+          STUDIO_TOKEN_FACTORY_URL: https://198.51.100.10/v1
+          STUDIO_RESEARCH_ISSUER: https://203.0.113.10/idp
+          STUDIO_RESEARCH_API_URL: https://203.0.113.10/api/platform-account/v1
         run: |
           set -euo pipefail
+          deploy_time="$RUNNER_TEMP/deploy-time-values.yaml"
+          refuses_without() {
+            if env "$1=" bash deploy/helm/deploy-time-values.sh "$env" "$edition" >/dev/null 2>&1; then
+              echo "$env/$edition: deploy-time-values.sh went on without $1" >&2; exit 1
+            fi
+          }
           for env in dev test; do
             for edition in studio glasshouse; do
               mapfile -t args < <(bash deploy/helm/edition-values.sh "$env" "$edition")
-              out=$(helm template guard deploy/helm/studio-web "${args[@]}" \
+              bash deploy/helm/deploy-time-values.sh "$env" "$edition" > "$deploy_time"
+              out=$(helm template guard deploy/helm/studio-web "${args[@]}" -f "$deploy_time" \
                 --set-string backend.image.tag=t --set-string frontend.image.tag=t)
               grep -A1 -- '- name: STUDIO_EDITION$' <<<"$out" | grep -q "value: \"$edition\"" || {
                 echo "$env/$edition: the rendered STUDIO_EDITION is not $edition" >&2; exit 1; }
               if grep -q '^kind: DaemonSet' <<<"$out"; then
                 echo "$env/$edition renders a DaemonSet" >&2; exit 1
+              fi
+              grep -A1 -- '- name: STUDIO_SPEC_QUALITY_BASE_URL$' <<<"$out" | grep -q "value: \"$STUDIO_SPEC_QUALITY_URL\"" || {
+                echo "$env/$edition: the spec-quality address did not reach the backend" >&2; exit 1; }
+              refuses_without STUDIO_SPEC_QUALITY_URL
+              if [ "$env/$edition" = test/glasshouse ]; then
+                grep -A1 -- '- name: STUDIO_LLM_GATEWAYS$' <<<"$out" | grep -qF "$STUDIO_TOKEN_FACTORY_URL" || {
+                  echo "$env/$edition: the Token Factory address did not reach the backend" >&2; exit 1; }
+                refuses_without STUDIO_TOKEN_FACTORY_URL
               fi
               echo "ok  $env/$edition"
             done
@@ -1666,6 +1689,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      # First, before the source, the images or the cluster: the addresses
+      # this environment takes from its GitHub Environment rather than from
+      # the repository (deploy/helm/deploy-time-values.sh, which says what
+      # each environment and edition needs; docs/deploy/editions.md). Each is
+      # the Environment's secret of that name, else its variable. A
+      # variable's value shows in this step's log header (a secret's does
+      # not); it is masked from here on. A missing one stops the deploy here,
+      # named, and the values reach Helm as a file, never on a printed line.
+      - name: Deploy-time values
+        shell: bash
+        env:
+          DEPLOY_ENV: ${{ github.event.inputs.environment }}
+          STUDIO_SPEC_QUALITY_URL: ${{ secrets.STUDIO_SPEC_QUALITY_URL || vars.STUDIO_SPEC_QUALITY_URL }}
+          STUDIO_TOKEN_FACTORY_URL: ${{ secrets.STUDIO_TOKEN_FACTORY_URL || vars.STUDIO_TOKEN_FACTORY_URL }}
+          STUDIO_RESEARCH_ISSUER: ${{ secrets.STUDIO_RESEARCH_ISSUER || vars.STUDIO_RESEARCH_ISSUER }}
+          STUDIO_RESEARCH_API_URL: ${{ secrets.STUDIO_RESEARCH_API_URL || vars.STUDIO_RESEARCH_API_URL }}
+        run: |
+          set -euo pipefail
+          for name in STUDIO_SPEC_QUALITY_URL STUDIO_TOKEN_FACTORY_URL STUDIO_RESEARCH_ISSUER STUDIO_RESEARCH_API_URL; do
+            value="$(printf '%s' "${!name}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
+          file="$RUNNER_TEMP/deploy-time-values.yaml"
+          bash deploy/helm/deploy-time-values.sh "$DEPLOY_ENV" "$EDITION" > "$file"
+          echo "DEPLOY_TIME_VALUES=$file" >> "$GITHUB_ENV"
+
       - name: Resolve source and validate target
         id: target
         shell: bash
@@ -2035,6 +2084,7 @@ jobs:
           args_file="$RUNNER_TEMP/helm-args"
           echo "HELM_ARGS_FILE=$args_file" >> "$GITHUB_ENV"
           bash deploy/helm/edition-values.sh "${{ github.event.inputs.environment }}" "$EDITION" > "$args_file"
+          printf -- '-f\n%s\n' "$DEPLOY_TIME_VALUES" >> "$args_file"
           set_string() { printf -- '--set-string\n%s\n' "$1" >> "$args_file"; }
           set_string "backend.image.tag=${{ steps.versions.outputs.backend_tag }}"
           set_string "backend.fileStorage.image.tag=${{ steps.versions.outputs.backend_tag }}"
@@ -2419,6 +2469,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      # First, before the source, the images or the cluster: the addresses
+      # this environment takes from its GitHub Environment rather than from
+      # the repository (deploy/helm/deploy-time-values.sh, which says what
+      # each environment and edition needs; docs/deploy/editions.md). Each is
+      # the Environment's secret of that name, else its variable. A
+      # variable's value shows in this step's log header (a secret's does
+      # not); it is masked from here on. A missing one stops the deploy here,
+      # named, and the values reach Helm as a file, never on a printed line.
+      - name: Deploy-time values
+        shell: bash
+        env:
+          DEPLOY_ENV: ${{ github.event.inputs.environment }}
+          STUDIO_SPEC_QUALITY_URL: ${{ secrets.STUDIO_SPEC_QUALITY_URL || vars.STUDIO_SPEC_QUALITY_URL }}
+          STUDIO_TOKEN_FACTORY_URL: ${{ secrets.STUDIO_TOKEN_FACTORY_URL || vars.STUDIO_TOKEN_FACTORY_URL }}
+          STUDIO_RESEARCH_ISSUER: ${{ secrets.STUDIO_RESEARCH_ISSUER || vars.STUDIO_RESEARCH_ISSUER }}
+          STUDIO_RESEARCH_API_URL: ${{ secrets.STUDIO_RESEARCH_API_URL || vars.STUDIO_RESEARCH_API_URL }}
+        run: |
+          set -euo pipefail
+          for name in STUDIO_SPEC_QUALITY_URL STUDIO_TOKEN_FACTORY_URL STUDIO_RESEARCH_ISSUER STUDIO_RESEARCH_API_URL; do
+            value="$(printf '%s' "${!name}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            if [ -n "$value" ]; then echo "::add-mask::$value"; fi
+          done
+          file="$RUNNER_TEMP/deploy-time-values.yaml"
+          bash deploy/helm/deploy-time-values.sh "$DEPLOY_ENV" "$EDITION" > "$file"
+          echo "DEPLOY_TIME_VALUES=$file" >> "$GITHUB_ENV"
+
       - name: Validate the infrastructure release
         id: target
         env:
@@ -2563,6 +2639,7 @@ jobs:
           args_file="$RUNNER_TEMP/helm-args"
           echo "HELM_ARGS_FILE=$args_file" >> "$GITHUB_ENV"
           bash deploy/helm/edition-values.sh "${{ github.event.inputs.environment }}" "$EDITION" > "$args_file"
+          printf -- '-f\n%s\n' "$DEPLOY_TIME_VALUES" >> "$args_file"
           set_string() { printf -- '--set-string\n%s\n' "$1" >> "$args_file"; }
           set_string "backend.image.tag=$backend_tag"
           set_string "backend.builds.builderImage=$builder_image"

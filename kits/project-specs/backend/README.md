@@ -20,8 +20,11 @@ This README is what you need to work in the directory.
   named by `base_url_env`, default `STUDIO_SPEC_QUALITY_BASE_URL`, which wins)
   and the key (a literal `api_key`, which wins, or the variable named by
   `api_key_env`, default `STUDIO_SPEC_QUALITY_API_KEY`). Prefer the variable:
-  the key does not belong in a config file. Without both, the gear still
-  loads and every analysis call answers a 500 saying what to set.
+  the key does not belong in a config file. The profiles in
+  `studio-backend/config/` name no address of their own (`base_url:
+  "${STUDIO_SPEC_QUALITY_BASE_URL:-}"`). Without both, the detectors are off:
+  the gear still loads, logs which one is missing, and every analysis call
+  answers a 500 saying what to set.
 - Task types `spec_quality.analyze` and `spec_quality.analyze_batch` run on
   [`tasks`](../../../studio-backend/src/tasks) and announce every transition on
   [`studio_events`](../../../studio-backend/src/studio_events); follow them as

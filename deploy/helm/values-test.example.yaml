@@ -76,6 +76,9 @@ backend:
     existingConfigMap: ""
   idpAdmin:
     baseUrl: "https://studio-test.cfabric.org/auth"
+  # The spec-quality detector service (backend.specQuality): the deploy sets
+  # its address from the Test Environment's variable STUDIO_SPEC_QUALITY_URL
+  # and refuses to deploy without it (deploy/helm/deploy-time-values.sh).
   fileStorage:
     enabled: true
     s3:
