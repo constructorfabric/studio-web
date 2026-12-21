@@ -385,16 +385,17 @@ pub struct Call {
 
 impl Call {
     /// A call `ctx` makes, recorded by `recorder`: the caller acting in the
-    /// workspace the request named ([`Providers::reach_named`]).
+    /// workspace the request named, as the core's proof of it carries it
+    /// ([`Providers::reach_named`]), or the caller at home. The record goes to
+    /// `recorder`'s tenant: the one proven, never a tenant the request named.
     fn new(
         ctx: &SecurityContext,
         recorder: &SecurityContext,
-        workspace: Option<Uuid>,
         provider: &str,
         key: &ProviderKey,
         usage: &Usage,
     ) -> Self {
-        let tenant = workspace.unwrap_or_else(|| ctx.subject_tenant_id());
+        let tenant = recorder.subject_tenant_id();
         Self {
             usage: usage.clone(),
             ctx: recorder.clone(),
@@ -770,8 +771,7 @@ impl Providers {
             .unwrap_or(reqwest::Method::POST);
         let mut upstream = self.client_for(config, &url).request(method, url);
         // A read (a model list, a batch's state) costs nothing to meter.
-        let call =
-            posted.then(|| Call::new(ctx, &recorder, workspace, provider, &key, &self.usage));
+        let call = posted.then(|| Call::new(ctx, &recorder, provider, &key, &self.usage));
         for (name, value) in upstream_headers(&parts.headers, key.key_header(config), &key.value) {
             upstream = upstream.header(name.as_str(), value);
         }
@@ -979,14 +979,7 @@ impl Providers {
             );
         };
         let provider = choice.provider.name.as_str();
-        let mut call = Call::new(
-            ctx,
-            &recorder,
-            workspace,
-            provider,
-            &choice.key,
-            &self.usage,
-        );
+        let mut call = Call::new(ctx, &recorder, provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
         let url = upstream_url(
             choice.key.base_url(choice.provider),
@@ -1140,7 +1133,7 @@ impl Providers {
         choice: ChatChoice<'_>,
     ) -> Result<Completion, CompletionError> {
         let provider = choice.provider.name.clone();
-        let mut call = Call::new(ctx, ctx, None, &provider, &choice.key, &self.usage);
+        let mut call = Call::new(ctx, ctx, &provider, &choice.key, &self.usage);
         call.model = Some(choice.model.clone());
         let url = upstream_url(
             choice.key.base_url(choice.provider),

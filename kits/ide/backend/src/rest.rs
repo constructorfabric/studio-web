@@ -227,6 +227,9 @@ pub struct AgentGuard {
     /// nobody can be shown to hold one, and asking is refused.
     pub authority: Option<Arc<dyn studio_kit_ports::org::OrgAuthority>>,
     pub audit: Option<studio_kit_ports::audit::Audit>,
+    /// Where the core's check is (`reach::TenantReach`): the project a
+    /// question is noted in is the one it proves the caller reaches.
+    pub hub: Arc<toolkit::client_hub::ClientHub>,
 }
 
 /// Somebody asked a session's agent: noted, never the question (ADR-0092
@@ -333,9 +336,16 @@ async fn start_agent_run(
         .await?;
     // Who asked, where, and how: never the question, which may quote code.
     if let Some(audit) = &guard.audit {
+        // Noted in the project the core proves the caller reaches, not in the
+        // one the request names; failing that, in the caller's own tenant.
+        let tenant = match studio_kit_ports::reach::reach(&guard.hub, &ctx, query.project_id).await
+        {
+            Ok(project) => project.tenant(),
+            Err(_) => ctx.subject_tenant_id(),
+        };
         let event = agent_asked(
             &ctx,
-            query.project_id,
+            tenant,
             &run.run_id,
             sandbox,
             request.thread_id.as_deref(),
@@ -350,13 +360,13 @@ async fn start_agent_run(
 /// the question, which may quote code.
 fn agent_asked(
     ctx: &SecurityContext,
-    project: Uuid,
+    tenant: Uuid,
     run_id: &str,
     sandbox: &str,
     thread_id: Option<&str>,
     prompt_chars: usize,
 ) -> studio_kit_ports::audit::AuditEvent {
-    studio_kit_ports::audit::AuditEvent::new(ctx, project, "studio-theia", IDE_AGENT_ASKED)
+    studio_kit_ports::audit::AuditEvent::new(ctx, tenant, "studio-theia", IDE_AGENT_ASKED)
         .on(run_id)
         .with(serde_json::json!({
             "sandbox": sandbox,
@@ -1017,6 +1027,7 @@ mod tests {
         AgentGuard {
             authority,
             audit: None,
+            hub: Arc::new(toolkit::client_hub::ClientHub::new()),
         }
     }
 
