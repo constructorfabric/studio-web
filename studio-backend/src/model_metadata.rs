@@ -1243,28 +1243,9 @@ impl crate::model_sweep::TenantMover for ModelMetadata {
     }
 }
 
-/// Whether `gear` keeps `kind` of its data in the domain model: its
-/// `storage.<kind>` setting, `model` unless it names another store.
-pub fn keeps_in_model(ctx: &toolkit::GearCtx, gear: &str, kind: &str) -> bool {
-    let store = ctx
-        .config_or_default::<AnyStorage>()
-        .ok()
-        .and_then(|c| {
-            c.storage
-                .get(kind)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "model".to_owned());
-    crate::data_places::note(gear, kind, &store);
-    store == "model"
-}
-
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-struct AnyStorage {
-    storage: Map<String, Value>,
-}
+// Whether a gear keeps a kind of its data in the domain model is the
+// records port's `keeps_in_model` (`studio_kit_ports::records`), which notes
+// it with `data_places` as this module did.
 
 /// The gear's `storage.metadata` setting.
 pub fn storage_of(ctx: &toolkit::GearCtx) -> MetadataStorage {

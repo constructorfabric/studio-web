@@ -10,10 +10,10 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
 use crate::connectors::sdk::ownership::{
     Holders, NotOwned, Ownership, PLATFORM_ROOT_TENANT, Tree, connection_is_owned,
 };
+use studio_kit_ports::catalog_graph::MemorySink;
 
 const ROOT: Uuid = PLATFORM_ROOT_TENANT;
 const ORG: Uuid = Uuid::from_u128(0x0a6);

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
+use studio_kit_ports::catalog_graph::MemorySink;
 
 /// A 1x1 PNG.
 const PNG: &str =

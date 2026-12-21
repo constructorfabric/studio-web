@@ -283,8 +283,8 @@ Every IDE capability is hung on a published Theia contribution point so Theia ca
 | Document type, Stage, Capability | The document catalogue | [`documents/migrations.rs`](../../studio-backend/src/documents/migrations.rs) |
 | Document, Analysis, Binding | Authored documents, their quality verdicts, and repository files bound to types | [`documents/migrations.rs`](../../studio-backend/src/documents/migrations.rs) |
 | Artifact node | Issue, pull request, commit, comment, file or author as `gts.cf.studio.artifact.*` | [`studio-backend/gts/artifact/`](../../studio-backend/gts/artifact/) |
-| Gear, Crate version | Catalogue nodes joined by `has_version` | [`catalog_graph/gts.rs`](../../studio-backend/src/catalog_graph/gts.rs) |
-| Project gear repository, Project product | What a project builds: its gear repository and the product composed from gears, in the same graph | [`catalog_graph/gts.rs`](../../studio-backend/src/catalog_graph/gts.rs) |
+| Gear, Crate version | Catalogue nodes joined by `has_version` | [`catalog_graph/gts.rs`](../../studio-backend/crates/studio-kit-ports/src/catalog_graph/gts.rs) |
+| Project gear repository, Project product | What a project builds: its gear repository and the product composed from gears, in the same graph | [`catalog_graph/gts.rs`](../../studio-backend/crates/studio-kit-ports/src/catalog_graph/gts.rs) |
 | Model, Object type | The domain model in the graph | [`domain_model/`](../../studio-backend/src/domain_model/) |
 | Kit installation | A project's desired kit and its materializations | [`kit_registry/`](../../studio-backend/src/kit_registry/) |
 | Run, Schedule, Event | Background work, its timing and its announcements | [`tasks/`](../../studio-backend/src/tasks/), [`scheduler/`](../../studio-backend/src/scheduler/), [`studio_events/`](../../studio-backend/src/studio_events/) |

@@ -84,5 +84,6 @@ toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" 
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 tracing = "0.1"
 utoipa = "5"
-# v7: an audit event's id, which sorts by time (ADR-0092 D3).
-uuid = { version = "1", features = ["serde", "v4", "v7"] }
+# v7: an audit event's id, which sorts by time (ADR-0092 D3); v5: a
+# catalogue node's deterministic instance id (`catalog_graph::gts`).
+uuid = { version = "1", features = ["serde", "v4", "v5", "v7"] }

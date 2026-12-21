@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
 use crate::components_catalog::project_gears::LocalGear;
 use crate::components_catalog::registry::{RepoRead, STATES, Walk, plan};
+use studio_kit_ports::catalog_graph::MemorySink;
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const P1: Uuid = Uuid::from_u128(0x101);

@@ -14,11 +14,17 @@ Their designs list the node types:
 
 ## The files
 
-- `gts.rs` — type ids, deterministic instance ids (uuid5 in the catalogue's own
-  namespace), the node and edge shapes, and the schemas each gear registers.
-- `sink.rs` — `CatalogSink` and its two implementations: `GraphSink` over
-  graph-storage (`graph` feature) and `MemorySink` without it.
-  `build_sink(hub, gear)` picks one; each gear builds its own.
+- The vocabulary and the contract are the catalogue-graph port's
+  (`studio_kit_ports::catalog_graph`, ADR-0079 Amendment 3): `gts` (type ids,
+  deterministic instance ids in the catalogue's own uuid5 namespace, the node
+  and edge shapes, and the schemas each gear registers), `CatalogSink`, the
+  in-memory `MemorySink` and `HeldNodeTypes`. A gear asks for its store with
+  the port's `store(hub, gear, StoreChoice)`.
+- `mod.rs` — the core's answer to `store`: the graph store under the model's,
+  registered with the start-up sweep.
+- `sink.rs` — `GraphSink` over graph-storage (`graph` feature), or a
+  `MemorySink` without it.
+- `model_sink.rs` — `ModelSink`, the catalogue kept as domain objects.
 
 ## Working here
 

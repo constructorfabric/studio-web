@@ -182,7 +182,7 @@ fn acting_in(tenant: Uuid) -> toolkit_security::SecurityContext {
 async fn one_project_has_one_description_whichever_tenant_asks() {
     use crate::product::service::ProductService;
     let service = ProductService::new(
-        Arc::new(crate::catalog_graph::MemorySink::default()),
+        Arc::new(studio_kit_ports::catalog_graph::MemorySink::default()),
         crate::connectors::sdk::Connectors::new(Arc::new(toolkit::client_hub::ClientHub::new())),
     );
     service.set_descriptions(store().await);

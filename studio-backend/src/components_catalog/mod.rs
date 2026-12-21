@@ -30,8 +30,8 @@ inventory::submit! {
 /// This gear's documents as the inventory records them: the catalogue
 /// graph's, in both registries.
 fn inventory_entries() -> Vec<serde_json::Value> {
-    use crate::catalog_graph::gts;
     use crate::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
+    use studio_kit_ports::catalog_graph::gts;
     let gear = "studio-components-catalog";
     let mut out: Vec<serde_json::Value> = gts::type_schemas()
         .into_iter()
@@ -119,7 +119,7 @@ pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
 }
 
 /// The catalogue's node vocabulary lives beside the store it is written to.
-pub(crate) use crate::catalog_graph::gts;
+pub(crate) use studio_kit_ports::catalog_graph::gts;
 
 use std::sync::Arc;
 
@@ -197,29 +197,20 @@ impl RestApiCapability for StudioComponentsCatalogGear {
             .unwrap_or_else(|| DEFAULT_KEYWORD.to_string());
         info!(keyword = %keyword, "studio-components-catalog: cataloguing crates.io keyword");
 
-        let mut sink = crate::catalog_graph::build_sink_own_tenant(
-            ctx.client_hub().as_ref(),
+        // One catalogue per tenant, as domain objects or in the graph store
+        // (ADR-0066 §8a, `storage.catalog`): the catalogue-graph port.
+        let sink = studio_kit_ports::catalog_graph::store(
+            ctx.client_hub(),
             "studio-components-catalog",
-        );
-        // The catalogue as domain objects (ADR-0066 §8a, `storage.catalog`).
-        let held = Arc::new(
-            if crate::model_metadata::keeps_in_model(ctx, "studio-components-catalog", "catalog") {
-                crate::catalog_graph::ModelSink::new(
-                    sink,
-                    ctx.client_hub(),
+            studio_kit_ports::catalog_graph::StoreChoice {
+                own_tenant: true,
+                in_model: studio_kit_ports::records::keeps_in_model(
+                    ctx,
                     "studio-components-catalog",
-                )
-            } else {
-                // Kept in the graph store: what the model holds moves back.
-                crate::catalog_graph::ModelSink::returning(
-                    sink,
-                    ctx.client_hub(),
-                    "studio-components-catalog",
-                )
+                    "catalog",
+                ),
             },
         );
-        crate::model_sweep::register(held.clone());
-        sink = held;
         // The one connector service, resolved when a sync needs it: without a
         // GitHub connector the catalogue is crates.io only.
         let connectors = Some(crate::connectors::sdk::Connectors::new(ctx.client_hub()));

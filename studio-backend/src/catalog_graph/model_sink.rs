@@ -29,12 +29,11 @@ use toolkit_security::SecurityContext;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use super::gts::{self as cgts, GtsEdge, GtsNode};
-use super::sink::{CatalogNodeView, CatalogSink, GraphNodeType};
 use crate::domain_model::port::{DomainObjects, OwnedObject, TypeNeed};
-
-/// A catalogue node type, the model type it becomes, and how it is named.
-pub(crate) type ModelEntity = (&'static str, &'static str, &'static str, &'static str);
+use studio_kit_ports::catalog_graph::gts::{self as cgts, GtsEdge, GtsNode};
+use studio_kit_ports::catalog_graph::{
+    CatalogNodeView, CatalogSink, GraphNodeType, HeldNodeTypes, ModelEntity,
+};
 
 /// Each catalogue node type the catalogue itself writes, the model type it
 /// becomes, and how it is named. A kit's gear that writes node types of its
@@ -173,19 +172,6 @@ fn type_of_entity(entity: &str) -> Option<&'static str> {
 fn object_id(instance_id: &str) -> String {
     format!("cat-{instance_id}")
 }
-
-/// Node types of the catalogue graph a gear other than the catalogue writes,
-/// registered by that gear (`studio-product` its two, ADR-0079 §4): the
-/// catalogue writes every type no gear registers.
-pub(crate) struct HeldNodeTypes {
-    pub gear: &'static str,
-    pub type_ids: &'static [&'static str],
-    /// The model types they become, named by the gear that writes them, so
-    /// the core names no kit's type.
-    pub entities: &'static [ModelEntity],
-}
-
-inventory::collect!(HeldNodeTypes);
 
 /// Every catalogue node type and its model type: the catalogue's own, then
 /// those the running kits' gears register.

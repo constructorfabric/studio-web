@@ -94,6 +94,15 @@ additions:
   (`ensure_types`, `read`, `mark_computing`, `store`); the core answers
   `DerivedViews` once (`DerivedViewsCore`, `inventory`). With no core linked,
   `register` and `request` refuse and `store` is `None`.
+- `catalog_graph`: the catalogue-graph port. Its vocabulary `gts` (type ids,
+  instance ids, nodes and edges, schemas), the store's contract
+  `CatalogSink` with `CatalogNodeView` and `GraphNodeType`, the in-memory
+  `MemorySink`, and `HeldNodeTypes` with `ModelEntity`, moved from the
+  core's `catalog_graph` (which keeps the graph-storage and model stores);
+  `store(hub, gear, StoreChoice)`, the store a gear keeps its nodes in,
+  registered with the start-up sweep, answered by the core
+  (`CatalogStoresCore`, `inventory`) and a `MemorySink` with no core linked.
+  The crate now uses `uuid`'s `v5`.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):

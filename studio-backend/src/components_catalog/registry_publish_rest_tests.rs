@@ -6,8 +6,8 @@ use std::sync::Arc;
 use axum::response::IntoResponse;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
 use crate::components_catalog::registry::{EntryRecord, STATE_PUBLISHED, STATE_REGISTERED};
+use studio_kit_ports::catalog_graph::MemorySink;
 use studio_kit_ports::models::{
     Completion, CompletionError, CompletionRequest, ModelInfo, ModelProviders,
 };

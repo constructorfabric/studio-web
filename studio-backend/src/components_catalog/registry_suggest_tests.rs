@@ -7,9 +7,9 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
 use crate::components_catalog::project_gears::LocalGear;
 use crate::components_catalog::registry::{RepoRead, STATE_DECLARED, Walk, plan};
+use studio_kit_ports::catalog_graph::MemorySink;
 use studio_kit_ports::models::{Completion, ModelInfo};
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);

@@ -50,18 +50,18 @@ inventory::submit! {
 // The catalogue graph's node types this gear writes, and the catalogue
 // does not.
 inventory::submit! {
-    crate::catalog_graph::HeldNodeTypes {
+    studio_kit_ports::catalog_graph::HeldNodeTypes {
         gear: "studio-product",
-        type_ids: &crate::catalog_graph::gts::PRODUCT_NODE_TYPES,
+        type_ids: &studio_kit_ports::catalog_graph::gts::PRODUCT_NODE_TYPES,
         entities: &[
             (
-                crate::catalog_graph::gts::PROJECT_GEAR_REPO_TYPE,
+                studio_kit_ports::catalog_graph::gts::PROJECT_GEAR_REPO_TYPE,
                 "project-gear-repository",
                 "Project Gear Repository",
                 "Where a project's gears live and new ones are written.",
             ),
             (
-                crate::catalog_graph::gts::PROJECT_PRODUCT_TYPE,
+                studio_kit_ports::catalog_graph::gts::PROJECT_PRODUCT_TYPE,
                 "project-product",
                 "Project Product",
                 "The product a project composes out of gears, and what the engine said of it.",
@@ -73,7 +73,7 @@ inventory::submit! {
 /// This gear's documents as the inventory records them.
 fn inventory_entries() -> Vec<serde_json::Value> {
     use crate::gts_inventory::{BOOT_FAILS, TYPES_REGISTRY, entry};
-    crate::catalog_graph::gts::product_type_schemas()
+    studio_kit_ports::catalog_graph::gts::product_type_schemas()
         .into_iter()
         .map(|s| entry(TYPES_REGISTRY, "studio-product", BOOT_FAILS, s))
         .collect()
@@ -211,7 +211,7 @@ impl Gear for StudioProductGear {
         let _ = explanations::STORAGE.set(storage);
         let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
         let results = registry
-            .register(crate::catalog_graph::gts::product_type_schemas())
+            .register(studio_kit_ports::catalog_graph::gts::product_type_schemas())
             .await?;
         RegisterResult::ensure_all_ok(&results)?;
 
@@ -253,19 +253,21 @@ impl RestApiCapability for StudioProductGear {
         if !crate::composition::gear_on(Self::MODULE_NAME) {
             return Ok(studio_kit_ports::gate::gate_api(router));
         }
-        let mut sink = crate::catalog_graph::build_sink(&ctx.client_hub(), "studio-product");
-        // A project's gear repository and product as domain objects (ADR-0066
-        // §8a, `storage.catalog`).
-        let held = Arc::new(
-            if crate::model_metadata::keeps_in_model(ctx, "studio-product", "catalog") {
-                crate::catalog_graph::ModelSink::new(sink, ctx.client_hub(), "studio-product")
-            } else {
-                // Kept in the graph store: what the model holds moves back.
-                crate::catalog_graph::ModelSink::returning(sink, ctx.client_hub(), "studio-product")
+        // A project's gear repository and product, as domain objects or in
+        // the graph store (ADR-0066 §8a, `storage.catalog`): the
+        // catalogue-graph port.
+        let sink = studio_kit_ports::catalog_graph::store(
+            ctx.client_hub(),
+            "studio-product",
+            studio_kit_ports::catalog_graph::StoreChoice {
+                own_tenant: false,
+                in_model: studio_kit_ports::records::keeps_in_model(
+                    ctx,
+                    "studio-product",
+                    "catalog",
+                ),
             },
         );
-        crate::model_sweep::register(held.clone());
-        sink = held;
         let connectors = crate::connectors::sdk::Connectors::new(ctx.client_hub());
         let service = Arc::new(ProductService::new(sink, connectors));
         // A project's repository is read from the server's checkout, which

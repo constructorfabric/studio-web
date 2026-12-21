@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
 use crate::components_catalog::project_gears::LocalGear;
 use crate::components_catalog::registry::{
     GearRepository, OccurrenceRecord, Owner, RepoRead, STATE_DEPRECATED, STATE_EXTRACTED, Walk,
@@ -16,6 +15,7 @@ use crate::components_catalog::registry::{
 };
 use crate::components_catalog::registry_decisions::apply;
 use crate::product::port::DeclarationWritten;
+use studio_kit_ports::catalog_graph::MemorySink;
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const P1: Uuid = Uuid::from_u128(0x101);

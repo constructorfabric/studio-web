@@ -8,9 +8,9 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
 use crate::components_catalog::gts;
 use crate::components_catalog::service::CatalogService;
+use studio_kit_ports::catalog_graph::MemorySink;
 
 const ORG: Uuid = Uuid::from_u128(0x0c31);
 

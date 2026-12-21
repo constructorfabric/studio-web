@@ -27,12 +27,12 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::port::RepositoryTarget;
-use crate::catalog_graph::CatalogSink;
-use crate::catalog_graph::gts::{self, GtsNode};
 use crate::connectors::sdk::ownership::Ownership;
 use crate::connectors::sdk::{
     ConnectorService, Connectors, CreatedRepository, Repository, create_repository,
 };
+use studio_kit_ports::catalog_graph::CatalogSink;
+use studio_kit_ports::catalog_graph::gts::{self, GtsNode};
 
 /// Which repository "Create a gear" writes into, in the order it is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1082,7 +1082,7 @@ mod latest_record_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog_graph::MemorySink;
+    use studio_kit_ports::catalog_graph::MemorySink;
 
     fn target(repo: &str) -> RepositoryTarget {
         RepositoryTarget {

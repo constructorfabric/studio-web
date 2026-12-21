@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
 use crate::components_catalog::project_gears::LocalGear;
 use crate::components_catalog::registry::{
     EntryRecord, Owner, RepoRead, STATE_DECLARED, Walk, plan, records,
 };
 use crate::components_catalog::tiers::PLATFORM_TENANT;
 use crate::product::port::DeclarationWritten;
+use studio_kit_ports::catalog_graph::MemorySink;
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const P1: Uuid = Uuid::from_u128(0x101);

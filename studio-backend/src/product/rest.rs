@@ -23,8 +23,8 @@ use uuid::Uuid;
 
 use super::gearbox::{GearRoot, Gearbox, PROFILES, PreviewInput, Scope};
 use super::service::ProductService;
-use crate::catalog_graph::gts::GtsNode;
 use crate::org_scope::OrgCtx;
+use studio_kit_ports::catalog_graph::gts::GtsNode;
 
 #[path = "explanations_rest.rs"]
 mod explanations_rest;
@@ -1267,7 +1267,7 @@ pub(crate) fn from_product_file(
             "commit": file.commit,
         }),
     );
-    crate::catalog_graph::gts::project_product_node(project_id, Value::Object(value))
+    studio_kit_ports::catalog_graph::gts::project_product_node(project_id, Value::Object(value))
 }
 
 async fn save_project_product(
@@ -3358,8 +3358,8 @@ mod tests {
 mod product_file_tests {
     use super::super::gearbox::ProjectFile;
     use super::{EDITED_OVER, from_product_file};
-    use crate::catalog_graph::gts::project_product_node;
     use serde_json::json;
+    use studio_kit_ports::catalog_graph::gts::project_product_node;
 
     fn file(commit: &str) -> ProjectFile {
         ProjectFile {

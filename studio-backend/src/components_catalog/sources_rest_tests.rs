@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::response::IntoResponse;
 
 use super::*;
-use crate::catalog_graph::MemorySink;
+use studio_kit_ports::catalog_graph::MemorySink;
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const ROOT: Uuid = super::super::tiers::PLATFORM_TENANT;

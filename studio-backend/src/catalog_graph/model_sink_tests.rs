@@ -9,10 +9,10 @@ use serde_json::json;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::gts::{self as cgts, GtsEdge, GtsNode};
 use super::model_sink::ModelSink;
-use super::sink::{CatalogSink, MemorySink};
 use crate::domain_model::port::{DomainObjects, in_memory};
+use studio_kit_ports::catalog_graph::gts::{self as cgts, GtsEdge, GtsNode};
+use studio_kit_ports::catalog_graph::{CatalogSink, MemorySink};
 
 fn ctx(tenant: Uuid) -> SecurityContext {
     SecurityContext::builder()

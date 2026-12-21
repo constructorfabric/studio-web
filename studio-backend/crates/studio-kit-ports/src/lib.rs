@@ -18,6 +18,11 @@
 //! - [`claims`]: the core's check of a kit's claimed write routes
 //!   ([`claims::RouteClaims`]), and whether a kit applies where a call acts
 //!   ([`claims::KitGate`]);
+//! - [`catalog_graph`]: the catalogue-graph port -- the vocabulary of
+//!   catalogue nodes ([`catalog_graph::gts`]), the store's contract
+//!   ([`catalog_graph::CatalogSink`]), the node types a gear other than the
+//!   catalogue writes ([`catalog_graph::HeldNodeTypes`]) and the store a gear
+//!   keeps its nodes in ([`catalog_graph::store`]), the core's;
 //! - [`catalogue`]: the catalogue port -- the components a specification is
 //!   matched against and a project's code ([`catalogue::ComponentCatalog`]),
 //!   and the rule that says which source answers a component's field
@@ -189,6 +194,7 @@ pub mod access;
 pub mod artifacts;
 pub mod audit;
 pub mod builds;
+pub mod catalog_graph;
 pub mod catalogue;
 pub mod checkout;
 pub mod claims;

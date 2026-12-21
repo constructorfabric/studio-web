@@ -31,9 +31,9 @@ use crate::tasks::sdk::SyncReporter;
 /// ~1 request/second. One gear = one detail call, so this paces the whole sync.
 const THROTTLE: Duration = Duration::from_millis(250);
 
-pub(crate) use crate::catalog_graph::{CatalogNodeView, CatalogSink};
+pub(crate) use studio_kit_ports::catalog_graph::{CatalogNodeView, CatalogSink};
 #[cfg(test)]
-use crate::catalog_graph::{GraphNodeType, MemorySink};
+use studio_kit_ports::catalog_graph::{GraphNodeType, MemorySink};
 
 // ── Service ─────────────────────────────────────────────────────────────────
 /// How far a per-type count will page before it reports a floor instead of a
