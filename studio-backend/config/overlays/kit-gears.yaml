@@ -1,0 +1,60 @@
+# The host profile `kit-gears` (ADR-0077 §2, studio-kits §3.23 step 2): the
+# backend's directory takes kit gears that run in other pods. It is laid over a
+# profile with `--overlay kit-gears` (the chart's backend.kitGears.enabled), so
+# the image is the same with it and without it.
+#
+# An overlay holds `gears:` only. A mapping merges into the profile's key by
+# key; a scalar or a list replaces the profile's value. It is applied after the
+# profile's APP__ variables (src/config_overlay.rs).
+#
+# The start-time check (src/kit_gears_host.rs) refuses a TCP listener unless
+# all of this holds: `kube` platform-plane auth, enforcement `required`, no
+# exempt methods, platform_namespaces named and no trusted registrars.
+#
+# The variables, which the chart sets:
+#   STUDIO_NAMESPACE             Studio's namespace
+#   STUDIO_KITS_NAMESPACE        the kit gears' namespace beside it
+#   STUDIO_KIT_GEARS_ADVERTISE   host:port other pods reach the directory at
+#   STUDIO_KIT_GEARS_AUDIENCE    the audience of platform-plane tokens
+#   STUDIO_KIT_GEARS_GRPC_PORT   the directory's port (default 50051)
+#   STUDIO_KIT_GEARS_TOKEN_PATH  the backend's own projected token
+gears:
+  # The directory on the pod network. One listen_addr serves everything: the
+  # in-process gears never dial it (they reach the directory through the
+  # ClientHub), so the profiles' Unix socket is not needed here. Every RPC
+  # carries a projected ServiceAccount token of the audience, checked by
+  # TokenReview; a peer's identity is its namespace and ServiceAccount.
+  grpc-hub:
+    config:
+      listen_addr: "0.0.0.0:${STUDIO_KIT_GEARS_GRPC_PORT:-50051}"
+      advertise_addr: "${STUDIO_KIT_GEARS_ADVERTISE}"
+      internal_auth:
+        provider: kube
+        verify:
+          audiences: ["${STUDIO_KIT_GEARS_AUDIENCE}"]
+      internal_auth_enforcement: required
+
+  # Who may register: a ServiceAccount of Studio's namespace or the kit gears'
+  # one (ADR-0077 Amendment 2, decision 8), under its own name only. With no
+  # trusted registrar, a registration under another gear's name is refused
+  # (permission_denied).
+  service-discovery:
+    config:
+      platform_namespaces: ["${STUDIO_NAMESPACE}", "${STUDIO_KITS_NAMESPACE}"]
+      trusted_registrars: []
+
+  # The gateway proxies /cf/kit-<slug>/v1/... to the gear that registered it
+  # (in-process routes win). It polls the directory every 5 s over loopback,
+  # presenting the backend's own projected token.
+  api-gateway:
+    config:
+      gateway_proxy:
+        enabled: true
+        directory_endpoint: "http://127.0.0.1:${STUDIO_KIT_GEARS_GRPC_PORT:-50051}"
+        sync_interval_secs: 5
+      internal_auth:
+        provider: kube
+        verify:
+          audiences: ["${STUDIO_KIT_GEARS_AUDIENCE}"]
+        present:
+          token_path: "${STUDIO_KIT_GEARS_TOKEN_PATH:-/var/run/secrets/studio/platform-plane/token}"

@@ -261,6 +261,42 @@ One image, any environment:
   the flag and the permission it needs are reviewed together. Until then the
   hand-applied quota stays in force — the ceiling exists, git just does not
   describe it yet.
+- **Kit gears beside Studio are off** (`backend.kitGears`, ADR-0077,
+  studio-kits §3.23 step 2). On, the backend starts with `--overlay
+  kit-gears` (`studio-backend/config/overlays/kit-gears.yaml`; the image is
+  the same): its directory listens on `grpcPort` (50051) on the Pod and the
+  backend Service, takes registrations only with a `kube` platform-plane
+  token whose ServiceAccount is the gear's own name, from Studio's namespace
+  or `namespace` (default `<release namespace>-kits`), and the gateway
+  proxies the kit gears' routes. `audience` (default `<release
+  namespace>-platform-plane`) is the audience of every platform-plane token:
+  the chart projects one into the backend for its own calls, and a kit
+  gear's chart projects one of the same audience. The directory lives in
+  the backend's memory, so the chart refuses a second replica or an
+  autoscaler while this is on. `GET /cf/studio-kits/v1/kit-gears` (MCP
+  `kit_gears`, platform administrators) answers whether it is on and which
+  kit gears are registered.
+
+  The backend checks a peer's token with a TokenReview, which needs the
+  ClusterRole `system:auth-delegator` bound to its ServiceAccount. The
+  restricted deployer cannot bind a ClusterRole; an administrator applies
+  the binding once per namespace:
+
+  ```bash
+  helm template studio deploy/helm/studio-web \
+    --namespace <namespace> \
+    --show-only templates/backend/kit-gears-rbac.yaml \
+    --set backend.kitGears.enabled=true \
+    --set backend.kitGears.tokenReview.createBinding=true \
+    --set backend.autoscaling.enabled=false --set backend.replicas=1 \
+  | kubectl --kubeconfig /path/to/admin.kubeconfig apply -f -
+  ```
+
+  No environment turns it on yet. Before one does (step 7), the backend
+  image needs the platform's `k8s-auth` feature (without it the backend
+  refuses to start with the overlay), the kits' namespace and a
+  NetworkPolicy that lets it reach `grpcPort`, and the deployer's rights in
+  that namespace.
 - **User invites are optional**: set `backend.idpAdmin.baseUrl` +
   `idp_admin_secret` to enable the Keycloak Admin provisioning plugin;
   without them the plugin self-deprioritizes.

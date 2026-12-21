@@ -191,6 +191,37 @@ backend:
     edition: studio
     enabled: all
     disabled: []
+  # ── Kit gears beside Studio (ADR-0077, studio-kits §3.23 step 2) ────────
+  # The host profile `kit-gears`: the backend starts with `--overlay
+  # kit-gears` (studio-backend/config/overlays/kit-gears.yaml), and its
+  # directory takes the kit gears a platform kit runs in their own pods.
+  # grpc-hub listens on TCP `grpcPort` with `kube` platform-plane auth
+  # enforced, service-discovery takes registrations from Studio's namespace
+  # and `namespace` only, and the gateway proxies the gears' routes. The image
+  # is the same either way. OFF everywhere until the pilot (§3.23 step 7);
+  # the read is GET /studio-kits/v1/kit-gears (MCP `kit_gears`).
+  #   namespace:  where kit gears run, beside Studio's and outside its GitOps
+  #               application (ADR-0077 Amendment 2, decision 8). Empty:
+  #               `<release namespace>-kits`.
+  #   grpcPort:   the directory's port, on the pod and on the backend Service.
+  #   audience:   the audience of every platform-plane ServiceAccount token;
+  #               a kit gear's projected token names the same one. Empty:
+  #               `<release namespace>-platform-plane`.
+  #   tokenReview.createBinding: the backend checks a peer's token with a
+  #               TokenReview, which needs the ClusterRole
+  #               `system:auth-delegator`. The restricted deployer cannot bind
+  #               a ClusterRole, so an administrator binds it once
+  #               (deploy/README.md); a cluster-admin install may set this.
+  # One replica only: the directory is held in the backend's memory, and a
+  # gear registered with one replica is unknown to another. The chart
+  # refuses a second replica or an autoscaler while this is on.
+  kitGears:
+    enabled: false
+    namespace: ""
+    grpcPort: 50051
+    audience: ""
+    tokenReview:
+      createBinding: false
   # Connections (studio-connector). `privateHosts`: hosts on a private network
   # a connection's address may name, exact names or IP literals, e.g. a
   # self-hosted GitLab at `[gitlab.corp.internal]`. A GitLab on a public name

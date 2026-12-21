@@ -18,6 +18,7 @@ mod inbox;
 pub(crate) mod installed;
 mod kind;
 pub(crate) mod kit_gdl; // a kit's passport, `kit.gdl`: the registry's, the catalogue reads it too
+mod kit_gears; // GET /studio-kits/v1/kit-gears: the kit-gears host and the kit gears it holds (§3.23 step 2)
 mod manifest;
 mod mcp;
 #[cfg(test)]
@@ -231,7 +232,9 @@ impl toolkit::contracts::RestApiCapability for StudioKitsGear {
             .kit_functions
             .get()
             .ok_or_else(|| anyhow::anyhow!("studio-kits not initialized"))?;
-        let mut router = rest::register_routes(router, openapi, service, installer, access);
+        let mut router =
+            rest::register_routes(router, openapi, service, Arc::clone(&installer), access);
+        router = kit_gears::register_kit_gears_route(router, openapi, installer, ctx.client_hub());
         // Each kit function's routes, held to what its kit.json claims.
         for (kit, routes) in &kit_functions.0 {
             router = runtime::mount(kit, routes.as_ref(), router, openapi)?;

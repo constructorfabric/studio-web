@@ -208,9 +208,11 @@ The backend binary stays as it is; three blocks of its config change, behind
 a profile flag:
 
 - `grpc-hub.listen_addr`: a TCP address on the pod network, plus the
-  platform-plane `internal_auth` block (`kube` on Dev/Test, `shared_secret`
-  on the stand). Without enforcement any peer can register any name (§2).
-- `service-discovery`: `platform_namespaces` = Studio's namespace;
+  platform-plane `internal_auth` block (`kube`, wherever a kit gear runs:
+  ADR-0077 Amendment 3). Without enforcement any peer can register any name
+  (§2).
+- `service-discovery`: `platform_namespaces` = Studio's namespace and the
+  kits' (`<studio>-kits`);
   `trusted_registrars` empty, so a gear registers only under its own name.
 - `api-gateway.gateway_proxy`: `enabled`, `directory_endpoint`,
   `sync_interval_secs` (5).
@@ -218,6 +220,23 @@ a profile flag:
 Whether the in-process gears keep using the Unix socket while the TCP
 listener serves the remote ones is a pilot check (the toolkit has one
 `listen_addr`).
+
+> Built by studio-kits §3.23 step 2 (2026-12-21), off everywhere. The flag
+> is `--overlay kit-gears`, which lays `studio-backend/config/overlays/kit-gears.yaml`
+> over the profile; the chart sets it with `backend.kitGears.enabled`
+> (`deploy/README.md`). Every platform-plane peer is a `kube` identity,
+> on Dev and Test alike (ADR-0077 Amendment 3); there is no `shared_secret`
+> setting. `platform_namespaces` are Studio's namespace and `<studio>-kits`
+> (Amendment 2, decision 8). The backend refuses to start with grpc-hub on
+> TCP unless that auth is enforced and the namespaces are named
+> (`src/kit_gears_host.rs`), and `GET /studio-kits/v1/kit-gears` (MCP
+> `kit_gears`) answers whether the host is on and which kit gears the
+> directory holds. The pilot check is settled: in-process gears never dial
+> grpc-hub (the ClientHub and the in-process directory client serve them),
+> so one TCP `listen_addr` serves the remote gears and nothing in process
+> moves to TCP except the gateway proxy's poll of the directory. The `kube`
+> provider needs grpc-hub's and api-gateway's `k8s-auth` feature, which
+> Studio's build does not enable yet (studio-kits §3.23 step 2).
 
 ### 6.3 The manifest
 

@@ -16,6 +16,7 @@ mod audit; // the audit port: who did what, where and when, recorded through the
 mod catalog_graph; // the catalogue graph: node vocabulary + store, shared by the catalogue and the product
 mod clone_outcomes; // how a clone of a project's source went: a core port its writers record through (#1071)
 mod composition; // which kits run in this deployment: the composition switch (ADR-0079 §5)
+mod config_overlay; // `--overlay <name>`: a file laid over the profile at start, e.g. `kit-gears` (ADR-0077 §2)
 mod connectors; // source connectors: driver plugins + tenant connection catalogue
 mod credstore_pg; // persistent credstore value store (issue #66)
 mod data_places; // where each gear keeps its records, as the architecture page shows it
@@ -33,6 +34,7 @@ mod ide_theia; // the ide-theia kit's runtime: the Theia session image (ADR-0080
 mod ide_vscode; // the ide-vscode kit's runtime: openvscode-server with the studio-bridge extension (ADR-0080)
 mod idempotency; // the Idempotency-Key request header every 202 operation takes, parsed once
 mod identity_directory; // platform-admin view of assigned and unassigned Keycloak identities
+mod kit_gears_host; // whether the directory takes kit gears over TCP, and the start-time check (studio-kits §3.23)
 mod kit_registry; // Git-backed kit catalogue + project-scoped desired installations
 mod kits_layout; // where a kit lives in the tree, kits/<slug>/: its manifest, gear folders and MFE
 mod metering; // cost metering: what Studio meters and the port a use is recorded through (ADR-0079)
@@ -88,6 +90,11 @@ struct Cli {
     /// Path to configuration file (default: config/dev.yaml conventions apply)
     #[arg(short, long)]
     config: Option<PathBuf>,
+
+    /// A configuration overlay laid over the profile: `overlays/<NAME>.yaml`
+    /// beside it, e.g. `kit-gears` (repeatable; later ones win)
+    #[arg(long = "overlay", value_name = "NAME")]
+    overlays: Vec<String>,
 
     /// Print effective configuration (YAML) and exit
     #[arg(long)]
@@ -247,7 +254,7 @@ pub async fn run_cli() -> Result<()> {
 
     // Layered config: defaults -> YAML (env-expanded, #65) -> env (APP__*)
     // -> CLI overrides.
-    let mut config = load_config(cli.config.as_ref())?;
+    let mut config = load_config(cli.config.as_ref(), &cli.overlays)?;
     config.apply_cli_overrides(cli.verbose);
     // Which kits start is the deployment's choice (ADR-0079 §5), fixed
     // before any gear does.
@@ -273,7 +280,12 @@ pub async fn run_cli() -> Result<()> {
     }
 
     match cli.command.unwrap_or(Commands::Run) {
-        Commands::Run => run_server(config).await,
+        Commands::Run => {
+            // The directory never listens on the network unauthenticated
+            // (studio-kits §3.23 step 2), checked before any gear starts.
+            kit_gears_host::configure(&config)?;
+            run_server(config).await
+        }
         Commands::Migrate => run_migrate(config).await,
         Commands::Bootstrap { apply } => database_bootstrap::run(config, apply).await,
         // Both handled above, before the config was loaded.
@@ -299,7 +311,25 @@ pub async fn run_cli() -> Result<()> {
 /// deep. Set-but-empty is a value like any other. Comments count too — a
 /// `${VAR}`-shaped example in a comment is expanded (or rejected) like
 /// everything else, so config comments must spell placeholders differently.
-fn load_config(config_path: Option<&PathBuf>) -> Result<AppConfig> {
+///
+/// Each `--overlay` is then laid over the gear sections ([`config_overlay`]),
+/// in the order given.
+fn load_config(config_path: Option<&PathBuf>, overlays: &[String]) -> Result<AppConfig> {
+    let mut config = load_profile(config_path)?;
+    if overlays.is_empty() {
+        return Ok(config);
+    }
+    let Some(profile) = config_path else {
+        anyhow::bail!("--overlay needs --config: an overlay is laid over a profile");
+    };
+    for name in overlays {
+        config_overlay::read(profile, name)?.apply(&mut config.gears);
+    }
+    Ok(config)
+}
+
+/// The profile alone, expanded and loaded (`load_config`).
+fn load_profile(config_path: Option<&PathBuf>) -> Result<AppConfig> {
     let Some(path) = config_path else {
         return AppConfig::load_or_default(None);
     };

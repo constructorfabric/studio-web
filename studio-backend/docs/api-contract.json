@@ -3568,6 +3568,22 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/kit-gears",
+      "operation_id": "studio_kits.get_kit_gears",
+      "tag": "StudioKits",
+      "summary": "Whether this Studio hosts kit gears, and the kit gears its directory holds",
+      "authenticated": true,
+      "responses": [
+        "KitGearsHostDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-kits/v1/kits/{kit_slug}/{version}/mfe/{grant}/{package}/{*file}",
       "operation_id": "studio_kits.get_mfe_file",
       "tag": "StudioKits",

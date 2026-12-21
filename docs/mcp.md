@@ -325,6 +325,7 @@ The tool list itself does not change with the kits.
 | `mna_risk_upsert` | *changes:* records a risk, or replaces one by `risk_id` |
 | `audit_status` | whether the audit keeps what the gears give it (platform administrators): `recording` (an audit recorder runs), the `store` (`ok`, `unavailable`, `none`), whether the edition `guaranteed` it, the buffer's noted events (`buffered` of `buffer_capacity`), `kept_total`, `dropped_total` (each organization's in its trail as `audit.events_dropped`), `not_kept_total`, `last_kept_at` and `last_error` (ADR-0092) |
 | `kits_inbox_sources` | the Inbox sources of the kits installed for an organization: each query over a kit's objects that says what waits on whom |
+| `kit_gears` | platform administrators: whether this Studio hosts kit gears (`host`: `off`, or `on` with the `kit-gears` host profile, its `platform_namespaces` and `gateway_proxy`), and each kit gear instance its directory holds with its `reported_state` (`registered`, `ready`, `healthy`, `quarantined`, `draining`, `unknown`) and whether it is `routable` (studio-kits §3.23) |
 
 **The inbox.** Everything that waits for you in one organization, as the
 portal's Inbox lists it, and how to act on each item.

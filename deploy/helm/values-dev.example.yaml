@@ -139,6 +139,12 @@ backend:
     enabled: true
     s3:
       bucket: dev-webstudio
+  # The kit-gears host (studio-kits §3.23): Dev is where the pilot kit gear
+  # runs, so Dev turns this on at step 7, once the kit egress check has merged
+  # and an administrator has bound the TokenReview role (deploy/README.md).
+  # Until then off; namespace and audience take the chart's defaults.
+  kitGears:
+    enabled: false
 
 frontend:
   image:

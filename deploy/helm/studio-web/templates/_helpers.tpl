@@ -51,6 +51,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- .Values.specGraph.gatewayUrl | default (printf "http://%s-backend/cf" (include "studio-web.fullname" .)) | trimSuffix "/" -}}
 {{- end -}}
 
+{{/* The namespace kit gears run in, beside Studio's (backend.kitGears.namespace; ADR-0077
+     Amendment 2, decision 8). */}}
+{{- define "studio-web.kitGearsNamespace" -}}
+{{- .Values.backend.kitGears.namespace | default (printf "%s-kits" .Release.Namespace) -}}
+{{- end -}}
+
+{{/* The audience of the platform plane's ServiceAccount tokens (backend.kitGears.audience). */}}
+{{- define "studio-web.kitGearsAudience" -}}
+{{- .Values.backend.kitGears.audience | default (printf "%s-platform-plane" .Release.Namespace) -}}
+{{- end -}}
+
 {{/* Keycloak's token endpoint of the realm, for the spec-graph service's own token: this release's
      Keycloak inside the cluster when it runs one, else the public host. */}}
 {{- define "studio-web.specGraphTokenUrl" -}}

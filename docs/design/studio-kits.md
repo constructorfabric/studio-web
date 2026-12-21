@@ -215,6 +215,7 @@ and never written back in the old shape.
 | `GET` | `/studio-kits/v1/project-phases` | The organization's projects with their phases | unstable |
 | `GET` | `/studio-kits/v1/inbox-sources` | The Inbox sources of the kits installed for the organization (§3.11) | unstable |
 | `GET` | `/studio-kits/v1/edition` | The deployment's edition and its kit set from the edition's file: each kit's `level` (`required`, `default`, `optional`), a required kit's `reason`, and whether the deployment `runs` it (§3.25) | unstable |
+| `GET` | `/studio-kits/v1/kit-gears` | Platform administrators: whether this backend hosts kit gears (`host`: `on` with the `kit-gears` host profile, else `off`), the namespaces they may register from, whether `gateway_proxy` is on, and the kit gears' instances in the directory with their `reported_state` (§3.23 step 2) | unstable |
 | `GET` | `/studio-kits/v1/installed-kits` | The kits that apply to an organization (`?organization_id=`) or a project (`?project_id=`): `base`, `organization`, `project`, `effective` | unstable |
 | `PUT` | `/studio-kits/v1/base-kits/{kit_slug}` | Install a kit for every organization (`{version?}`); platform administrators | unstable |
 | `DELETE` | `/studio-kits/v1/base-kits/{kit_slug}` | Stop a kit being a base kit; a built-in kit stays removed | unstable |
@@ -1760,6 +1761,58 @@ Dev; 8 needs 5; 9 needs 8.
    Touches `studio-backend/config/`, the chart's values. MCP: `kit_gears`
    (new, read-only) answers `host: off` or the directory's instances with
    `reported_state`.
+
+   **Implemented** (2026-12-21), off everywhere. The overlay is
+   `studio-backend/config/overlays/kit-gears.yaml`, laid over the profile by
+   `--overlay kit-gears` (`src/config_overlay.rs`: gear sections only,
+   mappings merge, lists and scalars replace, after `APP__`). grpc-hub
+   listens on `0.0.0.0:<port>` and advertises the backend Service's name;
+   `internal_auth` is `kube` with `verify.audiences`, enforcement
+   `required`; service-discovery's `platform_namespaces` are Studio's
+   namespace and `<studio>-kits`, `trusted_registrars` empty; the gateway's
+   `gateway_proxy` polls the directory over loopback with the backend's own
+   projected token. The start-time check (`src/kit_gears_host.rs`, before
+   any gear starts) refuses any TCP listener, loopback included, without
+   `kube` auth with audiences, `required` enforcement, no exempt methods,
+   no `allow_unauthenticated_tcp`, named `platform_namespaces` and no
+   trusted registrars. The chart's `backend.kitGears` (`enabled`,
+   `namespace`, `grpcPort`, `audience`, `tokenReview.createBinding`) adds
+   the flag, the overlay's variables, a `grpc` port on the Pod and Service
+   and the projected token, and refuses a second replica or an autoscaler
+   (the directory is in one replica's memory); the `system:auth-delegator`
+   binding a TokenReview needs is applied by an administrator
+   (`deploy/README.md`). `GET /studio-kits/v1/kit-gears` and MCP
+   `kit_gears` answer the host and the kit gears' instances.
+
+   *One `listen_addr`: settled, one is enough.* grpc-hub has one listener,
+   and no in-process gear dials it: they reach each other through the
+   ClientHub and the in-process directory client, and the host's REST
+   advertisement goes through the same client. With the overlay the only
+   in-process caller is the gateway's proxy polling the directory (every
+   5 s, loopback TCP, its own token). A gear the host advertises carries no
+   OpenAPI hash, so the proxy does not route to Studio's own gears. The
+   Unix socket is not needed, and the risk below does not occur.
+
+   *Proved by tests* (`kit_gears_host.rs`, `config_overlay.rs`): every
+   profile alone keeps the directory off TCP; the k8s profile with the
+   overlay passes the check, its sections read as grpc-hub 0.5.5 and
+   api-gateway 0.7.7 read them, and service-discovery 0.4.5's own
+   registration rule refuses another gear's name and another namespace;
+   the chart renders off by default for Dev and Test and refuses the
+   multi-replica cases. The overlay is configuration in the image, so the
+   digest does not change. *Only a deployment shows*: the TokenReview of a
+   real token and a token-less or misnamed registration refused end to
+   end; the proxy routing a kit gear; reachability from `<studio>-kits`
+   (NetworkPolicy, step 7).
+
+   *Before Dev can turn it on (step 7)*: `kube` auth needs the `k8s-auth`
+   feature of grpc-hub and api-gateway, which Studio's build does not
+   enable; without it both refuse to start with the overlay, so the host
+   fails closed. Enabling it is one image change: `cf-gears-toolkit-k8s-auth`
+   turns on `k8s-openapi`'s `latest` API version, and Studio pins `v1_32`
+   (`studio-backend` and `kits/delivery`), which `k8s-openapi` refuses to
+   build together. Studio moves to the version `latest` names, or the
+   platform crate stops choosing one.
 3. *Ports for a gear out of process.* `studio-kit-ports` 0.3.0, feature
    `remote`: REST implementations of `KitObjects` and `ProjectAccess`, an
    HTTP client that sends the caller's token and the gear's platform-plane
@@ -1852,11 +1905,14 @@ through the same routes the tools call; no step has a screen without a tool.
 - *The platform evidence is old.* `kit-gears-at-runtime.md` §2 was read at
   gears-rust `36e51d81` against toolkit 0.13.1; Studio now pins 0.16.0.
   Step 2 re-reads the rows it relies on (proxy, registration auth,
-  `oop_serve`) before building on them.
+  `oop_serve`) before building on them. Re-read for the proxy and
+  registration auth (api-gateway 0.7.7, service-discovery 0.4.5, grpc-hub
+  0.5.5): they hold, with the `k8s-auth` gap step 2 records.
 - *One `listen_addr`.* If grpc-hub cannot keep the Unix socket for the
   in-process gears while serving TCP, every in-process call moves to TCP
   with platform auth: a latency and configuration change for the whole
-  backend, found in step 2.
+  backend, found in step 2. Settled in step 2: in-process gears do not
+  call grpc-hub, so nothing moves.
 - *A shared instance sees every organization.* Its tenant isolation is its
   own code and the PDP's; until step 6 it can call any Studio route as the
   person.

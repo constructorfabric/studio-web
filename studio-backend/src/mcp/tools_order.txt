@@ -175,6 +175,7 @@ studio-kits kit_platform_shelf_add
 studio-kits kit_platform_shelf_refresh
 studio-kits kit_platform_shelf_remove
 studio-kits kits_inbox_sources
+studio-kits kit_gears
 studio-kits project_phase
 studio-kits project_phase_set
 studio-kits project_phases

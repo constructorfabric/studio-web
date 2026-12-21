@@ -409,6 +409,22 @@ pub fn tools() -> Vec<Tool> {
             experimental: false,
             run: Run::Get("/studio-kits/v1/inbox-sources"),
         },
+        Tool {
+            name: "kit_gears",
+            description: "Whether this Studio hosts kit gears, the backends a platform kit runs \
+                beside Studio (ADR-0077), and which ones its directory holds. Platform \
+                administrators only. `host`: `off` (the directory listens on no network address; \
+                no kit gear can join) or `on` (the `kit-gears` host profile: `kube` \
+                platform-plane auth enforced, gears registering from `platform_namespaces`, \
+                their routes proxied when `gateway_proxy`). `instances`: each kit gear's \
+                instance with its `reported_state` (`registered`, `ready`, `healthy`, \
+                `quarantined`, `draining`, `unknown`; only `ready` and `healthy` serve) and \
+                whether it is `routable`.",
+            input_schema: || object(json!({}), &[]),
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-kits/v1/kit-gears"),
+        },
     ]
 }
 

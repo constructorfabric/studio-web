@@ -5762,6 +5762,16 @@ response	GET /studio-kits/v1/installed-kits	renamed	Vec<{}>	always
 response	GET /studio-kits/v1/installed-kits	renamed.from	String	always
 response	GET /studio-kits/v1/installed-kits	renamed.to	Vec<String>	always
 response	GET /studio-kits/v1/installed-kits	shown_again	Vec<String>	always
+response	GET /studio-kits/v1/kit-gears	gateway_proxy	bool	always
+response	GET /studio-kits/v1/kit-gears	host	String	always
+response	GET /studio-kits/v1/kit-gears	instances	Vec<{}>	always
+response	GET /studio-kits/v1/kit-gears	instances.gear	String	always
+response	GET /studio-kits/v1/kit-gears	instances.instance_id	String	always
+response	GET /studio-kits/v1/kit-gears	instances.reported_state	String	always
+response	GET /studio-kits/v1/kit-gears	instances.routable	bool	always
+response	GET /studio-kits/v1/kit-gears	instances.version	String	optional
+response	GET /studio-kits/v1/kit-gears	platform_namespaces	Vec<String>	always
+response	GET /studio-kits/v1/kit-gears	total	u32	always
 response	GET /studio-kits/v1/mfe-manifests	items	Vec<{}>	always
 response	GET /studio-kits/v1/mfe-manifests	items.base_path	String	always
 response	GET /studio-kits/v1/mfe-manifests	items.config	Value	optional
@@ -12451,6 +12461,7 @@ route	GET /studio-kits/v1/catalog/{}/manifest
 route	GET /studio-kits/v1/edition
 route	GET /studio-kits/v1/inbox-sources
 route	GET /studio-kits/v1/installed-kits
+route	GET /studio-kits/v1/kit-gears
 route	GET /studio-kits/v1/kits/{}/{}/mfe/{}/{}/{}
 route	GET /studio-kits/v1/mfe-manifests
 route	GET /studio-kits/v1/mna/deal
