@@ -25,9 +25,11 @@
 use toolkit::client_hub::ClientScope;
 
 use super::*;
-use crate::kit_registry::port::{KitPresence, ProvidedStrategy, assembly_strategies};
+// The kits' strategies, as the core's kit registry reads them (the assembly
+// port, `studio_kit_ports::assembly`).
 use crate::product::assembly::{self, Available, DEFAULT_PRIVILEGE, Strategy, StrategyStore};
 use crate::product::gear_match::GearMatches;
+use studio_kit_ports::assembly::{ProvidedStrategy, builtin as assembly_strategies};
 
 /// Why the chosen strategy is not the one used.
 #[derive(Debug)]
@@ -169,11 +171,11 @@ async fn may_set_default(hub: &ClientHub, ctx: &SecurityContext, org: Uuid) -> b
 /// it: `KIT_NOT_INSTALLED`, naming the kit where it is Studio's.
 pub(crate) fn not_installed(strategy: &str) -> CanonicalError {
     let s = Strategy::parse(strategy).unwrap_or_else(Strategy::spec_mapping);
-    match s.builtin_kit() {
-        Some((slug, _)) => crate::kit_registry::port::KitRefusal::NotInstalled {
-            kit: slug.to_owned(),
-        }
-        .problem(),
+    match s
+        .builtin_kit()
+        .and_then(|(slug, _)| studio_kit_ports::assembly::not_installed(slug))
+    {
+        Some(refused) => refused.problem,
         None => StudioProductError::failed_precondition()
             .with_precondition_violation(
                 format!("strategy:{strategy}"),
@@ -197,18 +199,16 @@ pub(crate) async fn available(
     ctx: &SecurityContext,
     tenant: Uuid,
 ) -> (Available, Vec<ProvidedStrategy>) {
-    let provided = match hub.get::<dyn KitPresence>() {
-        Err(_) => Some(assembly_strategies(&[
+    let provided = match studio_kit_ports::assembly::applying(hub, ctx, tenant).await {
+        None => Some(assembly_strategies(&[
             assembly::SPEC_MAPPING_KIT.to_owned(),
             assembly::GEARS_MATCHER_KIT.to_owned(),
         ])),
-        Ok(presence) => match presence.strategies(ctx, tenant).await {
-            Ok(p) => Some(p),
-            Err(e) => {
-                tracing::warn!(%tenant, "studio-product: the assembly strategy: {e:#}");
-                None
-            }
-        },
+        Some(Ok(p)) => Some(p),
+        Some(Err(e)) => {
+            tracing::warn!(%tenant, "studio-product: the assembly strategy: {e:#}");
+            None
+        }
     };
     let kits = provided.as_deref().map(assembly::offers);
     // The organization the services are connected in.

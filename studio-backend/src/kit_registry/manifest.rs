@@ -540,8 +540,10 @@ pub struct ManifestStrategyService {
 /// The service contracts a strategy may speak: `gears-matcher/v1` is the
 /// gears-matcher's API (`gears-matcher/schemas/service/matcher-service.openapi.yaml`:
 /// `GET /v1/info`, `POST /v1/runs`, `GET /v1/runs/{id}`, `GET
-/// /v1/runs/{id}/report`, `POST /v1/runs/{id}/cancel`, a bearer).
-pub const STRATEGY_CONTRACTS: &[&str] = &["gears-matcher/v1"];
+/// /v1/runs/{id}/report`, `POST /v1/runs/{id}/cancel`, a bearer). The
+/// assembly port's (`studio_kit_ports::assembly`), which the assembling kit
+/// reads too.
+pub use studio_kit_ports::assembly::STRATEGY_CONTRACTS;
 
 /// A strategy a built-in kit brings (ADR-0074), as its `kit.json` says:
 /// the strategy's id, the kit's slug, and whether a service runs it. A

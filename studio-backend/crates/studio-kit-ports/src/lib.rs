@@ -206,6 +206,7 @@
 
 pub mod access;
 pub mod artifacts;
+pub mod assembly;
 pub mod audit;
 pub mod builds;
 pub mod catalog_graph;

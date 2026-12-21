@@ -239,14 +239,16 @@ impl Available {
 /// The offers of the strategies `provided` declares that studio-product
 /// can run: `spec_mapping` (its own code) and every service strategy whose
 /// contract it speaks.
-pub fn offers(provided: &[crate::kit_registry::port::ProvidedStrategy]) -> Vec<Offer> {
+pub fn offers(provided: &[studio_kit_ports::assembly::ProvidedStrategy]) -> Vec<Offer> {
     provided
         .iter()
         .filter_map(|p| {
             let strategy = Strategy::parse(&p.id)?;
             let runs = match p.service.as_deref() {
                 None => strategy.is_spec_mapping(),
-                Some(contract) => crate::kit_registry::port::STRATEGY_CONTRACTS.contains(&contract),
+                Some(contract) => {
+                    studio_kit_ports::assembly::STRATEGY_CONTRACTS.contains(&contract)
+                }
             };
             runs.then(|| Offer {
                 strategy,

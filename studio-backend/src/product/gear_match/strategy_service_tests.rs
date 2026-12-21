@@ -283,7 +283,7 @@ async fn an_organization_kit_s_service_strategy_runs_a_match_and_proposes_gears(
         .expect("the kit provides a strategy");
     assert_eq!(provided.id, "acme_matcher");
     assert_eq!(provided.service.as_deref(), Some("gears-matcher/v1"));
-    let gm = crate::kit_registry::port::assembly_strategies(&["gears-matcher".into()]);
+    let gm = studio_kit_ports::assembly::builtin(&["gears-matcher".into()]);
 
     // 2. Offered where the kit applies, and the organization's default.
     let mut available = Available {
