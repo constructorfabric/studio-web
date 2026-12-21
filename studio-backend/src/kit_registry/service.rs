@@ -462,11 +462,11 @@ impl KitRegistryService {
     /// which the IDE kit's gear fills when it is wired.
     fn ide_bridge(&self) -> Result<Arc<dyn crate::ide_bridge::IdeBridge>> {
         if !crate::ide_bridge::compiled_in() {
-            bail!("Theia control bridge is not compiled into this backend");
+            bail!("the IDE's control bridge is not compiled into this backend");
         }
         self.client_hub
             .try_get::<dyn crate::ide_bridge::IdeBridge>()
-            .context("Theia control bridge is not enabled")
+            .context("the IDE's control bridge is not enabled")
     }
 
     /// Fails with [`SessionUnavailable`] when the IDE could not do it (no

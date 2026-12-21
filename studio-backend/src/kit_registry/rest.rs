@@ -3031,7 +3031,7 @@ pub fn register_routes(
     .operation_id("studio_kits.materialize_installation")
     .summary("Install a requested kit in the project's running IDE")
     .description(
-        "Calls the S2S-token-gated Theia runner. The kit and Git ref are independently \
+        "Calls the IDE's S2S-token-gated runner. The kit and Git ref are independently \
          validated by the IDE. 503 when the IDE could not do it -- no running session, or the \
          session's install failed (the row records why) -- as `reconcile` and `repositories` \
          answer; 404 when the project never requested the kit.",

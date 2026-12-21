@@ -255,10 +255,10 @@ pub struct StudioSessionConfig {
 
     /// Enable the IDE's backend-control bridge (ADR-0022): mint a per-session
     /// S2S control token, inject it into the container in the env the IDE
-    /// runtime names (`STUDIO_THEIA_S2S_TOKEN` for Theia), and let the bridge
-    /// gear discover the session's internal control endpoint. Default off; the
+    /// runtime names (its `control.token_env`), and let the bridge gear
+    /// discover the session's internal control endpoint. Default off; the
     /// IDE must also serve the control API for calls to succeed. Still read
-    /// as `theia_control_enabled`, its name before ADR-0080.
+    /// under its name before ADR-0080, `theia_control_enabled`.
     #[serde(default, alias = "theia_control_enabled")]
     pub ide_control_enabled: bool,
 

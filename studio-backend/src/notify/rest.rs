@@ -222,7 +222,7 @@ pub fn register_routes(
         .description(
             "Queues the message as a `notify.deliver` run and answers 202 with its \
              id. Two kinds of destination: `connection_id` posts to a Slack, Zulip \
-             or Discord channel, and `workspace_id` shows the message in the Theia \
+             or Discord channel, and `workspace_id` shows the message in the \
              IDE of whoever has that workspace open. Whichever it is, it is \
              verified while there is still a request to answer — an unusable \
              connection, a missing channel, a channel sent to a webhook \

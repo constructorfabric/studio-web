@@ -579,7 +579,7 @@ pub fn register_routes(
 ) -> Router {
     router = OperationBuilder::post("/studio-session/v1/sessions")
         .operation_id("studio_session.create_session")
-        .summary("Launch (or reuse) a Theia IDE session for a workspace")
+        .summary("Launch (or reuse) an IDE session for a workspace")
         .description(
             "Starts a per-workspace IDE container. Idempotent per workspace: \
              an existing non-stopped session is returned with 200.",

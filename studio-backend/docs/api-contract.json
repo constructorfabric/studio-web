@@ -9143,7 +9143,7 @@
       "path": "/studio-session/v1/sessions",
       "operation_id": "studio_session.create_session",
       "tag": "StudioSessions",
-      "summary": "Launch (or reuse) a Theia IDE session for a workspace",
+      "summary": "Launch (or reuse) an IDE session for a workspace",
       "authenticated": true,
       "request": "CreateSessionRequest",
       "responses": [
