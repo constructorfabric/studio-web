@@ -95,6 +95,8 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "kit_platform_shelf_add",
     "kit_platform_shelf_refresh",
     "kit_platform_shelf_remove",
+    // studio-kits: whether this Studio hosts kit gears (ADR-0077).
+    "kit_gears",
     // studio-domain-model: Studio's own model.
     "domain_model_types",
     "domain_type",
