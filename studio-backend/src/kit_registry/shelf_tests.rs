@@ -709,7 +709,8 @@ async fn an_organization_kit_refreshes_past_an_older_platform_clash() {
 }
 
 /// `slug`'s `kit.json` running one gear, `gear`, as a platform kit's does
-/// (ADR-0077 §3, Amendment 2).
+/// (ADR-0077 §3, Amendment 2). Its tool's name is one no built-in kit claims:
+/// a kit gear may not take one (`Claims::conflict_with`).
 fn manifest_running(slug: &str, gear: &str) -> String {
     let digest = format!("sha256:{}", "0a".repeat(32));
     manifest_with(
@@ -719,7 +720,7 @@ fn manifest_running(slug: &str, gear: &str) -> String {
                 "package": {{"name": "cf-kit-phase", "version": "0.1.0"}},
                 "image": "{digest}",
                 "routes": ["GET /{gear}/v1/project-phase", "PUT /{gear}/v1/project-phase"],
-                "mcp_tools": [{{"name": "project_phase_set", "route": "PUT /{gear}/v1/project-phase"}}],
+                "mcp_tools": [{{"name": "kit_phase_set", "route": "PUT /{gear}/v1/project-phase"}}],
                 "resources": {{"memory_mb": 128, "cpu_m": 100}}, "database": true}}]"#
         ),
     )
@@ -819,7 +820,7 @@ async fn a_platform_kit_runs_gears_and_the_preview_shows_them() {
     assert_eq!(wire["gear"], "kit-phase");
     assert_eq!(wire["package"]["version"], "0.1.0");
     assert_eq!(wire["image"], format!("sha256:{}", "0a".repeat(32)));
-    assert_eq!(wire["mcp_tools"][0]["name"], "project_phase_set");
+    assert_eq!(wire["mcp_tools"][0]["name"], "kit_phase_set");
     assert_eq!(wire["resources"]["memory_mb"], 128);
     assert_eq!(wire["database"], true);
     let kind = crate::kit_registry::kind::kind_of(&detail);
