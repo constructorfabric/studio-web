@@ -40,6 +40,7 @@ export interface CostRow {
   cache_read_tokens: number;
   cache_write_tokens: number;
   session_seconds: number;
+  ci_minutes?: number;
   cost: number;
   unpriced: boolean;
 }

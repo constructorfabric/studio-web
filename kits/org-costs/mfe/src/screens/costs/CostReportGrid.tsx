@@ -46,6 +46,7 @@ const InputCell = numberCell((r) => tokens(r.input_tokens));
 const OutputCell = numberCell((r) => tokens(r.output_tokens));
 const CacheReadCell = numberCell((r) => tokens(r.cache_read_tokens));
 const CacheWriteCell = numberCell((r) => tokens(r.cache_write_tokens));
+const CiCell = numberCell((r) => (r.ci_minutes ?? 0).toFixed(2));
 const SessionsCell = numberCell((r) => hours(r.session_seconds));
 
 const CostCell: React.FC<{ item: CostGridRow }> = ({ item }) => {
@@ -83,6 +84,7 @@ const LOCAL_OPTIONS = {
     output: (a: CostGridRow, b: CostGridRow) => a.output_tokens - b.output_tokens,
     cache_read: (a: CostGridRow, b: CostGridRow) => a.cache_read_tokens - b.cache_read_tokens,
     cache_write: (a: CostGridRow, b: CostGridRow) => a.cache_write_tokens - b.cache_write_tokens,
+    ci: (a: CostGridRow, b: CostGridRow) => (a.ci_minutes ?? 0) - (b.ci_minutes ?? 0),
     sessions: (a: CostGridRow, b: CostGridRow) => a.session_seconds - b.session_seconds,
     cost: (a: CostGridRow, b: CostGridRow) => a.cost - b.cost,
   },
@@ -109,6 +111,7 @@ export const CostReportGrid: React.FC<{ report: CostReport; group: CostGroup; yo
       { id: 'output', label: t('col_output'), component: OutputCell, width: 110 },
       { id: 'cache_read', label: t('col_cache_read'), component: CacheReadCell, width: 120 },
       { id: 'cache_write', label: t('col_cache_write'), component: CacheWriteCell, width: 120 },
+      { id: 'ci', label: t('col_ci'), component: CiCell, width: 120 },
       { id: 'sessions', label: t('col_sessions'), component: SessionsCell, width: 130 },
       { id: 'cost', label: t('col_cost'), component: CostCell, width: 120 },
     ],

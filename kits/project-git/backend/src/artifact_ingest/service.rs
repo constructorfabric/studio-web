@@ -2841,6 +2841,30 @@ impl IngestService {
         // effort, like the runs.
         if ci_error.is_none() && !finished_runs.is_empty() {
             progress.set("pulling CI jobs…");
+            // Only the organization's own host and owner can consume its runner allowance.
+            let meter = if provider == "gitea"
+                && let (Some(hub), Some(project)) = (&self.reach, project_id)
+                && Uuid::parse_str(project).is_ok()
+                && let (Ok(spaces), Ok(catalog)) = (
+                    hub.get::<dyn studio_kit_ports::git_space::GitSpaceProvider>(),
+                    hub.get::<dyn studio_kit_ports::connectors::ConnectionCatalog>(),
+                ) {
+                let org = self.run_tenant(ctx, Some(project)).await?.tenant();
+                if let Some(space) = spaces.space_of(org).await?
+                    && repo_full_path
+                        .split_once('/')
+                        .is_some_and(|(owner, _)| owner.eq_ignore_ascii_case(&space.owner))
+                    && let Some(info) = catalog.find(ctx, org, space.connection_id).await
+                    && info.provider == provider
+                    && info.base_url.trim_end_matches('/') == base_url.trim_end_matches('/')
+                {
+                    Some((org, studio_kit_ports::metering::Usage::new(hub.clone())))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             let known: HashSet<(String, Option<i64>)> = match project_id.or(workspace_id) {
                 Some(scope) => self
                     .list_in_scope(ctx, Some("workflow_job"), scope)
@@ -2878,6 +2902,23 @@ impl IngestService {
                         break;
                     }
                 };
+                if let Some((org, usage)) = &meter {
+                    let records = batch
+                        .iter()
+                        .filter_map(|job| {
+                            ci_usage(*org, &base_url, repo_full_path, external, attempt, job)
+                        })
+                        .collect();
+                    usage.record(ctx, records).await?;
+                    // Leave the run eligible for a later sync until Gitea reports final times.
+                    if batch.iter().any(|j| {
+                        j.started_at.is_some()
+                            && j.completed_at.is_none()
+                            && j.conclusion.as_deref() != Some("skipped")
+                    }) {
+                        continue;
+                    }
+                }
                 jobs += batch.len();
                 for j in batch {
                     let node = gts::workflow_job_node(
@@ -5799,6 +5840,72 @@ mod adoption_input_tests {
         assert!(!by_path.contains_key("README.md"));
         assert!(by_path.contains_key("docs/a.md"));
     }
+}
+
+fn ci_usage(
+    org: Uuid,
+    base: &str,
+    repo: &str,
+    run: i64,
+    attempt: Option<i64>,
+    job: &studio_kit_ports::git_host::RemoteWorkflowJob,
+) -> Option<studio_kit_ports::metering::UsageRecord> {
+    use studio_kit_ports::metering::{Payer, Runtime, Source, UsageRecord};
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+    if job.id <= 0 || job.conclusion.as_deref() == Some("skipped") {
+        return None;
+    }
+    let started = OffsetDateTime::parse(job.started_at.as_deref()?, &Rfc3339).ok()?;
+    let occurred_at = OffsetDateTime::parse(job.completed_at.as_deref()?, &Rfc3339).ok()?;
+    let seconds = u64::try_from((occurred_at - started).whole_seconds())
+        .ok()
+        .filter(|n| *n > 0)?;
+    let identity = format!(
+        "{}/{}/{run}/{}/{}",
+        base.trim_end_matches('/'),
+        repo.to_lowercase(),
+        attempt.unwrap_or(1),
+        job.id
+    );
+    Some(UsageRecord {
+        key: format!("ci:{}", Uuid::new_v5(&org, identity.as_bytes())),
+        tenant_id: org,
+        person_id: None,
+        source: Source::Ci,
+        payer: Payer::Organization,
+        provider: "gitea".into(),
+        item: "ci-runner".into(),
+        occurred_at,
+        tokens: Default::default(),
+        runtime: Runtime {
+            seconds,
+            ..Default::default()
+        },
+    })
+}
+#[test]
+fn ci_usage_measures_execution_once_per_attempt() {
+    let mut j = studio_kit_ports::git_host::RemoteWorkflowJob {
+        id: 2,
+        name: "lint".into(),
+        status: Some("completed".into()),
+        conclusion: Some("failure".into()),
+        failed_step: None,
+        started_at: Some("2026-12-21T00:00:00Z".into()),
+        completed_at: Some("2026-12-21T00:01:30Z".into()),
+        url: None,
+    };
+    let record = |j: &studio_kit_ports::git_host::RemoteWorkflowJob, attempt| {
+        ci_usage(Uuid::nil(), "https://git.example", "org/app", 1, attempt, j)
+    };
+    let r = record(&j, None).unwrap();
+    assert_eq!(r.runtime.seconds, 90);
+    assert_eq!(r.key, record(&j, Some(1)).unwrap().key);
+    assert_ne!(r.key, record(&j, Some(2)).unwrap().key);
+    j.completed_at = Some("2026-12-20T23:59:59Z".into());
+    assert!(record(&j, None).is_none());
+    j.completed_at = None;
+    assert!(record(&j, None).is_none());
 }
 
 #[cfg(test)]

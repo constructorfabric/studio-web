@@ -36,6 +36,7 @@
   "col_output": "Output",
   "col_cache_read": "Cache read",
   "col_cache_write": "Cache write",
+  "col_ci": "CI minutes",
   "col_sessions": "Sessions",
   "col_cost": "Cost",
   "total": "Total",

@@ -7548,6 +7548,7 @@ response	GET /studio-usage/v1/costs	include_personal	bool	always
 response	GET /studio-usage/v1/costs	rows	Vec<{}>	always
 response	GET /studio-usage/v1/costs	rows.cache_read_tokens	u64	always
 response	GET /studio-usage/v1/costs	rows.cache_write_tokens	u64	always
+response	GET /studio-usage/v1/costs	rows.ci_minutes	f64	always
 response	GET /studio-usage/v1/costs	rows.cost	f64	always
 response	GET /studio-usage/v1/costs	rows.input_tokens	u64	always
 response	GET /studio-usage/v1/costs	rows.key	String	always

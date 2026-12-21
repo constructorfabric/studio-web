@@ -539,7 +539,23 @@ pub(super) async fn facts_of(
             }
         }
     }
-    Ok(calls.into_values().chain(sessions.into_values()).collect())
+    let ci = sums(collector, ctx, types::CI_SECONDS, &query, &session_dims)
+        .await?
+        .into_iter()
+        .map(|(key, value)| Fact {
+            tenant,
+            kind: FactKind::Ci,
+            provider: key.first().cloned().unwrap_or_default(),
+            item: "ci-runner".to_owned(),
+            payer: key.get(1).and_then(|s| payer(s)),
+            ci_seconds: value,
+            ..Fact::default()
+        });
+    Ok(calls
+        .into_values()
+        .chain(sessions.into_values())
+        .chain(ci)
+        .collect())
 }
 
 #[cfg(test)]
@@ -663,6 +679,32 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn ci_seconds_are_separate_from_ide_sessions() {
+        let collector = Sums(vec![(
+            types::CI_SECONDS,
+            key(&["gitea", "organization"]),
+            90,
+        )]);
+        let ctx = SecurityContext::builder()
+            .subject_id(ADA)
+            .subject_tenant_id(WS)
+            .build()
+            .unwrap();
+        let facts = facts_of(
+            &collector,
+            &ctx,
+            WS,
+            datetime!(2026-10-01 0:00 UTC),
+            datetime!(2026-11-01 0:00 UTC),
+        )
+        .await
+        .unwrap();
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].kind, FactKind::Ci);
+        assert_eq!(facts[0].payer, Some(Payer::Organization));
+        assert_eq!((facts[0].ci_seconds, facts[0].session_seconds), (90, 0));
+    }
     fn key(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| (*s).to_owned()).collect()
     }

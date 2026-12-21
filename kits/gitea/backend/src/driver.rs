@@ -1057,21 +1057,33 @@ impl GitHostDriver for GiteaDriver {
         repo_full_path: &str,
         run_id: i64,
     ) -> anyhow::Result<Vec<RemoteWorkflowJob>> {
-        // One page of Gitea's most: a run with more jobs is a matrix nobody
-        // reads job by job.
         let path = repo_path(repo_full_path)?;
-        let jobs: Option<GtJobs> = self
-            .get_json(
-                auth,
-                &format!("/repos/{path}/actions/runs/{run_id}/jobs?page=1&limit={LIST_PAGE}"),
-            )
-            .await?;
-        Ok(jobs
-            .unwrap_or_default()
-            .jobs
-            .into_iter()
-            .map(RemoteWorkflowJob::from)
-            .collect())
+        let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for page in 1..=200 {
+            let jobs: Option<GtJobs> = self
+                .get_json(
+                    auth,
+                    &format!(
+                        "/repos/{path}/actions/runs/{run_id}/jobs?page={page}&limit={LIST_PAGE}"
+                    ),
+                )
+                .await?;
+            let batch = jobs.unwrap_or_default().jobs;
+            let last = batch.len() < LIST_PAGE as usize;
+            let before = seen.len();
+            all.extend(
+                batch
+                    .into_iter()
+                    .filter(|j| seen.insert(j.id))
+                    .map(RemoteWorkflowJob::from),
+            );
+            if last {
+                return Ok(all);
+            }
+            anyhow::ensure!(seen.len() > before, "repeated job page for run {run_id}");
+        }
+        anyhow::bail!("too many job pages for run {run_id}")
     }
 
     async fn workflow_job_log(

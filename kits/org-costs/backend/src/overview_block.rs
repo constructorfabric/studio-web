@@ -82,7 +82,7 @@ pub fn subjects_of(members: &[RosterMember]) -> HashMap<String, String> {
 /// active member signs in with, `""` for a session (nobody in particular).
 pub fn owner_of(fact: &Fact, subjects: &HashMap<String, String>) -> String {
     match (fact.kind, fact.person) {
-        (FactKind::Session, _) | (_, None) => String::new(),
+        (FactKind::Session | FactKind::Ci, _) | (_, None) => String::new(),
         (_, Some(subject)) => subjects
             .get(&subject.to_string())
             .cloned()
