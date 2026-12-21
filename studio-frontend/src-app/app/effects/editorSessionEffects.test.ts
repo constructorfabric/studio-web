@@ -32,6 +32,7 @@ import type { MfeEntryIframe } from '@/app/mfe/MfeHandlerIframe';
 import { APP_CONTEXT_SLICE_KEY } from '@/app/slices/appContextSlice';
 import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
+import { env } from '@/app/config/env';
 import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
 // The two kits' shell modules, whose ports this session is driven over.
 import { sourceClones } from '@constructor-studio/project-git-shell';
@@ -319,6 +320,19 @@ describe('createEditorSession', () => {
     expect(published()).toEqual([ADDRESS]);
     expect(h.events.streamFrom).not.toHaveBeenCalled();
     expect(h.tasks.run).not.toHaveBeenCalled();
+  });
+
+  it("loads the address the kit's editor.url port gives, and the session's own where no kit fills it", async () => {
+    const h = harness();
+    const editorUrl = vi.fn((url: string, edition: string | undefined) => `${url}&layout=${edition}`);
+    shellPortsContext.fill('ide', 'editor.url', editorUrl);
+    h.launch.mockResolvedValue(session('running'));
+
+    h.open();
+    await vi.waitFor(() => expect(h.state().phase).toBe('ready'));
+
+    expect(editorUrl).toHaveBeenCalledWith(ADDRESS, env.edition);
+    expect(published()).toEqual([`${ADDRESS}&layout=${env.edition}`]);
   });
 
   it('Reload draws a fresh frame on the same session, and launches nothing', async () => {

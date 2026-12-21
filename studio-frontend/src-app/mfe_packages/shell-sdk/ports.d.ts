@@ -84,6 +84,14 @@ export interface EditorChannel {
 export type EditorConnect = (connection: EditorConnection) => EditorChannel;
 
 /**
+ * The address the editor's frame loads, from the one the session answered,
+ * on the shell's edition (`env.edition`): what the IDE reads off its address
+ * beyond the session's, such as the layout it opens in. Without the port the
+ * frame loads the session's address as it is.
+ */
+export type EditorUrl = (sessionUrl: string, edition: string | undefined) => string;
+
+/**
  * A project source whose last clone or fetch failed (#1071): the IDE opens
  * without it, or not at all, so the status over the editor says which and why
  * while it waits.
@@ -121,6 +129,8 @@ export interface ShellPorts {
    * knows its messages; the shell only asks it to open `{ kind, ref }`.
    */
   'editor.connect': EditorConnect;
+  /** The address the editor's frame loads (`EditorUrl`). */
+  'editor.url': EditorUrl;
 }
 
 export type ShellPortName = keyof ShellPorts;

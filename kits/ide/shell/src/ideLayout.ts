@@ -1,8 +1,9 @@
 /**
- * The IDE's layout per edition. Theia opens its Glasshouse workbench when the
- * page it loads carries `?studioLayout=glasshouse` (theia/studio/src/common/
- * studio-modes.ts, `isGlasshouseLaunch`); on a Glasshouse installation the
- * portal says so on the session's address. It is only the default: the IDE
+ * The IDE's layout per edition, the ide kit's `editor.url`. Theia opens its
+ * Glasshouse workbench when the page it loads carries
+ * `?studioLayout=glasshouse` (theia/studio/src/common/studio-modes.ts,
+ * `isGlasshouseLaunch`); on a Glasshouse installation the portal says so on
+ * the session's address. It is only the default: the IDE
  * keeps a user's choice in Project › Workbench in its own storage and prefers
  * it over the parameter (browser/glasshouse-workbench.ts). The session gate
  * swaps `?token=` for a cookie and keeps the rest of the query.

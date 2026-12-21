@@ -44,7 +44,7 @@ The IDE screen (`kits/ide/mfe/mfe.json`, route `/space`) is a frame entry
 address with the launch: `/studio/{id}/?token=…` on a cluster
 (`studio_session/service.rs`, `session_url`; `rest.rs` adds the token). On the
 Glasshouse edition it adds `studioLayout=glasshouse`
-(`src-app/app/config/ideLayout.ts`, `ideUrlFor`), and publishes the address to
+(the ide kit's `editor.url`, `kits/ide/shell/src/ideLayout.ts`), and publishes the address to
 the frame property (`src-app/app/mfe/sharedContext.ts`, `publishFrameUrl`).
 `MfeHandlerIframe` makes a frame for it, without a `sandbox`, inside the
 screen's shadow root.
@@ -713,7 +713,7 @@ Code this record reads, and the code that steps 2–5 would change:
   - `studio-frontend/src-app/app/mfe/MfeHandlerIframe.ts`
   - `src-app/app/mfe/sharedContext.ts`
   - `src-app/app/effects/editorSessionEffects.ts`
-  - `src-app/app/config/ideLayout.ts`
+  - `kits/ide/shell/src/ideLayout.ts`
   - `kits/ide/shell/src/frameBridge.ts`
   - `kits/ide/shell/src/index.ts`
   - `src-app/app/ports/editorPort.ts`

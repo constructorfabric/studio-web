@@ -40,7 +40,6 @@ import {
 import { StudioSessionApiService, type StudioSession } from '@/app/api';
 import { ideRefusedHere } from '@/app/config/constructBrowser';
 import { env } from '@/app/config/env';
-import { ideUrlFor } from '@/app/config/ideLayout';
 import { shellPort } from '@/app/ports/shellPorts';
 import type { EditorChannel, EditorOpen, EditorRuntime, EditorTheme } from '@/app/ports/editorPort';
 import { liveChannel } from '@/app/live/liveChannel';
@@ -446,8 +445,10 @@ export function createEditorSession(app: FrontXApp): EditorSession {
       const outcome = await reuseOrLaunch(projectId, orgId, retrying, superseded);
       if (!outcome || superseded()) return;
       if (outcome.ready) {
-        // On Glasshouse the IDE opens in its own layout; reload keeps the same address.
-        live = { sessionId: outcome.sessionId, url: ideUrlFor(outcome.url, env.edition) };
+        // The kit that brings the IDE may add what its IDE reads off the
+        // address (its layout on this edition); reload keeps the same address.
+        const editorUrl = shellPort('editor.url');
+        live = { sessionId: outcome.sessionId, url: editorUrl ? editorUrl(outcome.url, env.edition) : outcome.url };
         // The session is up: what is left is the IDE in the frame loading and answering.
         advance('opening', projectId, superseded);
         publishFrameUrl(app, live.url);
