@@ -28,7 +28,7 @@ use toolkit_security::SecurityContext;
 use tracing::warn;
 use uuid::Uuid;
 
-use crate::domain_model::port::{DomainObjects, OwnedObject, StoredObject, TypeNeed};
+use studio_kit_ports::objects::{KeptByGear, OrgObjects, OwnedObject, StoredObject, TypeNeed};
 
 /// Where a kind of this gear's rows is kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
@@ -127,7 +127,7 @@ fn pieces(s: &str) -> Vec<String> {
 pub struct ModelTable {
     hub: Option<Arc<toolkit::client_hub::ClientHub>>,
     /// A port handed in directly (tests).
-    fixed: Option<Arc<dyn DomainObjects>>,
+    fixed: Option<Arc<dyn OrgObjects>>,
     storage: TableStorage,
     typed: Mutex<HashSet<(Uuid, &'static str)>>,
     /// Upserts that keep columns read the stored row and write it back; two
@@ -148,12 +148,12 @@ impl ModelTable {
     }
 
     #[cfg(test)]
-    pub fn with_port(port: Arc<dyn DomainObjects>) -> Self {
+    pub fn with_port(port: Arc<dyn OrgObjects>) -> Self {
         Self::with_port_storing(port, TableStorage::Model)
     }
 
     #[cfg(test)]
-    pub fn with_port_storing(port: Arc<dyn DomainObjects>, storage: TableStorage) -> Self {
+    pub fn with_port_storing(port: Arc<dyn OrgObjects>, storage: TableStorage) -> Self {
         Self {
             fixed: Some(port),
             ..Self::new(storage, None)
@@ -180,19 +180,19 @@ impl ModelTable {
 
     /// The model's port whatever the strategy: what moving data back out of
     /// it needs.
-    pub fn any_port(&self) -> Option<Arc<dyn DomainObjects>> {
+    pub fn any_port(&self) -> Option<Arc<dyn OrgObjects>> {
         if let Some(port) = &self.fixed {
             return Some(Arc::clone(port));
         }
         self.hub
             .as_ref()?
-            .get::<dyn DomainObjects>()
+            .get::<dyn OrgObjects>()
             .ok()
-            .map(crate::domain_model::port::KeptByGear::wrap)
+            .map(KeptByGear::wrap)
     }
 
     /// The model's port, when rows are kept there and it is available.
-    pub fn port(&self) -> Option<Arc<dyn DomainObjects>> {
+    pub fn port(&self) -> Option<Arc<dyn OrgObjects>> {
         if self.storage != TableStorage::Model {
             return None;
         }
@@ -202,9 +202,9 @@ impl ModelTable {
         let port = self
             .hub
             .as_ref()?
-            .get::<dyn DomainObjects>()
+            .get::<dyn OrgObjects>()
             .ok()
-            .map(crate::domain_model::port::KeptByGear::wrap);
+            .map(KeptByGear::wrap);
         if port.is_none() {
             warn!(
                 "studio-documents: rows are kept in the domain model, but it is not available — using the tables"
@@ -216,7 +216,7 @@ impl ModelTable {
     pub async fn ensure<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
     ) -> Result<()> {
         let tenant = ctx.subject_tenant_id();
         if self
@@ -239,7 +239,7 @@ impl ModelTable {
     pub async fn write<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         rows: &[T],
     ) -> Result<()> {
         if rows.is_empty() {
@@ -303,7 +303,7 @@ impl ModelTable {
     async fn join(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         rows: &mut [StoredObject],
     ) -> Result<()> {
         let owners: Vec<Value> = rows
@@ -374,7 +374,7 @@ impl ModelTable {
     pub async fn list<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         where_: Value,
         order_by: Option<Value>,
     ) -> Result<Vec<T>> {
@@ -385,7 +385,7 @@ impl ModelTable {
     pub async fn page<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         where_: Value,
         order_by: Option<Value>,
         offset: u64,
@@ -441,7 +441,7 @@ impl ModelTable {
     pub async fn get<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         ids: &[Uuid],
     ) -> Result<Vec<T>> {
         if ids.is_empty() {
@@ -460,7 +460,7 @@ impl ModelTable {
     pub async fn put<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         rows: Vec<T>,
         update: Option<&[&str]>,
     ) -> Result<()> {
@@ -496,7 +496,7 @@ impl ModelTable {
     pub async fn remove<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         ids: &[Uuid],
     ) -> Result<usize> {
         let found = self.get::<T>(ctx, port, ids).await?;

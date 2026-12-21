@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{PortSource, ProcessStorage, ProcessStore};
 use crate::documents::entity::{capability, stage};
 use crate::documents::repo::{capability_row_id, stage_row_id};
-use crate::domain_model::port::{DomainObjects, StoredObject, TypeNeed};
+use studio_kit_ports::objects::{OrgObjects, OwnedObject, StoredObject, TypeNeed};
 
 /// The model as the port shows it: objects by `(entity, scope, key)`, and the
 /// types a gear asked for.
@@ -26,7 +26,7 @@ struct Model {
 }
 
 #[async_trait]
-impl DomainObjects for Model {
+impl OrgObjects for Model {
     async fn upsert(
         &self,
         _: &SecurityContext,
@@ -39,6 +39,32 @@ impl DomainObjects for Model {
 
     async fn list(&self, _: &SecurityContext, _: &str) -> anyhow::Result<Vec<StoredObject>> {
         unreachable!("the process store reads in a scope")
+    }
+
+    async fn query(
+        &self,
+        _: &SecurityContext,
+        _: Value,
+    ) -> anyhow::Result<(Vec<StoredObject>, usize)> {
+        unreachable!("the process store reads in a scope")
+    }
+
+    async fn put_objects(
+        &self,
+        _: &SecurityContext,
+        _: &str,
+        _: Vec<OwnedObject>,
+    ) -> anyhow::Result<usize> {
+        unreachable!("the process store writes in a scope")
+    }
+
+    async fn remove_objects(
+        &self,
+        _: &SecurityContext,
+        _: &str,
+        _: Vec<String>,
+    ) -> anyhow::Result<usize> {
+        unreachable!("the process store deletes by id")
     }
 
     async fn upsert_in(

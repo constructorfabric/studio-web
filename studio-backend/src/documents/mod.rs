@@ -99,7 +99,7 @@ inventory::submit! {
 /// Every type this gear declares in the model, for the kits' claims test:
 /// its tables' rows, their chunks, the review records and the process's.
 #[cfg(test)]
-pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
+pub(crate) fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     let mut out = data::table_needs();
     out.push(model_table::chunk_need("studio-documents"));
     out.push(process_store::stage_need());

@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use super::entity::{approval, decision, review_request};
 use super::repo::DocumentsRepo;
-use crate::domain_model::port::{DomainObjects, OwnedObject, StoredObject, TypeNeed};
+use studio_kit_ports::objects::{KeptByGear, OrgObjects, OwnedObject, StoredObject, TypeNeed};
 
 /// The configured strategy for reviews, verdicts and decisions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
@@ -297,7 +297,7 @@ impl ReviewStore {
         &self,
         ctx: &SecurityContext,
         workspace: Uuid,
-    ) -> Result<Option<(Arc<dyn DomainObjects>, SecurityContext)>> {
+    ) -> Result<Option<(Arc<dyn OrgObjects>, SecurityContext)>> {
         // The workspace's reviews live in its organization's model.
         let org_ctx = match self.hub.as_ref().and_then(|h| {
             h.get::<dyn account_management_sdk::AccountManagementClient>()
@@ -314,8 +314,8 @@ impl ReviewStore {
         let Some(port) = self
             .hub
             .as_ref()
-            .and_then(|h| h.get::<dyn DomainObjects>().ok())
-            .map(crate::domain_model::port::KeptByGear::wrap)
+            .and_then(|h| h.get::<dyn OrgObjects>().ok())
+            .map(KeptByGear::wrap)
         else {
             warn!(
                 "studio-documents: reviews are kept in the model, but the domain model is not available — using the tables"
@@ -353,7 +353,7 @@ impl ReviewStore {
     async fn move_workspace(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         ws: Uuid,
     ) -> Result<()> {
         let marker = format!("reviews-moved-v1:{ws}");
@@ -434,8 +434,8 @@ impl ReviewStore {
         let Some(port) = self
             .hub
             .as_ref()
-            .and_then(|h| h.get::<dyn DomainObjects>().ok())
-            .map(crate::domain_model::port::KeptByGear::wrap)
+            .and_then(|h| h.get::<dyn OrgObjects>().ok())
+            .map(KeptByGear::wrap)
         else {
             return;
         };
@@ -501,7 +501,7 @@ impl ReviewStore {
 
     async fn rows(
         &self,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         ctx: &SecurityContext,
         body: Value,
     ) -> Result<Vec<StoredObject>> {

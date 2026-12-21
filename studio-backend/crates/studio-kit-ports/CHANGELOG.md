@@ -121,6 +121,12 @@ additions:
   and `project_path` (which re-export them). `StatusPart::delivery` holds the
   delivering kit's stages as `path::ProjectStageDto`; the core reads them into
   its own.
+- `objects`: `OrgObjects::upsert_in`, `list_in` and `delete`, what a gear
+  keeping its records per project or workspace asks (provided: a port that
+  does not offer them refuses); `KeptByGear`, the port reached as the gear
+  itself but for the read access, as the core's `domain_model::port` has it;
+  `MemoryObjects`, an organization's objects kept in memory, a double of the
+  port for a gear's tests.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):

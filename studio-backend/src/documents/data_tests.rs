@@ -16,7 +16,16 @@ use uuid::Uuid;
 use super::data::DocumentsData;
 use super::entity::{analysis, document, document_binding};
 use super::repo::{DocScope, analysis_row_id, binding_row_id};
-use crate::domain_model::port::{DomainObjects, in_memory};
+use studio_kit_ports::objects::OrgObjects;
+
+/// The model in memory with the real query and write rules, as the objects
+/// port hands it to a kit (the core's; a kit's crate has the port's
+/// `MemoryObjects`).
+fn in_memory() -> Arc<dyn OrgObjects> {
+    Arc::new(crate::domain_model::port::KitObjectsPort(
+        crate::domain_model::port::in_memory(),
+    ))
+}
 
 fn ctx() -> SecurityContext {
     SecurityContext::builder()
@@ -30,7 +39,7 @@ fn ctx() -> SecurityContext {
 struct Rig {
     data: DocumentsData,
     repo: Arc<super::repo::DocumentsRepo>,
-    port: Arc<dyn DomainObjects>,
+    port: Arc<dyn OrgObjects>,
     ws: Uuid,
 }
 
@@ -394,12 +403,12 @@ async fn switching_back_to_tables_moves_the_rows_back_and_out_of_the_model() {
 /// The model, counting what the table asks it: each query and aggregate is
 /// a statement (or a few) the read model runs.
 struct Counting {
-    inner: Arc<dyn DomainObjects>,
+    inner: Arc<dyn OrgObjects>,
     asked: std::sync::atomic::AtomicUsize,
 }
 
 #[async_trait::async_trait]
-impl DomainObjects for Counting {
+impl OrgObjects for Counting {
     async fn upsert(
         &self,
         ctx: &SecurityContext,
@@ -413,13 +422,13 @@ impl DomainObjects for Counting {
         &self,
         ctx: &SecurityContext,
         entity: &str,
-    ) -> anyhow::Result<Vec<crate::domain_model::port::StoredObject>> {
+    ) -> anyhow::Result<Vec<studio_kit_ports::objects::StoredObject>> {
         self.inner.list(ctx, entity).await
     }
     async fn ensure_type(
         &self,
         ctx: &SecurityContext,
-        need: &crate::domain_model::port::TypeNeed,
+        need: &studio_kit_ports::objects::TypeNeed,
     ) -> anyhow::Result<()> {
         self.inner.ensure_type(ctx, need).await
     }
@@ -427,7 +436,7 @@ impl DomainObjects for Counting {
         &self,
         ctx: &SecurityContext,
         entity: &str,
-        objects: Vec<crate::domain_model::port::OwnedObject>,
+        objects: Vec<studio_kit_ports::objects::OwnedObject>,
     ) -> anyhow::Result<usize> {
         self.inner.put_objects(ctx, entity, objects).await
     }
@@ -443,7 +452,7 @@ impl DomainObjects for Counting {
         &self,
         ctx: &SecurityContext,
         body: serde_json::Value,
-    ) -> anyhow::Result<(Vec<crate::domain_model::port::StoredObject>, usize)> {
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::StoredObject>, usize)> {
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.query(ctx, body).await
     }
@@ -591,7 +600,7 @@ async fn a_row_type_newer_than_the_move_is_declared_before_it_is_read() {
         .put_objects(
             &ctx(),
             "sync-state",
-            vec![crate::domain_model::port::OwnedObject {
+            vec![studio_kit_ports::objects::OwnedObject {
                 id: format!("documents-moved-v2:{}", r.ws),
                 scope: r.ws.to_string(),
                 payload: json!({"status": "done", "message": "moved by an earlier build"}),

@@ -27,7 +27,7 @@ use super::entity::{
 };
 use super::model_table::{ModelTable, TableRow, TableStorage, need};
 use super::repo::{DocScope, DocumentsRepo, spec_review_id, spec_upload_id};
-use crate::domain_model::port::{DomainObjects, TypeNeed};
+use studio_kit_ports::objects::{OrgObjects, TypeNeed};
 
 macro_rules! row {
     ($m:ident, $entity:literal, $name:literal, $desc:literal, $project:expr, [$(($f:literal, $t:literal)),* $(,)?]) => {
@@ -432,7 +432,7 @@ impl DocumentsData {
 
     /// The tables strategy, with the model still reachable to move back from.
     #[cfg(test)]
-    pub fn back_to_tables_with(repo: Arc<DocumentsRepo>, port: Arc<dyn DomainObjects>) -> Self {
+    pub fn back_to_tables_with(repo: Arc<DocumentsRepo>, port: Arc<dyn OrgObjects>) -> Self {
         Self {
             repo,
             table: ModelTable::with_port_storing(port, TableStorage::Tables),
@@ -441,7 +441,7 @@ impl DocumentsData {
     }
 
     #[cfg(test)]
-    pub fn with_port(repo: Arc<DocumentsRepo>, port: Arc<dyn DomainObjects>) -> Self {
+    pub fn with_port(repo: Arc<DocumentsRepo>, port: Arc<dyn OrgObjects>) -> Self {
         Self {
             repo,
             table: ModelTable::with_port(port),
@@ -462,7 +462,7 @@ impl DocumentsData {
         &self,
         ctx: &SecurityContext,
         owner: Uuid,
-    ) -> Result<Option<(Arc<dyn DomainObjects>, SecurityContext)>> {
+    ) -> Result<Option<(Arc<dyn OrgObjects>, SecurityContext)>> {
         // The owner's records live in its organization's model, whatever
         // tenant the caller's token names (a platform administrator, a member
         // of two organizations).
@@ -540,7 +540,7 @@ impl DocumentsData {
                 p.put_objects(
                     ctx,
                     "sync-state",
-                    vec![crate::domain_model::port::OwnedObject {
+                    vec![studio_kit_ports::objects::OwnedObject {
                         id: marker.clone(),
                         scope: owner.to_string(),
                         payload: json!({"status": "done", "message": "documents moved into the domain model"}),
@@ -574,7 +574,7 @@ impl DocumentsData {
     /// Whether the owner's move marker says the model holds its rows.
     async fn marked_done(
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         marker: &str,
     ) -> Result<bool> {
         let (found, _) = port
@@ -629,7 +629,7 @@ impl DocumentsData {
             p.put_objects(
                 ctx,
                 "sync-state",
-                vec![crate::domain_model::port::OwnedObject {
+                vec![studio_kit_ports::objects::OwnedObject {
                     id: marker.clone(),
                     scope: owner.to_string(),
                     payload: json!({"status": "returned", "message": "documents moved back to the tables"}),
@@ -808,7 +808,7 @@ impl DocumentsData {
     async fn drop_analyses(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         workspace_id: Uuid,
         field: &str,
         subjects: &[Uuid],
@@ -1135,7 +1135,7 @@ impl DocumentsData {
     async fn in_project<T: TableRow>(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         workspace_id: Uuid,
         project_id: Uuid,
     ) -> Result<Vec<T>> {

@@ -32,7 +32,7 @@ use uuid::Uuid;
 
 use super::entity::{capability, stage};
 use super::repo::{DocumentsRepo, capability_row_id, stage_row_id};
-use crate::domain_model::port::{DomainObjects, StoredObject, TypeNeed};
+use studio_kit_ports::objects::{KeptByGear, OrgObjects, StoredObject, TypeNeed};
 
 /// The configured strategy (`gears.studio-documents.config.storage.process`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
@@ -243,7 +243,7 @@ enum PortSource {
     None,
     Hub(Arc<toolkit::client_hub::ClientHub>),
     #[cfg(test)]
-    Fixed(Arc<dyn DomainObjects>),
+    Fixed(Arc<dyn OrgObjects>),
 }
 
 impl ProcessStore {
@@ -263,16 +263,13 @@ impl ProcessStore {
 
     /// The model's port when the strategy is `model` and the port is there.
     /// Without it the tables answer, said once per call site in the log.
-    fn model(&self) -> Option<Arc<dyn DomainObjects>> {
+    fn model(&self) -> Option<Arc<dyn OrgObjects>> {
         if self.storage != ProcessStorage::Model {
             return None;
         }
         let port = match &self.port {
             PortSource::None => None,
-            PortSource::Hub(hub) => hub
-                .get::<dyn DomainObjects>()
-                .ok()
-                .map(crate::domain_model::port::KeptByGear::wrap),
+            PortSource::Hub(hub) => hub.get::<dyn OrgObjects>().ok().map(KeptByGear::wrap),
             #[cfg(test)]
             PortSource::Fixed(port) => Some(Arc::clone(port)),
         };
@@ -287,7 +284,7 @@ impl ProcessStore {
         }
     }
 
-    async fn ensure_types(&self, ctx: &SecurityContext, port: &dyn DomainObjects) -> Result<()> {
+    async fn ensure_types(&self, ctx: &SecurityContext, port: &dyn OrgObjects) -> Result<()> {
         let tenant = ctx.subject_tenant_id();
         if self
             .typed
@@ -322,7 +319,7 @@ impl ProcessStore {
     async fn move_stages(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         owner: Uuid,
     ) -> Result<()> {
         if self.has_moved(STAGE_TYPE, owner) {
@@ -353,7 +350,7 @@ impl ProcessStore {
     async fn move_capabilities(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         owner: Uuid,
     ) -> Result<()> {
         if self.has_moved(CAPABILITY_TYPE, owner) {
@@ -405,10 +402,7 @@ impl ProcessStore {
         }
         let port = match &self.port {
             PortSource::None => None,
-            PortSource::Hub(hub) => hub
-                .get::<dyn DomainObjects>()
-                .ok()
-                .map(crate::domain_model::port::KeptByGear::wrap),
+            PortSource::Hub(hub) => hub.get::<dyn OrgObjects>().ok().map(KeptByGear::wrap),
             #[cfg(test)]
             PortSource::Fixed(port) => Some(Arc::clone(port)),
         };
@@ -581,7 +575,7 @@ impl ProcessStore {
     async fn delete_keyed(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
         kind: &str,
         owner: Uuid,
         key: &str,

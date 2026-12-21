@@ -424,6 +424,33 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
             .await
             .map_err(kit_error)
     }
+
+    async fn upsert_in(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        key: &str,
+        scope: &str,
+        payload: Value,
+    ) -> anyhow::Result<String> {
+        self.0
+            .upsert_in(ctx, entity, key, scope, payload)
+            .await
+            .map_err(kit_error)
+    }
+
+    async fn list_in(
+        &self,
+        ctx: &SecurityContext,
+        entity: &str,
+        scope: &str,
+    ) -> anyhow::Result<Vec<StoredObject>> {
+        self.0.list_in(ctx, entity, scope).await.map_err(kit_error)
+    }
+
+    async fn delete(&self, ctx: &SecurityContext, instance_id: &str) -> anyhow::Result<()> {
+        self.0.delete(ctx, instance_id).await.map_err(kit_error)
+    }
 }
 
 /// The policy's answer as the objects port hands it to a kit's crate.
