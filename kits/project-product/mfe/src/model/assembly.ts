@@ -13,16 +13,44 @@
 
 import type {
   AssemblyStrategy,
+  GearMatch,
+  GearMatchCandidate,
   StrategyId,
   StrategyKit,
   StrategyUsed,
 } from '@constructor-studio/mfe-shared/assembly/types';
 import type { PlanRow } from '../api/types';
-import { addability, type GearMatch } from './gear-match';
 import { candidateStrength, couldBecomeGear } from './spec-coverage';
 
 // The wire shapes are mfe-shared's (`…/assembly/types`), as the client that reads them is.
 export type { AssemblyStrategy, StrategyId, StrategyKit, StrategyUsed };
+
+/**
+ * A match still on its way. A copy of the Gears matcher kit's
+ * (kits/gears-matcher/mfe, model/gear-match.ts), which this kit's MFE cannot
+ * import: change the two together.
+ */
+export function isRunning(state: string): boolean {
+  return state === 'queued' || state === 'running' || state === 'cancelling';
+}
+
+/**
+ * What adding a candidate to the product would be: `in` (already picked),
+ * `add` (the engine's catalogue has it), `unknown` (the catalogue the product
+ * reads does not; it cannot be picked), `future` (no code yet). A copy of the
+ * Gears matcher kit's (kits/gears-matcher/mfe, model/gear-match.ts), which
+ * this kit's MFE cannot import: change the two together.
+ */
+function addability(
+  c: GearMatchCandidate,
+  picks: readonly string[],
+  catalogue: ReadonlySet<string> | null
+): 'in' | 'add' | 'unknown' | 'future' {
+  if (picks.includes(c.pick)) return 'in';
+  if (c.in_code === false) return 'future';
+  if (catalogue && !catalogue.has(c.pick)) return 'unknown';
+  return 'add';
+}
 
 /** The strategy Studio ships whose service is the gears-matcher; every service strategy runs through its pipeline. */
 export const SHIPPED_SERVICE: StrategyId = 'gears_matcher';

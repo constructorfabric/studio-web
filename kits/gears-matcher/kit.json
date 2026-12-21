@@ -16,14 +16,14 @@
       "level": "project",
       "label": "Gear match",
       "route": "/gear-match",
-      "mfe": "product-mfe"
+      "mfe": "gears-matcher-mfe"
     },
     {
       "kind": "tab",
       "level": "organization",
       "label": "Gears matcher",
       "route": "/gears-matcher",
-      "mfe": "product-mfe"
+      "mfe": "gears-matcher-mfe"
     }
   ],
   "requires": [

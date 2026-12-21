@@ -20,12 +20,7 @@
 import { apiRegistry } from '@gears-frontx/react';
 import { fetchProjectArtifacts, isNotFound, responseStatus, type ArtifactKind } from '@constructor-studio/mfe-shared';
 import { AssemblyApiService } from '@constructor-studio/mfe-shared/assembly';
-import type {
-  GearMatchAnswerBody,
-  GearMatchDecisionBody,
-  StartGearMatchBody,
-  StrategyId,
-} from '@constructor-studio/mfe-shared/assembly/types';
+import type { GearMatchDecisionBody, StartGearMatchBody, StrategyId } from '@constructor-studio/mfe-shared/assembly/types';
 import {
   ProductApiService,
   type PreviewProductBody,
@@ -45,8 +40,6 @@ import type {
   ProjectProduct,
   RunState,
 } from './types';
-
-import type { MatcherSettingsUpdate } from '../model/matcher-settings';
 
 export * from './types';
 
@@ -278,49 +271,11 @@ export const api = {
     assembly().gearMatches({ projectId, strategy, org }).fetch(FRESH),
   gearMatch: (org: Org, projectId: string, matchId = 'latest', strategy?: string) =>
     assembly().gearMatch({ projectId, matchId, strategy, org }).fetch(FRESH),
-  connectStrategyService: (
-    _org: Org,
-    organizationId: string,
-    strategy: string,
-    baseUrl: string,
-    secret: string,
-    label: string
-  ) =>
-    svc()
-      .connectStrategyService()
-      .fetch({
-        provider: 'assembly-service',
-        label,
-        base_url: baseUrl,
-        token: secret,
-        options: { strategy },
-        scope: 'organization',
-        owner_tenant_id: organizationId,
-      }),
-  gearMatchDiff: (org: Org, projectId: string, matchId: string, base?: string) =>
-    assembly().gearMatchDiff({ projectId, matchId, base, org }).fetch(FRESH),
-  cancelGearMatch: (org: Org, projectId: string, matchId: string) =>
-    assembly().cancelGearMatch(org, projectId, matchId).fetch({}),
   putGearMatchDecision: (org: Org, projectId: string, body: GearMatchDecisionBody) =>
     assembly().putGearMatchDecision(org, projectId).fetch(body),
-  putGearMatchAnswer: (org: Org, projectId: string, body: GearMatchAnswerBody) =>
-    assembly().putGearMatchAnswer(org, projectId).fetch(body),
   assemblyStrategy: (org: Org, projectId: string) => assembly().assemblyStrategy({ projectId, org }).fetch(FRESH),
   setAssemblyStrategy: (org: Org, projectId: string, strategy: StrategyId | null) =>
     assembly().setAssemblyStrategy(org, projectId).fetch({ strategy }),
-  organizationAssemblyStrategy: (_org: Org, organizationId: string) =>
-    assembly().organizationAssemblyStrategy({ organizationId }).fetch(FRESH),
-  gearMatchUsage: (_org: Org, organizationId: string, periodDays: number) =>
-    svc().gearMatchUsage({ organizationId, periodDays }).fetch(FRESH),
-  setOrganizationAssemblyStrategy: (
-    _org: Org,
-    organizationId: string,
-    strategy: StrategyId | null
-  ) => assembly().setOrganizationAssemblyStrategy(organizationId).fetch({ strategy }),
-  matcherSettings: (_org: Org, organizationId: string, strategy = 'gears_matcher') =>
-    svc().matcherSettings({ organizationId, strategy }).fetch(FRESH),
-  putMatcherSettings: (_org: Org, organizationId: string, strategy: string, body: MatcherSettingsUpdate) =>
-    svc().putMatcherSettings(organizationId, strategy).fetch(body),
   conformance: (
     org: Org,
     projectId: string,

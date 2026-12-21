@@ -1,6 +1,6 @@
 /**
- * The Gears matcher kit (ADR-0072): the second entry of this MFE, switched on
- * the `section` the shell publishes for the mounted screen —
+ * The Gears matcher kit (ADR-0072): its screens, switched on the `section`
+ * the shell publishes for the mounted screen —
  *
  * - Project › Gear match (`gear-match`): what the gears-matcher service read
  *   in the project's specifications, and acting on it
@@ -8,8 +8,8 @@
  * - Organization › Gears matcher (`gears-matcher`): the service's state and
  *   the organization's default way of assembling a product.
  *
- * Its own entry, not a section of the Product kit's: the shell shows these
- * screens only where the Gears matcher kit is installed.
+ * The kit's own MFE, not a section of the Product kit's: the shell shows
+ * these screens only where the Gears matcher kit is installed.
  */
 
 import React, { useMemo } from 'react';
@@ -24,9 +24,9 @@ import {
 import { useMatchTranslations } from './i18n';
 import { PageEmpty, PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { ScopeContext, type Scope } from './screens/common';
-import { GearMatchSection } from './screens/product/match/GearMatchSection';
+import { GearMatchSection } from './screens/match/GearMatchSection';
 import { GearsMatcherSettings } from './screens/matcher/GearsMatcherSettings';
-import styles from './screens/product.module.css';
+import styles from './screens/page.module.css';
 
 export type GearsMatcherView = 'gear-match' | 'gears-matcher';
 
@@ -51,7 +51,6 @@ export const GearsMatcherRoot: React.FC<{ bridge: ChildMfeBridge }> = ({ bridge 
   const view = matcherViewOf(bridge.extensionId, section);
   const { containerRef, dataTheme, language } = useHostChrome();
   const { t, loading } = useMatchTranslations();
-
 
   const scope: Scope | null = useMemo(
     () => (projectId ? { projectId, workspaceId, orgId, language, bridge, container: containerRef } : null),

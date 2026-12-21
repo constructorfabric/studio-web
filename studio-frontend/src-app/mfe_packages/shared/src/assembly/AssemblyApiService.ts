@@ -13,6 +13,14 @@
  * caller gives one: a caller's home tenant need not be it. It comes from the
  * shell's context with each call, never from state kept here, and it is part
  * of each read's path, so a read's cached answer is that organization's own.
+ *
+ * The routes, whole, for `scripts/check-api-usage.mjs` (it reads a relative
+ * path only when it is a call's literal argument):
+ *
+ * - `/cf/studio-product/v1/project-assembly-strategy`, `/cf/studio-product/v1/assembly-strategy`;
+ * - `/cf/studio-product/v1/gear-matches`, `/cf/studio-product/v1/gear-matches/{match_id}`,
+ *   `/cf/studio-product/v1/gear-matches/{match_id}/diff`, `/cf/studio-product/v1/gear-matches/{match_id}/cancel`;
+ * - `/cf/studio-product/v1/gear-match-decisions`, `/cf/studio-product/v1/gear-match-answers`.
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';

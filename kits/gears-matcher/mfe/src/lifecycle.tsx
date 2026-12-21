@@ -1,8 +1,12 @@
 /**
- * The second entry of this MFE: the Gears matcher kit's screens (ADR-0072),
- * Project › Gear match and Organization › Gears matcher. Its own entry, not a
- * section of the Product kit's: the shell shows it only where that kit is
- * installed, and one lifecycle singleton holds one root.
+ * The Gears matcher kit's one entry (ADR-0072): Project › Gear match and
+ * Organization › Gears matcher, switched on the shell's section. Shown only
+ * where the kit is installed. It was the Project product kit's MFE's second
+ * entry until the kit got its own MFE.
+ *
+ * The ui-kit theme travels inside this bundle (`?inline`) and is re-anchored
+ * `:root`→`:host`, because a ShadowRoot is a DocumentFragment that `:root`
+ * can never reach.
  */
 
 import React from 'react';

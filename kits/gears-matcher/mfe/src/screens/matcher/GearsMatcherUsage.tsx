@@ -39,7 +39,7 @@ import {
   type UsageRow,
 } from '../../model/gear-match-usage';
 import { Segmented, StatusChip, type Tone } from '../common';
-import page from '../product.module.css';
+import page from '../page.module.css';
 import styles from './matcher.module.css';
 
 type T = (key: string, params?: Record<string, string>) => string;

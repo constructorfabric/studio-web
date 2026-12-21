@@ -18,15 +18,15 @@
 import { useEffect, useState } from 'react';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 import { Button, Input, Skeleton } from '@gears-frontx/ui-kit';
-import { productApiFor } from '../../api/client';
+import { matcherApiFor } from '../../api/client';
 import { offeredStrategies, strategyName, type AssemblyStrategy, type StrategyId } from '../../model/assembly';
 import { serviceState, servicesOf, type GearMatchUsage, type MatcherService } from '../../model/gear-match-usage';
-import { useAssemblyTranslations } from '../../i18n';
+import { useMatcherTranslations } from '../../i18n';
 import { ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { errText, Segmented, StatusChip } from '../common';
 import { PeriodSwitch, UsageGrid, UsageTiles, useAddressPeriod } from './GearsMatcherUsage';
 import { MatcherRunSettings } from './MatcherRunSettings';
-import page from '../product.module.css';
+import page from '../page.module.css';
 import styles from './matcher.module.css';
 
 type T = (key: string, params?: Record<string, string>) => string;
@@ -41,7 +41,7 @@ function ConnectService({ orgId, strategy, name, t, onDone }: { orgId: string; s
     setBusy(true);
     setErr(null);
     try {
-      await productApiFor(orgId).connectStrategyService(orgId, strategy, url.trim(), secret, name);
+      await matcherApiFor(orgId).connectStrategyService(orgId, strategy, url.trim(), secret, name);
       setSecret('');
       onDone();
     } catch (e) {
@@ -172,7 +172,7 @@ export function GearsMatcherSettings({
   bridge?: ChildMfeBridge | null;
   language?: string;
 }) {
-  const { t } = useAssemblyTranslations();
+  const { t } = useMatcherTranslations();
   const [a, setA] = useState<AssemblyStrategy | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -184,7 +184,7 @@ export function GearsMatcherSettings({
 
   useEffect(() => {
     let live = true;
-    productApiFor(orgId).organizationAssemblyStrategy(orgId).then(
+    matcherApiFor(orgId).organizationAssemblyStrategy(orgId).then(
       (r) => live && setA(r),
       (e: unknown) => live && setErr(errText(e))
     );
@@ -195,7 +195,7 @@ export function GearsMatcherSettings({
 
   useEffect(() => {
     let live = true;
-    productApiFor(orgId).gearMatchUsage(orgId, period).then(
+    matcherApiFor(orgId).gearMatchUsage(orgId, period).then(
       (r) => {
         if (!live) return;
         setUsage(r);
@@ -216,7 +216,7 @@ export function GearsMatcherSettings({
     setBusy(true);
     setErr(null);
     try {
-      setA(await productApiFor(orgId).setOrganizationAssemblyStrategy(orgId, c));
+      setA(await matcherApiFor(orgId).setOrganizationAssemblyStrategy(orgId, c));
     } catch (e) {
       setErr(errText(e));
     } finally {

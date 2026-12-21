@@ -9,7 +9,7 @@ if (typeof window.PointerEvent === 'undefined') {
 }
 
 vi.mock('../../i18n', () => ({
-  useAssemblyTranslations: () => ({
+  useMatcherTranslations: () => ({
     t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
     loading: false,
   }),
@@ -216,7 +216,9 @@ describe('GearsMatcherSettings', () => {
         },
       })
     );
-    const connect = vi.spyOn(api, 'connectStrategyService').mockResolvedValue({ id: 'c1' });
+    const connect = vi
+      .spyOn(api, 'connectStrategyService')
+      .mockResolvedValue({ account: 'acme' } as Awaited<ReturnType<typeof api.connectStrategyService>>);
     render(<GearsMatcherSettings orgId="o1" />);
     await found('[data-gears-matcher-service-card="gears_matcher"]');
     expect(document.querySelector('[data-gears-matcher-service="unconnected"]')).toBeTruthy();

@@ -11,10 +11,10 @@
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Input, NativeSelect, NativeSelectOption } from '@gears-frontx/ui-kit';
 import { responseStatus } from '@constructor-studio/mfe-shared';
-import { productApiFor } from '../../api/client';
+import { matcherApiFor } from '../../api/client';
 import { draftOf, overridesOf, type MatcherSettings, type SettingsDraft } from '../../model/matcher-settings';
 import { errText } from '../common';
-import page from '../product.module.css';
+import page from '../page.module.css';
 import styles from './matcher.module.css';
 
 type T = (key: string, params?: Record<string, string>) => string;
@@ -63,7 +63,7 @@ export function MatcherRunSettings({
 
   useEffect(() => {
     let live = true;
-    productApiFor(orgId).matcherSettings(orgId, strategy).then(
+    matcherApiFor(orgId).matcherSettings(orgId, strategy).then(
       (r) => {
         if (!live) return;
         setS(r);
@@ -101,7 +101,7 @@ export function MatcherRunSettings({
     setSaveErr(null);
     setNote(null);
     try {
-      const r = await productApiFor(orgId).putMatcherSettings(orgId, strategy, { version: s.version, overrides: asked.overrides });
+      const r = await matcherApiFor(orgId).putMatcherSettings(orgId, strategy, { version: s.version, overrides: asked.overrides });
       setS(r);
       setDraft(draftOf(r));
       setNote('saved');

@@ -1,11 +1,10 @@
 /**
- * The third entry of this MFE: the Product kit's block on Project › Overview
+ * The second entry of this MFE: the Product kit's block on Project › Overview
  * (the shell's `project.overview.content` slot), "What the product is". It
  * was the first step of Project › Product, where it changed nothing on that
  * page: the kind is the project's, read first where the project is.
  *
- * Its own entry because one lifecycle singleton holds one root, as the Gears
- * matcher kit's screens are.
+ * Its own entry because one lifecycle singleton holds one root.
  */
 
 import React, { useMemo } from 'react';

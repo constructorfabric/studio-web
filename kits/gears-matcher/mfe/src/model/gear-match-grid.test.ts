@@ -13,7 +13,7 @@ import {
   requirementRows,
   viewOf,
 } from './gear-match-grid';
-import { gearGridLoad, gearOptions, requirementGridLoad } from '../screens/product/match/MatchReportGrids';
+import { gearGridLoad, gearOptions, requirementGridLoad } from '../screens/match/MatchReportGrids';
 
 const cand = (pick: string, extra: Partial<GearMatchCandidate> = {}): GearMatchCandidate => ({
   gear_id: `gears-rust/${pick}`,

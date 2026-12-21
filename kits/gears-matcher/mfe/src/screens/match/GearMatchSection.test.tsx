@@ -7,29 +7,28 @@ import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
 // The kit's DataGrid measures its table.
 stubResizeObserver();
 
-vi.mock('../../../i18n', () => ({
+vi.mock('../../i18n', () => ({
   useMatchTranslations: () => ({
     t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
     loading: false,
   }),
-  useComponentsTranslations: () => ({ t: (key: string) => key, loading: false }),
 }));
-vi.mock('../catalogue', () => {
+vi.mock('./catalogue', () => {
   const gears = [{ id: 'event-broker' }, { id: 'authn-resolver' }];
   const read = {
     index: { gears, name: (g: { id: string }) => g.id, find: (n: string) => gears.find((g) => g.id === n) },
   };
   return { useGearCatalogue: () => read };
 });
-vi.mock('../../components/ScaffoldDialog', () => ({
+vi.mock('./ScaffoldDialog', () => ({
   ScaffoldDialog: ({ capability, problem }: { capability: string; problem?: string }) => (
     <div data-testid="scaffold">{`${capability}|${problem}`}</div>
   ),
 }));
 
-import { api } from '../../../api/client';
-import type { GearMatch } from '../../../model/gear-match';
-import { ScopeContext, type Scope } from '../../common';
+import { api } from '../../api/client';
+import type { GearMatch } from '../../model/gear-match';
+import { ScopeContext, type Scope } from '../common';
 import { GearMatchSection } from './GearMatchSection';
 
 const scope: Scope = {

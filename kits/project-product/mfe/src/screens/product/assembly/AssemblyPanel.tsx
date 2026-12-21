@@ -25,6 +25,7 @@ import { type GearConfig, type ProductChange, type ProjectProduct } from '../../
 import {
   isFinished,
   matcherProposals,
+  isRunning,
   isServiceStrategy,
   matcherUnavailable,
   offeredStrategies,
@@ -43,7 +44,6 @@ import {
   type StrategyId,
   type StrategyUsed,
 } from '../../../model/assembly';
-import { isRunning } from '../../../model/gear-match';
 import { useAssemblyTranslations } from '../../../i18n';
 import { openScreen, useScreenLanguage } from '@constructor-studio/mfe-shared';
 import { errText, openTab, Segmented, StatusChip, useScope, useProductApi } from '../../common';

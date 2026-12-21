@@ -43,7 +43,7 @@ import {
   writeGridAddress,
   type LocalGridOptions,
 } from '@constructor-studio/mfe-shared/grid';
-import { actionLabel, addability, coverageTone, shortId, type GearMatch, type GearMatchCandidate, type GearMatchDecision, type GearMatchRequirement } from '../../../model/gear-match';
+import { actionLabel, addability, coverageTone, shortId, type GearMatch, type GearMatchCandidate, type GearMatchDecision, type GearMatchRequirement } from '../../model/gear-match';
 import {
   GEAR_FILTER,
   GEAR_FILTERS,
@@ -61,8 +61,8 @@ import {
   type GearFilter,
   type GearRow,
   type RequirementRow,
-} from '../../../model/gear-match-grid';
-import { StatusChip } from '../../common';
+} from '../../model/gear-match-grid';
+import { StatusChip } from '../common';
 import styles from './match.module.css';
 
 type T = (key: string, params?: Record<string, string>) => string;

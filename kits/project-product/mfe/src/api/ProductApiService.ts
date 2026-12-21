@@ -14,7 +14,8 @@
  *
  * How a product is assembled and the gear matches (studio-product, ADR-0072)
  * are not here: the Gears matcher kit reads them too, so their client is
- * mfe-shared's (`@constructor-studio/mfe-shared/assembly`).
+ * mfe-shared's (`@constructor-studio/mfe-shared/assembly`). The Gears matcher
+ * kit's own routes (a match's usage, its run settings) are that kit's MFE's.
  *
  * The catalogue, product, spec-mapping and reports routes name the
  * organization on screen (`organization_id`), as the prototype's `orgScoped`
@@ -63,8 +64,6 @@ import type { ProjectComponent } from '../model/project-checks';
 import type { GlossaryEntry, SpecModel } from '../model/spec-model';
 import type { GearCatalogue } from '../model/product-configurator';
 import type { GearBrings } from '../model/gear-brings';
-import type { GearMatchUsage } from '../model/gear-match-usage';
-import type { MatcherSettings, MatcherSettingsUpdate } from '../model/matcher-settings';
 
 /** The tenant-metadata type a project's configuration is kept under. */
 export const PROJECT_CONFIG_TYPE = 'gts.cf.core.am.tenant_metadata.v1~cf.studio.project.config.v1~';
@@ -561,54 +560,6 @@ export class ProductApiService extends BaseApiService {
       { run_id: string; profile: string; state: string },
       { profile?: string; strictness?: string }
     >('POST', orgScoped(`/studio-product/v1/product-check-runs?${project(projectId)}`, org));
-  }
-
-  /*
-   * ── the Gears matcher kit's organization page (ADR-0072, ADR-0074) ──
-   *
-   * A project's strategy, the organization's default and the gear matches are
-   * mfe-shared's (`@constructor-studio/mfe-shared/assembly`): the Gears
-   * matcher kit's screens read and write them too.
-   */
-
-  /** Connect the service an assembly strategy runs on, for the organization (an `assembly-service` connection). */
-  connectStrategyService() {
-    return this.rest.mutation<
-      { id: string },
-      {
-        provider: 'assembly-service';
-        label: string;
-        base_url: string;
-        token: string;
-        options: { strategy: string };
-        scope: 'organization';
-        owner_tenant_id: string;
-      }
-    >('POST', '/studio-connector/v1/connections');
-  }
-
-  /** How the organization's projects use the gears matcher, over the last `periodDays` (Organization › Gears matcher). */
-  readonly gearMatchUsage = this.protocol(RestEndpointProtocol).queryWith<
-    GearMatchUsage,
-    { organizationId: string; periodDays: number }
-  >(({ organizationId, periodDays }) =>
-    orgScoped(`/studio-product/v1/gear-match-usage?period_days=${periodDays}&limit=200`, organizationId)
-  );
-
-  /** A strategy's service's run settings: provider, models, call bounds (Organization › Gears matcher). */
-  readonly matcherSettings = this.protocol(RestEndpointProtocol).queryWith<
-    MatcherSettings,
-    { organizationId: string; strategy: string }
-  >(({ organizationId, strategy }) =>
-    orgScoped(`/studio-product/v1/gears-matcher-settings?strategy=${enc(strategy)}`, organizationId)
-  );
-
-  /** Replace their override; 409 when they changed since they were read. */
-  putMatcherSettings(organizationId: string, strategy: string) {
-    return this.rest.mutation<MatcherSettings, MatcherSettingsUpdate>(
-      'PUT',
-      orgScoped(`/studio-product/v1/gears-matcher-settings?strategy=${enc(strategy)}`, organizationId)
-    );
   }
 
   readonly artifactNodes = this.protocol(RestEndpointProtocol).queryWith<ArtifactNodePage, { query: string }>(

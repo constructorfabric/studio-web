@@ -20,11 +20,8 @@ export default defineConfig({
       dts: false,
       exposes: {
         './lifecycle': './src/lifecycle.tsx',
-        // Second entry: the Gears matcher kit's screens (ADR-0072), Project ›
-        // Gear match and Organization › Gears matcher, shown only where that
-        // kit is installed (its own lifecycle: one singleton holds one root).
-        './gearsMatcherLifecycle': './src/gearsMatcherLifecycle.tsx',
-        // Third entry: the Product kit's block on Project › Overview ("What the product is").
+        // Second entry: the Product kit's block on Project › Overview ("What
+        // the product is"; its own lifecycle: one singleton holds one root).
         './overviewLifecycle': './src/overviewLifecycle.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
@@ -46,9 +43,10 @@ export default defineConfig({
      * OFF with two exposes, as in projects-mfe: Rollup lifts what both entries
      * share (product.module.css, the ui-kit rules) into a common chunk whose
      * CSS `mf-manifest.json` credits to neither expose, and the handler never
-     * injects it into the shadow root. With the Gears matcher entry it was
-     * named after `assembly`, and Project › Product, Gear match and
-     * Organization › Gears matcher all rendered without their page styles.
+     * injects it into the shadow root. With the Gears matcher kit's entry,
+     * here until it moved to kits/gears-matcher/mfe, it was named after
+     * `assembly`, and Project › Product, Gear match and Organization › Gears
+     * matcher all rendered without their page styles.
      */
     cssCodeSplit: false,
     rollupOptions: {

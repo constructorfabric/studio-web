@@ -4,13 +4,12 @@
 # switched on the shell's section. Both are the `project-product` kit (Product, ADR-0071 step 5)'s:
 # Components (the project's inventory) moved there from `components`
 # (ADR-0071 §6, step 4); the catalogue stays the `components` kit's. The
-# package sits in the kit's folder (`kits/project-product/mfe`).
+# package sits in the kit's folder (`kits/project-product/mfe`). Its second
+# entry is the kit's block on Project › Overview, "What the product is".
 #
-# Its second entry is the Gears matcher kit's, `gears-matcher` (ADR-0072): a
-# built-in kit that is not a base kit by default, shown only where an
-# organization (or one project) installed it. Project › Gear match (once a
-# section of Product) and Organization › Gears matcher, where the
-# organization's default way of assembling a product is set.
+# The Gears matcher kit's screens (Project › Gear match, Organization › Gears
+# matcher) were a third entry here; they are that kit's own MFE now,
+# kits/gears-matcher/mfe (gears-matcher-mfe).
 gdl_version = "1.5"
 
 mfe(
@@ -30,12 +29,12 @@ mfe(
         "studio-tasks",
     ],
 
-    screens = ["Product", "Components", "Gear match", "Gears matcher"],
-    mounts = ["/product", "/project-components", "/gear-match", "/gears-matcher"],
+    screens = ["Product", "Components"],
+    mounts = ["/product", "/project-components"],
 
     frontx = "0.2.0-alpha.15",
 
     roles = [],
 
-    preview = ["/product", "/project-components", "/gear-match", "/gears-matcher"],
+    preview = ["/product", "/project-components"],
 )

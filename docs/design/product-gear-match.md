@@ -20,8 +20,9 @@ an organization's projects use it (§9), and who changes the provider and
 models it runs with (§10). The code is
 `kits/project-product/backend/src/product/gear_match/`, `gear_match_rest.rs`,
 `gear_match_usage_rest.rs` and `gear_match_settings_rest.rs`; the screens are the **Gears matcher** kit's
-(`gears-matcher`, ADR-0072), the second entry of `product-mfe`: Project › Gear
-match and Organization › Gears matcher.
+(`gears-matcher`, ADR-0072), the kit's own MFE (`gears-matcher-mfe` in
+`kits/gears-matcher/mfe`): Project › Gear match and Organization › Gears
+matcher.
 
 ## 1. Where it lives
 

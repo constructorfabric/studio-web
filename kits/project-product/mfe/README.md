@@ -3,10 +3,10 @@
 The Project product kit's screens, in the kit's own folder
 (`kits/project-product/mfe`, issue #1201) beside its `kit.json` and its crate
 (`backend/`, gear `studio-product`): it imports only the shell SDK's packages
-and builds and tests with the shell SDK's helpers. Its second entry still
-draws the Gears matcher kit's two screens (below): that kit requires
-`project-product`, so the package is there wherever they show; carving them
-into a `kits/gears-matcher/mfe` of their own is a split still to make.
+and builds and tests with the shell SDK's helpers. The Gears matcher kit's
+two screens, Gear match and Organization › Gears matcher, were a second
+entry here; they are that kit's own MFE now (`kits/gears-matcher/mfe`,
+`gears-matcher-mfe`).
 
 The prototype's Product and Components project tabs, carried over (ADR-0069).
 One entry, two extensions switched on the shell's `section`:
@@ -25,15 +25,15 @@ Product also says how the product is assembled (ADR-0072,
 gears", which goes through the engine's completion and the person's
 confirmation.
 
-A second entry (`./gearsMatcherLifecycle`, `GearsMatcherRoot.tsx`) is the
-Gears matcher kit's (`gears-matcher`, opt-in), shown only where it is
-installed:
+The strategy, the organization's default and the gear matches are read and
+written through mfe-shared's `AssemblyApiService`
+(`@constructor-studio/mfe-shared/assembly`): the Gears matcher kit's screens
+call the same routes from their own realm. `isRunning` and `addability` in
+`src/model/assembly.ts` are copies of that kit's, marked as such.
 
-- **Gear match** (`/gear-match`, project) — what the gears-matcher service
-  read in the specs (`src/screens/product/match/`); it was a section of
-  Product.
-- **Gears matcher** (`/gears-matcher`, organization) — the service's state
-  and the organization's default strategy (`src/screens/matcher/`).
+A second entry (`./overviewLifecycle`) is the kit's block on Project ›
+Overview, "What the product is" (the shell's `project.overview.content`
+slot).
 
 Layout:
 

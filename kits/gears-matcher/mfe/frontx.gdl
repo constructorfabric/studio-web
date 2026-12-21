@@ -1,0 +1,27 @@
+# This micro-frontend's passport (see tests-mfe/frontx.gdl for what each field is).
+#
+# The Gears matcher kit (ADR-0072): a built-in kit that is not a base kit by
+# default, shown only where an organization (or one project) installed it.
+# Project › Gear match (once a section of Product) and Organization › Gears
+# matcher, where the organization's default way of assembling a product is
+# set; one entry switched on the shell's section. The screens were the
+# Project product kit's MFE's second entry until the kit got its own package
+# (`kits/gears-matcher/mfe`).
+gdl_version = "1.5"
+
+mfe(
+    name = "@constructor-studio/gears-matcher-mfe",
+    version = "0.1.0-alpha.0",
+
+    # The backend gears its screens call, by gear id.
+    requires = ["studio-connector", "studio-product", "studio-spec-mapping"],
+
+    screens = ["Gear match", "Gears matcher"],
+    mounts = ["/gear-match", "/gears-matcher"],
+
+    frontx = "0.2.0-alpha.15",
+
+    roles = [],
+
+    preview = ["/gear-match", "/gears-matcher"],
+)

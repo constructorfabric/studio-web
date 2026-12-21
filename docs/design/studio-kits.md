@@ -1915,11 +1915,14 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
   entries `timeline` and `overview_phase`; their extensions keep their ids;
 - the rest of `activity-mfe` (`kits/project-git/mfe`): Activity and the
   Overview's path, languages and recent activity, all `project-git`'s;
-- `product-mfe` (`kits/project-product/mfe`), beside the kit's crate. Its
-  second entry, `gears-matcher`'s Gear match and Gears matcher, moved with
-  it: that kit requires `project-product`, so the package is there wherever
-  those screens show. Carving them into a `kits/gears-matcher/mfe` of their
-  own is still to do;
+- `product-mfe` (`kits/project-product/mfe`), beside the kit's crate;
+- `product-mfe`'s second entry, `gears-matcher`'s Gear match and Gears
+  matcher, carved into that kit's own `kits/gears-matcher/mfe`
+  (`gears-matcher-mfe`) as its entry `main`; the extensions keep their ids.
+  The client of how a product is assembled and of the gear matches, which
+  the Product page reads too, moved to `mfe-shared`
+  (`@constructor-studio/mfe-shared/assembly`); the few helpers and the
+  starter-gear dialog both kits draw are copies, each marked as one;
 - `components-mfe` (`kits/components/mfe`), beside the kit's crate: the
   catalogue's platform and organization screens.
 

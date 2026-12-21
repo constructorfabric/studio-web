@@ -7,8 +7,8 @@
  * - a covered or partial requirement's candidate goes into the product only
  *   through "Add to product": the engine's completion with the pick added,
  *   then the product's save, as the configurator does; Accept/Reject is kept;
- * - a gap opens "Create a gear" (the Components tab's ScaffoldDialog), drafted
- *   from the requirement's passage;
+ * - a gap opens "Create a gear" (ScaffoldDialog, the Components tab's dialog
+ *   copied), drafted from the requirement's passage;
  * - a question is answered here (and waits in the Inbox until it is); the
  *   next run reads the answer beside the requirement.
  *
@@ -36,17 +36,17 @@ import {
   type GearMatchItem,
   type GearMatchQuestion,
   type GearMatchRequirement,
-} from '../../../model/gear-match';
-import { MATCH_VIEWS, viewOf, type MatchView } from '../../../model/gear-match-grid';
-import { offeredStrategies, SHIPPED_SERVICE, type StrategyKit } from '../../../model/assembly';
-import { useMatchTranslations } from '../../../i18n';
-import { EmptyState, errText, Segmented, StatusChip, useScope, useProductApi } from '../../common';
-import { ScaffoldDialog } from '../../components/ScaffoldDialog';
-import { catalogueNames, pickNames } from '../../../model/product-configurator';
-import { useGearCatalogue } from '../catalogue';
+} from '../../model/gear-match';
+import { MATCH_VIEWS, viewOf, type MatchView } from '../../model/gear-match-grid';
+import { offeredStrategies, SHIPPED_SERVICE, type StrategyKit } from '../../model/assembly';
+import { catalogueNames, pickNames } from '../../model/catalogue';
+import { useMatchTranslations } from '../../i18n';
+import { EmptyState, errText, Segmented, StatusChip, useScope, useMatcherApi } from '../common';
+import { useGearCatalogue } from './catalogue';
+import { ScaffoldDialog } from './ScaffoldDialog';
 import { GearGrid, RequirementGrid, type MatchCells, type MatchDecision } from './MatchReportGrids';
 import styles from './match.module.css';
-import page from '../../product.module.css';
+import page from '../page.module.css';
 
 const POLL_MS = 4000;
 
@@ -86,7 +86,7 @@ export function GearMatchSection() {
 }
 
 function ProjectGearMatch({ projectId }: { projectId: string }) {
-  const productApi = useProductApi();
+  const matcherApi = useMatcherApi();
   const { t } = useMatchTranslations();
   const language = useScreenLanguage();
   const [strategies, setStrategies] = useState<StrategyKit[]>([]);
@@ -107,7 +107,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
   const [picks, setPicks] = useState<string[]>([]);
   const [planGears, setPlanGears] = useState<Set<string>>(new Set());
   const [scaffold, setScaffold] = useState<GearMatchRequirement | null>(null);
-  const catalogue = useGearCatalogue(true, projectId);
+  const catalogue = useGearCatalogue();
   const index = catalogue && 'index' in catalogue ? catalogue.index : null;
   const knownNames = useMemo(() => (index ? catalogueNames(index) : null), [index]);
   // The product's picks under every spelling the catalogue has (id or crate).
@@ -117,19 +117,19 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     let live = true;
-    productApi.assemblyStrategy(projectId).then(
+    matcherApi.assemblyStrategy(projectId).then(
       (settings) => live && setStrategies(offeredStrategies(settings).filter((kit) => kit.service)),
       () => undefined
     );
     return () => {
       live = false;
     };
-  }, [projectId, productApi]);
+  }, [projectId, matcherApi]);
 
   // The history and the product's picks; the spec plan, to say where the two agree.
   useEffect(() => {
     let live = true;
-    productApi.gearMatches(projectId, strategyParam).then(
+    matcherApi.gearMatches(projectId, strategyParam).then(
       (r) => {
         if (!live) return;
         setHistory(r.items);
@@ -142,25 +142,25 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
         setHistory([]);
       }
     );
-    productApi.projectProduct(projectId).then(
+    matcherApi.projectProduct(projectId).then(
       (p) => live && setPicks(p?.gears ?? []),
       () => undefined
     );
     return () => {
       live = false;
     };
-  }, [projectId, round, strategyParam, productApi]);
+  }, [projectId, round, strategyParam, matcherApi]);
 
   useEffect(() => {
     let live = true;
-    productApi.projectPlan(projectId).then(
+    matcherApi.projectPlan(projectId).then(
       (p) => live && setPlanGears(specPlanGears(p.items)),
       () => undefined
     );
     return () => {
       live = false;
     };
-  }, [projectId, productApi]);
+  }, [projectId, matcherApi]);
 
   const shown = selected ?? history?.[0]?.match_id ?? null;
 
@@ -170,7 +170,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () =>
-      productApi.gearMatch(projectId, shown, strategyParam).then(
+      matcherApi.gearMatch(projectId, shown, strategyParam).then(
         (m) => {
           if (!live) return;
           setMatch(m);
@@ -186,7 +186,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
       live = false;
       if (timer) clearTimeout(timer);
     };
-  }, [projectId, shown, history, strategyParam, productApi]);
+  }, [projectId, shown, history, strategyParam, matcherApi]);
 
   const start = async () => {
     setStarting(true);
@@ -199,7 +199,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
         .split(',')
         .map((p) => p.trim())
         .filter(Boolean);
-      const r = await productApi.startGearMatch(
+      const r = await matcherApi.startGearMatch(
         projectId,
         { paths: list.length ? list : undefined, idempotency_key: crypto.randomUUID() },
         strategyParam
@@ -218,7 +218,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
   const cancel = async () => {
     if (!match) return;
     try {
-      await productApi.cancelGearMatch(projectId, match.summary.match_id);
+      await matcherApi.cancelGearMatch(projectId, match.summary.match_id);
       setRound((n) => n + 1);
     } catch (e) {
       setError(errText(e));
@@ -228,7 +228,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
   const compare = async () => {
     if (!match) return;
     try {
-      setDiff(await productApi.gearMatchDiff(projectId, match.summary.match_id));
+      setDiff(await matcherApi.gearMatchDiff(projectId, match.summary.match_id));
     } catch (e) {
       if (isNotFound(e)) setDiff('none');
       else setError(errText(e));
@@ -245,10 +245,10 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
       setBusy(`add:${key}`);
       setStatus(null);
       try {
-        const record = await productApi.projectProduct(projectId);
+        const record = await matcherApi.projectProduct(projectId);
         const current = record?.gears ?? [];
-        const done = await productApi.completeProduct([...current, pick], record?.config ?? {});
-        await productApi.saveProjectProduct(projectId, {
+        const done = await matcherApi.completeProduct([...current, pick], record?.config ?? {});
+        await matcherApi.saveProjectProduct(projectId, {
           product_id: record?.product_id ?? match.product,
           name: record?.name,
           gears: done.gears,
@@ -256,7 +256,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
         });
         await Promise.all(
           decisions.map((d) =>
-            productApi.putGearMatchDecision(projectId, { ...d, decision: 'accepted', match_id: match.summary.match_id })
+            matcherApi.putGearMatchDecision(projectId, { ...d, decision: 'accepted', match_id: match.summary.match_id })
           )
         );
         setPicks(done.gears);
@@ -272,7 +272,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
         setBusy(null);
       }
     },
-    [match, projectId, t, refresh, productApi]
+    [match, projectId, t, refresh, matcherApi]
   );
 
   const decide = useCallback(
@@ -282,7 +282,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
       setStatus(null);
       try {
         await Promise.all(
-          decisions.map((d) => productApi.putGearMatchDecision(projectId, { ...d, decision, match_id: match.summary.match_id }))
+          decisions.map((d) => matcherApi.putGearMatchDecision(projectId, { ...d, decision, match_id: match.summary.match_id }))
         );
         refresh();
       } catch (e) {
@@ -291,7 +291,7 @@ function ProjectGearMatch({ projectId }: { projectId: string }) {
         setBusy(null);
       }
     },
-    [match, projectId, refresh, productApi]
+    [match, projectId, refresh, matcherApi]
   );
 
   const cells = useMemo<MatchCells>(
@@ -478,7 +478,6 @@ function ScaffoldDialogFor({ r, onClose }: { r: GearMatchRequirement; onClose: (
       summary={draft.summary}
       useWhen={draft.useWhen}
       lead={r.requirement_id}
-      fromPrd
       container={container}
       onClose={onClose}
     />
@@ -573,7 +572,7 @@ function DiffView({ diff, history, t }: { diff: GearMatchDiff | 'none'; history:
 }
 
 function QuestionForm({ q, matchId, t }: { q: GearMatchQuestion; matchId: string; t: T }) {
-  const productApi = useProductApi();
+  const matcherApi = useMatcherApi();
   const { projectId } = useScope();
   const [text, setText] = useState(q.answer ?? '');
   const [saved, setSaved] = useState(false);
@@ -581,7 +580,7 @@ function QuestionForm({ q, matchId, t }: { q: GearMatchQuestion; matchId: string
   const save = async () => {
     setErr(null);
     try {
-      await productApi.putGearMatchAnswer(projectId, {
+      await matcherApi.putGearMatchAnswer(projectId, {
         question_id: q.id,
         text,
         topic: q.requirement_id ? undefined : q.topic,
