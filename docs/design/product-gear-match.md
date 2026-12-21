@@ -67,9 +67,10 @@ the gear's database and show again once the kit is installed.
 
 1. `POST /studio-product/v1/gear-matches?project_id=` **as the caller**: the
    project is resolved as they read the tree, the documents are read through
-   `documents::port::SpecTexts` (the same documents the project domain model
-   reads — the typed documents of the project's repository, its Studio
-   documents `studio:<id>`, its uploads `upload:<name>` — and the same `paths`
+   `studio_kit_ports::spec_texts::SpecTexts`, which studio-documents answers
+   (the same documents the project domain model reads — the typed documents
+   of the project's repository, its Studio documents `studio:<id>`, its
+   uploads `upload:<name>` — and the same `paths`
    / `glob` selection a domain-model build takes, #1029). With nothing named:
    the project's PRDs, else all. Authorization happens here, as
    `project_create`'s does; the run then acts as studio-tasks.

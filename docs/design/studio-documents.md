@@ -929,7 +929,7 @@ step runs only when the one before it passed, and once per input digest:
 3. **Mapping.** The capabilities the bound documents declare and imply, which
    `studio-spec-mapping` reads its plan from, recorded with their digest.
 4. **Product.** A gear match of the project's specifications through
-   `product::port::ProductProposals`, keyed by the digest of the two steps
+   `studio_kit_ports::product::ProductProposals`, keyed by the digest of the two steps
    before it, so the same input never matches twice. The matcher service's own
    model configuration pays for it. Nothing in the product changes; a member
    adds a proposed gear.

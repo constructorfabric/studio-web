@@ -732,8 +732,9 @@ decisions, `component.registry`) asks a model, on the caller's own key, what
 the entry is (`registry_suggest.rs`). The question carries its name, kind,
 evidence, up to ten occurrences and its README (at most 8 KiB), the
 platform's categories and the organization's capability vocabulary
-(`documents::port::CapabilityVocabulary`, the built-in one without the
-documents gear). It goes out through studio-llm-proxy's
+(`studio_kit_ports::spec_needs::CapabilityVocabulary`, which studio-documents
+answers: the built-in one when the organization's cannot be read, none without
+the documents gear). It goes out through studio-llm-proxy's
 `ModelProviders::complete` (ADR-0039: the provider the caller has a key for,
 as the IDE's chat picks it; never a key Studio holds). The answer is parsed
 deterministically: one JSON object -- the whole answer, a fenced block, or
@@ -1031,7 +1032,7 @@ is to move to studio-product.
 | `cpt-studio-component-insight` | `port::ComponentDelivery` from the ClientHub | Activity per gear |
 | `cpt-studio-component-product` | `product::port::engine`, `product::port::Products` (`ProjectProducts`), `product::port::GearDeclarations`, `product::port::GearContributions`, `product::sdk` | The Gearbox engine's gear facts, catalogue, corpus checkout and completion; a project's gear repository and product picks; Declare it's files and pull request; Publish's pull request into the platform |
 | `cpt-studio-component-llm-proxy` | `studio_kit_ports::models::ModelProviders::complete` from the ClientHub | A registry suggestion, on the caller's key (ADR-0039) |
-| `cpt-studio-component-documents` | `documents::port::CapabilityVocabulary` from the ClientHub | The organization's capability vocabulary, bounding a suggestion |
+| `cpt-studio-component-documents` | `studio_kit_ports::spec_needs::CapabilityVocabulary` from the ClientHub | The organization's capability vocabulary, bounding a suggestion |
 | `cpt-studio-component-organizations` | `organizations::port::ProjectsOf` from the ClientHub | An organization's projects, for the registry walk |
 | `cpt-studio-component-scheduler` | `scheduler::port::Schedules` from the ClientHub | The hourly registry schedule per organization |
 
