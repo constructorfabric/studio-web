@@ -23,7 +23,8 @@
   ],
   "workspaces": [
     "src-app/mfe_packages/*",
-    "../kits/*/mfe"
+    "../kits/*/mfe",
+    "../kits/*/mfe-*"
   ],
   "scripts": {
     "postinstall": "node scripts/link-kits-node-modules.mjs",

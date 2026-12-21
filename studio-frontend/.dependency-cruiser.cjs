@@ -56,7 +56,8 @@ module.exports = {
       comment: 'MFE packages must not import from other MFE packages (vertical slice isolation).',
     },
     // The kit/core boundary in the tree: a kit's MFE lives in its kit's folder,
-    // kits/<slug>/mfe (seen from here as ../kits/), and the core never imports it.
+    // kits/<slug>/mfe or kits/<slug>/mfe-<part> (seen from here as ../kits/), and
+    // the core never imports it.
     {
       name: 'no-core-imports-from-kits',
       severity: 'error',
@@ -127,7 +128,9 @@ module.exports = {
     // bundled output, not code anyone writes: the framework's shared chunk there
     // imports @gears-frontx/routing, which ADR-0028's rule would read as an MFE
     // talking to the router.
-    doNotFollow: { path: ['(^|/)node_modules/', '^src-app/mfe_packages/[^/]+/dist', '^\\.\\./kits/[^/]+/mfe/dist'] },
+    // A kit's `mfe/` and `mfe-<part>/` alike, without a nested quantifier
+    // (`mfe(-[^/]+)?`), which dependency-cruiser refuses as too slow.
+    doNotFollow: { path: ['(^|/)node_modules/', '^src-app/mfe_packages/[^/]+/dist', '^\\.\\./kits/[^/]+/mfe[^/]*/dist'] },
     // Nothing is path-excluded. `exclude` drops modules from the graph outright,
     // so anything listed here becomes unusable as a rule's `to` — the routing
     // rule above needs node_modules visible. Traversal is bounded by

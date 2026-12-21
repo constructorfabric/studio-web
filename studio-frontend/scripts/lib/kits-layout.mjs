@@ -7,16 +7,24 @@
 //   (`@constructor-studio/spec-graph-mfe` is `spec-graph-mfe`). The name is
 //   what a kit.json screen's `mfe` says, and the remote's URL segment
 //   (`/mfes/<name>/`), so moving a package keeps both.
+// * `../kits/<slug>/mfe-<part>/` -- a further package of the same kit, beside
+//   `mfe/` (`kits/delivery/mfe-releases` is `releases-mfe`): a kit that came
+//   with two whole packages keeps both, so each keeps its name, remote and
+//   GTS ids. A screen carved out of a shared package joins its kit's `mfe/`.
 //
-// Both are npm workspaces of studio-frontend (package.json `workspaces`).
+// All are npm workspaces of studio-frontend (package.json `workspaces`).
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
  * @typedef {{ name: string, dir: string, kit: string | null }} MfePackage
- *   `kit` is the kit's slug for a package in `kits/<slug>/mfe`, else null.
+ *   `kit` is the kit's slug for a package in `kits/<slug>/mfe` or
+ *   `kits/<slug>/mfe-<part>`, else null.
  */
+
+/** A kit's MFE package folder: `mfe`, or `mfe-<part>` for a further one. */
+export const KIT_MFE_DIR = /^mfe(-[a-z0-9][a-z0-9-]*)?$/;
 
 /**
  * Every MFE package folder, sorted by name. `frontendRoot` is studio-frontend.
@@ -39,15 +47,19 @@ export function listMfePackages(frontendRoot) {
   const kits = resolve(frontendRoot, '..', 'kits');
   if (existsSync(kits)) {
     for (const entry of readdirSync(kits, { withFileTypes: true })) {
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-      const dir = join(kits, entry.name, 'mfe');
-      const pkgJson = join(dir, 'package.json');
-      if (!existsSync(pkgJson)) continue;
-      const { name } = JSON.parse(readFileSync(pkgJson, 'utf-8'));
-      if (typeof name !== 'string' || !name) {
-        throw new Error(`${pkgJson}: no "name"`);
+      if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const kitDir = join(kits, entry.name);
+      for (const part of readdirSync(kitDir, { withFileTypes: true })) {
+        if (!part.isDirectory() || !KIT_MFE_DIR.test(part.name)) continue;
+        const dir = join(kitDir, part.name);
+        const pkgJson = join(dir, 'package.json');
+        if (!existsSync(pkgJson)) continue;
+        const { name } = JSON.parse(readFileSync(pkgJson, 'utf-8'));
+        if (typeof name !== 'string' || !name) {
+          throw new Error(`${pkgJson}: no "name"`);
+        }
+        out.push({ name: name.split('/').pop(), dir, kit: entry.name });
       }
-      out.push({ name: name.split('/').pop(), dir, kit: entry.name });
     }
   }
   const seen = new Set();

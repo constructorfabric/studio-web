@@ -20,7 +20,7 @@ import globals from 'globals';
  */
 export const KIT_BOUNDARY = [
   {
-    regex: '(^|/)kits/[^/]+/(mfe|backend)(/|$)',
+    regex: '(^|/)kits/[^/]+/(mfe(-[^/]+)?|backend)(/|$)',
     message:
       "KIT BOUNDARY: the core (src-app/) does not import a kit's code (kits/<slug>/). Contribute through a core port or the kit's manifest.",
   },

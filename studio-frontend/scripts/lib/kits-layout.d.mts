@@ -4,8 +4,10 @@ export interface MfePackage {
   name: string;
   /** Its folder, absolute. */
   dir: string;
-  /** The kit's slug for a package in kits/<slug>/mfe, else null. */
+  /** The kit's slug for a package in kits/<slug>/mfe or kits/<slug>/mfe-<part>, else null. */
   kit: string | null;
 }
+/** A kit's MFE package folder: `mfe`, or `mfe-<part>` for a further one. */
+export const KIT_MFE_DIR: RegExp;
 export function listMfePackages(frontendRoot: string): MfePackage[];
 export function listKitManifests(frontendRoot: string): string[];

@@ -1831,8 +1831,27 @@ through the same routes the tools call; no step has a screen without a tool.
 Issue #1201. Every package left in `studio-frontend/src-app/mfe_packages/`,
 by the kit whose `kit.json` screen names it (the builtin ones are
 `studio-backend/src/kit_registry/builtin/<slug>.kit.json`). A kit's MFE
-moves to `kits/<slug>/mfe` once its kit has a folder there, the package
-reaches only the shell SDK, and the folder holds one package. Moved in
+moves to `kits/<slug>/mfe` once its kit has a folder there and the package
+reaches only the shell SDK.
+
+A kit has one MFE package, `mfe/`, as a kit in its own repository does. Two
+cases make more:
+
+- *A kit that came with two whole packages* keeps both: the second sits
+  beside the first as `kits/<slug>/mfe-<part>/`. Merging them would move one
+  package's entries under the other's remote, against the naming its GTS ids
+  follow (`…~constructor_studio.<name>.mfe.<entry>.v1` is
+  `@constructor-studio/<name>-mfe`, which a kit's page reads its screen
+  pictures by), and its `kit.json` screens would name another package. Kept
+  apart, the package name, its remote (`/mfes/<name>/`), its `mfe.json` and
+  the screens that name it stay as they were. `scripts/lib/kits-layout.mjs`
+  and `kits_layout.rs` read `mfe-<part>` beside `mfe`; the workspaces, the
+  kits' ESLint config and dependency-cruiser follow.
+- *A screen carved out of a package another kit or the core keeps* joins its
+  kit's `mfe/`: it needs a new entry either way, so it takes one named for
+  that package, and keeps its extension's id.
+
+Moved in
 wave 3: `document-types-mfe` (`project-specs`), `project-templates-mfe`
 (`project-lifecycle`), `space-mfe` (`ide`), `assistant-mfe` (`assistant`),
 `tests-mfe` (`project-tests`) and `api-docs-mfe` (`studio-api-docs`), each
@@ -1841,7 +1860,7 @@ with its kit's `kit.json`, beside the earlier `costs-mfe`, `reports-mfe` and
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
-| `releases-mfe` | `delivery` | `kits/delivery/mfe` is `infrastructure-mfe`; a kit folder holds one MFE package, so it needs the two merged or a layout for a second package |
+| `releases-mfe` | `delivery` | `kits/delivery/mfe` is `infrastructure-mfe`; it goes to `kits/delivery/mfe-releases` |
 | `domain-model-mfe`, `issues-mfe` | `project-domain-model` | builtin `kit.json` (as above) |
 | `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
 | `components-mfe` | `components` | builtin `kit.json` |

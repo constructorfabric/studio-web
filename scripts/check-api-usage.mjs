@@ -39,9 +39,13 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const CONTRACT = join(ROOT, 'studio-backend/docs/api-contract.json');
 const BASELINE = join(ROOT, 'scripts/api-usage-baseline.txt');
 
-/** Where a portal's sources live. */
+/**
+ * Where a portal's sources live: the portal's own, and the kits' MFEs built
+ * into it (`kits/<slug>/mfe`, `kits/<slug>/mfe-<part>`): `kits/` holds no other
+ * TypeScript or JavaScript beside its ESLint config.
+ */
 const PORTALS = [
-  { name: 'studio-frontend', dirs: ['studio-frontend/src', 'studio-frontend/src-app'] },
+  { name: 'studio-frontend', dirs: ['studio-frontend/src', 'studio-frontend/src-app', 'kits'] },
 ];
 
 // ---------------------------------------------------------------------------

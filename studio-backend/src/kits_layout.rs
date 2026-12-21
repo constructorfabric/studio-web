@@ -8,7 +8,10 @@
 //!   crate links as a dependency and which names the core only through
 //!   `studio-kit-ports` ([`is_kit_crate`], issue #1158);
 //! * `kits/<slug>/mfe/` -- its micro-frontend, a workspace of the portal
-//!   (`studio-frontend`), built into the one portal image.
+//!   (`studio-frontend`), built into the one portal image; a kit that came
+//!   with two whole packages keeps the second beside it as
+//!   `kits/<slug>/mfe-<part>/` (`kits/delivery/mfe-releases`), so each keeps
+//!   its package name and GTS ids.
 //!
 //! The core stays under `src/`. What reads the crate's sources from disk (the
 //! API contract scan, the source ratchets) reads [`rust_source_roots`], so a
@@ -77,9 +80,10 @@ pub(crate) fn relative_to_crate(file: &Path, crate_root: &Path) -> String {
 
 /// The portal's micro-frontend packages, as `(package, folder)`: each
 /// `studio-frontend/src-app/mfe_packages/<package>/` (a core MFE, or a kit's
-/// not moved yet), and each `kits/<slug>/mfe/`, named by its `package.json`
-/// without the scope (`@constructor-studio/spec-graph-mfe` is
-/// `spec-graph-mfe`), which is what a `kit.json` screen's `mfe` names.
+/// not moved yet), and each `kits/<slug>/mfe/` and `kits/<slug>/mfe-<part>/`,
+/// named by its `package.json` without the scope
+/// (`@constructor-studio/spec-graph-mfe` is `spec-graph-mfe`), which is what a
+/// `kit.json` screen's `mfe` names.
 #[cfg(test)]
 pub(crate) fn portal_mfe_packages(crate_root: &Path) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
@@ -92,18 +96,44 @@ pub(crate) fn portal_mfe_packages(crate_root: &Path) -> Vec<(String, PathBuf)> {
         }
     }
     for kit in kit_dirs(crate_root) {
-        let mfe = kit.join("mfe");
-        let Ok(body) = std::fs::read_to_string(mfe.join("package.json")) else {
+        let Ok(parts) = std::fs::read_dir(&kit) else {
             continue;
         };
-        let doc: serde_json::Value = serde_json::from_str(&body)
-            .unwrap_or_else(|e| panic!("{}: {e}", mfe.join("package.json").display()));
-        let name = doc["name"].as_str().unwrap_or_default();
-        let short = name.rsplit('/').next().unwrap_or(name).to_owned();
-        out.push((short, mfe));
+        for part in parts.flatten() {
+            let folder = part.file_name().to_string_lossy().into_owned();
+            if !is_kit_mfe_folder(&folder) {
+                continue;
+            }
+            let mfe = part.path();
+            let Ok(body) = std::fs::read_to_string(mfe.join("package.json")) else {
+                continue;
+            };
+            let doc: serde_json::Value = serde_json::from_str(&body)
+                .unwrap_or_else(|e| panic!("{}: {e}", mfe.join("package.json").display()));
+            let name = doc["name"].as_str().unwrap_or_default();
+            let short = name.rsplit('/').next().unwrap_or(name).to_owned();
+            out.push((short, mfe));
+        }
     }
     out.sort();
     out
+}
+
+/// A kit's micro-frontend folder: `mfe`, or `mfe-<part>` for a further
+/// package (lowercase letters, digits and `-`), as
+/// `studio-frontend/scripts/lib/kits-layout.mjs` reads them.
+#[cfg(test)]
+fn is_kit_mfe_folder(name: &str) -> bool {
+    match name.strip_prefix("mfe") {
+        Some("") => true,
+        Some(rest) => rest.strip_prefix('-').is_some_and(|part| {
+            part.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        }),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -125,6 +155,18 @@ mod tests {
             relative_to_crate(&root().join("src/lib.rs"), root()),
             "src/lib.rs"
         );
+    }
+
+    #[test]
+    fn a_kit_s_mfe_folders_are_mfe_and_mfe_dash_part() {
+        assert!(is_kit_mfe_folder("mfe"));
+        assert!(is_kit_mfe_folder("mfe-releases"));
+        assert!(is_kit_mfe_folder("mfe-2"));
+        assert!(!is_kit_mfe_folder("mfe-"));
+        assert!(!is_kit_mfe_folder("mfe_releases"));
+        assert!(!is_kit_mfe_folder("mfes"));
+        assert!(!is_kit_mfe_folder("mfe-Releases"));
+        assert!(!is_kit_mfe_folder("backend"));
     }
 
     #[test]
