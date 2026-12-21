@@ -316,8 +316,9 @@ pub fn official_manifest_text(kit: &KitDescriptor) -> Option<&'static str> {
 }
 
 /// The material and artifact kinds of kit `slug` in a `.cf-studio-kit.toml`
-/// (a single- or multi-kit manifest), read line by line as the catalogue
-/// reads its kits (`components_catalog::repo_enrich::manifest_kits`). `None`
+/// (a single- or multi-kit manifest), read line by line as the Components
+/// kit's catalogue reads its kits (`repo_enrich::manifest_kits` in
+/// `kits/components/backend/src/components_catalog/`). `None`
 /// when the manifest has no such kit.
 ///
 /// A resource is material at its `install_path`; the kinds are the keys of

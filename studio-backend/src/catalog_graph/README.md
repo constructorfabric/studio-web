@@ -3,7 +3,7 @@
 The catalogue graph: the GTS vocabulary of catalogue nodes and the store they
 are written to. Shared code, not a gear.
 
-[`../components_catalog`](../../../kits/components/backend/src/components_catalog) (studio-components-catalog)
+[`kits/components`](../../../kits/components/backend/src/components_catalog) (studio-components-catalog)
 and [`kits/project-product`](../../../kits/project-product/backend/src/product) (studio-product) both keep their records here.
 Each registers the types-registry schemas of the node types it owns and reads
 and writes only those: the catalogue registers `gts::type_schemas`, the
@@ -18,9 +18,11 @@ Their designs list the node types:
   (`studio_kit_ports::catalog_graph`, ADR-0079 Amendment 4): `gts` (type ids,
   deterministic instance ids in the catalogue's own uuid5 namespace, the node
   and edge shapes, and the schemas each gear registers), `CatalogSink`, the
-  in-memory `MemorySink`, and `HeldNodeTypes` and `HeldRelations`, with which
-  each gear names its node types, the model types they become and the
-  relations between them (the core names none). A gear asks for its store
+  in-memory `MemorySink`, and `HeldNodeTypes`, `HeldRelations` and
+  `HeldMoves`, with which each gear names its node types, the model types
+  they become, the relations between them, and how they move into the model
+  (which type is its snapshots, which types a later version of the move
+  carries); the core names none. A gear asks for its store
   with the port's `store(hub, gear, StoreChoice)`.
 - `mod.rs` — the core's answer to `store`: the graph store under the model's,
   registered with the start-up sweep.

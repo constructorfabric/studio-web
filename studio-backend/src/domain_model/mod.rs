@@ -303,7 +303,7 @@ impl RestApiCapability for StudioDomainModelGear {
             }));
             crate::model_sweep::start(
                 am,
-                // The platform root (`components_catalog::tiers::PLATFORM_TENANT`).
+                // The platform root (`connectors::ownership::PLATFORM_ROOT_TENANT`).
                 uuid::Uuid::from_u128(1),
                 std::time::Duration::from_secs(20),
             );

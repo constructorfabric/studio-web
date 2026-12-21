@@ -186,15 +186,15 @@ fn module_dirs(src: &Path, kits: &Path) -> Vec<(String, std::path::PathBuf)> {
 
 // ── Which Studio gear uses which, and how ─────────────────────────────────
 //
-// The toolkit's `deps` name crates, and every Studio gear lives in this one
-// crate, so no Studio gear can declare that it needs another: the registry
-// sees them all as independent. What one gear uses of another is read here
-// from the code instead, as `crate::<gear module>::<item>` paths, and each is
-// classified:
+// The toolkit's `deps` name crates, and every core gear lives in this one
+// crate (a kit's gears live in the kit's own crate), so no core gear can
+// declare that it needs another: the registry sees them all as independent.
+// What one gear uses of another is read here from the code instead, as
+// `crate::<gear module>::<item>` paths, and each is classified:
 //
 // * `port`     — the other gear's `port` or `sdk` module;
 // * `surface`  — an item its `mod.rs` exports at the top (`crate::tasks::TaskQueue`);
-// * `internal` — one of its other modules (`crate::documents::port`).
+// * `internal` — one of its other modules (`crate::domain_model::service`).
 //
 // Test code is left out: files named `*tests.rs`/`*_test.rs`, and a file from
 // its first `#[cfg(test)]` on.

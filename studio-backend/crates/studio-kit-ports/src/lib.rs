@@ -22,7 +22,8 @@
 //!   catalogue nodes ([`catalog_graph::gts`]), the store's contract
 //!   ([`catalog_graph::CatalogSink`]), the node types and relations each
 //!   gear writes ([`catalog_graph::HeldNodeTypes`],
-//!   [`catalog_graph::HeldRelations`]) and the store a gear
+//!   [`catalog_graph::HeldRelations`]), what the core's model store moves
+//!   for a gear ([`catalog_graph::HeldMoves`]) and the store a gear
 //!   keeps its nodes in ([`catalog_graph::store`]), the core's;
 //! - [`catalogue`]: the catalogue port -- the components a specification is
 //!   matched against and a project's code ([`catalogue::ComponentCatalog`]),

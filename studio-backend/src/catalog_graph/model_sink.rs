@@ -1,19 +1,18 @@
 //! The catalogue kept as domain objects (ADR-0066 §8a,
 //! `gears.<gear>.config.storage.catalog`).
 //!
-//! Gears, their versions and profiles, the registry with its occurrences and
-//! decisions, sources, field schemas, roadmap items and a project's product
-//! are each a model type, kept by the gear that writes them (`held_by`), so
-//! the domain query reads them beside everything else and the generic object
-//! writes refuse them. The catalogue's own relations (a gear has versions, an
-//! entry was found in a place, a decision was made about it) are model
-//! relations.
+//! Each node type a running gear registers ([`HeldNodeTypes`]) is a model
+//! type, kept by the gear that writes it (`held_by`), so the domain query
+//! reads it beside everything else and the generic object writes refuse it.
+//! The relations the gears register between them ([`HeldRelations`]) are
+//! model relations.
 //!
 //! The first touch of a tenant copies what the graph store held — every node
 //! and every snapshot — records it with a `sync-state` marker, and retires
 //! the graph store's copies so nothing is kept twice. Relations are not
 //! copied: nothing reads them through the store, and the next sync writes them
-//! again.
+//! again. Which type is a gear's snapshots, and which types a later version of
+//! the move carries that the first did not, the gear says ([`HeldMoves`]).
 //!
 //! Which types are components is an organization's choice over the model's
 //! types: [`CatalogSink::node_types`] answers with them.
@@ -32,8 +31,8 @@ use uuid::Uuid;
 use crate::domain_model::port::{DomainObjects, OwnedObject, TypeNeed};
 use studio_kit_ports::catalog_graph::gts::{self as cgts, GtsEdge, GtsNode};
 use studio_kit_ports::catalog_graph::{
-    CatalogNodeView, CatalogSink, GraphNodeType, HeldNodeTypes, HeldRelations, ModelEntity,
-    ModelRelation,
+    CatalogNodeView, CatalogSink, GraphNodeType, HeldMoves, HeldNodeTypes, HeldRelations,
+    ModelEntity, ModelRelation,
 };
 
 /// The catalogue's own id of a node, kept on its object.
@@ -80,6 +79,23 @@ fn relation_of(edge_type: &str) -> Option<&'static ModelRelation> {
 
 fn searchable(entity: &str) -> bool {
     relations().any(|h| h.searchable.contains(&entity))
+}
+
+/// How the running kits' gears say their nodes move ([`HeldMoves`]).
+fn moves() -> impl Iterator<Item = &'static HeldMoves> {
+    inventory::iter::<HeldMoves>
+        .into_iter()
+        .filter(|h| crate::composition::contributes(h.gear))
+}
+
+/// The node types the running gears keep through the store's snapshot calls
+/// rather than as nodes.
+pub(super) fn snapshot_types() -> impl Iterator<Item = &'static str> {
+    moves().filter_map(|h| h.snapshot_type)
+}
+
+fn is_snapshot(type_id: &str) -> bool {
+    snapshot_types().any(|t| t == type_id)
 }
 
 /// Whether `gear` writes nodes of `type_id`: a gear that registered its
@@ -196,6 +212,13 @@ impl ModelSink {
         needs_of(&self.gear)
     }
 
+    /// How this gear says its nodes move, if it said ([`HeldMoves`]).
+    fn own_moves(&self) -> Option<&'static HeldMoves> {
+        inventory::iter::<HeldMoves>
+            .into_iter()
+            .find(|h| h.gear == self.gear)
+    }
+
     /// The model, ready for `ctx`'s tenant: its types, and what the graph
     /// store held for it. `None` keeps the graph store for this call.
     /// The graph store, with the model's catalogue moved back into it first
@@ -255,7 +278,7 @@ impl ModelSink {
             for (entity, instance_id, value) in rows {
                 let Some(type_id) = type_of_entity(&entity) else { continue };
                 let node = GtsNode { type_id, instance_id, value };
-                if type_id == cgts::COMPONENT_SNAPSHOT_TYPE {
+                if is_snapshot(type_id) {
                     snapshots.push(node);
                 } else {
                     nodes.push(node);
@@ -352,10 +375,11 @@ impl ModelSink {
             .first()
             .is_some_and(|o| o.payload.get("status").and_then(Value::as_str) == Some("done"));
         if !done {
-            // v1 did not map SERVICE_TYPE: its completion marker must not
-            // hide those legacy rows forever. Only the newly supported type
-            // moves on upgrade; old snapshots or late legacy writes cannot
-            // overwrite a newer authoritative domain copy.
+            // v1 did not map every type the gear now holds: its completion
+            // marker must not hide those legacy rows forever. Only the types
+            // the gear names as added since (`moved_on_upgrade`) move on
+            // upgrade; old snapshots or late legacy writes cannot overwrite a
+            // newer authoritative domain copy.
             let old_marker = format!("catalog-moved-v1:{}:{tenant}", self.gear);
             let (previous, _) = port
                 .query(
@@ -366,21 +390,36 @@ impl ModelSink {
             let upgraded = previous
                 .first()
                 .is_some_and(|o| o.payload.get("status").and_then(Value::as_str) == Some("done"));
+            let own = self.own_moves();
+            let added: &[&str] = own.map(|m| m.moved_on_upgrade).unwrap_or_default();
             let mut nodes = self.legacy.list(ctx, None).await?;
-            nodes
-                .retain(|n| self.owns(n.type_id) && (!upgraded || n.type_id == cgts::SERVICE_TYPE));
-            let snapshots = if !upgraded && self.owns(cgts::COMPONENT_SNAPSHOT_TYPE) {
-                self.legacy
+            nodes.retain(|n| self.owns(n.type_id) && (!upgraded || added.contains(&n.type_id)));
+            let snapshot_type = own.and_then(|m| m.snapshot_type).filter(|t| self.owns(t));
+            let snaps: Vec<GtsNode> = match snapshot_type {
+                Some(type_id) if !upgraded => self
+                    .legacy
                     .snapshots(ctx, None, i64::MIN, i64::MAX)
                     .await
                     .unwrap_or_default()
-            } else {
-                Vec::new()
+                    .into_iter()
+                    .map(|v| GtsNode {
+                        type_id,
+                        instance_id: format!(
+                            "snapshot:{}:{}",
+                            v.get("component")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                            v.get("day").and_then(Value::as_i64).unwrap_or_default()
+                        ),
+                        value: v,
+                    })
+                    .collect(),
+                _ => Vec::new(),
             };
             let mut pending = Vec::new();
             for node in &nodes {
-                if upgraded {
-                    let (existing, _) = port.query(ctx, json!({"type":"catalog-service", "where":{"id":{"_eq":object_id(&node.instance_id)}}, "limit":1})).await?;
+                if upgraded && let Some(entity) = entity_of(node.type_id) {
+                    let (existing, _) = port.query(ctx, json!({"type": entity, "where":{"id":{"_eq":object_id(&node.instance_id)}}, "limit":1})).await?;
                     if !existing.is_empty() {
                         continue;
                     }
@@ -388,20 +427,6 @@ impl ModelSink {
                 pending.push(node.clone());
             }
             self.write(ctx, port.as_ref(), &pending).await?;
-            let snaps: Vec<GtsNode> = snapshots
-                .into_iter()
-                .map(|v| GtsNode {
-                    type_id: cgts::COMPONENT_SNAPSHOT_TYPE,
-                    instance_id: format!(
-                        "snapshot:{}:{}",
-                        v.get("component")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
-                        v.get("day").and_then(Value::as_i64).unwrap_or_default()
-                    ),
-                    value: v,
-                })
-                .collect();
             self.write(ctx, port.as_ref(), &snaps).await?;
             port.put_objects(
                 ctx,
@@ -556,7 +581,7 @@ impl CatalogSink for ModelSink {
         };
         let entities: Vec<&str> = types()
             .into_iter()
-            .filter(|t| t.0 != cgts::COMPONENT_SNAPSHOT_TYPE)
+            .filter(|t| !is_snapshot(t.0))
             .filter(|t| type_filter.is_none_or(|f| t.0.contains(f)))
             .map(|t| t.1)
             .collect();
@@ -696,15 +721,16 @@ impl CatalogSink for ModelSink {
         }
         let days = json!([{"day": {"_gte": from_day}}, {"day": {"_lt": to_day}}]);
         w.insert("_and".into(), days);
-        let (rows, _) = port
-            .query(
-                ctx,
-                json!({"type": "component-snapshot", "where": Value::Object(w)}),
-            )
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|o| {
+        let filter = Value::Object(w);
+        let mut out = Vec::new();
+        // The snapshots are kept as the model type their gear's node type
+        // becomes; the gear names which type that is ([`HeldMoves`]).
+        let entities: Vec<&str> = snapshot_types().filter_map(entity_of).collect();
+        for entity in entities {
+            let (rows, _) = port
+                .query(ctx, json!({"type": entity, "where": filter.clone()}))
+                .await?;
+            out.extend(rows.into_iter().map(|o| {
                 let mut v = o.payload;
                 if let Some(m) = v.as_object_mut() {
                     for f in [CATALOG_ID, CATALOG_TENANT, "_scope"] {
@@ -712,8 +738,9 @@ impl CatalogSink for ModelSink {
                     }
                 }
                 v
-            })
-            .collect())
+            }));
+        }
+        Ok(out)
     }
 
     // Screen previews stay in the graph store whatever the catalogue's

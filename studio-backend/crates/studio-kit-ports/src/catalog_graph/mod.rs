@@ -8,7 +8,8 @@
 //! stores behind the contract are the core's: graph-storage, and the
 //! catalogue kept as domain objects and moved there tenant by tenant
 //! (ADR-0066 §8a), which keeps the types and relations each gear registers
-//! ([`HeldNodeTypes`], [`HeldRelations`]). The core answers [`store`] once, with
+//! ([`HeldNodeTypes`], [`HeldRelations`]) and moves them as the gear says
+//! ([`HeldMoves`]). The core answers [`store`] once, with
 //! `inventory::submit! { CatalogStoresCore { store } }`; in a build that
 //! links no core it is a [`MemorySink`].
 //!
@@ -63,6 +64,29 @@ pub struct HeldRelations {
 }
 
 inventory::collect!(HeldRelations);
+
+/// How a gear's node types move between the graph store and the model
+/// beyond the types themselves ([`HeldNodeTypes`]). The core moves a
+/// tenant's catalogue lazily, on its first touch while the gear runs, so
+/// what the move must know of a gear's types is that gear's contribution
+/// (`inventory::submit!`), and the core names none of them. A gear that
+/// registers none has every node moved as a node, and nothing more on an
+/// upgrade.
+pub struct HeldMoves {
+    pub gear: &'static str,
+    /// The node type the gear keeps through the store's snapshot calls
+    /// ([`CatalogSink::write_snapshots`], [`CatalogSink::snapshots`]) rather
+    /// than as nodes, if any: a list of nodes leaves it out, and a move
+    /// carries it through those calls.
+    pub snapshot_type: Option<&'static str>,
+    /// Node types the first version of the move left in the graph store. A
+    /// tenant that version finished has these, and only these, moved on its
+    /// next touch; a copy the model already holds is kept, since it may be
+    /// newer than the one left behind.
+    pub moved_on_upgrade: &'static [&'static str],
+}
+
+inventory::collect!(HeldMoves);
 
 /// Which store a gear asks for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

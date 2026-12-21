@@ -1,11 +1,12 @@
 //! The store catalogue nodes live in: the graph-storage gear, or an in-memory
 //! fallback when the `graph` feature is off.
 //!
-//! Shared by the gears that keep records in the catalogue graph:
-//! `studio-components-catalog` (gears, versions, profiles, field schemas,
-//! roadmap items, snapshots) and `studio-product` (a project's product and its
-//! gear repository). Each gear builds its own [`CatalogSink`] with
-//! [`build_sink`] and reads and writes only the node types it owns.
+//! Shared by the kits' gears that keep records in the catalogue graph (the
+//! Components kit's studio-components-catalog and the Project product kit's
+//! studio-product). Each asks for its store through the port's `store`
+//! (`studio_kit_ports::catalog_graph::store`), which the core answers with
+//! `build` under the model's store, and reads and writes only the node
+//! types it owns.
 
 #[cfg(feature = "graph")]
 use std::collections::BTreeSet;
@@ -86,7 +87,8 @@ fn node_name(value: &Value) -> String {
 #[cfg(feature = "graph")]
 pub(crate) struct GraphSink {
     client: Arc<dyn graph_storage_sdk::GraphStorageClientV1>,
-    /// Keep only the rows the context tenant owns (`build_sink_own_tenant`).
+    /// Keep only the rows the context tenant owns (`build`'s
+    /// `own_tenant_only`).
     own_tenant_only: bool,
 }
 
@@ -590,7 +592,15 @@ impl CatalogSink for GraphSink {
         let filter = toolkit_odata::parse_filter_string(&raw)
             .map_err(|e| anyhow!("snapshot filter `{raw}`: {e}"))?
             .into_expr();
-        let patterns = [gts::graph_type_id(gts::COMPONENT_SNAPSHOT_TYPE)];
+        // Which types are snapshots the running gears say (`HeldMoves`), so
+        // the store names none. With none, no running gear keeps snapshots:
+        // there is nothing to read.
+        let patterns: Vec<String> = super::model_sink::snapshot_types()
+            .map(gts::graph_type_id)
+            .collect();
+        if patterns.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut out: Vec<Value> = Vec::new();
         // A cursor is bound to the filter it was minted under, so every page
         // sends the filter again.
@@ -713,8 +723,8 @@ mod graph_sink_tests {
     use uuid::Uuid;
 
     /// Any resource error; the sink only reads its message.
-    #[toolkit_canonical_errors::resource_error(gts_id!("cf.studio._.components_catalog.v1~"))]
-    struct StudioComponentsCatalogError;
+    #[toolkit_canonical_errors::resource_error(gts_id!("cf.studio._.catalog_graph.v1~"))]
+    struct CatalogGraphError;
 
     #[derive(Clone)]
     struct Row {
@@ -776,7 +786,7 @@ mod graph_sink_tests {
     }
 
     fn not_found(key: &str) -> CanonicalError {
-        StudioComponentsCatalogError::not_found("not found")
+        CatalogGraphError::not_found("not found")
             .with_resource(key.to_owned())
             .create()
     }
@@ -823,7 +833,7 @@ mod graph_sink_tests {
             let mut nodes = self.nodes.lock().unwrap();
             for spec in &request.nodes {
                 if nodes.get(&spec.node_key).is_some_and(|r| r.tombstoned) {
-                    return Err(StudioComponentsCatalogError::aborted(format!(
+                    return Err(CatalogGraphError::aborted(format!(
                         "node key `{}` is tombstoned and cannot be re-ingested before purge",
                         spec.node_key
                     ))
@@ -1184,11 +1194,11 @@ mod graph_sink_tests {
     #[test]
     fn only_an_abort_names_a_tombstoned_key() {
         let detail = "node key `k` is tombstoned and cannot be re-ingested before purge";
-        let aborted = StudioComponentsCatalogError::aborted(detail)
+        let aborted = CatalogGraphError::aborted(detail)
             .with_reason("CAS_CONFLICT")
             .create();
         assert_eq!(tombstoned_key(&aborted).as_deref(), Some("k"));
-        let other = StudioComponentsCatalogError::not_found(detail)
+        let other = CatalogGraphError::not_found(detail)
             .with_resource("k".to_owned())
             .create();
         assert_eq!(tombstoned_key(&other), None);

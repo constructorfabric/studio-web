@@ -1,9 +1,12 @@
 //! The catalogue's node types and relations, as the model keeps them
-//! (ADR-0066 §8a): registered here, so the core's store names none of them
-//! (`studio_kit_ports::catalog_graph::{HeldNodeTypes, HeldRelations}`).
+//! (ADR-0066 §8a), and how they move there: registered here, so the core's
+//! store names none of them
+//! (`studio_kit_ports::catalog_graph::{HeldNodeTypes, HeldRelations, HeldMoves}`).
 
 use studio_kit_ports::catalog_graph::gts as cgts;
-use studio_kit_ports::catalog_graph::{HeldNodeTypes, HeldRelations, ModelEntity, ModelRelation};
+use studio_kit_ports::catalog_graph::{
+    HeldMoves, HeldNodeTypes, HeldRelations, ModelEntity, ModelRelation,
+};
 
 const GEAR: &str = "studio-components-catalog";
 
@@ -172,6 +175,21 @@ inventory::submit! {
     }
 }
 
+/// The node types the first move into the model did not map: services were
+/// added to the catalogue after it, so a tenant it finished still has them in
+/// the graph store.
+const MOVED_ON_UPGRADE: [&str; 1] = [cgts::SERVICE_TYPE];
+
+inventory::submit! {
+    HeldMoves {
+        gear: GEAR,
+        // A component's daily field values go through the store's snapshot
+        // calls, read by component and day, not listed with the catalogue.
+        snapshot_type: Some(cgts::COMPONENT_SNAPSHOT_TYPE),
+        moved_on_upgrade: &MOVED_ON_UPGRADE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +204,12 @@ mod tests {
         }
         for s in SEARCHABLE {
             assert!(ENTITIES.iter().any(|e| e.1 == s), "{s}");
+        }
+        for t in MOVED_ON_UPGRADE
+            .into_iter()
+            .chain([cgts::COMPONENT_SNAPSHOT_TYPE])
+        {
+            assert!(TYPE_IDS.contains(&t), "{t} is moved, so it is held here");
         }
     }
 }
