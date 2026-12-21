@@ -1,5 +1,5 @@
 import type { ScreenText } from '@constructor-studio/mfe-shared';
-import type { RepoImport } from '../../../slices/artifactSyncSlice';
+import type { RepoImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 
 /** One line per repository that did not come through, in the member's language. */
 export function repoImportLine(t: ScreenText, repo: RepoImport): string {

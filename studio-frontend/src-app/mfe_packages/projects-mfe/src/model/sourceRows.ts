@@ -16,9 +16,16 @@ import type {
 } from '@constructor-studio/mfe-shared/artifacts/types';
 import type { DocumentDto, SpecsPerSourceListDto } from '@constructor-studio/mfe-shared/documents/types';
 import { repositoryHost } from './projectSources';
-import { canCancel, canRetry, inFlight, type RepoImportStatus } from './repoImport';
 import { lastSyncRuns, sourceSyncRun, type SourceSyncRun } from './sourceSyncRun';
-import { SYNCABLE_PROVIDERS, pathKey, repoNodeOf } from './syncRequest';
+import {
+  SYNCABLE_PROVIDERS,
+  canCancel,
+  canRetry,
+  inFlight,
+  pathKey,
+  repoNodeOf,
+  type RepoImportStatus,
+} from '@constructor-studio/mfe-shared/artifacts/sync';
 
 export type SourceLastSync =
   | { kind: 'synced'; at: string }

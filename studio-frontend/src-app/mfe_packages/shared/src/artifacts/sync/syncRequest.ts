@@ -7,9 +7,10 @@
 // @cpt-dod:cpt-studiofrontend-dod-project-artifacts-syncable-providers:p1
 // @cpt-algo:cpt-studiofrontend-algo-project-sources-sync-missing:p2
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-rows:p1
-import type { ConnectionDto, ProjectSource } from '@constructor-studio/mfe-shared';
-import { ARTIFACT_NODE_TYPES, type ArtifactNodeDto } from '@constructor-studio/mfe-shared/artifacts/types';
-import type { SyncRequest } from '../events/artifactEvents';
+import type { ConnectionDto } from '../../connector/connectorTypes';
+import type { ProjectSource } from '../../project/projectConfig';
+import { ARTIFACT_NODE_TYPES, type ArtifactNodeDto } from '../artifactTypes';
+import type { SyncRequest } from './syncEvents';
 
 // TODO: take this from the gear once it says which drivers can sync.
 /**

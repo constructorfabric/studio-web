@@ -143,6 +143,42 @@ another's:
 They are server state only: every realm's reads land in the one query cache
 the host shares.
 
+## Client engines a realm registers
+
+Some of what those tabs share is not server state: a sync followed to its end,
+a batch of files on its way up. Each such engine is a module here, on its own
+entry, that every realm showing it registers in its own store. A Redux slice
+here is not shared state: each realm's store, and its eventBus, is its own,
+and a realm hears only what was asked in it. What every realm sees alike is
+the server's (the gear's runs, the query cache) and the window's
+(sessionStorage).
+
+An engine follows the project the realm has open through a
+**`ProjectScopeSource`** (main entry): `get()` answers
+`{ projectId, organizationId }`, and `subscribe(listener)` says when that may
+have changed. Without `subscribe`, the realm's store's changes are the
+scope's, which is right for a realm that keeps its scope there (the project
+frame's nav slice). A realm that learns its project from the host in its
+root (`STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT`) makes a holder with
+`createProjectScope()`, passes it to the engines in `init.ts`, and `set`s it
+from the root.
+
+- **The artifact sync**, `@constructor-studio/mfe-shared/artifacts/sync`
+  (studio-artifact-ingest's syncs, studio-tasks' runs): `artifactSyncSlice`
+  (`artifacts/sync`) with `initArtifactSyncEffects(dispatch, app, scope)`,
+  registered as `registerSlice(artifactSyncSlice, (dispatch) =>
+  initArtifactSyncEffects(dispatch, app, scope))`; `useArtifactImport`,
+  `useProjectImport`, `cancelRepoSync`, `retryRepoSync` for screens; and the
+  model (`syncPlan`, `unsyncedSources`, `repoNodeOf`, a run's line in
+  `repoImport`). Opening a project lists the gear's ingest runs in flight
+  (home and the project's organization) and follows the project's, whichever
+  realm asked for them, so a tab opened on its own shows a sync the frame
+  started. Which syncs the tab has asked for is kept in sessionStorage
+  (`attemptedInTab`, `requestedInTab`), which every realm of the window reads,
+  so a first import is asked for once.
+- The source-host connections a sync resolves a source against are the main
+  entry's `useSourceConnections` (`connector/`).
+
 ## The project path
 
 One project path, from its sources to its running product, is drawn the same

@@ -8,19 +8,17 @@ import {
   AccountsApiService,
   PROJECT_CONFIG_TYPE,
   openScreen,
+  useSourceConnections,
   type ProjectConfig,
 } from '@constructor-studio/mfe-shared';
 import { announceSection } from '../actions/projectsActions';
 import { withBranch, type ShareMode } from '../model/projectSources';
 import type { SourceRow } from '../model/sourceRows';
 import { syncRunView } from '../model/sourceSyncRun';
-import { syncPlan } from '../model/syncRequest';
 import { showSourceSpecs } from '../slices/specsFilterSlice';
-import { cancelRepoSync, retryRepoSync } from './useArtifactImport';
-import { useSourceConnections } from './useConnections';
+import { cancelRepoSync, retryRepoSync, syncPlan } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourceDetach } from './useSourceDetach';
 import { projectConfigQuery } from './useProjectConfig';
-import '../events/artifactEvents';
 import '../events/sourcesConnectEvents';
 
 export interface SourceRowActions {

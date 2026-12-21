@@ -1,9 +1,5 @@
-import {
-  runUpdateFromRun,
-  type RunUpdate,
-  type StudioRun,
-  type StudioRunState,
-} from '@constructor-studio/mfe-shared';
+import { runUpdateFromRun, type RunUpdate } from '../../tasks/runs';
+import type { StudioRun, StudioRunState } from '../../tasks/StudioTasksApiService';
 
 /** `TASK_TYPE` in `studio-backend/src/artifact_ingest/ingest_task.rs`. */
 export const INGEST_TASK_TYPE = 'artifact.ingest';

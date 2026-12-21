@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { screenText, type Refusal } from '@constructor-studio/mfe-shared';
-import type { RepoImport, RepoImportStatus } from '../../../slices/artifactSyncSlice';
+import type { RepoImport, RepoImportStatus } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { notComeThrough, repoImportLine } from './repoImportText';
 
 const t = screenText((key, params) => (params ? `${params.repo}: ${params.reason}` : `<${key}>`), 'en');

@@ -1,16 +1,12 @@
-import type { ProjectSource } from '@constructor-studio/mfe-shared';
 import { useCallback } from 'react';
 import { eventBus, useAppSelector } from '@gears-frontx/react';
-import { useSourceConnections } from './useConnections';
+import { useSourceConnections } from '../../connector/useSourceConnections';
+import type { ProjectSource } from '../../project/projectConfig';
 import { attemptedInTab } from './importAttempts';
-import { syncPlan } from '../model/syncRequest';
-import {
-  ARTIFACT_SYNC_SLICE_KEY,
-  projectImport,
-  type ProjectImport,
-} from '../slices/artifactSyncSlice';
-import type { SyncRequest } from '../events/artifactEvents';
-import '../events/artifactEvents';
+import { syncPlan } from './syncRequest';
+import { ARTIFACT_SYNC_SLICE_KEY, projectImport, type ProjectImport } from './syncSlice';
+import type { SyncRequest } from './syncEvents';
+import './syncEvents';
 
 export function useProjectImport(projectId: string): ProjectImport {
   return useAppSelector((s) => projectImport(s[ARTIFACT_SYNC_SLICE_KEY], projectId));

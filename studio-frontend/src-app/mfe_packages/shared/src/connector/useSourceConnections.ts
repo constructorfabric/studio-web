@@ -1,14 +1,13 @@
 /**
- * The source hosts the wizard can import from — one tab per connection.
+ * The source hosts a project's repositories come from: the New project
+ * wizard's picker (one tab per connection) and every sync a project's sources
+ * ask for, wherever it is asked.
  */
 
 import { useMemo } from 'react';
 import { apiRegistry, useApiQuery } from '@gears-frontx/react';
-import {
-  type ConnectionDto,
-  type ConnectionsParams,
-  ConnectorsApiService,
-} from '@constructor-studio/mfe-shared';
+import { ConnectorsApiService, type ConnectionsParams } from './ConnectorsApiService';
+import type { ConnectionDto } from './connectorTypes';
 
 /** `ProviderDto.category` of a driver whose repositories can be browsed. */
 const SOURCE_CODE_CATEGORY = 'source_code';

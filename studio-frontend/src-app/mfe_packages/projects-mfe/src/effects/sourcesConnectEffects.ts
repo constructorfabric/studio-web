@@ -5,7 +5,7 @@ import { refusalFrom, type Refusal } from '@constructor-studio/mfe-shared';
 import { MAX_SOURCES } from '../model/projectDraft';
 import { sourceOf, withSources } from '../model/projectSources';
 import { writeProjectSources } from './projectSourcesEffects';
-import { recordAttempt } from '../shared/importAttempts';
+import { recordAttempt } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { connectFailed, connectStarted } from '../slices/sourcesConnectSlice';
 import '../events/sourcesConnectEvents';
 

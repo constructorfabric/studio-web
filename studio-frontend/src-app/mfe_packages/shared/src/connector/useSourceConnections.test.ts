@@ -30,7 +30,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   }),
 }));
 
-import { useSourceConnections } from './useConnections';
+import { useSourceConnections } from './useSourceConnections';
 
 describe('the source connections', () => {
   it('leave out a provider that is not a source-code driver, and its connections', () => {

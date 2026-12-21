@@ -1,11 +1,12 @@
 /**
- * The import's own event. Declared apart from `projectsEvents` because it
- * carries a payload the nav events do not: everything the gear needs to pull a
- * repository, resolved by the component that has the connections.
+ * The import's own events, on the realm's eventBus: a sync is asked for and
+ * answered in the realm that shows it. A sync request carries everything the
+ * gear needs to pull a repository, resolved by the component that has the
+ * connections.
  */
 
 import '@gears-frontx/react';
-import type { Refusal } from '@constructor-studio/mfe-shared';
+import type { Refusal } from '../../errors/problemDetails';
 
 export interface SyncRepo {
   repo: string;

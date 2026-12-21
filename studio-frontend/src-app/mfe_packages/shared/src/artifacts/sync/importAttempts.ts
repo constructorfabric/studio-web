@@ -2,7 +2,9 @@
  * Which projects, and which of their repositories, this tab has already asked
  * a sync for. The store forgets on reload, and the gear lists only the runs
  * still in flight, so this is what keeps a reload after a failed import from
- * enqueueing every repository again.
+ * enqueueing every repository again. Session storage is the window's, so every
+ * realm in the tab reads the same records. The keys keep the names they had
+ * in the project frame, so a tab open across the move keeps its records.
  */
 
 const KEY = 'projects/artifact-sync/attempted';

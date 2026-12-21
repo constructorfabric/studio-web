@@ -131,6 +131,12 @@ export {
   takeSignInReturn,
   type CallbackParams,
 } from './connector/connectionSignIn';
+export {
+  projectConnectionsParams,
+  useSourceConnections,
+  type ConnectionsView,
+  type SourceProvider,
+} from './connector/useSourceConnections';
 export type {
   ConnectionDto,
   ConnectionListDto,
@@ -227,6 +233,13 @@ export {
   type ProjectStatus,
 } from './project/projectConfig';
 export { checkoutDirectory, sessionSources, type SessionSource } from './project/sessionSources';
+export {
+  NO_PROJECT_SCOPE,
+  createProjectScope,
+  type ProjectScope,
+  type ProjectScopeHolder,
+  type ProjectScopeSource,
+} from './project/projectScope';
 export {
   StudioEventsApiService,
   STUDIO_EVENTS_API_BASE_URL,

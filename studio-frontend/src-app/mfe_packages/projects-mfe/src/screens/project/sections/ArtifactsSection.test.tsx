@@ -17,7 +17,8 @@ const { artifacts } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@gears-frontx/react', () => ({
+vi.mock('@gears-frontx/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   useFormatters: () => ({ formatRelative: () => '' }),
   useMfeBridge: () => ({}),
 }));
@@ -35,7 +36,8 @@ vi.mock('../../../i18n', () => ({
       }
     ),
 }));
-vi.mock('../../../shared/useArtifactImport', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useArtifactImport: () => ({ canSync: false, start: () => {} }),
   useProjectImport: () => ({ phase: 'idle', repos: [] }),
 }));

@@ -61,6 +61,7 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
 }));
 
 vi.mock('./slices/navSlice', () => ({
+  NAV_SLICE_KEY: 'projects/nav',
   navSlice: { name: 'projects/nav' },
 }));
 
@@ -76,8 +77,9 @@ vi.mock('./slices/workspaceSlice', () => ({
   workspaceCreateSlice: { name: 'projects/workspace-create' },
 }));
 
-vi.mock('./slices/artifactSyncSlice', () => ({
-  artifactSyncSlice: { name: 'projects/artifact-sync' },
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', () => ({
+  artifactSyncSlice: { name: 'artifacts/sync' },
+  initArtifactSyncEffects: vi.fn(),
 }));
 
 vi.mock('./slices/sourcesConnectSlice', () => ({
@@ -104,9 +106,6 @@ vi.mock('./effects/workspaceEffects', () => ({
   initWorkspaceEffects: vi.fn(),
 }));
 
-vi.mock('./effects/artifactEffects', () => ({
-  initArtifactEffects: vi.fn(),
-}));
 
 vi.mock('./effects/sourcesConnectEffects', () => ({
   initSourcesConnectEffects: vi.fn(),
@@ -196,7 +195,7 @@ describe('projects-mfe init', () => {
     // The import's effect is wrapped, because it takes the app as well as the
     // dispatch — so this asserts the slice and the arity, not the identity.
     expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'projects/artifact-sync' },
+      { name: 'artifacts/sync' },
       expect.any(Function)
     );
     // Connect source's slice, for the fourth entry; its effect writes the config.

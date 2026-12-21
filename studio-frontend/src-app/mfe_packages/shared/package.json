@@ -18,6 +18,7 @@
     "./path": "./src/path.ts",
     "./artifacts": "./src/artifacts/ArtifactIngestApiService.ts",
     "./artifacts/types": "./src/artifacts/artifactTypes.ts",
+    "./artifacts/sync": "./src/artifacts/sync/index.ts",
     "./documents": "./src/documents/DocumentsApiService.ts",
     "./documents/types": "./src/documents/documentTypes.ts",
     "./documents/read": "./src/documents/useProjectDocuments.ts"

@@ -23,7 +23,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 // One answer per state of the connections, as the hook's own memo gives.
 const views = new WeakMap<object, object>();
-vi.mock('./useConnections', () => ({
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useSourceConnections: () => {
     if (!views.has(connections.current)) {
       views.set(connections.current, {

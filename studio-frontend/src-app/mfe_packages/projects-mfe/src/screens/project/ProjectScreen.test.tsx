@@ -53,7 +53,8 @@ vi.mock('../../i18n', () => {
 vi.mock('../../shared/useArtifacts', () => ({
   useArtifactCount: () => ({ total: 0, sources: [], loading: false, failed: false }),
 }));
-vi.mock('../../shared/useArtifactImport', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useArtifactImport: () => ({ isFirstImport: false, start: vi.fn() }),
 }));
 vi.mock('../../shared/useSourcesSync', () => ({ useSourcesSync: vi.fn() }));

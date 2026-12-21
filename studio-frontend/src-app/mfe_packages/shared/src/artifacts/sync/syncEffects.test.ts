@@ -20,14 +20,11 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 }));
 
 import { eventBus, type AppDispatch, type FrontXApp } from '@gears-frontx/react';
-import {
-  StudioEventsApiService,
-  StudioTasksApiService,
-  type StudioEvent,
-  type StudioRun,
-} from '@constructor-studio/mfe-shared';
-import { initArtifactEffects } from './artifactEffects';
-import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
+import { StudioEventsApiService, type StudioEvent } from '../../tasks/StudioEventsApiService';
+import { StudioTasksApiService, type StudioRun } from '../../tasks/StudioTasksApiService';
+import { createProjectScope, type ProjectScopeSource } from '../../project/projectScope';
+import { initArtifactSyncEffects } from './syncEffects';
+import { ArtifactIngestApiService } from '../ArtifactIngestApiService';
 import {
   ARTIFACT_SYNC_SLICE_KEY,
   artifactSyncSlice,
@@ -39,8 +36,7 @@ import {
   repoProgressed,
   repoRetried,
   type ArtifactSyncState,
-} from '../slices/artifactSyncSlice';
-import { NAV_SLICE_KEY } from '../slices/navSlice';
+} from './syncSlice';
 
 const PROJECT = 'p-1';
 const REPOS = ['acme/api', 'acme/web', 'acme/docs'];
@@ -100,7 +96,8 @@ function harness(
   repos = REPOS,
   inFlight: StudioRun[] = [],
   inOrganization: StudioRun[] = [],
-  shownOrganization: string | null = null
+  shownOrganization: string | null = null,
+  held: ProjectScopeSource | null = null
 ) {
   let state: ArtifactSyncState = artifactSyncSlice.reducer(undefined, { type: '@@init' });
   let openProject: string | null = PROJECT;
@@ -114,7 +111,6 @@ function harness(
   const app = {
     store: {
       getState: () => ({
-        [NAV_SLICE_KEY]: { projectId: openProject, organizationId: organization },
         [ARTIFACT_SYNC_SLICE_KEY]: state,
       }),
       subscribe: (listener: () => void) => {
@@ -170,7 +166,12 @@ function harness(
     if (service === StudioEventsApiService) return events;
     throw new Error('unexpected service');
   });
-  initArtifactEffects(dispatch as unknown as AppDispatch, app);
+  // The realm's scope is in its store here, as the project frame keeps it: the store's changes are the scope's.
+  initArtifactSyncEffects(
+    dispatch as unknown as AppDispatch,
+    app,
+    held ?? { get: () => ({ projectId: openProject, organizationId: organization }) }
+  );
 
   const emit = (name: string, payload: unknown): void => {
     for (const handler of listeners.get(name) ?? []) void handler(payload);
@@ -691,5 +692,26 @@ describe('an import found again on the gear', () => {
 
     expect(actions(h, importResumed.type)).toHaveLength(0);
     expect(h.rows().map((row) => row.runId)).toEqual(['r-1', 'r-2', 'r-3']);
+  });
+});
+
+describe('a realm whose scope is held outside its store', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("picks up the project's syncs in flight once its root says which project is open", async () => {
+    const scope = createProjectScope();
+    const h = harness(REPOS, [inFlightRun('r-9', 'running', 'acme/api')], [], null, scope);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.tasks.runs).not.toHaveBeenCalled();
+
+    scope.set({ projectId: PROJECT, organizationId: null });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(h.rows().map((row) => [row.repo, row.runId, row.status])).toEqual([['acme/api', 'r-9', 'running']]);
+    expect(h.lookedUp()).toBe(true);
   });
 });

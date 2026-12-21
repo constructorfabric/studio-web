@@ -24,7 +24,7 @@ vi.mock('./projectSourcesEffects', () => ({ writeProjectSources }));
 
 import type { AppDispatch, FrontXApp } from '@gears-frontx/react';
 import { initSourcesConnectEffects } from './sourcesConnectEffects';
-import { attemptedInTab } from '../shared/importAttempts';
+import { attemptedInTab } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { connectFailed } from '../slices/sourcesConnectSlice';
 import type { RepositoryPick } from '../model/projectDraft';
 

@@ -12,17 +12,12 @@ import {
   type FrontXApp,
   type RootState,
 } from '@gears-frontx/react';
-import {
-  StudioEventsApiService,
-  StudioTasksApiService,
-  createRunFollower,
-  readCursor,
-  refusalFrom,
-  violationOfType,
-  type RunFollower,
-  type StudioRun,
-} from '@constructor-studio/mfe-shared';
-import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
+import { refusalFrom, violationOfType } from '../../errors/problemDetails';
+import { scopeSubscription, type ProjectScopeSource } from '../../project/projectScope';
+import { createRunFollower, readCursor, type RunFollower } from '../../tasks/followRuns';
+import { StudioEventsApiService } from '../../tasks/StudioEventsApiService';
+import { StudioTasksApiService, type StudioRun } from '../../tasks/StudioTasksApiService';
+import { ArtifactIngestApiService } from '../ArtifactIngestApiService';
 import {
   ARTIFACT_SYNC_SLICE_KEY,
   importAbandoned,
@@ -38,12 +33,11 @@ import {
   repoProgressed,
   repoRetried,
   repoUpdated,
-} from '../slices/artifactSyncSlice';
-import { NAV_SLICE_KEY } from '../slices/navSlice';
-import { INGEST_TASK_TYPE, canCancel, canRetry, inFlight, projectRuns } from '../model/repoImport';
-import { recordAttempt, recordRequests } from '../shared/importAttempts';
-import type { RepoRef, SyncRepo, SyncRequest } from '../events/artifactEvents';
-import '../events/artifactEvents';
+} from './syncSlice';
+import { INGEST_TASK_TYPE, canCancel, canRetry, inFlight, projectRuns } from './repoImport';
+import { recordAttempt, recordRequests } from './importAttempts';
+import type { RepoRef, SyncRepo, SyncRequest } from './syncEvents';
+import './syncEvents';
 
 const CONCURRENCY = 3;
 
@@ -76,16 +70,25 @@ async function bounded<T>(
   await Promise.all(runners);
 }
 
-export function initArtifactEffects(dispatch: AppDispatch, app: FrontXApp): void {
+/**
+ * The import's effects, in the realm that registers `artifactSyncSlice`.
+ * `scope` says which project the realm has open, and under which
+ * organization: a sync is followed while its project stays open, and opening
+ * one picks up the gear's syncs in flight for it, whichever realm asked.
+ */
+export function initArtifactSyncEffects(
+  dispatch: AppDispatch,
+  app: FrontXApp,
+  scope: ProjectScopeSource
+): void {
   const watches = new Map<string, Watch>();
   const events = () => apiRegistry.getService(StudioEventsApiService);
   const tasks = () => apiRegistry.getService(StudioTasksApiService);
+  const subscribe = scopeSubscription(scope, app);
 
-  const openProjectId = (): string | null =>
-    (app.store.getState() as RootState)[NAV_SLICE_KEY].projectId;
+  const openProjectId = (): string | null => scope.get().projectId;
 
-  const openOrganizationId = (): string | null =>
-    (app.store.getState() as RootState)[NAV_SLICE_KEY].organizationId ?? null;
+  const openOrganizationId = (): string | null => scope.get().organizationId;
 
   const rowOf = (projectId: string, repo: string) =>
     projectImport((app.store.getState() as RootState)[ARTIFACT_SYNC_SLICE_KEY], projectId).repos.find(
@@ -126,7 +129,7 @@ export function initArtifactEffects(dispatch: AppDispatch, app: FrontXApp): void
     });
 
     // @cpt-begin:cpt-studiofrontend-algo-project-artifacts-sync:p2:inst-16
-    const unsubscribe = app.store.subscribe(() => {
+    const unsubscribe = subscribe(() => {
       if (openProjectId() === projectId) return;
       const state = (app.store.getState() as RootState)[ARTIFACT_SYNC_SLICE_KEY];
       const running = projectImport(state, projectId).phase === 'running';
@@ -301,7 +304,7 @@ export function initArtifactEffects(dispatch: AppDispatch, app: FrontXApp): void
     if (reopened) dispatch(lookupStarted(projectId));
     resume(projectId);
   };
-  app.store.subscribe(onNavigation);
+  subscribe(onNavigation);
   onNavigation();
 
   const requested = (request: Pick<SyncRequest, 'repos' | 'unsyncable'>): string[] => [

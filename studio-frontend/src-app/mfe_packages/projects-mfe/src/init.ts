@@ -8,23 +8,22 @@ import { AccountsApiService, authShared } from '@constructor-studio/mfe-shared';
 import {
   createFrontX,
   registerSlice,
+  type RootState,
   apiRegistry,
   effects,
   i18n,
   queryCacheShared,
 } from '@gears-frontx/react';
-import { navSlice } from './slices/navSlice';
+import { NAV_SLICE_KEY, navSlice } from './slices/navSlice';
 import { specsFilterSlice } from './slices/specsFilterSlice';
 import { createWizardSlice } from './slices/createSlice';
 import { workspaceCreateSlice } from './slices/workspaceSlice';
-import { artifactSyncSlice } from './slices/artifactSyncSlice';
 import { sourcesConnectSlice } from './slices/sourcesConnectSlice';
 import { typeDecisionSlice } from './slices/typeDecisionSlice';
 import { specsCheckSlice } from './slices/specsCheckSlice';
 import { documentUploadSlice } from './slices/documentUploadSlice';
 import { initWizardEffects } from './effects/wizardEffects';
 import { initWorkspaceEffects } from './effects/workspaceEffects';
-import { initArtifactEffects } from './effects/artifactEffects';
 import { initSourcesConnectEffects } from './effects/sourcesConnectEffects';
 import { initSourceShareEffects } from './effects/sourceShareEffects';
 import { sourceShareSlice } from './slices/sourceShareSlice';
@@ -32,6 +31,7 @@ import { initTypeDecisionEffects } from './effects/typeDecisionEffects';
 import { initSpecsCheckEffects } from './effects/specsCheckEffects';
 import { initDocumentUploadEffects } from './effects/documentUploadEffects';
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
+import { artifactSyncSlice, initArtifactSyncEffects } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
 import { SpecQualityApiService } from './api/SpecQualityApiService';
 import { ProjectSettingsApiService } from './api/ProjectSettingsApiService';
@@ -42,6 +42,7 @@ import {
   StudioEventsApiService,
   StudioTasksApiService,
   TenantRemovalApiService,
+  type ProjectScopeSource,
 } from '@constructor-studio/mfe-shared';
 
 // Register API services BEFORE build so plugin sync finds them.
@@ -88,10 +89,19 @@ registerSlice(specsFilterSlice);
 // page, and both live on the app-bound QueryClient.
 registerSlice(createWizardSlice, (dispatch) => initWizardEffects(dispatch, mfeApp));
 registerSlice(workspaceCreateSlice, initWorkspaceEffects);
-// The import's effect needs the app as well as the dispatch: it re-reads the
-// artifacts mid-flight, and cache invalidation outside React goes through the
-// app-bound QueryClient.
-registerSlice(artifactSyncSlice, (dispatch) => initArtifactEffects(dispatch, mfeApp));
+// The project this realm has open, and its organization, as the shared engines
+// read them: the nav slice the shell's properties write.
+const navScope: ProjectScopeSource = {
+  get: () => {
+    const nav = (mfeApp.store.getState() as RootState)[NAV_SLICE_KEY];
+    return { projectId: nav.projectId, organizationId: nav.organizationId ?? null };
+  },
+};
+
+// The import (mfe-shared's, which the Artifacts tab registers in its own
+// realm too): its effect needs the app as well as the dispatch, for the
+// realm's store and this realm's scope.
+registerSlice(artifactSyncSlice, (dispatch) => initArtifactSyncEffects(dispatch, mfeApp, navScope));
 registerSlice(sourcesConnectSlice, (dispatch) => initSourcesConnectEffects(dispatch, mfeApp));
 // A source's "Changes" writes the config and drops its cached read, on the app-bound QueryClient.
 registerSlice(sourceShareSlice, (dispatch) => initSourceShareEffects(dispatch, mfeApp));

@@ -12,7 +12,7 @@ import {
   type ArtifactRow,
 } from '../model/artifact';
 import { useProjectConfig } from './useProjectConfig';
-import { useProjectImport } from './useArtifactImport';
+import { useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
 

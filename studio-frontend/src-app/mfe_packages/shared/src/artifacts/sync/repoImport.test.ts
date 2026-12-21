@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StudioRun } from '@constructor-studio/mfe-shared';
+import type { StudioRun } from '../../tasks/StudioTasksApiService';
 import { projectRuns } from './repoImport';
 
 const PROJECT = 'p-1';

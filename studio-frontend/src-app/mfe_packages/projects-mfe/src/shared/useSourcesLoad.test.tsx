@@ -22,7 +22,8 @@ const { queries, asked, config, lines, studio, invalidate, triggerLoad } = vi.ho
 
 const descriptor = (key: Key) => (params?: unknown) => ({ key, params });
 
-vi.mock('@gears-frontx/react', () => ({
+vi.mock('@gears-frontx/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: {
     getService: () => ({
       getTenantMetadata: descriptor('config'),
@@ -52,6 +53,7 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   ConnectorsApiService: class {},
   StudioTasksApiService: class {},
   PROJECT_CONFIG_TYPE: 'project-config',
+  projectConnectionsParams: (projectId: string) => ({ tenantId: projectId, withAncestors: true }),
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
 vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
@@ -59,7 +61,10 @@ vi.mock('./useProjectConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useProjectConfig')>()),
   useProjectConfig: () => config.current,
 }));
-vi.mock('./useArtifactImport', () => ({ useProjectImport: () => ({ repos: lines.current }) }));
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
+  useProjectImport: () => ({ repos: lines.current }),
+}));
 vi.mock('@constructor-studio/mfe-shared/documents/read', () => ({
   useProjectDocuments: (workspaceId: string | null) => {
     if (workspaceId) asked.push('documents');

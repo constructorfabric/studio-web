@@ -20,7 +20,7 @@ import {
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import type { ProjectTypeKit } from '../../../../api/ProjectStatusApiService';
 import { displayName } from '../../../../model/project';
-import { repoNodeOf } from '../../../../model/syncRequest';
+import { repoNodeOf } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useDayTime } from '../../../../shared/dayTime';
 import { repositoryNodesParams } from '../../../../shared/useArtifacts';
 import { useUserById } from '../../../../shared/users';

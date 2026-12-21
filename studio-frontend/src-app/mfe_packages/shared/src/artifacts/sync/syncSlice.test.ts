@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RunUpdate } from '@constructor-studio/mfe-shared';
+import type { RunUpdate } from '../../tasks/runs';
 import reducer, {
   importResumed,
   importStarted,
@@ -12,7 +12,7 @@ import reducer, {
   repoUpdated,
   reposAdded,
   type ArtifactSyncState,
-} from './artifactSyncSlice';
+} from './syncSlice';
 
 const PROJECT = 'p-1';
 

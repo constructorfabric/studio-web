@@ -15,14 +15,6 @@ const { data } = vi.hoisted(() => ({
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useOrganization: () => ({ org: { id: 'org-1', name: 'Fabric' }, loading: false, failed: false }),
-}));
-
-vi.mock('../i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../i18n')>()),
-  useProjectCreateText: () => (key: string) => key,
-}));
-
-vi.mock('../shared/useConnections', () => ({
   useSourceConnections: () => ({
     providers: [
       { provider: 'github', displayName: 'GitHub' },
@@ -33,6 +25,11 @@ vi.mock('../shared/useConnections', () => ({
     failed: false,
     providerName: (provider: string) => provider,
   }),
+}));
+
+vi.mock('../i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../i18n')>()),
+  useProjectCreateText: () => (key: string) => key,
 }));
 
 vi.mock('../shared/useRepositories', () => ({

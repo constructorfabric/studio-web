@@ -31,7 +31,7 @@ import {
 import { Files } from 'lucide-react';
 import { useProjectText } from '../../../i18n';
 import { readArtifactsPage, useArtifacts } from '../../../shared/useArtifacts';
-import { useArtifactImport, useProjectImport } from '../../../shared/useArtifactImport';
+import { useArtifactImport, useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { ReadFailed, SectionSkeleton } from '../../../components/SectionStates';
 import { requestOpenArtifact, requestOpenDocument } from '../../../actions/artifactActions';
 import type { ArtifactRow } from '../../../model/artifact';

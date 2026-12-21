@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectSource } from '@constructor-studio/mfe-shared';
-import type { ProjectImport } from '../slices/artifactSyncSlice';
+import type { ProjectSource } from '../../project/projectConfig';
+import type { ProjectImport } from './syncSlice';
 
 /** A first import waits for the gear's syncs in flight (algo `...-first-import`, `inst-10`). */
 
@@ -10,10 +10,10 @@ const { entry } = vi.hoisted(() => ({ entry: { current: null as ProjectImport | 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   useAppSelector: (select: (state: unknown) => unknown) =>
-    select({ 'projects/artifact-sync': { byProject: entry.current ? { 'p-1': entry.current } : {} } }),
+    select({ 'artifacts/sync': { byProject: entry.current ? { 'p-1': entry.current } : {} } }),
   eventBus: { emit: vi.fn() },
 }));
-vi.mock('./useConnections', () => ({
+vi.mock('../../connector/useSourceConnections', () => ({
   useSourceConnections: () => ({ connections: [], byId: new Map(), loading: false, failed: false }),
 }));
 

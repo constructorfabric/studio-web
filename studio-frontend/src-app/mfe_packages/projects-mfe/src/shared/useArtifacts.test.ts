@@ -22,7 +22,8 @@ const { answer, invalidate, imported, fetched } = vi.hoisted(() => ({
   fetched: [] as NodesParams[],
 }));
 
-vi.mock('@gears-frontx/react', () => ({
+vi.mock('@gears-frontx/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   apiRegistry: {
     getService: () => ({
       nodes: (params: NodesParams) => ({
@@ -41,7 +42,10 @@ vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiSe
 vi.mock('./useProjectConfig', () => ({
   useProjectConfig: () => ({ config: { sources: [] }, loading: false, failed: false }),
 }));
-vi.mock('./useArtifactImport', () => ({ useProjectImport: () => imported() }));
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
+  useProjectImport: () => imported(),
+}));
 vi.mock('@constructor-studio/mfe-shared/documents/read', () => ({
   useProjectDocuments: () => ({ documents: [], own: [], loading: false, failed: false }),
 }));

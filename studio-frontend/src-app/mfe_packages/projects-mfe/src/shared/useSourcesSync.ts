@@ -1,13 +1,14 @@
-import type { ProjectSource } from '@constructor-studio/mfe-shared';
+import { useSourceConnections, type ProjectSource } from '@constructor-studio/mfe-shared';
 import { useEffect } from 'react';
 import { apiRegistry, eventBus, useApiQuery } from '@gears-frontx/react';
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
-import { syncPlan, unsyncedSources } from '../model/syncRequest';
-import { useSourceConnections } from './useConnections';
-import { useProjectImport } from './useArtifactImport';
+import {
+  requestedInTab,
+  syncPlan,
+  unsyncedSources,
+  useProjectImport,
+} from '@constructor-studio/mfe-shared/artifacts/sync';
 import { repositoryNodesParams } from './useArtifacts';
-import { requestedInTab } from './importAttempts';
-import '../events/artifactEvents';
 
 interface Params {
   projectId: string;

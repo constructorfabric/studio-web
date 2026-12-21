@@ -9,11 +9,12 @@ import {
   AccountsApiService,
   ConnectorsApiService,
   StudioTasksApiService,
+  projectConnectionsParams,
 } from '@constructor-studio/mfe-shared';
 import { TEXT_SEARCH_FILTER_KEY } from '@constructor-studio/mfe-shared/grid';
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import { INGEST_TASK_TYPE, inFlight } from '../model/repoImport';
+import { INGEST_TASK_TYPE, inFlight, useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import {
   buildSourceRows,
   filterSourceRows,
@@ -23,9 +24,7 @@ import {
   type SourcesFooter,
   type SourcesTableRow,
 } from '../model/sourceRows';
-import { useProjectImport } from './useArtifactImport';
 import { repositoryNodesParams } from './useArtifacts';
-import { projectConnectionsParams } from './useConnections';
 import { projectConfigQuery, useProjectConfig } from './useProjectConfig';
 import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 

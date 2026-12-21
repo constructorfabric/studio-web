@@ -1,10 +1,16 @@
-/** Where a project's import stands */
+/**
+ * Where a project's import stands. A module each realm registers in its own
+ * store (`registerSlice(artifactSyncSlice, …)`): the store is per realm, so
+ * this is not state the realms share. What they share is the gear's runs,
+ * which every realm's effects read back on opening a project.
+ */
 
 import { createSlice, type ReducerPayload } from '@gears-frontx/react';
-import { runCount, type Refusal, type RunUpdate } from '@constructor-studio/mfe-shared';
-import { inFlight, repoStatusOf, type RepoImportStatus } from '../model/repoImport';
+import type { Refusal } from '../../errors/problemDetails';
+import { runCount, type RunUpdate } from '../../tasks/runs';
+import { inFlight, repoStatusOf, type RepoImportStatus } from './repoImport';
 
-export type { RepoImportStatus } from '../model/repoImport';
+export type { RepoImportStatus } from './repoImport';
 
 export interface RepoImport {
   repo: string;
@@ -40,7 +46,7 @@ export interface ArtifactSyncState {
   byProject: Record<string, ProjectImport>;
 }
 
-const SLICE_KEY = 'projects/artifact-sync' as const;
+const SLICE_KEY = 'artifacts/sync' as const;
 
 const initialState: ArtifactSyncState = { byProject: {} };
 
@@ -305,7 +311,7 @@ export function projectImport(state: ArtifactSyncState, projectId: string): Proj
 
 declare module '@gears-frontx/react' {
   interface RootState {
-    'projects/artifact-sync': ArtifactSyncState;
+    'artifacts/sync': ArtifactSyncState;
   }
 }
 
