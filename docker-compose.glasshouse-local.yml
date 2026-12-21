@@ -57,7 +57,11 @@ services:
         ".opencode/*", "*/.opencode/*", ".claude/*", "*/.claude/*", ".github/workflows/*", ".gitlab-ci.yml",
         "Makefile", "*/Makefile", "build.rs", "*/build.rs", "jest.config.*", "*/jest.config.*",
         "vitest.config.*", "*/vitest.config.*", "eslint.config.*", "*/eslint.config.*",
-        ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*"]}
+        ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*",
+        ".theia/*", "*/.theia/*", ".vscode/*", "*/.vscode/*",
+        "AGENTS.md", "*/AGENTS.md", "CLAUDE.md", "*/CLAUDE.md", ".cf-studio/*", "*/.cf-studio/*",
+        "AGENTS.override.md", "*/AGENTS.override.md", "CLAUDE.local.md", "*/CLAUDE.local.md", ".prompts/*", "*/.prompts/*",
+        "*.theia-workspace", "*.code-workspace"]}
       STUDIO_PLAIN_HTTP_REGISTRIES: ${STUDIO_PLAIN_HTTP_REGISTRIES:-kind-registry:5000}
       STUDIO_PLAIN_HTTP_GIT_HOSTS: ${STUDIO_PLAIN_HTTP_GIT_HOSTS:-glasshouse-gitea:3000}
       # Pinned by digest by local-cluster.sh; a tag is still taken on a stand.

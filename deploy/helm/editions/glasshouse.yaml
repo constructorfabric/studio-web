@@ -84,6 +84,27 @@ backend:
         - "*/.eslintrc*"
         - .prettierrc*
         - "*/.prettierrc*"
+        # The IDE's workspace settings, which hold the boundary preferences.
+        - .theia/*
+        - "*/.theia/*"
+        - .vscode/*
+        - "*/.vscode/*"
+        # The instructions every agent run reads and follows.
+        - AGENTS.md
+        - "*/AGENTS.md"
+        - CLAUDE.md
+        - "*/CLAUDE.md"
+        - .cf-studio/*
+        - "*/.cf-studio/*"
+        - AGENTS.override.md
+        - "*/AGENTS.override.md"
+        - CLAUDE.local.md
+        - "*/CLAUDE.local.md"
+        - .prompts/*
+        - "*/.prompts/*"
+        # Workspace files, which carry workspace-scope settings too.
+        - "*.theia-workspace"
+        - "*.code-workspace"
 frontend:
   # What the IDE tab tells a browser that is not Construct Browser: its name
   # and its releases (the newest build on top, every platform's installer).
