@@ -375,7 +375,7 @@ describe("the core's frontend names no kit (ADR-0079)", () => {
     // template's parts apart.
     expect(literals("const a = 'space'; // 'ide'", false)).toEqual(["space"]);
     expect(literals("const u = `${base}/space?x`;", false)).toEqual(["", "/space?x"]);
-    expect(countIn("/studio-llm/v1/x", "studio-llm", "token")).toBe(1);
+    expect(countIn("/studio-llm/x", "studio-llm", "token")).toBe(1);
     expect(countIn("/studio-llm-proxy/v1", "studio-llm", "token")).toBe(0);
     expect(countIn("the ide", "ide", "exact")).toBe(0);
     expect(countIn("/spaces", "/space", "route")).toBe(0);
