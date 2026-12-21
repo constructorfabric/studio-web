@@ -55,7 +55,7 @@ mod schema_names; // OpenAPI schema names, one namespace across every gear
 /// makes "new domain or typo?" a review question instead of a runtime surprise.
 /// These are the core's; a kit's gear registers its own domain beside its
 /// routes ([`ApiDomain`], ADR-0079 §4), so the core names no kit.
-const DOMAINS: &[&str] = &[
+pub(crate) const DOMAINS: &[&str] = &[
     "studio-assembly",
     "studio-connector",
     "studio-domain-model",
