@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataGridTableColumn } from '@gears-frontx/ui-kit';
 import en from './i18n/en.json';
 import ru from './i18n/ru.json';
-import projectEn from '../../i18n/en.json';
 import { sourceRow } from '../../../../model/sourceRows.fixture';
 import {
   CLONE_ACTIONS,
@@ -35,7 +34,15 @@ vi.mock('../../../../i18n', async () => {
   const { dictionaryText } = await import('@frontx-test-utils/dictionaryText');
   return {
     useSourcesText: () => dictionaryText(en),
-    useProjectText: () => dictionaryText(projectEn),
+  };
+});
+// The sync engine's reasons are its own dictionary's (mfe-shared), not the frame's.
+vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => {
+  const { dictionaryText } = await import('@frontx-test-utils/dictionaryText');
+  const said = { artifacts_reason_task_lost: 'the gear stopped answering for this task' };
+  return {
+    ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
+    useSyncText: () => dictionaryText(said),
   };
 });
 

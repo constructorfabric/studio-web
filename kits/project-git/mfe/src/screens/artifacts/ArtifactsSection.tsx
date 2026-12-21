@@ -29,11 +29,11 @@ import {
   useThemedRoot,
 } from '@constructor-studio/mfe-shared/grid';
 import { Files } from 'lucide-react';
-import { useProjectText } from '../../../i18n';
-import { readArtifactsPage, useArtifacts } from '../../../shared/useArtifacts';
-import { useArtifactImport, useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { ReadFailed, SectionSkeleton } from '../../../components/SectionStates';
-import type { ArtifactRow } from '../../../model/artifact';
+import { useArtifactsText } from '../../i18n';
+import { readArtifactsPage, useArtifacts } from './useArtifacts';
+import { useArtifactImport, useProjectImport, useSyncText } from '@constructor-studio/mfe-shared/artifacts/sync';
+import { ReadFailed, SectionSkeleton } from './SectionStates';
+import type { ArtifactRow } from '../../model/artifact';
 import type { ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
 import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
 import { UploadPanel, requestOpenArtifact, requestOpenDocument } from '@constructor-studio/mfe-shared/documents/upload';
@@ -46,7 +46,6 @@ import {
 } from './artifactColumns';
 import { notComeThrough, repoImportLine } from './repoImportText';
 import styles from './ArtifactsSection.module.css';
-import frame from '../ProjectScreen.module.css';
 
 // In the filter's order. A `Record`, so a new kind does not compile without a label.
 const KIND_LABEL_KEY: Record<ArtifactKind, string> = {
@@ -70,7 +69,7 @@ const SyncNow: React.FC<{
   workspaceId: string | null;
   sources: readonly ProjectSource[];
 }> = ({ projectId, orgId, workspaceId, sources }) => {
-  const t = useProjectText();
+  const t = useArtifactsText();
   const { canSync, start } = useArtifactImport({
     projectId,
     orgId,
@@ -92,7 +91,7 @@ const SyncNow: React.FC<{
 SyncNow.displayName = 'SyncNow';
 
 const ArtifactsEmpty: React.FC = () => {
-  const t = useProjectText();
+  const t = useArtifactsText();
   return (
     <GridEmpty
       icon={<Files />}
@@ -145,7 +144,8 @@ interface ArtifactsSectionProps {
 
 // @cpt-dod:cpt-studiofrontend-dod-project-artifacts-page:p1
 export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, projectName }) => {
-  const t = useProjectText();
+  const t = useArtifactsText();
+  const syncText = useSyncText();
   const { formatRelative } = useFormatters();
   const importState = useProjectImport(projectId);
   const { org } = useOrganization();
@@ -322,8 +322,8 @@ export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, p
           {notThrough.length > 0 && (
             <EmptyContent>
               {notThrough.map((repo) => (
-                <p key={repo.repo} className={frame.repoFailure}>
-                  {repoImportLine(t, repo)}
+                <p key={repo.repo} className={styles.repoFailure}>
+                  {repoImportLine(t, syncText, repo)}
                 </p>
               ))}
             </EmptyContent>

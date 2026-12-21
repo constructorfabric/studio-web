@@ -16,33 +16,24 @@ import { PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { useOrganization, useWorkspace } from '@constructor-studio/mfe-shared';
 import { useProjectScreenTranslations, useProjectText } from '../../i18n';
 import { useArtifactCount } from '@constructor-studio/mfe-shared/artifacts/read';
-import { useArtifactImport } from '@constructor-studio/mfe-shared/artifacts/sync';
+import { useArtifactImport, useSyncTranslations } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourcesSync } from '../../shared/useSourcesSync';
 import { NAV_SLICE_KEY, landOnFirstImport, type ProjectSection } from '../../slices/navSlice';
 import { announceSection } from '../../actions/projectsActions';
 import { PlaceholderSection } from './sections/PlaceholderSection';
-import { ArtifactsSection } from './sections/ArtifactsSection';
 import { OverviewSection } from './sections/overview/OverviewSection';
 import { SourcesSection } from './sections/sources/SourcesSection';
 import { SettingsSection } from './sections/settings/SettingsSection';
 import { SourcesActions } from './sections/sources/SourcesActions';
-import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
 import { useProjectSettings } from '../../shared/useProjectSettings';
 
-/** The Artifacts header's one button: Upload documents, where the documents' kit is installed. */
-const ArtifactsActions: React.FC<{ projectId: string }> = ({ projectId }) => (
-  <UploadDocumentsButton projectId={projectId} section="artifacts" />
-);
-
 /**
- * A section's buttons in the project header, given the open project. Specs'
- * are the project-specs kit's MFE's (kits/project-specs/mfe), which draws
- * that tab and its header itself.
+ * A section's buttons in the project header, given the open project. A kit's
+ * tab is its kit's MFE's, which draws its header itself.
  */
 const SECTION_ACTIONS: Partial<
   Record<ProjectSection, React.FC<{ projectId: string; projectName: string }>>
 > = {
-  artifacts: ArtifactsActions,
   sources: SourcesActions,
 };
 
@@ -99,6 +90,8 @@ interface ProjectScreenProps {
 
 export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
   const { isLoaded, error: translationsFailed } = useProjectScreenTranslations();
+  // The sync engine's words, for why a repository's sync stopped (Sources, Settings).
+  useSyncTranslations();
   const t = useProjectText();
   const accounts = apiRegistry.getService(AccountsApiService);
   const removal = apiRegistry.getService(TenantRemovalApiService);
@@ -147,8 +140,6 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
             createdAt={project.created_at}
           />
         );
-      case 'artifacts':
-        return <ArtifactsSection projectId={projectId} projectName={project.name} />;
       case 'sources':
         return <SourcesSection projectId={projectId} projectName={project.name} />;
       case 'settings':

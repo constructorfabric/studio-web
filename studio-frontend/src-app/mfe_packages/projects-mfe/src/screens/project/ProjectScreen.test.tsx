@@ -56,13 +56,13 @@ vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
 vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useArtifactImport: () => ({ isFirstImport: false, start: vi.fn() }),
+  useSyncTranslations: () => ({ isLoaded: true, error: null }),
 }));
 vi.mock('../../shared/useSourcesSync', () => ({ useSourcesSync: vi.fn() }));
 vi.mock('../../shared/useProjectSettings', () => ({
   useProjectSettings: () => ({ settings: null, loading: false, failed: false, retry: vi.fn(), save: vi.fn(), setArchived: vi.fn() }),
 }));
 vi.mock('../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
-vi.mock('./sections/ArtifactsSection', () => ({ ArtifactsSection: () => null }));
 vi.mock('./sections/sources/SourcesSection', () => ({ SourcesSection: () => null }));
 vi.mock('./sections/settings/SettingsSection', () => ({
   SettingsSection: (props: SettingsSectionProps) => {
@@ -72,11 +72,8 @@ vi.mock('./sections/settings/SettingsSection', () => ({
 }));
 vi.mock('./sections/PlaceholderSection', () => ({ PlaceholderSection: () => null }));
 vi.mock('./sections/overview/OverviewSection', () => ({ OverviewSection: () => null }));
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
-  UploadDocumentsButton: ({ projectId }: { projectId: string }) => (
-    <button type="button">{`upload ${projectId}`}</button>
-  ),
-}));
+// Sources' header has Upload documents beside Connect source.
+vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({ UploadDocumentsButton: () => null }));
 
 import { ProjectScreen } from './ProjectScreen';
 
@@ -134,16 +131,9 @@ describe('the project header', () => {
     }
   );
 
-  it('offers Upload documents in Artifacts, for the open project', () => {
-    nav.section = 'artifacts';
-    render(<ProjectScreen projectId="p-1" />);
-
-    expect(screen.getByRole('button', { name: 'upload p-1' })).toBeTruthy();
-  });
-
-  // Specs is the project-specs kit's MFE's, header and all: the frame draws no buttons for it.
-  it('offers nothing of its own in Specs', () => {
-    nav.section = 'specs';
+  // Artifacts and Specs are their kits' MFEs', header and all: the frame draws no buttons for them.
+  it.each(['artifacts', 'specs'])('offers nothing of its own in %s', (section) => {
+    nav.section = section;
     render(<ProjectScreen projectId="p-1" />);
 
     expect(screen.queryAllByRole('button')).toEqual([]);

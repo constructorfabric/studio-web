@@ -20,7 +20,8 @@ import {
 } from '../../../../model/projectSources';
 import type { ShareSave } from '../../../../slices/sourceShareSlice';
 import type { Refusal, ScreenText } from '@constructor-studio/mfe-shared';
-import { useProjectText, useSourcesText } from '../../../../i18n';
+import { syncReasonText, useSyncText } from '@constructor-studio/mfe-shared/artifacts/sync';
+import { useSourcesText } from '../../../../i18n';
 import type { SourceRow, SourcesTableRow, UploadsRow } from '../../../../model/sourceRows';
 import type { SourceRowActions } from '../../../../shared/useSourceRowActions';
 import { syncSettled, syncTook, type SourceSyncRun } from '../../../../model/sourceSyncRun';
@@ -278,9 +279,9 @@ const PullRequestsCell: React.FC<{
 
 PullRequestsCell.displayName = 'PullRequestsCell';
 
-function reasonText(projectText: ScreenText, reason: Refusal | null): string | undefined {
-  if (reason === null) return undefined;
-  return reason.kind === 'i18n' ? projectText(reason.key) : reason.text;
+/** Why a sync stopped, in the sync engine's words (its own dictionary), or the provider's. */
+function reasonText(syncText: ScreenText, reason: Refusal | null): string | undefined {
+  return reason === null ? undefined : syncReasonText(syncText, reason);
 }
 
 /** The status's words: with its attempt while one beyond the first runs. */
@@ -382,7 +383,7 @@ export const LastSyncCell: React.FC<{
   container?: HTMLElement | null;
 }> = ({ row, actions, container }) => {
   const t = useSourcesText();
-  const projectText = useProjectText();
+  const syncText = useSyncText();
   const { formatRelative } = useFormatters();
   const dayTime = useDayTime();
   const { lastSync, sync } = row;
@@ -420,7 +421,7 @@ export const LastSyncCell: React.FC<{
         );
       case 'stopped':
         return (
-          <span className={styles.syncLine} title={reasonText(projectText, sync.reason)}>
+          <span className={styles.syncLine} title={reasonText(syncText, sync.reason)}>
             {t(sync.status === 'cancelled' ? 'sync_cancelled' : 'sync_failed')}
           </span>
         );

@@ -1,0 +1,8 @@
+{
+  "artifacts_reason_task_lost": "гир перестал отвечать по этой задаче",
+  "artifacts_reason_request_failed": "запрос на синхронизацию отклонён",
+  "artifacts_reason_cancel_refused": "гир отказался отменить эту синхронизацию",
+  "artifacts_reason_retry_refused": "гир отказался повторить эту синхронизацию",
+  "artifacts_reason_no_connection": "для этого источника нет подключения",
+  "artifacts_reason_provider_cannot_sync": "Этот провайдер пока не отдаёт файлы в Studio."
+}

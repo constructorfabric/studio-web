@@ -55,6 +55,25 @@
       "domainActions": [],
       "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
       "exposedModule": "./overviewLanguages"
+    },
+    {
+      "id": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.artifacts.v1",
+      "requiredProperties": [
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.theme.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~frontx.mfes.comm.language.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.project.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.organization.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.workspace.selected.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.context.screens.available.v1~",
+        "gts.frontx.mfes.comm.shared_property.v1~constructor_studio.live.studio_events.last_event.v1~"
+      ],
+      "actions": [],
+      "domainActions": [
+        "gts.frontx.mfes.comm.action.v1~constructor_studio.context.artifact.open.v1~",
+        "gts.frontx.mfes.comm.action.v1~constructor_studio.shell.notification.show.v1~"
+      ],
+      "manifest": "gts.frontx.mfes.mfe.mf_manifest.v1~constructor_studio.activity.mfe.manifest.v1",
+      "exposedModule": "./artifacts"
     }
   ],
   "extensions": [
@@ -102,6 +121,20 @@
         "order": 40,
         "level": "project",
         "section": "activity",
+        "kit": "project-git"
+      }
+    },
+    {
+      "id": "gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.screen.v1~constructor_studio.screensets.layout.leveled_screen.v1~constructor_studio.projects.sections.artifacts.v1",
+      "domain": "gts.frontx.mfes.ext.domain.v1~frontx.screensets.layout.screen.v1",
+      "entry": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~constructor_studio.activity.mfe.artifacts.v1",
+      "presentation": {
+        "label": "Artifacts",
+        "icon": "lucide:files",
+        "route": "/projects/artifacts",
+        "order": 20,
+        "level": "project",
+        "section": "artifacts",
         "kit": "project-git"
       }
     }

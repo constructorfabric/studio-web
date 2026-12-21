@@ -18,7 +18,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import type { ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
-import { opensInEditor, type ArtifactRow } from '../../../model/artifact';
+import { opensInEditor, type ArtifactRow } from '../../model/artifact';
 import { NameCell, NoData, createGridCells } from '@constructor-studio/mfe-shared/grid';
 import styles from './ArtifactsSection.module.css';
 

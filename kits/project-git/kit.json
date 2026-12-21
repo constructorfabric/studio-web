@@ -23,7 +23,7 @@
       "level": "project",
       "label": "Artifacts",
       "route": "/projects/artifacts",
-      "mfe": "projects-mfe"
+      "mfe": "activity-mfe"
     }
   ],
   "model": {

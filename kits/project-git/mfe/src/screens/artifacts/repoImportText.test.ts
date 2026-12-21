@@ -4,6 +4,8 @@ import type { RepoImport, RepoImportStatus } from '@constructor-studio/mfe-share
 import { notComeThrough, repoImportLine } from './repoImportText';
 
 const t = screenText((key, params) => (params ? `${params.repo}: ${params.reason}` : `<${key}>`), 'en');
+/** The sync engine's dictionary (mfe-shared's `useSyncText`), apart from the tab's. */
+const syncText = screenText((key) => `[${key}]`, 'en');
 
 function row(status: RepoImportStatus, reason: Refusal | null = null): RepoImport {
   return {
@@ -21,21 +23,21 @@ function row(status: RepoImportStatus, reason: Refusal | null = null): RepoImpor
 }
 
 describe('repoImportLine', () => {
-  it("says the portal's own reason in the member's language", () => {
-    const line = repoImportLine(t, row('failed', { kind: 'i18n', key: 'artifacts_reason_request_failed' }));
-    expect(line).toBe('acme/api: <artifacts_reason_request_failed>');
+  it("says the sync engine's own reason in its words, in the member's language", () => {
+    const line = repoImportLine(t, syncText, row('failed', { kind: 'i18n', key: 'artifacts_reason_request_failed' }));
+    expect(line).toBe('acme/api: [artifacts_reason_request_failed]');
   });
 
   it("says the provider's reason as it was said", () => {
-    expect(repoImportLine(t, row('failed', { kind: 'provider', text: 'rate limited' }))).toBe('acme/api: rate limited');
+    expect(repoImportLine(t, syncText, row('failed', { kind: 'provider', text: 'rate limited' }))).toBe('acme/api: rate limited');
   });
 
   it('says a cancelled sync with no reason was cancelled, not failed', () => {
-    expect(repoImportLine(t, row('cancelled'))).toBe('acme/api: <artifacts_reason_cancelled>');
+    expect(repoImportLine(t, syncText, row('cancelled'))).toBe('acme/api: <artifacts_reason_cancelled>');
   });
 
   it('says no reason when a failed sync has none', () => {
-    expect(repoImportLine(t, row('failed'))).toBe('acme/api: ');
+    expect(repoImportLine(t, syncText, row('failed'))).toBe('acme/api: ');
   });
 });
 

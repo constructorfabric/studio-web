@@ -23,6 +23,8 @@ export default defineConfig({
         './overview': './src/overview.tsx',
         './overviewPath': './src/overviewPath.tsx',
         './overviewLanguages': './src/overviewLanguages.tsx',
+        // Project › Artifacts, carried over from projects-mfe, on an app of its own.
+        './artifacts': './src/artifactsLifecycle.tsx',
       },
       // Empty shared config — MF 2.0's shared dep mechanism is bypassed.
       // Shared deps are externalized via rollupOptions.external and provided

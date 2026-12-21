@@ -18,6 +18,10 @@
  * - The model: which sources a sync can be asked for (`syncPlan`,
  *   `unsyncedSources`, `repoNodeOf`), a run's line (`repoImport`), and the
  *   tab's session records of what it asked (`importAttempts`).
+ * - Its words: why a sync did not come through, the `artifacts_reason_*`
+ *   keys it gives a `Refusal`, in its own dictionary (`i18n/`), so a realm
+ *   that shows a reason needs no copy. `useSyncTranslations()` once in the
+ *   realm's root; `useSyncText` and `syncReasonText` where a reason shows.
  */
 
 export {
@@ -69,3 +73,4 @@ export {
   useProjectImport,
   type ArtifactImportView,
 } from './useArtifactImport';
+export { syncReasonText, useSyncText, useSyncTranslations } from './syncText';

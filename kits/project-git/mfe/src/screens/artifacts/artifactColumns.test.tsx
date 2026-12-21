@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { ArtifactRow } from '../../../model/artifact';
+import type { ArtifactRow } from '../../model/artifact';
 import {
   ARTIFACT_CELLS,
   ArtifactCellsProvider,

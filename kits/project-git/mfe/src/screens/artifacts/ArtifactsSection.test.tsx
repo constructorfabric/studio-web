@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
-import type { ArtifactRow } from '../../../model/artifact';
-import type { ArtifactsQuery } from '../../../shared/useArtifacts';
+import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
+import type { ArtifactRow } from '../../model/artifact';
+import type { ArtifactsQuery } from './useArtifacts';
 
 // The kit's DataGrid measures its header.
 stubResizeObserver();
@@ -26,8 +26,8 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   useOrganization: () => ({ org: { id: 'org-1', name: 'Acme' } }),
   useWorkspace: () => ({ workspace: null }),
 }));
-vi.mock('../../../i18n', () => ({
-  useProjectText: () =>
+vi.mock('../../i18n', () => ({
+  useArtifactsText: () =>
     Object.assign(
       (key: string, params?: object) => (params ? `${key} ${JSON.stringify(params)}` : key),
       {
@@ -40,8 +40,9 @@ vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) 
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useArtifactImport: () => ({ canSync: false, start: () => {} }),
   useProjectImport: () => ({ phase: 'idle', repos: [] }),
+  useSyncText: () => (key: string) => key,
 }));
-vi.mock('../../../shared/useArtifacts', () => {
+vi.mock('./useArtifacts', () => {
   const repoNames = new Map([['r-1', 'acme/api']]);
   const own: never[] = [];
   return {

@@ -78,3 +78,14 @@
 .upload {
   margin: var(--space-3) 0 0;
 }
+
+/* A repository that did not come through, under the empty list: the project
+ * frame's `.repoFailure` (projects-mfe `ProjectScreen.module.css`), carried
+ * over with the tab. */
+.repoFailure {
+  margin: 0;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line-height);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}

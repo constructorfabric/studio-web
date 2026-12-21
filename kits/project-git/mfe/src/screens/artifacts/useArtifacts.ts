@@ -11,7 +11,7 @@ import {
   studioDocumentRow,
   type ArtifactRepository,
   type ArtifactRow,
-} from '../model/artifact';
+} from '../../model/artifact';
 import { useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
