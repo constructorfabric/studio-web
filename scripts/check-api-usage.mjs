@@ -40,8 +40,9 @@ const CONTRACT = join(ROOT, 'studio-backend/docs/api-contract.json');
 const BASELINE = join(ROOT, 'scripts/api-usage-baseline.txt');
 
 /**
- * Where a portal's sources live: the portal's own, and the kits' MFEs built
- * into it (`kits/<slug>/mfe`, `kits/<slug>/mfe-<part>`): `kits/` holds no other
+ * Where a portal's sources live: the portal's own, and the kits' packages
+ * built into it (their MFEs, `kits/<slug>/mfe` and `kits/<slug>/mfe-<part>`,
+ * and their part in the shell, `kits/<slug>/shell`): `kits/` holds no other
  * TypeScript or JavaScript beside its ESLint config.
  */
 const PORTALS = [

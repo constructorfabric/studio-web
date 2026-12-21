@@ -20,7 +20,7 @@
  */
 
 import { onFrameMessage } from '@constructor-studio/mfe-shared';
-import type { EditorChannel, EditorConnection, EditorTheme, EditorViewer } from '@/app/ports/editorPort';
+import type { EditorChannel, EditorConnection, EditorTheme, EditorViewer } from '@constructor-studio/shell-sdk/ports';
 import { FRAME_V1, FRAME_V2, FRAMES, PREFIX, type ProtocolVersion } from './protocol';
 
 /** What the bridge says, by role; spelled in the pinned version when it goes out. */

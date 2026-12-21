@@ -12,15 +12,16 @@ import globals from 'globals';
 
 /**
  * The kit/core boundary in the tree: a kit's code lives in its own folder,
- * `kits/<slug>/` beside studio-frontend (its MFE in `kits/<slug>/mfe`). The
- * core (the shell and the core MFEs under `src-app/`) never imports it: not by
- * path, nor any MFE by its package name (an MFE is loaded by the shell from
- * its manifest, never imported). `kits/eslint.config.js` holds a kit's MFE to
- * the same from its side.
+ * `kits/<slug>/` beside studio-frontend (its MFE in `kits/<slug>/mfe`, its part
+ * in the shell in `kits/<slug>/shell`). The core (the shell and the core MFEs
+ * under `src-app/`) never imports it by path, nor any MFE by its package name
+ * (an MFE is loaded by the shell from its manifest, never imported; a kit's
+ * shell module is run by the shell's pattern, `main.tsx`).
+ * `kits/eslint.config.js` holds a kit's packages to the same from their side.
  */
 export const KIT_BOUNDARY = [
   {
-    regex: '(^|/)kits/[^/]+/(mfe(-[^/]+)?|backend)(/|$)',
+    regex: '(^|/)kits/[^/]+/(mfe(-[^/]+)?|backend|shell)(/|$)',
     message:
       "KIT BOUNDARY: the core (src-app/) does not import a kit's code (kits/<slug>/). Contribute through a core port or the kit's manifest.",
   },

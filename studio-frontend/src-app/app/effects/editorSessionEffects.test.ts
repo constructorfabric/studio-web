@@ -33,8 +33,9 @@ import { APP_CONTEXT_SLICE_KEY } from '@/app/slices/appContextSlice';
 import { APP_SESSION_SLICE_KEY } from '@/app/slices/appSessionSlice';
 import { StudioSessionApiService, type StudioSessionState } from '@/app/api';
 import { resetShellPorts, shellPortsContext } from '@/app/ports/shellPorts';
-import { sourceClones } from '@/kits/project-git/shell';
-import { frameChannel } from '@/kits/ide/frameBridge';
+// The two kits' shell modules, whose ports this session is driven over.
+import { sourceClones } from '@constructor-studio/project-git-shell';
+import { frameChannel } from '@constructor-studio/ide-shell';
 import { DARK_THEME_ID } from '@/app/themes/dark';
 import { DEFAULT_THEME_ID } from '@/app/themes/default';
 import { DRACULA_THEME_ID } from '@/app/themes/dracula';
@@ -213,9 +214,9 @@ function harness({ profile = PROFILE as typeof PROFILE | null, projectName = 'We
       fetch: () => Promise.resolve({ items: [], total: 0 }),
     })
   );
-  // The project-git kit's port, as its `shell.ts` fills it, over this stub.
+  // The project-git kit's port, as its shell module fills it, over this stub.
   resetShellPorts();
-  // The ide kit's frame channel, as its `shell.ts` fills the port for an IDE that hears its frame.
+  // The ide kit's frame channel, as its shell module fills the port for an IDE that hears its frame.
   shellPortsContext.fill('ide', 'editor.connect', frameChannel);
   shellPortsContext.fill('project-git', 'editor.cloneStatus', async (projectId) =>
     sourceClones(((await cloneStatus({ projectId }).fetch()) as { items: Parameters<typeof sourceClones>[0] }).items)

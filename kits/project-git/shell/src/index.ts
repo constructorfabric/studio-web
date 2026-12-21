@@ -1,13 +1,14 @@
 /**
- * The project-git kit's part in the shell (`app/ports/shellPorts.ts`): whether
+ * The project-git kit's part in the shell: its shell module, which the shell
+ * runs once at start (`studio-frontend/src-app/app/ports/shellPorts.ts`),
+ * filling the shell's `editor.cloneStatus` port: whether
  * each of a project's sources could be cloned, and why not
  * (`studio-artifact-ingest`, #1071), for the editor's status, which says why
  * the IDE opens without a repository instead of only waiting.
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol, apiRegistry } from '@gears-frontx/react';
-import type { KitShell } from '@/app/ports/shellPorts';
-import type { EditorSourceClone } from '@/app/slices/editorSessionSlice';
+import type { EditorSourceClone, KitShell } from '@constructor-studio/shell-sdk/ports';
 
 export const CLONE_STATUS_API_BASE_URL = '/cf/studio-artifact-ingest/v1';
 

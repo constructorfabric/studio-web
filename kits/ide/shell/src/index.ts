@@ -1,5 +1,7 @@
 /**
- * The ide kit's part in the shell (`app/ports/shellPorts.ts`):
+ * The ide kit's part in the shell: its shell module, which the shell runs
+ * once at start (`studio-frontend/src-app/app/ports/shellPorts.ts`), filling
+ * the shell's ports (`@constructor-studio/shell-sdk/ports`):
  *
  * - `editor.connect`: the editor's frame channel (ADR-0080 §4). An IDE that
  *   hears its frame (`frame_channel`, Theia) is talked to over `postMessage`,
@@ -12,13 +14,14 @@
  */
 
 import { apiRegistry } from '@gears-frontx/react';
-import type { KitShell } from '@/app/ports/shellPorts';
-import { editorCan } from '@/app/ports/editorPort';
+import { editorCan, type KitShell } from '@constructor-studio/shell-sdk/ports';
 import { controlChannel } from './controlChannel';
 import { frameChannel } from './frameBridge';
 import { IdeControlApiService } from './ideControlApi';
 
 export { IdeControlApiService } from './ideControlApi';
+/** The frame channel the shell's own tests drive the editor's session over. */
+export { frameChannel } from './frameBridge';
 
 const ide: KitShell = ({ fill }) => {
   apiRegistry.register(IdeControlApiService);

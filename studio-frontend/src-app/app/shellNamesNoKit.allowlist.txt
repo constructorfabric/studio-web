@@ -18,11 +18,6 @@
 
 src-app/app/layout/AvailableScreens.tsx /space                                                        1  # B: a requires_browser property (wave 6)
 src-app/app/mfe/schemas/shared_property_space_frame_url.v1.json constructor_studio.space.             1  # B: a neutral editor.frame_url property (wave 6)
-src-app/kits/ide/protocol.ts repositories                                                             1  # A: a kit's shell code in the shell's tree (wave 6)
-src-app/kits/ide/protocol.ts studio-theia                                                             1  # A: a kit's shell code in the shell's tree (wave 6)
-src-app/kits/ide/shell.ts ide                                                                         2  # A: a kit's shell code in the shell's tree (wave 6)
-src-app/kits/project-git/shell.ts project-git                                                         1  # A: a kit's shell code in the shell's tree (wave 6)
-src-app/kits/project-git/shell.ts studio-artifact-ingest                                              1  # A: a kit's shell code in the shell's tree (wave 6)
 src-app/mfe_packages/_iframe-fixture/mfe.json constructor_studio.space.                               2  # C: the frame test fixture copies the IDE screen's ids
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-components-catalog                 4
 src-app/mfe_packages/admin-mfe/src/api/AdminApiService.ts studio-environments                       1
@@ -131,3 +126,4 @@ src-app/mfe_packages/shared/src/people/activity.ts model                        
 src-app/mfe_packages/shared/src/people/types.ts check                                               1
 src-app/mfe_packages/shared/src/people/types.ts comment                                             1
 src-app/mfe_packages/shared/src/tasks/runs.ts phase                                                   1  # C: a task run's progress field, not the lifecycle kit's type
+src-app/mfe_packages/shell-sdk/testing.js message                                                     1  # C: the DOM's message event in the frame stub, not the assistant's type

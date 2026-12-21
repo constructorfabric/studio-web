@@ -10,8 +10,7 @@
  */
 
 import { apiRegistry } from '@gears-frontx/react';
-import type { EditorChannel, EditorConnection, EditorOpen } from '@/app/ports/editorPort';
-import { editorCan } from '@/app/ports/editorPort';
+import { editorCan, type EditorChannel, type EditorConnection, type EditorOpen } from '@constructor-studio/shell-sdk/ports';
 import { OPEN_ARTIFACT_EVENT } from './protocol';
 import { IdeControlApiService } from './ideControlApi';
 

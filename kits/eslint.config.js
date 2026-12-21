@@ -1,8 +1,9 @@
 /**
- * ESLint for the kits' MFEs (`kits/<slug>/mfe`, and a kit's further package
- * `kits/<slug>/mfe-<part>`): the portal's rules (studio-frontend/eslint.config.js),
- * its MFE rules applied to `<slug>/mfe/` and `<slug>/mfe-<part>/`,
- * and the kit/core boundary from the kit's side. ESLint reads only files under
+ * ESLint for the kits' frontend packages: their MFEs (`kits/<slug>/mfe`, and a
+ * kit's further package `kits/<slug>/mfe-<part>`) and a kit's part in the
+ * shell (`kits/<slug>/shell`). The portal's rules
+ * (studio-frontend/eslint.config.js), its MFE rules applied to each of those
+ * packages, and the kit/core boundary from the kit's side. ESLint reads only files under
  * its config's folder, so the portal's config cannot lint these; run from
  * studio-frontend with `npm run lint:kits` (part of `npm run lint`).
  */
@@ -10,8 +11,11 @@
 import portal, { KIT_BOUNDARY } from '../studio-frontend/eslint.config.js';
 
 const PORTAL_MFES = 'src-app/mfe_packages/';
-/** A kit's MFE folders: `mfe/` and `mfe-<part>/` (scripts/lib/kits-layout.mjs). */
-const KIT_MFES = '*/mfe{,-*}/';
+/**
+ * A kit's frontend package folders: its MFEs, `mfe/` and `mfe-<part>/`, and
+ * its shell module, `shell/` (scripts/lib/kits-layout.mjs).
+ */
+const KIT_MFES = '*/{mfe,mfe-*,shell}/';
 /**
  * How many folders below its package a kit MFE's file is held to exactly
  * (`src/screens/product/assembly/` is 4); a deeper file is held as one this
@@ -36,6 +40,11 @@ const kitBoundary = (depth) => [
     message:
       "KIT BOUNDARY: the portal's test utilities are not a kit's. Use @constructor-studio/shell-sdk/testing.",
   },
+  {
+    regex: '^@/',
+    message:
+      "KIT BOUNDARY: `@/` is the portal's own alias. A kit's shell module takes the shell's ports from @constructor-studio/shell-sdk/ports.",
+  },
   ...KIT_BOUNDARY.filter((p) => p.regex.startsWith('^@')),
 ];
 
@@ -52,7 +61,7 @@ export default [
       ? { ...config, files: config.files.map((f) => f.replace(PORTAL_MFES, KIT_MFES)) }
       : config,
   ),
-  // A kit's MFE imports no other MFE and no core code: only the shell SDK's
+  // A kit's package imports no MFE and no core code: only the shell SDK's
   // packages (@constructor-studio/mfe-shared, @constructor-studio/shell-sdk),
   // by name, as it would from its own repository. A relative import stays
   // inside the package, however deep the importing file sits: each depth up

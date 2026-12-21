@@ -4,8 +4,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubFrame } from '@frontx-test-utils/stubFrame';
-import type { EditorConnection, EditorLiveEvent, EditorRuntime } from '@/app/ports/editorPort';
+import { stubFrame } from '@constructor-studio/shell-sdk/testing';
+import type { EditorConnection, EditorLiveEvent, EditorRuntime } from '@constructor-studio/shell-sdk/ports';
 
 const { openFile, openDocument } = vi.hoisted(() => ({ openFile: vi.fn(), openDocument: vi.fn() }));
 

@@ -12,7 +12,11 @@
 //   with two whole packages keeps both, so each keeps its name, remote and
 //   GTS ids. A screen carved out of a shared package joins its kit's `mfe/`.
 //
-// All are npm workspaces of studio-frontend (package.json `workspaces`).
+// All are npm workspaces of studio-frontend (package.json `workspaces`), and
+// so are a kit's library packages, which are no MFE (`listKitLibraries`):
+//
+// * `../kits/<slug>/shell/` -- the kit's part in the shell, a module the shell
+//   runs at start (`src/index.ts`, collected by `main.tsx`) to fill its ports.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -66,6 +70,41 @@ export function listMfePackages(frontendRoot) {
   for (const p of out) {
     if (seen.has(p.name)) throw new Error(`two MFE packages are named ${p.name}`);
     seen.add(p.name);
+  }
+  return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** A kit's library package folder: its part in the shell. */
+export const KIT_LIBRARY_DIR = /^shell$/;
+
+/**
+ * Every kit library package (`kits/<slug>/shell`), sorted by name: a
+ * workspace with a package.json, not an MFE, so no build script reads it as
+ * one. `name` is the package's name without the scope
+ * (`@constructor-studio/ide-shell` is `ide-shell`). `frontendRoot` is
+ * studio-frontend.
+ * @param {string} frontendRoot
+ * @returns {MfePackage[]}
+ */
+export function listKitLibraries(frontendRoot) {
+  /** @type {MfePackage[]} */
+  const out = [];
+  const kits = resolve(frontendRoot, '..', 'kits');
+  if (!existsSync(kits)) return out;
+  for (const entry of readdirSync(kits, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const kitDir = join(kits, entry.name);
+    for (const part of readdirSync(kitDir, { withFileTypes: true })) {
+      if (!part.isDirectory() || !KIT_LIBRARY_DIR.test(part.name)) continue;
+      const dir = join(kitDir, part.name);
+      const pkgJson = join(dir, 'package.json');
+      if (!existsSync(pkgJson)) continue;
+      const { name } = JSON.parse(readFileSync(pkgJson, 'utf-8'));
+      if (typeof name !== 'string' || !name) {
+        throw new Error(`${pkgJson}: no "name"`);
+      }
+      out.push({ name: name.split('/').pop(), dir, kit: entry.name });
+    }
   }
   return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }

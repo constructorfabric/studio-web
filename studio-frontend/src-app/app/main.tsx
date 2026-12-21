@@ -69,9 +69,10 @@ apiRegistry.register(DomainModelApiService);
 apiRegistry.register(PresenceApiService);
 // What is deployed here, for About this Studio (layout/AboutStudio.tsx).
 apiRegistry.register(AssemblyApiService);
-// What kits hand the shell (ADR-0079 §4): each kit's `src-app/kits/<kit>/shell.ts`
-// registers its own API services and fills the shell's ports. The shell names none.
-contributeKits(import.meta.glob<{ default?: unknown }>('../kits/*/shell.ts', { eager: true }));
+// What kits hand the shell (ADR-0079 §4): each kit's shell module,
+// `kits/<kit>/shell/src/index.ts` beside studio-frontend, registers its own API
+// services and fills the shell's ports. The shell names none.
+contributeKits(import.meta.glob<{ default?: unknown }>('../../../kits/*/shell/src/index.ts', { eager: true }));
 
 // Initialize API services
 apiRegistry.initialize({});

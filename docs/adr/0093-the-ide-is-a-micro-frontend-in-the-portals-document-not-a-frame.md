@@ -65,7 +65,7 @@ From there:
     sends the frame back to the gate (`:342-365`, `:541-563`). The portal sees
     the frame load without an answer, and launches again.
 - The portal waits for the IDE to answer over the frame's `postMessage` bridge
-  (`src-app/kits/ide/frameBridge.ts`; ADR-0080 §4). It repeats
+  (`kits/ide/shell/src/frameBridge.ts`; ADR-0080 §4). It repeats
   `ide.init`/`studio.init` every 2 s until any message comes back, and timers
   decide the rest (`src-app/app/effects/editorSessionEffects.ts`). Pull request
   #1260 counts those timers from the frame's `load`.
@@ -714,8 +714,8 @@ Code this record reads, and the code that steps 2–5 would change:
   - `src-app/app/mfe/sharedContext.ts`
   - `src-app/app/effects/editorSessionEffects.ts`
   - `src-app/app/config/ideLayout.ts`
-  - `src-app/kits/ide/frameBridge.ts`
-  - `src-app/kits/ide/shell.ts`
+  - `kits/ide/shell/src/frameBridge.ts`
+  - `kits/ide/shell/src/index.ts`
   - `src-app/app/ports/editorPort.ts`
   - `src-app/app/globals.css`
   - `kits/ide/mfe/mfe.json`

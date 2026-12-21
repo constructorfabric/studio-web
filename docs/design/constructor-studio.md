@@ -1600,7 +1600,7 @@ Stability is `unstable` except where an ADR fixes the contract (`studio-events`,
 
 - **Contracts**: [`docs/theia-bridge-contract-v1.md` §6](../theia-bridge-contract-v1.md#6-portal--ide-browser-channel-postmessage)
 - **Technology**: `window.postMessage` between the portal and the embedded IDE, origin-checked on both ends and never posted to `*`; the IDE accepts only `window.parent`. Portal → IDE: `studio.init`, `studio.theme`, `studio.token`, `studio.openInEditor`, `studio.openGraph`, `studio.openDocument`, `studio.openProduct`, `studio.openGear`, `studio.notify`. IDE → portal: `studio.status`, `studio.documentSaved`, `studio.openComponent`.
-- **Location**: [`theia/studio/src/browser/portal-bridge-contribution.ts`](../../theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`studio-frontend/src-app/kits/ide/frameBridge.ts`](../../studio-frontend/src-app/kits/ide/frameBridge.ts) (the portal)
+- **Location**: [`theia/studio/src/browser/portal-bridge-contribution.ts`](../../theia/studio/src/browser/portal-bridge-contribution.ts) (the IDE), [`kits/ide/shell/src/frameBridge.ts`](../../kits/ide/shell/src/frameBridge.ts) (the portal, the ide kit's shell module)
 - **Proposed** (ADR-0093): with the IDE mounted in the portal's document, the protocol's v2 messages (`ide.*`, `frame.v2` in `ide-bridge/protocol.json`), not the v1 `studio.*` names above, become calls (portal → IDE) and events (IDE → portal) on the mounted IDE's handle; the frame and `postMessage` stay for Theia sessions on another origin and as the fallback. VS Code stays framed but without this channel: the portal reaches it through the backend's control calls and studio-events (ADR-0080 §4).
 
 - [x] `p2` - **ID**: `cpt-studio-interface-session-control`

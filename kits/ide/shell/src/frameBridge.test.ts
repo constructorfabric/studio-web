@@ -5,8 +5,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubFrame } from '@frontx-test-utils/stubFrame';
-import type { EditorGreeting } from '@/app/ports/editorPort';
+import { stubFrame } from '@constructor-studio/shell-sdk/testing';
+import type { EditorGreeting } from '@constructor-studio/shell-sdk/ports';
 import { INIT_REPEAT_MS, connectFrameBridge, frameChannel } from './frameBridge';
 
 const ORIGIN = 'https://portal.test';

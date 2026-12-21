@@ -3,10 +3,10 @@
  * places where it still does (`docs/design/core-names-no-kit.md`).
  *
  * The core's frontend is the shell (`src-app/app/**`), the core MFEs and the
- * shared packages (`src-app/mfe_packages/*`, generated `*.gen.ts` aside), the
- * build scripts (`scripts/**`), and the kits' shell code still in the shell's
- * tree (`src-app/kits/**`, a kit's code: its lines are class A). Its code,
- * tests and comments aside, is read for a kit's names in its string literals.
+ * shared packages (`src-app/mfe_packages/*`, generated `*.gen.ts` aside) and
+ * the build scripts (`scripts/**`). A kit's part in the shell is the kit's own
+ * (`kits/<slug>/shell`), and is not read. The core's code, tests and comments
+ * aside, is read for a kit's names in its string literals.
  * The names come from the kits themselves (`kits/<slug>/kit.json`, a moved
  * kit's `mfe.json`), each looked for in the form that cannot be an ordinary
  * word:
@@ -47,9 +47,7 @@ const SRC_APP = path.resolve(
 const FRONTEND = path.resolve(SRC_APP, "..");
 const ALLOWLIST = path.join(SRC_APP, "app", "shellNamesNoKit.allowlist.txt");
 /** What is read, under studio-frontend. */
-const CORE_DIRS = ["src-app/app", "src-app/mfe_packages", "src-app/kits", "scripts"];
-/** A kit's code in the shell's tree: its lines are class A. */
-const KIT_CODE = "src-app/kits/";
+const CORE_DIRS = ["src-app/app", "src-app/mfe_packages", "scripts"];
 
 /** The shell's own words a kit route may start or end with: levels and placements. */
 const SHELL_WORDS = new Set([
@@ -342,9 +340,7 @@ function rewriteAllowlist(found: Map<string, number>): void {
   const keys = [...found.keys()].sort();
   const width = Math.max(0, ...keys.map((k) => k.length));
   const body = keys.map((k) => {
-    const reason =
-      old.lines.get(k)?.reason ||
-      (k.startsWith(KIT_CODE) ? "A: a kit's shell code in the shell's tree (wave 6)" : "");
+    const reason = old.lines.get(k)?.reason ?? "";
     const pair = k.replace("\t", " ").padEnd(width);
     const n = String(found.get(k));
     return (reason ? `${pair} ${n.padStart(3)}  # ${reason}` : `${pair} ${n}`).trimEnd();

@@ -11,6 +11,7 @@
 
 // @cpt-dod:cpt-studiofrontend-dod-shell-levels-declared:p1
 import type { ExtensionPresentation, ScreenExtension } from '@gears-frontx/react';
+import type { ArtifactAddress } from '@constructor-studio/shell-sdk/ports';
 
 export const SCREEN_LEVELS = ['platform', 'organization', 'workspace', 'project', 'admin'] as const;
 
@@ -115,9 +116,10 @@ export interface LeveledPresentation {
 /**
  * How the editor's frame is told about an artifact it opens: `path`, a file
  * in one of the project's checkouts; `workspace`, an item by its id in the
- * workspace the project reads it from.
+ * workspace the project reads it from. The shell SDK's, which a kit's
+ * `editor.connect` reads too.
  */
-export type ArtifactAddress = 'path' | 'workspace';
+export type { ArtifactAddress };
 
 const ARTIFACT_ADDRESSES: ReadonlySet<string> = new Set<ArtifactAddress>(['path', 'workspace']);
 
