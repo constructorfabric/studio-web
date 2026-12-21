@@ -138,8 +138,8 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | file:line | names | class | change | size | depends |
 |---|---|---|---|---|---|
 | `sb/src/quotas/**`, `kit_registry/builtin/quotas.kit.json`, `lib.rs:58` | quotas kit gear in src | A | `kits/quotas/backend` crate | M | admission port into studio-kit-ports |
-| `sb/src/ide_theia/mod.rs`, `ide_vscode/mod.rs`, `lib.rs:33-34` | ide-theia / ide-vscode runtimes | A | into `kits/ide/backend`; `ide_runtime.rs`, `ide_bridge.rs` stay (port) | M | – |
-| `sb/src/ide_bridge.rs:20`, `assembly/manifest.rs:236-240`, `Cargo.toml:30,36` | theia-bridge / theia-event-broker features | B | ide kit owns the features; the core asks whether an `IdeBridge` is registered | S | IDE move |
+| ~~`sb/src/ide_theia/mod.rs`, `ide_vscode/mod.rs`, `lib.rs:33-34`~~ | ide-theia / ide-vscode runtimes | A | **done** (wave 2b): the runtimes are the ide kit's (`kits/ide/backend/src/runtimes/`), registered through the IDE runtime port; `ide_runtime.rs`, `ide_bridge.rs` stay (port); the core's tests run on runtimes of their own (`ide_runtime::testing`) | M | – |
+| ~~`sb/src/ide_bridge.rs:20`, `assembly/manifest.rs:236-240`, `Cargo.toml:30,36`~~ | theia-bridge / theia-event-broker features | B | **done** (wave 2b): the ide kit owns `theia-bridge` and `theia-event-broker`; the core's features of the same names only forward to them, for the builds that pass them to the core; the core asks the ports whether an `IdeBridge` gear is linked (`ide::IdeBridgeGear`) and which kit features the build has (`composition::LinkedFeature`), and compiles nothing on them | S | IDE move |
 | ~~`sb/src/connectors/research.rs`, `research_account.rs`, `plugins/research/`, `gts.rs:68`~~ | Research driver | A (was A/D) | **done** (wave 2c): the driver, its two calls of Research and `research-connector-plugin` are the kit's crate's; the kit registers the driver under its slot and stands it down with the kit off; its sign-in comes through the connector-driver port (`ProviderDriver`, `studio_kit_ports::oauth`); delivery reads the connections through `ConnectionCatalog` (§2.5) | M | – |
 | `sb/src/connectors/gts.rs:46`, `mod.rs:191-197`, `gts_inventory.rs:187` | Gitea instance id as source host | B | Gitea kit submits a `DriverSlot` marked as a source host | S | – |
 | `sb/src/connectors/assembly_service.rs:7-10,147` | `gears-matcher/v1` contract | B | from the kit's `assembly_strategy` | S | – |
@@ -168,7 +168,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 |---|---|---|---|---|
 | `kit_registry/mna_kit_tests.rs`, `project_lifecycle_kit_tests.rs`, `project_path_tests.rs:400`, ~~`connectors/research_emulator_tests.rs`~~ | kit routes and paths tested in the core | A | move to the kit crates (installer double through the ports' test-support); the Research emulator test is done (wave 2c): a crate of its own, `kits/constructor-research/e2e`, since it needs the delivery kit's client and the Constructor Research kit's emulator and no kit's crate depends on another's | M |
 | `domain_model/gear_types_snapshot_tests.rs:24-32`, `kit_registry/claims_tests.rs:18-26` | `<kit>::declared_types()` by name | B | registration through inventory | M |
-| `api_contract/events.rs:256-300` | `ide_kit::sink`, `project_specs_kit::review_event_kinds` | B | kits register event kinds | S |
+| `api_contract/events.rs:256-300` | `ide_kit::kinds` (compiled whatever the kit's features since wave 2b), `project_specs_kit::review_event_kinds` | B | kits register event kinds | S |
 | `lib.rs:520-621` (`REST_MODULES`) | `include_str!` of 22 kit `rest.rs` | B | walk `kits_layout::rust_source_roots` | S |
 | `mcp/tools_order.txt`, `mcp/mod.rs:274,304` | about 150 kit tools | B | core list = core gears; kit tools checked against kit.json `mcp_tools` | S |
 | `access_config.rs:993`, `studio_authz_plugin/mod.rs:2041`, `organizations/kit_records.rs:250-274`, `connectors/gts.rs:274`, `connectors/service.rs:3285`, `domain_model/core_layer.rs:835`, `gts_inventory.rs:560-580` | kit constants in core tests | B | fixture ids, or move to the kit | S |
@@ -180,7 +180,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | where | what | class | change | size |
 |---|---|---|---|---|
 | `sb/config/{dev,docker,k8s,oidc,postgres,stand-product}.yaml` | kit config blocks | B | `kits/<slug>/config/<profile>.yaml` overlays | M-L |
-| `sb/Cargo.toml:66-78` | `graph` / `theia-bridge` turn on kit features | B | to the assembly crate | S |
+| `sb/Cargo.toml:66-78` | `graph` turns on kit features; `theia-bridge` / `theia-event-broker` forward to the ide kit's (wave 2b) | B | to the assembly crate | S |
 | `deploy/helm/studio-web/values.yaml`, `templates/backend/deployment.yaml`, `templates/{research-emulator,spec-graph}/` | kit env and values | B | per-kit fragments; templates under `kits/<slug>/deploy` | L |
 | `deploy/helm/{gears-matcher,spec-graph}`, `deploy/glasshouse/gitea`, `deploy/k8s/studio-environments` | kit charts outside `kits/` | B | move under the kit | M |
 | `.github/workflows/studio-delivery.yml:290-307,850` | hand-written kit crate lists | B | a Cargo workspace plus `cargo test --workspace` | S |
@@ -257,7 +257,16 @@ Taken on 2026-12-21; each D item above shows what it became.
    not in them.
 2. **Moves:**
    - 2a: the quotas crate plus the admission port;
-   - 2b: the IDE runtimes and their features into the ide kit;
+   - 2b: the IDE runtimes and their features into the ide kit. Landed on
+     2026-12-22: the Theia and VS Code runtimes are the ide kit's crate's
+     (`kits/ide/backend/src/runtimes/`), registered through the IDE
+     runtime port, with the tests that pin them; the kit owns
+     `theia-bridge` and `theia-event-broker`, and the core's features of
+     the same names only forward to them. The core compiles nothing on
+     them: it asks the ports whether an `IdeBridge` gear is linked
+     (`ide::IdeBridgeGear`) and which kit features to list in the build's
+     description (`composition::LinkedFeature`), and its tests run on IDE
+     runtimes of their own. The wire is unchanged.
    - 2c: the Research driver into the constructor-research kit (decided).
      Landed on 2026-12-21: the driver, its account calls and
      `research-connector-plugin` are the kit crate's, registered through

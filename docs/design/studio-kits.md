@@ -1333,7 +1333,10 @@ for a digest until #1159. Three additions make that usable:
   the Specs kit's detectors, and studio-documents, which queues a batch
   that the detectors' runs record through `spec_quality`; §3.29),
   `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21),
-  `kits/ide/backend` (studio-theia, the IDE kit),
+  `kits/ide/backend` (the IDE kit: the IDE runtimes a session runs, Theia
+  and VS Code, registered through the IDE runtime port, and studio-theia;
+  it owns the features `theia-bridge` and `theia-event-broker`, which the
+  backend's features of the same names forward to),
   `kits/project-git/backend` (studio-git, the Project Git kit),
   `kits/org-reports/backend` (studio-reports, the Reports kit, §3.22),
   `kits/delivery/backend` (studio-environments and the Kubernetes connector
@@ -2797,9 +2800,11 @@ The waves, in short (the details are in
    as a source host, solo task types, the inbox registration, the
    session-env port, the assembly-service contract, the Theia wording.
 2. Moves: the quotas gear with an admission port; the IDE runtimes and
-   their features into the ide kit; the Research driver into the
-   constructor-research kit, which registers the connection driver and
-   which delivery reads through a port (done: §3.13).
+   their features into the ide kit (done: the core asks the ports whether
+   an IDE bridge is linked and which kit features the build has); the
+   Research driver into the constructor-research kit, which registers the
+   connection driver and which delivery reads through a port (done:
+   §3.13).
 3. Ports, as the owner decided them:
    - path steps, signals, stages and the rollup columns (`spec_finding`,
      `open_findings`, `phase`) are contributed by the kits through

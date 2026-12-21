@@ -159,6 +159,9 @@ descriptor per runtime collected with `inventory`, the `Capability` flags,
 the method → capability table); the descriptors are in `src/ide_theia/` and
 `src/ide_vscode/`, compiled whatever the features, because a session
 launches whether or not the bridge gear is linked.
+Since 2026-12-22 the descriptors are the ide kit's
+(`kits/ide/backend/src/runtimes/`), and the kit owns the `theia-bridge`
+and `theia-event-broker` features ([core-names-no-kit](../design/core-names-no-kit.md), wave 2b).
 
 ### 3. Two kits: ide-theia and ide-vscode
 
@@ -608,11 +611,12 @@ since `ide` stays the member's kit.
 
 - Port in the core: `studio-backend/src/ide_bridge.rs` (the control half),
   `studio-backend/src/ide_runtime.rs` (P1).
-- Runtimes: `studio-backend/src/ide_theia/`, `studio-backend/src/ide_vscode/`.
+- Runtimes: `kits/ide/backend/src/runtimes/` (were
+  `studio-backend/src/ide_theia/` and `studio-backend/src/ide_vscode/`).
 - The protocol's names: `ide-bridge/protocol.json`.
 - Session: `studio-backend/src/studio_session/`.
-- Theia kit gear: `studio-backend/src/studio_theia/`.
-- Kit manifest: `studio-backend/src/kit_registry/builtin/ide.kit.json`.
+- Theia kit gear: `kits/ide/backend/` (was `studio-backend/src/studio_theia/`).
+- Kit manifest: `kits/ide/kit.json`.
 - Ratchets: `studio-backend/src/assembly/core_kit_allowlist.txt`,
   `studio-frontend-prototype/src-app/app/shellNamesNoKit.test.ts`.
 - Frame channel: `studio-frontend-prototype/src-app/app/mfe/editorBridge.ts`,
