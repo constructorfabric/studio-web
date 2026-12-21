@@ -48,6 +48,8 @@ pub(super) fn publish(hub: &Arc<ClientHub>, service: Arc<ConnectorService>) {
         service: Arc::clone(&service),
     }));
     hub.register::<dyn ConnectionCatalog>(Arc::new(ServiceCatalog(Arc::clone(&service))));
+    // The repositories a kit's crate writes code through.
+    super::kit_repositories::publish(hub, Arc::clone(&service));
     hub.register::<dyn RepositoryFiles>(Arc::new(ServiceFiles(Arc::clone(&service))));
     hub.register::<dyn GitConnections>(Arc::new(ServiceGit(service)));
 }

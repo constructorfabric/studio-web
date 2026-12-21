@@ -64,31 +64,11 @@ pub struct SignedIn {
     pub token: String,
 }
 
-/// A pull request opened for a published change — or the one that was already
-/// open for the same head and base.
-#[derive(Debug, Clone)]
-pub struct OpenedPullRequest {
-    pub number: i64,
-    pub url: Option<String>,
-    /// False when a pull request for this head → base was already open and was
-    /// reused. Publishing twice should update the branch, not pile up requests.
-    pub created: bool,
-}
-
-/// An issue opened in a repository.
-#[derive(Debug, Clone)]
-pub struct CreatedIssue {
-    pub number: i64,
-    pub url: Option<String>,
-}
-
-/// One file of a multi-file commit.
-#[derive(Debug, Clone)]
-pub struct FileToWrite {
-    /// Repo-relative path.
-    pub path: String,
-    pub content: String,
-}
+/// A pull request opened for a published change (or the one already open for
+/// the same head and base), an issue opened, and one file of a multi-file
+/// commit: the repository port's (`studio_kit_ports::repositories`), which a
+/// kit's crate writes code through, re-exported where they were.
+pub use studio_kit_ports::repositories::{CreatedIssue, FileToWrite, OpenedPullRequest};
 
 /// A contributor to a repository, for the knowledge-graph sync.
 #[derive(Debug, Clone)]

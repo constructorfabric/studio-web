@@ -126,34 +126,9 @@ pub struct Connection {
     pub options: BTreeMap<String, String>,
 }
 
-/// A gear repository as the server clones it (ADR-0046).
-#[derive(Clone)]
-pub struct GearRepositorySource {
-    pub connection_id: Uuid,
-    /// The root's name for the engine and `product.gdl`.
-    pub source_id: String,
-    /// `owner/repo`.
-    pub repo: String,
-    /// The clone URL.
-    pub url: String,
-    /// Blank: the repository's default branch.
-    pub git_ref: String,
-    pub username: String,
-    /// Empty for a public repository. Never logged or returned.
-    pub token: String,
-    /// Where "Create a gear" writes in this tenant (ADR-0046 phase 3).
-    pub create_target: bool,
-}
-
-impl std::fmt::Debug for GearRepositorySource {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GearRepositorySource")
-            .field("source_id", &self.source_id)
-            .field("url", &self.url)
-            .field("git_ref", &self.git_ref)
-            .finish_non_exhaustive()
-    }
-}
+/// A gear repository as the server clones it (ADR-0046): the repository
+/// port's (`studio_kit_ports::repositories`), re-exported where it was.
+pub use studio_kit_ports::repositories::GearRepositorySource;
 
 /// One request to add a connection.
 ///

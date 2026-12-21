@@ -46,6 +46,7 @@ mod graph_sync;
 mod graph_sync_task;
 pub(crate) mod gts;
 mod kit_git; // the Git-connections port a kit's crate uses (studio_kit_ports::git)
+mod kit_repositories; // the repository port a kit's crate writes code through
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {

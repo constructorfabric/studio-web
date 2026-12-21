@@ -247,6 +247,7 @@ pub mod reach;
 pub mod records;
 pub mod references;
 pub mod registry;
+pub mod repositories;
 pub mod roadmap;
 pub mod rollups;
 pub mod runtime;

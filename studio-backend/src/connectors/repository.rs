@@ -100,6 +100,11 @@ impl Repository {
         self.connection_id
     }
 
+    /// `owner/name`.
+    pub fn repo(&self) -> &str {
+        &self.repo
+    }
+
     /// The repository's default branch.
     pub async fn default_branch(&self) -> Result<String> {
         self.driver.default_branch(&self.auth, &self.repo).await
