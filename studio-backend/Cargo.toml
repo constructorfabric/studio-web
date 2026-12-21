@@ -394,3 +394,7 @@ libc = "0.2"
 # `index` trait and the projection's payload `$filter` are the gear's rules,
 # and a fake of the client would only restate what we think they are.
 graph_storage = { package = "cf-gears-graph-storage", version = "=0.4.2", features = ["test-support"] }
+# A test pool that keeps every statement it runs (`connect_db_with_metric_callback`,
+# behind `test-support`): what the guards on the portal's reads count
+# (`src/test_sql.rs`, studio-web#1077).
+toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = ["pg", "test-support"] }

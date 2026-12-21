@@ -4829,37 +4829,38 @@ impl super::port::ProjectSignalSource for IngestService {
         projects: &[String],
         days: usize,
     ) -> HashMap<String, super::port::ProjectSignals> {
-        // The same four reads, each once for every project of an
-        // organization (in practice one: a workspace's projects).
+        // One instant for every row of the table.
+        let now = now_ms();
+        // What the fold reads, once for every project of an organization (in
+        // practice one: a workspace's projects): only what it uses where the
+        // store can narrow (the window's pull requests from a day before
+        // its first, so the fold, not the store, draws the line).
+        let first_day = (now.div_euclid(super::activity::DAY_MS) + 1)
+            .saturating_sub(i64::try_from(days).unwrap_or(i64::MAX));
+        let since = super::activity::date_of_day(first_day - 1);
         let (mut findings, mut comments, mut pulls, mut repos) = (
             HashMap::new(),
             HashMap::new(),
             HashMap::new(),
             HashMap::new(),
         );
+        let mut known: HashMap<String, bool> = HashMap::new();
         for (ctx, group) in self.read_groups(ctx, projects).await {
-            let read = tokio::try_join!(
-                self.graph
-                    .list_in_projects(&ctx, Some("spec_finding"), &group),
-                self.graph.list_in_projects(&ctx, Some("comment"), &group),
-                self.graph
-                    .list_in_projects(&ctx, Some("pull_request"), &group),
-                self.graph.list_in_projects(&ctx, Some("repo"), &group),
-            );
-            match read {
-                Ok((f, c, p, r)) => {
-                    findings.extend(f);
-                    comments.extend(c);
-                    pulls.extend(p);
-                    repos.extend(r);
+            match self.graph.row_inputs_in(&ctx, &group, &since).await {
+                Ok(read) => {
+                    if let Some(with_pulls) = &read.pulls_known {
+                        known.extend(group.iter().map(|p| (p.clone(), with_pulls.contains(p))));
+                    }
+                    findings.extend(read.findings);
+                    comments.extend(read.comments);
+                    pulls.extend(read.pulls);
+                    repos.extend(read.repos);
                 }
                 Err(e) => {
                     warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the projects' signals could not be read");
                 }
             }
         }
-        // One instant for every row of the table.
-        let now = now_ms();
         let entries = |nodes: Option<Vec<GtsNode>>| -> Vec<(String, serde_json::Value)> {
             nodes
                 .unwrap_or_default()
@@ -4877,7 +4878,7 @@ impl super::port::ProjectSignalSource for IngestService {
         projects
             .iter()
             .map(|p| {
-                let signals = super::activity::project_signals(
+                let mut signals = super::activity::project_signals(
                     &entries(findings.get(p).cloned()),
                     &entries(comments.get(p).cloned()),
                     &values(pulls.get(p).cloned()),
@@ -4885,6 +4886,11 @@ impl super::port::ProjectSignalSource for IngestService {
                     now,
                     days,
                 );
+                // Read narrowed, the pull requests are the window's and the
+                // open ones; whether there are any at all is the store's.
+                if let Some(any) = known.get(p) {
+                    signals.pulls_known = *any;
+                }
                 (p.clone(), signals)
             })
             .collect()

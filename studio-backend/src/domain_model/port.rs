@@ -221,6 +221,17 @@ pub trait DomainObjects: Send + Sync {
         anyhow::bail!("aggregates are not offered here")
     }
 
+    /// [`Self::aggregate`] with each group's folds (`sum`, `avg`, `min`,
+    /// `max`), as the objects port hands them to a kit's crate
+    /// (`studio_kit_ports::objects::OrgObjects::aggregate_folds`).
+    async fn aggregate_folds(
+        &self,
+        _ctx: &SecurityContext,
+        _body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        anyhow::bail!("aggregate folds are not offered here")
+    }
+
     /// Every type of the tenant's model, and whether it is abstract.
     async fn entity_types(&self, _ctx: &SecurityContext) -> anyhow::Result<Vec<(String, bool)>> {
         Ok(Vec::new())
@@ -445,6 +456,14 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
         body: Value,
     ) -> anyhow::Result<(Vec<(Vec<Value>, u64)>, usize)> {
         self.0.aggregate(ctx, body).await.map_err(kit_error)
+    }
+
+    async fn aggregate_folds(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        self.0.aggregate_folds(ctx, body).await.map_err(kit_error)
     }
 
     async fn relations(
@@ -793,6 +812,33 @@ impl DomainObjects for Objects {
         ))
     }
 
+    async fn aggregate_folds(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        let q = super::query::Query::from_json(body).map_err(|e| anyhow::anyhow!(e))?;
+        if q.aggregate.is_none() {
+            anyhow::bail!("an aggregate query names its `aggregate`");
+        }
+        let out = self.0.query_bulk(ctx, &q).await.map_err(|e| match e {
+            super::query::QueryError::Invalid(m) => anyhow::anyhow!(m),
+            super::query::QueryError::Failed(e) => e,
+        })?;
+        Ok((
+            out.groups
+                .unwrap_or_default()
+                .into_iter()
+                .map(|g| studio_kit_ports::objects::ObjectGroup {
+                    key: g.key,
+                    count: g.count,
+                    folds: g.folds,
+                })
+                .collect(),
+            out.rows.total,
+        ))
+    }
+
     async fn relations(
         &self,
         ctx: &SecurityContext,
@@ -1038,6 +1084,14 @@ impl DomainObjects for KeptByGear {
         body: Value,
     ) -> anyhow::Result<(Vec<(Vec<Value>, u64)>, usize)> {
         self.0.aggregate(&as_gear(ctx)?, body).await
+    }
+
+    async fn aggregate_folds(
+        &self,
+        ctx: &SecurityContext,
+        body: Value,
+    ) -> anyhow::Result<(Vec<studio_kit_ports::objects::ObjectGroup>, usize)> {
+        self.0.aggregate_folds(&as_gear(ctx)?, body).await
     }
 
     async fn entity_types(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<(String, bool)>> {

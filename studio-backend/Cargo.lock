@@ -2200,6 +2200,7 @@ dependencies = [
  "dirs 7.0.0",
  "figment",
  "percent-encoding",
+ "regex",
  "rust_decimal",
  "ryu",
  "sea-orm",

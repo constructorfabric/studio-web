@@ -1,0 +1,263 @@
+//! What the portal's reads cost the read model (studio-web#1077), measured
+//! on the engine the assembly runs: statements per call and the rows they
+//! return ([`crate::test_sql`]), on an organization of realistic shape.
+//!
+//! The projects table's rows (`GET /studio-organizations/v1/rollups`, and the
+//! Overview built from them) fold each project's findings, comments, pull
+//! requests and repositories into a count, a sparkline and one line. Read
+//! whole, that was every such object of every project, several thousand rows
+//! per request; read as the fold uses them, it is the few that count.
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use toolkit::client_hub::ClientHub;
+use toolkit_db::migration_runner::run_migrations_for_testing;
+use toolkit_db::sea_orm_migration::MigratorTrait;
+use toolkit_db::{ConnectOpts, DBProvider, connect_db};
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+use super::super::migrations::Migrator;
+use super::super::port::{KitObjectsPort, Objects};
+use super::super::service::DomainModelService;
+use super::super::store::{DomainStore, InMemoryDomainStore};
+use super::{DomainMirror, FillState, IndexedDomainStore, fill_tenant};
+use crate::test_sql::Recorder;
+
+/// An organization of the shape the slow stand had: 19 projects in three
+/// workspaces, each with a repository and a history of pull requests,
+/// comments and findings, most of it long past.
+const PROJECTS: usize = 19;
+const PULLS: usize = 120;
+const COMMENTS: usize = 200;
+const FINDINGS: usize = 40;
+
+fn ctx_in(tenant: Uuid) -> SecurityContext {
+    SecurityContext::builder()
+        .subject_id(Uuid::from_u128(1))
+        .subject_tenant_id(tenant)
+        .token_scopes(vec!["*".to_string()])
+        .build()
+        .expect("test security context")
+}
+
+fn days_ago(days: usize, hours: usize) -> String {
+    let at = chrono::Utc::now()
+        - chrono::Duration::days(i64::try_from(days).expect("days"))
+        - chrono::Duration::hours(i64::try_from(hours).expect("hours"));
+    at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// One project's artifacts, `(kind, id, payload)`.
+fn project_artifacts(project: &str, workspace: &str) -> Vec<(&'static str, String, Value)> {
+    let at = |extra: Value| {
+        let mut v = json!({"project_id": project, "workspace_id": workspace, "repo": "acme/app"});
+        if let (Some(v), Some(extra)) = (v.as_object_mut(), extra.as_object()) {
+            v.extend(extra.clone());
+        }
+        v
+    };
+    let mut out = vec![(
+        "repo",
+        format!("repo-{project}"),
+        at(json!({
+            "full_path": "acme/app",
+            "title": "app",
+            "open_document_threads": 2,
+            "open_review_threads": 1,
+        })),
+    )];
+    for n in 0..PULLS {
+        // A few open, the rest merged or closed, one every three days.
+        let (state, merged) = match n % 20 {
+            0 => ("open", false),
+            1..=14 => ("merged", true),
+            _ => ("closed", false),
+        };
+        out.push((
+            "pull_request",
+            format!("pr-{project}-{n}"),
+            at(json!({
+                "number": n + 1,
+                "title": format!("Change {n} of the app"),
+                "author": "dev",
+                "state": state,
+                "merged": merged,
+                "draft": false,
+                "created_at": days_ago(3 * n + 2, 0),
+                "updated_at": days_ago(3 * n, 1),
+                "body": "A description of the change, as long as such texts are. ".repeat(6),
+                "reviews": [{"login": "lead", "state": "approved"}],
+            })),
+        ));
+    }
+    for n in 0..COMMENTS {
+        out.push((
+            "comment",
+            format!("comment-{project}-{n}"),
+            at(json!({
+                "author": "dev",
+                "number": n % PULLS + 1,
+                "body": "A comment on the change, a sentence or two long. ".repeat(3),
+                "created_at": days_ago(2 * n + 1, n % 24),
+                "updated_at": days_ago(2 * n, n % 24),
+            })),
+        ));
+    }
+    for n in 0..FINDINGS {
+        let placed: Vec<Value> = if n % 7 == 0 {
+            vec![json!({"id": format!("f-{n}"), "line": n, "text": "a claim the code contradicts"})]
+        } else {
+            Vec::new()
+        };
+        out.push((
+            "spec_finding",
+            format!("finding-{project}-{n}"),
+            at(json!({
+                "path": format!("docs/spec-{n}.md"),
+                "title": format!("Check of spec {n}"),
+                "subject": format!("doc-{n}"),
+                "detector": "drift",
+                "severity": if n % 10 == 0 { "high" } else { "low" },
+                "recorded_at": days_ago(5 * n + 1, 0),
+                "details": {"findings": placed},
+            })),
+        ));
+    }
+    out
+}
+
+/// An organization of [`PROJECTS`] projects over the read model, its reads
+/// as the kit makes them, and the pool they run on, counted.
+struct Fixture {
+    recorder: Recorder,
+    reads: project_git_kit::artifact_ingest::for_tests::Reads,
+    ctx: SecurityContext,
+    projects: Vec<String>,
+    written: usize,
+}
+
+impl Fixture {
+    async fn new(name: &str) -> Self {
+        let dsn = crate::test_pg::fresh_database(name).await;
+        let conn = connect_db(&dsn, ConnectOpts::default())
+            .await
+            .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+        run_migrations_for_testing(&conn, Migrator::migrations())
+            .await
+            .expect("run migrations");
+        let (recorder, db) = Recorder::connect(&dsn).await;
+        let mirror = Arc::new(DomainMirror::new(DBProvider::<anyhow::Error>::new(db).db()));
+        let inner = Arc::new(InMemoryDomainStore::default());
+        let service = Arc::new(DomainModelService::new(Arc::new(IndexedDomainStore::new(
+            inner.clone(),
+            mirror.clone(),
+        ))));
+        let ctx = ctx_in(Uuid::new_v4());
+        // The organization reads from the rows from the start, as one does
+        // once its fill completed: no fill runs behind the reads measured.
+        let fill = || async {
+            let model = service.tenant_model(&ctx).await.expect("model");
+            fill_tenant(
+                inner.as_ref() as &dyn DomainStore,
+                &mirror,
+                &FillState::default(),
+                &ctx,
+                &model,
+            )
+            .await
+            .expect("fill");
+        };
+        fill().await;
+
+        let hub = Arc::new(ClientHub::new());
+        hub.register::<dyn studio_kit_ports::objects::OrgObjects>(Arc::new(KitObjectsPort(
+            Arc::new(Objects(Arc::clone(&service))),
+            None,
+        )));
+        let reads = project_git_kit::artifact_ingest::for_tests::reads_over_model(hub, &ctx)
+            .await
+            .expect("the kit's reads over the model");
+
+        let workspaces: Vec<String> = (0..3).map(|_| Uuid::new_v4().to_string()).collect();
+        let projects: Vec<String> = (0..PROJECTS).map(|_| Uuid::new_v4().to_string()).collect();
+        let mut written = 0;
+        for (i, project) in projects.iter().enumerate() {
+            let items = project_artifacts(project, &workspaces[i % workspaces.len()]);
+            written += items.len();
+            reads
+                .artifacts
+                .put(&ctx, items)
+                .await
+                .expect("the fixture's artifacts");
+        }
+        // Everything written is in the rows, whatever the writes mirrored.
+        fill().await;
+        Self {
+            recorder,
+            reads,
+            ctx,
+            projects,
+            written,
+        }
+    }
+
+    /// What `read` costs: statements and rows, after a first call that
+    /// warms what is cached per organization (its model, its fill).
+    async fn measure<T, F, Fut>(&self, read: F) -> (T, crate::test_sql::Tally)
+    where
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = T>,
+    {
+        let _ = read().await;
+        self.recorder.clear();
+        let out = read().await;
+        (out, self.recorder.tally().await)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_projects_rows_read_what_they_fold_not_every_object() {
+    let f = Fixture::new("portal_reads_rows").await;
+    let source = f.reads.rows(true);
+    let (whole, before) = f
+        .measure(|| source.row_signals_in(&f.ctx, &f.projects, 7))
+        .await;
+    let source = f.reads.rows(false);
+    let (narrowed, after) = f
+        .measure(|| source.row_signals_in(&f.ctx, &f.projects, 7))
+        .await;
+    println!("{} objects in {PROJECTS} projects", f.written);
+    println!("rows read whole (before #1077): {before}");
+    println!("rows read narrowed: {after}");
+
+    assert_eq!(narrowed.len(), PROJECTS);
+    assert_eq!(
+        whole, narrowed,
+        "the rows read narrowed must say what the rows read whole say"
+    );
+    let row = &narrowed[&f.projects[0]];
+    assert!(
+        row.open_findings > 0
+            && row.pulls.as_ref().is_some_and(|p| p.open > 0)
+            && row.last_event.is_some()
+    );
+
+    assert!(
+        before.rows as usize >= f.written,
+        "the whole read is every object: {before}"
+    );
+    // The guard: a handful of statements however many projects, and the rows
+    // the fold keeps (each project's few open pull requests and the
+    // window's, the findings that count, the newest comment and finding,
+    // the repository), not the organization's history.
+    assert!(after.statements <= 12, "statements: {after}");
+    // 418 on this fixture: 22 a project, and the 57 groups of the three
+    // aggregates.
+    assert!(after.rows <= (PROJECTS * 25) as u64, "rows: {after}");
+    assert!(
+        after.rows * 10 <= before.rows,
+        "at least ten times fewer rows than the whole read: {after}"
+    );
+}

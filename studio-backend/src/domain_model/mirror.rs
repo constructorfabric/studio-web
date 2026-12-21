@@ -1658,3 +1658,7 @@ impl DomainStore for IndexedDomainStore {
 #[cfg(test)]
 #[path = "mirror_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "portal_reads_tests.rs"]
+mod portal_reads_tests; // what the portal's reads cost the rows (studio-web#1077)

@@ -41,8 +41,8 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::graph::{
-    GraphStore, GtsEdge, GtsEdgeView, GtsNode, NodePage, NodePageQuery, PageStart, ingested_file,
-    page_of_nodes,
+    GraphStore, GtsEdge, GtsEdgeView, GtsNode, NodePage, NodePageQuery, PageStart, RowInputs,
+    ingested_file, page_of_nodes, whole_row_inputs,
 };
 use super::gts;
 use super::port::IngestedFile;
@@ -253,10 +253,40 @@ fn own_fields(entity: &str) -> Vec<(String, String, String)> {
         "string",
         "The repository's path in its source, owner/name",
     );
+    // What a table of projects narrows its reads by (studio-web#1077): a
+    // pull request open now or moved in the window, the newest comment and
+    // finding, a finding that places something or fails
+    // (`GraphStore::row_inputs_in`).
+    let state = (
+        "state",
+        "string",
+        "open, closed or merged, as the source says",
+    );
+    let merged = ("merged", "boolean", "Whether it was merged");
+    let created_at = (
+        "created_at",
+        "timestamp",
+        "When it was written in the source",
+    );
     let fields: &[(&str, &str, &str)] = match entity {
-        "work-item" | "pull-request" | "ci-run" => &[author, number],
-        "comment" | "commit" => &[author],
+        "pull-request" => &[author, number, state, merged, created_at],
+        "work-item" | "ci-run" => &[author, number],
+        "comment" => &[author, created_at],
+        "commit" => &[author],
         "repository" => &[full_path],
+        "finding" => &[
+            (
+                "recorded_at",
+                "timestamp",
+                "When the check that wrote it ran",
+            ),
+            ("severity", "string", "How bad, as the detector says it"),
+            (
+                "details",
+                "JSON",
+                "What the detector found, places in the text among it",
+            ),
+        ],
         _ => &[],
     };
     fields
@@ -812,6 +842,176 @@ impl ModelGraphStore {
             start: u64::try_from(start).unwrap_or(u64::MAX),
         })
     }
+
+    /// [`GraphStore::row_inputs_in`] read as the fold uses it, every read for
+    /// all of `projects` at once: the findings that place something or fail
+    /// and each project's newest one, each project's newest comment, the pull
+    /// requests open now or moved since `since`, the repositories, and which
+    /// projects have any pull request. A table of 19 projects read every
+    /// finding, comment and pull request of all of them, whole, to fold a
+    /// count, a sparkline and one line (studio-web#1077); this reads the
+    /// newest of each by its maximum in one `GROUP BY` and then those rows,
+    /// and the rest by what the fold keeps.
+    async fn row_inputs_narrowed(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+        since: &str,
+    ) -> anyhow::Result<RowInputs> {
+        if projects.is_empty() {
+            return Ok(RowInputs {
+                pulls_known: Some(HashSet::new()),
+                ..RowInputs::default()
+            });
+        }
+        let port = self.port()?;
+        let in_projects = projects_where(projects);
+        // The newest object of `entity` in each project by `field`, among
+        // those `among` admits: a `where` admitting exactly those, empty
+        // when there is none. Timestamps fold as text, as they compare.
+        let newest = |entity: &'static str, field: &'static str, among: Option<Value>| {
+            let port = Arc::clone(&port);
+            let where_ = match among {
+                Some(among) => json!({"_and": [in_projects.clone(), among]}),
+                None => in_projects.clone(),
+            };
+            let body = json!({
+                "type": entity,
+                "project_ids": projects,
+                "where": where_,
+                "aggregate": {"group_by": ["project_id", "workspace_id"], "max": [field]},
+                "limit": 0,
+            });
+            async move {
+                let (groups, _) = port.aggregate_folds(ctx, body).await?;
+                let mut any = Vec::new();
+                for g in groups {
+                    let Some(t) = g
+                        .folds
+                        .get("max")
+                        .and_then(|m| m.get(field))
+                        .and_then(Value::as_str)
+                    else {
+                        continue;
+                    };
+                    let at = |i: usize| match g.key.get(i) {
+                        Some(Value::String(s)) => json!({"_eq": s}),
+                        _ => json!({"_is_null": true}),
+                    };
+                    let mut newest = serde_json::Map::new();
+                    newest.insert(field.to_owned(), json!({"_eq": t}));
+                    any.push(json!({"_and": [
+                        {"project_id": at(0)},
+                        {"workspace_id": at(1)},
+                        Value::Object(newest),
+                    ]}));
+                }
+                anyhow::Ok(any)
+            }
+        };
+        let with_pulls = {
+            let port = Arc::clone(&port);
+            let body = json!({
+                "type": "pull-request",
+                "project_ids": projects,
+                "where": in_projects.clone(),
+                "aggregate": {"group_by": ["project_id", "workspace_id"]},
+                "limit": 0,
+            });
+            async move { port.aggregate(ctx, body).await }
+        };
+        // Open now (as `activity::repo_activity` reads it: not merged and
+        // not closed), or moved or opened since `since`: a little more than
+        // the fold keeps, never less.
+        let pulls_where = json!({"_and": [in_projects.clone(), {"_or": [
+            {"_not": {"_or": [{"merged": {"_eq": true}}, {"state": {"_in": ["merged", "closed"]}}]}},
+            {"updated_at": {"_gte": since}},
+            {"created_at": {"_gte": since}},
+        ]}]});
+        let read = |type_leaf: &'static str, where_: Value| {
+            self.query_types(ctx, Some(type_leaf), move |entity| {
+                json!({"type": entity, "project_ids": projects, "where": where_.clone()})
+            })
+        };
+        // A comment is dated by `created_at`, else `updated_at`, as the feed
+        // dates it: the newest of each kind.
+        let (newest_findings, newest_written, newest_edited, with_pulls, pulls, repos) = tokio::try_join!(
+            newest("finding", "recorded_at", None),
+            newest("comment", "created_at", None),
+            newest(
+                "comment",
+                "updated_at",
+                Some(json!({"created_at": {"_is_null": true}}))
+            ),
+            with_pulls,
+            read("pull_request", pulls_where),
+            read("repo", in_projects.clone()),
+        )?;
+        // A finding counts when it places something or fails
+        // (`activity::placed_findings`); the newest one names the row's
+        // last event even when it does neither.
+        let mut counted = vec![
+            json!({"severity": {"_in": super::activity::FAILING_SEVERITIES}}),
+            json!({"details.findings": {"_neq": []}}),
+        ];
+        counted.extend(newest_findings);
+        let findings = read(
+            "spec_finding",
+            json!({"_and": [in_projects.clone(), {"_or": counted}]}),
+        );
+        let mut newest_comments = newest_written;
+        newest_comments.extend(newest_edited);
+        let comments = async {
+            if newest_comments.is_empty() {
+                return anyhow::Ok(Vec::new());
+            }
+            read(
+                "comment",
+                json!({"_and": [in_projects.clone(), {"_or": newest_comments}]}),
+            )
+            .await
+        };
+        let (findings, comments) = tokio::try_join!(findings, comments)?;
+        let nodes = |answers: Vec<(&'static str, Vec<GtsNode>, usize)>| {
+            by_project(answers.into_iter().flat_map(|(_, n, _)| n), projects)
+        };
+        let mut pulls_known = HashSet::new();
+        for (key, _) in with_pulls.0 {
+            for p in projects {
+                if key.iter().take(2).any(|k| k.as_str() == Some(p.as_str())) {
+                    pulls_known.insert(p.clone());
+                }
+            }
+        }
+        Ok(RowInputs {
+            findings: nodes(findings),
+            comments: nodes(comments),
+            pulls: nodes(pulls),
+            repos: nodes(repos),
+            pulls_known: Some(pulls_known),
+        })
+    }
+}
+
+/// `nodes` under each of `projects` whose scope they name
+/// (`rest::node_in_scope`): a node naming two is under both, as two reads
+/// would list it. Every project has an entry.
+fn by_project(
+    nodes: impl IntoIterator<Item = GtsNode>,
+    projects: &[String],
+) -> HashMap<String, Vec<GtsNode>> {
+    let mut out: HashMap<String, Vec<GtsNode>> =
+        projects.iter().map(|p| (p.clone(), Vec::new())).collect();
+    for node in nodes {
+        for p in projects {
+            if super::rest::node_in_scope(&node.value, Some(p))
+                && let Some(list) = out.get_mut(p)
+            {
+                list.push(node.clone());
+            }
+        }
+    }
+    out
 }
 
 /// The artifacts whose payload names `scope` as their workspace or project.
@@ -1121,18 +1321,31 @@ impl GraphStore for ModelGraph {
                 json!({"type": entity, "project_ids": projects, "where": projects_where(projects)})
             })
             .await?;
-        let mut out: HashMap<String, Vec<GtsNode>> =
-            projects.iter().map(|p| (p.clone(), Vec::new())).collect();
-        for node in answers.into_iter().flat_map(|(_, nodes, _)| nodes) {
-            for p in projects {
-                if super::rest::node_in_scope(&node.value, Some(p))
-                    && let Some(list) = out.get_mut(p)
-                {
-                    list.push(node.clone());
-                }
+        Ok(by_project(
+            answers.into_iter().flat_map(|(_, nodes, _)| nodes),
+            projects,
+        ))
+    }
+
+    async fn row_inputs_in(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+        since: &str,
+    ) -> anyhow::Result<RowInputs> {
+        let s = &self.0;
+        if !s.ready(ctx).await {
+            return s.legacy.row_inputs_in(ctx, projects, since).await;
+        }
+        match s.row_inputs_narrowed(ctx, projects, since).await {
+            Ok(inputs) => Ok(inputs),
+            // A model whose types do not declare the fields yet (the sweep
+            // declares them) still answers, whole.
+            Err(e) => {
+                warn!(error = %format!("{e:#}"), "studio-artifact-ingest: the rows' artifacts could not be read narrowed; reading them whole");
+                whole_row_inputs(self, ctx, projects).await
             }
         }
-        Ok(out)
     }
 
     async fn count_in_projects(

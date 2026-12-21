@@ -264,6 +264,12 @@ additions:
   itself but for the read access, as the core's `domain_model::port` has it;
   `MemoryObjects`, an organization's objects kept in memory, a double of the
   port for a gear's tests.
+- `objects::OrgObjects::aggregate_folds` and `ObjectGroup`: an aggregate's
+  groups with the folds its body asks for (`sum`, `avg`, `min`, `max`)
+  beside each count, so a gear reads "the newest `created_at` per project"
+  and not the rows to find it in (studio-web#1077). Provided: a port that
+  does not offer it refuses; the core's port answers it as the gear too
+  (`kept_by_gear`).
 - Contracts between kits (ADR-0079 Amendment 4, "How kits depend on each other"),
   each answered on the ClientHub by the kit that keeps the data and absent
   without it: `spec_texts` (`SpecTexts`, `SpecText`, `SpecTextsRead`,

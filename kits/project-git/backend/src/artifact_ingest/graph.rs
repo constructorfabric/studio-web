@@ -54,6 +54,41 @@ pub struct GtsEdgeView {
     pub to: String,
 }
 
+/// What a table of projects folds its rows from ([`GraphStore::row_inputs_in`]),
+/// keyed by project.
+#[derive(Debug, Default)]
+pub struct RowInputs {
+    pub findings: HashMap<String, Vec<GtsNode>>,
+    pub comments: HashMap<String, Vec<GtsNode>>,
+    pub pulls: HashMap<String, Vec<GtsNode>>,
+    pub repos: HashMap<String, Vec<GtsNode>>,
+    /// The projects that have any pull request at all, when `pulls` holds
+    /// only the ones the fold uses; `None` when it holds every one.
+    pub pulls_known: Option<HashSet<String>>,
+}
+
+/// [`GraphStore::row_inputs_in`] by reading every finding, comment, pull
+/// request and repository of the projects, side by side.
+pub async fn whole_row_inputs<S: GraphStore + ?Sized>(
+    store: &S,
+    ctx: &SecurityContext,
+    projects: &[String],
+) -> anyhow::Result<RowInputs> {
+    let (findings, comments, pulls, repos) = tokio::try_join!(
+        store.list_in_projects(ctx, Some("spec_finding"), projects),
+        store.list_in_projects(ctx, Some("comment"), projects),
+        store.list_in_projects(ctx, Some("pull_request"), projects),
+        store.list_in_projects(ctx, Some("repo"), projects),
+    )?;
+    Ok(RowInputs {
+        findings,
+        comments,
+        pulls,
+        repos,
+        pulls_known: None,
+    })
+}
+
 /// The graph store contract. Batched, idempotent by instance id, and readable
 /// back so the UI can list what was ingested.
 #[async_trait]
@@ -238,6 +273,26 @@ pub trait GraphStore: Send + Sync {
             out.insert(p.clone(), n);
         }
         Ok(out)
+    }
+
+    /// What the rows of a table of projects are folded from
+    /// (`activity::project_signals`), for several projects at once and keyed
+    /// as [`GraphStore::list_in_projects`] keys them.
+    ///
+    /// The fold uses some of a project's artifacts only: the findings that
+    /// place something or fail, the newest finding and comment, the pull
+    /// requests open now or moved since `since` (a `YYYY-MM-DD` at or before
+    /// the window's first day), and the repositories. Defaulted to every one
+    /// of them, four whole reads ([`whole_row_inputs`]); the domain model
+    /// reads only what the fold uses (studio-web#1077).
+    async fn row_inputs_in(
+        &self,
+        ctx: &SecurityContext,
+        projects: &[String],
+        since: &str,
+    ) -> anyhow::Result<RowInputs> {
+        let _ = since;
+        whole_row_inputs(self, ctx, projects).await
     }
 
     /// The scope's files, as the documents gear lists them.

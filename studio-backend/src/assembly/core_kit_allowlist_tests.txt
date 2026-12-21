@@ -163,6 +163,7 @@ domain_model/mirror_tests.rs gears-project                                      
 domain_model/mirror_tests.rs project-lifecycle                                         3  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/ontology.core.json activity                                               4  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/port.rs org-reports                                                       1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
+domain_model/portal_reads_tests.rs project_git_kit                                     2  # B: the guard on the portal's reads runs a kit's reads over the core's read model (issue 1077); the kit's own test once it can run the model (wave 4)
 domain_model/project_types.rs cf.studio.kit_mna.                                       2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/rest.rs studio-artifact-ingest                                            2  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 domain_model/rest.rs studio-components-catalog                                         1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)

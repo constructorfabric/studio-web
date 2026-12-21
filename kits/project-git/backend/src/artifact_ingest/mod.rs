@@ -21,6 +21,10 @@ mod ci_runs;
 mod clone_status; // whether each project source could be cloned, and why not (#1071)
 mod comment_threads;
 mod entity;
+/// The rollups' reads over the core's domain model, for its guards on what
+/// the portal's reads cost (studio-web#1077).
+#[cfg(feature = "test-support")]
+pub mod for_tests;
 mod graph;
 #[cfg(feature = "graph")]
 pub(crate) mod graph_backend;

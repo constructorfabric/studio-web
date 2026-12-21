@@ -496,7 +496,7 @@ pub fn activity_feed_with_documents(
 /// recorded with the gate passed and no items (`kits/project-specs/backend/src/record.rs`).
 /// Counting it put a red "1 finding" on a document whose analysis shows nothing
 /// to fix.
-const FAILING_SEVERITIES: [&str; 2] = ["high", "gate-failed"];
+pub(super) const FAILING_SEVERITIES: [&str; 2] = ["high", "gate-failed"];
 
 /// How many things one verdict says are wrong with its document.
 ///

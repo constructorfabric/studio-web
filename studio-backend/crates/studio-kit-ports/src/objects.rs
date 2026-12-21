@@ -70,6 +70,17 @@ pub struct StoredObject {
     pub payload: Value,
 }
 
+/// One group of an aggregate ([`OrgObjects::aggregate_folds`]): its key (the
+/// grouped fields' values, in `group_by` order), how many objects are in it,
+/// and the folds asked for, by fold and field (`{"max": {"created_at": …}}`);
+/// a fold no object of the group has a value for is `null`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectGroup {
+    pub key: Vec<Value>,
+    pub count: u64,
+    pub folds: serde_json::Map<String, Value>,
+}
+
 /// The caller's organization's domain objects, on the ClientHub.
 #[async_trait]
 pub trait OrgObjects: Send + Sync + 'static {
@@ -163,6 +174,19 @@ pub trait OrgObjects: Send + Sync + 'static {
         _body: Value,
     ) -> anyhow::Result<(Vec<(Vec<Value>, u64)>, usize)> {
         anyhow::bail!("aggregates are not offered here")
+    }
+
+    /// [`Self::aggregate`] with the folds the body's `aggregate` asks for
+    /// (`sum`, `avg`, `min`, `max`) beside each group's count: what a gear
+    /// asks when it wants "the newest `created_at` per project" and not the
+    /// rows to find it in (studio-web#1077). Each group's folds are keyed by
+    /// fold, then field: `{"max": {"created_at": "2026-12-01T10:00:00Z"}}`.
+    async fn aggregate_folds(
+        &self,
+        _ctx: &SecurityContext,
+        _body: Value,
+    ) -> anyhow::Result<(Vec<ObjectGroup>, usize)> {
+        anyhow::bail!("aggregate folds are not offered here")
     }
 
     /// The relations of `names` in the tenant, as `(relation, from, to)`.

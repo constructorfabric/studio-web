@@ -70,6 +70,8 @@ mod test_env; // one lock for the process environment, shared by every test that
 mod test_graph; // the graph-storage gear in process, over its in-memory store
 #[cfg(test)]
 mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
+#[cfg(test)]
+mod test_sql; // a test pool that counts the statements a read runs and the rows they return
 mod ttl_cache; // a short answer cache with single-flight, for reads allowed to be seconds stale
 mod user_profile; // studio-user: canonical user + profile + sign-in methods (identity mapper)
 
