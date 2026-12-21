@@ -328,6 +328,20 @@ pub trait StudioSessionDiscoveryClientV1: Send + Sync {
         &self,
         token: &str,
     ) -> Result<Option<SessionIdentity>, StudioSessionError>;
+
+    /// [`Self::resolve_control_token`], with the core's proof of the
+    /// session's tenant (ADR-0079 Amendment 3): reached by the session's own
+    /// subject, which the core runs the session as. What a kit acts in that
+    /// tenant on for the session's events (`reach::as_gear`), so the tenant
+    /// is the one the token proved, never one a body names. Provided as
+    /// `Ok(None)`: a client that cannot prove it answers no session.
+    async fn reach_control_token(
+        &self,
+        token: &str,
+    ) -> Result<Option<(SessionIdentity, crate::reach::Reached)>, StudioSessionError> {
+        let _ = token;
+        Ok(None)
+    }
 }
 
 /// The desktop sessions (ADR-0027 §4–5), for the bridge: a desktop posts its

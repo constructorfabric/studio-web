@@ -459,12 +459,16 @@ caller and ids").
   under it. That identity could write the root as well as read it: the catalogue
   reads, and a kit that wrote there would be caught in the review a kit from another
   publisher gets (above).
+- **Closed: the IDE kit's broker identity.** The broker's producer needs an identity
+  in the session's tenant by design (the broker authorizes producers by tenant). The
+  core proves that tenant from the session's control token
+  (`StudioSessionDiscoveryClientV1::reach_control_token`; for a desktop, the member's
+  own proof), and makes the gear itself there (`TenantReach::as_gear`); an event
+  without a proof of its tenant is not published.
 - **Not yet.** Each is an entry of the check's allowlist, which names it:
   - *The catalogue's own acting-in.* The Components kit's `registry::in_tenant`
     re-tenants its caller into a project or the platform at some twenty sites, several
     inside runs; each moves onto `reach`, `reach_for_run` or `reach_platform`.
-  - *A gear's own broker identity.* The IDE kit's event-broker producer (an opt-in
-    feature, with the broker not linked) publishes as its own subject.
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
 adapts).

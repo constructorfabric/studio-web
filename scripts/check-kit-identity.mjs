@@ -41,14 +41,6 @@ const ALLOWED = [
       "platform as their caller re-tenanted, at some twenty sites, several of them inside runs; " +
       "each moves onto reach / reach_for_run / reach_platform in a change of its own",
   },
-  {
-    file: "kits/ide/backend/src/sink.rs",
-    hits: 1,
-    residual: "a gear's own identity on the event broker",
-    reason:
-      "behind the opt-in event-broker feature, with the broker not linked: the IDE bridge publishes " +
-      "as its own subject in the tenant it resolved, and the core has no port for a gear's broker identity",
-  },
 ];
 
 const FORBIDDEN = [

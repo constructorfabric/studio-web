@@ -488,8 +488,8 @@ async fn ingest_events(
     // (tenant, workspace). This — not the request body — is the source of truth
     // for who the event belongs to, so a forged `session.workspaceId` cannot
     // cross-tenant a forwarded event.
-    let identity = match service.token_resolver().resolve_token(presented).await {
-        Ok(Some(identity)) => identity,
+    let (identity, within) = match service.token_resolver().reach_token(presented).await {
+        Ok(Some(found)) => found,
         Ok(None) => return StatusCode::UNAUTHORIZED,
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE,
     };
@@ -498,7 +498,13 @@ async fn ingest_events(
     // identity below is its input either way.
     service
         .sink()
-        .accept(forwarded(&identity, "container", protocol, &payload))
+        .accept(forwarded(
+            &identity,
+            within,
+            "container",
+            protocol,
+            &payload,
+        ))
         .await;
     StatusCode::ACCEPTED
 }
@@ -525,12 +531,14 @@ fn presented_token(headers: &HeaderMap) -> Option<(&str, u8)> {
 /// credential's answer, not the body's.
 fn forwarded(
     identity: &SessionIdentity,
+    within: Option<studio_kit_ports::reach::Reached>,
     runtime: &'static str,
     protocol: u8,
     payload: &serde_json::Value,
 ) -> TheiaForwardedEvent {
     TheiaForwardedEvent {
         tenant_id: identity.tenant_id,
+        within,
         workspace_id: identity.workspace_id,
         session_id: identity.session_id,
         runtime,
@@ -586,9 +594,10 @@ async fn ingest_desktop_events(
 ) -> ApiResult<StatusCode> {
     let service = service.ok_or_else(bridge_disabled)?;
     let identity = own_desktop(&service, &ctx, desktop_session_id).await?;
+    let within = service.desktops().reach_desktop(&ctx, &identity).await;
     service
         .sink()
-        .accept(forwarded(&identity, "desktop", 1, &payload))
+        .accept(forwarded(&identity, within, "desktop", 1, &payload))
         .await;
     Ok(StatusCode::ACCEPTED)
 }
@@ -1072,7 +1081,7 @@ mod tests {
             "sequence": 7,
             "event": { "operationId": "op-1" },
         });
-        let event = forwarded(&identity, "desktop", 1, &envelope);
+        let event = forwarded(&identity, None, "desktop", 1, &envelope);
         assert_eq!(event.workspace_id, identity.workspace_id);
         assert_eq!(event.tenant_id, identity.tenant_id);
         assert_eq!(event.session_id, identity.session_id);
@@ -1081,7 +1090,7 @@ mod tests {
         assert_eq!(event.sequence, Some(7));
         assert_eq!(event.payload, json!({ "operationId": "op-1" }));
 
-        let bare = forwarded(&identity, "container", 1, &json!({}));
+        let bare = forwarded(&identity, None, "container", 1, &json!({}));
         assert_eq!(bare.kind, "unknown");
         assert_eq!(bare.sequence, None);
         assert_eq!(bare.payload, serde_json::Value::Null);
@@ -1133,6 +1142,7 @@ mod tests {
         };
         let event = forwarded(
             &identity,
+            None,
             "container",
             2,
             &json!({ "kind": "open-artifact", "payload": { "kind": "component", "ref": "x" } }),

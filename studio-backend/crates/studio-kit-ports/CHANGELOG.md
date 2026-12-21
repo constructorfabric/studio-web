@@ -179,6 +179,9 @@ id to a port.
   port makes, and the port itself where it has none (a test's double).
   `TenantReach::as_gear` admits the platform's root too, whose tier every
   organization reads.
+- `ide::StudioSessionDiscoveryClientV1::reach_control_token` (provided as
+  `Ok(None)`): a control token's session with the core's proof of its
+  tenant, reached by the session's own subject.
 - `tasks::EndedByQueue` gains `reach`: the core's proof of the run's tenant,
   vouched for the worker, `None` where the dispatcher could not vouch it.
 - `builds::Published` gains `within`, required: the core's proof of the

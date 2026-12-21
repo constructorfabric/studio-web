@@ -20,6 +20,10 @@ pub struct TheiaForwardedEvent {
     /// Trusted tenant, recovered from the S2S control token — NOT from the
     /// request body. The forwarder envelope's `workspaceId` is advisory.
     pub tenant_id: Uuid,
+    /// The core's proof of `tenant_id` (ADR-0079 Amendment 3), when the
+    /// ingress has one: the session's own for a container, the member's for
+    /// a desktop. A sink that acts in the tenant acts on it.
+    pub within: Option<studio_kit_ports::reach::Reached>,
     /// Trusted workspace the session belongs to (from the control token).
     pub workspace_id: Uuid,
     /// The live session the token resolved to: a container session, or a
@@ -188,9 +192,9 @@ mod broker {
         DirectDeduplication, EventBrokerApi, Producer, ProducerIdentity, TypedEvent,
     };
     use serde::{Deserialize, Serialize};
+    use studio_kit_ports::reach::Reached;
     use tokio::sync::RwLock;
     use toolkit::client_hub::ClientHub;
-    use toolkit_security::SecurityContext;
     use uuid::Uuid;
 
     use super::{TheiaEventSink, TheiaForwardedEvent};
@@ -200,9 +204,9 @@ mod broker {
     const EB_TYPE_ID: &str = "gts.cf.core.events.event_type.v1~studio.theia.forwarded.v1";
     const EB_SUBJECT_TYPE: &str = "gts.cf.core.events.subject.v1~studio.workspace.v1";
     const CLIENT_AGENT: &str = concat!("studio-theia/", env!("CARGO_PKG_VERSION"));
-    // Stable service subject for the bridge's producer identity (placeholder):
-    // the producer acts as the studio-theia service, not as any one session.
-    const STUDIO_THEIA_SUBJECT: Uuid = Uuid::from_u128(0x0ad00010_0000_4000_8000_000000000001);
+    // The gear the producer acts as, in each tenant: its own identity, which
+    // the core makes (`reach::as_gear`), not any one session's.
+    const GEAR: &str = "studio-theia";
 
     /// The typed event the bridge republishes: the verbatim Theia callback
     /// (`event`) plus the trusted coordinates the ingress reverse-resolved.
@@ -255,20 +259,25 @@ mod broker {
         /// Get-or-prepare the cached producer for one tenant. `None` when the
         /// broker client is not yet in ClientHub or `prepare_all` fails (both
         /// logged); the event is then dropped best-effort.
-        async fn producer_for(&self, tenant_id: Uuid) -> Option<Arc<Producer>> {
+        async fn producer_for(&self, within: &Reached) -> Option<Arc<Producer>> {
+            let tenant_id = within.tenant();
             if let Some(existing) = self.producers.read().await.get(&tenant_id) {
                 return Some(existing.clone());
             }
             let broker = self.hub.try_get::<dyn EventBrokerApi>()?;
-            // The reverse-resolved tenant is the authority; the subject is the
-            // bridge service. Broker authorization of this identity for the
-            // topic is an integration-time concern.
-            let ctx = SecurityContext::builder()
-                .subject_id(STUDIO_THEIA_SUBJECT)
-                .subject_type("studio-theia")
-                .subject_tenant_id(tenant_id)
-                .build()
-                .ok()?;
+            // The tenant the core proved for the session is the authority;
+            // the subject is this gear, made by the core in it. Broker
+            // authorization of this identity for the topic is an
+            // integration-time concern.
+            let ctx = match studio_kit_ports::reach::as_gear(&self.hub, within, GEAR, tenant_id)
+                .await
+            {
+                Ok(ctx) => ctx,
+                Err(error) => {
+                    tracing::warn!(%error, tenant = %tenant_id, "studio-theia: no producer identity in this tenant");
+                    return None;
+                }
+            };
             let prepared = Producer::builder()
                 .broker(broker)
                 .security_context(ctx)
@@ -304,7 +313,16 @@ mod broker {
     #[async_trait]
     impl TheiaEventSink for EventBrokerEventSink {
         async fn accept(&self, event: TheiaForwardedEvent) {
-            let Some(producer) = self.producer_for(event.tenant_id).await else {
+            // Only on the core's proof of the event's tenant.
+            let Some(within) = event
+                .within
+                .as_ref()
+                .filter(|w| w.tenant() == event.tenant_id)
+            else {
+                tracing::warn!(tenant = %event.tenant_id, "studio-theia: an event with no proof of its tenant is not published");
+                return;
+            };
+            let Some(producer) = self.producer_for(within).await else {
                 return; // broker unavailable / prepare failed — already logged
             };
             let typed = TheiaForwardedTypedEvent {
