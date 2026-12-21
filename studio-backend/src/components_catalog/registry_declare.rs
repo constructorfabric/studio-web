@@ -9,7 +9,7 @@
 //! `gear.toml`: the catalogue skips a `gear.gdl` there as an in-crate plugin,
 //! so it would never read the module as declared. The answer's `manifest`
 //! says which. The files come from studio-product
-//! (`product::port::GearDeclarations`); the write goes through the
+//! (`studio_kit_ports::gears::GearWrites`); the write goes through the
 //! repository's connection, in the project's tenant (`registry::in_tenant`),
 //! as the walk reads it -- and only when that connection is the project's or
 //! the organization's own, never one inherited from the platform's root
@@ -26,9 +26,9 @@ use uuid::Uuid;
 use super::registry::{self, OccurrenceRecord, RegistryEntry, STATE_CANDIDATE};
 use super::registry_decisions::{Decider, DecisionRecord, decision_node};
 use super::service::CatalogService;
-use crate::product::port::{
-    DeclarationFile, DeclarationSpec, GearDeclarations, PullRequestText, RepositoryTarget,
-};
+use studio_kit_ports::gears::{DeclarationSpec, GearWrites};
+use studio_kit_ports::product::{DeclarationFile, PullRequestText};
+use studio_kit_ports::project::RepositoryTarget;
 
 /// What a Declare it request says beyond the entry.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -208,7 +208,7 @@ impl CatalogService {
         name: &str,
         input: &DeclareInput,
         by: &Decider,
-        declarations: &dyn GearDeclarations,
+        declarations: &dyn GearWrites,
     ) -> Result<Declared, DeclareFailure> {
         let wanted = name.trim();
         let entry = self
@@ -247,8 +247,8 @@ impl CatalogService {
         // connection's token is readable -- or, in the organization's gear
         // repository, in the organization's own.
         let pctx = match occ.project_id {
-            Some(project_id) => registry::in_tenant(ctx, project_id)?,
-            None if occ.in_organization() => ctx.clone(),
+            Some(project_id) => registry::vouched(ctx, project_id)?,
+            None if occ.in_organization() => registry::vouched(ctx, ctx.subject_tenant_id())?,
             None => return Err(DeclareFailure::Refused(DeclareError::NoConnection)),
         };
         let target = RepositoryTarget {
@@ -348,7 +348,7 @@ impl CatalogService {
 /// or `gear.toml`.
 pub fn manifest_of(files: &[DeclarationFile]) -> String {
     let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-    crate::product::port::declaration_manifest(&paths).to_owned()
+    studio_kit_ports::gears::declaration_manifest(&paths).to_owned()
 }
 
 #[cfg(test)]

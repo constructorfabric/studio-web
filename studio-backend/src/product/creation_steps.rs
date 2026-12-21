@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
 
-use super::port::{GearScaffolds, NewGear, ProjectRepositories, RepositoryTarget, ScaffoldFailure};
+use super::port::{GearWrites, NewGear, ProjectRepositories, RepositoryTarget, ScaffoldFailure};
 use crate::organizations::port::{
     CreationStep, CreationStepRun, MadeRepo, Plan, StepDone, StepError, creation_retry as retry,
 };
@@ -125,9 +125,8 @@ impl CreationStepRun for ScaffoldStep {
             ));
         };
         let scaffolds = hub
-            .get::<dyn GearScaffolds>()
+            .get::<dyn GearWrites>()
             .map_err(|_| StepError::Fail("studio-product is not in this deployment".to_string()))?;
-        let ctx = org.acting().clone();
         let target = RepositoryTarget {
             tenant: repo.holder,
             connection_id: Some(repo.connection_id),
@@ -146,7 +145,7 @@ impl CreationStepRun for ScaffoldStep {
             open_pr: s.open_pr,
             ..NewGear::default()
         };
-        match scaffolds.scaffold_into(&ctx, &target, &gear).await {
+        match scaffolds.scaffold_into(org, &target, &gear).await {
             Ok(o) => Ok(StepDone::Line(match o.pr_url {
                 Some(pr) => format!("on {} ({pr})", o.branch),
                 None => format!("on {}", o.branch),

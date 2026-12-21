@@ -1,7 +1,7 @@
 //! A new gear's files, for whichever repository it is written into: a
 //! project's (`POST /projects/{id}/scaffold`) or the organization's gear
 //! repository (the catalogue's `POST /registry/scaffold`, through
-//! `port::GearScaffolds`). One generator, so the two cannot drift.
+//! `port::Writes`). One generator, so the two cannot drift.
 
 use super::gearbox::{Gearbox, Scope};
 use super::port::{NewGear, ScaffoldFailure};

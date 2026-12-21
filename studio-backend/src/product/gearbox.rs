@@ -3348,27 +3348,9 @@ struct ScopeView {
 
 /// A repository checked out under the engine's working directory: a root of
 /// the corpus, or a catalogue source whose files the component catalogue
-/// reads.
-#[derive(Clone)]
-pub struct CorpusSource {
-    /// `owner/repo@ref`, as a person reads it.
-    pub label: String,
-    /// Namespaces the checkout directory, so two sources never share one.
-    pub key: String,
-    pub repo: String,
-    pub url: String,
-    pub username: String,
-    /// Held in memory only, for the refresh fetch; never logged or returned.
-    pub token: String,
-    pub git_ref: String,
-    /// A project source's one checkout on this server
-    /// (`artifact_ingest::port::ProjectCheckout`). Set, the copy under the
-    /// engine's working directory is filled from it, at the commit its last
-    /// sync read, from the local disk alone: `url` and `token` then only name
-    /// the repository (and serve the IDE's corpus relay), and the provider is
-    /// never fetched for it here.
-    pub local: Option<PathBuf>,
-}
+/// reads. The ports' type (`studio_kit_ports::gears`), which another kit
+/// checks a repository out with through the engine.
+pub use studio_kit_ports::gears::CorpusSource;
 
 /// Bring `dir` to what `s` names: from its project checkout when it has one
 /// ([`CorpusSource::local`], local disk only), else fetched from its URL.

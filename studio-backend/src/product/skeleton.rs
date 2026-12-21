@@ -376,18 +376,6 @@ pub fn declaration(
     }]
 }
 
-/// The manifest file a declaration's files carry: `gear.gdl` or `gear.toml`.
-pub fn declaration_manifest(paths: &[&str]) -> &'static str {
-    if paths
-        .iter()
-        .any(|p| *p == "gear.gdl" || p.ends_with("/gear.gdl"))
-    {
-        "gear.gdl"
-    } else {
-        "gear.toml"
-    }
-}
-
 /// `gdl` with each `(key, value)` set as one of the gear's own arguments: a
 /// line `key = "..."` directly inside `gear(` is replaced, else the argument
 /// is added right after `gear(`. A description without a `gear(` call is
@@ -463,6 +451,7 @@ fn gdl_depth_change(line: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use studio_kit_ports::gears::declaration_manifest;
 
     #[test]
     fn a_declaration_is_a_manifest_beside_the_code_and_a_gdl_outside_src() {

@@ -7,10 +7,10 @@ use axum::response::IntoResponse;
 
 use super::*;
 use crate::components_catalog::registry::gear_repository_scope_refusal;
-use crate::product::port::{
-    DeclarationFile, GearScaffolds, NewGear, RepositoryTarget, ScaffoldFailure, ScaffoldOutcome,
-};
 use studio_kit_ports::catalog_graph::MemorySink;
+use studio_kit_ports::gears::{GearWrites, NewGear, ScaffoldFailure, ScaffoldOutcome};
+use studio_kit_ports::product::DeclarationFile;
+use studio_kit_ports::project::RepositoryTarget;
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const ADMIN: u128 = 7;
@@ -36,17 +36,18 @@ struct Scaffolds {
 }
 
 #[async_trait::async_trait]
-impl GearScaffolds for Scaffolds {
+impl GearWrites for Scaffolds {
     async fn scaffold_into(
         &self,
-        ctx: &SecurityContext,
+        ctx: &studio_kit_ports::reach::Reached,
         target: &RepositoryTarget,
         gear: &NewGear,
     ) -> Result<ScaffoldOutcome, ScaffoldFailure> {
-        self.asked
-            .lock()
-            .unwrap()
-            .push((ctx.subject_tenant_id(), target.clone(), gear.clone()));
+        self.asked.lock().unwrap().push((
+            ctx.acting().subject_tenant_id(),
+            target.clone(),
+            gear.clone(),
+        ));
         Ok(ScaffoldOutcome {
             branch: format!("scaffold/{}", gear.slug),
             commit_sha: if gear.dry_run {
@@ -75,7 +76,7 @@ fn rig() -> Rig {
         Arc::new(Authority(Uuid::from_u128(ADMIN))),
     );
     let scaffolds = Arc::new(Scaffolds::default());
-    hub.register::<dyn GearScaffolds>(scaffolds.clone());
+    hub.register::<dyn GearWrites>(scaffolds.clone());
     let service = Arc::new(CatalogService::new(
         Arc::new(MemorySink::default()),
         "k".to_string(),

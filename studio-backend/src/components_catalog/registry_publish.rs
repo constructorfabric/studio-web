@@ -13,7 +13,7 @@
 //! the platform's own parent directory for gears -- the one most of its
 //! catalogued gears live under, else `gears/` -- on the branch
 //! `contribute/<organization>/<name>`. The write goes through studio-product
-//! (`product::port::GearContributions`) with the platform source's
+//! (`studio_kit_ports::gears::GearWrites`) with the platform source's
 //! connection, acting in the root tenant (`registry::in_tenant`) -- and only
 //! when that source names the root's own connection. The gear's files are
 //! read through the organization's own connection, never one it inherits
@@ -42,7 +42,9 @@ use super::registry_decisions::{
     Action, DecideFailure, Decider, DecisionError, DecisionInput, DecisionRecord, transition,
 };
 use super::service::{CatalogService, RepoSource};
-use crate::product::port::{DeclarationFile, GearContributions, PullRequestText, RepositoryTarget};
+use studio_kit_ports::gears::GearWrites;
+use studio_kit_ports::product::{DeclarationFile, PullRequestText};
+use studio_kit_ports::project::RepositoryTarget;
 
 /// The most files a contribution carries.
 pub const MAX_FILES: usize = 200;
@@ -660,7 +662,7 @@ impl CatalogService {
             return Ok((source, None, Vec::new()));
         }
         let counts = match self.gearbox.get() {
-            Some(gearbox) => match gearbox.catalogue_json(None).await {
+            Some(gearbox) => match gearbox.catalogue_json().await {
                 Ok((raw, _)) => gears_in_category(&raw, category),
                 Err(_) => BTreeMap::new(),
             },
@@ -728,12 +730,19 @@ impl CatalogService {
         input: &DecisionInput,
         by: &Decider,
         files: &dyn OccurrenceFiles,
-        contributions: &dyn GearContributions,
+        contributions: &dyn GearWrites,
     ) -> Result<(RegistryEntry, Vec<DecisionRecord>), PublishFailure> {
         let (entry, plan) = self.plan_publish(ctx, name, input, files).await?;
         let pctx = platform_ctx(ctx)?;
+        let platform = registry::vouched(&pctx, pctx.subject_tenant_id())?;
         let written = contributions
-            .contribute(&pctx, &plan.target, &plan.branch, &plan.files, &plan.text)
+            .contribute(
+                &platform,
+                &plan.target,
+                &plan.branch,
+                &plan.files,
+                &plan.text,
+            )
             .await?;
         let org = ctx.subject_tenant_id();
         tracing::info!(organization_id = %org, entry = %entry.entry.name, repo = %plan.target.repo, branch = %written.branch, pr = ?written.pr_url, files = plan.files.len(), "components-catalog: registry: a gear was contributed to the platform");

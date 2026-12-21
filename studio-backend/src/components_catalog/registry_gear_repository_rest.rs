@@ -11,7 +11,7 @@
 //! - `POST /registry/gear-repository/create` -- a new repository through the
 //!   connection, set as the gear repository.
 //! - `POST /registry/scaffold` -- a new gear into it, through studio-product
-//!   (`product::port::GearScaffolds`). The registry finds it once merged.
+//!   (`studio_kit_ports::gears::GearWrites`). The registry finds it once merged.
 
 use super::*;
 use crate::components_catalog::registry::{
@@ -216,9 +216,9 @@ impl Catalog {
 
     /// "Create a gear"'s writer, studio-product's: a 503 in an assembly
     /// without it.
-    fn scaffolds(&self) -> ApiResult<Arc<dyn crate::product::port::GearScaffolds>> {
+    fn scaffolds(&self) -> ApiResult<Arc<dyn studio_kit_ports::gears::GearWrites>> {
         self.hub
-            .get::<dyn crate::product::port::GearScaffolds>()
+            .get::<dyn studio_kit_ports::gears::GearWrites>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
@@ -335,8 +335,8 @@ async fn create_gear_repository(
 fn new_gear_of(
     body: RegistryScaffoldRequest,
     organization: String,
-) -> crate::product::port::NewGear {
-    crate::product::port::NewGear {
+) -> studio_kit_ports::gears::NewGear {
+    studio_kit_ports::gears::NewGear {
         slug: body.slug,
         app_title: body
             .app_title
@@ -359,8 +359,10 @@ fn new_gear_of(
 }
 
 /// Where a scaffold into the organization's gear repository goes.
-pub(crate) fn scaffold_target(repo: &GearRepository) -> crate::product::port::RepositoryTarget {
-    crate::product::port::RepositoryTarget {
+pub(crate) fn scaffold_target(
+    repo: &GearRepository,
+) -> studio_kit_ports::project::RepositoryTarget {
+    studio_kit_ports::project::RepositoryTarget {
         tenant: repo.tenant,
         connection_id: Some(repo.connection_id),
         repo: repo.repo.clone(),
@@ -402,16 +404,20 @@ async fn scaffold_organization_gear(
         .await;
     let gear = new_gear_of(body, organization);
     let dry_run = gear.dry_run;
+    // The organization's gear repository, written as the caller acting in
+    // the organization, on the core's word (ADR-0079 Amendment 3).
+    let organization = crate::components_catalog::registry::vouched(&ctx, ctx.subject_tenant_id())
+        .map_err(internal)?;
     let done = scaffolds
-        .scaffold_into(&ctx, &scaffold_target(&repo), &gear)
+        .scaffold_into(&organization, &scaffold_target(&repo), &gear)
         .await
         .map_err(|e| match e {
-            crate::product::port::ScaffoldFailure::Invalid(msg) => {
+            studio_kit_ports::gears::ScaffoldFailure::Invalid(msg) => {
                 StudioComponentsCatalogError::invalid_argument()
                     .with_constraint(msg)
                     .create()
             }
-            crate::product::port::ScaffoldFailure::Failed(e) => internal(e),
+            studio_kit_ports::gears::ScaffoldFailure::Failed(e) => internal(e),
         })?;
     if !dry_run {
         tracing::info!(organization_id = %ctx.subject_tenant_id(), repo = %repo.repo, branch = %done.branch, pr = ?done.pr_url, "components-catalog: a gear was scaffolded into the organization's gear repository");

@@ -417,9 +417,9 @@ pub struct CatalogService {
     /// The Gearbox engine, when previews are configured: a sync writes what it
     /// knows about each gear into the gear's profile. Set once, after
     /// construction, because the engine is configured separately.
-    pub(super) gearbox: std::sync::OnceLock<Arc<crate::product::sdk::Gearbox>>,
+    pub(super) gearbox: std::sync::OnceLock<Arc<dyn studio_kit_ports::gears::GearEngine>>,
     /// A project's gear repository, which `studio-product` keeps.
-    pub(super) products: std::sync::OnceLock<crate::product::port::Products>,
+    pub(super) products: std::sync::OnceLock<Arc<toolkit::client_hub::ClientHub>>,
     /// Reads a project's own sources, for a project with no gear repository.
     pub(super) account_management:
         std::sync::OnceLock<Arc<dyn account_management_sdk::AccountManagementClient>>,
@@ -501,12 +501,23 @@ impl CatalogService {
         Changed(Arc::clone(&self.generation))
     }
 
-    pub fn set_gearbox(&self, gearbox: Arc<crate::product::sdk::Gearbox>) {
+    pub fn set_gearbox(&self, gearbox: Arc<dyn studio_kit_ports::gears::GearEngine>) {
         let _ = self.gearbox.set(gearbox);
     }
 
-    pub fn set_products(&self, products: crate::product::port::Products) {
+    pub fn set_products(&self, products: Arc<toolkit::client_hub::ClientHub>) {
         let _ = self.products.set(products);
+    }
+
+    /// A project's gear repository and picks, from the kit that keeps its
+    /// product (`studio_kit_ports::gears::ProjectGears`, a contract between
+    /// kits): `None` without it, or before it started.
+    pub(super) fn project_products(
+        &self,
+    ) -> Option<Arc<dyn studio_kit_ports::gears::ProjectGears>> {
+        self.products
+            .get()
+            .and_then(|hub| hub.get::<dyn studio_kit_ports::gears::ProjectGears>().ok())
     }
 
     pub fn set_hub(&self, hub: Arc<toolkit::client_hub::ClientHub>) {
@@ -612,7 +623,7 @@ impl CatalogService {
         &self,
         ctx: &SecurityContext,
         source: &RepoSource,
-    ) -> Option<crate::product::sdk::CorpusSource> {
+    ) -> Option<studio_kit_ports::gears::CorpusSource> {
         let connectors = self.connector_service()?;
         let repo = super::repo_enrich::open_or_public(
             &connectors,
@@ -630,7 +641,7 @@ impl CatalogService {
             "" => "main".to_string(),
             r => r.to_string(),
         };
-        Some(crate::product::sdk::CorpusSource {
+        Some(studio_kit_ports::gears::CorpusSource {
             label: format!("{}@{git_ref}", source.repo),
             key: format!("catalogue-{id}"),
             repo: source.repo.clone(),
@@ -651,7 +662,7 @@ impl CatalogService {
     async fn gearbox_facts(&self, progress: &SyncReporter) -> Option<BTreeMap<String, Value>> {
         let gearbox = self.gearbox.get()?;
         progress.set("asking the Gearbox engine about the gears…");
-        match gearbox.facts(None).await {
+        match gearbox.facts().await {
             Ok((corpus, facts)) => {
                 tracing::info!(corpus = %corpus, gears = facts.len(), "components-catalog: Gearbox facts");
                 Some(facts)
@@ -2221,7 +2232,7 @@ impl CatalogService {
         ctx: &SecurityContext,
         project_id: &str,
     ) -> anyhow::Result<Vec<ProjectRepo>> {
-        let gear_repo = match self.products.get().and_then(|p| p.get()) {
+        let gear_repo = match self.project_products() {
             Some(products) => products.gear_repo(ctx, project_id).await?,
             None => None,
         };

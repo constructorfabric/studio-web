@@ -25,7 +25,7 @@
 //!
 //! The rules (where each file goes, the manifest, the project's edits) are
 //! pure functions; reading and writing go through `OccurrenceFiles`,
-//! [`ExtractionRepos`] and studio-product's `GearContributions`, so the
+//! [`ExtractionRepos`] and the `GearWrites` contract (studio-product's), so the
 //! whole of it is tested without a provider.
 
 use std::collections::BTreeMap;
@@ -44,7 +44,9 @@ use super::registry_publish::{
 };
 use super::registry_readiness::{self, Dependency, OUTSIDE_BUDGET, Unit};
 use super::service::CatalogService;
-use crate::product::port::{DeclarationFile, GearContributions, PullRequestText, RepositoryTarget};
+use studio_kit_ports::gears::GearWrites;
+use studio_kit_ports::product::{DeclarationFile, PullRequestText};
+use studio_kit_ports::project::RepositoryTarget;
 
 /// The version a gear is extracted at.
 pub const FIRST_VERSION: &str = "0.1.0";
@@ -857,13 +859,14 @@ impl CatalogService {
         by: &Decider,
         files: &dyn OccurrenceFiles,
         repos: &dyn ExtractionRepos,
-        contributions: &dyn GearContributions,
+        contributions: &dyn GearWrites,
     ) -> Result<(RegistryEntry, Vec<DecisionRecord>), ExtractFailure> {
         let (entry, mut plan) = self.plan_extract(ctx, name, by, files, repos).await?;
         // The gear repository is the organization's, written as it.
+        let organization = registry::vouched(ctx, ctx.subject_tenant_id())?;
         let gear = contributions
             .contribute(
-                ctx,
+                &organization,
                 &plan.gear_target,
                 &plan.extraction.gear_branch,
                 &plan.gear_files,
@@ -873,8 +876,8 @@ impl CatalogService {
         plan.extraction.gear_pr_url = gear.pr_url;
         // The project's, through its own connection, acting in its tenant.
         let octx = match plan.source_tenant {
-            Some(project) => registry::in_tenant(ctx, project)?,
-            None => ctx.clone(),
+            Some(project) => registry::vouched(ctx, project)?,
+            None => organization.clone(),
         };
         let organization = self.organization_name(ctx, ctx.subject_tenant_id()).await;
         let (_, source_text) =
@@ -912,7 +915,7 @@ impl CatalogService {
         input: &DecisionInput,
         by: &Decider,
         repos: &dyn ExtractionRepos,
-        contributions: &dyn GearContributions,
+        contributions: &dyn GearWrites,
     ) -> Result<(RegistryEntry, Vec<DecisionRecord>), ExtractFailure> {
         let wanted = name.trim();
         let Some(entry) = self.registry_entry(ctx, wanted).await? else {
@@ -992,7 +995,10 @@ impl CatalogService {
                 what: missing.join("; "),
             }));
         }
-        let sha = contributions.tag(ctx, &gear_target, &x.tag).await?;
+        let organization = registry::vouched(ctx, ctx.subject_tenant_id())?;
+        let sha = contributions
+            .tag(&organization, &gear_target, &x.tag)
+            .await?;
         x.completed_at = Some(registry::now());
         x.tagged_commit = Some(sha);
         let mut decided = input.clone();

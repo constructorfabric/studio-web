@@ -252,11 +252,15 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         // repositories (ADR-0046) -- which an organization's sync never
         // changes. Every gear's `init` has run by now, so it is published if it
         // is configured at all.
-        let gearbox = crate::product::port::engine(&ctx.client_hub());
+        // A contract between kits (`studio_kit_ports::gears`): none without
+        // the kit that runs the engine.
+        let gearbox = studio_kit_ports::gears::engine(&ctx.client_hub());
         if let Some(g) = &gearbox {
             service.set_gearbox(Arc::clone(g));
         }
-        service.set_products(crate::product::port::Products::new(ctx.client_hub()));
+        // A project's gear repository and picks, asked of the kit that keeps
+        // its product when used (`studio_kit_ports::gears::ProjectGears`).
+        service.set_products(ctx.client_hub());
         // A project without a gear repository is compared against its own
         // sources, which only its config names. The same client answers
         // whether a caller reaches the organization a request names.
@@ -289,12 +293,18 @@ impl RestApiCapability for StudioComponentsCatalogGear {
                 Arc::clone(&service),
                 ctx.client_hub(),
             )));
+        // Its gear repository, as another kit writes a new gear into it (the
+        // product kit's "Create a gear", `studio_kit_ports::gears`).
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::gears::OrganizationGearRepository>(Arc::new(
+                port::CatalogRegistry::new(Arc::clone(&service), ctx.client_hub()),
+            ));
 
         let _ = self.service.set(service.clone());
         let router = rest::register_routes(router, openapi, service, ctx.client_hub(), gearbox);
         // The engine reads the platform's gear repositories, listed on the way
         // into a route that may run it (ADR-0046).
-        let router = crate::product::port::with_gear_roots(router, &ctx.client_hub());
+        let router = studio_kit_ports::gears::with_gear_roots(router, &ctx.client_hub());
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
         let router = crate::kit_registry::port::with_claimed_routes(

@@ -96,7 +96,6 @@ mod project_roots;
 mod rest;
 mod save_guard;
 mod scaffold;
-pub mod sdk;
 mod service;
 mod skeleton;
 pub mod sources_lock;
@@ -226,6 +225,14 @@ impl Gear for StudioProductGear {
             let engine = Arc::new(gearbox::Gearbox::new(cfg));
             ctx.client_hub()
                 .register::<gearbox::Gearbox>(Arc::clone(&engine));
+            // The same engine, as another kit reads it (the catalogue's,
+            // `studio_kit_ports::gears`).
+            ctx.client_hub()
+                .register::<dyn studio_kit_ports::gears::GearEngine>(Arc::new(port::Engine::new(
+                    Arc::clone(&engine),
+                    ctx.client_hub(),
+                ))
+                    as Arc<dyn studio_kit_ports::gears::GearEngine>);
             // Read the platform's gear repositories, check them out and run the
             // engine once at start -- in the background, so readiness does not
             // wait -- and the first preview or components reference does not
@@ -307,24 +314,19 @@ impl RestApiCapability for StudioProductGear {
             .register::<dyn port::ProjectFiles>(
                 Arc::new(port::Files::new(Arc::clone(&service))) as Arc<dyn port::ProjectFiles>
             );
+        // A project's gears and the gears written for it, as another kit asks
+        // (the catalogue's registry: Declare it, ADR-0041 P3; Publish, a gear
+        // given to the platform's gear repository, ADR-0042 §4; "Create a
+        // gear" into the organization's gear repository, ADR-0042 §2).
         ctx.client_hub()
-            .register::<dyn port::GearDeclarations>(Arc::new(port::Declarations::new(
+            .register::<dyn studio_kit_ports::gears::ProjectGears>(
+                Arc::clone(&service) as Arc<dyn studio_kit_ports::gears::ProjectGears>
+            );
+        ctx.client_hub()
+            .register::<dyn port::GearWrites>(Arc::new(port::Writes::new(
                 Arc::clone(&service),
                 ctx.client_hub(),
-            ))
-                as Arc<dyn port::GearDeclarations>);
-        // Publish: a gear given to the platform's gear repository (ADR-0042 §4).
-        ctx.client_hub().register::<dyn port::GearContributions>(
-            Arc::new(port::Contributions::new(Arc::clone(&service)))
-                as Arc<dyn port::GearContributions>,
-        );
-        // "Create a gear" into the organization's gear repository, which the
-        // catalogue's registry keeps (ADR-0042 §2).
-        ctx.client_hub()
-            .register::<dyn port::GearScaffolds>(Arc::new(port::Scaffolds::new(
-                Arc::clone(&service),
-                ctx.client_hub(),
-            )) as Arc<dyn port::GearScaffolds>);
+            )) as Arc<dyn port::GearWrites>);
 
         // A project's repository, made or attached by its creation run
         // (studio-organizations, `organizations.project_create`).

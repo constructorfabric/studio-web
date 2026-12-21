@@ -941,32 +941,36 @@ async fn organization_gear_repo(
     product: &Product,
     project_id: Uuid,
 ) -> Option<(SecurityContext, super::port::RepositoryTarget)> {
+    // Where the organization's new gears go: a contract between kits
+    // (`studio_kit_ports::gears`), answered by the kit that keeps the
+    // registry; none without it.
     let registry = product
         .hub
-        .get::<dyn crate::components_catalog::port::Registry>()
+        .get::<dyn studio_kit_ports::gears::OrganizationGearRepository>()
         .ok()?;
-    let org = product
-        .service
-        .organization_of_project(ctx, project_id)
-        .await
-        .unwrap_or_else(|| ctx.subject_tenant_id());
-    let repo = match registry.gear_repository(ctx, org).await {
-        Ok(repo) => repo?,
+    // The project's organization, on the core's proof that the caller
+    // reaches it (ADR-0079 Amendment 3).
+    let organization = match studio_kit_ports::reach::reach_organization_of(
+        &product.hub,
+        ctx,
+        project_id,
+    )
+    .await
+    {
+        Ok(reached) => reached,
         Err(e) => {
-            tracing::warn!(organization_id = %org, error = %format!("{e:#}"), "studio-product: the organization's gear repository could not be read");
+            tracing::warn!(project_id = %project_id, error = %e, "studio-product: the project's organization is not reached; no organization gear repository");
             return None;
         }
     };
-    let octx = crate::org_scope::acting_in(ctx, org).ok()?;
-    Some((
-        octx,
-        super::port::RepositoryTarget {
-            tenant: repo.tenant,
-            connection_id: Some(repo.connection_id),
-            repo: repo.repo,
-            base_branch: repo.branch,
-        },
-    ))
+    let repo = match registry.gear_repository(&organization).await {
+        Ok(repo) => repo?,
+        Err(e) => {
+            tracing::warn!(organization_id = %organization.tenant(), error = %format!("{e:#}"), "studio-product: the organization's gear repository could not be read");
+            return None;
+        }
+    };
+    Some((organization.acting().clone(), repo.target()))
 }
 
 /// The request's gear, in the port's terms.

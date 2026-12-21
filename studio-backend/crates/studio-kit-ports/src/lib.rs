@@ -222,6 +222,7 @@ pub mod derived;
 pub mod documents;
 pub mod events;
 pub mod gate;
+pub mod gears;
 pub mod git;
 pub mod git_checkout;
 pub mod git_host;

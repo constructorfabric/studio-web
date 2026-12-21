@@ -524,7 +524,7 @@ impl ProductService {
     async fn open_target(
         &self,
         ctx: &SecurityContext,
-        target: &crate::product::port::RepositoryTarget,
+        target: &studio_kit_ports::project::RepositoryTarget,
         git_ref: Option<&str>,
     ) -> anyhow::Result<Repository> {
         let connectors = self

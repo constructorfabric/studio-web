@@ -32,8 +32,8 @@ This README is what you need to work in the directory.
 - The Gearbox engine (gear facts from `gear.gdl`, the corpus checkout, the
   engine catalogue for the reference, completion) and a project's gear
   repository (for its code dependencies) are read through
-  `product::port` (`engine`, `Products`) and `product::sdk`, never the
-  other way round.
+  `studio_kit_ports::gears` (`engine`, `ProjectGears`), contracts between kits
+  that studio-product answers, never the other way round.
 - [`port.rs`](port.rs) answers what the Reports kit's crate
   ([`kits/org-reports/backend`](../../../kits/org-reports/backend)) reads the
   roadmap through (`RoadmapCatalog`, the ports' `roadmap`) and what the Spec
@@ -108,7 +108,7 @@ This README is what you need to work in the directory.
   fingerprint changed ([`registry_candidates_tests.rs`](registry_candidates_tests.rs),
   [`candidates_tests.rs`](candidates_tests.rs)). Declare it is
   [`registry_declare.rs`](registry_declare.rs): `POST /registry/{name}/declare`
-  asks studio-product's `product::port::GearDeclarations` for the files and the
+  asks the `studio_kit_ports::gears::GearWrites` contract (studio-product's) for the files and the
   pull request, in the project's tenant, and records a `declare` decision.
 - The fingerprint ([`project_gears.rs`](project_gears.rs) `fingerprint`) is a
   uuid5 of the files read and `DISCOVERY_VERSION`, because it is stored: move

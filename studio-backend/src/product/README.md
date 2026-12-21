@@ -34,11 +34,14 @@ This README is what you need to work in the directory.
   `/studio-components-catalog/v1/gearbox/` (`catalogue` and the two corpus
   relay routes) are registered here too, deprecated, for IDEs and desktop
   clones from before the move: `register_legacy_routes` in [`rest.rs`](rest.rs).
-- [`port.rs`](port.rs) is what [`../components_catalog`](../components_catalog)
-  reads through: `engine(hub)`, the Gearbox engine published at `init`, and
-  `ProjectProducts` / `Products`, a project's gear repository.
-  [`sdk.rs`](sdk.rs) names the engine's types. Nothing here reads the
-  catalogue.
+- [`port.rs`](port.rs) answers the contracts between kits another kit reads
+  gears through (`studio_kit_ports::gears`, ADR-0079 Amendment 4): the
+  Gearbox engine published at `init` (`GearEngine`), a project's gear
+  repository and picks (`ProjectGears`) and the gear writes (`GearWrites`:
+  Declare it, Create a gear, Publish, a tag), which
+  [`../components_catalog`](../components_catalog) asks for. The catalogue's
+  answer this gear reads, an organization's gear repository, is the same
+  port's `OrganizationGearRepository`; no kit's crate names the other's.
 - An organization's plain explanations of gears (`/gear-explanations`) are
   one account-management metadata row on the organization,
   `cf.studio.product.gear_explanations.v1~`, declared in every

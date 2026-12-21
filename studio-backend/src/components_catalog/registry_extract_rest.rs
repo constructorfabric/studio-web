@@ -3,7 +3,7 @@
 //! permission check (an organization administrator's).
 //!
 //! - `extract` opens the gear repository's pull request and the project's,
-//!   through studio-product (`product::port::GearContributions`), and records
+//!   through studio-product (`studio_kit_ports::gears::GearWrites`), and records
 //!   the decision; `dry_run` answers `extract_preview` and writes nothing.
 //! - `complete_extraction` checks both are merged, tags the gear
 //!   repository's tip `<gear>/v0.1.0`, and moves the entry to `extracted`.

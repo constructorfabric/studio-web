@@ -14,8 +14,8 @@ use crate::components_catalog::registry::{
     plan,
 };
 use crate::components_catalog::registry_decisions::apply;
-use crate::product::port::DeclarationWritten;
 use studio_kit_ports::catalog_graph::MemorySink;
+use studio_kit_ports::product::DeclarationWritten;
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const P1: Uuid = Uuid::from_u128(0x101);
@@ -138,10 +138,10 @@ struct Writer {
 }
 
 #[async_trait]
-impl GearContributions for Writer {
+impl GearWrites for Writer {
     async fn contribute(
         &self,
-        ctx: &SecurityContext,
+        ctx: &studio_kit_ports::reach::Reached,
         target: &RepositoryTarget,
         branch: &str,
         files: &[DeclarationFile],
@@ -153,7 +153,7 @@ impl GearContributions for Writer {
 
     async fn contribute_changes(
         &self,
-        ctx: &SecurityContext,
+        ctx: &studio_kit_ports::reach::Reached,
         target: &RepositoryTarget,
         branch: &str,
         files: &[DeclarationFile],
@@ -162,7 +162,7 @@ impl GearContributions for Writer {
     ) -> anyhow::Result<DeclarationWritten> {
         let mut writes = self.writes.lock().unwrap();
         writes.push(Write {
-            tenant: ctx.subject_tenant_id(),
+            tenant: ctx.acting().subject_tenant_id(),
             target: target.clone(),
             branch: branch.to_owned(),
             files: files.to_vec(),
@@ -182,12 +182,12 @@ impl GearContributions for Writer {
 
     async fn tag(
         &self,
-        ctx: &SecurityContext,
+        ctx: &studio_kit_ports::reach::Reached,
         target: &RepositoryTarget,
         tag: &str,
     ) -> anyhow::Result<String> {
         self.tags.lock().unwrap().push((
-            ctx.subject_tenant_id(),
+            ctx.acting().subject_tenant_id(),
             target.repo.clone(),
             tag.to_owned(),
         ));

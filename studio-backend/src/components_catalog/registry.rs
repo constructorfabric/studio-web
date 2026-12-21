@@ -1595,6 +1595,19 @@ pub struct RepoWalk {
     pub hint: Option<String>,
 }
 
+/// [`in_tenant`] as the core's proof (ADR-0079 Amendment 3), for a write a
+/// contract between kits makes there (`studio_kit_ports::gears::GearWrites`):
+/// the core's word for what the catalogue's own checks have shown, as it
+/// acted on before. The catalogue's move to a kit's crate takes it from
+/// `studio_kit_ports::reach` instead.
+pub fn vouched(
+    base: &SecurityContext,
+    tenant: Uuid,
+) -> anyhow::Result<studio_kit_ports::reach::Reached> {
+    studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), base, tenant)
+        .map_err(|e| anyhow!("cannot act in tenant {tenant}: {e}"))
+}
+
 /// `base` acting in `tenant`: the same subject, kind, scopes and bearer, with
 /// the tenant a project's credentials are readable from.
 pub fn in_tenant(base: &SecurityContext, tenant: Uuid) -> anyhow::Result<SecurityContext> {
@@ -2368,7 +2381,7 @@ impl CatalogService {
                     .or_insert_with(|| p.project_name.clone());
             }
         }
-        let products = self.products.get().and_then(|p| p.get());
+        let products = self.project_products();
         let total = in_scope.len();
         let mut statuses: Vec<ProjectWalk> = Vec::with_capacity(total);
         // Components still recorded per (project, repository): what an

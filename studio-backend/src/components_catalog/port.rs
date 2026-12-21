@@ -142,7 +142,7 @@ type ComponentSet = Arc<(Vec<Value>, Map<String, Value>)>;
 /// The catalogue's answer to [`ComponentCatalog`].
 pub struct CatalogComponents {
     service: Arc<CatalogService>,
-    gearbox: Option<Arc<crate::product::sdk::Gearbox>>,
+    gearbox: Option<Arc<dyn studio_kit_ports::gears::GearEngine>>,
     /// The components and profiles per tenant. The plan, the findings and
     /// the conformance check each read them, and each read is four graph
     /// walks; a mapping screen asks for all three at once.
@@ -158,7 +158,7 @@ const COMPONENTS_TTL: std::time::Duration = std::time::Duration::from_secs(30);
 impl CatalogComponents {
     pub fn new(
         service: Arc<CatalogService>,
-        gearbox: Option<Arc<crate::product::sdk::Gearbox>>,
+        gearbox: Option<Arc<dyn studio_kit_ports::gears::GearEngine>>,
     ) -> Self {
         Self {
             service,
@@ -241,21 +241,7 @@ impl ComponentCatalog for CatalogComponents {
         gears: &[String],
     ) -> Option<anyhow::Result<Vec<EngineChange>>> {
         let gearbox = self.gearbox.as_ref()?;
-        Some(
-            gearbox
-                .complete(None, gears, &crate::product::sdk::GearConfig::new())
-                .await
-                .map(|done| {
-                    done.changes
-                        .into_iter()
-                        .map(|c| EngineChange {
-                            gear: c.gear,
-                            added: c.added,
-                            reason: c.reason,
-                        })
-                        .collect()
-                }),
-        )
+        Some(gearbox.complete(gears).await)
     }
 
     async fn registry_gears(
@@ -345,21 +331,7 @@ pub trait Registry: Send + Sync {
         org: Uuid,
         project_ids: &[Uuid],
     ) -> anyhow::Result<Uuid>;
-
-    /// The organization `org`'s gear repository (ADR-0042 §2), when it set
-    /// one: where "Create a gear" writes for a project without a gear
-    /// repository of its own. The caller has already shown that `ctx`
-    /// reaches `org`.
-    async fn gear_repository(
-        &self,
-        ctx: &SecurityContext,
-        org: Uuid,
-    ) -> anyhow::Result<Option<GearRepository>>;
 }
-
-/// The organization's gear repository: the connection's tenant, the
-/// connection, `owner/name` and the branch new gears go back to.
-pub use super::registry::GearRepository;
 
 /// The catalogue's answer to [`Registry`].
 pub struct CatalogRegistry {
@@ -406,18 +378,27 @@ impl Registry for CatalogRegistry {
         )
         .await
     }
+}
 
+/// The catalogue's answer to the contract between kits
+/// ([`studio_kit_ports::gears::OrganizationGearRepository`]): the
+/// organization's gear repository, read as the core's proof acts there.
+#[async_trait]
+impl studio_kit_ports::gears::OrganizationGearRepository for CatalogRegistry {
     async fn gear_repository(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
-    ) -> anyhow::Result<Option<GearRepository>> {
-        if org == ctx.subject_tenant_id() {
-            return self.service.gear_repository(ctx).await;
-        }
-        let acting = crate::org_scope::acting_in(ctx, org)
-            .map_err(|e| anyhow::anyhow!("acting in organization {org}: {e}"))?;
-        self.service.gear_repository(&acting).await
+        organization: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<Option<studio_kit_ports::gears::OrganizationGearRepo>> {
+        Ok(self
+            .service
+            .gear_repository(organization.acting())
+            .await?
+            .map(|r| studio_kit_ports::gears::OrganizationGearRepo {
+                tenant: r.tenant,
+                connection_id: r.connection_id,
+                repo: r.repo,
+                branch: r.branch,
+            }))
     }
 }
 

@@ -1,16 +1,14 @@
 //! What another gear asks studio-product for, through the ClientHub.
 //!
-//! - [`ProjectProducts`]: a project's records. The catalogue reads a
-//!   project's gear repository through it to say what the project's code
-//!   depends on.
-//! - [`engine`]: the Gearbox engine, when this deployment configures one. The
-//!   catalogue asks it what each gear's `gear.gdl` says and checks the gears
-//!   repository out with it, so the catalogue and the previews read one
-//!   corpus.
-//! - [`GearDeclarations`]: Declare it (ADR-0041 P3) -- the manifest that
-//!   makes existing code a gear, written on a branch with a pull request.
-//! - [`GearContributions`]: Publish (ADR-0042 §4) -- a gear's files written
-//!   into the platform's gear repository, with a pull request.
+//! - [`ProjectProducts`]: a project's records, which the core reads (a
+//!   project's status, a build's description).
+//! - The contracts another kit reads gears through (`studio_kit_ports::gears`,
+//!   ADR-0079 Amendment 4): [`Engine`], the Gearbox engine over the
+//!   platform's corpus, which the catalogue asks what each gear's `gear.gdl`
+//!   says and checks repositories out with, so the catalogue and the
+//!   previews read one corpus; [`ProjectGears`], a project's gear repository
+//!   and picks; [`Writes`], a gear declared (ADR-0041 P3), scaffolded
+//!   (ADR-0042 §2) or contributed (ADR-0042 §4), with a pull request.
 //!
 //! All are resolved when used, so a consumer does not depend on the order
 //! gears start in.
@@ -25,10 +23,12 @@ use uuid::Uuid;
 
 /// Each gear's `config` in a description, as JSON, by gear or plugin id.
 pub use super::description_edit::gear_configs;
-use super::gearbox::Gearbox;
+use super::gearbox::{CorpusSource, Gearbox};
 /// The commits a build takes for each source a description uses (ADR-0060
 /// §3): studio-environments resolves them before it queues a build.
 pub use super::sources_lock::build_refs;
+use studio_kit_ports::catalogue::EngineChange;
+use studio_kit_ports::gears::{GearEngine, ProjectGears};
 
 #[async_trait]
 pub trait ProjectProducts: Send + Sync + 'static {
@@ -265,24 +265,6 @@ mod saved_tests {
     }
 }
 
-/// [`ProjectProducts`], resolved from the ClientHub when used.
-#[derive(Clone)]
-pub struct Products {
-    hub: Arc<ClientHub>,
-}
-
-impl Products {
-    pub fn new(hub: Arc<ClientHub>) -> Self {
-        Self { hub }
-    }
-
-    /// `None` before studio-product has published it, or in an assembly
-    /// without it.
-    pub fn get(&self) -> Option<Arc<dyn ProjectProducts>> {
-        self.hub.get::<dyn ProjectProducts>().ok()
-    }
-}
-
 /// The Gearbox engine studio-product published at `init`. `None` when
 /// `STUDIO_GEARBOX_WORKDIR` is not set, or in an assembly without the gear.
 pub fn engine(hub: &ClientHub) -> Option<Arc<Gearbox>> {
@@ -324,23 +306,95 @@ pub fn with_gear_roots(router: axum::Router, hub: &Arc<ClientHub>) -> axum::Rout
     ))
 }
 
-// ── Declare it (ADR-0041 P3) ──────────────────────────────────────────────────
-
-/// Existing code to declare a gear: where its manifest goes and what it says.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DeclarationSpec {
-    /// The gear's name, kebab-case: the engine's id for its `gear.gdl`.
-    pub name: String,
-    /// The directory the manifest is written into: the module's or crate's.
-    pub dir: String,
-    pub description: String,
-    pub category: Option<String>,
-    pub capabilities: Vec<String>,
-    pub plugin: bool,
+/// studio-product's [`GearEngine`]: the Gearbox engine over the platform's
+/// corpus, as another kit reads it (`studio_kit_ports::gears`).
+pub struct Engine {
+    gearbox: Arc<Gearbox>,
+    hub: Arc<ClientHub>,
 }
 
-/// Which manifest a declaration's paths write: `gear.gdl` or `gear.toml`.
-pub use super::skeleton::declaration_manifest;
+impl Engine {
+    pub(super) fn new(gearbox: Arc<Gearbox>, hub: Arc<ClientHub>) -> Self {
+        Self { gearbox, hub }
+    }
+}
+
+#[async_trait]
+impl GearEngine for Engine {
+    fn workdir(&self) -> std::path::PathBuf {
+        self.gearbox.workdir().to_path_buf()
+    }
+
+    fn corpus_label(&self) -> String {
+        self.gearbox.corpus_label(None)
+    }
+
+    async fn catalogue_json(&self) -> anyhow::Result<(Arc<Value>, Option<String>)> {
+        self.gearbox.catalogue_json(None).await
+    }
+
+    async fn facts(&self) -> anyhow::Result<(String, std::collections::BTreeMap<String, Value>)> {
+        self.gearbox.facts(None).await
+    }
+
+    async fn complete(&self, gears: &[String]) -> anyhow::Result<Vec<EngineChange>> {
+        let done = self
+            .gearbox
+            .complete(None, gears, &super::gearbox::GearConfig::new())
+            .await?;
+        Ok(done
+            .changes
+            .into_iter()
+            .map(|c| EngineChange {
+                gear: c.gear,
+                added: c.added,
+                reason: c.reason,
+            })
+            .collect())
+    }
+
+    async fn checkout(&self, source: &CorpusSource) -> anyhow::Result<std::path::PathBuf> {
+        self.gearbox.checkout(source).await
+    }
+
+    fn checkout_as_is(&self, source: &CorpusSource) -> Option<std::path::PathBuf> {
+        self.gearbox.checkout_as_is(source)
+    }
+
+    fn with_gear_roots(&self, router: axum::Router) -> axum::Router {
+        with_gear_roots(router, &self.hub)
+    }
+}
+
+/// studio-product's [`ProjectGears`]: a project's records, as another kit
+/// reads them (`studio_kit_ports::gears`).
+#[async_trait]
+impl ProjectGears for super::service::ProductService {
+    async fn gear_repo(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<Option<Value>> {
+        ProjectProducts::gear_repo(self, ctx, project_id).await
+    }
+
+    async fn product_gears(
+        &self,
+        ctx: &SecurityContext,
+        project_id: &str,
+    ) -> anyhow::Result<Option<Vec<String>>> {
+        ProjectProducts::product_gears(self, ctx, project_id).await
+    }
+}
+
+// ── Declare it (ADR-0041 P3), Create a gear, Publish ─────────────────────────
+
+/// Existing code to declare a gear, a new gear to scaffold, what a scaffold
+/// wrote and why it did not: the ports' types (`studio_kit_ports::gears`), the
+/// contract another kit writes a gear through.
+pub use studio_kit_ports::gears::{
+    DeclarationSpec, GearWrites, NewGear, ScaffoldFailure, ScaffoldOutcome,
+};
 
 /// One file a declaration writes, the words of its commit and pull request,
 /// and where it landed: the ports' types (`studio_kit_ports::product`), which
@@ -349,33 +403,8 @@ pub use studio_kit_ports::product::{DeclarationFile, DeclarationWritten, PullReq
 
 /// The repository a declaration is written into, through which connection,
 /// and the branch its pull request goes back to: the core's type
-/// (`crate::project_sources`), which the project repository port answers.
+/// (`studio_kit_ports::project`), which the project repository port answers.
 pub use studio_kit_ports::project::RepositoryTarget;
-
-/// What studio-product offers for declaring existing code a gear: the files
-/// (`gear.toml`, and `gear.gdl` from the engine when one is configured), and
-/// writing them on a branch with a pull request, through the repository's
-/// connection. The catalogue's registry asks it for Declare it.
-#[async_trait]
-pub trait GearDeclarations: Send + Sync {
-    /// The files a declaration writes. Nothing is written.
-    async fn declaration_files(
-        &self,
-        spec: &DeclarationSpec,
-    ) -> anyhow::Result<Vec<DeclarationFile>>;
-
-    /// Commit `files` onto `branch` off the target's base branch and open a
-    /// pull request back (or answer the one already open). `ctx` must reach
-    /// the target's connection: the project's tenant.
-    async fn open_declaration(
-        &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        branch: &str,
-        files: &[DeclarationFile],
-        text: &PullRequestText,
-    ) -> anyhow::Result<DeclarationWritten>;
-}
 
 /// How another gear writes into a project's repository, the one its product
 /// description goes to: the ports' trait (`studio_kit_ports::product`), which
@@ -513,21 +542,34 @@ impl studio_kit_ports::product::ProductDescriptions for Descriptions {
     }
 }
 
-/// studio-product's [`GearDeclarations`]: the skeleton's manifest, the
-/// engine's `gear.gdl`, and the scaffold's writer.
-pub struct Declarations {
+/// studio-product's [`GearWrites`]: the skeleton's manifest and the engine's
+/// `gear.gdl` for a declaration, the skeleton a project's scaffold writes for
+/// a new gear, and the scaffold's writer for all of them, acting as the
+/// proof's [`studio_kit_ports::reach::Reached::acting`].
+pub struct Writes {
     service: Arc<super::service::ProductService>,
     hub: Arc<ClientHub>,
 }
 
-impl Declarations {
+impl Writes {
     pub(super) fn new(service: Arc<super::service::ProductService>, hub: Arc<ClientHub>) -> Self {
         Self { service, hub }
     }
 }
 
+/// The ports' files as the scaffold's writer takes them.
+fn scaffold_files(files: &[DeclarationFile]) -> Vec<super::scaffold::ScaffoldFile> {
+    files
+        .iter()
+        .map(|f| super::scaffold::ScaffoldFile {
+            path: f.path.clone(),
+            content: f.content.clone(),
+        })
+        .collect()
+}
+
 #[async_trait]
-impl GearDeclarations for Declarations {
+impl GearWrites for Writes {
     async fn declaration_files(
         &self,
         spec: &DeclarationSpec,
@@ -573,254 +615,24 @@ impl GearDeclarations for Declarations {
 
     async fn open_declaration(
         &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         target: &RepositoryTarget,
         branch: &str,
         files: &[DeclarationFile],
         text: &PullRequestText,
     ) -> anyhow::Result<DeclarationWritten> {
-        let files: Vec<super::scaffold::ScaffoldFile> = files
-            .iter()
-            .map(|f| super::scaffold::ScaffoldFile {
-                path: f.path.clone(),
-                content: f.content.clone(),
-            })
-            .collect();
-        let w = self
-            .service
-            .write_to_repository(ctx, target, branch, &files, text)
-            .await?;
-        Ok(DeclarationWritten {
-            branch: w.branch,
-            commit_sha: w.commit_sha,
-            pr_url: w.pr_url,
-        })
-    }
-}
-
-// ── Publish: give a gear to the platform (ADR-0042 §4) ────────────────────────
-
-/// What studio-product offers for contributing a gear to the platform: the
-/// gear's files, already read and placed by the catalogue's registry, written
-/// on a branch of the platform's gear repository with a pull request back.
-/// The registry's `publish` decision asks it.
-#[async_trait]
-pub trait GearContributions: Send + Sync {
-    /// Commit `files` onto `branch` off the target's base branch and open a
-    /// pull request back (or answer the one already open). `ctx` must reach
-    /// the target's connection: the platform's (root) tenant.
-    async fn contribute(
-        &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        branch: &str,
-        files: &[DeclarationFile],
-        text: &PullRequestText,
-    ) -> anyhow::Result<DeclarationWritten>;
-
-    /// [`Self::contribute`], with `deleted` removed in the same commit: the
-    /// pull request Extract opens into the project a gear leaves
-    /// (ADR-0044). A writer that cannot delete refuses one that would.
-    async fn contribute_changes(
-        &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        branch: &str,
-        files: &[DeclarationFile],
-        deleted: &[String],
-        text: &PullRequestText,
-    ) -> anyhow::Result<DeclarationWritten> {
-        if deleted.is_empty() {
-            return self.contribute(ctx, target, branch, files, text).await;
-        }
-        anyhow::bail!("this writer cannot delete files")
+        self.contribute(reached, target, branch, files, text).await
     }
 
-    /// Tag the tip of the target's base branch as `tag` (Extract's version,
-    /// `<gear>/vX.Y.Z`); answers the commit tagged. A tag already there is
-    /// not an error.
-    async fn tag(
-        &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        tag: &str,
-    ) -> anyhow::Result<String> {
-        let _ = (ctx, target, tag);
-        anyhow::bail!("this writer cannot create tags")
-    }
-}
-
-/// studio-product's [`GearContributions`]: the scaffold's writer.
-pub struct Contributions {
-    service: Arc<super::service::ProductService>,
-}
-
-impl Contributions {
-    pub(super) fn new(service: Arc<super::service::ProductService>) -> Self {
-        Self { service }
-    }
-}
-
-#[async_trait]
-impl GearContributions for Contributions {
-    async fn contribute(
-        &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        branch: &str,
-        files: &[DeclarationFile],
-        text: &PullRequestText,
-    ) -> anyhow::Result<DeclarationWritten> {
-        let files: Vec<super::scaffold::ScaffoldFile> = files
-            .iter()
-            .map(|f| super::scaffold::ScaffoldFile {
-                path: f.path.clone(),
-                content: f.content.clone(),
-            })
-            .collect();
-        let w = self
-            .service
-            .write_to_repository(ctx, target, branch, &files, text)
-            .await?;
-        Ok(DeclarationWritten {
-            branch: w.branch,
-            commit_sha: w.commit_sha,
-            pr_url: w.pr_url,
-        })
-    }
-
-    async fn contribute_changes(
-        &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        branch: &str,
-        files: &[DeclarationFile],
-        deleted: &[String],
-        text: &PullRequestText,
-    ) -> anyhow::Result<DeclarationWritten> {
-        let files: Vec<super::scaffold::ScaffoldFile> = files
-            .iter()
-            .map(|f| super::scaffold::ScaffoldFile {
-                path: f.path.clone(),
-                content: f.content.clone(),
-            })
-            .collect();
-        let w = self
-            .service
-            .write_changes_to_repository(ctx, target, branch, &files, deleted, text)
-            .await?;
-        Ok(DeclarationWritten {
-            branch: w.branch,
-            commit_sha: w.commit_sha,
-            pr_url: w.pr_url,
-        })
-    }
-
-    async fn tag(
-        &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        tag: &str,
-    ) -> anyhow::Result<String> {
-        self.service.tag_repository(ctx, target, tag).await
-    }
-}
-
-// ── Create a gear (ADR-0042 §2) ───────────────────────────────────────────────
-
-/// A new gear to scaffold: what `POST /projects/{id}/scaffold` takes, less
-/// explicit files.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NewGear {
-    /// The gear's slug: its branch `scaffold/<slug>`, directory and crate.
-    pub slug: String,
-    pub app_title: Option<String>,
-    /// The PRD's opening sentence.
-    pub problem: Option<String>,
-    pub origin: Option<String>,
-    /// One line saying what the gear is, for its manifest description.
-    /// `None` falls back to `problem`, which is what descriptions used to be.
-    pub summary: Option<String>,
-    /// When to reach for the gear ("Use when ..."), appended to the description.
-    pub use_when: Option<String>,
-    /// Directory the gear's own goes under (default `gears`).
-    pub parent_dir: Option<String>,
-    /// `service` (default), `minimal` or `plugin`.
-    pub gear_kind: Option<String>,
-    pub plugin_host: Option<String>,
-    pub plugin_spec: Option<String>,
-    /// The subsystem it belongs to; `None` is `platform`.
-    pub category: Option<String>,
-    /// Capability keys written into its `gear.toml`.
-    pub capabilities: Vec<String>,
-    /// Open a pull request back into the base branch.
-    pub open_pr: bool,
-    /// Answer the files only; nothing is written.
-    pub dry_run: bool,
-}
-
-/// What a scaffold wrote, or -- on a dry run -- would write.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScaffoldOutcome {
-    pub branch: String,
-    /// Empty on a dry run.
-    pub commit_sha: String,
-    pub pr_url: Option<String>,
-    pub files: Vec<DeclarationFile>,
-}
-
-/// Why a scaffold did not happen: the request's mistake, or a failure.
-#[derive(Debug)]
-pub enum ScaffoldFailure {
-    Invalid(String),
-    Failed(anyhow::Error),
-}
-
-impl From<anyhow::Error> for ScaffoldFailure {
-    fn from(e: anyhow::Error) -> Self {
-        Self::Failed(e)
-    }
-}
-
-/// What studio-product offers for writing a new gear into a repository it
-/// does not keep the record of: the organization's gear repository, which
-/// the catalogue's registry keeps (`POST /registry/scaffold`). The skeleton
-/// is the one a project's scaffold writes.
-#[async_trait]
-pub trait GearScaffolds: Send + Sync {
-    /// Generate `gear`'s files and -- unless `dry_run` -- commit them onto
-    /// `scaffold/<slug>` off the target's base branch, with a pull request
-    /// when `open_pr`. `ctx` must reach the target's connection.
     async fn scaffold_into(
         &self,
-        ctx: &SecurityContext,
-        target: &RepositoryTarget,
-        gear: &NewGear,
-    ) -> Result<ScaffoldOutcome, ScaffoldFailure>;
-}
-
-/// studio-product's [`GearScaffolds`].
-pub struct Scaffolds {
-    service: Arc<super::service::ProductService>,
-    hub: Arc<ClientHub>,
-}
-
-impl Scaffolds {
-    pub(super) fn new(service: Arc<super::service::ProductService>, hub: Arc<ClientHub>) -> Self {
-        Self { service, hub }
-    }
-}
-
-#[async_trait]
-impl GearScaffolds for Scaffolds {
-    async fn scaffold_into(
-        &self,
-        ctx: &SecurityContext,
+        reached: &studio_kit_ports::reach::Reached,
         target: &RepositoryTarget,
         gear: &NewGear,
     ) -> Result<ScaffoldOutcome, ScaffoldFailure> {
+        let ctx = reached.acting();
         let gearbox = engine(&self.hub);
-        let scope = engine_scope(&self.hub, ctx, ctx.subject_tenant_id()).await;
+        let scope = engine_scope(&self.hub, ctx, reached.tenant()).await;
         let files = super::new_gear::files(gearbox.as_deref(), scope, &target.repo, gear).await?;
         let listed: Vec<DeclarationFile> = files
             .iter()
@@ -840,14 +652,7 @@ impl GearScaffolds for Scaffolds {
         }
         let w = self
             .service
-            .scaffold_into_target(
-                ctx,
-                ctx.subject_tenant_id(),
-                target,
-                &slug,
-                &files,
-                gear.open_pr,
-            )
+            .scaffold_into_target(ctx, reached.tenant(), target, &slug, &files, gear.open_pr)
             .await?;
         Ok(ScaffoldOutcome {
             branch: w.branch,
@@ -855,6 +660,69 @@ impl GearScaffolds for Scaffolds {
             pr_url: w.pr_url,
             files: listed,
         })
+    }
+
+    async fn contribute(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        target: &RepositoryTarget,
+        branch: &str,
+        files: &[DeclarationFile],
+        text: &PullRequestText,
+    ) -> anyhow::Result<DeclarationWritten> {
+        let w = self
+            .service
+            .write_to_repository(
+                reached.acting(),
+                target,
+                branch,
+                &scaffold_files(files),
+                text,
+            )
+            .await?;
+        Ok(DeclarationWritten {
+            branch: w.branch,
+            commit_sha: w.commit_sha,
+            pr_url: w.pr_url,
+        })
+    }
+
+    async fn contribute_changes(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        target: &RepositoryTarget,
+        branch: &str,
+        files: &[DeclarationFile],
+        deleted: &[String],
+        text: &PullRequestText,
+    ) -> anyhow::Result<DeclarationWritten> {
+        let w = self
+            .service
+            .write_changes_to_repository(
+                reached.acting(),
+                target,
+                branch,
+                &scaffold_files(files),
+                deleted,
+                text,
+            )
+            .await?;
+        Ok(DeclarationWritten {
+            branch: w.branch,
+            commit_sha: w.commit_sha,
+            pr_url: w.pr_url,
+        })
+    }
+
+    async fn tag(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        target: &RepositoryTarget,
+        tag: &str,
+    ) -> anyhow::Result<String> {
+        self.service
+            .tag_repository(reached.acting(), target, tag)
+            .await
     }
 }
 

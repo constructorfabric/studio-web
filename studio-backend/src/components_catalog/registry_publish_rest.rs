@@ -2,7 +2,7 @@
 //!
 //! - `POST /registry/{name}/decisions` with `action: publish` comes here from
 //!   the decision route: a pull request into the platform's gear repository
-//!   through studio-product (`product::port::GearContributions`), recorded
+//!   through studio-product (`studio_kit_ports::gears::GearWrites`), recorded
 //!   as the `publish` decision.
 //! - `POST /registry/{name}/suggest` -- a model's description, category and
 //!   capability keys for the entry, on the caller's own key through
@@ -18,11 +18,9 @@ use crate::components_catalog::registry_suggest::{SuggestFailure, VocabularyEntr
 
 impl Catalog {
     /// Publish's writer, studio-product's: a 503 in an assembly without it.
-    pub(super) fn contributions(
-        &self,
-    ) -> ApiResult<Arc<dyn crate::product::port::GearContributions>> {
+    pub(super) fn contributions(&self) -> ApiResult<Arc<dyn studio_kit_ports::gears::GearWrites>> {
         self.hub
-            .get::<dyn crate::product::port::GearContributions>()
+            .get::<dyn studio_kit_ports::gears::GearWrites>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(

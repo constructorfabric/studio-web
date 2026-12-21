@@ -12,8 +12,8 @@ use crate::components_catalog::registry::{
     EntryRecord, Owner, RepoRead, STATE_DECLARED, Walk, plan, records,
 };
 use crate::components_catalog::tiers::PLATFORM_TENANT;
-use crate::product::port::DeclarationWritten;
 use studio_kit_ports::catalog_graph::MemorySink;
+use studio_kit_ports::product::DeclarationWritten;
 
 const ORG: Uuid = Uuid::from_u128(0x0a6);
 const P1: Uuid = Uuid::from_u128(0x101);
@@ -105,17 +105,17 @@ struct FakeContributions {
 }
 
 #[async_trait]
-impl GearContributions for FakeContributions {
+impl GearWrites for FakeContributions {
     async fn contribute(
         &self,
-        ctx: &SecurityContext,
+        ctx: &studio_kit_ports::reach::Reached,
         target: &RepositoryTarget,
         branch: &str,
         files: &[DeclarationFile],
         text: &PullRequestText,
     ) -> anyhow::Result<DeclarationWritten> {
         self.writes.lock().unwrap().push(Write {
-            tenant: ctx.subject_tenant_id(),
+            tenant: ctx.acting().subject_tenant_id(),
             target: target.clone(),
             branch: branch.to_owned(),
             files: files.to_vec(),

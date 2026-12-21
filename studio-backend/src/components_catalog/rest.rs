@@ -26,7 +26,9 @@ use super::roadmap::{RoadmapFields, RoadmapSource};
 use super::service::{CatalogService, RepoSource, SyncSources};
 use super::sync_task::TASK_TYPE;
 use crate::org_scope::OrgCtx;
-use crate::product::sdk::Gearbox;
+/// The Gearbox engine, as the kit that runs it answers it (a contract between
+/// kits, `studio_kit_ports::gears`).
+type Gearbox = dyn studio_kit_ports::gears::GearEngine;
 use uuid::Uuid;
 
 /// Errors attributable to a components-catalog resource (e.g. an unknown task).
@@ -1411,8 +1413,8 @@ fn engine_cache_file(gearbox: &Gearbox) -> std::path::PathBuf {
 /// first reference after a restart does not wait for a fetch and an engine run.
 async fn load_engine(gearbox: &Gearbox) -> anyhow::Result<EngineHit> {
     // The platform's corpus: the reference is the common set.
-    let (raw, commit) = gearbox.catalogue_json(None).await?;
-    let mut label = gearbox.corpus_label(None);
+    let (raw, commit) = gearbox.catalogue_json().await?;
+    let mut label = gearbox.corpus_label();
     if let Some(c) = &commit {
         label = format!("{label} ({})", &c[..c.len().min(7)]);
     }
@@ -1445,7 +1447,7 @@ async fn load_engine_from_disk(gearbox: &Gearbox) -> Option<EngineHit> {
         label: saved
             .get("label")
             .and_then(Value::as_str)
-            .map_or_else(|| gearbox.corpus_label(None), str::to_string),
+            .map_or_else(|| gearbox.corpus_label(), str::to_string),
         at: std::time::Instant::now()
             .checked_sub(ENGINE_TTL)
             .unwrap_or_else(std::time::Instant::now),
@@ -1459,7 +1461,7 @@ fn refresh_engine_later(gearbox: Arc<Gearbox>, cache: Arc<ReferenceCache>) {
         return;
     }
     tokio::spawn(async move {
-        match load_engine(&gearbox).await {
+        match load_engine(gearbox.as_ref()).await {
             Ok(hit) => *cache.engine.lock().await = Some(hit),
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "components-catalog: engine catalogue refresh failed; serving the last one")
@@ -1481,7 +1483,7 @@ async fn engine_index(catalog: &Catalog, wait: bool) -> Result<Option<EngineHit>
     };
     let mut hit = catalog.reference.engine.lock().await.clone();
     if hit.is_none()
-        && let Some(saved) = load_engine_from_disk(gearbox).await
+        && let Some(saved) = load_engine_from_disk(gearbox.as_ref()).await
     {
         let mut slot = catalog.reference.engine.lock().await;
         if slot.is_none() {
@@ -1496,7 +1498,7 @@ async fn engine_index(catalog: &Catalog, wait: bool) -> Result<Option<EngineHit>
             }
             Ok(Some(hit))
         }
-        None if wait => match load_engine(gearbox).await {
+        None if wait => match load_engine(gearbox.as_ref()).await {
             Ok(hit) => {
                 *catalog.reference.engine.lock().await = Some(hit.clone());
                 Ok(Some(hit))
@@ -3255,9 +3257,9 @@ impl Catalog {
 impl Catalog {
     /// Declare it's writer, studio-product's, resolved per request: a 503
     /// in an assembly without it.
-    fn declarations(&self) -> ApiResult<Arc<dyn crate::product::port::GearDeclarations>> {
+    fn declarations(&self) -> ApiResult<Arc<dyn studio_kit_ports::gears::GearWrites>> {
         self.hub
-            .get::<dyn crate::product::port::GearDeclarations>()
+            .get::<dyn studio_kit_ports::gears::GearWrites>()
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
