@@ -186,6 +186,9 @@ const PLATFORM_ROOT_TENANT_ID: Uuid = Uuid::from_u128(1);
 pub struct StudioOrganizationsGear {
     service: OnceLock<Option<Arc<OrganizationService>>>,
     creation: OnceLock<rest::CreationPolicy>,
+    /// The sandbox tenant to seed, and the client it is seeded through: set
+    /// at `init`, seeded from `post_init` (see there).
+    sandbox_seed: OnceLock<(Arc<dyn AccountManagementClient>, Uuid)>,
 }
 
 #[async_trait]
@@ -279,9 +282,10 @@ impl Gear for StudioOrganizationsGear {
             });
         match ctx.client_hub().get::<dyn AccountManagementClient>() {
             Ok(am) => {
-                // The home a broker's sign-in carries, made to exist.
+                // The home a broker's sign-in carries, made to exist: from
+                // `post_init`, once every gear's `init` has run.
                 if let Some(id) = sandbox {
-                    sandbox::spawn(Arc::clone(&am), PLATFORM_ROOT_TENANT_ID, id);
+                    let _ = self.sandbox_seed.set((Arc::clone(&am), id));
                 }
                 // A project's creation, as one background run (studio-tasks'
                 // registry is process-global, so the order of init does not
@@ -360,6 +364,20 @@ impl Gear for StudioOrganizationsGear {
                 "studio-organizations: account-management is not available — no gear can list an \
                  organization's projects"
             ),
+        }
+        Ok(())
+    }
+
+    /// Seeding the sandbox asks account-management, which asks the Studio
+    /// AuthZ plugin, and that plugin binds in its own `init`. The order of
+    /// the inits is not fixed (gears of one crate declare no dependency on
+    /// each other), so a seeder started at `init` could ask before the plugin
+    /// was there: an error in the log and a retry ten seconds later. After
+    /// every `init` the plugin is there. The seeder runs in the background, so
+    /// nothing here waits on it.
+    async fn post_init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
+        if let Some((am, id)) = self.sandbox_seed.get() {
+            sandbox::spawn(Arc::clone(am), PLATFORM_ROOT_TENANT_ID, *id);
         }
         Ok(())
     }
