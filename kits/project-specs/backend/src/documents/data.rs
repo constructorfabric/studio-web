@@ -25,7 +25,7 @@ use super::entity::{
     document, document_binding, spec_decision, spec_extraction, spec_judgement, spec_review,
     spec_term, spec_upload,
 };
-use super::model_table::{ModelTable, TableRow, TableStorage, need};
+use super::model_table::{ModelTable, TableRow, TableStorage, need, object_id};
 use super::repo::{DocScope, DocumentsRepo, spec_review_id, spec_upload_id};
 use studio_kit_ports::objects::{OrgObjects, TypeNeed};
 
@@ -1381,6 +1381,39 @@ impl DocumentsData {
             .await
     }
 
+    /// The documents in scope among `ids`, newest first: a review list's
+    /// subjects, where [`Self::list_docs`] reads every document of the scope
+    /// with its content (studio-web#1077).
+    pub async fn list_docs_with_ids(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        scope: DocScope,
+        ids: &[Uuid],
+    ) -> Result<Vec<document::Model>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some((port, ref ctx)) = at!(self, ctx, document::Model, workspace_id, all_docs) {
+            let ids: Vec<String> = ids
+                .iter()
+                .map(|id| object_id::<document::Model>(*id))
+                .collect();
+            let w = json!({"_and": [in_scope(workspace_id, &scope), {"id": {"_in": ids}}]});
+            return self
+                .table
+                .list(
+                    ctx,
+                    port.as_ref(),
+                    w,
+                    Some(json!([{"field": "updated_at", "direction": "desc"}, {"field": "id"}])),
+                )
+                .await;
+        }
+        let (rows, _) = self.repo.list_docs(workspace_id, scope, 0, None).await?;
+        Ok(rows.into_iter().filter(|r| ids.contains(&r.id)).collect())
+    }
+
     pub async fn upsert_doc(&self, ctx: &SecurityContext, m: document::Model) -> Result<()> {
         if let Some((port, ref ctx)) = at!(self, ctx, document::Model, m.tenant_id, all_docs) {
             const UPDATE: &[&str] = &[
@@ -1640,6 +1673,47 @@ impl DocumentsData {
                 .await;
         }
         self.repo.list_bindings_at(workspace_id, scope, paths).await
+    }
+
+    /// The bindings in scope among `ids`, as [`Self::list_docs_with_ids`]
+    /// reads documents.
+    pub async fn list_bindings_with_ids(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        scope: DocScope,
+        ids: &[Uuid],
+    ) -> Result<Vec<document_binding::Model>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some((port, ref ctx)) = at!(
+            self,
+            ctx,
+            document_binding::Model,
+            workspace_id,
+            all_bindings
+        ) {
+            let ids: Vec<String> = ids
+                .iter()
+                .map(|id| object_id::<document_binding::Model>(*id))
+                .collect();
+            let w = json!({"_and": [in_scope(workspace_id, &scope), {"id": {"_in": ids}}]});
+            return self
+                .table
+                .list(
+                    ctx,
+                    port.as_ref(),
+                    w,
+                    Some(json!([{"field": "path"}, {"field": "id"}])),
+                )
+                .await;
+        }
+        let (rows, _) = self
+            .repo
+            .list_bindings(workspace_id, scope, 0, None)
+            .await?;
+        Ok(rows.into_iter().filter(|r| ids.contains(&r.id)).collect())
     }
 
     pub async fn get_binding(

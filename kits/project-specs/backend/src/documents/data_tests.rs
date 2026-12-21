@@ -368,6 +368,8 @@ async fn switching_back_to_tables_moves_the_rows_back_and_out_of_the_model() {
 struct Counting {
     inner: Arc<dyn OrgObjects>,
     asked: std::sync::atomic::AtomicUsize,
+    /// The objects the queries handed back: the rows the read model returns.
+    rows: std::sync::atomic::AtomicUsize,
 }
 
 #[async_trait::async_trait]
@@ -417,7 +419,10 @@ impl OrgObjects for Counting {
         body: serde_json::Value,
     ) -> anyhow::Result<(Vec<studio_kit_ports::objects::StoredObject>, usize)> {
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.inner.query(ctx, body).await
+        let answer = self.inner.query(ctx, body).await?;
+        self.rows
+            .fetch_add(answer.0.len(), std::sync::atomic::Ordering::SeqCst);
+        Ok(answer)
     }
     async fn aggregate(
         &self,
@@ -438,6 +443,7 @@ async fn a_workspaces_projects_are_counted_together_as_one_by_one() {
     let counting = Arc::new(Counting {
         inner: in_memory(),
         asked: std::sync::atomic::AtomicUsize::new(0),
+        rows: std::sync::atomic::AtomicUsize::new(0),
     });
     let data = DocumentsData::with_port(Arc::clone(&repo), counting.clone());
     let ws = Uuid::new_v4();
@@ -786,4 +792,105 @@ async fn specs_per_source_counts_the_same_from_the_tables() {
         repo.upsert_binding(row).await.unwrap();
     }
     keys_count_as_rows_did(&data, ws, p).await;
+}
+
+/// studio-web#1077: a review list asks for the versions of the subjects it
+/// shows, and reads those, not every document and binding of the project.
+#[tokio::test]
+async fn a_review_lists_subjects_are_read_not_every_document() {
+    use std::sync::atomic::Ordering;
+
+    let repo = Arc::new(super::repo_tests::repo().await);
+    let counting = Arc::new(Counting {
+        inner: in_memory(),
+        asked: std::sync::atomic::AtomicUsize::new(0),
+        rows: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let data = DocumentsData::with_port(Arc::clone(&repo), counting.clone());
+    let ws = Uuid::new_v4();
+    let (p, other) = (Uuid::new_v4(), Uuid::new_v4());
+    let mut docs = Vec::new();
+    for n in 0..200 {
+        let project = match n % 4 {
+            0 => None,
+            1 => Some(other),
+            _ => Some(p),
+        };
+        let d = doc(ws, project, &format!("Spec {n}"), &"text ".repeat(50), n);
+        data.upsert_doc(&ctx(), d.clone()).await.expect("doc");
+        docs.push(d);
+    }
+    let bindings: Vec<document_binding::Model> = (0..200)
+        .map(|n| {
+            let mut b = binding(ws, &format!("n{n}"), &format!("docs/b{n}.md"), n);
+            b.project_id = if n % 2 == 0 { Some(p) } else { None };
+            b
+        })
+        .collect();
+    data.upsert_bindings(&ctx(), &bindings)
+        .await
+        .expect("bindings");
+
+    // Three subjects a review list names: two of the project's, one of the
+    // workspace's, and one the scope does not admit (another project's).
+    let subjects: Vec<Uuid> = vec![docs[2].id, docs[4].id, bindings[3].id, docs[1].id];
+    let scope = || DocScope::Effective(p);
+
+    counting.asked.store(0, Ordering::SeqCst);
+    counting.rows.store(0, Ordering::SeqCst);
+    let (all_docs, _) = data
+        .list_docs(&ctx(), ws, scope(), 0, None)
+        .await
+        .expect("docs");
+    let (all_bindings, _) = data
+        .list_bindings(&ctx(), ws, scope(), 0, None)
+        .await
+        .expect("bindings");
+    let whole = (
+        counting.asked.load(Ordering::SeqCst),
+        counting.rows.load(Ordering::SeqCst),
+    );
+
+    counting.asked.store(0, Ordering::SeqCst);
+    counting.rows.store(0, Ordering::SeqCst);
+    let some_docs = data
+        .list_docs_with_ids(&ctx(), ws, scope(), &subjects)
+        .await
+        .expect("docs");
+    let some_bindings = data
+        .list_bindings_with_ids(&ctx(), ws, scope(), &subjects)
+        .await
+        .expect("bindings");
+    let narrowed = (
+        counting.asked.load(Ordering::SeqCst),
+        counting.rows.load(Ordering::SeqCst),
+    );
+    println!("whole: {whole:?} (queries, rows); narrowed: {narrowed:?}");
+
+    let ids = |rows: Vec<Uuid>| rows;
+    assert_eq!(
+        ids(some_docs.iter().map(|d| d.id).collect()),
+        ids(all_docs
+            .iter()
+            .filter(|d| subjects.contains(&d.id))
+            .map(|d| d.id)
+            .collect()),
+        "the same documents, in the same order"
+    );
+    assert_eq!(
+        some_bindings.iter().map(|b| b.id).collect::<Vec<_>>(),
+        all_bindings
+            .iter()
+            .filter(|b| subjects.contains(&b.id))
+            .map(|b| b.id)
+            .collect::<Vec<_>>(),
+        "the same bindings, in the same order"
+    );
+    assert_eq!(some_docs.len() + some_bindings.len(), 3);
+    assert!(narrowed.0 <= whole.0, "no more queries: {narrowed:?}");
+    assert!(
+        narrowed.1 <= 3 * narrowed.0,
+        "the subjects' rows only: {narrowed:?}"
+    );
+    assert!(whole.1 >= 250, "the whole read is the scope: {whole:?}");
 }

@@ -8574,7 +8574,7 @@ async fn create_review_request(
         .await
         .map_err(invalid)?;
     let versions = service
-        .subject_versions(&ctx, workspace_id, project_id)
+        .subject_versions(&ctx, workspace_id, project_id, &[review.request.subject_id])
         .await
         .unwrap_or_default();
     let dto = with_version(
@@ -8652,13 +8652,21 @@ async fn list_review_requests(
         std::collections::HashMap::new();
     let projects: std::collections::BTreeSet<Uuid> =
         reviews.iter().map(|r| r.request.project_id).collect();
+    // Only the subjects listed: every one of them, for each project, as
+    // the whole read answered for any of them in any project's scope.
+    let subjects: Vec<Uuid> = reviews
+        .iter()
+        .map(|r| r.request.subject_id)
+        .collect::<std::collections::BTreeSet<Uuid>>()
+        .into_iter()
+        .collect();
     for p in projects {
         let ws = reviews
             .iter()
             .find(|r| r.request.project_id == p)
             .map(|r| r.request.tenant_id)
             .unwrap_or_default();
-        if let Ok(v) = service.subject_versions(&ctx, ws, p).await {
+        if let Ok(v) = service.subject_versions(&ctx, ws, p, &subjects).await {
             versions.extend(v);
         }
     }

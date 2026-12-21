@@ -1140,18 +1140,27 @@ impl DocumentsService {
         Ok((Some(row.content_sha), text))
     }
 
-    /// Every document's current version and the detectors that pass on it,
-    /// by subject id: what a review list compares its requests against.
+    /// The current version of each of `subjects` (documents and bindings in
+    /// the project's scope) and the detectors that pass on it, by subject
+    /// id: what a review list compares its requests against. Only those
+    /// subjects are read: the list used to read every document, binding and
+    /// analysis of each project to answer for the few it shows
+    /// (studio-web#1077).
     pub async fn subject_versions(
         &self,
         ctx: &SecurityContext,
         workspace_id: Uuid,
         project_id: Uuid,
+        subjects: &[Uuid],
     ) -> Result<std::collections::HashMap<Uuid, (String, Vec<String>)>> {
         let mut out = std::collections::HashMap::new();
         let docs = self
-            .all_documents(ctx, workspace_id, Some(project_id))
-            .await?;
+            .data
+            .list_docs_with_ids(ctx, workspace_id, DocScope::Effective(project_id), subjects)
+            .await?
+            .into_iter()
+            .map(doc_from_row)
+            .collect::<Result<Vec<Document>>>()?;
         let doc_ids: Vec<Uuid> = docs.iter().map(|d| d.id).collect();
         let analyses = self.data.list_analyses(ctx, workspace_id, &doc_ids).await?;
         for d in &docs {
@@ -1165,8 +1174,12 @@ impl DocumentsService {
             out.insert(d.id, (content_digest(&d.content), passed));
         }
         let rows = self
-            .all_bindings(ctx, workspace_id, Some(project_id))
-            .await?;
+            .data
+            .list_bindings_with_ids(ctx, workspace_id, binding_scope(Some(project_id)), subjects)
+            .await?
+            .into_iter()
+            .map(binding_from_row)
+            .collect::<Result<Vec<DocumentBinding>>>()?;
         let ids: Vec<Uuid> = rows.iter().map(|b| b.id).collect();
         let banalyses = self
             .data
