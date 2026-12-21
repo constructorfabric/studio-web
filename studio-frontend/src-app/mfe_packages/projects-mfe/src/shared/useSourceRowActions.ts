@@ -11,7 +11,7 @@ import {
   useSourceConnections,
   type ProjectConfig,
 } from '@constructor-studio/mfe-shared';
-import { announceSection } from '../actions/projectsActions';
+import { useLandingRoute } from './useLandingRoute';
 import { withBranch, type ShareMode } from '../model/projectSources';
 import type { SourceRow } from '../model/sourceRows';
 import { syncRunView } from '../model/sourceSyncRun';
@@ -27,7 +27,11 @@ export interface SourceRowActions {
   syncNow: (row: SourceRow, retry: boolean) => void;
   cancelSync: (row: SourceRow) => void;
   openSpecs: (row: SourceRow) => void;
-  openUploads: () => void;
+  /**
+   * Open the tab where the project's uploaded documents are listed: the one
+   * whose kit claims them (`presentation.landing`). Null when none shows here.
+   */
+  openUploads: (() => void) | null;
   /** Write how "Share with the team" lands edits in the row's repository. */
   changeShareMode: (row: SourceRow, mode: ShareMode) => void;
   /** Check the row's repository out at `branch` from now on; rejects when the config cannot be written. */
@@ -91,7 +95,11 @@ export function useSourceRowActions(
     [cache, projectId, bridge]
   );
 
-  const openUploads = useCallback(() => announceSection(bridge, 'artifacts'), [bridge]);
+  const uploadsRoute = useLandingRoute('uploads');
+  const openUploads = useMemo(
+    () => (uploadsRoute ? () => openScreen(bridge, uploadsRoute) : null),
+    [bridge, uploadsRoute]
+  );
 
   const changeShareMode = useCallback(
     (row: SourceRow, mode: ShareMode) => {

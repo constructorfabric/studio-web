@@ -31,7 +31,11 @@ describe('the row menu', () => {
 
 describe("the uploads row's menu", () => {
   it('opens the uploaded documents, and offers Disconnect', () => {
-    expect(uploadsRowMenu()).toEqual([{ kind: 'open_uploads' }, { kind: 'disconnect', disabled: true }]);
+    expect(uploadsRowMenu(true)).toEqual([{ kind: 'open_uploads' }, { kind: 'disconnect', disabled: true }]);
+  });
+
+  it("offers no Open uploaded documents where no kit's tab lists them", () => {
+    expect(uploadsRowMenu(false)).toEqual([{ kind: 'disconnect', disabled: true }]);
   });
 });
 

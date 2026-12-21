@@ -26,7 +26,6 @@ import {
   STUDIO_ACTION_CONTEXT_PUBLISH,
   sendToHost,
 } from '@constructor-studio/mfe-shared';
-import type { ProjectSection } from '../slices/navSlice';
 
 type ContextEntity = { id: string; name: string };
 
@@ -101,14 +100,5 @@ export function announceCreatedProject(
       workspaceId,
     },
   });
-}
-
-/**
- * A section this MFE moved to by itself, told to the shell so the tabs follow
- * it. The tabs are the shell's, and they would otherwise keep highlighting the
- * item that was last clicked — see `landOnFirstImport`.
- */
-export function announceSection(bridge: ChildMfeBridge | null, section: ProjectSection): void {
-  publish(bridge, { kind: 'section', section });
 }
 

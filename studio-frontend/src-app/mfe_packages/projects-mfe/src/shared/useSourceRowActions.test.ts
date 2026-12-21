@@ -4,12 +4,12 @@ import type { ConnectionDto } from '@constructor-studio/mfe-shared';
 
 /** What the row menu's items do (DoDs `...-sources-menu-sync`, `...-sources-menu-specs`). */
 
-const { connections, emit, dispatch, bridge, announceSection, openScreen, detachView } = vi.hoisted(() => ({
+const { connections, emit, dispatch, bridge, landing, openScreen, detachView } = vi.hoisted(() => ({
   connections: { current: { connections: [] as ConnectionDto[], loading: false, failed: false } },
   emit: vi.fn(),
   dispatch: vi.fn(),
   bridge: { id: 'bridge' },
-  announceSection: vi.fn(),
+  landing: { uploads: null as string | null },
   openScreen: vi.fn(),
   detachView: { detach: () => undefined, detaching: new Set<string>() },
 }));
@@ -38,7 +38,9 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   },
   openScreen,
 }));
-vi.mock('../actions/projectsActions', () => ({ announceSection }));
+vi.mock('./useLandingRoute', () => ({
+  useLandingRoute: (moment: string) => (moment === 'uploads' ? landing.uploads : null),
+}));
 vi.mock('./useSourceDetach', () => ({
   useSourceDetach: () => detachView,
 }));
@@ -105,7 +107,20 @@ it("Open specs leaves Specs the path, which the kit's tab reads in its realm, an
   expect(queryCache.set).toHaveBeenCalledWith(specsHandoffKey('p-1'), { source: 'acme/api' });
   expect(dispatch).not.toHaveBeenCalled();
   expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/specs');
-  expect(announceSection).not.toHaveBeenCalled();
+});
+
+describe('Open uploaded documents', () => {
+  it("opens the tab whose kit claims the uploads, through the shell", () => {
+    landing.uploads = '/projects/artifacts';
+    render().openUploads?.();
+    expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/artifacts');
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('is not offered where no tab claims them, as with their kit off', () => {
+    landing.uploads = null;
+    expect(render().openUploads).toBeNull();
+  });
 });
 
 it("Changes asks for the row's share mode to be written, and nothing when it is unchanged", () => {

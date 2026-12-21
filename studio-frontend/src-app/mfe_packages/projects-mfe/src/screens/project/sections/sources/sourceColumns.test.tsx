@@ -294,6 +294,25 @@ describe('the Changes cell', () => {
 });
 
 describe('the Specs cell', () => {
+  it("opens the uploaded documents where a kit's tab lists them, and reads plainly where none does", () => {
+    const uploads = { kind: 'uploads', id: 'uploads', specs: 3, lastAt: null } as SourcesTableRow;
+    const draw = (given: SourceRowActions) => {
+      const specs = sourceColumns({ t: dictionaryText(en), windowDays: 7, actions: given, scale: 3 }).find(
+        (entry) => entry.id === 'specs'
+      ) as DataGridTableColumn<SourcesTableRow>;
+      return render(<>{typeof specs.render === 'function' ? specs.render(uploads) : null}</>);
+    };
+    vi.mocked(actions.openUploads!).mockClear();
+    draw(actions);
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    expect(actions.openUploads).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    draw({ ...actions, openUploads: null });
+    expect(screen.getByText('3')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('opens the specs from a count above zero, as the menu does', () => {
     const row = sourceRow({ specs: 12 });
     cell('specs', row);

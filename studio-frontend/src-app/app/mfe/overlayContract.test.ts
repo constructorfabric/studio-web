@@ -74,6 +74,7 @@ type PresentedExtension = Extension & {
     section?: string;
     parentSection?: string;
     kit?: string;
+    landing?: string[];
   };
 };
 
@@ -676,6 +677,22 @@ describe('generated MFE manifest', () => {
       }
       // A tab with no section is a screen of its own, never the shell's entry.
       for (const tab of project.filter((e) => !e.presentation?.section)) expect(tab.entry).not.toBe(workspaceEntry);
+    });
+
+    // The project frame lands on no kit's tab by name: a kit claims the moment
+    // (presentation.landing), and the frame opens the first project tab that
+    // does. One claimant per moment, a kit's tab, so where it lands is plain.
+    it('lets a kit claim where the project frame lands, one project tab for each moment', () => {
+      const claims = screens.filter((ext) => (ext.presentation?.landing ?? []).length > 0);
+      for (const ext of claims) {
+        expect(ext.presentation?.level).toBe('project');
+        expect(ext.presentation?.kit).toBeTruthy();
+      }
+      const moments = claims.flatMap((ext) => ext.presentation?.landing ?? []);
+      expect(new Set(moments).size).toBe(moments.length);
+      expect(
+        Object.fromEntries(claims.flatMap((ext) => (ext.presentation?.landing ?? []).map((moment) => [moment, ext.presentation?.route])))
+      ).toEqual({ 'first-import': '/projects/artifacts', uploads: '/projects/artifacts' });
     });
 
     it('gives every item sharing an entry with another of its level a section of its own', () => {

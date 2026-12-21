@@ -95,6 +95,15 @@ export interface LeveledPresentation {
    */
   sidebar?: boolean;
   /**
+   * The moments a project frame brings the person to this tab, by name
+   * (`SCREEN_LANDINGS`): `first-import`, when a project's first import
+   * starts, where its rows arrive; `uploads`, from the project's uploaded
+   * documents, where they are listed. The kit that brings the tab claims them
+   * in its manifest, so the frame names no kit's tab; the shell publishes
+   * them in the screens-available property (`tabs[].landing`).
+   */
+  landing?: readonly string[];
+  /**
    * The artifact kinds this screen opens, and how its editor frame addresses
    * each (`ArtifactAddress`). The screen that declares it is where an
    * artifact opens: the kit that brings the editor says so in its manifest,
@@ -121,6 +130,16 @@ export function opensOf(extension: StudioScreenExtension): ReadonlyMap<string, A
     if (typeof address === 'string' && ARTIFACT_ADDRESSES.has(address)) out.set(kind, address as ArtifactAddress);
   }
   return out;
+}
+
+/** The moments a tab may claim in `presentation.landing`, as the leveled screen's schema lists them. */
+export const SCREEN_LANDINGS = ['first-import', 'uploads'] as const;
+
+/** The moments `extension` claims (`presentation.landing`), known ones only; empty for most screens. */
+export function landingOf(extension: StudioScreenExtension): string[] {
+  const declared: unknown = extension.presentation.landing;
+  if (!Array.isArray(declared)) return [];
+  return declared.filter((moment): moment is string => (SCREEN_LANDINGS as readonly unknown[]).includes(moment));
 }
 
 /** The audience a platform administrator's screen declares. */

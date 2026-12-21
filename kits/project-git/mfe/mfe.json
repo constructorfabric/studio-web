@@ -135,7 +135,8 @@
         "order": 20,
         "level": "project",
         "section": "artifacts",
-        "kit": "project-git"
+        "kit": "project-git",
+        "landing": ["first-import", "uploads"]
       }
     }
   ]

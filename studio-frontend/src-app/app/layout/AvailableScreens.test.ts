@@ -91,4 +91,18 @@ describe('shellTabs', () => {
       entry: 'entry',
     });
   });
+
+  it('carries the moments a kit claims its tab for, known ones only, and nothing on a tab that claims none', () => {
+    const tabs = shellTabs([
+      screen('/projects/artifacts', 'project-git', { level: 'project', order: 20, landing: ['first-import', 'uploads'] }),
+      screen('/projects/odd', 'some-kit', { level: 'project', order: 30, landing: ['somewhere', 7] }),
+      screen('/projects/overview', undefined, { level: 'project', order: 10 }),
+    ]);
+    expect(tabs.map((tab) => [tab.route, tab.landing])).toEqual([
+      ['/projects/overview', undefined],
+      ['/projects/artifacts', ['first-import', 'uploads']],
+      ['/projects/odd', undefined],
+    ]);
+    expect('landing' in tabs[0]).toBe(false);
+  });
 });

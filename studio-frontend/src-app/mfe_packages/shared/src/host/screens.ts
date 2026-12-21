@@ -69,6 +69,13 @@ export interface ShellTab {
   modelTab: string;
   /** The extension's entry: which micro-frontend draws it. */
   entry: string;
+  /**
+   * The moments a project frame brings the person to this tab, as its kit
+   * claims them (`presentation.landing`): `first-import`, where a project's
+   * first import lands; `uploads`, where its uploaded documents are listed.
+   * Absent when it claims none, and from a shell that predates it.
+   */
+  landing?: string[];
 }
 
 function isShellTab(value: unknown): value is ShellTab {

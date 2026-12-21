@@ -95,6 +95,8 @@ export function sourceRowMenu(row: SourceRow, connectionsRead: boolean): SourceM
   // @cpt-end:cpt-studiofrontend-algo-project-sources-row-menu:p2:inst-11
 }
 
-export function uploadsRowMenu(): SourceMenuItem[] {
-  return [{ kind: 'open_uploads' }, { kind: 'disconnect', disabled: true }];
+/** The Uploaded files row's menu; Open uploaded documents only where a tab lists them. */
+export function uploadsRowMenu(canOpen: boolean): SourceMenuItem[] {
+  const disconnect: SourceMenuItem = { kind: 'disconnect', disabled: true };
+  return canOpen ? [{ kind: 'open_uploads' }, disconnect] : [disconnect];
 }

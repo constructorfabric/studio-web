@@ -2,13 +2,13 @@ import {
   AccountsApiService,
   TenantRemovalApiService,
   openPlace,
+  openScreen,
   type ProjectSource,
 } from '@constructor-studio/mfe-shared';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   apiRegistry,
   useApiQuery,
-  useAppDispatch,
   useAppSelector,
   useMfeBridge,
 } from '@gears-frontx/react';
@@ -18,8 +18,8 @@ import { useProjectScreenTranslations, useProjectText } from '../../i18n';
 import { useArtifactCount } from '@constructor-studio/mfe-shared/artifacts/read';
 import { useArtifactImport, useSyncTranslations } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourcesSync } from '../../shared/useSourcesSync';
-import { NAV_SLICE_KEY, landOnFirstImport, type ProjectSection } from '../../slices/navSlice';
-import { announceSection } from '../../actions/projectsActions';
+import { NAV_SLICE_KEY, type ProjectSection } from '../../slices/navSlice';
+import { useLandingRoute } from '../../shared/useLandingRoute';
 import { PlaceholderSection } from './sections/PlaceholderSection';
 import { OverviewSection } from './sections/overview/OverviewSection';
 import { SourcesSection } from './sections/sources/SourcesSection';
@@ -44,7 +44,16 @@ interface ImportWatchProps {
   artifactCount: number;
   sources: readonly ProjectSource[];
   artifactsRead: boolean;
+  section: ProjectSection;
 }
+
+/**
+ * Starts a project's first import, and brings the person to where its rows
+ * arrive: the project tab whose kit claims the first import
+ * (`presentation.landing`), opened through the shell. Only from Overview,
+ * where a project opens: a section the person chose is left alone. With no tab
+ * claiming it (its kit off) the import starts and the frame stays.
+ */
 const ImportWatch: React.FC<ImportWatchProps> = ({
   projectId,
   orgId,
@@ -52,9 +61,16 @@ const ImportWatch: React.FC<ImportWatchProps> = ({
   artifactCount,
   sources,
   artifactsRead,
+  section,
 }) => {
-  const dispatch = useAppDispatch();
   const bridge = useMfeBridge();
+  const landingRoute = useLandingRoute('first-import');
+  // Read when the import starts, not a reason to start it: kept current by
+  // the effect below, which runs before the import's.
+  const landing = useRef({ route: landingRoute, section });
+  useEffect(() => {
+    landing.current = { route: landingRoute, section };
+  }, [landingRoute, section]);
   const { isFirstImport, start } = useArtifactImport({
     projectId,
     workspaceId,
@@ -74,10 +90,10 @@ const ImportWatch: React.FC<ImportWatchProps> = ({
 
   useEffect(() => {
     if (!isFirstImport) return;
-    dispatch(landOnFirstImport());
-    announceSection(bridge, 'artifacts');
     start();
-  }, [isFirstImport, dispatch, start, bridge]);
+    const { route, section: open } = landing.current;
+    if (route && open === 'overview') openScreen(bridge, route);
+  }, [isFirstImport, start, bridge]);
 
   return null;
 };
@@ -156,8 +172,6 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
             }}
           />
         );
-      default:
-        return <PlaceholderSection title={t(`section_${section}`)} note={t('no_source_yet')} />;
     }
   };
 
@@ -180,6 +194,7 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
           artifactCount={artifactCount}
           sources={sources}
           artifactsRead={artifactsRead}
+          section={section}
         />
       )}
       {body()}

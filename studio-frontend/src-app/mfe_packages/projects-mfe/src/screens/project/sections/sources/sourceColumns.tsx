@@ -221,7 +221,10 @@ const SpecsCell: React.FC<{ row: SourcesTableRow; actions: SourceRowActions }> =
         {` · ${t.count('cell_doc_files', docFiles)}`}
       </span>
     );
-  if (row.specs === null || row.specs === 0) {
+  const uploads = row.kind === 'uploads';
+  const openUploads = actions.openUploads;
+  // The uploaded documents' count is plain where no tab lists them.
+  if (row.specs === null || row.specs === 0 || (uploads && !openUploads)) {
     return (
       <span className={styles.specsCount}>
         <span className={styles.muted}>{specs ?? MISSING}</span>
@@ -229,14 +232,13 @@ const SpecsCell: React.FC<{ row: SourcesTableRow; actions: SourceRowActions }> =
       </span>
     );
   }
-  const uploads = row.kind === 'uploads';
   return (
     <span className={styles.specsCount}>
       <Button
         variant="link"
         className={styles.specsLink}
         title={t(uploads ? 'menu_open_uploads' : 'menu_open_specs')}
-        onClick={() => (uploads ? actions.openUploads() : actions.openSpecs(row))}
+        onClick={() => (uploads ? openUploads?.() : actions.openSpecs(row))}
       >
         {specs}
       </Button>

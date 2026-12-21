@@ -90,15 +90,15 @@ const navScope: ProjectScopeSource = {
   },
 };
 
-// The import (mfe-shared's, which the Artifacts tab registers in its own
-// realm too): its effect needs the app as well as the dispatch, for the
+// The import (mfe-shared's, which a kit's tab that shows it registers in its
+// own realm too): its effect needs the app as well as the dispatch, for the
 // realm's store and this realm's scope.
 registerSlice(artifactSyncSlice, (dispatch) => initArtifactSyncEffects(dispatch, mfeApp, navScope));
 registerSlice(sourcesConnectSlice, (dispatch) => initSourcesConnectEffects(dispatch, mfeApp));
 // A source's "Changes" writes the config and drops its cached read, on the app-bound QueryClient.
 registerSlice(sourceShareSlice, (dispatch) => initSourceShareEffects(dispatch, mfeApp));
-// Upload documents (mfe-shared's, which the Specs tab registers in its own
-// realm too): the panel's rows are sent here, the documents read
+// Upload documents (mfe-shared's, which a kit's tab that offers it registers
+// in its own realm too): the panel's rows are sent here, the documents read
 // invalidated on the app-bound QueryClient, and the panel emptied when this
 // realm opens another project.
 registerSlice(documentUploadSlice, (dispatch) => initDocumentUploadEffects(dispatch, mfeApp, navScope));

@@ -5,7 +5,7 @@ import type { SettingsSectionProps } from './sections/settings/SettingsSection';
 
 /** The header's actions belong to the open section (DoD `...-sources-connect-overlay`). */
 
-const { nav, project, openSourcesConnect, refresh, remove, openPlace, context, settingsProps } = vi.hoisted(() => ({
+const { nav, project, openSourcesConnect, refresh, remove, openPlace, openScreen, context, settingsProps, importing, landing } = vi.hoisted(() => ({
   settingsProps: { current: null as SettingsSectionProps | null },
   nav: { section: 'overview' as string },
   project: { current: { data: { id: 'p-1', name: 'Billing' } as unknown, isLoading: false, isError: false } },
@@ -13,6 +13,9 @@ const { nav, project, openSourcesConnect, refresh, remove, openPlace, context, s
   refresh: vi.fn(),
   remove: vi.fn(),
   openPlace: vi.fn(),
+  openScreen: vi.fn(),
+  importing: { isFirstImport: false, start: vi.fn() },
+  landing: { firstImport: null as string | null },
   context: {
     org: null as { id: string; name: string } | null,
     workspace: null as { id: string; name: string } | null,
@@ -36,6 +39,10 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useOrganization: () => ({ org: context.org, loading: false, failed: false }),
   useWorkspace: () => ({ workspace: context.workspace, loading: false, failed: false }),
   openPlace,
+  openScreen,
+}));
+vi.mock('../../shared/useLandingRoute', () => ({
+  useLandingRoute: (moment: string) => (moment === 'first-import' ? landing.firstImport : null),
 }));
 
 vi.mock('../../i18n', () => {
@@ -55,7 +62,7 @@ vi.mock('@constructor-studio/mfe-shared/artifacts/read', () => ({
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
-  useArtifactImport: () => ({ isFirstImport: false, start: vi.fn() }),
+  useArtifactImport: () => importing,
   useSyncTranslations: () => ({ isLoaded: true, error: null }),
 }));
 vi.mock('../../shared/useSourcesSync', () => ({ useSourcesSync: vi.fn() }));
@@ -84,9 +91,47 @@ beforeEach(() => {
   refresh.mockClear();
   remove.mockReset();
   openPlace.mockClear();
+  openScreen.mockClear();
+  importing.isFirstImport = false;
+  importing.start = vi.fn();
+  landing.firstImport = null;
   context.org = null;
   context.workspace = null;
   project.current = { data: { id: 'p-1', name: 'Billing' }, isLoading: false, isError: false };
+});
+
+// DoD `...-project-artifacts-import-detect`: the frame lands where a kit claims the first import.
+describe("a project's first import", () => {
+  beforeEach(() => {
+    context.org = { id: 'org-1', name: 'Fabric' };
+    importing.isFirstImport = true;
+  });
+
+  it('starts, and opens the tab whose kit claims it, from Overview', () => {
+    nav.section = 'overview';
+    landing.firstImport = '/projects/artifacts';
+    render(<ProjectScreen projectId="p-1" />);
+
+    expect(importing.start).toHaveBeenCalledTimes(1);
+    expect(openScreen).toHaveBeenCalledWith(null, '/projects/artifacts');
+  });
+
+  it('starts and stays where no tab claims it, as with its kit off', () => {
+    nav.section = 'overview';
+    render(<ProjectScreen projectId="p-1" />);
+
+    expect(importing.start).toHaveBeenCalledTimes(1);
+    expect(openScreen).not.toHaveBeenCalled();
+  });
+
+  it('leaves a section the person chose alone', () => {
+    nav.section = 'sources';
+    landing.firstImport = '/projects/artifacts';
+    render(<ProjectScreen projectId="p-1" />);
+
+    expect(importing.start).toHaveBeenCalledTimes(1);
+    expect(openScreen).not.toHaveBeenCalled();
+  });
 });
 
 describe('the project header', () => {
@@ -131,13 +176,6 @@ describe('the project header', () => {
     }
   );
 
-  // Artifacts and Specs are their kits' MFEs', header and all: the frame draws no buttons for them.
-  it.each(['artifacts', 'specs'])('offers nothing of its own in %s', (section) => {
-    nav.section = section;
-    render(<ProjectScreen projectId="p-1" />);
-
-    expect(screen.queryAllByRole('button')).toEqual([]);
-  });
 
   it('offers nothing while the project loads or when it cannot be read', () => {
     nav.section = 'sources';

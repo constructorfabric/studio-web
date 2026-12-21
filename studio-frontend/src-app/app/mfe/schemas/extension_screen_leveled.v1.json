@@ -83,6 +83,13 @@
           "items": { "type": "string", "pattern": "^gts\\.cf\\.studio\\.(domain|kit\\.[a-z0-9_]+)\\.[a-z0-9_]+\\.v1~$" },
           "$comment": "Domain types (GTS ids, as in needs) a section inside the screen shows that another kit brings (ADR-0071 §5): the screen itself always shows. The shell reads whether each is installed and publishes it in the screens-available property (types); the screen hides the section where one is not, and shows it while that is not yet known."
         },
+        "landing": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["first-import", "uploads"] },
+          "minItems": 1,
+          "uniqueItems": true,
+          "$comment": "The moments a project frame brings the person to this tab: 'first-import', when a project's first import starts (where its rows arrive); 'uploads', from the project's uploaded documents (where they are listed). The kit that brings the tab claims them here, so the frame names no kit's tab. The shell publishes them in the screens-available property (tabs[].landing); the frame goes to the first tab of its level that claims the moment and shows where the person is, and nowhere when none does."
+        },
         "opens": {
           "type": "object",
           "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
