@@ -292,7 +292,7 @@ async fn execute(
             .await
             .map_err(failure)?;
         let account = driver.test(&auth).await.ok().map(|id| id.account);
-        let required = crate::organizations::project_settings::config(
+        let required = crate::organizations::project_config(
             svc.account_management(),
             reached.caller(),
             project,

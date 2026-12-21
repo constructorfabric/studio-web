@@ -62,6 +62,9 @@ pub use logo::LOGO_METADATA_TYPE;
 pub use logo::SERVICE_SUBJECT_ID;
 /// The vendor flag only this gear writes, for the PDP's gear-held list.
 pub use platform_contributors::PLATFORM_CONTRIBUTORS_METADATA_TYPE;
+/// A project's configuration and its version as the caller reads it; `None`
+/// when it was never written.
+pub(crate) use project_settings::config as project_config;
 /// A project's settings as the caller reads them: refused when the caller
 /// reaches no project of that id.
 pub use project_settings::read as project_settings_as;
