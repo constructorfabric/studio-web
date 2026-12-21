@@ -1,5 +1,11 @@
 # tests-mfe — the Tests kit
 
+The Tests kit's screen, in the kit's own folder (`kits/project-tests/mfe`,
+issue #1201) beside its `kit.json`: it imports only the shell SDK's packages
+and builds and tests with the shell SDK's helpers. The kit's claims are on
+`studio-artifact-ingest`, a core gear; the kit has no gear of its own yet
+(ADR-0091).
+
 Project › Tests, carried over from the prototype (ADR-0069). A built-in kit
 (ADR-0068 §7) and, until a platform administrator removes it, a base kit
 (ADR-0069 §4).

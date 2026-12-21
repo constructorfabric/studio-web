@@ -1,5 +1,5 @@
 // The demo kit's bundle: the same Module Federation build every portal MFE
-// uses (src-app/mfe_packages/tests-mfe/vite.config.ts), written into
+// uses (kits/project-tests/mfe/vite.config.ts), written into
 // `mfe/hello/` beside kit.gdl instead of `dist/`, where the kit's manifest
 // says its bundle is. The shell provides the shared dependencies at run time;
 // everything else, @constructor-studio/mfe-shared and the ui-kit included,

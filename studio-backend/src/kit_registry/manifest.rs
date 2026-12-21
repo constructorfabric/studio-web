@@ -968,7 +968,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // `kits/project-lifecycle/`; its function is the crate in `backend/`
     // there (project-lifecycle-kit), on the kit-runtime port.
     include_str!("../../../kits/project-lifecycle/kit.json"),
-    include_str!("builtin/project-tests.kit.json"),
+    // The Tests tab (ADR-0091). Its folder is `kits/project-tests/` (its
+    // screen); its claims are on studio-artifact-ingest, a core gear.
+    include_str!("../../../kits/project-tests/kit.json"),
     // What an organization's model calls and IDE sessions cost: its gear,
     // studio-usage, is the crate in `kits/org-costs/backend/`.
     include_str!("../../../kits/org-costs/kit.json"),
