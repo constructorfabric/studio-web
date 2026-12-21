@@ -168,7 +168,11 @@ describe('createSlotMounts', () => {
  */
 describe("the Overview's placements", () => {
   const overview = [SHELL_SLOTS.projectOverviewLead, SHELL_SLOTS.projectOverviewContent, SHELL_SLOTS.projectOverviewSide];
-  const manifests = import.meta.glob('../../mfe_packages/*/mfe.json', { eager: true, import: 'default' }) as Record<
+  // A kit's packages sit in `kits/<slug>/mfe` and `kits/<slug>/mfe-<part>`; the shell's own in `mfe_packages/`.
+  const manifests = import.meta.glob(
+    ['../../mfe_packages/*/mfe.json', '../../../../kits/*/mfe/mfe.json', '../../../../kits/*/mfe-*/mfe.json'],
+    { eager: true, import: 'default' }
+  ) as Record<
     string,
     { extensions: Array<{ domain: string; presentation: { label: string } }> }
   >;
