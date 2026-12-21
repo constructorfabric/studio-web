@@ -6,7 +6,7 @@
 
 import { createFrontX, apiRegistry, i18n, queryCacheShared } from '@gears-frontx/react';
 import { authShared, ConnectorsApiService } from '@constructor-studio/mfe-shared';
-import { AssemblyApiService } from '@constructor-studio/mfe-shared/assembly';
+import { AssemblyApiService } from '@constructor-studio/project-product-shared/assembly';
 import { GearsMatcherApiService } from './api/GearsMatcherApiService';
 
 apiRegistry.register(GearsMatcherApiService);

@@ -14,7 +14,7 @@ import type {
   SourceActivityListDto,
   SourceCloneStatusDto,
 } from '@constructor-studio/mfe-shared/artifacts/types';
-import type { DocumentDto, SpecsPerSourceListDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { DocumentDto, SpecsPerSourceListDto } from '@constructor-studio/project-specs-shared/documents/types';
 import { repositoryHost } from './projectSources';
 import { lastSyncRuns, sourceSyncRun, type SourceSyncRun } from './sourceSyncRun';
 import {

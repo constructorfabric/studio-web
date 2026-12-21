@@ -92,23 +92,12 @@ src-app/mfe_packages/search-mfe/src/model/search.ts pullRequest                 
 src-app/mfe_packages/search-mfe/src/screens/search/SearchScreen.tsx project-git                     1
 src-app/mfe_packages/search-mfe/src/screens/search/i18n/en.json comment                             1
 src-app/mfe_packages/shared/src/artifacts/ArtifactIngestApiService.ts studio-artifact-ingest        1
+src-app/mfe_packages/shared/src/artifacts/projectArtifacts.ts studio-artifact-ingest                  1  # A: the repository sync's read of a project's artifacts, moved from builds/ beside the sync code (owner's decision 2, wave 3e)
 src-app/mfe_packages/shared/src/artifacts/sync/syncEffects.ts artifacts                             3
 src-app/mfe_packages/shared/src/artifacts/sync/syncRequest.ts gitea                                 1
-src-app/mfe_packages/shared/src/assembly/AssemblyApiService.ts studio-product                       1
-src-app/mfe_packages/shared/src/builds/builds.ts studio-environments                                2
-src-app/mfe_packages/shared/src/builds/projectArtifacts.ts studio-artifact-ingest                   1
 src-app/mfe_packages/shared/src/connector/ConnectorsApiService.ts repositories                      1
-src-app/mfe_packages/shared/src/documents/DocumentsApiService.ts studio-documents                   1
-src-app/mfe_packages/shared/src/documents/documentTypes.ts specs                                    1
-src-app/mfe_packages/shared/src/documents/specsHandoff.ts studio-documents                          1
-src-app/mfe_packages/shared/src/documents/upload/documentUpload.ts artifacts                        2
-src-app/mfe_packages/shared/src/documents/upload/documentUpload.ts specs                            2
-src-app/mfe_packages/shared/src/documents/upload/documentsKit.ts project-specs                      1
-src-app/mfe_packages/shared/src/documents/upload/openArtifact.ts document                           1
-src-app/mfe_packages/shared/src/documents/useProjectDocuments.ts studio-documents                   2
 src-app/mfe_packages/shared/src/frames/frameMessages.ts message                                       2  # C: the DOM's message event, not the assistant's type
 src-app/mfe_packages/shared/src/host/hostProperties.ts constructor_studio.space.                      1  # B: a neutral editor.frame_url property (wave 6)
-src-app/mfe_packages/shared/src/llm/modelKeys.ts studio-llm                                         1
 src-app/mfe_packages/shared/src/path/stages.ts /domain-model                                          1  # B: stage to kit route map, from kit.json screens (wave 6)
 src-app/mfe_packages/shared/src/path/stages.ts /issues                                                1  # B: stage to kit route map, from kit.json screens (wave 6)
 src-app/mfe_packages/shared/src/path/stages.ts /product                                               1  # B: stage to kit route map, from kit.json screens (wave 6)

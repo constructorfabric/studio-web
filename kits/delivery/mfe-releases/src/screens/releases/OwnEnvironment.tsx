@@ -11,7 +11,7 @@
 import { useState } from 'react';
 import { Badge, Button, Input } from '@gears-frontx/ui-kit';
 import type { ConfigSecret, EnvironmentBinding } from '../../api/types';
-import type { IdeBuild } from '@constructor-studio/mfe-shared';
+import type { IdeBuild } from '@constructor-studio/project-git-shared';
 import {
   bindingOf,
   cleanHost,

@@ -99,7 +99,7 @@ vi.mock('../../../../shared/useSourceRowActions', () => ({
   }),
 }));
 vi.mock('../../../../shared/useSyncRefusals', () => ({ useSyncRefusals: () => undefined }));
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   UploadPanel: () => null,
   UploadDocumentsButton: ({ projectId }: { projectId: string }) => (
     <button type="button">Upload documents to {projectId}</button>

@@ -23,7 +23,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useOrganizationId: () => properties.organization,
   useHostChrome: () => ({ containerRef: { current: null }, dataTheme: 'light', language: 'en' }),
 }));
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({ useUploadToasts: uploadToasts }));
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({ useUploadToasts: uploadToasts }));
 vi.mock('./scope', () => ({ projectScope: { set: scopeSet } }));
 vi.mock('./i18n', () => ({
   useSpecsSectionTranslations: () => ({ isLoaded: true, error: null }),

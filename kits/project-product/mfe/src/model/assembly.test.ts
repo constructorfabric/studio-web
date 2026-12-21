@@ -15,7 +15,7 @@ import {
   replacement,
   type AssemblyStrategy,
 } from './assembly';
-import type { GearMatch, GearMatchCandidate, GearMatchRequirement } from '@constructor-studio/mfe-shared/assembly/types';
+import type { GearMatch, GearMatchCandidate, GearMatchRequirement } from '@constructor-studio/project-product-shared/assembly/types';
 
 const cand = (name: string, extra: Partial<Candidate> = {}): Candidate => ({
   name,

@@ -46,7 +46,7 @@ vi.mock('./useSourceDetach', () => ({
 }));
 
 import { sourceRow } from '../model/sourceRows.fixture';
-import { specsHandoffKey } from '@constructor-studio/mfe-shared/documents/specs-handoff';
+import { specsHandoffKey } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
 import { useSourceRowActions } from './useSourceRowActions';
 
 const connection = (id: string, provider: string): ConnectionDto =>

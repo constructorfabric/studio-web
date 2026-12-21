@@ -13,8 +13,8 @@ import {
   refusalText,
   type RunUpdate,
 } from '@constructor-studio/mfe-shared';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import type { QualityDetector } from '@constructor-studio/mfe-shared/documents/types';
+import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
+import type { QualityDetector } from '@constructor-studio/project-specs-shared/documents/types';
 import {
   CHECK_DETECTORS,
   checkOutcome,

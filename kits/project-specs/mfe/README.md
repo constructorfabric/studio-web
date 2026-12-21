@@ -34,10 +34,11 @@ everything the tab needs is in this realm.
 - `src/SpecsRoot.tsx` — the root: it sets the realm's scope
   (`src/scope.ts`, mfe-shared's `createProjectScope()`) from the host's
   project and organization, says how a check and an upload went
-  (`useSpecsCheckToasts`, mfe-shared's `useUploadToasts`), reads the
+  (`useSpecsCheckToasts`, the kit's shared `useUploadToasts`), reads the
   project's name, and draws the tab in `ProjectPage` with its header actions.
 - `src/init.ts` — registers the Specs slices (`specsScope`, `specsFilter`,
-  `typeDecision`, `specsCheck`) and mfe-shared's `documentUploadSlice`, the
+  `typeDecision`, `specsCheck`) and the kit's shared `documentUploadSlice`
+  (`@constructor-studio/project-specs-shared/documents/upload`), the
   upload's effects on the scope. The Specs slices start over when the scope
   opens another project (`effects/specsScopeEffects.ts`), as they did on the
   frame's `openProject`; the root draws the list only once they have.
@@ -50,7 +51,7 @@ everything the tab needs is in this realm.
   and an empty list's Connect source opens the frame's overlay with
   `openOverlay` (mfe-shared's `STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT`).
 - From the frame's Sources, "Open specs" leaves the source in the shared
-  query cache (mfe-shared's `documents/specs-handoff`) and opens this tab with
+  query cache (the kit's shared `documents/specs-handoff`) and opens this tab with
   the shell's `screen.open`; the list seeds its search and filter from it.
 - Dictionary: `screen.specs.main` (`src/screens/specs/i18n`, English, Russian
   and Arabic), with the frame's words its root needs (`section_specs`,

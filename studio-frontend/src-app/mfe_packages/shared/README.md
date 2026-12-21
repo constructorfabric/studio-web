@@ -125,11 +125,11 @@ type, over the same rule, and their bodies have the same padding.
   renders `<ProjectPage title={null} busy><PageLoading /></ProjectPage>`, so
   the rule does not jump when the title arrives.
 
-## Two kits' gears that the project frame reads too
+## A kit's gear that the project frame reads too
 
-The project frame (`projects-mfe`) and two kits' tabs read the same gears, so
-their clients sit here, each on its own entry, and no package imports
-another's:
+The project frame (`projects-mfe`) and a kit's tab read the same gear, so
+its client sits here, on its own entry, and neither package imports the
+other's:
 
 - studio-artifact-ingest (`project-git`): `@constructor-studio/mfe-shared/artifacts`
   (`ArtifactIngestApiService`) and its DTOs, `…/artifacts/types`. The frame's
@@ -141,10 +141,11 @@ another's:
 - account-management's project config, `useProjectConfig` and
   `projectConfigQuery` (main entry, `project/`): one key per project, read by
   the frame's screens and by a tab that lists the project's sources.
-- studio-documents (`project-specs`): `@constructor-studio/mfe-shared/documents`
-  (`DocumentsApiService`), its DTOs `…/documents/types`, and the read of a
-  project's documents, `…/documents/read` (`useProjectDocuments`, one cache
-  entry for every realm, so an upload in one refreshes the others).
+- studio-documents (`project-specs`) is no longer here: its client, the
+  read of a project's documents, Upload documents and the Sources-to-Specs
+  hand-off are the kit's shared package,
+  `@constructor-studio/project-specs-shared` (`kits/project-specs/shared`,
+  its README).
 
 They are server state only: every realm's reads land in the one query cache
 the host shares.
@@ -192,41 +193,28 @@ organization).
   as the frame's Sources and the kit's Artifacts do.
 - The source-host connections a sync resolves a source against are the main
   entry's `useSourceConnections` (`connector/`).
-- **Upload documents**, `@constructor-studio/mfe-shared/documents/upload`
-  (studio-documents, `project-specs`'s gear; a stylesheet and a dictionary,
-  `src/documents/upload/i18n`): `documentUploadSlice` (`documents/upload`)
-  with `initDocumentUploadEffects(dispatch, app, scope)`, registered the same
-  way; `UploadDocumentsButton` and `UploadPanel`, each given its tab's
-  `section` (`sources`, `artifacts`, `specs`); `useUploadToasts()`, once in
-  the realm's root; and `requestOpenArtifact`/`requestOpenDocument`, which
-  open a row or an added document through the shell. The button and the
-  panel draw nothing where `project-specs` is not installed
-  (`useScreenAvailability().kit`). The panel empties when the scope opens
-  another project.
+- Upload documents, an engine registered the same way, is the project-specs
+  kit's: `@constructor-studio/project-specs-shared/documents/upload`
+  (`kits/project-specs/shared`, its README).
 
-  **Known residual:** an upload's files and progress are its realm's store's,
-  so they show only in the realm that started it, and its toasts are that
-  realm's eventBus's. What it added reaches every realm: the effects
-  invalidate the shared documents read (`…/documents/read`), so another
-  realm's lists show the new documents.
+## What moved to the kits' shared packages
 
-## Hand-offs between realms
+The kits' code that other packages read is each kit's own package,
+`kits/<slug>/shared` (`@constructor-studio/<slug>-shared`), which a kit's MFE
+imports only when its `kit.json` requires that kit
+(`src-app/app/kitImports.test.ts`):
 
-A screen that opens another tab with something to show there cannot dispatch
-to that tab's store or emit on its eventBus: the tab may be another realm,
-mounted only when it opens. The hand-off goes through the one thing every
-realm shares, the host's query cache, under a key of its own that no
-endpoint uses; the tab reads it once on mount and removes it.
-
-- **A source's specs**, `@constructor-studio/mfe-shared/documents/specs-handoff`:
-  the frame's Sources' "Open specs" calls `handOffSourceSpecs(cache,
-  projectId, fullPath)` and opens Specs, the Specs kit's tab, with
-  `openScreen` (the shell's `screen.open`); the Specs list seeds its search and filter from
-  `useSpecsHandoff(projectId)` (`{ source }`) over what its realm kept. The
-  key is `['studio-documents', 'specs-handoff', projectId]`
-  (`specsHandoffKey`); `takeSpecsHandoff` reads it outside React. An entry
-  nobody takes is dropped by the cache's garbage collection, as any entry
-  without an observer.
+- the Documents API, Upload documents and the hand-off of a source's specs:
+  `@constructor-studio/project-specs-shared`;
+- how a product is assembled (`…/assembly`, `…/assembly/types`):
+  `@constructor-studio/project-product-shared`;
+- a project's builds (ADR-0045; `IdeBuild`, `buildStages` and the rest):
+  `@constructor-studio/project-git-shared`, over `BuildArtifactNode` and the
+  project's artifacts, which stay here with the repository sync;
+- the catalogue's component type and its glyph:
+  `@constructor-studio/components-shared`;
+- an LLM-backed action's model keys and their picker:
+  `@constructor-studio/assistant-shared`.
 
 ## The project path
 
@@ -253,19 +241,6 @@ tab; `only` picks the stages a screen shows.
 - A server before `stages` answered only its own steps: `stagesFromStatus`
   and `stagesFromDelivery` say those as stages by the same rules, and
   `joinStages` puts them in path order with the focus marked.
-
-## How a product is assembled
-
-The Project product kit's Product page (its assembly panel) and the Gears
-matcher kit's screens (Gear match and Organization › Gears matcher) read and
-write the same studio-product routes
-(ADR-0072, ADR-0074), so their client sits here, on its own entry:
-`@constructor-studio/mfe-shared/assembly` (`AssemblyApiService`: a project's
-strategy and the organization's default, and the gear matches, with their
-decisions and answers) and its DTOs, `…/assembly/types`. Neither kit's MFE
-imports the other's. Each realm registers the service itself; the reads land
-in the one query cache the host shares. What each kit draws from them (the
-proposals, the report's grids) stays its own.
 
 ## The Inbox count
 

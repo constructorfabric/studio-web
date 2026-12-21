@@ -1,8 +1,8 @@
 /**
  * What the Gears matcher kit's screens read and write besides a project's
- * strategy and its gear matches (those are mfe-shared's `AssemblyApiService`,
- * `@constructor-studio/mfe-shared/assembly`, which the Project product kit's
- * Product page reads too). Each gear keeps its own path under the gateway
+ * strategy and its gear matches (those are the Project product kit's
+ * `AssemblyApiService`, `@constructor-studio/project-product-shared/assembly`,
+ * which its Product page reads too). Each gear keeps its own path under the gateway
  * prefix, as its kit.json's permissions name them:
  *
  * - `studio-product` — the project's product record (Gear match's "Add to
@@ -22,7 +22,7 @@
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
-import { withOrganization } from '@constructor-studio/mfe-shared/assembly';
+import { withOrganization } from '@constructor-studio/project-product-shared/assembly';
 import type { GearMatchUsage } from '../model/gear-match-usage';
 import type { MatcherSettings, MatcherSettingsUpdate } from '../model/matcher-settings';
 

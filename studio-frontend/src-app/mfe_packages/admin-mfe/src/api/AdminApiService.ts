@@ -28,8 +28,8 @@ import {
   readColleagues,
   readOrgMembers,
   withQuery,
-  type ModelKeyList,
 } from '@constructor-studio/mfe-shared';
+import type { ModelKeyList } from '@constructor-studio/assistant-shared';
 import type {
   ModelProviderList,
   SecretSharing,

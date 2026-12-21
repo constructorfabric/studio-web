@@ -30,12 +30,17 @@ reference), and so does a count below it or a line the code no longer has
 |---|---|---|---|
 | backend, production | `studio-backend/src/**` outside `#[cfg(test)]` items and test files, and the data files production code compiles in | every `kits/*/kit.json` and `kit_registry/builtin/*.kit.json`; every kit crate's `Cargo.toml` and its production code | `studio-backend/src/assembly/core_kit_allowlist.txt` |
 | backend, tests | test files, `#[cfg(test)]` items, the data files only tests read (`mcp/tools_order.txt`, `kit_registry/golden/*`) | the same | `studio-backend/src/assembly/core_kit_allowlist_tests.txt` |
-| frontend | `src-app/app/**`, `src-app/mfe_packages/*` (generated `*.gen.ts` aside), `src-app/kits/**`, `scripts/**`, tests and comments aside | every `kit.json`, every kit MFE's `mfe.json`, the core's `api_contract::DOMAINS` | `studio-frontend/src-app/app/shellNamesNoKit.allowlist.txt` |
+| frontend | `src-app/app/**`, `src-app/mfe_packages/*` (generated `*.gen.ts` aside), `scripts/**`, tests and comments aside | every `kit.json`, every kit MFE's `mfe.json`, the core's `api_contract::DOMAINS` | `studio-frontend/src-app/app/shellNamesNoKit.allowlist.txt` |
+| frontend imports | every import in the core's frontend, tests included, and in each kit's packages (`kits/<slug>/{mfe,mfe-*,shell,shared}`) | the kits' package names; each `kit.json` `requires` | `studio-frontend/src-app/app/kitImports.allowlist.txt` |
 
 The backend's reader is `studio-backend/src/assembly/core_kit_names.rs`; its
 tests are in `core_kit_tests.rs`, and it reads Rust through the same lexer
 as `build.rs` (`studio-backend/build/rust_code.rs`). The frontend's is
-`studio-frontend/src-app/app/shellNamesNoKit.test.ts`.
+`studio-frontend/src-app/app/shellNamesNoKit.test.ts`; the rule on imports
+is `studio-frontend/src-app/app/kitImports.test.ts`: the core imports no
+kit's package and no kit's folder, and a kit imports another kit's package
+only when its `kit.json` requires that kit. Its list is
+`file package  # class: reason`, and a line no import needs fails too.
 
 ### 1.1 The names, and how each is looked for
 
@@ -63,8 +68,8 @@ lists.
 
 One line per file and name: `file token count  # reason`. The reason is for
 the reader and carries the line's class from the tables below; every class C
-line has one. A kit's code still in the core's tree (`src/quotas/`,
-`src-app/kits/`) is class A by default.
+line has one. A kit's code still in the core's tree (`src/quotas/`) is
+class A by default.
 
 Sizes on 2026-12-21: see [studio-kits §3.31](studio-kits.md#331-the-core-names-no-kit).
 
@@ -185,20 +190,20 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 
 | where | what | class | change | size |
 |---|---|---|---|---|
-| `fe/kits/ide/*`, `fe/kits/project-git/shell.ts:12`, glob `fe/app/main.tsx:74` | kit shell code in the shell tree | A | into `kits/<slug>/shell/`; port types into shell-sdk | M |
-| `fe/app/config/ideLayout.ts:1-31` | Theia `studioLayout` | A | an `editor.url` port | S |
+| `fe/kits/ide/*`, `fe/kits/project-git/shell.ts:12`, glob `fe/app/main.tsx:74` | kit shell code in the shell tree | A | **done (wave 6a)**: `kits/ide/shell`, `kits/project-git/shell`, globbed as `kits/*/shell`; port types in `@constructor-studio/shell-sdk/ports` | M |
+| `fe/app/config/ideLayout.ts:1-31` | Theia `studioLayout` | A | **done (wave 6a)**: the `editor.url` port, filled by the ide kit | S |
 | `fe/app/layout/useInboxEntry.ts:66-67`; `fe/app/i18n/{en,ru,ar}.json:183-252,126-144` | `review_request`; kit screen labels; clone codes | B | `moves_on` in kit.json; labels from kit.json/mfe.json | M |
 | `M/shared/src/host/hostProperties.ts:38-39`, `schemas/shared_property_space_frame_url.v1.json` | `…space.mfe.frame_url` | B | neutral `editor.frame_url` plus a migration | S-M |
 | `M/shared/src/path/stages.ts:80-99`, `M/projects-mfe/src/model/projectStatus.ts:78-90` | stage/tab → kit route maps | B | resolve through kit.json screens | M |
-| `M/shared/src/{documents,assembly,builds,components,llm}/**` | kits' API code in mfe-shared | A | into packages under `kits/`; a kit-to-kit import rule | M-L |
+| `M/shared/src/{documents,assembly,builds,components,llm}/**` | kits' API code in mfe-shared | A | **done (wave 6a)**: `kits/<slug>/shared` packages (project-specs, project-product, project-git, components, assistant) and the import rule (`kitImports.test.ts`); `builds/projectArtifacts.ts` went to `artifacts/`, with the sync code it serves; the core MFEs' imports are class B lines of the rule's list | M-L |
 | `M/shared/src/artifacts/**`, `people/types.ts:78-156`, projects-mfe `useSources*` | artifact-ingest sync used by Sources, Search, People and Inbox | A (was D) | the project-git kit's; the core offers neutral ports: work signals, a search provider, inbox rows; without the kit, Sources lists the sources with no activity (§2.5) | L |
 | `M/admin-mfe/src/api/AdminApiService.ts:341-345,464-493`, `ObjectsSection.tsx:48-117`, `ProfileSection.tsx:513-551` | llm keys; components lens; environments "Used by" | A/B | slots | M |
 | `M/kits-mfe/src/model/kitCategories.ts:13-41`, `HomeScreen.tsx:44-45` | slug → category | B | a `category` field in kit.json; a previews port | S |
 | `M/organization-mfe/src/inbox/**`, `OverviewScreen.tsx:379-402`, `WorkspacesGrid.tsx:67-324`, `settings/model.ts:83` | inbox rows, delivery routes, columns, `gitea-actions` | A/B | slots per source; contributed columns; CI options from kits | L |
 | `M/people-mfe/src/api/WorkSignalsApiService.ts:17-45`; `M/search-mfe/**` | project-git and insight signals; artifact search | B | the "work signals" and search-provider ports (§2.5) | M |
-| `M/projects-mfe/src/api/ProjectStatusApiService.ts:28-60,163-183` | dead phase and delivery services | A | delete | S |
+| `M/projects-mfe/src/api/ProjectStatusApiService.ts:28-60,163-183` | dead phase and delivery services | A | **done (wave 6a)**: deleted | S |
 | `M/projects-mfe/src/shared/projectPhase.ts`, `ProjectsGrid.tsx:52-156`, `ProjectSettingsApiService.ts:85-165` | phase column; build setup | B | slots | M |
-| `fe/app/layout/AvailableScreens.tsx:98-99`, `studio-frontend/scripts/generate-ide-theme-tokens.ts` | `/space`; Theia tokens | B | a `requires_browser` property; the script moves to the ide kit | S |
+| `fe/app/layout/AvailableScreens.tsx:98-99`, `studio-frontend/scripts/generate-ide-theme-tokens.ts` | `/space`; Theia tokens | B | a `requires_browser` property; the script moves to the ide kit (**done, wave 6a**: `kits/ide/shell/scripts`) | S |
 
 ### 2.5 The owner's decisions
 
@@ -282,6 +287,15 @@ Taken on 2026-12-21; each D item above shows what it became.
 6. **Frontend:** move `src-app/kits` and the kit code in mfe-shared
    (repository sync with it, behind the ports of 3e); slots; i18n from
    kit.json; stages and projectStatus from kit.json; `kitCategories`.
+
+   Landed on 2026-12-21 (6a): the kits' shell modules are
+   `kits/<slug>/shell` packages, the shell runs them by the pattern
+   `kits/*/shell` and their ports' types are the shell SDK's
+   (`@constructor-studio/shell-sdk/ports`); the IDE's layout is the ide
+   kit's `editor.url`; the kits' code in mfe-shared is in
+   `kits/<slug>/shared` packages under the import rule; the theme token
+   generator is the ide kit's; projects-mfe's dead phase and delivery
+   clients are gone. Repository sync stays in mfe-shared until 3e.
 7. **Make the proof jobs blocking** and drop the allowlists.
 
 ### 3.1 What blocks the proof today
@@ -293,8 +307,8 @@ Taken on 2026-12-21; each D item above shows what it became.
 - about 15 plus 40 test files;
 - `tools_order.txt` and the CI crate lists;
 - kit config in the core profiles;
-- the shell's glob of `src-app/kits`;
-- kit code in mfe-shared.
+- the repository sync code in mfe-shared, and the core MFEs' imports of
+  kit packages (`kitImports.allowlist.txt`).
 
 ## 4. Traceability
 

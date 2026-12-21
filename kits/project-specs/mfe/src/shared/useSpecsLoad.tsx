@@ -5,9 +5,9 @@ import {
   type DataGridLoadContext,
   type DataGridLoadResult,
 } from '@gears-frontx/ui-kit';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
+import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
 import '../events/specsEvents';
-import type { DocumentTypeDto, SpecRowsSourcesDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { DocumentTypeDto, SpecRowsSourcesDto } from '@constructor-studio/project-specs-shared/documents/types';
 import {
   buildSpecRows,
   documentTypeOptions,

@@ -7,7 +7,8 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { Button, Skeleton } from '@gears-frontx/ui-kit';
-import { catalogueComponentType, openScreen, screenView } from '@constructor-studio/mfe-shared';
+import { openScreen, screenView } from '@constructor-studio/mfe-shared';
+import { catalogueComponentType } from '@constructor-studio/components-shared';
 import { GridFailed } from '@constructor-studio/mfe-shared/grid';
 import type { CatalogNode } from '../../api/types';
 import { nameOf, schemaFor } from '../../model/catalogue';

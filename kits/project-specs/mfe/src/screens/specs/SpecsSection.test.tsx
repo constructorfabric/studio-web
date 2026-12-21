@@ -4,7 +4,7 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SpecRowDto, SpecRowListDto, SpecRowsSourcesDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { SpecRowDto, SpecRowListDto, SpecRowsSourcesDto } from '@constructor-studio/project-specs-shared/documents/types';
 
 const { state, handoffs, workspace, dispatched, specRows, translations, requestOpenSpec, openOverlay } = vi.hoisted(() => ({
   state: { current: {} as Record<string, unknown> },
@@ -41,7 +41,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useWorkspace: () => workspace.current,
   openOverlay,
 }));
-vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: class {} }));
 vi.mock('../../i18n', () => {
   const t = Object.assign((key: string) => key, {
     count: (key: string, count: number) => `${key} ${count}`,
@@ -52,7 +52,7 @@ vi.mock('./useTypeDecisionRefusals', () => ({ useTypeDecisionRefusals: () => und
 // The pipeline strip reads its own route; SpecPipeline.test.tsx covers it.
 vi.mock('./SpecPipeline', () => ({ SpecPipeline: () => null }));
 vi.mock('../../actions/specActions', () => ({ requestOpenSpec }));
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   UploadPanel: () => null,
   UploadDocumentsButton: ({ projectId }: { projectId: string }) => (
     <button type="button">{`upload ${projectId}`}</button>

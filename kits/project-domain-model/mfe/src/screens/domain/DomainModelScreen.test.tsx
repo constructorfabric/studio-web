@@ -21,6 +21,9 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   usePollWhileVisible: (fn: () => void, _ms: number, enabled = true) => {
     poll.tick = enabled ? fn : null;
   },
+}));
+vi.mock('@constructor-studio/assistant-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/assistant-shared')>()),
   useModelKeys: () => modelKeys.value,
   // The shared picker is tested on its own; here only what it hands the screen.
   openProfileModelKeys,

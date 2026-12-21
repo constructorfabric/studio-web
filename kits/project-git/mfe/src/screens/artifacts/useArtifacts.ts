@@ -13,8 +13,8 @@ import {
   type ArtifactRow,
 } from '../../model/artifact';
 import { useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
-import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
+import { useProjectDocuments } from '@constructor-studio/project-specs-shared/documents/read';
+import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
 
 /** What the Artifacts grid asks for: its repository and type filters and its search. */
 export interface ArtifactsQuery {

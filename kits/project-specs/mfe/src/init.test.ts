@@ -43,8 +43,8 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   authShared,
   createProjectScope: () => ({ id: 'the-scope' }),
 }));
-vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: services.DocumentsApiService }));
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: services.DocumentsApiService }));
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   documentUploadSlice: { name: 'documents/upload' },
   initDocumentUploadEffects,
 }));

@@ -14,8 +14,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Checkbox, Input } from '@gears-frontx/ui-kit';
 import { errorMessage, isRunEndingFor, useStudioEventRefresh } from '@constructor-studio/mfe-shared';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import type { SpecPipelineDto, SpecPipelineSettingsRequest } from '@constructor-studio/mfe-shared/documents/types';
+import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
+import type { SpecPipelineDto, SpecPipelineSettingsRequest } from '@constructor-studio/project-specs-shared/documents/types';
 import { useSpecsText } from '../../i18n';
 import styles from './SpecPipeline.module.css';
 

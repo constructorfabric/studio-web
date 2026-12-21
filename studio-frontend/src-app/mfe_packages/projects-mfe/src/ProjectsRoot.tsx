@@ -23,7 +23,7 @@ import {
 } from './slices/navSlice';
 import { StudioScopeProvider } from './shared/workspaceProjects';
 import { publishWorkspaceScope } from './actions/workspaceActions';
-import { useUploadToasts } from '@constructor-studio/mfe-shared/documents/upload';
+import { useUploadToasts } from '@constructor-studio/project-specs-shared/documents/upload';
 import styles from './ProjectsRoot.module.css';
 
 /** This MFE's screen-domain root. */

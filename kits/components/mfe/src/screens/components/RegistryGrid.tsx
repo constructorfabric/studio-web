@@ -16,7 +16,8 @@ import {
   type DataGridFilterEntity,
   type DataGridTableColumn,
 } from '@gears-frontx/ui-kit';
-import { ComponentTypeIcon, type ComponentType, useScreenLanguage } from '@constructor-studio/mfe-shared';
+import { useScreenLanguage } from '@constructor-studio/mfe-shared';
+import { ComponentTypeIcon, type ComponentType } from '@constructor-studio/components-shared';
 import {
   GridClearFilters,
   GridEmpty,

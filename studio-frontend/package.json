@@ -25,7 +25,8 @@
     "src-app/mfe_packages/*",
     "../kits/*/mfe",
     "../kits/*/mfe-*",
-    "../kits/*/shell"
+    "../kits/*/shell",
+    "../kits/*/shared"
   ],
   "scripts": {
     "postinstall": "node scripts/link-kits-node-modules.mjs",

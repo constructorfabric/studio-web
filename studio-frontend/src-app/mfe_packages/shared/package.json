@@ -16,17 +16,10 @@
     "./testing": "./src/data/testing.ts",
     "./page": "./src/page.ts",
     "./path": "./src/path.ts",
-    "./assembly": "./src/assembly/AssemblyApiService.ts",
-    "./assembly/types": "./src/assembly/assemblyTypes.ts",
     "./artifacts": "./src/artifacts/ArtifactIngestApiService.ts",
     "./artifacts/types": "./src/artifacts/artifactTypes.ts",
     "./artifacts/sync": "./src/artifacts/sync/index.ts",
-    "./artifacts/read": "./src/artifacts/read.ts",
-    "./documents": "./src/documents/DocumentsApiService.ts",
-    "./documents/types": "./src/documents/documentTypes.ts",
-    "./documents/read": "./src/documents/useProjectDocuments.ts",
-    "./documents/upload": "./src/documents/upload/index.ts",
-    "./documents/specs-handoff": "./src/documents/specsHandoff.ts"
+    "./artifacts/read": "./src/artifacts/read.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit",

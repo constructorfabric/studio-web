@@ -73,7 +73,7 @@ vi.mock('./useArtifacts', () => {
     },
   };
 });
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   UploadPanel: () => null,
   requestOpenArtifact: vi.fn(),
   requestOpenDocument: vi.fn(),

@@ -1,5 +1,5 @@
 import type { ChildMfeBridge } from '@gears-frontx/react';
-import { requestOpenArtifact, requestOpenDocument } from '@constructor-studio/mfe-shared/documents/upload';
+import { requestOpenArtifact, requestOpenDocument } from '@constructor-studio/project-specs-shared/documents/upload';
 import type { SpecRow } from '../model/specRows';
 
 /** A spec opens as what it is: a repository file by its node, a Studio document by its id. */

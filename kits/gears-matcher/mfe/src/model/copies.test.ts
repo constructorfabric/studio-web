@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AssemblyStrategy } from '@constructor-studio/mfe-shared/assembly/types';
+import type { AssemblyStrategy } from '@constructor-studio/project-product-shared/assembly/types';
 import { offeredStrategies, strategyName } from './assembly';
 import { catalogueNames, indexCatalogue, pickNames } from './catalogue';
 import { gearSlug, scaffoldTargetLine } from './scaffold';

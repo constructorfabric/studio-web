@@ -1,7 +1,8 @@
 /**
  * ESLint for the kits' frontend packages: their MFEs (`kits/<slug>/mfe`, and a
- * kit's further package `kits/<slug>/mfe-<part>`) and a kit's part in the
- * shell (`kits/<slug>/shell`). The portal's rules
+ * kit's further package `kits/<slug>/mfe-<part>`), a kit's part in the shell
+ * (`kits/<slug>/shell`) and the code it shares (`kits/<slug>/shared`). The
+ * portal's rules
  * (studio-frontend/eslint.config.js), its MFE rules applied to each of those
  * packages, and the kit/core boundary from the kit's side. ESLint reads only files under
  * its config's folder, so the portal's config cannot lint these; run from
@@ -12,10 +13,11 @@ import portal, { KIT_BOUNDARY } from '../studio-frontend/eslint.config.js';
 
 const PORTAL_MFES = 'src-app/mfe_packages/';
 /**
- * A kit's frontend package folders: its MFEs, `mfe/` and `mfe-<part>/`, and
- * its shell module, `shell/` (scripts/lib/kits-layout.mjs).
+ * A kit's frontend package folders: its MFEs, `mfe/` and `mfe-<part>/`, its
+ * shell module, `shell/`, and its shared code, `shared/`
+ * (scripts/lib/kits-layout.mjs).
  */
-const KIT_MFES = '*/{mfe,mfe-*,shell}/';
+const KIT_MFES = '*/{mfe,mfe-*,shell,shared}/';
 /**
  * How many folders below its package a kit MFE's file is held to exactly
  * (`src/screens/product/assembly/` is 4); a deeper file is held as one this
@@ -62,8 +64,10 @@ export default [
       : config,
   ),
   // A kit's package imports no MFE and no core code: only the shell SDK's
-  // packages (@constructor-studio/mfe-shared, @constructor-studio/shell-sdk),
-  // by name, as it would from its own repository. A relative import stays
+  // packages (@constructor-studio/mfe-shared, @constructor-studio/shell-sdk)
+  // and the shared packages of the kits it requires
+  // (studio-frontend/src-app/app/kitImports.test.ts), by name, as it would
+  // from its own repository. A relative import stays
   // inside the package, however deep the importing file sits: each depth up
   // to MAX_DEPTH gets its own limit, and the later, narrower entry wins.
   boundaryAt(MAX_DEPTH, `${KIT_MFES}**/*.{ts,tsx}`),

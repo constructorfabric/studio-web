@@ -35,8 +35,8 @@ import { useArtifactImport, useProjectImport, useSyncText } from '@constructor-s
 import { ReadFailed, SectionSkeleton } from './SectionStates';
 import type { ArtifactRow } from '../../model/artifact';
 import type { ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
-import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
-import { UploadPanel, requestOpenArtifact, requestOpenDocument } from '@constructor-studio/mfe-shared/documents/upload';
+import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
+import { UploadPanel, requestOpenArtifact, requestOpenDocument } from '@constructor-studio/project-specs-shared/documents/upload';
 import {
   ARTIFACT_COLUMN_IDS,
   ArtifactCellsProvider,

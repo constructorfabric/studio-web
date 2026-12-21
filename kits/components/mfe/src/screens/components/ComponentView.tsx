@@ -21,13 +21,8 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Skeleton, Tabs, TabsList, TabsTrigger } from '@gears-frontx/ui-kit';
-import {
-  ComponentTypeIcon,
-  loadScreenPreviews,
-  pictureFor,
-  type ComponentType,
-  type ScreenPreview,
-} from '@constructor-studio/mfe-shared';
+import { loadScreenPreviews, pictureFor, type ScreenPreview } from '@constructor-studio/mfe-shared';
+import { ComponentTypeIcon, type ComponentType } from '@constructor-studio/components-shared';
 import type { CatalogNode, ComponentDetail, ComponentScreen, RegistryEntry } from '../../api/types';
 import { detailType, neededItems, providedItems, usedItems, type PageItem } from '../../model/component-page';
 import { STATE_LABEL, STATE_TONE, ownerLabel, publishStatus } from '../../model/registry';

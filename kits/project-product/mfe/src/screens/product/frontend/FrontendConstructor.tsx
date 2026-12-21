@@ -28,7 +28,8 @@ import {
   NativeSelectOption,
 } from '@gears-frontx/ui-kit';
 import { type ScreenPreview } from '../../../api/client';
-import { kitAbsent, repoPathsOf, type KitAbsence } from '@constructor-studio/mfe-shared';
+import { kitAbsent, type KitAbsence } from '@constructor-studio/mfe-shared';
+import { repoPathsOf } from '@constructor-studio/project-git-shared';
 import { KitAbsentState } from '@constructor-studio/mfe-shared/page';
 import {
   FRONTX_SHELL_TEMPLATE,

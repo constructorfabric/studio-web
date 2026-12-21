@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
+import { UploadDocumentsButton } from '@constructor-studio/project-specs-shared/documents/upload';
 
 export const ArtifactsActions: React.FC<{ projectId: string }> = ({ projectId }) => (
   <UploadDocumentsButton projectId={projectId} section="artifacts" />

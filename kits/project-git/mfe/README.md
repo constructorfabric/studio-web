@@ -44,12 +44,14 @@ needs is in this realm.
 
 - `src/ArtifactsRoot.tsx` — the root: it sets the realm's scope
   (`src/scope.ts`, mfe-shared's `createProjectScope()`) from the host's
-  project and organization, says how an upload went (mfe-shared's
-  `useUploadToasts`), loads the sync engine's words (`useSyncTranslations`),
+  project and organization, says how an upload went (the project-specs
+  kit's `useUploadToasts`, a class B import of
+  `studio-frontend/src-app/app/kitImports.allowlist.txt`), loads the sync engine's words (`useSyncTranslations`),
   reads the project's name, and draws the tab in `ProjectPage` with its
   header action (`ArtifactsActions`, Upload documents).
 - `src/artifactsInit.ts` — the entry's own app: its API services, and
-  mfe-shared's `artifactSyncSlice` and `documentUploadSlice` with their
+  mfe-shared's `artifactSyncSlice` and the project-specs kit's
+  `documentUploadSlice` with their
   effects on the scope. With the organization in the scope, opening a
   project lists its syncs in flight under that organization too, so a
   platform administrator's syncs in another organization are found and

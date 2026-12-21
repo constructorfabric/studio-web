@@ -1,0 +1,29 @@
+{
+  "name": "@constructor-studio/project-git-shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The project-git kit's model of a project's builds (ADR-0045) that the kits building on it share: Releases, Product and Infrastructure. Not a micro-frontend.",
+  "exports": {
+    ".": "./src/builds/builds.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vitest --run --passWithNoTests=false"
+  },
+  "dependencies": {
+    "@constructor-studio/mfe-shared": "0.1.0"
+  },
+  "devDependencies": {
+    "@constructor-studio/shell-sdk": "0.1.1",
+    "@testing-library/react": "16.3.2",
+    "@types/react": "19.2.18",
+    "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "26.1.0",
+    "react-dom": "19.2.4",
+    "typescript": "5.4.2",
+    "vite": "6.4.3",
+    "vitest": "4.1.4"
+  }
+}

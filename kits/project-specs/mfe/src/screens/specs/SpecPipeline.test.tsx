@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SpecPipelineDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { SpecPipelineDto } from '@constructor-studio/project-specs-shared/documents/types';
 
 const { read, put, run } = vi.hoisted(() => ({
   read: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useStudioEventRefresh: () => undefined,
 }));
-vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: class {} }));
 vi.mock('../../i18n', () => {
   const t = (key: string, params?: Record<string, string>) =>
     params ? `${key} ${Object.values(params).join(' ')}` : key;

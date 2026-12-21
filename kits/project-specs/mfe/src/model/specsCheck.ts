@@ -4,7 +4,7 @@
  */
 
 import type { StudioRunState } from '@constructor-studio/mfe-shared';
-import type { AnalyzeBindingsRequest, QualityDetector } from '@constructor-studio/mfe-shared/documents/types';
+import type { AnalyzeBindingsRequest, QualityDetector } from '@constructor-studio/project-specs-shared/documents/types';
 import type { SpecRow } from './specRows';
 
 /** The two runs a check starts, in the order their reasons are read. */

@@ -17,7 +17,7 @@ import {
   useOrganizationId,
 } from '@constructor-studio/mfe-shared';
 import { PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
-import { useUploadToasts } from '@constructor-studio/mfe-shared/documents/upload';
+import { useUploadToasts } from '@constructor-studio/project-specs-shared/documents/upload';
 import { useSpecsSectionTranslations, useSpecsText } from './i18n';
 import { projectScope } from './scope';
 import { SPECS_SCOPE_SLICE_KEY } from './slices/specsScopeSlice';

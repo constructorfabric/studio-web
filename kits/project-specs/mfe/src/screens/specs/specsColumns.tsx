@@ -1,7 +1,7 @@
 import React, { createContext, useContext } from 'react';
 import type { DataGridTableColumn } from '@gears-frontx/ui-kit';
 import { FilePenLine, FileText } from 'lucide-react';
-import type { DocumentTypeDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { DocumentTypeDto } from '@constructor-studio/project-specs-shared/documents/types';
 import type { SpecRow } from '../../model/specRows';
 import { useSpecsText } from '../../i18n';
 import { NameCell } from '@constructor-studio/mfe-shared/grid';

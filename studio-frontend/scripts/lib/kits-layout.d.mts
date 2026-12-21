@@ -10,8 +10,8 @@ export interface MfePackage {
 /** A kit's MFE package folder: `mfe`, or `mfe-<part>` for a further one. */
 export const KIT_MFE_DIR: RegExp;
 export function listMfePackages(frontendRoot: string): MfePackage[];
-/** A kit's library package folder: its part in the shell. */
+/** A kit's library package folder: its part in the shell, or its shared code. */
 export const KIT_LIBRARY_DIR: RegExp;
-/** Every kit library package (`kits/<slug>/shell`): a workspace, not an MFE. */
+/** Every kit library package (`kits/<slug>/shell`, `kits/<slug>/shared`): a workspace, not an MFE. */
 export function listKitLibraries(frontendRoot: string): MfePackage[];
 export function listKitManifests(frontendRoot: string): string[];

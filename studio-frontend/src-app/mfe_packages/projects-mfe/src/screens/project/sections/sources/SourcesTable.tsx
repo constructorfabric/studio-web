@@ -25,7 +25,7 @@ import { useSourcesLoad } from '../../../../shared/useSourcesLoad';
 import { useSourceRowActions } from '../../../../shared/useSourceRowActions';
 import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
 import { NAV_SLICE_KEY } from '../../../../slices/navSlice';
-import { UploadDocumentsButton, UploadPanel } from '@constructor-studio/mfe-shared/documents/upload';
+import { UploadDocumentsButton, UploadPanel } from '@constructor-studio/project-specs-shared/documents/upload';
 import { sourceColumns } from './sourceColumns';
 import { SourcesFooter } from './SourcesFooter';
 import styles from './SourcesSection.module.css';

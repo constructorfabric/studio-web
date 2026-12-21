@@ -2027,8 +2027,9 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
   matcher, carved into that kit's own `kits/gears-matcher/mfe`
   (`gears-matcher-mfe`) as its entry `main`; the extensions keep their ids.
   The client of how a product is assembled and of the gear matches, which
-  the Product page reads too, moved to `mfe-shared`
-  (`@constructor-studio/mfe-shared/assembly`); the few helpers and the
+  the Product page reads too, moved to `mfe-shared`, and in wave 6a on to
+  the kit's shared package
+  (`@constructor-studio/project-product-shared/assembly`); the few helpers and the
   starter-gear dialog both kits draw are copies, each marked as one;
 - `components-mfe` (`kits/components/mfe`), beside the kit's crate: the
   catalogue's platform and organization screens;
@@ -2064,6 +2065,28 @@ theirs with their gears (`kits/components`; `kits/project-product`, §3.30).
 One manifest stays in `studio-backend/src/kit_registry/builtin/`: `quotas`,
 whose gear, studio-quotas, is still the core's `src/quotas` (it fills the
 core's admission port, ADR-0085).
+
+A kit's frontend code that is no MFE is a package of its own beside its
+MFEs (wave 6a), an npm workspace that `scripts/lib/kits-layout.mjs`
+(`listKitLibraries`) lists for the type-checks and the pins:
+
+- `kits/<slug>/shell` (`@constructor-studio/<slug>-shell`): the kit's part
+  in the shell, `src/index.ts`, which the shell runs at start by the pattern
+  `kits/*/shell/src/index.ts` (`src-app/app/main.tsx`) to fill its ports. The
+  ports' types are the shell SDK's (`@constructor-studio/shell-sdk/ports`):
+  `editor.connect`, `editor.url`, `editor.cloneStatus`, `desktop.openFile`.
+  The ide kit's and project-git's are there; the ide kit's also holds the
+  IDE's theme token generator (`scripts/`, `npm run generate:ide-theme`).
+- `kits/<slug>/shared` (`@constructor-studio/<slug>-shared`): the kit's code
+  that other packages import, out of mfe-shared: project-specs' documents
+  client and Upload documents, project-product's assembly client,
+  project-git's builds model, the components kit's component type, the
+  assistant's model keys. A kit's MFE imports another kit's only when its
+  `kit.json` requires that kit, and the core imports none
+  (`src-app/app/kitImports.test.ts`); what does today is a class B line of
+  its list (the project frame's Sources and Upload documents; Profile's
+  model keys; the domain model's builds on a key; the Artifacts tab's
+  uploads; the inventory's component glyph).
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
@@ -2718,9 +2741,12 @@ from growing until the waves below empty it.
   quoted slug, a route. The backend's ratchet reads the core's production
   code and, separately, its tests
   (`studio-backend/src/assembly/core_kit_tests.rs`); the frontend's reads
-  the shell, the core MFEs, `mfe-shared`, `src-app/kits` and
-  `studio-frontend/scripts`
-  (`studio-frontend/src-app/app/shellNamesNoKit.test.ts`).
+  the shell, the core MFEs, `mfe-shared` and `studio-frontend/scripts`
+  (`studio-frontend/src-app/app/shellNamesNoKit.test.ts`). Beside it, the
+  frontend's import rule (`kitImports.test.ts`): the core imports no kit's
+  package or folder, and a kit imports another kit's package only when its
+  `kit.json` requires that kit; the exceptions are class B lines of
+  `kitImports.allowlist.txt`.
 - **Allowlists that only shrink.** Each ratchet counts its hits per file
   and name, and holds them to an allowlist seeded with the day's hits:
   `core_kit_allowlist.txt` (backend production),
@@ -2789,7 +2815,9 @@ The waves, in short (the details are in
 5. A Cargo workspace, a core library with no kit dependency, an assembly
    crate that links the kits; per-kit config and chart fragments.
 6. The frontend: `src-app/kits` and the kits' code in `mfe-shared` move
-   out; slots; labels and stages from `kit.json`.
+   out; slots; labels and stages from `kit.json`. Wave 6a moved the code:
+   the kits' shell modules and their shared code are packages under
+   `kits/<slug>/` (§3.24), and the IDE's layout is a port.
 7. The proof jobs block; the allowlists go.
 
 ## 4. Additional context

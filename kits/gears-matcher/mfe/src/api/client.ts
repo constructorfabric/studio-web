@@ -19,13 +19,13 @@
 
 import { apiRegistry } from '@gears-frontx/react';
 import { ConnectorsApiService } from '@constructor-studio/mfe-shared';
-import { AssemblyApiService } from '@constructor-studio/mfe-shared/assembly';
+import { AssemblyApiService } from '@constructor-studio/project-product-shared/assembly';
 import type {
   GearMatchAnswerBody,
   GearMatchDecisionBody,
   StartGearMatchBody,
   StrategyId,
-} from '@constructor-studio/mfe-shared/assembly/types';
+} from '@constructor-studio/project-product-shared/assembly/types';
 import type { MatcherSettingsUpdate } from '../model/matcher-settings';
 import { GearsMatcherApiService, type ProjectProduct, type SaveProductBody, type ScaffoldBody } from './GearsMatcherApiService';
 

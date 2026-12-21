@@ -5,7 +5,8 @@
  */
 
 import { createFrontX, apiRegistry, i18n, queryCacheShared } from '@gears-frontx/react';
-import { ModelKeysApiService, authShared } from '@constructor-studio/mfe-shared';
+import { authShared } from '@constructor-studio/mfe-shared';
+import { ModelKeysApiService } from '@constructor-studio/assistant-shared';
 import { DomainModelApiService } from './api/DomainModelApiService';
 
 apiRegistry.register(DomainModelApiService);

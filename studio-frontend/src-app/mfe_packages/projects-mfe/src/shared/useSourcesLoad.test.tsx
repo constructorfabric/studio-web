@@ -59,12 +59,12 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
     accounts.getTenantMetadata({ tenantId, metadataType: 'project-config' }),
 }));
 vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
-vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: class {} }));
 vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useProjectImport: () => ({ repos: lines.current }),
 }));
-vi.mock('@constructor-studio/mfe-shared/documents/read', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents/read', () => ({
   useProjectDocuments: (workspaceId: string | null) => {
     if (workspaceId) asked.push('documents');
     return { documents: studio.current.own, ...studio.current };

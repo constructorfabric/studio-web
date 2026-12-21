@@ -27,7 +27,7 @@ import type {
   SyncEnqueuedDto,
 } from './artifactTypes';
 import { IdempotencyKeyPlugin } from '../data/idempotencyKeyPlugin';
-import { projectArtifacts, type ArtifactKind } from '../builds/projectArtifacts';
+import { projectArtifacts, type ArtifactKind } from './projectArtifacts';
 
 export const ARTIFACT_INGEST_API_BASE_URL = '/cf/studio-artifact-ingest/v1';
 

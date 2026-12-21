@@ -13,7 +13,8 @@ import {
   useDataGridActiveView,
 } from '@gears-frontx/ui-kit';
 import { LayoutGrid } from 'lucide-react';
-import { ComponentTypeIcon, useHostPreference, type ComponentType } from '@constructor-studio/mfe-shared';
+import { useHostPreference } from '@constructor-studio/mfe-shared';
+import { ComponentTypeIcon, type ComponentType } from '@constructor-studio/components-shared';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 import type { Text } from './common';
 import styles from './ComponentView.module.css';

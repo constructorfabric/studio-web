@@ -19,8 +19,8 @@
 
 import { apiRegistry } from '@gears-frontx/react';
 import { fetchProjectArtifacts, isNotFound, responseStatus, type ArtifactKind } from '@constructor-studio/mfe-shared';
-import { AssemblyApiService } from '@constructor-studio/mfe-shared/assembly';
-import type { GearMatchDecisionBody, StartGearMatchBody, StrategyId } from '@constructor-studio/mfe-shared/assembly/types';
+import { AssemblyApiService } from '@constructor-studio/project-product-shared/assembly';
+import type { GearMatchDecisionBody, StartGearMatchBody, StrategyId } from '@constructor-studio/project-product-shared/assembly/types';
 import {
   ProductApiService,
   type PreviewProductBody,

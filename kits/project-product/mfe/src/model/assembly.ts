@@ -18,7 +18,7 @@ import type {
   StrategyId,
   StrategyKit,
   StrategyUsed,
-} from '@constructor-studio/mfe-shared/assembly/types';
+} from '@constructor-studio/project-product-shared/assembly/types';
 import type { PlanRow } from '../api/types';
 import { candidateStrength, couldBecomeGear } from './spec-coverage';
 

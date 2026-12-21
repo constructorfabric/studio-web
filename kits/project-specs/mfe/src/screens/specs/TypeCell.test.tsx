@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SpecRowDto, SpecRowsSourcesDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { SpecRowDto, SpecRowsSourcesDto } from '@constructor-studio/project-specs-shared/documents/types';
 
 const { pending, requestTypeDecision } = vi.hoisted(() => ({
   pending: [] as string[],

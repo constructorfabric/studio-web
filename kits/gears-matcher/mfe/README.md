@@ -25,8 +25,9 @@ What it reads, and from where (each realm has its own store and bus; only the
 query cache is shared):
 
 - a project's strategy, the organization's default and the gear matches:
-  mfe-shared's `AssemblyApiService` (`@constructor-studio/mfe-shared/assembly`),
-  which the Project product kit's Product page reads too;
+  the Project product kit's `AssemblyApiService`
+  (`@constructor-studio/project-product-shared/assembly`; this kit requires
+  that one), which its Product page reads too;
 - a strategy's service, connected for the organization: mfe-shared's
   `ConnectorsApiService`;
 - the project's product record, the engine's catalogue, the spec plan, a

@@ -17,8 +17,8 @@ vi.mock('@gears-frontx/react', () => ({
 }));
 
 const { authShared } = vi.hoisted(() => ({ authShared: vi.fn(() => 'auth-shared-plugin') }));
-vi.mock('@constructor-studio/mfe-shared', () => ({
-  authShared,
+vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
+vi.mock('@constructor-studio/assistant-shared', () => ({
   ModelKeysApiService: class ModelKeysApiService {},
 }));
 

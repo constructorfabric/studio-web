@@ -15,7 +15,7 @@ import { useLandingRoute } from './useLandingRoute';
 import { withBranch, type ShareMode } from '../model/projectSources';
 import type { SourceRow } from '../model/sourceRows';
 import { syncRunView } from '../model/sourceSyncRun';
-import { handOffSourceSpecs } from '@constructor-studio/mfe-shared/documents/specs-handoff';
+import { handOffSourceSpecs } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
 import { cancelRepoSync, retryRepoSync, syncPlan } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourceDetach } from './useSourceDetach';
 import { projectConfigQuery } from '@constructor-studio/mfe-shared';

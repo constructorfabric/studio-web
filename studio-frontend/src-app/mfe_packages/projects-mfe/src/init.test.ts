@@ -29,7 +29,7 @@ vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({
   ArtifactIngestApiService: class ArtifactIngestApiService {},
 }));
 
-vi.mock('@constructor-studio/mfe-shared/documents', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({
   DocumentsApiService: class DocumentsApiService {},
 }));
 
@@ -76,7 +76,7 @@ vi.mock('./slices/sourcesConnectSlice', () => ({
   sourcesConnectSlice: { name: 'projects/sources-connect' },
 }));
 
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   documentUploadSlice: { name: 'documents/upload' },
   initDocumentUploadEffects: vi.fn(),
 }));

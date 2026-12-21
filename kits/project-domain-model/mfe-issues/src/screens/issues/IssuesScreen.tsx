@@ -26,20 +26,22 @@ import {
 import { Badge, Button } from '@gears-frontx/ui-kit';
 import {
   freshness,
-  isNoKeyRefusal,
-  keyToSend,
   kitAbsent,
-  ModelKeyPicker,
-  openProfileModelKeys,
   sendToHost,
   STUDIO_ACTION_ARTIFACT_OPEN,
   STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
   STUDIO_SHARED_PROPERTY_CONTEXT_WORKSPACE,
-  useModelKeys,
   useOrganization,
   usePollWhileVisible,
   type KitAbsence,
 } from '@constructor-studio/mfe-shared';
+import {
+  isNoKeyRefusal,
+  keyToSend,
+  ModelKeyPicker,
+  openProfileModelKeys,
+  useModelKeys,
+} from '@constructor-studio/assistant-shared';
 import { GridFailed } from '@constructor-studio/mfe-shared/grid';
 import { KitAbsentState, PageEmpty, PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { IssuesApiService } from '../../api/IssuesApiService';

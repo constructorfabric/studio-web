@@ -12,8 +12,8 @@ import {
   StudioTasksApiService,
   authShared,
 } from '@constructor-studio/mfe-shared';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/mfe-shared/documents/upload';
+import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
+import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/project-specs-shared/documents/upload';
 import { DocumentTypesApiService } from './api/DocumentTypesApiService';
 import { SpecQualityApiService } from './api/SpecQualityApiService';
 import { initSpecsCheckEffects } from './effects/specsCheckEffects';

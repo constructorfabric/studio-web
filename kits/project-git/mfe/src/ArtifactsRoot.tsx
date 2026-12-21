@@ -22,7 +22,7 @@ import {
 } from '@constructor-studio/mfe-shared';
 import { PageLoading, ProjectPage } from '@constructor-studio/mfe-shared/page';
 import { useSyncTranslations } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { useUploadToasts } from '@constructor-studio/mfe-shared/documents/upload';
+import { useUploadToasts } from '@constructor-studio/project-specs-shared/documents/upload';
 import { useArtifactsSectionTranslations, useArtifactsText } from './i18n';
 import { projectScope } from './scope';
 import { ArtifactsActions } from './screens/artifacts/ArtifactsActions';

@@ -48,8 +48,8 @@ vi.mock('@constructor-studio/mfe-shared/artifacts/sync', () => ({
   artifactSyncSlice: { name: 'artifacts/sync' },
   initArtifactSyncEffects,
 }));
-vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: services.DocumentsApiService }));
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: services.DocumentsApiService }));
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   documentUploadSlice: { name: 'documents/upload' },
   initDocumentUploadEffects,
 }));

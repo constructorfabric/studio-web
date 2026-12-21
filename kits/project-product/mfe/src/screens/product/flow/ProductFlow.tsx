@@ -31,7 +31,14 @@ import {
   type StageState,
 } from '@constructor-studio/mfe-shared/path';
 import { type ArtifactNode, type Deployment, type ProductDescriptionRevision, type ProductPreview, type ProjectConfig, type ProjectProduct, type ProjectTargets } from '../../../api/client';
-import { buildsOf, ideBuildsOf, productBuildsOf, repoPathsOf, type BuildRun, type IdeBuild } from '@constructor-studio/mfe-shared';
+import {
+  buildsOf,
+  ideBuildsOf,
+  productBuildsOf,
+  repoPathsOf,
+  type BuildRun,
+  type IdeBuild,
+} from '@constructor-studio/project-git-shared';
 import { buildsHint, deploysHint } from '../../../model/pipeline';
 import { profilesToCheck } from '../../../model/product';
 import { lineDiff, productFlow, type DiffLine, type FlowState, type FlowStep } from '../../../model/product-flow';

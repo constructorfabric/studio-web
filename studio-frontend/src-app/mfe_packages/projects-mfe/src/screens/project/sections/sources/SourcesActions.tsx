@@ -6,7 +6,7 @@ import { Button } from '@gears-frontx/ui-kit';
 import { openScreen, useEverLoaded } from '@constructor-studio/mfe-shared';
 import { useSourcesSectionTranslations, useSourcesText } from '../../../../i18n';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
-import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
+import { UploadDocumentsButton } from '@constructor-studio/project-specs-shared/documents/upload';
 
 /**
  * Organization › Connections, the shell's (ADR-0071 step 6): where the

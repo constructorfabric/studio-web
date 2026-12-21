@@ -20,7 +20,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useOrganizationId: () => properties.organization,
   useHostChrome: () => ({ containerRef: { current: null }, dataTheme: 'light', language: 'en' }),
 }));
-vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents/upload', () => ({
   useUploadToasts: uploadToasts,
   UploadDocumentsButton: ({ projectId, section }: { projectId: string; section: string }) => (
     <button type="button">{`upload ${projectId} ${section}`}</button>

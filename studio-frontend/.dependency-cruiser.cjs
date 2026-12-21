@@ -57,28 +57,33 @@ module.exports = {
     },
     // The kit/core boundary in the tree: a kit's MFE lives in its kit's folder,
     // kits/<slug>/mfe or kits/<slug>/mfe-<part> (seen from here as ../kits/), and
-    // the core never imports it.
+    // the core never imports it. A kit's shared package (kits/<slug>/shared) is
+    // imported by name, and who may is src-app/app/kitImports.test.ts's to say,
+    // with its list of the core's imports that are still there.
     {
       name: 'no-core-imports-from-kits',
       severity: 'error',
       from: { path: '^src-app/' },
-      to: { path: '^\\.\\./kits/' },
+      to: { path: '^\\.\\./kits/', pathNot: '^\\.\\./kits/[^/]+/shared/' },
       comment: "The core (src-app/) does not import a kit's code (kits/<slug>/).",
     },
     {
       name: 'no-cross-kit-mfe-imports',
       severity: 'error',
-      from: { path: '^\\.\\./kits/([^/]+)/' },
+      // A kit's build-time scripts (kits/<slug>/shell/scripts) are never
+      // bundled: the IDE's theme tokens read the portal's theme as their input.
+      from: { path: '^\\.\\./kits/([^/]+)/', pathNot: '^\\.\\./kits/[^/]+/shell/scripts/' },
       to: {
         path: '^(src-app/|\\.\\./kits/)',
         pathNot: [
           '^\\.\\./kits/$1/',
+          '^\\.\\./kits/[^/]+/shared/',
           '^src-app/mfe_packages/shared/',
           '^src-app/mfe_packages/shell-sdk/',
         ],
       },
       comment:
-        "A kit's MFE imports only itself and the shell SDK's packages (mfe-shared, shell-sdk), as it would from its own repository.",
+        "A kit's MFE imports only itself, the shell SDK's packages (mfe-shared, shell-sdk) and the shared packages of the kits it requires (kitImports.test.ts), as it would from its own repository.",
     },
     {
       name: 'no-circular-screenset-deps',

@@ -238,6 +238,7 @@ export { projectConfigQuery, useProjectConfig, type ProjectConfigState } from '.
 export {
   NO_PROJECT_SCOPE,
   createProjectScope,
+  scopeSubscription,
   type ProjectScope,
   type ProjectScopeHolder,
   type ProjectScopeSource,
@@ -405,6 +406,8 @@ export {
   withQuery,
   type InvalidatingCache,
 } from './data/gateway';
+// A POST that starts work carries a key, so a resend is the same intent.
+export { IDEMPOTENCY_KEY_HEADER, IdempotencyKeyPlugin } from './data/idempotencyKeyPlugin';
 export {
   fetchAllCursorPages,
   fetchAllPages,
@@ -438,9 +441,9 @@ export {
   organizationVendorPath,
 } from './data/organizationVendor';
 export { SHARED_FRESH_MS, freshness } from './data/freshness';
-// The project's builds (ADR-0045): one model for Releases, Product and Infrastructure.
-export * from './builds/builds';
-export type { ArtifactNode as BuildArtifactNode } from './builds/artifactNode';
+// An artifact node as the model holds it; the project-git kit's builds model
+// (@constructor-studio/project-git-shared) reads its CI runs and IDE builds.
+export type { ArtifactNode as BuildArtifactNode } from './artifacts/artifactNode';
 // A project's repositories, CI runs and IDE builds, through the query where the model answers.
 export {
   ARTIFACT_MODEL_TYPE,
@@ -455,34 +458,12 @@ export {
   type ArtifactModelType,
   type ProjectArtifactPage,
   type ProjectArtifactsOptions,
-} from './builds/projectArtifacts';
+} from './artifacts/projectArtifacts';
 // People and teams (people-mfe, team-mfe).
 export * from './people';
-// What a component is, in one word and one glyph: the catalogue's type.
-export {
-  COMPONENT_TYPES,
-  ComponentTypeIcon,
-  catalogueComponentType,
-  isComponentType,
-  registryComponentType,
-  type ComponentType,
-} from './components/componentType';
 
 export { onFrameMessage } from './frames/frameMessages';
-// Which key an LLM-backed action runs on (issue #1130): the caller's keys and the picker.
-export {
-  LLM_API_BASE_URL,
-  ModelKeysApiService,
-  PROFILE_MODEL_KEYS_VIEW,
-  isNoKeyRefusal,
-  openProfileModelKeys,
-  keyInUse,
-  keyToSend,
-  useModelKeys,
-  type ModelKey,
-  type ModelKeyList,
-  type ModelKeyScope,
-} from './llm/modelKeys';
-export { ModelKeyPicker, type ModelKeyPickerProps } from './llm/ModelKeyPicker';
 // A list on the kit's DataGrid (#1076) has its own entry, `@constructor-studio/mfe-shared/grid`
-// (`grid.ts`), so importing this one does not load the kit's DataGrid.
+// (`grid.ts`), so importing this one does not load the kit's DataGrid. The themed
+// root a popup portals into needs no grid, so it is here too.
+export { useThemedRoot } from './lists/grid/useThemedRoot';

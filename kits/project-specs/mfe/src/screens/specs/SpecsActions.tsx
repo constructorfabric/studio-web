@@ -22,7 +22,7 @@ import { useSpecsSectionTranslations, useSpecsText } from '../../i18n';
 import { CHECK_CONFIRM_ABOVE, checkTargets } from '../../model/specsCheck';
 import { SPECS_CHECK_SLICE_KEY, checkRunning } from '../../slices/specsCheckSlice';
 import { requestSpecsCheck } from '../../actions/specsCheckActions';
-import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
+import { UploadDocumentsButton } from '@constructor-studio/project-specs-shared/documents/upload';
 import { ConfirmTypesActions } from './ConfirmTypesActions';
 
 interface SpecsActionsProps {

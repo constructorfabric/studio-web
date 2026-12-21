@@ -40,7 +40,7 @@ import {
   type BuildWorkflow,
   type IdeBuild,
   type StageState,
-} from '@constructor-studio/mfe-shared';
+} from '@constructor-studio/project-git-shared';
 import { recordedProgress } from '../../model/environment-targets';
 import { ResearchProgress } from './ResearchProgress';
 import { buildsHint } from '../../model/pipeline';

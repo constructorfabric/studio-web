@@ -28,7 +28,7 @@ import {
   type BuildStatus,
   type IdeBuild,
   type StageState,
-} from '@constructor-studio/mfe-shared';
+} from '@constructor-studio/project-git-shared';
 import { TONE_BADGE, When, useReleases, type Text, type Tone } from './parts';
 import styles from './ReleasesScreen.module.css';
 

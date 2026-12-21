@@ -34,7 +34,8 @@ import { categoriesOf, filterCatalogue, nameOf, rowFacts, schemaFor, type RowFac
 import { COMPONENT_KIND_LABELS, NOT_COMPONENTS, inKindFilter, kindChips } from '../../model/component-kinds';
 import { readinessOf } from '../../model/readiness';
 import { reviewCounts, reviewOf, type ReviewPart } from '../../model/review-summary';
-import { catalogueComponentType, ComponentTypeIcon, useScreenLanguage } from '@constructor-studio/mfe-shared';
+import { useScreenLanguage } from '@constructor-studio/mfe-shared';
+import { catalogueComponentType, ComponentTypeIcon } from '@constructor-studio/components-shared';
 import { hostsOf, typeCounts } from '../../model/component-page';
 import { useScope, type Text } from './common';
 import { ComponentTile, TypeBadge, ViewFromPreference, tilesPlugin, typeLabel, useVisibleRows } from './ComponentCards';

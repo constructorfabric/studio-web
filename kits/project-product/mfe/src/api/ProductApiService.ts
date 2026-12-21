@@ -13,8 +13,8 @@
  * - `account-management` — the project's configuration (tenant metadata).
  *
  * How a product is assembled and the gear matches (studio-product, ADR-0072)
- * are not here: the Gears matcher kit reads them too, so their client is
- * mfe-shared's (`@constructor-studio/mfe-shared/assembly`). The Gears matcher
+ * are not here: the Gears matcher kit reads them too, so their client is the
+ * kit's shared package's (`@constructor-studio/project-product-shared/assembly`). The Gears matcher
  * kit's own routes (a match's usage, its run settings) are that kit's MFE's.
  *
  * The catalogue, product, spec-mapping and reports routes name the

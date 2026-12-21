@@ -25,13 +25,12 @@ import {
 import {
   AccountsApiService,
   openScreen,
-  PROFILE_MODEL_KEYS_VIEW,
   responseStatus,
   screenView,
   useOrganization,
   type Me,
-  type ModelKey,
 } from '@constructor-studio/mfe-shared';
+import { PROFILE_MODEL_KEYS_VIEW, type ModelKey } from '@constructor-studio/assistant-shared';
 import { AdminApiService } from '../../api/AdminApiService';
 import type { AliasWrite, ConnectorProvider, ModelProvider, MyMembership, PersonAlias, PersonEmail, PersonLogin, StudioProfile } from '../../api/types';
 import { initials } from '../../model/members';

@@ -26,8 +26,8 @@ gears", which goes through the engine's completion and the person's
 confirmation.
 
 The strategy, the organization's default and the gear matches are read and
-written through mfe-shared's `AssemblyApiService`
-(`@constructor-studio/mfe-shared/assembly`): the Gears matcher kit's screens
+written through the kit's shared `AssemblyApiService`
+(`@constructor-studio/project-product-shared/assembly`): the Gears matcher kit's screens
 call the same routes from their own realm. `isRunning` and `addability` in
 `src/model/assembly.ts` are copies of that kit's, marked as such.
 

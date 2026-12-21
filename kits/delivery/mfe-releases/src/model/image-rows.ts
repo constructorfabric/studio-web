@@ -11,7 +11,7 @@
  * Pure, so it is tested without a backend. */
 
 import type { ProjectImage, ResearchBuildImage } from "../api/types";
-import type { IdeBuild } from "@constructor-studio/mfe-shared";
+import type { IdeBuild } from "@constructor-studio/project-git-shared";
 import { recordFor, shortDigest } from "./images";
 
 /** Whether an image can run: built and still there; being built; or not. A

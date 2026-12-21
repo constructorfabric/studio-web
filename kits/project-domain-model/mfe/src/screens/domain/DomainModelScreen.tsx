@@ -17,16 +17,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@gears-frontx/ui-kit';
+import { kitAbsent, openScreen, usePollWhileVisible } from '@constructor-studio/mfe-shared';
 import {
   isNoKeyRefusal,
   keyToSend,
-  kitAbsent,
   ModelKeyPicker,
   openProfileModelKeys,
-  openScreen,
   useModelKeys,
-  usePollWhileVisible,
-} from '@constructor-studio/mfe-shared';
+} from '@constructor-studio/assistant-shared';
 import { dmApi, type Candidate } from '../../api/client';
 import { estimateLabel, etaLabel, readFraction, tokensLabel, type SpecModelBuildEstimate } from '../../model/build-eta';
 import type { Obligation } from '../../model/behaviour';

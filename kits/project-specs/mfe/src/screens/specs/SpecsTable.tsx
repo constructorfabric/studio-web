@@ -21,7 +21,7 @@ import { useSpecsText } from '../../i18n';
 import { requestOpenSpec } from '../../actions/specActions';
 import { documentTypeOptions, specsFooter, type SpecRow } from '../../model/specRows';
 import { isSpecsFilter, sourceSpecsFilter, SPECS_FILTERS } from '../../model/specsFilter';
-import { useSpecsHandoff } from '@constructor-studio/mfe-shared/documents/specs-handoff';
+import { useSpecsHandoff } from '@constructor-studio/project-specs-shared/documents/specs-handoff';
 import {
   GRID_PAGE_LIMITS,
   GridEmpty,
@@ -45,7 +45,7 @@ import {
   openOverlay,
   screenView,
 } from '@constructor-studio/mfe-shared';
-import { UploadDocumentsButton, UploadPanel } from '@constructor-studio/mfe-shared/documents/upload';
+import { UploadDocumentsButton, UploadPanel } from '@constructor-studio/project-specs-shared/documents/upload';
 import { SpecsCellsContext, specsColumns, type SpecsCells } from './specsColumns';
 import styles from './SpecsTable.module.css';
 

@@ -16,7 +16,11 @@
 // so are a kit's library packages, which are no MFE (`listKitLibraries`):
 //
 // * `../kits/<slug>/shell/` -- the kit's part in the shell, a module the shell
-//   runs at start (`src/index.ts`, collected by `main.tsx`) to fill its ports.
+//   runs at start (`src/index.ts`, collected by `main.tsx`) to fill its ports;
+// * `../kits/<slug>/shared/` -- the kit's code other packages import: its own
+//   MFEs, the MFEs of kits that require it (kit.json `requires`), and, where
+//   the import rule's allowlist says so, a core MFE
+//   (src-app/app/kitImports.test.ts).
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -74,11 +78,12 @@ export function listMfePackages(frontendRoot) {
   return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-/** A kit's library package folder: its part in the shell. */
-export const KIT_LIBRARY_DIR = /^shell$/;
+/** A kit's library package folder: its part in the shell, or its shared code. */
+export const KIT_LIBRARY_DIR = /^(shell|shared)$/;
 
 /**
- * Every kit library package (`kits/<slug>/shell`), sorted by name: a
+ * Every kit library package (`kits/<slug>/shell`, `kits/<slug>/shared`),
+ * sorted by name: a
  * workspace with a package.json, not an MFE, so no build script reads it as
  * one. `name` is the package's name without the scope
  * (`@constructor-studio/ide-shell` is `ide-shell`). `frontendRoot` is

@@ -8,10 +8,10 @@
  * a kit's MFE imports nothing of another kit's. Change the two together.
  */
 
-import type { AssemblyStrategy, StrategyId, StrategyKit } from '@constructor-studio/mfe-shared/assembly/types';
+import type { AssemblyStrategy, StrategyId, StrategyKit } from '@constructor-studio/project-product-shared/assembly/types';
 
 // The wire shapes are mfe-shared's (`…/assembly/types`), as the client that reads them is.
-export type { AssemblyStrategy, StrategyId, StrategyKit, StrategyUsed } from '@constructor-studio/mfe-shared/assembly/types';
+export type { AssemblyStrategy, StrategyId, StrategyKit, StrategyUsed } from '@constructor-studio/project-product-shared/assembly/types';
 
 /** The strategy Studio ships whose service is the gears-matcher; every service strategy runs through its pipeline. */
 export const SHIPPED_SERVICE: StrategyId = 'gears_matcher';

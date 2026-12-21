@@ -1,0 +1,37 @@
+{
+  "name": "@constructor-studio/project-specs-shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The project-specs kit's documents client other kits' and the portal's micro-frontends share: the Documents API, a project's documents, the upload button and panel, the specs hand-off. Not a micro-frontend.",
+  "exports": {
+    "./documents": "./src/documents/DocumentsApiService.ts",
+    "./documents/types": "./src/documents/documentTypes.ts",
+    "./documents/read": "./src/documents/useProjectDocuments.ts",
+    "./documents/upload": "./src/documents/upload/index.ts",
+    "./documents/specs-handoff": "./src/documents/specsHandoff.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vitest --run --passWithNoTests=false"
+  },
+  "dependencies": {
+    "@constructor-studio/mfe-shared": "0.1.0",
+    "@gears-frontx/react": "0.2.0-alpha.15",
+    "@gears-frontx/ui-kit": "0.4.10",
+    "lucide-react": "0.563.0",
+    "react": "19.2.4"
+  },
+  "devDependencies": {
+    "@constructor-studio/shell-sdk": "0.1.1",
+    "@testing-library/react": "16.3.2",
+    "@types/react": "19.2.18",
+    "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "26.1.0",
+    "react-dom": "19.2.4",
+    "typescript": "5.4.2",
+    "vite": "6.4.3",
+    "vitest": "4.1.4"
+  }
+}

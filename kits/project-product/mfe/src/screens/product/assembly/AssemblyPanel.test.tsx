@@ -12,7 +12,7 @@ vi.mock('../../../i18n', () => ({
 
 import { api } from '../../../api/client';
 import type { AssemblyStrategy } from '../../../model/assembly';
-import type { GearMatch } from '@constructor-studio/mfe-shared/assembly/types';
+import type { GearMatch } from '@constructor-studio/project-product-shared/assembly/types';
 import { ScopeContext, type Scope } from '../../common';
 import { AssemblyPanel } from './AssemblyPanel';
 

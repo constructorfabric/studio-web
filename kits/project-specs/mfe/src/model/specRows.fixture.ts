@@ -1,4 +1,4 @@
-import type { SpecRowDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { SpecRowDto } from '@constructor-studio/project-specs-shared/documents/types';
 
 let n = 0;
 

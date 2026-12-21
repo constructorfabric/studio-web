@@ -9,7 +9,7 @@ import {
   isComponentType,
   COMPONENT_TYPES,
   type ComponentType,
-} from "@constructor-studio/mfe-shared";
+} from "@constructor-studio/components-shared";
 import type { CatalogNode, ComponentDetail, RegistryEntry } from "../api/types";
 import { projectsOf } from "./registry";
 

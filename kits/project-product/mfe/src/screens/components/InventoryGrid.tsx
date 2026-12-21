@@ -17,7 +17,7 @@ import {
   filterTagGroup,
   type DataGridTableColumn,
 } from '@gears-frontx/ui-kit';
-import { ComponentTypeIcon, registryComponentType, type ComponentType } from '@constructor-studio/mfe-shared';
+import { ComponentTypeIcon, registryComponentType, type ComponentType } from '@constructor-studio/components-shared';
 import {
   GridClearFilters,
   GridEmpty,

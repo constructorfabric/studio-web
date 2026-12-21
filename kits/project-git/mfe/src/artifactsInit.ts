@@ -20,8 +20,8 @@ import {
 } from '@constructor-studio/mfe-shared';
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import { artifactSyncSlice, initArtifactSyncEffects } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/mfe-shared/documents/upload';
+import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
+import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/project-specs-shared/documents/upload';
 import { projectScope } from './scope';
 
 // Register API services BEFORE build so plugin sync finds them.

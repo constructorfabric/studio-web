@@ -38,10 +38,13 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   sendToHost,
-  openProfileModelKeys,
   usePollWhileVisible: (fn: () => void, _ms: number, enabled = true) => {
     poll.tick = enabled ? fn : null;
   },
+}));
+vi.mock('@constructor-studio/assistant-shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@constructor-studio/assistant-shared')>()),
+  openProfileModelKeys,
 }));
 
 import { IssuesScreen } from './IssuesScreen';

@@ -4,7 +4,7 @@
  */
 
 import { createSlice, type ReducerPayload } from '@gears-frontx/react';
-import type { QualityDetector } from '@constructor-studio/mfe-shared/documents/types';
+import type { QualityDetector } from '@constructor-studio/project-specs-shared/documents/types';
 import type { SpecRow } from '../model/specRows';
 import type { SpecsCheckOutcome, SpecsCheckTarget } from '../model/specsCheck';
 import { specsProjectOpened } from './specsScopeSlice';

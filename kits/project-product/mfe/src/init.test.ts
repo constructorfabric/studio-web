@@ -22,7 +22,7 @@ vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
 vi.mock('./api/ProductApiService', () => ({
   ProductApiService: class ProductApiService {},
 }));
-vi.mock('@constructor-studio/mfe-shared/assembly', () => ({
+vi.mock('@constructor-studio/project-product-shared/assembly', () => ({
   AssemblyApiService: class AssemblyApiService {},
 }));
 

@@ -25,8 +25,8 @@ import { initSourceShareEffects } from './effects/sourceShareEffects';
 import { sourceShareSlice } from './slices/sourceShareSlice';
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import { artifactSyncSlice, initArtifactSyncEffects } from '@constructor-studio/mfe-shared/artifacts/sync';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/mfe-shared/documents/upload';
+import { DocumentsApiService } from '@constructor-studio/project-specs-shared/documents';
+import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/project-specs-shared/documents/upload';
 import { ProjectSettingsApiService } from './api/ProjectSettingsApiService';
 import { ProjectStatusApiService } from './api/ProjectStatusApiService';
 import {

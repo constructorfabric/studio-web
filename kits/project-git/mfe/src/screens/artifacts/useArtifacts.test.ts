@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NodesParams } from '@constructor-studio/mfe-shared/artifacts';
 import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
-import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { DocumentDto } from '@constructor-studio/project-specs-shared/documents/types';
 
 /**
  * The header's repository total is its own read: the grid's page carries the
@@ -46,7 +46,7 @@ vi.mock('@constructor-studio/mfe-shared/artifacts/sync', async (importOriginal) 
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared/artifacts/sync')>()),
   useProjectImport: () => imported(),
 }));
-vi.mock('@constructor-studio/mfe-shared/documents/read', () => ({
+vi.mock('@constructor-studio/project-specs-shared/documents/read', () => ({
   useProjectDocuments: () => ({ documents: [], own: [], loading: false, failed: false }),
 }));
 

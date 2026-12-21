@@ -1,6 +1,6 @@
 import { act, render, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SpecRowDto, SpecRowListDto } from '@constructor-studio/mfe-shared/documents/types';
+import type { SpecRowDto, SpecRowListDto } from '@constructor-studio/project-specs-shared/documents/types';
 
 type FetchOptions = { signal?: AbortSignal; staleTime?: number };
 
@@ -23,7 +23,7 @@ vi.mock('@gears-frontx/ui-kit', async (importOriginal) => ({
   ...await importOriginal<typeof import('@gears-frontx/ui-kit')>(),
   useDataGrid: () => ({ triggerLoad }),
 }));
-vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/project-specs-shared/documents', () => ({ DocumentsApiService: class {} }));
 
 import { eventBus } from '@gears-frontx/react';
 import { specRowDto } from '../model/specRows.fixture';

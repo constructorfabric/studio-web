@@ -9,7 +9,7 @@ import type {
   GearMatchCandidate,
   GearMatchItem,
   GearMatchRequirement,
-} from '@constructor-studio/mfe-shared/assembly/types';
+} from '@constructor-studio/project-product-shared/assembly/types';
 
 // The wire shapes are mfe-shared's (`…/assembly/types`), as the client that
 // reads them is: re-exported here, where the screens have always taken them.
@@ -28,7 +28,7 @@ export type {
   GearMatchTotals,
   MatchAction,
   RequirementDecision,
-} from '@constructor-studio/mfe-shared/assembly/types';
+} from '@constructor-studio/project-product-shared/assembly/types';
 
 /** A match still on its way. */
 export function isRunning(state: string): boolean {

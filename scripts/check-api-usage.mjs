@@ -42,7 +42,8 @@ const BASELINE = join(ROOT, 'scripts/api-usage-baseline.txt');
 /**
  * Where a portal's sources live: the portal's own, and the kits' packages
  * built into it (their MFEs, `kits/<slug>/mfe` and `kits/<slug>/mfe-<part>`,
- * and their part in the shell, `kits/<slug>/shell`): `kits/` holds no other
+ * their part in the shell, `kits/<slug>/shell`, and their shared code,
+ * `kits/<slug>/shared`): `kits/` holds no other
  * TypeScript or JavaScript beside its ESLint config.
  */
 const PORTALS = [

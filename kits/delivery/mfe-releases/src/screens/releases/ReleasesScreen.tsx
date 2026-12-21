@@ -40,7 +40,7 @@ import { ownStep } from '../../model/own-environment';
 import { deployableBuilds } from '../../model/project-deploys';
 import { OwnEnvironment } from './OwnEnvironment';
 import { ROUTES, codeMovedOn, deploymentFromSearch, intentOf, shortSha, type Intent } from '../../model/path';
-import { anyRunning, ideBuildsOf, type IdeBuild } from '@constructor-studio/mfe-shared';
+import { anyRunning, ideBuildsOf, type IdeBuild } from '@constructor-studio/project-git-shared';
 import { ladderSteps } from '../../model/releases';
 import {
   STAGES,

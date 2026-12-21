@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@constructor-studio/mfe-shared": "0.1.0",
+    "@constructor-studio/components-shared": "0.1.0",
     "@gears-frontx/react": "0.2.0-alpha.15",
     "@gears-frontx/ui-kit": "0.4.10",
     "@tanstack/react-query": "5.101.4",
