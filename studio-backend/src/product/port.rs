@@ -1000,32 +1000,11 @@ impl ProjectRepositories for Repositories {
     }
 }
 
-/// What the project's spec pipeline asks for at its last step
-/// (`documents::pipeline`): a gear match of the project's specifications,
-/// the product's proposal of which gears build it. Nothing in the product
-/// changes; a member adds a proposed gear.
-#[async_trait]
-pub trait ProductProposals: Send + Sync {
-    /// Start a match of `project`'s specifications under `key`, or answer
-    /// the one already started under it: the same key never matches twice.
-    /// `ctx` acts in `org`, the project's organization. `Err` is the reason,
-    /// for a person: the matcher is not set up, the project has no PRD.
-    async fn propose(
-        &self,
-        ctx: &SecurityContext,
-        org: Uuid,
-        project: Uuid,
-        key: &str,
-    ) -> Result<ProposalStarted, String>;
-}
-
-/// A gear match the pipeline started, or found started.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProposalStarted {
-    pub match_id: Uuid,
-    /// The match's state as stored (`queued`, `running`, `succeeded`, …).
-    pub state: String,
-}
+/// What the Specs kit's spec pipeline asks for at its last step: a proposal
+/// of which gears build the product, here a gear match of the project's
+/// specifications. A contract between kits (`studio_kit_ports::product`),
+/// answered by this gear.
+pub use studio_kit_ports::product::{ProductProposals, ProposalStarted};
 
 /// [`ProductProposals`] over the shipped strategy's gear matches.
 pub struct Proposals {

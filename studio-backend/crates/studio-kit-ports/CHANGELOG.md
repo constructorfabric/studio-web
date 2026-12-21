@@ -134,7 +134,8 @@ additions:
   from studio-documents' `port`; `spec_needs::CapabilityVocabulary`, an
   organization's capability vocabulary and the platform's built-in one, as
   `CapabilityWords`; `documents::DOCUMENT_TYPE`, the type a document type
-  is.
+  is; `product::ProductProposals` with `ProposalStarted`, a proposal of the
+  gears that build a project's product, moved from studio-product's `port`.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):

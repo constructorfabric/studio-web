@@ -165,3 +165,36 @@ pub trait ProjectFiles: Send + Sync {
         assignees: &[String],
     ) -> anyhow::Result<(i64, Option<String>)>;
 }
+
+/// A proposal of which gears build a project's product, from its
+/// specifications: what the Specs kit's spec pipeline asks at its last step.
+/// A contract between kits (ADR-0079 Amendment 3): answered on the ClientHub
+/// by the kit that keeps a project's product (the product kit's
+/// studio-product, a gear match); without it the step stops and says so.
+/// Nothing in the product changes; a member adds a proposed gear. Moved from
+/// studio-product's `port`, which re-exports it (#1201).
+#[async_trait]
+pub trait ProductProposals: Send + Sync + 'static {
+    /// Start a proposal for `project` under `key`, or answer the one already
+    /// started under it: the same key never proposes twice. `ctx` acts in
+    /// `org`, the project's organization. `Err` is the reason, for a person:
+    /// the matcher is not set up, the project has no PRD.
+    // TODO(0.3.0 Reached): take the core's proof that `ctx` reaches the
+    // project rather than the context and the two ids.
+    async fn propose(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        project: Uuid,
+        key: &str,
+    ) -> Result<ProposalStarted, String>;
+}
+
+/// A proposal started, or found started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalStarted {
+    /// The run that makes it (a gear match).
+    pub match_id: Uuid,
+    /// Its state as stored (`queued`, `running`, `succeeded`, ...).
+    pub state: String,
+}

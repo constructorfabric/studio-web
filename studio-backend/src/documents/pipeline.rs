@@ -23,7 +23,8 @@
 //!    plan is read from (`studio-spec-mapping`, computed when read). Recorded
 //!    here with its digest so the next step knows when it moved.
 //! 4. **Product.** A gear match of the project's specifications
-//!    (`product::port::ProductProposals`): which gears build the product.
+//!    (`studio_kit_ports::product::ProductProposals`, a contract the product
+//!    kit answers): which gears build the product.
 //!    Nothing in the product changes; a member adds what is proposed.
 //!
 //! Every step is keyed by the digest of its input: a sync that changed
@@ -629,7 +630,10 @@ impl SpecPipeline {
             }
             return kept;
         }
-        let Ok(proposals) = self.hub.get::<dyn crate::product::port::ProductProposals>() else {
+        let Ok(proposals) = self
+            .hub
+            .get::<dyn studio_kit_ports::product::ProductProposals>()
+        else {
             return Step::new("product", StepState::Stopped)
                 .reason("gear matches are not part of this deployment (studio-product)")
                 .input(Some(digest));
