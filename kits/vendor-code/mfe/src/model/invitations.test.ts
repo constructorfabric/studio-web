@@ -9,6 +9,7 @@ import {
   notForThisPerson,
   partsSummary,
   projectNote,
+  readReceived,
   refusalOf,
   placeReady,
   shownInvitations,
@@ -60,6 +61,18 @@ describe('the invitations the block lists', () => {
     expect(shownState(share('a'), { kind: 'accepted' })).toBe('accepted');
     expect(shownState(share('a'), { kind: 'declined' })).toBe('declined');
     expect(shownState(share('a', { state: 'revoked' }), { kind: 'accepted' })).toBe('revoked');
+  });
+
+  it('reads every page of the received shares, so an old invitation behind answered ones is not lost', async () => {
+    const all = [share('a', { state: 'accepted' }), share('b', { state: 'declined' }), share('c')];
+    const offsets: number[] = [];
+    const read = (offset: number) => {
+      offsets.push(offset);
+      return Promise.resolve({ items: all.slice(offset, offset + 2), total: all.length });
+    };
+
+    expect((await readReceived(read)).map((s) => s.id)).toEqual(['a', 'b', 'c']);
+    expect(offsets).toEqual([0, 2]);
   });
 });
 

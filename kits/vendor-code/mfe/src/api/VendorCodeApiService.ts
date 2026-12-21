@@ -88,15 +88,19 @@ export function sharePlanPath({ projectId, companyId }: { projectId: string; com
   }).toString()}`;
 }
 
+/** The most received shares one read answers (`limit` is 1..=200 on the server). */
+export const INVITATIONS_PAGE_SIZE = 200;
+
 /**
  * The shares a company organization received (ADR-0086 §5): its invitations
- * and the shares it answered, newest first, at most 200. Its owners' only
- * (403 `NOT_AN_OWNER` for anybody else).
+ * and the shares it answered, newest first, a page from `offset`. Its owners'
+ * only (403 `NOT_AN_OWNER` for anybody else).
  */
-export function invitationsPath({ organizationId }: { organizationId: string }): string {
+export function invitationsPath({ organizationId, offset = 0 }: { organizationId: string; offset?: number }): string {
   return `/studio-vendor-code/v1/share-invitations?${new URLSearchParams({
     organization_id: organizationId,
-    limit: '200',
+    offset: String(offset),
+    limit: String(INVITATIONS_PAGE_SIZE),
   }).toString()}`;
 }
 
@@ -214,10 +218,11 @@ export class VendorCodeApiService extends BaseApiService {
     PROJECT_SHARES_PATH
   );
 
-  /** The shares the company organization received, each answered or waiting. Read with `staleTime: 0`. */
-  readonly invitations = this.protocol(RestEndpointProtocol).queryWith<ProjectShareList, { organizationId: string }>(
-    invitationsPath
-  );
+  /** A page of the shares the company organization received, each answered or waiting. Read with `staleTime: 0`. */
+  readonly invitations = this.protocol(RestEndpointProtocol).queryWith<
+    ProjectShareList,
+    { organizationId: string; offset?: number }
+  >(invitationsPath);
 
   /**
    * Where an invitation's company project would go if accepted now: the

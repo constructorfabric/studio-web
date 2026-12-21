@@ -89,6 +89,7 @@ import {
   partsSummary,
   placeReady,
   projectNote,
+  readReceived,
   refusalOf,
   shownInvitations,
   shownState,
@@ -167,11 +168,13 @@ function Invitations({
     let live = true;
     void (async () => {
       try {
-        const list = await api.invitations({ organizationId: org.id }).fetch({ staleTime: 0 });
+        const shares = await readReceived((offset) =>
+          api.invitations({ organizationId: org.id, offset }).fetch({ staleTime: 0 })
+        );
         if (!live) return;
         setQuiet(false);
         setError(null);
-        setRead(list?.items ?? []);
+        setRead(shares);
       } catch (e) {
         if (!live) return;
         if (notForThisPerson(e)) setQuiet(true);

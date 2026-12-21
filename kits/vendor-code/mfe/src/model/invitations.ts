@@ -5,9 +5,10 @@
  * this organization, and an owner accepts or declines it there.
  *
  * - The list is the gear's (`GET /studio-vendor-code/v1/share-invitations`):
- *   every share the organization received, newest first. The block shows the
- *   ones waiting for an answer, and the ones answered from it while it is on
- *   screen, so the person sees what their answer came to.
+ *   every share the organization received, newest first, read page by page.
+ *   The block shows the ones waiting for an answer, and the ones answered
+ *   from it while it is on screen, so the person sees what their answer came
+ *   to.
  * - Only the organization's owners may read it. Anybody else is refused, and
  *   the block shows nothing for them: not an error.
  * - A refusal is shown in the person's language when the gear names a reason
@@ -21,7 +22,14 @@
  */
 
 import { errorMessage, parseProblemDetails, refusalReason, refusalText, responseStatus } from '@constructor-studio/mfe-shared';
-import type { AcceptShareBody, ProjectShare, SharePart, ShareWorkspace, ShareWorkspacePlan } from '../api/types';
+import type {
+  AcceptShareBody,
+  ProjectShare,
+  ProjectShareList,
+  SharePart,
+  ShareWorkspace,
+  ShareWorkspacePlan,
+} from '../api/types';
 
 /** The gear's reason for a refusal, and its words. */
 export interface Refusal {
@@ -48,6 +56,23 @@ export const REFUSAL_KEYS: Readonly<Record<string, string>> = {
   SHARE_ANSWERED: 'invitation_refused_answered',
   SHARE_REVOKED: 'invitation_refused_revoked',
 };
+
+/** Reads a page of the received shares from `offset`, newest first. */
+export type ReadReceived = (offset: number) => Promise<ProjectShareList | null | undefined>;
+
+/**
+ * Every share the organization received, a page at a time: an invitation
+ * older than a page of answered shares still waits for its answer.
+ */
+export async function readReceived(read: ReadReceived): Promise<ProjectShare[]> {
+  const all: ProjectShare[] = [];
+  for (;;) {
+    const list = await read(all.length);
+    const items = list?.items ?? [];
+    all.push(...items);
+    if (items.length === 0 || all.length >= (list?.total ?? 0)) return all;
+  }
+}
 
 /** The shares the block lists: those waiting for an answer, and those answered from it. */
 export function shownInvitations(shares: readonly ProjectShare[], answers: Answers): ProjectShare[] {
