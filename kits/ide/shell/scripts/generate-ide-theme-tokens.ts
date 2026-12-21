@@ -1,17 +1,18 @@
 /**
  * Writes the portal's palette where the IDE reads it (#1073):
- * `theia/studio/src/browser/theme/portal-tokens.json`.
+ * `theia/studio/src/browser/theme/portal-tokens.json`. The ide kit's, run from
+ * studio-frontend:
  *
  *   npm run generate:ide-theme            write the file
  *   npm run generate:ide-theme -- --check fail if the committed file is stale
  *
  * Inputs: the installed `@gears-frontx/ui-kit/theme.css` and the shell
- * themes' `--font-sans`. See scripts/lib/ide-theme-tokens.ts.
+ * themes' `--font-sans`. See ide-theme-tokens.ts beside it.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { currentIdeThemeTokens, IDE_TOKENS_PATH } from './lib/ide-theme-tokens';
+import { currentIdeThemeTokens, IDE_TOKENS_PATH } from './ide-theme-tokens';
 
 const wanted = currentIdeThemeTokens();
 if (process.argv.includes('--check')) {

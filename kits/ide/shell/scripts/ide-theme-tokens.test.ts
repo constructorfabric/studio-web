@@ -15,7 +15,7 @@ import {
   extractKitTypography,
   IDE_TOKENS_PATH,
   renderIdeThemeTokens,
-} from '../scripts/lib/ide-theme-tokens';
+} from './ide-theme-tokens';
 
 const KIT_LIKE_CSS = `
 /* commentary, with a { brace } in it */

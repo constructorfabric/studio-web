@@ -12,7 +12,7 @@
  *
  * One source, generated: the kit's `theme.css` and the shell themes'
  * `--font-sans` are the inputs, the JSON is the output, and
- * `__tests__/ide-theme-tokens.test.ts` fails when the committed JSON no longer
+ * `ide-theme-tokens.test.ts` beside it fails when the committed JSON no longer
  * matches them (a kit bump, a theme edit), naming the command that fixes it.
  */
 
@@ -20,7 +20,11 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultTheme } from '../../src-app/app/themes/default';
+// The portal's own theme is an input: the IDE is to read as the same product.
+// A build-time script, never bundled into the kit's shell module, so the kit
+// boundary (no reach into the portal's folder) is lifted for this one import.
+// eslint-disable-next-line no-restricted-imports
+import { defaultTheme } from '../../../../studio-frontend/src-app/app/themes/default';
 
 /** A palette: token name without the leading `--`, to its value. */
 export type TokenMap = Record<string, string>;
@@ -45,7 +49,7 @@ export const KIT_PACKAGE = '@gears-frontx/ui-kit';
 
 export const GENERATED_NOTE =
   'Generated from @gears-frontx/ui-kit/theme.css and the portal shell themes by ' +
-  'studio-frontend/scripts/generate-ide-theme-tokens.ts. Do not edit by hand: ' +
+  'kits/ide/shell/scripts/generate-ide-theme-tokens.ts. Do not edit by hand: ' +
   'run `npm run generate:ide-theme` in studio-frontend.';
 
 /** Strip `/* … *\/` comments; the kit's file is mostly commentary. */
@@ -151,7 +155,7 @@ export function renderIdeThemeTokens(tokens: IdeThemeTokens): string {
 /** Where the IDE extension reads the tokens. */
 export const IDE_TOKENS_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../theia/studio/src/browser/theme/portal-tokens.json'
+  '../../../../theia/studio/src/browser/theme/portal-tokens.json'
 );
 
 /** The file's text as the installed kit and the shell themes make it now. */
