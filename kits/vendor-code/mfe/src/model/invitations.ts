@@ -135,6 +135,11 @@ export function awaitingProject(shares: readonly ProjectShare[], answers: Answer
   return shares.some((s) => answers[s.id]?.kind === 'accepted' && projectNote(s) !== 'after_version');
 }
 
+/** The workspaces the accepts given from the block sent a project to: their lists gain it. */
+export function acceptedInto(answers: Answers): string[] {
+  return Object.values(answers).flatMap((a) => (a.kind === 'accepted' && a.workspace ? [a.workspace.id] : []));
+}
+
 /**
  * Whether a refused read of the invitations means "not for this person":
  * anybody but an owner (403 `NOT_AN_OWNER`), a session that ended (401, the

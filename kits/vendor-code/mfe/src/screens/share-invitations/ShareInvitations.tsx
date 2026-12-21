@@ -23,9 +23,10 @@
  * `project_share_invitations`, `project_share_workspace`,
  * `project_share_accept` and `project_share_decline` MCP tools. Only the organization's owners may read
  * the invitations: for anybody else the block draws nothing. On accept the
- * workspace's project list is read again (and the organization's workspaces,
- * when the accept made one), and again when a run ends while the company's
- * project is being made, so the project shows up in it.
+ * project lists of the workspace on screen and of the one the project goes to
+ * are read again (and the organization's workspaces, when the accept made
+ * one), and again when a run ends while the company's project is being made,
+ * so the project shows up in its list.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -81,6 +82,7 @@ import {
   REFUSAL_KEYS,
   WORKSPACE_NAME_MAX,
   acceptBody,
+  acceptedInto,
   acceptStep,
   answerable,
   awaitingProject,
@@ -212,11 +214,19 @@ function Invitations({
     return apiRegistry.getService(AccountsApiService);
   }, []);
 
-  /** The workspace's project list, read again through the shared cache: the company's project joins it. */
-  const refreshProjects = useCallback(() => {
-    if (!workspaceId) return;
-    void cache.invalidate(accounts().getProjects({ parentId: workspaceId }));
-  }, [accounts, cache, workspaceId]);
+  /**
+   * The project lists of the workspace on screen and of the workspaces accepts
+   * sent a project to, read again through the shared cache: the company's
+   * project joins its own.
+   */
+  const refreshProjects = useCallback(
+    (destinations: readonly string[]) => {
+      for (const id of new Set([workspaceId, ...destinations])) {
+        if (id) void cache.invalidate(accounts().getProjects({ parentId: id }));
+      }
+    },
+    [accounts, cache, workspaceId]
+  );
 
   /** The organization's workspaces, read again: an accept made one. */
   const refreshWorkspaces = useCallback(() => {
@@ -229,7 +239,7 @@ function Invitations({
     (event) => waiting && isWorkRunEnding(event),
     () => {
       reload();
-      refreshProjects();
+      refreshProjects(acceptedInto(answers));
     }
   );
 
@@ -252,7 +262,7 @@ function Invitations({
       return next;
     });
     if (outcome.kind === 'accepted') {
-      refreshProjects();
+      refreshProjects(outcome.workspace ? [outcome.workspace.id] : []);
       if (outcome.workspace?.created) refreshWorkspaces();
     }
     reload();

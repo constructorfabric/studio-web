@@ -3,6 +3,7 @@ import type { ProjectShare, ShareWorkspacePlan } from '../api/types';
 import {
   acceptBody,
   acceptStep,
+  acceptedInto,
   answerable,
   awaitingProject,
   dayText,
@@ -189,5 +190,16 @@ describe('where an accepted project goes', () => {
     );
     expect(workspaceNote({ kind: 'accepted' })).toBeNull();
     expect(workspaceNote({ kind: 'declined' })).toBeNull();
+  });
+
+  it('names the workspaces the accepts sent a project to, whose lists are read again', () => {
+    expect(
+      acceptedInto({
+        a: { kind: 'accepted', workspace: { id: 'ws-acme', name: 'Acme — projects', created: true } },
+        b: { kind: 'accepted' },
+        c: { kind: 'declined' },
+        d: { kind: 'refused', refusal: { code: null, text: 'down' } },
+      })
+    ).toEqual(['ws-acme']);
   });
 });

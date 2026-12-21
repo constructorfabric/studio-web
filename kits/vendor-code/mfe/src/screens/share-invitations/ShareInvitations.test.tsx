@@ -174,8 +174,9 @@ describe('Invitations from vendors', () => {
     expect(answered).toEqual([{ shareId: 's1', organizationId: 'company', answer: 'accept' }]);
     // Into the vendor's workspace the gear named: no choice sent.
     expect(bodies).toEqual([undefined]);
-    // The workspace's project list is read again: the company's project joins it.
+    // The project lists are read again: the one on screen, and the one the company's project joins.
     expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-1'] });
+    expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-acme'] });
     await waitFor(() => expect(row().querySelector('[data-invitation-open]')).not.toBeNull());
     expect(row().querySelector('[data-invitation-accept]')).toBeNull();
 
@@ -198,6 +199,7 @@ describe('Invitations from vendors', () => {
     cache.invalidate.mockClear();
     act(() => live.refresh?.());
     expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-1'] });
+    expect(cache.invalidate).toHaveBeenCalledWith({ key: ['projects', 'ws-acme'] });
   });
 
   it('says when the company project asked to open is not there yet', async () => {
