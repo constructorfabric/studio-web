@@ -15,7 +15,12 @@
     "./grid": "./src/grid.ts",
     "./testing": "./src/data/testing.ts",
     "./page": "./src/page.ts",
-    "./path": "./src/path.ts"
+    "./path": "./src/path.ts",
+    "./artifacts": "./src/artifacts/ArtifactIngestApiService.ts",
+    "./artifacts/types": "./src/artifacts/artifactTypes.ts",
+    "./documents": "./src/documents/DocumentsApiService.ts",
+    "./documents/types": "./src/documents/documentTypes.ts",
+    "./documents/read": "./src/documents/useProjectDocuments.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit",

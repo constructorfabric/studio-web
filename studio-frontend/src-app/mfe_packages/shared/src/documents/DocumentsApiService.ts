@@ -7,6 +7,11 @@
  * path a product takes through the studio, so an organization has to be able to
  * change it — which a constant in a client cannot express. ADR-0014 section 7
  * moved the catalogue back to the server.
+ *
+ * The Specs kit's (`project-specs`) gear. Server state, here so that no
+ * package imports another's: the project frame's Sources, the Git kit's
+ * Artifacts tab and the Specs tab read the same routes
+ * (`@constructor-studio/mfe-shared/documents`; its DTOs are `…/documents/types`).
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
@@ -28,7 +33,7 @@ import type {
   SpecsPerSourceListDto,
   StageListDto,
 } from './documentTypes';
-import { IdempotencyKeyPlugin } from './idempotencyKeyPlugin';
+import { IdempotencyKeyPlugin } from '../data/idempotencyKeyPlugin';
 
 export const DOCUMENTS_API_BASE_URL = '/cf/studio-documents/v1';
 

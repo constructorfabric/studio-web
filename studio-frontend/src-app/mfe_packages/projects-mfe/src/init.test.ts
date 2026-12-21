@@ -25,11 +25,11 @@ vi.mock('@gears-frontx/react', () => ({
   queryCacheShared,
 }));
 
-vi.mock('./api/ArtifactIngestApiService', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({
   ArtifactIngestApiService: class ArtifactIngestApiService {},
 }));
 
-vi.mock('./api/DocumentsApiService', () => ({
+vi.mock('@constructor-studio/mfe-shared/documents', () => ({
   DocumentsApiService: class DocumentsApiService {},
 }));
 

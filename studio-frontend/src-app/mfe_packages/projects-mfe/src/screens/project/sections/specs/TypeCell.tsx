@@ -11,7 +11,7 @@ import {
 } from '@gears-frontx/ui-kit';
 import { useAppSelector, useFormatters } from '@gears-frontx/react';
 import { ChevronDown } from 'lucide-react';
-import type { DecideBindingDto, DocumentTypeDto } from '../../../../api/documentTypes';
+import type { DecideBindingDto, DocumentTypeDto } from '@constructor-studio/mfe-shared/documents/types';
 import type { SpecRow } from '../../../../model/specRows';
 import { requestTypeDecision } from '../../../../actions/typeDecisionActions';
 import { TYPE_DECISION_SLICE_KEY } from '../../../../slices/typeDecisionSlice';

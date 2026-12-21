@@ -28,8 +28,8 @@ import {
 } from '@gears-frontx/ui-kit';
 import { useEverLoaded, useWorkspace } from '@constructor-studio/mfe-shared';
 import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
-import { DocumentsApiService } from '../../../api/DocumentsApiService';
-import type { DocumentTypeDto } from '../../../api/documentTypes';
+import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
+import type { DocumentTypeDto } from '@constructor-studio/mfe-shared/documents/types';
 import { requestOpenDocument } from '../../../actions/artifactActions';
 import { requestDocumentsUpload } from '../../../actions/documentUploadActions';
 import { useUploadText, useUploadTranslations } from '../../../i18n';
@@ -47,7 +47,7 @@ import {
   type UploadProblem,
   type UploadSection,
 } from '../../../model/documentUpload';
-import { useProjectDocuments } from '../../../shared/useProjectDocuments';
+import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 import {
   DOCUMENT_UPLOAD_SLICE_KEY,
   uploadDismissed,

@@ -4,7 +4,7 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SpecRowDto, SpecRowListDto, SpecRowsSourcesDto } from '../../../../api/documentTypes';
+import type { SpecRowDto, SpecRowListDto, SpecRowsSourcesDto } from '@constructor-studio/mfe-shared/documents/types';
 
 const { state, workspace, dispatched, specRows, translations, requestOpenSpec, openSourcesConnect } = vi.hoisted(() => ({
   state: { current: {} as Record<string, unknown> },
@@ -33,7 +33,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
   useWorkspace: () => workspace.current,
 }));
-vi.mock('../../../../api/DocumentsApiService', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
 vi.mock('../../../../i18n', () => {
   const t = Object.assign((key: string) => key, {
     count: (key: string, count: number) => `${key} ${count}`,

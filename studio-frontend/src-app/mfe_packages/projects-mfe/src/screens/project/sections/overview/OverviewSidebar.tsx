@@ -17,7 +17,7 @@ import {
   type ProjectSource,
   useScreenLanguage,
 } from '@constructor-studio/mfe-shared';
-import { ArtifactIngestApiService } from '../../../../api/ArtifactIngestApiService';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import type { ProjectTypeKit } from '../../../../api/ProjectStatusApiService';
 import { displayName } from '../../../../model/project';
 import { repoNodeOf } from '../../../../model/syncRequest';

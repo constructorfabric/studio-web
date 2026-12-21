@@ -11,8 +11,8 @@ import {
   StudioTasksApiService,
 } from '@constructor-studio/mfe-shared';
 import { TEXT_SEARCH_FILTER_KEY } from '@constructor-studio/mfe-shared/grid';
-import { ArtifactIngestApiService } from '../api/ArtifactIngestApiService';
-import { DocumentsApiService } from '../api/DocumentsApiService';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
+import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
 import { INGEST_TASK_TYPE, inFlight } from '../model/repoImport';
 import {
   buildSourceRows,
@@ -27,7 +27,7 @@ import { useProjectImport } from './useArtifactImport';
 import { repositoryNodesParams } from './useArtifacts';
 import { projectConnectionsParams } from './useConnections';
 import { projectConfigQuery, useProjectConfig } from './useProjectConfig';
-import { useProjectDocuments } from './useProjectDocuments';
+import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 
 export const SOURCES_FILTER_KEYS = {
   search: TEXT_SEARCH_FILTER_KEY,

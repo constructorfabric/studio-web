@@ -1,8 +1,8 @@
 import type { ProjectSource } from '@constructor-studio/mfe-shared';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { apiRegistry, useApiQuery, useQueryCache } from '@gears-frontx/react';
-import { ArtifactIngestApiService, type NodesParams } from '../api/ArtifactIngestApiService';
-import { ARTIFACT_NODE_TYPES, ARTIFACT_REPO_TYPE, type ArtifactKind } from '../api/artifactTypes';
+import { ArtifactIngestApiService, type NodesParams } from '@constructor-studio/mfe-shared/artifacts';
+import { ARTIFACT_NODE_TYPES, ARTIFACT_REPO_TYPE, type ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
 import {
   artifactPage,
   buildArtifactRows,
@@ -13,8 +13,8 @@ import {
 } from '../model/artifact';
 import { useProjectConfig } from './useProjectConfig';
 import { useProjectImport } from './useArtifactImport';
-import { useProjectDocuments } from './useProjectDocuments';
-import type { DocumentDto } from '../api/documentTypes';
+import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
+import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
 
 const REPOSITORY_CEILING = 200;
 

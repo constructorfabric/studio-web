@@ -125,6 +125,24 @@ type, over the same rule, and their bodies have the same padding.
   renders `<ProjectPage title={null} busy><PageLoading /></ProjectPage>`, so
   the rule does not jump when the title arrives.
 
+## Two kits' gears that the project frame reads too
+
+The project frame (`projects-mfe`) and two kits' tabs read the same gears, so
+their clients sit here, each on its own entry, and no package imports
+another's:
+
+- studio-artifact-ingest (`project-git`): `@constructor-studio/mfe-shared/artifacts`
+  (`ArtifactIngestApiService`) and its DTOs, `…/artifacts/types`. The frame's
+  Sources, Overview and import read and drive it; the kit's Artifacts tab
+  reads it.
+- studio-documents (`project-specs`): `@constructor-studio/mfe-shared/documents`
+  (`DocumentsApiService`), its DTOs `…/documents/types`, and the read of a
+  project's documents, `…/documents/read` (`useProjectDocuments`, one cache
+  entry for every realm, so an upload in one refreshes the others).
+
+They are server state only: every realm's reads land in the one query cache
+the host shares.
+
 ## The project path
 
 One project path, from its sources to its running product, is drawn the same

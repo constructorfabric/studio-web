@@ -1,7 +1,7 @@
 import { render, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionDto, ProjectSource } from '@constructor-studio/mfe-shared';
-import { ARTIFACT_NODE_TYPES } from '../api/artifactTypes';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
 
 /** The Sources rows and the load the table calls (#685, DoD `...-sources-reads`). */
 
@@ -53,14 +53,14 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   StudioTasksApiService: class {},
   PROJECT_CONFIG_TYPE: 'project-config',
 }));
-vi.mock('../api/ArtifactIngestApiService', () => ({ ArtifactIngestApiService: class {} }));
-vi.mock('../api/DocumentsApiService', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
 vi.mock('./useProjectConfig', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useProjectConfig')>()),
   useProjectConfig: () => config.current,
 }));
 vi.mock('./useArtifactImport', () => ({ useProjectImport: () => ({ repos: lines.current }) }));
-vi.mock('./useProjectDocuments', () => ({
+vi.mock('@constructor-studio/mfe-shared/documents/read', () => ({
   useProjectDocuments: (workspaceId: string | null) => {
     if (workspaceId) asked.push('documents');
     return { documents: studio.current.own, ...studio.current };

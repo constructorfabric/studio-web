@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionDto, ProjectSource } from '@constructor-studio/mfe-shared';
-import { ARTIFACT_NODE_TYPES } from '../api/artifactTypes';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
 
 /** The project screen syncs the sources the dialog attached (DoD `...-sources-sync-missing`). */
 
@@ -25,7 +25,7 @@ vi.mock('@gears-frontx/react', () => ({
   useApiQuery: () => nodes.current,
   eventBus: { emit },
 }));
-vi.mock('../api/ArtifactIngestApiService', () => ({ ArtifactIngestApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
 vi.mock('./useArtifacts', () => ({
   repositoryNodesParams: (scope: string) => ({ scope, type: 'repo', limit: 200 }),
 }));

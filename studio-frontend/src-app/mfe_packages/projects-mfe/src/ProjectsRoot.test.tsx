@@ -33,8 +33,8 @@ class SilentService {
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
 
-vi.mock('./api/ArtifactIngestApiService', () => ({ ArtifactIngestApiService: SilentService }));
-vi.mock('./api/DocumentsApiService', () => ({ DocumentsApiService: SilentService }));
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: SilentService }));
+vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: SilentService }));
 vi.mock('./api/ProjectStatusApiService', () => ({
   ProjectStatusApiService: SilentService,
   ProjectPhaseApiService: SilentService,

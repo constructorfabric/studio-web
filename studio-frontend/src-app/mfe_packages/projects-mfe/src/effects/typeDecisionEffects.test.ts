@@ -28,7 +28,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   },
   invalidateQueryCacheForApp: invalidate,
 }));
-vi.mock('../api/DocumentsApiService', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
 
 import type { AppDispatch, FrontXApp } from '@gears-frontx/react';
 import { initTypeDecisionEffects } from './typeDecisionEffects';

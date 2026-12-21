@@ -7,9 +7,9 @@ import {
   type RootState,
 } from '@gears-frontx/react';
 import { parseProblemDetails } from '@constructor-studio/mfe-shared';
-import { DocumentsApiService } from '../api/DocumentsApiService';
+import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
 import { isFileProblem, nameProblem, type UploadEntry } from '../model/documentUpload';
-import { projectDocumentsQuery } from '../shared/useProjectDocuments';
+import { projectDocumentsQuery } from '@constructor-studio/mfe-shared/documents/read';
 import {
   DOCUMENT_UPLOAD_SLICE_KEY,
   uploadAdded,

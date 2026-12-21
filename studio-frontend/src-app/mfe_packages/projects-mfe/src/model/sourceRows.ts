@@ -13,8 +13,8 @@ import type {
   RepoActivityDto,
   SourceActivityListDto,
   SourceCloneStatusDto,
-} from '../api/artifactTypes';
-import type { DocumentDto, SpecsPerSourceListDto } from '../api/documentTypes';
+} from '@constructor-studio/mfe-shared/artifacts/types';
+import type { DocumentDto, SpecsPerSourceListDto } from '@constructor-studio/mfe-shared/documents/types';
 import { repositoryHost } from './projectSources';
 import { canCancel, canRetry, inFlight, type RepoImportStatus } from './repoImport';
 import { lastSyncRuns, sourceSyncRun, type SourceSyncRun } from './sourceSyncRun';

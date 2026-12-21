@@ -1,10 +1,14 @@
-/** Every Studio document a project lists, its own and its workspace's, newest first. */
+/**
+ * Every Studio document a project lists, its own and its workspace's, newest
+ * first. One cache entry for every realm that reads it (the frame's Sources,
+ * the Artifacts and Specs tabs): an upload in one refreshes the others.
+ */
 
 import { useMemo } from 'react';
 import { apiRegistry, useApiQuery, type EndpointDescriptor } from '@gears-frontx/react';
-import { fetchAllPages } from '@constructor-studio/mfe-shared';
-import { DocumentsApiService } from '../api/DocumentsApiService';
-import type { DocumentDto } from '../api/documentTypes';
+import { fetchAllPages } from '../data/pages';
+import { DocumentsApiService } from './DocumentsApiService';
+import type { DocumentDto } from './documentTypes';
 
 /** The backend's clamp on `limit`. */
 const PAGE = 200;
@@ -21,7 +25,7 @@ export function projectDocumentsQuery(
   projectId: string
 ): EndpointDescriptor<DocumentDto[]> {
   return {
-    key: ['projects-mfe', 'project-documents', workspaceId, projectId],
+    key: ['studio-documents', 'project-documents', workspaceId, projectId],
     fetch: async ({ signal } = {}) => {
       const documents = apiRegistry.getService(DocumentsApiService);
       // The query cache keeps the whole list (this descriptor's key); each page is read fresh.
@@ -35,7 +39,7 @@ export function projectDocumentsQuery(
 }
 
 const UNASKED: EndpointDescriptor<DocumentDto[]> = {
-  key: ['projects-mfe', 'unasked', 'project-documents'],
+  key: ['studio-documents', 'unasked', 'project-documents'],
   fetch: () => Promise.resolve([]),
 };
 

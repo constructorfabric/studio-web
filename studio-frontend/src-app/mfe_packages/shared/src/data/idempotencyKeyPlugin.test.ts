@@ -12,13 +12,13 @@ import {
   ArtifactIngestApiService,
   startsSync,
   startsWork,
-} from './ArtifactIngestApiService';
-import type { SyncBody } from './artifactTypes';
+} from '../artifacts/ArtifactIngestApiService';
+import type { SyncBody } from '../artifacts/artifactTypes';
 import {
   DOCUMENTS_API_BASE_URL,
   DocumentsApiService,
   startsQualityRun,
-} from './DocumentsApiService';
+} from '../documents/DocumentsApiService';
 
 const request = (
   method: RestRequestContext['method'],

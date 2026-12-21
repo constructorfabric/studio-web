@@ -1,7 +1,7 @@
 import type { ProjectSource } from '@constructor-studio/mfe-shared';
 import { useEffect } from 'react';
 import { apiRegistry, eventBus, useApiQuery } from '@gears-frontx/react';
-import { ArtifactIngestApiService } from '../api/ArtifactIngestApiService';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import { syncPlan, unsyncedSources } from '../model/syncRequest';
 import { useSourceConnections } from './useConnections';
 import { useProjectImport } from './useArtifactImport';

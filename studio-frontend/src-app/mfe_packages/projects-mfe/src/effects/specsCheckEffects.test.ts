@@ -42,7 +42,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
     return follower;
   }),
 }));
-vi.mock('../api/DocumentsApiService', () => ({ DocumentsApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: class {} }));
 
 import type { AppDispatch } from '@gears-frontx/react';
 import { createRunFollower } from '@constructor-studio/mfe-shared';

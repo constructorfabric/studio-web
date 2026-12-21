@@ -1,4 +1,13 @@
-/** studio-artifact-ingest — the graph of what a project's repositories contain */
+/**
+ * studio-artifact-ingest — the graph of what a project's repositories contain,
+ * the Git collaboration kit's (`project-git`) gear.
+ *
+ * Server state, here so that no package imports another's: the project frame
+ * (Sources, the Overview's Repositories, the import) and the kit's Artifacts
+ * tab read the same routes, and every realm's reads land in the one shared
+ * query cache (`@constructor-studio/mfe-shared/artifacts`; its DTOs are
+ * `…/artifacts/types`).
+ */
 
 import {
   type EndpointDescriptor,
@@ -17,8 +26,8 @@ import type {
   SyncBody,
   SyncEnqueuedDto,
 } from './artifactTypes';
-import { IdempotencyKeyPlugin } from './idempotencyKeyPlugin';
-import { projectArtifacts, type ArtifactKind } from '@constructor-studio/mfe-shared';
+import { IdempotencyKeyPlugin } from '../data/idempotencyKeyPlugin';
+import { projectArtifacts, type ArtifactKind } from '../builds/projectArtifacts';
 
 export const ARTIFACT_INGEST_API_BASE_URL = '/cf/studio-artifact-ingest/v1';
 

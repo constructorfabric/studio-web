@@ -3,8 +3,8 @@ import {
   type ArtifactKind,
   type ArtifactNodeDto,
   type ArtifactNodeValue,
-} from '../api/artifactTypes';
-import type { DocumentDto } from '../api/documentTypes';
+} from '@constructor-studio/mfe-shared/artifacts/types';
+import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
 
 export type ArtifactProvenance = 'checkout' | 'tree' | 'upload' | 'repository';
 

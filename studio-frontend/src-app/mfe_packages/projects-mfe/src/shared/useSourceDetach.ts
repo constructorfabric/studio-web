@@ -24,7 +24,7 @@ import {
   useNotify,
   type RunFollower,
 } from '@constructor-studio/mfe-shared';
-import { ArtifactIngestApiService } from '../api/ArtifactIngestApiService';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import { useSourcesText } from '../i18n';
 import type { SourceRow } from '../model/sourceRows';
 import { projectConfigQuery } from './useProjectConfig';

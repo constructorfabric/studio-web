@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARTIFACT_NODE_TYPES } from '../api/artifactTypes';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
 import {
   artifactPage,
   buildArtifactRows,

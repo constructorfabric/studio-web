@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectionDto, ProjectSource } from '@constructor-studio/mfe-shared';
-import { ARTIFACT_NODE_TYPES, type ArtifactNodeDto } from '../api/artifactTypes';
+import { ARTIFACT_NODE_TYPES, type ArtifactNodeDto } from '@constructor-studio/mfe-shared/artifacts/types';
 import { repoNodeOf, syncPlan, unsyncedSources } from './syncRequest';
 
 const source = (full_path: string, connection_id = 'c-github'): ProjectSource => ({

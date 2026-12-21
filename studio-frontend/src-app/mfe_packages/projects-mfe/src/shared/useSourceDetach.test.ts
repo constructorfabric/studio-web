@@ -36,7 +36,7 @@ vi.mock('@constructor-studio/mfe-shared', () => ({
   errorMessage: (e: unknown) => String(e),
   useNotify: () => notify,
 }));
-vi.mock('../api/ArtifactIngestApiService', () => ({
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({
   ArtifactIngestApiService: class ArtifactIngestApiService {},
 }));
 vi.mock('../i18n', () => {

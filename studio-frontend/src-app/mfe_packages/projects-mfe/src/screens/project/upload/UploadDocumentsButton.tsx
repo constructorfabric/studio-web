@@ -12,7 +12,7 @@ import {
   pickedEntry,
   type UploadRead,
 } from '../../../model/documentUpload';
-import { useProjectDocuments } from '../../../shared/useProjectDocuments';
+import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
 import {
   DOCUMENT_UPLOAD_SLICE_KEY,
   uploadPicked,

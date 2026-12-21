@@ -10,7 +10,7 @@ import type {
   DocumentTypeDto,
   SpecRowDto,
   SpecRowsSourcesDto,
-} from '../api/documentTypes';
+} from '@constructor-studio/mfe-shared/documents/types';
 import type { SpecsFilter } from './specsFilter';
 
 /** `null` on the row while nothing has decided a type. */

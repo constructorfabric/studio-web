@@ -4,7 +4,7 @@
  */
 
 import type { Refusal } from '@constructor-studio/mfe-shared';
-import type { ConfirmTypesResultDto } from '../api/documentTypes';
+import type { ConfirmTypesResultDto } from '@constructor-studio/mfe-shared/documents/types';
 import type { SpecRow } from './specRows';
 
 /** A row whose type a classifier proposed and a person may confirm. */

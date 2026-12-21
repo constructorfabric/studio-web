@@ -1,8 +1,8 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NodesParams } from '../api/ArtifactIngestApiService';
-import { ARTIFACT_NODE_TYPES } from '../api/artifactTypes';
-import type { DocumentDto } from '../api/documentTypes';
+import type { NodesParams } from '@constructor-studio/mfe-shared/artifacts';
+import { ARTIFACT_NODE_TYPES } from '@constructor-studio/mfe-shared/artifacts/types';
+import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
 
 /**
  * The header's repository total is its own read: the grid's page carries the
@@ -37,12 +37,12 @@ vi.mock('@gears-frontx/react', () => ({
   useApiQuery: (descriptor: { params: NodesParams }) => answer(descriptor.params),
   useQueryCache: () => ({ invalidate }),
 }));
-vi.mock('../api/ArtifactIngestApiService', () => ({ ArtifactIngestApiService: class {} }));
+vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiService: class {} }));
 vi.mock('./useProjectConfig', () => ({
   useProjectConfig: () => ({ config: { sources: [] }, loading: false, failed: false }),
 }));
 vi.mock('./useArtifactImport', () => ({ useProjectImport: () => imported() }));
-vi.mock('./useProjectDocuments', () => ({
+vi.mock('@constructor-studio/mfe-shared/documents/read', () => ({
   useProjectDocuments: () => ({ documents: [], own: [], loading: false, failed: false }),
 }));
 

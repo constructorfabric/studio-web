@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpecRowDto, SpecRowsSourcesDto } from '../api/documentTypes';
+import type { SpecRowDto, SpecRowsSourcesDto } from '@constructor-studio/mfe-shared/documents/types';
 import {
   buildSpecRows,
   documentTypeOptions,

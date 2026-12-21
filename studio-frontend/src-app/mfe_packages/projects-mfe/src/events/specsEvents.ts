@@ -5,7 +5,7 @@
 
 import '@gears-frontx/react';
 import type { Refusal } from '@constructor-studio/mfe-shared';
-import type { DecideBindingDto } from '../api/documentTypes';
+import type { DecideBindingDto } from '@constructor-studio/mfe-shared/documents/types';
 import type { SpecsCheckTarget } from '../model/specsCheck';
 import type { ConfirmOutcome, ConfirmTarget } from '../model/specsConfirm';
 

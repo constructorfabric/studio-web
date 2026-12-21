@@ -5,8 +5,8 @@ import {
   type ArtifactNodeDto,
   type SourceActivityListDto,
   type SourceCloneStatusDto,
-} from '../api/artifactTypes';
-import type { SpecsPerSourceListDto } from '../api/documentTypes';
+} from '@constructor-studio/mfe-shared/artifacts/types';
+import type { SpecsPerSourceListDto } from '@constructor-studio/mfe-shared/documents/types';
 import {
   activityScale,
   buildSourceRows,

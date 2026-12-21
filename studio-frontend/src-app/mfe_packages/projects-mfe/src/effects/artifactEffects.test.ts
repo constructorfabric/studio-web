@@ -27,7 +27,7 @@ import {
   type StudioRun,
 } from '@constructor-studio/mfe-shared';
 import { initArtifactEffects } from './artifactEffects';
-import { ArtifactIngestApiService } from '../api/ArtifactIngestApiService';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import {
   ARTIFACT_SYNC_SLICE_KEY,
   artifactSyncSlice,

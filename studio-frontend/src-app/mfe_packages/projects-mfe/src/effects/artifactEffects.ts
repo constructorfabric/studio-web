@@ -22,7 +22,7 @@ import {
   type RunFollower,
   type StudioRun,
 } from '@constructor-studio/mfe-shared';
-import { ArtifactIngestApiService } from '../api/ArtifactIngestApiService';
+import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import {
   ARTIFACT_SYNC_SLICE_KEY,
   importAbandoned,

@@ -8,7 +8,7 @@ import {
   type FrontXApp,
 } from '@gears-frontx/react';
 import { refusalFrom } from '@constructor-studio/mfe-shared';
-import { DocumentsApiService } from '../api/DocumentsApiService';
+import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
 import { decisionSettled, decisionStarted } from '../slices/typeDecisionSlice';
 import { confirmOutcome } from '../model/specsConfirm';
 import '../events/specsEvents';
