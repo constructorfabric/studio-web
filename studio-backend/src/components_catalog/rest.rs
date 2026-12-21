@@ -547,7 +547,7 @@ pub struct ProjectScopeQuery {
     pub project_id: String,
 }
 
-/// What the listing was computed from and when (`crate::derived_view`): the
+/// What the listing was computed from and when (`studio_kit_ports::derived`): the
 /// screen says "by commit … · computed …" and offers to compute it again.
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
@@ -578,13 +578,13 @@ pub struct ProjectComponentsInputDto {
     pub note: Option<String>,
 }
 
-impl From<&crate::derived_view::ViewState> for ProjectComponentsViewDto {
-    fn from(s: &crate::derived_view::ViewState) -> Self {
+impl From<&studio_kit_ports::derived::ViewState> for ProjectComponentsViewDto {
+    fn from(s: &studio_kit_ports::derived::ViewState) -> Self {
         Self {
             status: match s.status {
-                crate::derived_view::ViewStatus::Computing => "computing",
-                crate::derived_view::ViewStatus::Ready => "ready",
-                crate::derived_view::ViewStatus::Failed => "failed",
+                studio_kit_ports::derived::ViewStatus::Computing => "computing",
+                studio_kit_ports::derived::ViewStatus::Ready => "ready",
+                studio_kit_ports::derived::ViewStatus::Failed => "failed",
             }
             .to_owned(),
             computed_at: s.computed_at.clone(),
@@ -622,10 +622,10 @@ async fn readable_project(
 async fn queue_project_components(
     catalog: &Catalog,
     ctx: &SecurityContext,
-    port: &dyn crate::domain_model::port::DomainObjects,
+    views: &dyn studio_kit_ports::derived::ViewStore,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
-    let run = crate::derived_view::request(
+    let run = studio_kit_ports::derived::request(
         &catalog.hub,
         ctx,
         ctx.subject_tenant_id(),
@@ -633,8 +633,8 @@ async fn queue_project_components(
         project,
     )
     .await?;
-    super::project_components::VIEW
-        .mark_computing(port, ctx, project)
+    views
+        .mark_computing(ctx, &super::project_components::VIEW, project)
         .await?;
     Ok(run)
 }
@@ -667,27 +667,22 @@ async fn list_project_components(
         unreadable: UnreadableProjectSourcesDto::default(),
         view,
     };
-    let Some(port) = crate::derived_view::port(&catalog.hub) else {
+    let Some(views) = studio_kit_ports::derived::store(&catalog.hub) else {
         return Ok(Json(empty(None)));
     };
     let view = &super::project_components::VIEW;
-    crate::derived_view::ensure_types(port.as_ref(), &ctx, view)
-        .await
-        .map_err(view_failed)?;
-    let (state, rows) = view
-        .read(port.as_ref(), &ctx, project)
-        .await
-        .map_err(view_failed)?;
+    views.ensure_types(&ctx, view).await.map_err(view_failed)?;
+    let (state, rows) = views.read(&ctx, view, project).await.map_err(view_failed)?;
     let now = time::OffsetDateTime::now_utc();
     // Never computed, or a computation whose run was lost: queue one. The
     // answer is what is kept meanwhile, and says it is being computed.
     let state = match state {
         Some(s) if !s.lost(now) => s,
         _ => {
-            queue_project_components(&catalog, &ctx, port.as_ref(), project)
+            queue_project_components(&catalog, &ctx, views.as_ref(), project)
                 .await
                 .map_err(view_failed)?;
-            match view.read(port.as_ref(), &ctx, project).await {
+            match views.read(&ctx, view, project).await {
                 Ok((Some(s), _)) => s,
                 _ => return Ok(Json(empty(None))),
             }
@@ -754,15 +749,16 @@ async fn refresh_project_components(
         &query.project_id,
     )
     .await?;
-    let port = crate::derived_view::port(&catalog.hub).ok_or_else(|| {
+    let views = studio_kit_ports::derived::store(&catalog.hub).ok_or_else(|| {
         CanonicalError::service_unavailable()
             .with_detail("the domain model is not available in this deployment")
             .create()
     })?;
-    crate::derived_view::ensure_types(port.as_ref(), &ctx, &super::project_components::VIEW)
+    views
+        .ensure_types(&ctx, &super::project_components::VIEW)
         .await
         .map_err(view_failed)?;
-    let run = queue_project_components(&catalog, &ctx, port.as_ref(), project)
+    let run = queue_project_components(&catalog, &ctx, views.as_ref(), project)
         .await
         .map_err(view_failed)?;
     Ok((

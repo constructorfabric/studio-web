@@ -275,15 +275,14 @@ impl toolkit::Gear for StudioDocumentsGear {
             )));
 
         // The project's spec pipeline (`pipeline`): one run per project after
-        // each repository sync, through the derived-view mechanism.
-        crate::tasks::sdk::register(Arc::new(crate::derived_view::DeriveTask::new(
+        // each repository sync, through the derived-view port.
+        studio_kit_ports::derived::register(
+            ctx.client_hub(),
             Arc::new(pipeline::SpecPipeline::new(
                 ctx.client_hub(),
                 service.clone(),
             )),
-            ctx.client_hub(),
-        )))?;
-        crate::derived_view::RecomputeOnSync::register(ctx.client_hub(), &pipeline::VIEW);
+        )?;
 
         self.service
             .set(service)

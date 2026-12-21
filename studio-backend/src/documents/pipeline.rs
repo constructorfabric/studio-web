@@ -32,8 +32,9 @@
 //! (`POST /spec-pipeline/runs`), so a missing key is not retried on every
 //! sync.
 //!
-//! The mechanism is `crate::derived_view`: one run per project after each
-//! repository sync ([`crate::derived_view::RecomputeOnSync`]), joined when
+//! The mechanism is the core's, through the derived-view port
+//! (`studio_kit_ports::derived`): one run per project after each
+//! repository sync, joined when
 //! one is waiting, and the steps kept as the view's rows.
 
 use std::collections::BTreeMap;
@@ -50,7 +51,7 @@ use uuid::Uuid;
 use super::model::BindingState;
 use super::service::DocumentsService;
 use super::spec_model::build::BuildState;
-use crate::derived_view::{Derive, Derived, ViewSpec};
+use studio_kit_ports::derived::{Derive, Derived, ViewSpec};
 
 /// `confirmed_by` of a type the pipeline confirmed.
 pub const CONFIRMED_BY_AUTO: &str = "auto";
@@ -250,7 +251,7 @@ impl Step {
         Self {
             step: step.to_owned(),
             state,
-            at: Some(crate::derived_view::now_rfc3339()),
+            at: Some(studio_kit_ports::derived::now_rfc3339()),
             ..Self::default()
         }
     }
@@ -426,10 +427,10 @@ impl SpecPipeline {
 
     /// How each step last went, by step.
     async fn prior(&self, org: &SecurityContext, project: Uuid) -> BTreeMap<String, Step> {
-        let Some(port) = crate::derived_view::port(&self.hub) else {
+        let Some(views) = studio_kit_ports::derived::store(&self.hub) else {
             return BTreeMap::new();
         };
-        match VIEW.read(port.as_ref(), org, project).await {
+        match views.read(org, &VIEW, project).await {
             Ok((_, rows)) => steps_of(rows),
             Err(e) => {
                 warn!(%project, error = %format!("{e:#}"), "spec pipeline: the last run could not be read; every step runs");
@@ -704,7 +705,7 @@ pub async fn request(
     ctx: &SecurityContext,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
-    crate::derived_view::request(hub, ctx, ctx.subject_tenant_id(), &VIEW, project).await
+    studio_kit_ports::derived::request(hub, ctx, ctx.subject_tenant_id(), &VIEW, project).await
 }
 
 /// Hand the pipeline its next turn once a build of the model ended. Never
@@ -723,9 +724,9 @@ pub async fn run_again(
     ctx: &SecurityContext,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
-    if let Some(port) = crate::derived_view::port(hub) {
-        let org = crate::derived_view::in_org_of(hub, ctx, project).await;
-        if let Ok((Some(state), rows)) = VIEW.read(port.as_ref(), &org, project).await {
+    if let Some(views) = studio_kit_ports::derived::store(hub) {
+        let org = studio_kit_ports::derived::in_org_of(hub, ctx, project).await;
+        if let Ok((Some(state), rows)) = views.read(&org, &VIEW, project).await {
             let mut steps = steps_of(rows);
             let mut changed = false;
             for s in steps.values_mut() {
@@ -742,17 +743,18 @@ pub async fn run_again(
                         (key, serde_json::to_value(&s).unwrap_or(Value::Null))
                     })
                     .collect();
-                VIEW.store(
-                    port.as_ref(),
-                    &org,
-                    project,
-                    Derived {
-                        inputs: state.inputs,
-                        items,
-                        detail: state.detail,
-                    },
-                )
-                .await?;
+                views
+                    .store(
+                        &org,
+                        &VIEW,
+                        project,
+                        Derived {
+                            inputs: state.inputs,
+                            items,
+                            detail: state.detail,
+                        },
+                    )
+                    .await?;
             }
         }
     }

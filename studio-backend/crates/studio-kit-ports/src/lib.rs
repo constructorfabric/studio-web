@@ -44,6 +44,11 @@
 //! - [`events`]: a studio event ([`events::StudioEvent`]) and the
 //!   `studio-events` channel it is published on
 //!   ([`events::StudioEventPublisher`]);
+//! - [`derived`]: the derived-view port -- what a gear computes from a
+//!   project's synced repositories and keeps ([`derived::ViewSpec`],
+//!   [`derived::Derive`]), registered, queued and read through the core's
+//!   mechanism ([`derived::register`], [`derived::request`],
+//!   [`derived::store`]);
 //! - [`delivery`]: delivery figures per component of a repository
 //!   ([`delivery::ComponentDelivery`]), answered by the kit that analyses
 //!   repositories, asked by a catalogue;
@@ -192,6 +197,7 @@ pub mod clones;
 pub mod composition;
 pub mod connectors;
 pub mod delivery;
+pub mod derived;
 pub mod documents;
 pub mod events;
 pub mod gate;

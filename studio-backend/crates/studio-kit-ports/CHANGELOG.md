@@ -80,6 +80,21 @@ id to a port.
 - The core's `records::KitRecords` keeps documents for a kit's gear
   (`composition::KitGear`) only, never a core gear's.
 
+Ports for the last three kit gears still in the core (studio-documents,
+studio-components-catalog, studio-product; ADR-0079 Amendment 3, #1201), all
+additions:
+
+- `derived`: the derived-view port. The shapes, moved from the core's
+  `derived_view` (which re-exports them and keeps the mechanism): `ViewSpec`
+  (with `needs`, `state_id`, `item_id`), `ViewInput`, `ViewStatus`,
+  `ViewState` (with `lost`), `Derived`, `DerivePayload`, `PROJECT_FIELD`,
+  `now_rfc3339` and a gear's `Derive`. The mechanism a gear reaches:
+  `register(hub, derive)` (its `studio-tasks` run and its recompute after
+  every repository sync), `request`, `in_org_of` and `store`, a `ViewStore`
+  (`ensure_types`, `read`, `mark_computing`, `store`); the core answers
+  `DerivedViews` once (`DerivedViewsCore`, `inventory`). With no core linked,
+  `register` and `request` refuse and `store` is `None`.
+
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):
 

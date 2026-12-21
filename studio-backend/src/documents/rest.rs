@@ -3690,10 +3690,11 @@ async fn spec_pipeline_dto(
 ) -> ApiResult<SpecPipelineDto> {
     use super::pipeline::{STEPS, VIEW, steps_of};
     let settings = service.pipeline_settings(ctx, project_id).await;
-    let (state, rows) = match crate::derived_view::port(&quality.hub) {
-        Some(port) => {
-            let org = crate::derived_view::in_org_of(&quality.hub, ctx, project_id).await;
-            VIEW.read(port.as_ref(), &org, project_id)
+    let (state, rows) = match studio_kit_ports::derived::store(&quality.hub) {
+        Some(views) => {
+            let org = studio_kit_ports::derived::in_org_of(&quality.hub, ctx, project_id).await;
+            views
+                .read(&org, &VIEW, project_id)
                 .await
                 .map_err(internal)?
         }

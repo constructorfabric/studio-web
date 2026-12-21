@@ -1,5 +1,5 @@
 //! A project's components that are not gears, derived when its repositories
-//! are synced and kept (`crate::derived_view`), never read from the provider
+//! are synced and kept (`studio_kit_ports::derived`), never read from the provider
 //! on a request.
 //!
 //! `GET /project-components` used to open every source repository through
@@ -27,8 +27,8 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::derived_view::{Derive, Derived, ViewInput, ViewSpec};
 use studio_kit_ports::artifacts::{ArtifactFiles, LoggedCommit, OpenPullFiles, RepoFileReader};
+use studio_kit_ports::derived::{Derive, Derived, ViewInput, ViewSpec};
 
 use super::services::{Facts, Readiness, detect, readiness};
 

@@ -236,13 +236,12 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         // the components they declare. Resolved through the hub when it runs.
         service.set_hub(ctx.client_hub());
         // A project's components beyond its gears, derived when one of its
-        // repositories is synced and kept (`crate::derived_view`): the
+        // repositories is synced and kept (the derived-view port): the
         // Components tab reads them instead of the provider.
-        crate::tasks::sdk::register(Arc::new(crate::derived_view::DeriveTask::new(
-            Arc::new(project_components::ProjectComponents::new(ctx.client_hub())),
+        studio_kit_ports::derived::register(
             ctx.client_hub(),
-        )))?;
-        crate::derived_view::RecomputeOnSync::register(ctx.client_hub(), &project_components::VIEW);
+            Arc::new(project_components::ProjectComponents::new(ctx.client_hub())),
+        )?;
         let config: CatalogConfig = ctx.config_or_default()?;
         crate::data_places::note(
             "studio-components-catalog",
