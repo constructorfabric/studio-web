@@ -42,11 +42,11 @@ run() {
 # cargo's build-directory lock.
 clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets --features "$GATE_FEATURES" -- -D warnings)
 # Then the kits' ports and a kit's own crate (#1158): path dependencies whose
-# tests `cargo test` alone does not run. delivery-kit, audit-kit and
-# project-git-kit are tested beside this crate: their store tests'
-# `test-support` comes from this crate's dev-dependencies, which only that
-# invocation unifies.
-test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit -p project-git-kit "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p project-specs-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit' gate-test "$@")
+# tests `cargo test` alone does not run. delivery-kit, audit-kit,
+# project-git-kit and project-specs-kit are tested beside this crate: their
+# store tests' `test-support` comes from this crate's dev-dependencies, which
+# only that invocation unifies.
+test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit -p project-git-kit -p project-specs-kit "$@" && cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit' gate-test "$@")
 build=(cargo test --locked --features "$GATE_FEATURES" --no-run "$@")
 
 if [ -n "${GATE_RAW:-}" ]; then

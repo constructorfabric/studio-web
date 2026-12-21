@@ -1301,8 +1301,8 @@ for a digest until #1159. Three additions make that usable:
   metrics port, `metrics`, and the component delivery port the components
   catalogue reads, `delivery`, and puts the installation's API gate on its
   router through `gate`), `kits/project-specs/backend` (studio-spec-quality,
-  the Specs kit's detectors: studio-documents, still the core crate's, queues
-  a batch and its runs record through `spec_quality`),
+  the Specs kit's detectors, and studio-documents, which queues a batch
+  that the detectors' runs record through `spec_quality`; §3.29),
   `kits/org-costs/backend` (studio-usage, the Costs kit, §3.21),
   `kits/ide/backend` (studio-theia, the IDE kit),
   `kits/project-git/backend` (studio-git, the Project Git kit),
@@ -2179,7 +2179,7 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-kits` | studio-kits (core), with the `mna` and `project-lifecycle` functions | 31 | 6: base, organization and project kits installed and removed (`kit.installed`, `kit.uninstalled`) | platform and organization shelves added, refreshed and removed; project installations | `platform-shelf/preview`, `organization-shelf/preview` |
 | `studio-connector` | studio-connector (core) | 14 | 0 | connections created, changed and removed; `oauth/complete`; `git-space-requests/decide`; `git-space-settings` | `probe`, `connections/{id}/test`, `oauth/start` |
 | `studio-identity` | studio-identity-directory (core) | 2 | 0 | `users/{identity_id}/assignment`, `memberships/backfill` | none |
-| `studio-documents` | studio-documents (core) | 66 | 0 | the organization's and workspaces' types, stages and capabilities; `spec-pipeline/settings` | `review-brief`, `documents/{id}/validate`, the two `document-bindings/classify`, the two `glossary/distinct` |
+| `studio-documents` | studio-documents (project-specs) | 66 | 0 | the organization's and workspaces' types, stages and capabilities; `spec-pipeline/settings` | `review-brief`, `documents/{id}/validate`, the two `document-bindings/classify`, the two `glossary/distinct` |
 | `studio-domain-model` | studio-domain-model (core) | 12 | 0 | types, fields and tabs changed; `model/import`, `model/revert` | `query` |
 | `studio-artifact-ingest` | studio-artifact-ingest (project-git) | 8 | 0 | `sources/detach` | `search` |
 | `studio-components-catalog` | studio-components-catalog (core; `components` claims it) | 25 | 0 | the registry's lifecycle moves (`component.registry`), the gear repository set and removed | lookups sent as `POST`, listed in step 4 |
@@ -2440,6 +2440,37 @@ gear itself is [`studio-artifact-ingest.md`](studio-artifact-ingest.md).
   sync read against GitHub's own driver and a fake GitHub
   (`github_comments_tests.rs`) did not move: that driver is the core's, and
   the same reading is held by `item_comments_tests.rs` with a fake driver.
+
+### 3.29 The documents gear out of the core
+
+Issue #1201. studio-documents, a project's documents, their types and the
+project domain model read from them, is a module of the Specs kit's crate
+(`kits/project-specs/backend/src/documents/`, beside studio-spec-quality in
+`project-specs-kit`). The kit's `kit.json` already named it. The design of
+the gear itself is [`studio-documents.md`](studio-documents.md).
+
+- **What the gear uses of the core**, all through `studio-kit-ports` (the
+  unreleased 0.3.0; ADR-0079 Amendment 4, "Implemented for
+  studio-documents"): the project status, the objects in a scope, the
+  derived views, the Overview block, the rollup counts, the Inbox source,
+  the route claims and the source connections; the product kit's proposals
+  and the catalogue's vocabulary are contracts between kits. Its step of a
+  project's creation (the PRD) and the field it fills (the required
+  stages) go through the creation-step port (`creation`), on the core's
+  proof of the project's organization.
+- **What moved with it.** `object_store`, its seam to the file-storage gear,
+  which no other gear used. The crate keeps its own copies of
+  `flight_cache`, `plural` and `test_pg`, and reuses its own
+  `idempotency`; the core keeps its copies for its gears.
+- **Tests.** The store tests need a PostgreSQL: the crate's `test-support`
+  feature, turned on from the Studio backend's dev-dependencies, so CI tests
+  `project-specs-kit` beside the backend. The records kept in the model are
+  tested against the objects port's double (`MemoryObjects`); that the
+  core's objects port refuses a gear's record to the generic writes is the
+  core's test (`domain_model::kept_by_gear_tests`). Three checks stay in the
+  core and read the crate: the model snapshot and the kits' claims through
+  `project_specs_kit::documents::declared_types()`, and the events
+  catalogue through `review_event_kinds()`.
 
 ## 4. Additional context
 

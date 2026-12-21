@@ -476,6 +476,14 @@ organization the project is created in, reached as studio-organizations' service
 (`creation_service_ctx` leaves the port). A field is still read as the caller, with
 their bearer.
 
+**Moved: studio-documents** (2026-12-21). The gear is a module of the Specs kit's
+crate (`kits/project-specs/backend/src/documents/`, `project-specs-kit`) and names the
+core only through `studio-kit-ports`. `object_store` moved with it; the crate keeps its
+own `flight_cache`, `plural` and `test_pg` and reuses its own `idempotency`. The core
+reads the crate only in its tests: the types it declares (`declared_types`, for the
+model snapshot and the kits' claims) and the event kinds it publishes
+(`review_event_kinds`, against the events catalogue).
+
 **How kits depend on each other** (decided by the owner, 2026-12-21; holds for every
 kit-to-kit dependency from now on):
 
