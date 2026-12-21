@@ -6657,9 +6657,20 @@ impl crate::documents::port::CapabilityVocabulary for DocumentsService {
         &self,
         ctx: &SecurityContext,
         organization_id: Uuid,
-    ) -> anyhow::Result<Vec<Capability>> {
-        self.list_organization_capabilities(ctx, organization_id)
-            .await
+    ) -> anyhow::Result<Vec<studio_kit_ports::spec_needs::CapabilityWords>> {
+        Ok(self
+            .list_organization_capabilities(ctx, organization_id)
+            .await?
+            .iter()
+            .map(Capability::words)
+            .collect())
+    }
+
+    fn builtin_vocabulary(&self) -> Vec<studio_kit_ports::spec_needs::CapabilityWords> {
+        super::model::builtin_capabilities()
+            .iter()
+            .map(Capability::words)
+            .collect()
     }
 }
 

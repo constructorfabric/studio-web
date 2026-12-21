@@ -323,3 +323,9 @@ pub fn layout_manifest_root(path: &str) -> Option<String> {
             .collect::<String>(),
     )
 }
+
+/// The GTS type every document type is an instance of (a catalogue key such
+/// as `prd`, `adr` or a workspace's own, ADR-0014 §2): a component the
+/// components catalogue lists and describes, while the documents kit owns
+/// it. Moved from studio-documents' `gts`, which re-exports it (#1201).
+pub const DOCUMENT_TYPE: &str = "gts.cf.studio.doc.document_type.v1~";

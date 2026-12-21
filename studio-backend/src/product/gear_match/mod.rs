@@ -641,8 +641,8 @@ impl GearMatches {
         ctx: &SecurityContext,
         project: Uuid,
         request: &StartRequest,
-    ) -> Result<(Vec<crate::documents::port::SpecText>, Vec<String>), Refusal> {
-        use crate::documents::port::{SpecTexts, SpecTextsRefused};
+    ) -> Result<(Vec<studio_kit_ports::spec_texts::SpecText>, Vec<String>), Refusal> {
+        use studio_kit_ports::spec_texts::{SpecTexts, SpecTextsRefused};
         let port = self.hub.get::<dyn SpecTexts>().map_err(|_| {
             Refusal::Unavailable(
                 "a project's specifications cannot be read here: studio-documents is not part of \
@@ -834,7 +834,7 @@ fn is_prd(path: &str, doc_type: Option<&str>) -> bool {
 /// design note went instead of `docs/prd/constructor-studio.md`, whose
 /// repository's branch was gone, and the matcher refused it.
 fn unreadable_prds(
-    texts: &[crate::documents::port::SpecText],
+    texts: &[studio_kit_ports::spec_texts::SpecText],
     unread: &[String],
     nothing_named: bool,
 ) -> Option<String> {
@@ -867,13 +867,14 @@ fn unreadable_prds(
 
 /// With nothing named: the project's PRDs when it has any, else everything.
 fn default_selection(
-    texts: Vec<crate::documents::port::SpecText>,
+    texts: Vec<studio_kit_ports::spec_texts::SpecText>,
     nothing_named: bool,
-) -> Vec<crate::documents::port::SpecText> {
+) -> Vec<studio_kit_ports::spec_texts::SpecText> {
     if !nothing_named {
         return texts;
     }
-    let is_prd = |d: &crate::documents::port::SpecText| is_prd(&d.path, d.doc_type.as_deref());
+    let is_prd =
+        |d: &studio_kit_ports::spec_texts::SpecText| is_prd(&d.path, d.doc_type.as_deref());
     if texts.iter().any(is_prd) {
         texts.into_iter().filter(is_prd).collect()
     } else {
@@ -951,7 +952,7 @@ mod strategy_service_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::documents::port::SpecText;
+    use studio_kit_ports::spec_texts::SpecText;
 
     /// The stand's catalogue in short: gears-rust is the matcher's own, the
     /// organization's studio-web gears are what it could not see.

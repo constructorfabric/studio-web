@@ -127,6 +127,14 @@ additions:
   itself but for the read access, as the core's `domain_model::port` has it;
   `MemoryObjects`, an organization's objects kept in memory, a double of the
   port for a gear's tests.
+- Contracts between kits (Amendment 3, "How kits depend on each other"),
+  each answered on the ClientHub by the kit that keeps the data and absent
+  without it: `spec_texts` (`SpecTexts`, `SpecText`, `SpecTextsRead`,
+  `SpecTextsRefused`), a project's specifications with their text, moved
+  from studio-documents' `port`; `spec_needs::CapabilityVocabulary`, an
+  organization's capability vocabulary and the platform's built-in one, as
+  `CapabilityWords`; `documents::DOCUMENT_TYPE`, the type a document type
+  is.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):

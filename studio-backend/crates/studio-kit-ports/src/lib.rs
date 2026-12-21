@@ -145,8 +145,13 @@
 //!   passes ([`url_guard::check_url`]);
 //! - [`spec_needs`]: the document-capability port -- what a project's
 //!   specifications need, as the documents gear indexes them
-//!   ([`spec_needs::SpecNeeds`]), and the decisions members record on the
-//!   gears proposed for them ([`spec_needs::MappingDecisionStore`]);
+//!   ([`spec_needs::SpecNeeds`]), the decisions members record on the
+//!   gears proposed for them ([`spec_needs::MappingDecisionStore`]), and an
+//!   organization's capability vocabulary
+//!   ([`spec_needs::CapabilityVocabulary`]);
+//! - [`spec_texts`]: a project's specifications with their text
+//!   ([`spec_texts::SpecTexts`]), answered by the kit that keeps its
+//!   documents, for a gear that sends them elsewhere;
 //! - [`spec_reading`]: the reading hook -- how a document is read for what
 //!   it needs ([`spec_reading::SpecReader`]), the Spec mapping kit's rule the
 //!   documents gear runs when it indexes a document;
@@ -169,7 +174,8 @@
 //! - [`documents`]: the documents port -- what a sync hands the documents
 //!   gear ([`documents::DocumentClassifier`], [`documents::BindingNames`])
 //!   and the rule of what path could hold a document
-//!   ([`documents::is_prose_path`]);
+//!   ([`documents::is_prose_path`]); the type a document type is
+//!   ([`documents::DOCUMENT_TYPE`]);
 //! - [`references`]: the one resolver of references (ADR-0047 §3)
 //!   ([`references::find`]);
 //! - [`rollups`]: the rollup counts port -- what a kit's gear counts for a
@@ -240,6 +246,7 @@ pub mod sources;
 pub mod spec_needs;
 pub mod spec_quality;
 pub mod spec_reading;
+pub mod spec_texts;
 pub mod status;
 pub mod synced;
 pub mod tasks;

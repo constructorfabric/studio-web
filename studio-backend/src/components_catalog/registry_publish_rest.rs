@@ -8,8 +8,9 @@
 //!   capability keys for the entry, on the caller's own key through
 //!   studio-llm-proxy (`studio_kit_ports::models::ModelProviders::complete`), bounded
 //!   by the organization's capability vocabulary
-//!   (`documents::port::CapabilityVocabulary`, the built-in one without the
-//!   documents gear). Stored on the entry; never a state change.
+//!   (`spec_needs::CapabilityVocabulary`, the built-in one when the
+//!   organization's cannot be read, none without the kit that keeps it).
+//!   Stored on the entry; never a state change.
 
 use super::*;
 use crate::components_catalog::registry_publish::{PublishError, PublishFailure, RepositoryFiles};
@@ -48,23 +49,25 @@ impl Catalog {
     }
 
     /// The organization's capability vocabulary; the platform's built-in one
-    /// when the documents gear cannot answer.
+    /// when the organization's cannot be read; none without the kit that
+    /// keeps it (`spec_needs::CapabilityVocabulary`, a contract between
+    /// kits): the suggestion then names no capability.
     async fn vocabulary(&self, ctx: &SecurityContext) -> Vec<VocabularyEntry> {
-        let caps = match self
+        let Ok(v) = self
             .hub
-            .get::<dyn crate::documents::port::CapabilityVocabulary>()
+            .get::<dyn studio_kit_ports::spec_needs::CapabilityVocabulary>()
+        else {
+            return Vec::new();
+        };
+        let caps = match v
+            .organization_vocabulary(ctx, ctx.subject_tenant_id())
+            .await
         {
-            Ok(v) => match v
-                .organization_vocabulary(ctx, ctx.subject_tenant_id())
-                .await
-            {
-                Ok(caps) => caps,
-                Err(e) => {
-                    tracing::warn!(error = %format!("{e:#}"), "components-catalog: the organization's capability vocabulary did not answer; the built-in one bounds the suggestion");
-                    crate::documents::port::builtin_vocabulary()
-                }
-            },
-            Err(_) => crate::documents::port::builtin_vocabulary(),
+            Ok(caps) => caps,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "components-catalog: the organization's capability vocabulary did not answer; the built-in one bounds the suggestion");
+                v.builtin_vocabulary()
+            }
         };
         caps.into_iter()
             .filter(|c| !c.hidden)

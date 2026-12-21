@@ -13,7 +13,9 @@
 
 use serde_json::{Value, json};
 
-pub const DOCUMENT_TYPE: &str = "gts.cf.studio.doc.document_type.v1~";
+/// The type a document type is: the documents port's
+/// (`studio_kit_ports::documents`), which the components catalogue names too.
+pub use studio_kit_ports::documents::DOCUMENT_TYPE;
 pub const DOCUMENT: &str = "gts.cf.studio.doc.document.v1~";
 
 /// Stages describe the process, not a document, so they take a namespace of
