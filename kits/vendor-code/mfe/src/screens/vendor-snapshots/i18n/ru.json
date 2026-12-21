@@ -154,6 +154,7 @@
   "invitation_declined_note": "Отклонено. {vendor} может поделиться проектом снова.",
   "invitation_project_made": "Studio создаёт по нему ваш проект «Работа с кодом вендора»: он появится в списке проектов, когда будет готов.",
   "invitation_project_not_yet": "Проект ещё создаётся: откройте его чуть позже.",
+  "invitation_open_failed": "Не удалось открыть проект: {reason}",
   "invitation_project_after_version": "Ваш проект будет создан, когда {vendor} опубликует версию.",
   "invitation_project_not_made": "Ваш проект ещё не создан: Studio создаст его со следующей версией, которую опубликует {vendor}.",
   "invitation_refused_not_owner": "Ответить на приглашение вендора может только владелец {org}.",

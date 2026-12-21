@@ -215,6 +215,27 @@ describe('Invitations from vendors', () => {
     expect(openPlace).not.toHaveBeenCalled();
   });
 
+  it('says why the company project could not be opened when its read fails, and lets the person try again', async () => {
+    let read = (): Promise<unknown> => Promise.reject(refusal(503, { detail: 'accounts are down' }));
+    service.tenant = () => ({ fetch: () => read() });
+    render(<ShareInvitations />);
+    await ready();
+    fireEvent.click(acceptButton());
+    await waitFor(() => expect(row().querySelector('[data-invitation-open]')).not.toBeNull());
+
+    fireEvent.click(row().querySelector('[data-invitation-open]') as HTMLElement);
+    await waitFor(() => expect(row().querySelector('[data-invitation-open-failed]')).not.toBeNull());
+    expect(row().querySelector('[data-invitation-open-failed]')?.textContent).toContain('accounts are down');
+    expect(row().textContent).not.toContain('invitation_project_not_yet');
+
+    read = () => Promise.resolve({ id: 'cp1', name: 'Shop', parent_id: 'ws-acme' });
+    fireEvent.click(row().querySelector('[data-invitation-open]') as HTMLElement);
+    await waitFor(() =>
+      expect(openPlace).toHaveBeenCalledWith(bridge, { organizationId: 'company', workspaceId: 'ws-acme', projectId: 'cp1' })
+    );
+    expect(row().querySelector('[data-invitation-open-failed]')).toBeNull();
+  });
+
   it('asks before declining, and sends nothing when the person keeps the invitation', async () => {
     render(<ShareInvitations />);
     await waitFor(() => expect(row()).not.toBeNull());

@@ -8,6 +8,7 @@ import {
   awaitingProject,
   dayText,
   notForThisPerson,
+  openMissOf,
   partsSummary,
   projectNote,
   readReceived,
@@ -98,6 +99,16 @@ describe("the company's project", () => {
     expect(projectNote(share('a', { state: 'accepted', linked_project_id: 'p' }))).toBe('made');
     expect(projectNote(share('a', { state: 'accepted', latest_version: null }))).toBe('after_version');
     expect(projectNote(share('a', { state: 'accepted', latest_version: 1 }))).toBe('not_made');
+  });
+
+  it('is not there yet only when its read finds no such project; any other failure is shown as it is', () => {
+    expect(openMissOf(refused(404, {}))).toEqual({ kind: 'not_yet' });
+    expect(openMissOf(refused(503, { detail: 'accounts are down' }))).toEqual({
+      kind: 'unread',
+      reason: 'accounts are down',
+    });
+    expect(openMissOf(refused(403, {})).kind).toBe('unread');
+    expect(openMissOf(new Error('Network Error'))).toEqual({ kind: 'unread', reason: 'Network Error' });
   });
 
   it('is awaited only after an accept from the block, and not while no version is published', () => {

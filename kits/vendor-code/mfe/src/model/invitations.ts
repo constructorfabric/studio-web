@@ -21,7 +21,14 @@
  *   language, or one the company has.
  */
 
-import { errorMessage, parseProblemDetails, refusalReason, refusalText, responseStatus } from '@constructor-studio/mfe-shared';
+import {
+  errorMessage,
+  isNotFound,
+  parseProblemDetails,
+  refusalReason,
+  refusalText,
+  responseStatus,
+} from '@constructor-studio/mfe-shared';
 import type {
   AcceptShareBody,
   ProjectShare,
@@ -133,6 +140,19 @@ export function projectNote(share: ProjectShare): ProjectNote | null {
  */
 export function awaitingProject(shares: readonly ProjectShare[], answers: Answers): boolean {
   return shares.some((s) => answers[s.id]?.kind === 'accepted' && projectNote(s) !== 'after_version');
+}
+
+/**
+ * Why the company's project did not open: `not_yet` only when its read says
+ * there is no such project yet (404: its creation run is still going); any
+ * other failure (`unread`, with the gear's words) says nothing about it, and
+ * Open may be tried again.
+ */
+export type OpenMiss = { kind: 'not_yet' } | { kind: 'unread'; reason: string };
+
+export function openMissOf(error: unknown): OpenMiss {
+  if (isNotFound(error)) return { kind: 'not_yet' };
+  return { kind: 'unread', reason: refusalText(error) ?? errorMessage(error) };
 }
 
 /** The workspaces the accepts given from the block sent a project to: their lists gain it. */

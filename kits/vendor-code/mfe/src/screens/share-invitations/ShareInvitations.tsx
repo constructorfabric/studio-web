@@ -88,6 +88,7 @@ import {
   awaitingProject,
   dayText,
   notForThisPerson,
+  openMissOf,
   partsSummary,
   placeReady,
   projectNote,
@@ -99,6 +100,7 @@ import {
   type AcceptStep,
   type Answer,
   type Answers,
+  type OpenMiss,
   type Place,
   type PlanRead,
 } from '../../model/invitations';
@@ -162,8 +164,8 @@ function Invitations({
   const [plans, setPlans] = useState<Readonly<Record<string, PlanRead>>>({});
   /** The share whose Accept asks where its project goes. */
   const [placing, setPlacing] = useState<{ share: ProjectShare; plan: ShareWorkspacePlan } | null>(null);
-  /** A company project asked to open that is not there yet, by share id. */
-  const [notYet, setNotYet] = useState<Readonly<Record<string, boolean>>>({});
+  /** Why a company project asked to open did not: not there yet, or not read; by share id. */
+  const [missed, setMissed] = useState<Readonly<Record<string, OpenMiss | null>>>({});
   const reload = useCallback(() => setReads((n) => n + 1), []);
 
   useEffect(() => {
@@ -278,16 +280,21 @@ function Invitations({
   const openProject = async (share: ProjectShare) => {
     const projectId = share.linked_project_id;
     if (!projectId) return;
+    const miss = (m: OpenMiss | null) => setMissed((n) => ({ ...n, [share.id]: m }));
+    let workspace: string | null | undefined;
     try {
-      const project = await api.tenant({ tenantId: projectId }).fetch({ staleTime: 0 });
-      const workspace = project?.parent_id;
-      if (!workspace) throw new Error('the project has no workspace yet');
-      setNotYet((n) => ({ ...n, [share.id]: false }));
-      openPlace(bridge, { organizationId: org.id, workspaceId: workspace, projectId });
-    } catch {
-      // Not made yet: its creation run is still going.
-      setNotYet((n) => ({ ...n, [share.id]: true }));
+      workspace = (await api.tenant({ tenantId: projectId }).fetch({ staleTime: 0 }))?.parent_id;
+    } catch (e) {
+      miss(openMissOf(e));
+      return;
     }
+    if (!workspace) {
+      // A project with no workspace yet is still being made too.
+      miss({ kind: 'not_yet' });
+      return;
+    }
+    miss(null);
+    openPlace(bridge, { organizationId: org.id, workspaceId: workspace, projectId });
   };
 
   if (quiet || (read === null && error === null)) return null;
@@ -319,7 +326,7 @@ function Invitations({
                     answer={answers[share.id]}
                     busy={busy[share.id]}
                     step={step}
-                    notYet={notYet[share.id] === true}
+                    missed={missed[share.id] ?? null}
                     language={language}
                     org={org}
                     t={t}
@@ -469,7 +476,7 @@ function InvitationRow({
   answer,
   busy,
   step,
-  notYet,
+  missed,
   language,
   org,
   t,
@@ -482,7 +489,8 @@ function InvitationRow({
   busy: ShareAnswer | undefined;
   /** What Accept does: where the project goes, or that it asks. */
   step: AcceptStep;
-  notYet: boolean;
+  /** Why the company's project did not open when last asked. */
+  missed: OpenMiss | null;
   language: string;
   org: { id: string; name: string };
   t: Text;
@@ -529,7 +537,12 @@ function InvitationRow({
         )}
         {note === 'made' && (
           <p className={styles.note} data-invitation-project={share.linked_project_id ?? ''}>
-            {notYet ? t('invitation_project_not_yet') : t('invitation_project_made')}
+            {missed?.kind === 'not_yet' ? t('invitation_project_not_yet') : t('invitation_project_made')}
+          </p>
+        )}
+        {note === 'made' && missed?.kind === 'unread' && (
+          <p role="alert" className={styles.refusal} data-invitation-open-failed>
+            {t('invitation_open_failed', { reason: missed.reason })}
           </p>
         )}
         {note === 'after_version' && <p className={styles.note}>{t('invitation_project_after_version', { vendor })}</p>}
