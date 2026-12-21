@@ -57,7 +57,7 @@ This README is what you need to work in the directory.
   own kit at its pin); a strategy a service runs declares
   `service: {contract: "gears-matcher/v1"}` and requires `gears-matcher`
   (ADR-0074 amendment). A feature ported into the portal is added here,
-  with everything in its compiled-in `builtin/<slug>.kit.json` — every
+  with everything in its compiled-in `kits/<slug>/kit.json` — every
   built-in kit has one, `studio-api-docs` too: its `screens` (a route only
   once the portal has one; `mfe`, the package that draws it, whose
   `mfe.json` names the kit as `presentation.kit`, which a test holds both
@@ -292,7 +292,7 @@ This README is what you need to work in the directory.
   manifest naming a newer one does not read. How a kit is built, packed and
   published from its own repository: `docs/kits-in-their-own-repository.md`.
 - A kit's model overlay (ADR-0067 §6), `models.rs`: the overlay is `model` in
-  a `kit.json` (a built-in kit's in `builtin/<slug>.kit.json`, compiled in;
+  a `kit.json` (a built-in kit's in `kits/<slug>/kit.json`, compiled in;
   format in `docs/design/studio-kits.md` §3.10 and
   `domain_model/kit_overlay.rs`). It goes into the organization's model
   through the domain model's port (`sync_kit_model`, `kit_models`) as this

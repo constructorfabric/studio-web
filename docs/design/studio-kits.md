@@ -495,7 +495,7 @@ written into checkouts yet.
 ADR-0067 §6, ADR-0068 phase 2: installing a kit for an organization imports
 its model overlay into the organization's Studio domain model. The overlay is
 `model` in the kit's `kit.json` (a built-in kit's is compiled in:
-`kit_registry/builtin/<slug>.kit.json`):
+`kits/<slug>/kit.json`):
 
 ```json
 {
@@ -1339,7 +1339,9 @@ for a digest until #1159. Three additions make that usable:
   `kits/delivery/backend` (studio-environments and the Kubernetes connector
   plugin, the delivery kit, §3.20),
   `kits/spec-mapping/backend` (studio-spec-mapping, the Spec mapping kit,
-  §3.27);
+  §3.27),
+  `kits/quotas/backend` (studio-quotas, the Limits kit: it fills the
+  admission port, `admission`, which studio-session asks; ADR-0085);
   a built-in kit's function, mounted on studio-kits, registers the port's
   `runtime::KitFunction` and reads its kit's state in a project through
   `runtime::KitObjects`). The ports crate is
@@ -1988,7 +1990,7 @@ through the same routes the tools call; no step has a screen without a tool.
 
 Issue #1201. Every package left in `studio-frontend/src-app/mfe_packages/`,
 by the kit whose `kit.json` screen names it (the builtin ones are
-`studio-backend/src/kit_registry/builtin/<slug>.kit.json`). A kit's MFE
+`kits/<slug>/kit.json`). A kit's MFE
 moves to `kits/<slug>/mfe` once its kit has a folder there and the package
 reaches only the shell SDK.
 
@@ -2064,9 +2066,12 @@ A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
 is `kits/gears-project/kit.json`. `components` and `project-product` moved
 theirs with their gears (`kits/components`; `kits/project-product`, §3.30).
-One manifest stays in `studio-backend/src/kit_registry/builtin/`: `quotas`,
-whose gear, studio-quotas, is still the core's `src/quotas` (it fills the
-core's admission port, ADR-0085).
+No manifest stays in `studio-backend/src/kit_registry/builtin/`: the last,
+`quotas`, moved with its gear, studio-quotas, to `kits/quotas` (`kit.json`
+and the crate `quotas-kit` in `backend/`). The core keeps the admission port
+it fills (`studio_kit_ports::admission`, re-exported by the core's
+`admission`): studio-session asks only the port, on the core's proof of the
+organization, and without the kit everything is admitted (ADR-0085).
 
 A kit's frontend code that is no MFE is a package of its own beside its
 MFEs (wave 6a), an npm workspace that `scripts/lib/kits-layout.mjs`

@@ -270,6 +270,20 @@ profiles do not set.
   types-registry, which Studio's in-process registry is not, and the
   credential must be one its quota-resolver accepts.
 
+**The gear in its kit's crate (2026-12-21).** The port moved to the crate
+kits implement, `studio_kit_ports::admission` (the core's `admission`
+re-exports it), and the gear, its manifest and its tests to the kit's crate,
+`kits/quotas/backend` (`quotas-kit`, linked as every `*-kit` dependency is)
+and `kits/quotas/kit.json`. A reservation, a debit and a read of the limits
+take the core's proof of the organization (`Reached`): studio-session
+vouches for the organization of a workspace its caller reaches, the delivery
+kit reserves a preview (`studio.previews.running`) on the proof its deploy
+already holds, and the kit counts nothing for another organization. The
+gear's name, its configuration, its route and tool, the error codes and the
+metrics are unchanged; the core and the delivery kit ask only the port, and
+without the kit, or with it stood down, everything is admitted and nothing
+is counted.
+
 ## Consequences
 
 - An installation decides whether anything stops by including the `quotas`
@@ -295,7 +309,8 @@ profiles do not set.
 
 ## Traceability
 
-- Code: `studio-backend/src/admission.rs` (the port), `studio-backend/src/quotas/`
+- Code: `studio-backend/crates/studio-kit-ports/src/admission.rs` (the port,
+  re-exported by `studio-backend/src/admission.rs`), `kits/quotas/backend/`
   (the kit's gear; `remote.rs` the quota-resolver client, `rest.rs` the limits
   read), `studio-backend/src/studio_session/service.rs` (the first call
   site); later `studio-backend/src/` (`llm_proxy/`,

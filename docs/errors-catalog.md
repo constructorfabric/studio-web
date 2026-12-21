@@ -147,8 +147,8 @@ gear beside Studio (`/studio-kits/v1/kit-runtime/…`, ADR-0077 Amendment 4) add
 ### Organization limits (ADR-0085)
 
 A creation the organization's limits stop, through the core's admission port
-(`studio-backend/src/admission.rs`; IDE sessions so far,
-`POST /studio-session/v1/sessions`):
+(`studio_kit_ports::admission`, re-exported by `studio-backend/src/admission.rs`;
+IDE sessions so far, `POST /studio-session/v1/sessions`):
 
 | Category | Code | Where | When |
 | --- | --- | --- | --- |
