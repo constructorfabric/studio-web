@@ -1863,7 +1863,9 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
 - `releases-mfe` (`kits/delivery/mfe-releases`);
 - `activity-mfe`'s Timeline and the Overview's phase, `project-lifecycle`'s,
   carved into `kits/project-lifecycle/mfe` (`project-templates-mfe`) as
-  entries `timeline` and `overview_phase`; their extensions keep their ids.
+  entries `timeline` and `overview_phase`; their extensions keep their ids;
+- the rest of `activity-mfe` (`kits/project-git/mfe`): Activity and the
+  Overview's path, languages and recent activity, all `project-git`'s.
 
 A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
@@ -1877,7 +1879,6 @@ admission port, ADR-0085).
 |---|---|---|
 | `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
 | `components-mfe` | `components` | builtin `kit.json` |
-| `activity-mfe` | `project-git` (Activity, and the Overview's path, languages and recent activity) | moves next, whole, to `kits/project-git/mfe` |
 | `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out |
 | `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
 | `shared` (`mfe-shared`), `shell-sdk` | core | the SDK a kit MFE builds on |

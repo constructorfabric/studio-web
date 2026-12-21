@@ -4,8 +4,9 @@
 # check that they agree, so keep them in step when either changes.
 #
 # The `project-git` kit's (Git collaboration, ADR-0071 step 5) project
-# section, Activity, and its widgets on the project's Overview. The Timeline,
-# the `project-lifecycle` kit's, is that kit's own MFE's (`kits/project-lifecycle/mfe`).
+# section, Activity, and its widgets on the project's Overview, in the kit's
+# folder (`kits/project-git/mfe`). The Timeline, the `project-lifecycle`
+# kit's, is that kit's own MFE's (`kits/project-lifecycle/mfe`).
 gdl_version = "1.5"
 
 mfe(
