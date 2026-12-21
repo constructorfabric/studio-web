@@ -170,6 +170,12 @@ id to a port.
   person who asked for it (`RunReach::asked_by`, recorded by the core) still
   reaches a tenant, its caller and `acting` that person. Refused for a run
   nobody asked for.
+- `objects::as_gear` is removed, and `objects::KeptByGear` is a unit
+  struct: `KeptByGear::wrap` answers the port's own reach as the gear,
+  `OrgObjects::kept_by_gear` (new, provided as `None`), which the core's
+  port makes, and the port itself where it has none (a test's double).
+  `TenantReach::as_gear` admits the platform's root too, whose tier every
+  organization reads.
 - `tasks::EndedByQueue` gains `reach`: the core's proof of the run's tenant,
   vouched for the worker, `None` where the dispatcher could not vouch it.
 - `builds::Published` gains `within`, required: the core's proof of the

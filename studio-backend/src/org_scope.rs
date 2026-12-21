@@ -462,9 +462,15 @@ impl TenantReach for CoreReach {
     ) -> Result<SecurityContext, NotReached> {
         // A kit's gear only, on its own subject, in the tenant the proof
         // reached or one under it: never a tenant its caller does not reach.
+        // The platform's root besides, whose tier every organization reads
+        // (ADR-0042 §1).
         use crate::organizations::kit_records;
         if !kit_records::kit_gear(gear) {
             return Err(NotReached::Refused(tenant));
+        }
+        if tenant == studio_kit_ports::connectors::PLATFORM_ROOT_TENANT {
+            return kit_records::gear_context(gear, tenant)
+                .map_err(|e| NotReached::Unavailable(format!("{e:#}")));
         }
         match kit_records::at_or_under(self.am.as_ref(), tenant, within.tenant()).await {
             Ok(true) => {}

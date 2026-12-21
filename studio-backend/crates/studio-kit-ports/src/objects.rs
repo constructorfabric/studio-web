@@ -122,7 +122,7 @@ pub trait OrgObjects: Send + Sync + 'static {
 
     /// What `ctx` may read of `entity`'s objects (`None`: any type), as the
     /// model's policy answers `domain.view` for the caller: for a gear that
-    /// reads its records as itself ([`as_gear`]) but answers a caller.
+    /// reads its records as itself ([`KeptByGear`]) but answers a caller.
     /// `Err` carries [`ObjectAccessDenied`] without a grant, the port's
     /// `TypeAbsence` for a type not in use; any other error means the policy
     /// could not be asked.
@@ -229,6 +229,16 @@ pub trait OrgObjects: Send + Sync + 'static {
     ) -> anyhow::Result<()> {
         anyhow::bail!("deletes are not offered here")
     }
+
+    /// This port reached as the gear itself (ADR-0066 §8a): every call made
+    /// as the gear's own identity, in the tenant the caller's context names,
+    /// but [`Self::read_access`], which asks what the caller may read. The
+    /// core makes that identity; a kit's crate makes none. `None` where the
+    /// port has no such reach (a test's double): [`KeptByGear::wrap`] then
+    /// answers the port itself.
+    fn kept_by_gear(&self) -> Option<Arc<dyn OrgObjects>> {
+        None
+    }
 }
 
 /// What a caller may read of a gear's objects, as [`OrgObjects::read_access`]
@@ -258,167 +268,16 @@ impl std::fmt::Display for ObjectAccessDenied {
 
 impl std::error::Error for ObjectAccessDenied {}
 
-/// The identity a gear reaches its own records with: a `service` subject with
-/// no bearer token, which the core's policy admits to the records a gear
-/// keeps (ADR-0066 §8a).
-const GEAR_SUBJECT: Uuid = Uuid::from_u128(0x5ee7_0000_0000_4000_8000_0000_0066_08a0);
-
-/// `ctx`'s tenant, reached by the gear itself rather than by the caller: what
-/// a gear reads and writes its **own** records with (ADR-0066 §8a), never
-/// anything a caller could also read over REST. Moved from the core's
-/// `domain_model::port`, which re-exports it (#1201).
-pub fn as_gear(ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
-    SecurityContext::builder()
-        .subject_id(GEAR_SUBJECT)
-        .subject_type("service")
-        .subject_tenant_id(ctx.subject_tenant_id())
-        .token_scopes(vec!["*".to_owned()])
-        .build()
-        .map_err(|e| anyhow::anyhow!("cannot build the gear's own context: {e}"))
-}
-
-/// The objects port reached as the gear itself (ADR-0066 §8a): every call is
-/// made as the gear ([`as_gear`]), in the tenant the caller's context names,
-/// but [`OrgObjects::read_access`], which asks what the caller may read. What
-/// a gear wraps the port in to keep its **own** records; the core's
-/// `domain_model::port::KeptByGear`, over this port (#1201).
-pub struct KeptByGear(pub Arc<dyn OrgObjects>);
+/// The objects port reached as the gear itself (ADR-0066 §8a), as the core
+/// answers it ([`OrgObjects::kept_by_gear`]): what a gear wraps the port in
+/// to keep its **own** records. The core's port makes the gear's identity;
+/// a port that makes none (a test's double) is answered as it is.
+pub struct KeptByGear;
 
 impl KeptByGear {
     /// `port`, reached as the gear.
     pub fn wrap(port: Arc<dyn OrgObjects>) -> Arc<dyn OrgObjects> {
-        Arc::new(Self(port))
-    }
-}
-
-#[async_trait]
-impl OrgObjects for KeptByGear {
-    async fn upsert(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        key: &str,
-        payload: Value,
-    ) -> anyhow::Result<String> {
-        self.0.upsert(&as_gear(ctx)?, entity, key, payload).await
-    }
-
-    async fn list(&self, ctx: &SecurityContext, entity: &str) -> anyhow::Result<Vec<StoredObject>> {
-        self.0.list(&as_gear(ctx)?, entity).await
-    }
-
-    async fn query(
-        &self,
-        ctx: &SecurityContext,
-        body: Value,
-    ) -> anyhow::Result<(Vec<StoredObject>, usize)> {
-        self.0.query(&as_gear(ctx)?, body).await
-    }
-
-    async fn ensure_type(&self, ctx: &SecurityContext, need: &TypeNeed) -> anyhow::Result<()> {
-        self.0.ensure_type(&as_gear(ctx)?, need).await
-    }
-
-    async fn put_objects(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        objects: Vec<OwnedObject>,
-    ) -> anyhow::Result<usize> {
-        self.0.put_objects(&as_gear(ctx)?, entity, objects).await
-    }
-
-    async fn remove_objects(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        ids: Vec<String>,
-    ) -> anyhow::Result<usize> {
-        self.0.remove_objects(&as_gear(ctx)?, entity, ids).await
-    }
-
-    /// The one call made as the caller, not as the gear: the question is
-    /// what the caller may read, and the gear itself may read everything.
-    async fn read_access(
-        &self,
-        ctx: &SecurityContext,
-        entity: Option<&str>,
-    ) -> anyhow::Result<Box<dyn ObjectAccess>> {
-        self.0.read_access(ctx, entity).await
-    }
-
-    async fn check_put(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        scopes: &[String],
-    ) -> anyhow::Result<()> {
-        self.0.check_put(&as_gear(ctx)?, entity, scopes).await
-    }
-
-    async fn link_objects(
-        &self,
-        ctx: &SecurityContext,
-        links: Vec<(String, String, String, String)>,
-    ) -> anyhow::Result<(usize, usize)> {
-        self.0.link_objects(&as_gear(ctx)?, links).await
-    }
-
-    async fn aggregate(
-        &self,
-        ctx: &SecurityContext,
-        body: Value,
-    ) -> anyhow::Result<(Vec<(Vec<Value>, u64)>, usize)> {
-        self.0.aggregate(&as_gear(ctx)?, body).await
-    }
-
-    async fn relations(
-        &self,
-        ctx: &SecurityContext,
-        names: &[&str],
-    ) -> anyhow::Result<Vec<(String, String, String)>> {
-        self.0.relations(&as_gear(ctx)?, names).await
-    }
-
-    async fn search(
-        &self,
-        ctx: &SecurityContext,
-        text: &str,
-        entities: &[&str],
-        limit: u32,
-    ) -> anyhow::Result<Vec<(String, StoredObject)>> {
-        self.0.search(&as_gear(ctx)?, text, entities, limit).await
-    }
-
-    async fn upsert_in(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        key: &str,
-        scope: &Reached,
-        payload: Value,
-    ) -> anyhow::Result<String> {
-        self.0
-            .upsert_in(&as_gear(ctx)?, entity, key, scope, payload)
-            .await
-    }
-
-    async fn list_in(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        scope: &Reached,
-    ) -> anyhow::Result<Vec<StoredObject>> {
-        self.0.list_in(&as_gear(ctx)?, entity, scope).await
-    }
-
-    async fn delete(
-        &self,
-        ctx: &SecurityContext,
-        scope: &Reached,
-        instance_id: &str,
-    ) -> anyhow::Result<()> {
-        self.0.delete(&as_gear(ctx)?, scope, instance_id).await
+        port.kept_by_gear().unwrap_or(port)
     }
 }
 

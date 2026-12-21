@@ -262,9 +262,13 @@ async fn a_gears_write_keeps_the_fields_it_does_not_write_and_links_need_both_en
     );
 }
 
-/// A port that writes down whom each call was made as.
+/// A port that writes down whom each call was made as, and answers its
+/// reach as the gear with the port it holds, as the core's does with its own.
 #[derive(Default)]
-struct Callers(Mutex<Vec<(&'static str, Uuid)>>);
+struct Callers(
+    Mutex<Vec<(&'static str, Uuid)>>,
+    Option<Arc<dyn OrgObjects>>,
+);
 
 impl Callers {
     fn saw(&self, call: &'static str, ctx: &SecurityContext) {
@@ -274,6 +278,10 @@ impl Callers {
 
 #[async_trait]
 impl OrgObjects for Callers {
+    fn kept_by_gear(&self) -> Option<Arc<dyn OrgObjects>> {
+        self.1.clone()
+    }
+
     async fn upsert(
         &self,
         ctx: &SecurityContext,
@@ -352,56 +360,20 @@ impl OrgObjects for Callers {
     }
 }
 
+/// The gear's reach is the port's own, made by the core; a kit's crate
+/// makes no identity, so a port without one is answered as it is.
 #[tokio::test]
-async fn the_gear_keeps_its_records_as_itself_but_asks_what_the_caller_may_read() {
-    let callers = Arc::new(Callers::default());
-    let port = KeptByGear::wrap(callers.clone());
+async fn the_gear_keeps_its_records_through_the_ports_own_reach() {
+    let gear = Arc::new(Callers::default());
+    let port: Arc<dyn OrgObjects> = Arc::new(Callers(
+        Mutex::default(),
+        Some(gear.clone() as Arc<dyn OrgObjects>),
+    ));
+    let kept = KeptByGear::wrap(port);
     let ctx = ctx_in(1);
-    let ws = reached(&ctx, 0x31);
-    port.upsert_in(&ctx, "stage", "k", &ws, json!({}))
-        .await
-        .unwrap();
-    port.list_in(&ctx, "stage", &ws).await.unwrap();
-    port.delete(&ctx, &ws, "stage:ws:k").await.unwrap();
-    port.put_objects(&ctx, "doc", Vec::new()).await.unwrap();
-    let _ = port.read_access(&ctx, None).await;
+    kept.put_objects(&ctx, "doc", Vec::new()).await.unwrap();
+    assert_eq!(gear.0.lock().unwrap().len(), 1);
 
-    let gear = as_gear(&ctx).unwrap().subject_id();
-    let seen = callers.0.lock().unwrap().clone();
-    assert_eq!(
-        seen,
-        vec![
-            ("upsert_in", gear),
-            ("list_in", gear),
-            ("delete", gear),
-            ("put_objects", gear),
-            ("read_access", ctx.subject_id()),
-        ]
-    );
-}
-
-/// The method names of the first `async fn`s in the block `start` opens.
-fn methods_of(source: &str, start: &str) -> Vec<String> {
-    let at = source.find(start).expect("the block is there");
-    let body = &source[at..];
-    let end = body.find("\n}\n").expect("the block ends");
-    body[..end]
-        .split("async fn ")
-        .skip(1)
-        .filter_map(|rest| rest.split('(').next())
-        .map(|name| name.trim().to_owned())
-        .collect()
-}
-
-/// A method [`KeptByGear`] does not forward falls to the trait's default,
-/// which refuses or answers nothing: every method of the port is forwarded.
-#[test]
-fn the_gears_reach_forwards_every_method_of_the_port() {
-    let source = include_str!("objects.rs");
-    let mut declared = methods_of(source, "pub trait OrgObjects");
-    let mut forwarded = methods_of(source, "impl OrgObjects for KeptByGear");
-    declared.sort();
-    forwarded.sort();
-    assert!(!declared.is_empty());
-    assert_eq!(declared, forwarded);
+    let memory: Arc<dyn OrgObjects> = Arc::new(MemoryObjects::new());
+    assert!(Arc::ptr_eq(&KeptByGear::wrap(Arc::clone(&memory)), &memory));
 }

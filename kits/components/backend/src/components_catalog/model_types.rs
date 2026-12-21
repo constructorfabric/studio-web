@@ -8,7 +8,7 @@ use studio_kit_ports::catalog_graph::{
     HeldMoves, HeldNodeTypes, HeldRelations, ModelEntity, ModelRelation,
 };
 
-const GEAR: &str = "studio-components-catalog";
+pub(super) const GEAR: &str = "studio-components-catalog";
 
 /// Each catalogue node type this gear writes, the model type it becomes, and
 /// how it is named.

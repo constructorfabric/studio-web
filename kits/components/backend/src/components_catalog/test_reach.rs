@@ -49,6 +49,17 @@ impl TenantReach for Reaches {
     async fn reach_platform(&self, ctx: &SecurityContext) -> Result<Reached, NotReached> {
         self.check(ctx, studio_kit_ports::connectors::PLATFORM_ROOT_TENANT)
     }
+
+    /// The gear in `tenant`, as the core makes it: here the proof's caller
+    /// acting there, which is all a store keeping tenants apart reads.
+    async fn as_gear(
+        &self,
+        within: &Reached,
+        _gear: &str,
+        tenant: Uuid,
+    ) -> Result<SecurityContext, NotReached> {
+        Ok(self.check(within.caller(), tenant)?.acting().clone())
+    }
 }
 
 /// A hub whose check admits `tenants` (none: no tenant but the caller's

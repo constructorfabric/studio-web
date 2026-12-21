@@ -450,15 +450,21 @@ caller and ids").
   tenant, the platform's own, on a platform administrator's proof. The catalogue's
   `RoadmapCatalog::sync_board` takes the proof of the board's tenant and queues on it,
   so the reports' refresh run passes on its own (`RunReach::home`).
+- **Closed: a gear's own identity is the core's.** The objects port answers its own
+  reach as the gear (`OrgObjects::kept_by_gear`, which `KeptByGear::wrap` asks for);
+  the core makes the identity, and `objects::as_gear` leaves the ports. The Project Git
+  kit's copy of the wrapper goes. The catalogue reads the platform's tier, which every
+  organization reads (ADR-0042 §1), as itself in the platform's root through
+  `TenantReach::as_gear`, which admits the root besides the proven tenant and the ones
+  under it. That identity could write the root as well as read it: the catalogue
+  reads, and a kit that wrote there would be caught in the review a kit from another
+  publisher gets (above).
 - **Not yet.** Each is an entry of the check's allowlist, which names it:
   - *The catalogue's own acting-in.* The Components kit's `registry::in_tenant`
     re-tenants its caller into a project or the platform at some twenty sites, several
     inside runs; each moves onto `reach`, `reach_for_run` or `reach_platform`.
   - *A gear's own broker identity.* The IDE kit's event-broker producer (an opt-in
     feature, with the broker not linked) publishes as its own subject.
-  - `objects::as_gear` mints the gear's own identity in the tenant of the context it
-    is given; it is the core's, reached by kits that keep their own records
-    (`KeptByGear`), and stays until the records port takes a proof.
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
 adapts).

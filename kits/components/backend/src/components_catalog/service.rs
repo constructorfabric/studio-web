@@ -184,7 +184,7 @@ impl CatalogService {
     /// Profiles stay: an organization's annotations of a platform gear live
     /// there. Answers how many went.
     pub async fn forget_platform_copies(&self, ctx: &SecurityContext) -> usize {
-        let Some(pctx) = self.platform_read_ctx(ctx) else {
+        let Some(pctx) = self.platform_read_ctx(ctx).await else {
             return 0;
         };
         // By repository and mode, as `tiers::shadowed_by_platform` compares
@@ -258,7 +258,7 @@ impl CatalogService {
         ctx: &SecurityContext,
         sources: &mut SyncSources,
     ) -> Vec<String> {
-        let Some(pctx) = self.platform_read_ctx(ctx) else {
+        let Some(pctx) = self.platform_read_ctx(ctx).await else {
             return Vec::new();
         };
         let platform = match self.list_sources(&pctx).await {
@@ -667,9 +667,25 @@ impl CatalogService {
     /// copies alone while a platform administrator saw the platform's
     /// shadowing them: one project, two plans (Dev, 2026-12-01). Never for
     /// a write: those keep the caller's authority ([`Self::platform_ctx`]).
-    pub(super) fn platform_read_ctx(&self, ctx: &SecurityContext) -> Option<SecurityContext> {
-        let pctx = self.platform_ctx(ctx)?;
-        match studio_kit_ports::objects::as_gear(&pctx) {
+    pub(super) async fn platform_read_ctx(&self, ctx: &SecurityContext) -> Option<SecurityContext> {
+        if super::tiers::is_platform(ctx) || !self.sink.tenant_scoped() {
+            return None;
+        }
+        // The catalogue's own identity in the platform's root, which the core
+        // makes on its proof of the caller's tenant (`reach::as_gear`).
+        let hub = self.hub.get()?;
+        let read = match self.reach(ctx).await {
+            Ok(within) => studio_kit_ports::reach::as_gear(
+                hub,
+                &within,
+                super::model_types::GEAR,
+                super::tiers::PLATFORM_TENANT,
+            )
+            .await
+            .map_err(anyhow::Error::new),
+            Err(e) => Err(e),
+        };
+        match read {
             Ok(gear) => Some(gear),
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "components-catalog: the platform's tier is unreadable to the catalogue");
@@ -681,7 +697,7 @@ impl CatalogService {
     /// The platform's profiles, best effort, when there is a platform tier
     /// to read.
     async fn platform_profiles(&self, ctx: &SecurityContext) -> Option<Vec<GtsNode>> {
-        let pctx = self.platform_read_ctx(ctx)?;
+        let pctx = self.platform_read_ctx(ctx).await?;
         best_effort(self.sink.list(&pctx, Some("gear_profile")).await)
     }
 
@@ -1664,7 +1680,7 @@ impl CatalogService {
         ctx: &SecurityContext,
     ) -> anyhow::Result<Vec<TypeFieldSchema>> {
         // The two tiers are independent walks, read side by side.
-        let platform_ctx = self.platform_read_ctx(ctx);
+        let platform_ctx = self.platform_read_ctx(ctx).await;
         let (own, platform) = tokio::join!(self.stored_field_schemas(ctx), async {
             match &platform_ctx {
                 Some(p) => self.stored_field_schemas(p).await,
@@ -1799,7 +1815,7 @@ impl CatalogService {
         }
         // The organization's tier and the platform's are independent walks,
         // read side by side.
-        let platform_ctx = self.platform_read_ctx(ctx);
+        let platform_ctx = self.platform_read_ctx(ctx).await;
         let (own, platform) = tokio::join!(
             self.sink.list_of_types(ctx, &marked, COMPONENT_LIST_CAP),
             async {
@@ -1932,7 +1948,7 @@ impl CatalogService {
     /// as a component: the platform's mark when the platform has one
     /// (ADR-0042), else the built-in's.
     async fn inherited_component(&self, ctx: &SecurityContext, describes: &str) -> bool {
-        if let Some(p) = self.platform_read_ctx(ctx)
+        if let Some(p) = self.platform_read_ctx(ctx).await
             && let Ok(Some(platform)) = self.stored_field_schema(&p, describes).await
         {
             return platform.component;

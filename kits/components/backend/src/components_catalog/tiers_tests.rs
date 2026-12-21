@@ -147,11 +147,15 @@ fn a_source_the_platform_reads_in_the_same_mode_is_shadowed() {
 // ── through the service, on a store that keeps tenants apart ─────────────────
 
 fn service() -> CatalogService {
-    CatalogService::new(
+    let svc = CatalogService::new(
         Arc::new(MemorySink::tenant_scoped()),
         "constructorfabric".to_owned(),
         None,
-    )
+    );
+    // The platform's tier is read as the catalogue itself, which the core
+    // makes on its proof of the caller's tenant.
+    svc.set_hub(crate::components_catalog::test_reach::everywhere());
+    svc
 }
 
 async fn seeded() -> CatalogService {
@@ -478,6 +482,7 @@ async fn the_service_leaves_to_the_platform_from_its_stored_sources() {
         "constructorfabric".into(),
         None,
     );
+    svc.set_hub(crate::components_catalog::test_reach::everywhere());
     let pctx = ctx_in(PLATFORM_TENANT);
     svc.replace_sources(
         &pctx,

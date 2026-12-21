@@ -338,6 +338,15 @@ fn kit_error(e: anyhow::Error) -> anyhow::Error {
 
 #[async_trait]
 impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
+    fn kept_by_gear(&self) -> Option<Arc<dyn studio_kit_ports::objects::OrgObjects>> {
+        // The same port over the model reached as the gear ([`KeptByGear`]):
+        // the scope checks stay the caller's, the reads and writes the gear's.
+        Some(Arc::new(KitObjectsPort(
+            KeptByGear::wrap(Arc::clone(&self.0)),
+            self.1.clone(),
+        )))
+    }
+
     async fn upsert(
         &self,
         ctx: &SecurityContext,
@@ -856,10 +865,25 @@ impl DomainObjects for Objects {
     }
 }
 
-/// `ctx`'s tenant, reached by the gear itself rather than by the caller: the
-/// objects port's (`studio_kit_ports::objects`), which a kit's crate keeping
-/// its own records names too (#1201).
-pub use studio_kit_ports::objects::as_gear;
+/// The identity a gear reaches its own records with: a `service` subject with
+/// no bearer token, which the core's policy admits to the records a gear
+/// keeps (ADR-0066 §8a).
+const GEAR_SUBJECT: uuid::Uuid = uuid::Uuid::from_u128(0x5ee7_0000_0000_4000_8000_0000_0066_08a0);
+
+/// `ctx`'s tenant, reached by the gear itself rather than by the caller: what
+/// a gear reads and writes its **own** records with (ADR-0066 §8a), never
+/// anything a caller could also read over REST. The core's alone: a kit's
+/// crate reaches it through the objects port's `kept_by_gear`
+/// (ADR-0079 Amendment 3).
+pub fn as_gear(ctx: &SecurityContext) -> anyhow::Result<SecurityContext> {
+    SecurityContext::builder()
+        .subject_id(GEAR_SUBJECT)
+        .subject_type("service")
+        .subject_tenant_id(ctx.subject_tenant_id())
+        .token_scopes(vec!["*".to_owned()])
+        .build()
+        .map_err(|e| anyhow::anyhow!("cannot build the gear's own context: {e}"))
+}
 
 /// The port a gear reaches its **own** records through (ADR-0066 §8a): every
 /// call is made as the gear, in the tenant the caller's context names (#1080).

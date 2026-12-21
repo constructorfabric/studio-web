@@ -278,7 +278,8 @@ pub trait TenantReach: Send + Sync + 'static {
 
     /// Kit gear `gear` acting as itself, on its own authority rather than
     /// its caller's, in `tenant`: the tenant `within` proves, or one under it
-    /// (a project of the organization proven). What a kit's gear reads and
+    /// (a project of the organization proven), or the platform's root, whose
+    /// tier every organization reads (ADR-0042 §1). What a kit's gear reads and
     /// writes there once its own rules decided its caller may -- the shared
     /// connection an environment deploys with, a secret it keeps for an
     /// environment -- where a caller's own context would be refused. The core

@@ -46,7 +46,7 @@ use super::graph::{
 };
 use super::gts;
 use super::port::IngestedFile;
-use studio_kit_ports::objects::{OrgObjects, OwnedObject, StoredObject, TypeNeed, as_gear};
+use studio_kit_ports::objects::{OrgObjects, OwnedObject, StoredObject, TypeNeed};
 
 /// Where the artifact graph is kept (`config.storage.artifacts`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
@@ -389,7 +389,7 @@ impl ModelGraphStore {
     fn port(&self) -> anyhow::Result<Arc<dyn OrgObjects>> {
         self.hub
             .get::<dyn OrgObjects>()
-            .map(super::model_store::KeptByGear::wrap)
+            .map(studio_kit_ports::objects::KeptByGear::wrap)
             .map_err(|e| anyhow::anyhow!("the domain model is not available: {e}"))
     }
 
@@ -1256,118 +1256,6 @@ impl GraphStore for ModelGraph {
             None => s.read(ctx, query.type_filter, None).await?,
         };
         Ok(page_of_nodes(&nodes, query))
-    }
-}
-
-/// The objects port reached as this gear (ADR-0066 §8a): every call made as
-/// the gear, in the tenant the caller's context names
-/// ([`studio_kit_ports::objects::as_gear`]), but the read access, which is
-/// the caller's. The core's `domain_model::port::KeptByGear`, over the
-/// objects port, as this kit's crate needs it (#1201).
-pub struct KeptByGear(pub Arc<dyn OrgObjects>);
-
-impl KeptByGear {
-    /// `port`, reached as the gear.
-    pub fn wrap(port: Arc<dyn OrgObjects>) -> Arc<dyn OrgObjects> {
-        Arc::new(Self(port))
-    }
-}
-
-#[async_trait::async_trait]
-impl OrgObjects for KeptByGear {
-    async fn upsert(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        key: &str,
-        payload: Value,
-    ) -> anyhow::Result<String> {
-        self.0.upsert(&as_gear(ctx)?, entity, key, payload).await
-    }
-
-    async fn list(&self, ctx: &SecurityContext, entity: &str) -> anyhow::Result<Vec<StoredObject>> {
-        self.0.list(&as_gear(ctx)?, entity).await
-    }
-
-    async fn query(
-        &self,
-        ctx: &SecurityContext,
-        body: Value,
-    ) -> anyhow::Result<(Vec<StoredObject>, usize)> {
-        self.0.query(&as_gear(ctx)?, body).await
-    }
-
-    async fn ensure_type(&self, ctx: &SecurityContext, need: &TypeNeed) -> anyhow::Result<()> {
-        self.0.ensure_type(&as_gear(ctx)?, need).await
-    }
-
-    async fn put_objects(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        objects: Vec<OwnedObject>,
-    ) -> anyhow::Result<usize> {
-        self.0.put_objects(&as_gear(ctx)?, entity, objects).await
-    }
-
-    async fn remove_objects(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        ids: Vec<String>,
-    ) -> anyhow::Result<usize> {
-        self.0.remove_objects(&as_gear(ctx)?, entity, ids).await
-    }
-
-    async fn read_access(
-        &self,
-        ctx: &SecurityContext,
-        entity: Option<&str>,
-    ) -> anyhow::Result<Box<dyn studio_kit_ports::objects::ObjectAccess>> {
-        self.0.read_access(ctx, entity).await
-    }
-
-    async fn check_put(
-        &self,
-        ctx: &SecurityContext,
-        entity: &str,
-        scopes: &[String],
-    ) -> anyhow::Result<()> {
-        self.0.check_put(&as_gear(ctx)?, entity, scopes).await
-    }
-
-    async fn link_objects(
-        &self,
-        ctx: &SecurityContext,
-        links: Vec<(String, String, String, String)>,
-    ) -> anyhow::Result<(usize, usize)> {
-        self.0.link_objects(&as_gear(ctx)?, links).await
-    }
-
-    async fn aggregate(
-        &self,
-        ctx: &SecurityContext,
-        body: Value,
-    ) -> anyhow::Result<(Vec<(Vec<Value>, u64)>, usize)> {
-        self.0.aggregate(&as_gear(ctx)?, body).await
-    }
-
-    async fn search(
-        &self,
-        ctx: &SecurityContext,
-        text: &str,
-        entities: &[&str],
-        limit: u32,
-    ) -> anyhow::Result<Vec<(String, StoredObject)>> {
-        self.0.search(&as_gear(ctx)?, text, entities, limit).await
-    }
-
-    async fn relations(
-        &self,
-        ctx: &SecurityContext,
-        names: &[&str],
-    ) -> anyhow::Result<Vec<(String, String, String)>> {
-        self.0.relations(&as_gear(ctx)?, names).await
     }
 }
 
