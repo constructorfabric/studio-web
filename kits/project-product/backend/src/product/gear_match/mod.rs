@@ -972,7 +972,7 @@ pub fn info_summary(info: &Value) -> Value {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "strategy_service_tests.rs"]
 mod strategy_service_tests;
 

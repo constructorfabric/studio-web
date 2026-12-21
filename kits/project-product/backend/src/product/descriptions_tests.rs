@@ -173,7 +173,7 @@ fn acting_in(tenant: Uuid) -> studio_kit_ports::reach::Reached {
         .subject_tenant_id(tenant)
         .build()
         .unwrap();
-    studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), &caller, tenant).unwrap()
+    studio_kit_ports::reach::Reached::vouch(crate::test_voucher(), &caller, tenant).unwrap()
 }
 
 /// One project has one description, whichever tenant the request acts in:

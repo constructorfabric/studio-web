@@ -985,4 +985,28 @@ mod tests {
         );
         assert!(legacy.projected_role_carries(ROLE_OWNER, "access.manage"));
     }
+
+    /// The Project product kit changes an organization's explanations of
+    /// gears under a privilege the ladder knows, held by administrators only.
+    #[test]
+    fn the_product_kits_explain_privilege_is_one_the_ladder_knows_and_admins_hold() {
+        use project_product_kit::product::EXPLAIN_PRIVILEGE;
+        assert!(PRIVILEGES.contains(&EXPLAIN_PRIVILEGE));
+        let roles = default_roles();
+        let holds = |key: &str| {
+            roles
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["key"] == key)
+                .unwrap()["privileges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == EXPLAIN_PRIVILEGE)
+        };
+        assert!(holds("admin"));
+        assert!(!holds("editor"));
+        assert!(!holds("viewer"));
+    }
 }

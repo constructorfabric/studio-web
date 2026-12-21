@@ -1143,8 +1143,7 @@ mod tests {
             .subject_tenant_id(Uuid::from_u128(0x0a6))
             .build()
             .unwrap();
-        let ctx =
-            Reached::vouch(crate::org_scope::voucher(), &caller, Uuid::from_u128(0x0a6)).unwrap();
+        let ctx = Reached::vouch(crate::test_voucher(), &caller, Uuid::from_u128(0x0a6)).unwrap();
         let project = Uuid::from_u128(0x101).to_string();
 
         let org = service

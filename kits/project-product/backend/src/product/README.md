@@ -7,7 +7,7 @@ gear corpus to IDEs that cannot clone it themselves.
 
 The design — why this split from the catalogue, the engine shared with the IDE,
 the deprecated paths, the REST surface and the two node types — is
-[`docs/design/studio-product.md`](../../../docs/design/studio-product.md).
+[`docs/design/studio-product.md`](../../../../../docs/design/studio-product.md).
 This README is what you need to work in the directory.
 
 ## In the assembly
@@ -19,12 +19,12 @@ This README is what you need to work in the directory.
   are read in [`gearbox.rs`](gearbox.rs); Gearbox is off unless
   `STUDIO_GEARBOX_WORKDIR` is set (the chart's `backend.gearbox`).
 - One record per project, `project_product`, kept in the catalogue graph
-  through [`../catalog_graph`](../catalog_graph); the old `project_gear_repo`
+  through [`catalog_graph`](../../../../../studio-backend/src/catalog_graph); the old `project_gear_repo`
   is still read, and folded into the project's sources (ADR-0060). Their type
   ids keep the `gts.cf.studio.catalog.` prefix, because stored nodes carry them;
   this gear registers them (`catalog_graph::gts::product_type_schemas`).
 - A project's repositories are its one list of sources (`project.config`
-  `sources[]`, [`../project_sources.rs`](../project_sources.rs)), with no
+  `sources[]`, [`project_sources.rs`](../../../../../studio-backend/src/project_sources.rs)), with no
   hidden main one (ADR-0060). `gears_here` marks where "Create a gear" writes,
   `publish_here` where a published `product.gdl` goes (none: Studio keeps the
   revisions only), and the description travels with its *home* source (the
@@ -39,7 +39,7 @@ This README is what you need to work in the directory.
   Gearbox engine published at `init` (`GearEngine`), a project's gear
   repository and picks (`ProjectGears`) and the gear writes (`GearWrites`:
   Declare it, Create a gear, Publish, a tag), which
-  [`../components_catalog`](../components_catalog) asks for. The catalogue's
+  [`components_catalog`](../../../../../studio-backend/src/components_catalog) asks for. The catalogue's
   answer this gear reads, an organization's gear repository, is the same
   port's `OrganizationGearRepository`; no kit's crate names the other's.
 - An organization's plain explanations of gears (`/gear-explanations`) are
@@ -48,9 +48,12 @@ This README is what you need to work in the directory.
   `config/*.yaml` and written only by this gear, as the service
   (`studio_authz_plugin::GEAR_HELD_METADATA`). A generated one comes from
   `studio_kit_ports::models::ModelProviders::complete` on the caller's key.
-- Repository writes go through a `connectors::sdk::Repository` opened on a
-  connection from [`../connectors`](../connectors); the corpus checkout is
-  `connectors::sdk::git_checkout`; the corpus relay is
+- Repository reads and writes go through the core's repository port
+  (`studio_kit_ports::repositories::Repositories`, answered by
+  [`connectors`](../../../../../studio-backend/src/connectors)), always on
+  the core's proof that the caller or the run reaches the project's
+  organization (`studio_kit_ports::reach::Reached`); the corpus checkout is
+  `studio_kit_ports::git_checkout`; the corpus relay is
   [`git_relay.rs`](git_relay.rs), a copy of the Project Git kit's
   smart-HTTP plumbing, so this gear names no kit's crate (ADR-0079).
 
@@ -112,7 +115,7 @@ This README is what you need to work in the directory.
   `product.gear_match` run on studio-tasks, the matches and the members'
   decisions and answers in `studio_product_gear_matches` / `_notes` (`m0003`),
   and the report read per requirement. Design:
-  [`docs/design/product-gear-match.md`](../../../docs/design/product-gear-match.md).
+  [`docs/design/product-gear-match.md`](../../../../../docs/design/product-gear-match.md).
   The code is this gear's; the Gears matcher kit (`gears-matcher`, opt-in)
   claims its writes and tools, so they answer `KIT_NOT_INSTALLED` where the
   kit does not apply (ADR-0072).

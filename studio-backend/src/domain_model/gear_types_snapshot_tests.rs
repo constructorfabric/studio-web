@@ -25,7 +25,8 @@ fn declared() -> Vec<TypeNeed> {
     needs.extend(project_specs_kit::documents::declared_types());
     needs.extend(crate::components_catalog::declared_types());
     needs.extend(crate::organizations::declared_view_types());
-    needs.extend(crate::product::declared_types());
+    // The Project product kit's: the catalogue holds its two types.
+    needs.extend(crate::catalog_graph::needs_of("studio-product"));
     needs.extend(org_reports_kit::declared_types());
     for kinds in [
         crate::connectors::gts::MODEL_KINDS,

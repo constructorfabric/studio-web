@@ -153,14 +153,21 @@ fn unknown_kits_never_pass_a_paid_strategy_for_installed() {
 fn every_shipped_strategy_has_the_built_in_kit_that_declares_it() {
     for s in [sm(), gm()] {
         let (kit, _) = s.builtin_kit().unwrap();
-        let provided = studio_kit_ports::assembly::builtin(&[kit.to_owned()]);
+        let provided: Vec<_> = builtin_manifest(kit)
+            .and_then(strategy_of_manifest)
+            .into_iter()
+            .collect();
         let ids: Vec<&str> = provided.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, [s.as_str()], "{kit}");
         // The matcher is a service strategy too, the first of them.
         assert_eq!(provided[0].service.is_some(), !s.is_spec_mapping());
     }
     // Only kits that declare one provide one.
-    assert!(studio_kit_ports::assembly::builtin(&["project-product".to_owned()]).is_empty());
+    assert!(
+        builtin_manifest("project-product")
+            .and_then(strategy_of_manifest)
+            .is_none()
+    );
 }
 
 #[test]

@@ -254,6 +254,8 @@ org-reports-kit = { path = "../kits/org-reports/backend" }
 ide-kit = { path = "../kits/ide/backend" }
 # The Project Git kit's studio-git gear (#1201), the same way.
 project-git-kit = { path = "../kits/project-git/backend" }
+# The Project product kit's studio-product gear (#1201), the same way.
+project-product-kit = { path = "../kits/project-product/backend" }
 # The Gitea kit's driver and Git spaces, gitea-connector-plugin (ADR-0090,
 # #1201), the same way.
 gitea-kit = { path = "../kits/gitea/backend" }
@@ -353,6 +355,8 @@ delivery-kit = { path = "../kits/delivery/backend", features = ["test-support"] 
 project-git-kit = { path = "../kits/project-git/backend", features = ["test-support"] }
 # The Specs kit's documents store tests, the same way.
 project-specs-kit = { path = "../kits/project-specs/backend", features = ["test-support"] }
+# The Project product kit's records tests, the same way.
+project-product-kit = { path = "../kits/project-product/backend", features = ["test-support"] }
 # The audit kit's store tests on the same kind of throwaway PostgreSQL, the
 # same way.
 audit-kit = { path = "../kits/audit/backend", features = ["test-support"] }

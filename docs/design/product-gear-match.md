@@ -18,7 +18,7 @@ document is how Studio asks for one, keeps it, and turns it into decisions a
 person takes, how a product is assembled with it or without it (§8), how
 an organization's projects use it (§9), and who changes the provider and
 models it runs with (§10). The code is
-`studio-backend/src/product/gear_match/`, `gear_match_rest.rs`,
+`kits/project-product/backend/src/product/gear_match/`, `gear_match_rest.rs`,
 `gear_match_usage_rest.rs` and `gear_match_settings_rest.rs`; the screens are the **Gears matcher** kit's
 (`gears-matcher`, ADR-0072), the second entry of `product-mfe`: Project › Gear
 match and Organization › Gears matcher.

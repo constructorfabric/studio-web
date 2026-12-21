@@ -1,9 +1,9 @@
 # Studio Product: what Gearbox needs to place it in a product.
 #
 # Projected from #[toolkit::gear] in src/product/mod.rs, so not written here: the id,
-# the capabilities, the co-located dependencies. Every Studio gear is a
-# module of the one cf-studio-backend crate; `attr` names the file the
-# attribute is in.
+# the capabilities, the co-located dependencies. The gear is a module of the
+# Project product kit's own crate, project-product-kit (#1201); `attr` names
+# the file the attribute is in, from the crate's root.
 
 gear(
     maturity = "preview",
@@ -12,10 +12,10 @@ gear(
     category = "core-functionality",
     visibility = "internal",
     package = cargo(
-        crate_name = "cf-studio-backend",
-        lib = "cf_studio_backend",
+        crate_name = "project-product-kit",
+        lib = "project_product_kit",
         path = "../..",
         attr = "src/product/mod.rs",
     ),
-    docs = docs(design = "../../../docs/design/studio-product.md"),
+    docs = docs(design = "../../../../../docs/design/studio-product.md"),
 )

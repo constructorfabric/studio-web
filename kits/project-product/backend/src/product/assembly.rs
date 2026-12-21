@@ -239,6 +239,37 @@ impl Available {
 /// The offers of the strategies `provided` declares that studio-product
 /// can run: `spec_mapping` (its own code) and every service strategy whose
 /// contract it speaks.
+/// The strategy a kit's manifest declares (its `assembly_strategy`), as the
+/// tests read a manifest without the core's kit shelf, which checks the rest.
+#[cfg(test)]
+pub(crate) fn strategy_of_manifest(
+    kit_json: &str,
+) -> Option<studio_kit_ports::assembly::ProvidedStrategy> {
+    let m: serde_json::Value = serde_json::from_str(kit_json).ok()?;
+    let s = m.get("assembly_strategy")?;
+    let text =
+        |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_owned);
+    Some(studio_kit_ports::assembly::ProvidedStrategy {
+        kit: text(&m, "slug")?,
+        id: text(s, "id")?,
+        name: text(s, "name")?,
+        description: text(s, "description").unwrap_or_default(),
+        service: s.get("service").and_then(|v| text(v, "contract")),
+    })
+}
+
+/// The built-in manifests of the kits a shipped strategy names, and this
+/// kit's own, as the repository keeps them.
+#[cfg(test)]
+pub(crate) fn builtin_manifest(kit: &str) -> Option<&'static str> {
+    match kit {
+        SPEC_MAPPING_KIT => Some(include_str!("../../../../spec-mapping/kit.json")),
+        GEARS_MATCHER_KIT => Some(include_str!("../../../../gears-matcher/kit.json")),
+        "project-product" => Some(include_str!("../../../kit.json")),
+        _ => None,
+    }
+}
+
 pub fn offers(provided: &[studio_kit_ports::assembly::ProvidedStrategy]) -> Vec<Offer> {
     provided
         .iter()
@@ -445,6 +476,6 @@ impl StrategyStore {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "assembly_tests.rs"]
 mod tests;

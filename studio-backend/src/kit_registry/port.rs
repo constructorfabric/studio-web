@@ -84,13 +84,6 @@ inventory::submit! {
     studio_kit_ports::assembly::AssemblyStrategiesCore(&CoreStrategies)
 }
 
-/// The strategy a kit's `kit.json` provides, read and checked as the shelf
-/// reads an organization's kit: what a test of another gear starts from.
-#[cfg(test)]
-pub fn strategy_of_kit_json(body: &str) -> Result<Option<ProvidedStrategy>, String> {
-    Ok(provided_of(super::manifest::read_kit_json(body)?))
-}
-
 /// The assembly strategies the built-in kits `slugs` provide, in the order
 /// given; a slug that is not a built-in kit, or a kit that declares none,
 /// provides none. [`KitPresence::strategies`] adds an organization's own.

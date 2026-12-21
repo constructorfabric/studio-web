@@ -133,7 +133,7 @@ async fn studio_s_own_inbox_sources_come_and_go_with_their_kits() {
     // (Project model, Product and Tests require Specs, ADR-0071 §5: they go
     // first.)
     let platform = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
-    // (The Dependency map too, after Product, which requires it, #1220.)
+    // (The Dependency map too, #1220, and Product, which reads Specs.)
     for kit in [
         "project-domain-model",
         "project-product",

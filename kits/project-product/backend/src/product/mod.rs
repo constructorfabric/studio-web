@@ -79,14 +79,6 @@ fn inventory_entries() -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Every type this gear declares in the model, for the kits' claims test:
-/// the catalogue's (it holds the product's two) and its gear explanations.
-#[cfg(test)]
-pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
-    // The explanations' kinds are the records port's (`records::ModelKinds`),
-    // which the model reads with every kit's.
-    crate::catalog_graph::needs_of("studio-product")
-}
 mod migrations;
 mod new_gear;
 pub mod port;
@@ -112,10 +104,13 @@ use types_registry_sdk::{RegisterResult, TypesRegistryClient};
 use service::ProductService;
 
 /// The metadata row an organization's plain explanations of gears are kept
-/// in. Only this gear writes it (`studio_authz_plugin::GEAR_HELD_METADATA`);
-/// the inventory reads it through `studio_kit_ports::gts_inventory::ProfileDeclaredType`.
-#[cfg(test)]
-pub use explanations::EXPLANATIONS_METADATA_TYPE;
+/// in, and the privilege that changes them. Only this gear writes the row
+/// (`studio_authz_plugin::GEAR_HELD_METADATA`); the inventory reads it
+/// through `studio_kit_ports::gts_inventory::ProfileDeclaredType`; the core's
+/// role ladder holds the privilege for administrators.
+pub use explanations::{EXPLAIN_PRIVILEGE, EXPLANATIONS_METADATA_TYPE};
+/// The gear's errors, which the crate's `?organization_id=` refusal is one of.
+pub(crate) use rest::StudioProductError;
 
 #[toolkit::gear(
     name = "studio-product",
@@ -290,16 +285,15 @@ impl RestApiCapability for StudioProductGear {
         }
 
         // A project without a gear repository writes into its own sources,
-        // which only its config names. The same client answers whether a
-        // caller reaches the organization a request names.
+        // which only its config names. Whether a caller reaches the
+        // organization a request names is the core's check, read per request
+        // from the ClientHub.
         let mut org_access = None;
         if let Ok(am) = ctx
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()
         {
-            org_access = Some(crate::org_scope::OrgAccess(Arc::new(
-                crate::studio_session::sdk::TenantMembership::new(Arc::clone(&am)),
-            )));
+            org_access = Some(crate::org_scope::OrgAccess(ctx.client_hub()));
             service.set_account_management(am);
         }
 

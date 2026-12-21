@@ -559,8 +559,26 @@ core only for `object_store` and the utilities its crate copies, project creatio
 steps (since moved to the creation-step port) and test fixtures; its records are kept in their organization as the `acting` of
 the core's proof (`reach::reach_organization_of`), no longer the core's `in_org_of`.
 
-**Pending:** the contracts and ports the product and catalogue gears need, then the
-three moves, documents first.
+**Implemented for the studio-product move** (2026-12-21), in ports 0.3.0: studio-product
+is a module of the Project product kit's crate (`kits/project-product/backend/`,
+`project-product-kit`), which names the core only through the ports and no other kit's
+crate. Every repository read and write goes through `repositories::Repositories` on the
+core's proof, made at the boundaries: a route's by `reach` or `reach_organization_of`,
+a run's from `TaskContext::reach`, a creation step's the one the creation port hands it.
+The gear match finds a strategy's service through `ConnectionCatalog::list` (new,
+provided) and opens it with `open`, as the caller or the run, where it used a service
+subject; whether a caller administers the platform is `org::OrgAuthority`. Its kit no
+longer `requires` `components`, `dependency-map` or `project-specs`: it reads them
+through the contracts above, and an absent provider is no data. One core rule is new:
+the platform root's own gear repositories, the corpus every organization's catalogue
+starts from, are `Repositories::platform_gear_repositories` (required), which the core
+reads as the platform with no proof. The list is the platform's own and of one kind, a
+member reads the catalogue it makes on every engine route, and its tokens stay in the
+server's clones; so the kit never acts in the root, and its warm-up no longer builds a
+service context there. `repositories::is_source_id` and
+`assembly::{SERVICE_PROVIDER, SERVICE_STRATEGY_OPTION}` moved from the core's connector.
+
+**Pending:** the catalogue gear's move.
 
 ## Consequences
 

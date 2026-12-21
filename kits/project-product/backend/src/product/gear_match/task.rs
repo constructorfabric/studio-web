@@ -417,6 +417,6 @@ impl GearMatchTask {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "task_tests.rs"]
 mod tests;

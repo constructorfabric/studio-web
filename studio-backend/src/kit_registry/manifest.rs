@@ -996,11 +996,12 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // and product-releases' Releases, merged. Its folder is `kits/delivery/`.
     include_str!("../../../kits/delivery/kit.json"),
     // A project's dependency map, read from its own repositories and
-    // documents (#1220): out of project-product, which requires it; in both
-    // editions, a base kit. Its folder is `kits/dependency-map/`.
+    // documents (#1220): out of project-product; in both editions, a base
+    // kit. Its folder is `kits/dependency-map/`.
     include_str!("../../../kits/dependency-map/kit.json"),
     // What the product is made of (ADR-0071 §6): product-releases' Product
-    // and the project's Components.
+    // and the project's Components. Its folder is `kits/project-product/`,
+    // its gear the crate `project-product-kit` there.
     include_str!("../../../kits/project-product/kit.json"),
     // What a project's documents say (ADR-0071 §6). Its folder is
     // `kits/project-domain-model/` (its two screens); its claims are on

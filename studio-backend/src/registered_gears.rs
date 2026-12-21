@@ -40,6 +40,7 @@ use org_costs_kit as _; // studio-usage: what model calls and IDE sessions use, 
 use org_reports_kit as _; // studio-reports: report definitions, sources and drawing (ADR-0033)
 use project_git_kit as _; // studio-git (the Git remote a desktop session clones from, ADR-0027) and studio-artifact-ingest (the sync into the artifact graph)
 use project_lifecycle_kit as _; // the Project lifecycle kit's function, a project's phase, mounted on studio-kits (kit runtime)
+use project_product_kit as _; // studio-product: a project's product, its gear repository, and the Gearbox engine
 use project_specs_kit as _; // studio-spec-quality (the spec-quality detectors behind Studio's key) and studio-documents (a project's documents and their types)
 use spec_graph_kit as _; // studio-spec-graph: a project's spec graph through the external spec-graph service
 use spec_mapping_kit as _; // studio-spec-mapping: from a project's specification to the gears that build it

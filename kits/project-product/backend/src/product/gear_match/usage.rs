@@ -381,6 +381,6 @@ pub fn question_ids(report: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "usage_tests.rs"]
 mod tests;

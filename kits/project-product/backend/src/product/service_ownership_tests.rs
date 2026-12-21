@@ -141,7 +141,7 @@ fn service() -> ProductService {
 
 /// The core's proof that the caller reaches `tenant`.
 fn reached(tenant: Uuid) -> Reached {
-    Reached::vouch(crate::org_scope::voucher(), &ctx(tenant), tenant).unwrap()
+    Reached::vouch(crate::test_voucher(), &ctx(tenant), tenant).unwrap()
 }
 
 fn ctx(tenant: Uuid) -> SecurityContext {

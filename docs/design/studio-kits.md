@@ -1368,8 +1368,9 @@ Issue #1220, ADR-0088. `kits/dependency-map/`: `kit.json`, the
 `studio-dependency-map` gear (`backend/`, the crate `dependency-map-kit`) and
 `dependency-map-mfe` (`mfe/`). A base kit in both editions, at project level,
 requiring `project-git` (the synced checkouts it reads) and `project-specs`
-(`ProjectReach`), never `components`. `project-product` requires it; the
-Product page's Gears composition overview stays `project-product`'s.
+(`ProjectReach`), never `components`. It came out of `project-product`,
+which no longer requires it (§3.30); the Product page's Gears composition
+overview stays `project-product`'s.
 
 - **What it reads**: each project source at the commit the last sync marked,
   through `ProjectSources::synced_tree` and `synced_texts`
@@ -2183,7 +2184,7 @@ to the exempt list; what is neither gated nor exempt is noted)
 | `studio-domain-model` | studio-domain-model (core) | 12 | 0 | types, fields and tabs changed; `model/import`, `model/revert` | `query` |
 | `studio-artifact-ingest` | studio-artifact-ingest (project-git) | 8 | 0 | `sources/detach` | `search` |
 | `studio-components-catalog` | studio-components-catalog (core; `components` claims it) | 25 | 0 | the registry's lifecycle moves (`component.registry`), the gear repository set and removed | lookups sent as `POST`, listed in step 4 |
-| `studio-product` | studio-product (core; `project-product` claims it) | 28 | 0 | none | plans and previews sent as `POST`, listed in step 4 |
+| `studio-product` | studio-product (project-product) | 28 | 0 | none | plans and previews sent as `POST`, listed in step 4 |
 | `studio-session` and the dynamic session route | studio-session (core) | 5 | 0 | none (sessions opened and closed are noted) | none |
 | `studio-tasks`, `studio-scheduler` | core | 2, 4 | 0 | none | none |
 | `studio-presence` | studio-presence (core) | 3 | 0 | none | all three (presence is no action) |
@@ -2471,6 +2472,45 @@ the gear itself is [`studio-documents.md`](studio-documents.md).
   core and read the crate: the model snapshot and the kits' claims through
   `project_specs_kit::documents::declared_types()`, and the events
   catalogue through `review_event_kinds()`.
+
+### 3.30 The product gear out of the core
+
+Issue #1201. studio-product, a project's product, its gear repository and
+the Gearbox engine that checks it, is a module of the Project product kit's
+crate (`kits/project-product/backend/src/product/`, `project-product-kit`);
+the kit's `kit.json` moved beside it. The design of the gear itself is
+[`studio-product.md`](studio-product.md); its screens stay in `product-mfe`.
+
+- **What the gear uses of the core**, all through `studio-kit-ports` (the
+  unreleased 0.3.0; ADR-0079 Amendment 4, "Implemented for the
+  studio-product move"). Every repository read and write goes through the
+  repository port (`repositories`) on the core's proof of the tenant it
+  acts in: the routes make it (`reach`, `reach_organization_of`), the runs
+  carry it (`TaskContext::reach`), the creation steps are handed it. The
+  platform root's own gear repositories, the corpus the engine starts
+  from, are the core's to read (`platform_gear_repositories`): the crate
+  never acts in the root. The gear match finds a strategy's service through
+  `ConnectionCatalog::{list, open}`; the platform administrator through
+  `org::OrgAuthority`.
+- **Requires.** `project-git` only: a product is checked against the
+  project's repositories as the server's checkouts keep them. It no longer
+  requires `components`, `dependency-map` or `project-specs`: the
+  catalogue's answer and the specification texts come through contracts
+  (`gears`, `spec_texts`) and are empty without their kit; the reads its
+  screens make of those gears are listed in
+  `kit_registry/requires_allowlist.txt`.
+- **What moved with it.** Its own copies of `org_scope` (`OrgCtx`,
+  `OrgAccess` over the ClientHub, `PARAM`), `plural`, `test_pg` and
+  `test_env`; the core keeps its copies for its gears.
+- **Tests.** The records tests need a PostgreSQL: the crate's
+  `test-support` feature, turned on from the Studio backend's
+  dev-dependencies, so CI tests `project-product-kit` beside the backend.
+  The ownership tests answer the rule from a table behind the repository
+  port; the rule is the core's and tested there. Three checks stay in the
+  core and read the crate: the model snapshot and the kits' claims through
+  `catalog_graph::needs_of("studio-product")`, the held metadata through
+  `project_product_kit::product::EXPLANATIONS_METADATA_TYPE`, and the role
+  ladder through `EXPLAIN_PRIVILEGE`.
 
 ## 4. Additional context
 

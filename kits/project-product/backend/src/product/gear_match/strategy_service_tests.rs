@@ -278,12 +278,14 @@ fn queued(org: Uuid, project: Uuid, strategy: &str) -> Match {
 #[tokio::test]
 async fn an_organization_kit_s_service_strategy_runs_a_match_and_proposes_gears() {
     // 1. The kit, read and checked as the shelf reads it.
-    let provided = crate::kit_registry::port::strategy_of_kit_json(ACME_KIT)
-        .unwrap()
+    let provided = crate::product::assembly::strategy_of_manifest(ACME_KIT)
         .expect("the kit provides a strategy");
     assert_eq!(provided.id, "acme_matcher");
     assert_eq!(provided.service.as_deref(), Some("gears-matcher/v1"));
-    let gm = studio_kit_ports::assembly::builtin(&["gears-matcher".into()]);
+    let gm: Vec<_> = crate::product::assembly::builtin_manifest("gears-matcher")
+        .and_then(crate::product::assembly::strategy_of_manifest)
+        .into_iter()
+        .collect();
 
     // 2. Offered where the kit applies, and the organization's default.
     let mut available = Available {

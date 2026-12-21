@@ -68,7 +68,7 @@ git checkouts of five commits, and crates.io:
 | Reader | What it reads | From where |
 |---|---|---|
 | the studio-backend binary | the `cf-gears-*` crates | crates.io, through `studio-backend/Cargo.lock` (toolkit 0.13.1) |
-| the backend's Gearbox catalogue (Dev, stand) | the corpus | env `STUDIO_GEARBOX_CORPUS_URL/_REF`, Helm `corpusUrl/corpusRef` (`studio-backend/src/product/gearbox.rs`, `deploy/helm/values-dev.example.yaml`) |
+| the backend's Gearbox catalogue (Dev, stand) | the corpus | env `STUDIO_GEARBOX_CORPUS_URL/_REF`, Helm `corpusUrl/corpusRef` (`kits/project-product/backend/src/product/gearbox.rs`, `deploy/helm/values-dev.example.yaml`) |
 | `product.gdl` and `gearbox generate` | descriptions, plus the source of every gear the lock does not pin | `source(id = "gears-rust", at = git(url, rev = "75f5d9ea…"))` |
 | the component catalogue | the crates.io keyword `constructorfabric` at the latest versions, plus repository scans with its own `gear.gdl` parser | `studio-backend/src/components_catalog/` |
 | the gears matcher | `docs/GEARS.md` and every `gear.gdl` of one checkout | its own clone, at its own pins (`[gears_matcher]`) |

@@ -51,10 +51,6 @@ mod pagination; // one ?offset=&limit= contract + total for every list endpoint
 mod pg_text; // text PostgreSQL can store: no U+0000 in a jsonb or text column
 mod plural; // "1 document", "2 documents": a count with its noun, never "document(s)"
 mod presence; // studio-presence: who is in Studio now, and a note to reach them
-// studio-product: a project's product, its gear repository, and the Gearbox engine;
-// its files are the Project product kit's already (#1201), still compiled here.
-#[path = "../../kits/project-product/backend/src/product/mod.rs"]
-mod product;
 mod project_checkout; // a project's one checkout of each source, as the last sync left it: a core port the syncing kit fills
 mod project_path; // a project's one path, sources to running product: the stages every tab draws
 mod project_sources; // a project's repositories: one record, project.config sources[]
@@ -546,7 +542,7 @@ mod operation_docs_tests {
             include_str!("../../kits/project-lifecycle/backend/src/rest.rs"),
         ),
         (
-            "product",
+            "project-product-kit/product",
             include_str!("../../kits/project-product/backend/src/product/rest.rs"),
         ),
         ("scheduler", include_str!("scheduler/rest.rs")),

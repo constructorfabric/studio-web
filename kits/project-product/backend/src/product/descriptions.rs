@@ -425,6 +425,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 #[path = "descriptions_tests.rs"]
 mod pg_tests;

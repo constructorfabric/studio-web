@@ -132,18 +132,11 @@ fn the_built_in_kits_declare_what_they_require() {
         // (project-git) and reaches a project as Project specs' documents
         // gear answers (#1220).
         ("dependency-map", s(&["project-git", "project-specs"])),
-        // A product is made of components, read from its repositories and
-        // described by its specifications; its repositories' map is the
-        // Dependency map kit's (#1220).
-        (
-            "project-product",
-            s(&[
-                "components",
-                "dependency-map",
-                "project-git",
-                "project-specs",
-            ]),
-        ),
+        // A product is checked against its repositories as the server's
+        // checkouts keep them. Components and Specs it reads through
+        // contracts, without a `requires` (ADR-0079 Amendment 4); its
+        // repositories' map is the Dependency map kit's (#1220).
+        ("project-product", s(&["project-git"])),
         // Test runs and pull requests are ingested from the project's
         // repositories; a pull request's checks are the specifications'.
         ("project-tests", s(&["project-git", "project-specs"])),
@@ -254,18 +247,13 @@ async fn uninstalling_a_kit_another_still_needs_is_refused_naming_it() {
             assert_eq!(kit, "project-specs");
             assert_eq!(
                 by,
-                [
-                    "dependency-map",
-                    "project-domain-model",
-                    "project-product",
-                    "project-tests"
-                ]
+                ["dependency-map", "project-domain-model", "project-tests"]
             );
         }
         other => panic!("{other:?}"),
     }
     // All, the requiring ones first, go.
-    // The Dependency map after Product, which requires it (#1220).
+    // Product too, which reads Specs without requiring it.
     for kit in [
         "project-domain-model",
         "project-product",

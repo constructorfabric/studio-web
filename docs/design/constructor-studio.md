@@ -601,7 +601,7 @@ The catalogue says what gears exist; a project needs a record of what it builds 
 
 ##### Responsibility scope
 
-`studio-backend/src/product/`: a project's gear repository and product (`service.rs`, `project_gear_repo` and `project_product` nodes in the catalogue graph); repository creation and scaffolding (`scaffold.rs`, `skeleton.rs`); the Gearbox engine (`gearbox.rs`, off unless `STUDIO_GEARBOX_WORKDIR` is set): previews, completion, extension points, the engine catalogue and the corpus relay; `port::engine` and `port::ProjectProducts` for the catalogue. Routes under `/studio-product/v1`, with three deprecated aliases under `/studio-components-catalog/v1/gearbox`.
+`kits/project-product/backend/src/product/` (the Project product kit's crate): a project's gear repository and product (`service.rs`, `project_gear_repo` and `project_product` nodes in the catalogue graph); repository creation and scaffolding (`scaffold.rs`, `skeleton.rs`); the Gearbox engine (`gearbox.rs`, off unless `STUDIO_GEARBOX_WORKDIR` is set): previews, completion, extension points, the engine catalogue and the corpus relay; `port::engine` and `port::ProjectProducts` for the catalogue. Routes under `/studio-product/v1`, with three deprecated aliases under `/studio-components-catalog/v1/gearbox`.
 
 ##### Responsibility boundaries
 

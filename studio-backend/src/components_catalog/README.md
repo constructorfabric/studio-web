@@ -4,7 +4,7 @@ Catalogues *our own gears* — every crate published under the
 `constructorfabric` keyword on crates.io, and the gears and FrontX packages
 its repository scans find — in the knowledge graph, and says how ready each one
 is and how good. Scaffolding gears and composing products moved to
-[`../product`](../product) (studio-product).
+[`kits/project-product`](../../../kits/project-product/backend/src/product) (studio-product).
 
 The design — why the catalogue exists, how a field's three sources are
 reconciled, kinds and categories, the grade, what a sync reads and prunes, the

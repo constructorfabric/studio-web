@@ -9,14 +9,16 @@
 # stays where a `requires` would be wrong today (a cycle, a kit an
 # organization may remove, a read that only enriches), until the read moves
 # to the model's `/query` (ADR-0079). When you remove a read, remove its line.
-components -> project-product  # the catalogue shows where a component is used; product -> components is the dependency, this one would close a cycle
+components -> project-product  # ADR-0079 Amendment 4: the catalogue and the product declare no requires on each other; without the product it loses only the gear scaffolds and declarations
 components -> project-specs  # capabilities and glossary only enrich component suggestions; move to /query
 components -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the plan only enriches suggestions
 gears-matcher -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the matcher works without its plan
 project-domain-model -> project-git  # claims `finding`, a type stored in artifact-ingest's graph; a store, not a screen dependency; moves to the model
 project-domain-model -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); capabilities and findings degrade without it
 project-lifecycle -> project-specs  # its types (lifecycle-stage, delivery-scope…) are stored by the documents gear; a store, not a dependency on Specs; moves to the model
+project-product -> components  # ADR-0079 Amendment 4: the product and the catalogue declare no requires on each other; without the catalogue its Components tab and the registry's answer are empty
 project-product -> delivery  # infra plans only enrich the product's infra view; gears-project requires both
+project-product -> project-specs  # ADR-0079 Amendment 4: the product and Specs declare no requires on each other; without Specs it loses only the specification texts (capabilities, glossary)
 project-product -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); the product reads its plan only for the spec_mapping strategy
 project-tests -> spec-mapping  # spec-mapping is organization-removable (ADR-0074); conformance only enriches the tests view
 spec-mapping -> project-git  # claims `mapping-decision`, a type stored in artifact-ingest's graph; a store, not a screen dependency; moves to the model

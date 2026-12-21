@@ -154,24 +154,3 @@ async fn only_an_administrator_changes_explanations_and_without_studio_user_nobo
     assert!(!may_explain(Some(&admin), &caller(8, org), org).await);
     assert!(!may_explain(None, &caller(7, org), org).await);
 }
-
-#[test]
-fn the_privilege_is_one_the_role_ladder_knows_and_admins_hold() {
-    assert!(crate::access_config::PRIVILEGES.contains(&EXPLAIN_PRIVILEGE));
-    let roles = crate::access_config::default_roles();
-    let holds = |key: &str| {
-        roles
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["key"] == key)
-            .unwrap()["privileges"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p == EXPLAIN_PRIVILEGE)
-    };
-    assert!(holds("admin"));
-    assert!(!holds("editor"));
-    assert!(!holds("viewer"));
-}

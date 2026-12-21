@@ -187,7 +187,7 @@ server".
   workspace). Theia sessions are shared (`Capability::SharedSession`): several
   members, each as themselves (ADR-0030), in one container and one Unix user.
 - **The gateway** answers a request within 30 s (`GATEWAY_REQUEST_TIMEOUT` in
-  `studio-backend/src/product/rest.rs`); streams already pass it: the model
+  `kits/project-product/backend/src/product/rest.rs`); streams already pass it: the model
   proxy streams `text/event-stream` answers, and the portal's nginx serves
   `/cf/` with `proxy_buffering off` and a one-hour read timeout
   (`studio-frontend/nginx.conf.template`). That nginx does not forward a WebSocket

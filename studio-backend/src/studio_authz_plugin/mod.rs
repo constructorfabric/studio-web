@@ -2035,7 +2035,7 @@ mod tests {
             crate::organizations::CI_METADATA_TYPE,
             crate::organizations::ARCHIVE_METADATA_TYPE,
             gitea_kit::GIT_SPACES_METADATA_TYPE,
-            crate::product::EXPLANATIONS_METADATA_TYPE,
+            project_product_kit::product::EXPLANATIONS_METADATA_TYPE,
             crate::kit_registry::KITS_INSTALLED_METADATA_TYPE,
         ];
         for type_id in held {
