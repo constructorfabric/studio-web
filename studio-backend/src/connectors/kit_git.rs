@@ -265,7 +265,7 @@ impl ServiceSpaces {
     /// Whether `reached` admits `org`'s space (ADR-0079 Amendment 3): its
     /// subject reaches `org`, or the proof is of a vendor organization.
     async fn admits(&self, reached: &Reached, org: Uuid) -> anyhow::Result<bool> {
-        crate::organizations::vendor::admits(self.service.account_management(), reached, org).await
+        crate::organizations::vendor_admits(self.service.account_management(), reached, org).await
     }
 }
 

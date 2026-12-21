@@ -63,6 +63,9 @@ pub use logo::SERVICE_SUBJECT_ID;
 /// The vendor flag only this gear writes, for the PDP's gear-held list.
 pub use platform_contributors::PLATFORM_CONTRIBUTORS_METADATA_TYPE;
 pub use vendor::VENDOR_METADATA_TYPE;
+/// Whether a proof admits an organization's space: its subject reaches it,
+/// or the proof is of a vendor organization (ADR-0079 Amendment 3).
+pub use vendor::admits as vendor_admits;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // Where a project stands.
 inventory::submit! {
