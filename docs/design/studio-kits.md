@@ -1879,7 +1879,7 @@ admission port, ADR-0085).
 |---|---|---|
 | `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
 | `components-mfe` | `components` | builtin `kit.json` |
-| `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out |
+| `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out, and are not a cut yet: the frame's Overview, Sources and Settings share about 30 modules with each (the artifact sync, document upload and spec-check slices and effects of one store, their services, `useArtifacts`, `useProjectDocuments`), so those move to `mfe-shared` or to server state first, and the frame's header actions and import watch stop naming the tabs |
 | `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
 | `shared` (`mfe-shared`), `shell-sdk` | core | the SDK a kit MFE builds on |
 | `_blank-mfe`, `_iframe-fixture` | core | the scaffold and a test fixture |
