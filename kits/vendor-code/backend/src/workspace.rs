@@ -153,7 +153,8 @@ pub trait CompanyWorkspaces: Send + Sync {
 /// [`CompanyWorkspaces`] over the platform's account-management.
 pub struct AmWorkspaces(pub Arc<dyn AccountManagementClient>);
 
-/// A tree with more pages of workspaces than this is not read further.
+/// A tree with more pages of workspaces than this is not read: the listing
+/// fails rather than answer part of it as all.
 const MAX_PAGES: usize = 50;
 
 #[async_trait]
@@ -174,13 +175,15 @@ impl CompanyWorkspaces for AmWorkspaces {
                     .map(|t| (t.id.0, t.name)),
             );
             let Some(next) = page.page_info.next_cursor else {
-                break;
+                return Ok(out);
             };
             let cursor = CursorV1::decode(&next)
                 .map_err(|e| anyhow::anyhow!("an undecodable cursor of workspaces: {e}"))?;
             query = ODataQuery::default().with_cursor(cursor);
         }
-        Ok(out)
+        Err(anyhow::anyhow!(
+            "the organization's workspaces run past {MAX_PAGES} pages; not read further"
+        ))
     }
 
     async fn create(
