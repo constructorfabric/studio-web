@@ -2421,9 +2421,16 @@ gear itself is [`studio-artifact-ingest.md`](studio-artifact-ingest.md).
     and `search`, which the core forwards to the model;
   - `claims::SyncClaims` (whether a tenant's claims want a gear's sync of a
     type), `org::MemberAliases` (members by a provider's login, for the
-    accounts it writes), `access::MirrorSyncSubject`, `inbox::InboxSource`,
+    accounts it writes; under the core's proof of the organization, as the
+    alias resolver is), `access::MirrorSyncSubject`, `inbox::InboxSource`,
     `project::ProjectPathOwner` and the ownership refusal
     (`connectors::NotOwned`), each moved out of the core.
+- **Where a project's artifacts live.** In the model of the organization the
+  project hangs under, whoever syncs or reads them: the gear asks the core's
+  check for its proof that the caller reaches that organization
+  (`reach::reach_organization_of`) and reads and writes as the proof's
+  `acting` (ADR-0079 Amendment 3). The crate keeps no tenant walk of its
+  own.
 - **What stays in the core.** The Git part of a project's status and its
   delivery path (`organizations/git_status.rs`, `delivery_path.rs`): they
   read the artifacts port and answer nothing when the kit is off.

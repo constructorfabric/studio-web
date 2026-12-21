@@ -388,7 +388,8 @@ caller and ids").
 - **The ports, each against its proof.** The organization directory names a tenant at or
   under the one proven, any organization to a vendor organization's subject (a vendor
   picks its company by name, ADR-0086), and a vendor organization to anybody. The alias
-  resolver and the roster answer the proven organization's active members only. An
+  resolver, the member aliases and the roster answer the proven organization's active
+  members only. An
   organization's Git space opens, and a kit's project is created, for the organization's
   own proof or a vendor organization's (a share's versions land in the company,
   ADR-0073 Amendment 4); the vendor flag is a platform administrator's, and the kits'

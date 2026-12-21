@@ -49,7 +49,7 @@ impl StatusSource for GitStatus {
         let open = async {
             let port = hub.get::<dyn OpenPullRequests>().ok()?;
             let open = port.open_pulls(ctx, &scope).await.ok()?;
-            let names = account_names(hub, ctx.subject_tenant_id(), &open).await;
+            let names = account_names(hub, ctx, &open).await;
             Some(named_pulls(&open, &names))
         };
         let (build, pulls) = tokio::join!(runs, open);
@@ -85,7 +85,11 @@ pub fn named_pulls(open: &[OpenPull], names: &BTreeMap<String, String>) -> Vec<P
 /// The names of the organization's people behind the logins the pull
 /// requests wait on, keyed by the login lowercased, read the way the
 /// organization overview reads them (confirmed accounts of active members).
-async fn account_names(hub: &ClientHub, org: Uuid, open: &[OpenPull]) -> BTreeMap<String, String> {
+async fn account_names(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    open: &[OpenPull],
+) -> BTreeMap<String, String> {
     use studio_kit_ports::org::MemberAliases;
     let mut out = BTreeMap::new();
     let logins: Vec<String> = open
@@ -102,10 +106,19 @@ async fn account_names(hub: &ClientHub, org: Uuid, open: &[OpenPull]) -> BTreeMa
     ) else {
         return out;
     };
+    // The organization the status is read in: the caller's own context, which
+    // the core vouches for as it stands.
+    let Ok(org) = studio_kit_ports::reach::Reached::vouch(
+        crate::org_scope::voucher(),
+        ctx,
+        ctx.subject_tenant_id(),
+    ) else {
+        return out;
+    };
     let found = futures_util::future::join_all(
         ACCOUNT_KINDS
             .iter()
-            .map(|kind| directory.members_by_alias(org, kind, &logins)),
+            .map(|kind| directory.members_by_alias(&org, kind, &logins)),
     )
     .await;
     for found in found.into_iter().filter_map(Result::ok) {

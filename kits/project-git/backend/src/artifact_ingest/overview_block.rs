@@ -182,6 +182,7 @@ impl BlockSource for DeliveryBlock {
         }
         let accounts = accounts(
             hub,
+            ctx,
             scope.at.organization,
             pulls.as_deref().unwrap_or_default(),
         )
@@ -201,8 +202,14 @@ fn stuck_by_project(pulls: &[OpenPull]) -> BTreeMap<String, u32> {
 }
 
 /// The pull requests' accounts that are the organization's people, by
-/// lowercased login.
-async fn accounts(hub: &ClientHub, org: Uuid, pulls: &[OpenPull]) -> BTreeMap<String, Member> {
+/// lowercased login: asked under the core's proof that the caller reaches
+/// the organization, so the directory answers its members only.
+async fn accounts(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    org: Uuid,
+    pulls: &[OpenPull],
+) -> BTreeMap<String, Member> {
     let mut out = BTreeMap::new();
     let Ok(directory) = hub.get_scoped::<dyn MemberAliases>(&ClientScope::gts_id(
         studio_kit_ports::org::IDENTITY_INSTANCE_ID,
@@ -219,12 +226,15 @@ async fn accounts(hub: &ClientHub, org: Uuid, pulls: &[OpenPull]) -> BTreeMap<St
     if logins.is_empty() {
         return out;
     }
+    let Ok(reached) = studio_kit_ports::reach::reach(hub, ctx, org).await else {
+        return out;
+    };
     // One lookup per kind, asked together; merged in the kinds' order, so a
     // login known under both is still the first kind's.
     let found = futures_util::future::join_all(
         ACCOUNT_KINDS
             .iter()
-            .map(|kind| directory.members_by_alias(org, kind, &logins)),
+            .map(|kind| directory.members_by_alias(&reached, kind, &logins)),
     )
     .await;
     for found in found.into_iter().filter_map(Result::ok) {

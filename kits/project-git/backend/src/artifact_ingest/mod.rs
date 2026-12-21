@@ -511,14 +511,9 @@ impl RestApiCapability for StudioArtifactIngestGear {
                 .with_source_languages(self.source_languages.get().cloned().flatten())
                 // A project's artifacts live in its organization's model,
                 // whoever syncs or reads them (a platform administrator's
-                // home is the root). Without account-management they stay in
-                // the caller's tenant, as before.
-                .with_orgs(
-                    ctx.client_hub()
-                        .get::<dyn account_management_sdk::AccountManagementClient>()
-                        .ok()
-                        .map(|am| Arc::new(crate::org_scope::ScopeOrgs::new(am))),
-                ),
+                // home is the root): acted in on the core's proof that the
+                // caller reaches it, asked of the core's check on the hub.
+                .with_orgs(Some(ctx.client_hub())),
             ))
         };
 

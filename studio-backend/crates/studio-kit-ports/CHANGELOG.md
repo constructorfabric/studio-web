@@ -51,7 +51,9 @@ id to a port.
   (`confirmed_owners`, `confirmed_identities`) and `OrganizationRoster`
   (`active_members`, `display_names`) take a `Reached` in place of an
   organization and answer the active members of its organization only; the
-  core keeps its own unbounded reads.
+  core keeps its own unbounded reads. `MemberAliases::members_by_alias`
+  (new in this release, below) is bounded the same way: it takes a
+  `Reached` and names the active members of its organization only.
 - `git`: `GitSpaces::space_of` and `open_space` take a `Reached`: the
   organization's own proof, or a vendor organization's.
   `ProjectRemotes::in_org_of` is removed.
@@ -291,6 +293,40 @@ studio-spec-mapping gear, #1201), all additions:
   `inferred_capabilities` and `declared_requirements`), the two functions the
   documents gear calls through it, answering nothing without a reader, and
   `InferredCapability`, the shape the documents gear keeps in its index.
+
+New ports for the Project Git kit's crate (`project-git-kit`, the
+studio-artifact-ingest gear moved out of the core, #1201), all additions.
+The crate now also depends on `futures-util` and `gts`:
+
+- `git_host::SourceHosts`: every source host's driver this build links
+  (`drivers`), whether a connection or a token's connection is the
+  caller's to use (`ensure_owned`, `ensure_secret_owned`), whether it reads
+  with the platform's token (`platform_auth`), and a connection opened as
+  the caller (`open`); filled by the core's studio-connector.
+  `GitHostDriver` gains the listing methods the sync reads (comments,
+  commits, workflows, releases, review threads, a page of issues), provided
+  with the defaults the core's driver had, and the `Remote*` records move
+  in.
+- `sources`: a project's source record as its config lists it, moved from
+  the core's `project_sources`, and `SourceConnections` (the sources
+  resolved to their connections, one connection by id, read as the caller;
+  filled by studio-organizations).
+- `checkout`, `git_checkout` and `references`: a project's checkout on this
+  server, the working copy it reads and the one resolver of references,
+  moved from the core's `project_checkout` and
+  `connectors::{clone, references}`.
+- `artifacts` (what the sync answers other gears, moved from its
+  `port.rs`), `rollups` (moved from studio-organizations), `synced` (the
+  repository-synced event) and `documents` (the path rules a sync and
+  studio-documents share).
+- `objects`: `OrgObjects::read_access` with `ObjectAccess` and
+  `ObjectAccessDenied`, `check_put`, `link_objects`, `aggregate`,
+  `relations` and `search`, provided; `as_gear`, moved from the core's
+  `domain_model::port`.
+- `claims::SyncClaims`, `org::MemberAliases` and `AttributedMember`,
+  `access::MirrorSyncSubject`, `inbox::InboxSource`,
+  `project::ProjectPathOwner`, `connectors::NotOwned`, and
+  `overview::{STUCK_DAYS, median}`, moved from the core.
 
 ## [0.2.0]
 

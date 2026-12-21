@@ -39,11 +39,21 @@ pub mod sources;
 
 mod graph_error; // a graph-storage refusal, said in words
 mod idempotency; // the `Idempotency-Key` header, as the routes document it
-mod org_scope; // the organization a project's records live in
 mod pg_text; // text PostgreSQL takes: no NUL
 mod plural; // "1 file", "2 files"
 #[cfg(all(test, feature = "test-support"))]
 mod test_pg; // a throwaway PostgreSQL for the index tests
+
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
 
 // The kit this gear belongs to, and the API domain it serves: which kits
 // start is the deployment's choice (ADR-0079 §5), and the core lists no

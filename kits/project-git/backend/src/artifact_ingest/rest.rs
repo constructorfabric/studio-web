@@ -1712,8 +1712,6 @@ pub struct WaitingPullRequestListDto {
     pub members_known: bool,
 }
 
-use crate::org_scope::organization_of;
-
 /// GET /studio-artifact-ingest/v1/open-pull-requests — who they wait on.
 async fn open_pull_requests(
     Extension(ctx): Extension<SecurityContext>,
@@ -1816,13 +1814,13 @@ async fn open_pull_requests(
             studio_kit_ports::org::IDENTITY_INSTANCE_ID,
         ))
         .ok();
-    let am = ingest
-        .hub
-        .get::<dyn account_management_sdk::AccountManagementClient>()
-        .ok();
-    let org = match (am, Uuid::parse_str(scope)) {
-        (Some(am), Ok(id)) => organization_of(am.as_ref(), &ctx, id).await,
-        _ => None,
+    // The organization the scope hangs under, as the core's proof that the
+    // caller reaches it: the directory answers its members only.
+    let org = match Uuid::parse_str(scope) {
+        Ok(id) => studio_kit_ports::reach::reach_organization_of(&ingest.hub, &ctx, id)
+            .await
+            .ok(),
+        Err(_) => None,
     };
     let mut members: BTreeMap<(String, String), studio_kit_ports::org::AttributedMember> =
         BTreeMap::new();
@@ -1831,7 +1829,7 @@ async fn open_pull_requests(
         members_known = true;
         for (provider, logins) in &accounts {
             let logins: Vec<String> = logins.iter().cloned().collect();
-            match directory.members_by_alias(org, provider, &logins).await {
+            match directory.members_by_alias(&org, provider, &logins).await {
                 Ok(found) => {
                     for (login, member) in found {
                         members.insert((provider.clone(), login), member);

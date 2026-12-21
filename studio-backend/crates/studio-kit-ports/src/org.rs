@@ -316,18 +316,20 @@ pub struct AttributedMember {
 /// `bob-gh`: the login a pull request names, read as a member. Narrower than
 /// the members screen on purpose — no address, no role, and only accounts
 /// whose attribution is CONFIRMED (ADR-0012); a claim or a guess names nobody.
-/// An account that belongs to somebody outside `org_id`, or to a suspended
-/// member, is absent, which a caller reads as "not one of ours".
+/// An account that belongs to somebody outside the organization, or to a
+/// suspended member, is absent, which a caller reads as "not one of ours".
 ///
-/// The consumer is expected to have reached `org_id` through its caller's
-/// tenant scope before asking, as [`OrganizationRoster`]'s does.
+/// Bounded by a proof, as [`AliasResolver`] and [`OrganizationRoster`] are:
+/// the organization is `reached`'s ([`Reached::tenant`]), one the caller was
+/// shown to reach, never one a gear names.
 #[async_trait::async_trait]
 pub trait MemberAliases: Send + Sync + 'static {
-    /// Active members of `org_id` owning `external_ids` of `kind` (a provider
-    /// key such as `github`), keyed by the identifier lowercased.
+    /// Active members of `reached`'s organization owning `external_ids` of
+    /// `kind` (a provider key such as `github`), keyed by the identifier
+    /// lowercased.
     async fn members_by_alias(
         &self,
-        org_id: uuid::Uuid,
+        reached: &Reached,
         kind: &str,
         external_ids: &[String],
     ) -> anyhow::Result<std::collections::BTreeMap<String, AttributedMember>>;

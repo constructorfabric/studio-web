@@ -827,12 +827,13 @@ pub use studio_kit_ports::org::{AttributedMember, MemberAliases};
 impl MemberAliases for IdentityService {
     async fn members_by_alias(
         &self,
-        org_id: uuid::Uuid,
+        reached: &studio_kit_ports::reach::Reached,
         kind: &str,
         external_ids: &[String],
     ) -> anyhow::Result<BTreeMap<String, AttributedMember>> {
         let owners = self.confirmed_alias_owners(kind, external_ids).await?;
-        let org = org_id.to_string();
+        // The organization the proof reached, and nobody else's people.
+        let org = reached.tenant().to_string();
         // One membership and one profile read per PERSON, not per account: a
         // person with three logins on the provider is asked about once.
         let mut people: BTreeMap<String, Option<AttributedMember>> = BTreeMap::new();

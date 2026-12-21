@@ -494,9 +494,10 @@ pub struct IngestService {
     /// (`source_languages`). `None` without the gear's database.
     source_languages: Option<Arc<super::source_languages::SourceLanguagesStore>>,
     /// Where a project's artifacts live: its organization's model, whoever
-    /// asks ([`Self::org_ctx`]). `None` (no account-management) keeps every
-    /// read and write in the caller's tenant, as before.
-    orgs: Option<Arc<crate::org_scope::ScopeOrgs>>,
+    /// asks ([`Self::org_ctx`]), as the core's proof that the caller reaches
+    /// it carries it (`studio_kit_ports::reach`, read off this hub). `None`
+    /// keeps every read and write in the caller's tenant, as before.
+    reach: Option<Arc<toolkit::client_hub::ClientHub>>,
 }
 
 /// This gear, as the kits' claims name it.
@@ -571,15 +572,15 @@ impl IngestService {
             kits: None,
             clone_outcomes: None,
             source_languages: None,
-            orgs: None,
+            reach: None,
         }
     }
 
     /// Read and write each project's artifacts in its organization's model
     /// (see [`Self::org_ctx`]).
     #[must_use]
-    pub fn with_orgs(mut self, orgs: Option<Arc<crate::org_scope::ScopeOrgs>>) -> Self {
-        self.orgs = orgs;
+    pub fn with_orgs(mut self, hub: Option<Arc<toolkit::client_hub::ClientHub>>) -> Self {
+        self.reach = hub;
         self
     }
 
@@ -593,23 +594,27 @@ impl IngestService {
     /// into the organization and marked the root's copies deleted, and every
     /// read in the root then found deleted copies or nothing (2026-11-24).
     ///
-    /// The caller must reach `scope` (read as the caller); only the storage
-    /// scope changes, the subject stays for `requested_by` and `recorded_by`.
-    /// A scope that is not a tenant id (`unscoped`), or a deployment without
-    /// account-management, stays in the caller's tenant.
+    /// The caller must reach `scope`: the core reads it as the caller and
+    /// makes its proof for the organization above it
+    /// (`studio_kit_ports::reach::reach_organization_of`), which carries the
+    /// caller acting there. Only the storage scope changes, the subject stays
+    /// for `requested_by` and `recorded_by`. A scope that is not a tenant id
+    /// (`unscoped`), or a service built without the hub, stays in the
+    /// caller's tenant.
     pub async fn org_ctx(
         &self,
         ctx: &SecurityContext,
         scope: Option<&str>,
     ) -> anyhow::Result<SecurityContext> {
-        let (Some(orgs), Some(scope)) = (
-            self.orgs.as_ref(),
+        let (Some(hub), Some(scope)) = (
+            self.reach.as_ref(),
             scope.and_then(|s| Uuid::parse_str(s.trim()).ok()),
         ) else {
             return Ok(ctx.clone());
         };
-        orgs.acting_for(ctx, scope)
+        studio_kit_ports::reach::reach_organization_of(hub, ctx, scope)
             .await
+            .map(|reached| reached.acting().clone())
             .map_err(|e| anyhow!("the artifacts of {scope} cannot be reached: {e}"))
     }
 

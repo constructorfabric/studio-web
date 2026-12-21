@@ -20,25 +20,16 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use ::gts::GtsTypeId;
-use account_management_sdk::{
-    AccountManagementClient, CreateTenantRequest, IdpNewUser, IdpServiceAccountCredentials,
-    IdpServiceAccountSummary, IdpUser, IdpUserPatch, ListUsersQuery, MetadataEntry, Tenant,
-    TenantId, TenantStatus, UpdateTenantRequest, UpsertMetadataRequest,
-};
 use async_trait::async_trait;
 use credstore_sdk::{
     CredStoreClientV1, CredStoreError, GetSecretResponse, SecretRef, SecretValue, SharingMode,
     WriteOptions, WritePrecondition,
 };
 use sea_orm::EntityTrait;
-use time::OffsetDateTime;
-use toolkit_canonical_errors::CanonicalError;
 use toolkit_db::migration_runner::run_migrations_for_testing;
 use toolkit_db::sea_orm_migration::MigratorTrait;
 use toolkit_db::secure::SecureEntityExt;
 use toolkit_db::{ConnectOpts, DBProvider, Db, connect_db};
-use toolkit_odata::{ODataQuery, Page, PageInfo};
 use toolkit_security::{AccessScope, SecurityContext};
 use uuid::Uuid;
 
@@ -50,15 +41,15 @@ use crate::artifact_ingest::graph::{
 use crate::artifact_ingest::gts;
 use crate::artifact_ingest::index::{ArtifactIndex, IndexedGraphStore};
 use crate::artifact_ingest::migrations::Migrator;
-use crate::org_scope::ORGANIZATION_TENANT_TYPE;
-use crate::org_scope::ScopeOrgs;
 use studio_kit_ports::connectors::{
     ConnectionAuth, ConnectorCategory, DriverIdentity, ProviderDriver,
 };
 use studio_kit_ports::git_host::{
     GitHostDriver, RemoteFile, RemoteFileList, RemoteIssue, RemotePullRequest,
 };
+use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach};
 use studio_kit_ports::tasks::SyncReporter;
+use toolkit::client_hub::ClientHub;
 
 const ROOT: Uuid = Uuid::from_u128(1);
 const ORG: Uuid = Uuid::from_u128(0x0a);
@@ -90,23 +81,6 @@ fn stranger() -> SecurityContext {
     caller(OTHER_ORG, 0x57)
 }
 
-fn tenant(id: Uuid, parent: Option<Uuid>, tenant_type: &str) -> Tenant {
-    let now = OffsetDateTime::now_utc();
-    Tenant {
-        id: TenantId(id),
-        name: format!("t-{id}"),
-        status: TenantStatus::Active,
-        tenant_type: Some(tenant_type.to_owned()),
-        parent_id: parent.map(TenantId),
-        self_managed: false,
-        depth: 1,
-        child_count: 0,
-        created_at: now,
-        updated_at: now,
-        deleted_at: None,
-    }
-}
-
 /// root → organization → workspace → project; another organization beside
 /// it. A caller reads a tenant at or below its home, as account-management
 /// answers.
@@ -134,175 +108,37 @@ impl Tree {
     }
 }
 
+/// The core's check over the same tree: a caller reaches a tenant at or
+/// below its home, and the organization of a scope is the tenant under the
+/// root it hangs from (`org_scope::CoreReach`).
 #[async_trait]
-impl AccountManagementClient for Tree {
-    async fn create_tenant(
-        &self,
-        _: &SecurityContext,
-        _: CreateTenantRequest,
-    ) -> Result<Tenant, CanonicalError> {
-        unimplemented!()
-    }
-    async fn get_tenant(&self, ctx: &SecurityContext, id: Uuid) -> Result<Tenant, CanonicalError> {
-        if !Self::under(ctx.subject_tenant_id(), id) {
-            return Err(CanonicalError::internal("no such tenant").create());
+impl TenantReach for Tree {
+    async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+        if !Self::under(ctx.subject_tenant_id(), tenant) {
+            return Err(NotReached::Refused(tenant));
         }
-        Ok(match id {
-            ROOT => tenant(ROOT, None, "platform"),
-            ORG | OTHER_ORG => tenant(id, Some(ROOT), ORGANIZATION_TENANT_TYPE),
-            WS => tenant(WS, Some(ORG), "workspace"),
-            PROJECT => tenant(PROJECT, Some(WS), "project"),
-            _ => return Err(CanonicalError::internal("no such tenant").create()),
-        })
+        Reached::vouch(crate::test_voucher(), ctx, tenant)
+            .map_err(|e| NotReached::Unavailable(e.to_string()))
     }
-    async fn list_children(
+
+    async fn reach_organization_of(
         &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: &ODataQuery,
-    ) -> Result<Page<Tenant>, CanonicalError> {
-        Ok(Page::new(
-            Vec::new(),
-            PageInfo {
-                next_cursor: None,
-                prev_cursor: None,
-                limit: 200,
-            },
-        ))
+        ctx: &SecurityContext,
+        scope: Uuid,
+    ) -> Result<Reached, NotReached> {
+        if !Self::under(ctx.subject_tenant_id(), scope) {
+            return Err(NotReached::Refused(scope));
+        }
+        let mut org = scope;
+        while let Some(parent) = Self::parent(org).filter(|p| *p != ROOT) {
+            org = parent;
+        }
+        Reached::vouch(crate::test_voucher(), ctx, org)
+            .map_err(|e| NotReached::Unavailable(e.to_string()))
     }
-    async fn update_tenant(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: UpdateTenantRequest,
-    ) -> Result<Tenant, CanonicalError> {
-        unimplemented!()
-    }
-    async fn suspend_tenant(&self, _: &SecurityContext, _: Uuid) -> Result<Tenant, CanonicalError> {
-        unimplemented!()
-    }
-    async fn unsuspend_tenant(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-    ) -> Result<Tenant, CanonicalError> {
-        unimplemented!()
-    }
-    async fn delete_tenant(&self, _: &SecurityContext, _: Uuid) -> Result<Tenant, CanonicalError> {
-        unimplemented!()
-    }
-    async fn create_user(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: IdpNewUser,
-    ) -> Result<IdpUser, CanonicalError> {
-        unimplemented!()
-    }
-    async fn get_user(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: Uuid,
-    ) -> Result<IdpUser, CanonicalError> {
-        unimplemented!()
-    }
-    async fn list_users(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: ListUsersQuery,
-    ) -> Result<Page<IdpUser>, CanonicalError> {
-        unimplemented!()
-    }
-    async fn delete_user(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: Uuid,
-    ) -> Result<(), CanonicalError> {
-        unimplemented!()
-    }
-    async fn update_user(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: Uuid,
-        _: IdpUserPatch,
-    ) -> Result<IdpUser, CanonicalError> {
-        unimplemented!()
-    }
-    async fn create_service_account(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: String,
-        _: Vec<String>,
-    ) -> Result<IdpServiceAccountCredentials, CanonicalError> {
-        unimplemented!()
-    }
-    async fn list_service_accounts(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-    ) -> Result<Vec<IdpServiceAccountSummary>, CanonicalError> {
-        unimplemented!()
-    }
-    async fn rotate_service_account_secret(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: &str,
-    ) -> Result<IdpServiceAccountCredentials, CanonicalError> {
-        unimplemented!()
-    }
-    async fn revoke_service_account(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: &str,
-    ) -> Result<(), CanonicalError> {
-        unimplemented!()
-    }
-    async fn get_metadata(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: GtsTypeId,
-    ) -> Result<MetadataEntry, CanonicalError> {
-        Err(CanonicalError::internal("no metadata here").create())
-    }
-    async fn resolve_metadata(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: GtsTypeId,
-    ) -> Result<Option<MetadataEntry>, CanonicalError> {
-        Ok(None)
-    }
-    async fn list_metadata(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: &ODataQuery,
-    ) -> Result<Page<MetadataEntry>, CanonicalError> {
-        unimplemented!()
-    }
-    async fn upsert_metadata(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: UpsertMetadataRequest,
-    ) -> Result<MetadataEntry, CanonicalError> {
-        unimplemented!()
-    }
-    async fn delete_metadata(
-        &self,
-        _: &SecurityContext,
-        _: Uuid,
-        _: GtsTypeId,
-    ) -> Result<(), CanonicalError> {
-        unimplemented!()
+
+    async fn reach_for_run(&self, _: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+        Err(NotReached::Refused(tenant))
     }
 }
 
@@ -522,6 +358,13 @@ async fn issue_row_in(db: &Db, tenant: Uuid) -> bool {
     false
 }
 
+/// A hub with the core's check on it, as the backend has it.
+fn reach_hub() -> Arc<ClientHub> {
+    let hub = Arc::new(ClientHub::new());
+    hub.register::<dyn TenantReach>(Arc::new(Tree));
+    hub
+}
+
 async fn service(db: &Db) -> (IngestService, Arc<ByTenant>) {
     let graph = Arc::new(ByTenant::default());
     let index = Arc::new(ArtifactIndex::new(db.clone()));
@@ -535,7 +378,7 @@ async fn service(db: &Db) -> (IngestService, Arc<ByTenant>) {
         None,
         None,
     )
-    .with_orgs(Some(Arc::new(ScopeOrgs::new(Arc::new(Tree)))));
+    .with_orgs(Some(reach_hub()));
     (svc, graph)
 }
 

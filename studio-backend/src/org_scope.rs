@@ -107,8 +107,6 @@ pub enum ScopeError {
     NotReached(Uuid),
     /// The scope was read, a tenant above it was not: try again later.
     Unresolved(Uuid, String),
-    /// The organization's context could not be built.
-    Context(String),
 }
 
 impl std::fmt::Display for ScopeError {
@@ -123,7 +121,6 @@ impl std::fmt::Display for ScopeError {
             Self::Unresolved(scope, why) => {
                 write!(f, "the organization of {scope} could not be read: {why}")
             }
-            Self::Context(why) => write!(f, "cannot act in the organization: {why}"),
         }
     }
 }
@@ -251,20 +248,6 @@ impl ScopeOrgs {
             o.insert(scope, org);
         }
         Ok(org)
-    }
-
-    /// The caller acting in the organization `scope` hangs under: where the
-    /// scope's records are read and written. The caller's own context for a
-    /// scope under no organization, as before.
-    pub async fn acting_for(
-        &self,
-        ctx: &SecurityContext,
-        scope: Uuid,
-    ) -> Result<SecurityContext, ScopeError> {
-        match self.organization(ctx, scope).await? {
-            None => Ok(ctx.clone()),
-            Some(org) => acting_in_org(ctx, org).map_err(|e| ScopeError::Context(e.to_string())),
-        }
     }
 }
 
