@@ -65,7 +65,7 @@ when the heartbeats stop.
 | ADR ID | Decision Summary |
 |--------|------------------|
 | `cpt-studio-adr-theia-sessions` | Per-workspace Theia IDE sessions in containers, Docker first, Kubernetes behind the same contract (ADR-0003). |
-| `cpt-studio-adr-vm-sessions` | Proposed: a third driver, `openstack`, runs a session in a virtual machine on OpenStack behind the same contract (ADR-0096, [design](vm-sessions.md)). |
+| `cpt-studio-adr-vm-sessions` | Proposed: two more drivers, `openstack` and `kubevirt`, run a session in a virtual machine behind the same contract (ADR-0096, [design](vm-sessions.md)). |
 | `cpt-studio-adr-theia-backend-bridge` | The session carries a per-session S2S token for the backend bridge (ADR-0022). |
 | `cpt-studio-adr-a-desktop-session-keeps-the-secrets-on-the-server` | A desktop session is a lease, keyed by workspace, member and device (ADR-0027 §4). |
 | `cpt-studio-adr-a-shared-session-is-many-people-each-as-themselves` | Nothing personal in the container's environment (ADR-0030, proposed). |
