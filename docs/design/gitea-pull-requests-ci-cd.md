@@ -53,18 +53,22 @@ explicitly. Map GitLab merge requests to the same contract.
 
 Show pending, failed and missing checks separately. Link to the host for
 inline review. Agents may open, comment and review within their rights.
-The server denies Studio merges by default. Project administrators use
-`pull_request_policy` and `pull_request_policy_set` to inspect and set
-`merge_through_studio`. A personal bearer token has the same authority
-through MCP and the portal. Wait for a distinct authenticated agent
-identity before adding a separate agent flag. Recheck the head and use the
+Read `pull_request_policy` for all three scopes. Administrators replace a
+scope with `pull_request_policy_set` using `scope` and a `rules` array.
+Each rule has a principal, an allow or deny effect and optional conditions.
+For example, `{"principal":"person","effect":"allow","conditions":{"target_branches":["release/*"],"min_approvals":2,"checks_green":true,"author_is_not_merger":true}}`.
+A matching deny at any scope wins. Missing evidence or unknown conditions
+fail closed. Only authenticated personal callers can match today. For one
+release the `merge_through_studio` and `agents_may_merge` aliases toggle
+unconditional project grants for person and studio-agent respectively.
+Recheck the head and use the
 host's conditional merge without an administrator override. Return the
 host's refusal. Record the actor, revision, style and result.
 
 ## C. Event delivery
 
 The image in `deploy/glasshouse/gitea/gitea.yaml` pins 28.4.0-rootless.
-The kit has no separate image pin. Compare the [webhook guide](https://docs.gitea.com/usage/repository/webhooks/)
+The kit requires the same version and all six event families. Compare the [webhook guide](https://docs.gitea.com/usage/repository/webhooks/)
 with the [28.4.0 event definitions](https://github.com/go-gitea/gitea/blob/v28.4.0/modules/webhook/type.go).
 
 | Family available in 28.4.0 | Work to wake |

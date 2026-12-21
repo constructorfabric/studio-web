@@ -1,4 +1,5 @@
 //! Scope every operation to a registered project source.
+mod policy;
 use super::*;
 use serde_json::{Value, json};
 use studio_kit_ports::org::{IDENTITY_INSTANCE_ID, OrgAuthority};
@@ -19,12 +20,18 @@ pub struct StudioPullInput {
     pub event: Option<String>,
     pub body: Option<String>,
     pub merge_through_studio: Option<bool>,
+    pub agents_may_merge: Option<bool>,
+    pub scope: Option<String>,
+    pub rules: Option<Value>,
 }
 #[derive(Debug)]
 #[toolkit_macros::api_dto(response)]
 pub struct StudioPullAnswer {
     pub merge_through_studio: bool,
     pub can_manage: bool,
+    pub agents_may_merge: bool,
+    pub effective_rules: Value,
+    pub refusal: Option<String>,
     pub result: Value,
 }
 
@@ -68,27 +75,92 @@ async fn execute(
             Ok(auth) => auth.may_dispose(ctx, org.tenant()).await,
             Err(_) => false,
         };
-    // Keep the administrative grant outside the member-editable project config.
-    let key = format!("studio-merge-through-{project}");
-    if op == "policy_set" {
-        if !can_manage {
-            return Err(denied());
+    let mut policy = Vec::new();
+    for (scope, key) in [
+        ("platform", "studio-merge-platform".to_owned()),
+        ("organization", format!("studio-merge-org-{}", org.tenant())),
+        ("project", format!("studio-merge-through-{project}")),
+    ] {
+        let stored = svc.platform_secret(&key).await.map_err(failure)?;
+        let mut rules = policy::read(
+            serde_json::from_str(stored.as_deref().unwrap_or("[]")).map_err(|_| denied())?,
+        )
+        .map_err(|_| denied())?;
+        if op == "policy_set" && input.scope.as_deref().unwrap_or("project") == scope {
+            let permitted = if scope == "platform" {
+                match hub.get_scoped::<dyn crate::user_profile::OrganizationReader>(
+                    &ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
+                ) {
+                    Ok(reader) => reader
+                        .is_platform_admin(&ctx.subject_id().to_string())
+                        .await
+                        .unwrap_or(false),
+                    Err(_) => false,
+                }
+            } else {
+                can_manage
+            };
+            if !permitted {
+                return Err(denied());
+            }
+            match (
+                &input.rules,
+                input.merge_through_studio,
+                input.agents_may_merge,
+            ) {
+                (Some(v), None, None) if v.is_array() => {
+                    rules = policy::read(v.clone()).map_err(|_| invalid())?
+                }
+                (None, a, b) if a.is_some() || b.is_some() => {
+                    if let Some(on) = a {
+                        policy::preset(&mut rules, "person", on)
+                    }
+                    if let Some(on) = b {
+                        policy::preset(&mut rules, "studio-agent", on)
+                    }
+                }
+                _ => return Err(invalid()),
+            }
+            svc.keep_platform_secret(&key, &serde_json::to_string(&rules).map_err(|_| invalid())?)
+                .await
+                .map_err(failure)?;
         }
-        let enabled = input.merge_through_studio.ok_or_else(invalid)?;
-        svc.keep_platform_secret(&key, if enabled { "true" } else { "false" })
-            .await
-            .map_err(failure)?;
+        policy.push((scope, rules));
     }
-    let enabled = svc.platform_secret(&key).await.map_err(failure)?.as_deref() == Some("true");
-    let answer = |result| {
+    if op == "policy_set"
+        && !policy
+            .iter()
+            .any(|(s, _)| *s == input.scope.as_deref().unwrap_or("project"))
+    {
+        return Err(invalid());
+    }
+    let preset = |kind: &str| {
+        policy::evaluate(
+            &policy,
+            kind,
+            &studio_kit_ports::merge_policy::MergeFacts {
+                pull: &Value::Null,
+                merger: None,
+            },
+        )
+        .is_ok()
+    };
+    let answer = |result, refusal: Option<String>| {
         Ok(Json(StudioPullAnswer {
-            merge_through_studio: enabled,
+            merge_through_studio: if op == "get" {
+                refusal.is_none()
+            } else {
+                preset("person")
+            },
+            agents_may_merge: preset("studio-agent"),
+            effective_rules: policy::describe(&policy),
+            refusal,
             can_manage,
             result,
         }))
     };
     if matches!(op, "policy" | "policy_set") {
-        return answer(Value::Null);
+        return answer(Value::Null, None);
     }
     if op == "list" {
         let sources = crate::project_sources::read(svc.account_management().as_ref(), ctx, project)
@@ -128,7 +200,10 @@ async fn execute(
                 items.push(json!({"source":src.dir,"provider":driver.provider(),"number":row.number,"title":row.title,"state":row.state,"author":row.author,"updated":row.updated_at,"reviewers":row.requested_reviewers,"checks":checks,"url":row.url,"sha":row.head_sha}));
             }
         }
-        return answer(json!({"items":items,"unavailable":failed,"sources":repositories}));
+        return answer(
+            json!({"items":items,"unavailable":failed,"sources":repositories}),
+            None,
+        );
     }
     let source = input.source.as_deref().ok_or_else(invalid)?;
     let n = input.number.filter(|n| *n > 0).ok_or_else(invalid)?;
@@ -150,34 +225,46 @@ async fn execute(
         .map_err(failure)?;
     let sha = detail["sha"].as_str().ok_or_else(invalid)?.to_owned();
     detail["provider"] = json!(driver.provider());
-    if op == "merge" && !enabled {
-        return Err(StudioConnectorError::failed_precondition()
-            .with_precondition_violation(
-                source.to_string(),
-                format!(
-                    "Merge on the host: {}",
-                    detail["url"].as_str().unwrap_or_default()
-                ),
-                "MERGE_THROUGH_STUDIO_DISABLED",
-            )
-            .create());
-    }
     if matches!(op, "review" | "merge") && input.sha.as_deref() != Some(&sha) {
         return Err(failure(anyhow::anyhow!(
             "The head changed. Refresh before continuing."
         )));
     }
-    match op {
-        "get" => {
-            detail["checks"] = host
-                .commit_statuses(&auth, repo, &sha)
-                .await
-                .map_err(failure)?;
-            detail["discussion"] = host
-                .pull_request_reviews(&auth, repo, n)
-                .await
-                .map_err(failure)?;
+    if matches!(op, "get" | "merge") {
+        detail["checks"] = host
+            .commit_statuses(&auth, repo, &sha)
+            .await
+            .map_err(failure)?;
+        detail["discussion"] = host
+            .pull_request_reviews(&auth, repo, n)
+            .await
+            .map_err(failure)?;
+        let account = driver.test(&auth).await.ok().map(|id| id.account);
+        let decision = policy::evaluate(
+            &policy,
+            "person",
+            &studio_kit_ports::merge_policy::MergeFacts {
+                pull: &detail,
+                merger: account.as_deref(),
+            },
+        );
+        if op == "get" {
+            return answer(detail, decision.err());
         }
+        if let Err(reason) = decision {
+            return Err(StudioConnectorError::failed_precondition()
+                .with_precondition_violation(
+                    source.to_string(),
+                    format!(
+                        "{reason}. Merge on the host: {}",
+                        detail["url"].as_str().unwrap_or_default()
+                    ),
+                    "MERGE_THROUGH_STUDIO_DISABLED",
+                )
+                .create());
+        }
+    }
+    match op {
         "diff" => {
             detail["diff"] = host
                 .pull_request_diff(&auth, repo, n)
@@ -221,7 +308,7 @@ async fn execute(
             .map_err(failure)?,
         _ => return Err(invalid()),
     }
-    answer(detail)
+    answer(detail, None)
 }
 async fn pull_request_list(
     Extension(ctx): Extension<SecurityContext>,

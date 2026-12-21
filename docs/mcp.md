@@ -205,7 +205,7 @@ without the portal; each step is the REST route the portal calls for it.
 | | `pull_request_comment` | Add a pull request discussion comment. |
 | | `pull_request_merge` | Merge the expected head when project policy and host protection allow it. |
 | | `pull_request_policy` | Read the project merge policy and whether the caller may change it. |
-| | `pull_request_policy_set` | Allow or disable merging through Studio for this project. |
+| | `pull_request_policy_set` | Replace scoped merge rules (principal, effect, conditions) or change a legacy preset. |
 | | `project_connections` | the connections the project can read through |
 | | `connection_repositories` | the repositories one connection reaches |
 | | `connection_providers` | the providers a connection can be made to, and whether each signs in (`sign_in`) or takes a pasted credential (`pasted_key`) |

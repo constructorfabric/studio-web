@@ -15,6 +15,8 @@ kit pins too.
 
 ## [0.3.0] - not yet tagged
 
+- Added `merge_policy` inventory entries for principal kinds and independent merge conditions (ADR-0097).
+
 This release raises the minor. A port that acts in a tenant as Studio takes
 the core's proof that the request's subject reaches that tenant instead of
 a bare id (below, first), and every kit that calls one adapts.

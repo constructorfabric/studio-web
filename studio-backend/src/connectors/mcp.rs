@@ -114,11 +114,11 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "pull_request_policy_set",
-            description: "Allow or disable merging through Studio for this project.",
+            description: "Replace scoped merge rules (principal, effect, conditions) or change a legacy preset.",
             input_schema: || {
                 object(
-                    json!({"project_id":{"type":"string","format":"uuid"},"merge_through_studio":{"type":"boolean"}}),
-                    &["project_id", "merge_through_studio"],
+                    json!({"project_id":{"type":"string","format":"uuid"},"merge_through_studio":{"type":"boolean"},"agents_may_merge":{"type":"boolean"},"scope":{"type":"string","enum":["platform","organization","project"]},"rules":{"type":"array","items":{"type":"object","required":["principal","effect"],"properties":{"principal":{"type":"string"},"effect":{"enum":["allow","deny"]},"conditions":{"type":"object"}}}}}),
+                    &["project_id"],
                 )
             },
             effect: Effect::Write,

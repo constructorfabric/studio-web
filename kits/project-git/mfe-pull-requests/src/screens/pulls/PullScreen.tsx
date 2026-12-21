@@ -29,9 +29,21 @@ function Table({ rows }: { rows: Pull[] }) {
   const columns = useMemo<DataGridTableColumn<Pull & { id: string }>[]>(
     () => [
       { id: 'title', label: t('title'), component: Name },
-      { id: 'source', label: t('source'), component: ({ item }: Cell) => <span>{item.source}</span> },
-      { id: 'state', label: t('state'), component: ({ item }: Cell) => <span>{t(item.state)}</span> },
-      { id: 'author', label: t('author'), component: ({ item }: Cell) => <span>{item.author}</span> },
+      {
+        id: 'source',
+        label: t('source'),
+        component: ({ item }: Cell) => <span>{item.source}</span>,
+      },
+      {
+        id: 'state',
+        label: t('state'),
+        component: ({ item }: Cell) => <span>{t(item.state)}</span>,
+      },
+      {
+        id: 'author',
+        label: t('author'),
+        component: ({ item }: Cell) => <span>{item.author}</span>,
+      },
       {
         id: 'reviewers',
         label: t('reviewers'),
@@ -47,7 +59,13 @@ function Table({ rows }: { rows: Pull[] }) {
     [t],
   );
   const load = useCallback(
-    async () => ({ results: rows.map((row) => ({ ...row, id: `${row.source}/${row.number}` })), total: rows.length }),
+    async () => ({
+      results: rows.map((row) => ({
+        ...row,
+        id: `${row.source}/${row.number}`,
+      })),
+      total: rows.length,
+    }),
     [rows],
   );
   return rows.length ? (
@@ -61,13 +79,17 @@ function Settings({ answer, project, reload }: { answer: Answer<Listing>; projec
   const { t } = usePullText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const scopes = answer.effective_rules ?? [];
+  const granted =
+    scopes
+      .find((item) => item.scope === 'project')
+      ?.rules.some(
+        (rule) => rule.principal === 'person' && rule.effect === 'allow' && !Object.keys(rule.conditions).length,
+      ) ?? false;
   async function change() {
     setBusy(true);
     try {
-      await apiRegistry
-        .getService(PullApi)
-        .policy()
-        .fetch({ project_id: project, merge_through_studio: !answer.merge_through_studio });
+      await apiRegistry.getService(PullApi).policy().fetch({ project_id: project, merge_through_studio: !granted });
       reload();
     } catch (e) {
       setError(String(e));
@@ -79,15 +101,27 @@ function Settings({ answer, project, reload }: { answer: Answer<Listing>; projec
     <details className={styles.card}>
       <summary>{t('settings')}</summary>
       <label>
-        <input
-          type="checkbox"
-          checked={answer.merge_through_studio}
-          disabled={busy || !answer.can_manage}
-          onChange={() => void change()}
-        />{' '}
+        <input type="checkbox" checked={granted} disabled={busy || !answer.can_manage} onChange={() => void change()} />{' '}
         {t('enable')}
       </label>
       <p>{t('policyHint')}</p>
+      {scopes.map(({ scope, rules }) => (
+        <section key={scope}>
+          <strong>{scope}</strong>
+          {rules.length ? (
+            <ol>
+              {rules.map((rule, i) => (
+                <li key={i}>
+                  {rule.effect} · {rule.principal}{' '}
+                  {Object.keys(rule.conditions).length > 0 && <code>{JSON.stringify(rule.conditions)}</code>}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            ' —'
+          )}
+        </section>
+      ))}
       {error && <p role="alert">{error}</p>}
     </details>
   );
@@ -107,7 +141,11 @@ function OpenForm({ project, sources }: { project: string; sources: Listing['sou
       const opened = await apiRegistry
         .getService(PullApi)
         .open(project, source)
-        .fetch({ title: field('title'), head: field('head'), base: field('base') || undefined });
+        .fetch({
+          title: field('title'),
+          head: field('head'),
+          base: field('base') || undefined,
+        });
       window.location.assign(pullLink(source, opened.number));
     } catch (e) {
       setError(String(e));

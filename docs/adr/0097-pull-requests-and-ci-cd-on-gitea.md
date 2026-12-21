@@ -1,6 +1,6 @@
 ---
 type: adr
-status: proposed
+status: accepted
 date: 2026-12-21
 ---
 
@@ -8,7 +8,7 @@ date: 2026-12-21
 
 **ID**: `cpt-studio-adr-gitea-pull-requests-ci-cd`
 
-Status: **proposed** · Date: 2026-12-21 · Builds on ADR-0087 §4, ADR-0089 §7, ADR-0090 and ADR-0091 · Amends ADR-0090 §10 by moving metering to a later phase · [Design](../design/gitea-pull-requests-ci-cd.md)
+Status: **accepted** · Date: 2026-12-21 · Builds on ADR-0087 §4, ADR-0089 §7, ADR-0090 and ADR-0091 · Amends ADR-0090 §10 by moving metering to a later phase · [Design](../design/gitea-pull-requests-ci-cd.md)
 
 ## Table of Contents
 
@@ -18,7 +18,7 @@ Status: **proposed** · Date: 2026-12-21 · Builds on ADR-0087 §4, ADR-0089 §7
 - [Decision Outcome](#decision-outcome)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
-- [Open questions for the owner](#open-questions-for-the-owner)
+- [Decided 2026-12-21](#decided-2026-12-21)
 - [Traceability](#traceability)
 
 ## Context and Problem Statement
@@ -58,17 +58,12 @@ This can ship independently.
 
 **B. Review across hosts.** GitHub, GitLab and Gitea expose checks, reviews,
 comments and protected merges through one contract. Show files and head
-status in Studio. Start with a link for full diff review. For safety, `merge_through_studio` defaults to false for everyone.
-A project administrator may enable it through REST or
-`pull_request_policy_set`. While disabled, return
-`MERGE_THROUGH_STUDIO_DISABLED` and the host URL. Merge there under the
-host's login and branch protection. When enabled, pass the expected SHA
-and surface the host's refusal.
-
-A personal bearer token represents its owner whether used in the portal
-or through MCP. ADR-0092 D3 forbids using channel headers as proof.
-The connector has no separate authenticated session-agent identity.
-Add a second opt-in only when the server can attest such an identity.
+status in Studio. Start with a link for full diff review. Merging stays on the host unless a rule allows it.
+Evaluate platform, organization and project rules against fresh evidence.
+Any matching deny wins. Unknown conditions refuse the merge. Pass the
+expected SHA to the host and respect branch protection. REST and MCP use
+the same decision. A personal bearer represents its owner in either channel.
+Reserve `studio-agent` and `service` for server-attested identities.
 
 **C. Wake sync on events.** Register a signed organization hook when Studio
 provisions the Git space. Keep the poller for missed or unavailable events.
@@ -103,15 +98,15 @@ so every consumer must tolerate a replay.
 | 4 · E and F | Delivery, previews and protection | Update then close a preview. Reject a direct push and a merge without checks. Roll Test back to the previous digest. |
 | 5 · G | Organization usage | Replay two overlapping jobs. Count both durations once and exclude queue time. |
 
-## Open questions for the owner
+## Decided 2026-12-21
 
-1. Keep the safety default of host-only merges? Should a future distinct agent identity also require `agents_may_merge`?
-2. For the first review screen, link to the host for full diffs as recommended?
-3. Use the recommended Gitea-only workflow path even when it shadows GitHub workflows?
-4. Keep deployment with Studio as recommended?
-5. Should the kit adopt the deployment's 28.4.0 pin and require all six event families in the design?
-6. Do previews consume ordinary environment limits or a separate ADR-0085 allowance?
-7. Who may change a restricted project's branch protection?
+1. Use extensible merge rules. Default to the host when no rule allows a merge.
+2. Link to the full diff on the host. Defer inline review.
+3. Write workflows under `.gitea/workflows` even when they shadow GitHub workflows.
+4. Studio deploys from the CI manifest. Workflows have no deployment credentials.
+5. Pin Gitea 28.4.0 and require all six event families in the design.
+6. Charge previews against a separate `studio.previews.running` allowance under ADR-0085.
+7. Only organization and platform administrators may change restricted branch protection.
 
 ## Traceability
 

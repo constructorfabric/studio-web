@@ -245,6 +245,7 @@ pub mod ide;
 pub mod inbox;
 pub mod kit_registry;
 pub mod mcp;
+pub mod merge_policy;
 pub mod metering;
 pub mod metrics;
 pub mod model;

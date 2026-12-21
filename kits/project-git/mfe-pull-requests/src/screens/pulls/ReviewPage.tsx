@@ -142,7 +142,7 @@ export function ReviewPage({ target }: { target: Target }) {
           </Button>
           {!data.merge_through_studio && (
             <>
-              <span>{t('disabled')}</span>
+              <span>{data.refusal || t('disabled')}</span>
               <a href={href} target="_blank" rel="noreferrer">
                 {t('host')} {pr.provider}
               </a>

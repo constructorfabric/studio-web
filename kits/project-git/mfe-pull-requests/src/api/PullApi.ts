@@ -45,6 +45,11 @@ export interface Answer<T> {
   result: T;
   merge_through_studio: boolean;
   can_manage: boolean;
+  refusal?: string;
+  effective_rules?: {
+    scope: string;
+    rules: { principal: string; effect: string; conditions: Record<string, unknown> }[];
+  }[];
 }
 export interface Target {
   project_id: string;
