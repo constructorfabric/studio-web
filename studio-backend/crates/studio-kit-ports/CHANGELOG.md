@@ -79,6 +79,28 @@ id to a port.
   (its `acting` the caller there) in place of a context.
 - The core's `records::KitRecords` keeps documents for a kit's gear
   (`composition::KitGear`) only, never a core gear's.
+- `tasks`: a run's bookkeeping acts in a tenant on its proof too.
+  `TaskQueue::enqueue` takes a `Reached` in place of a context and refuses
+  a `NewRun` whose `tenant` is not the tenant it proves
+  (`NewRun::within`, new); the run is asked for by the proof's subject.
+  `TaskQueue::run`, `request_cancel`, `retry` and `run_by_key`, and
+  `RecentRuns::recent_runs` and `runs_of_type`, take a `Reached` in place of
+  a tenant and answer only that tenant's runs: a run of another tenant reads
+  as gone. A route hands on the proof it acts on; a run its own
+  (`RunReach::home`) or the core's proof of another tenant for it
+  (`reach_for_run`).
+- `tasks::Schedules::find` takes a `Reached` and finds only a schedule kept
+  for the tenant it proves: one whose payload names it under
+  `SCHEDULE_TENANT_KEY` (`organization_id`), with `kept_for` (both new).
+  `ensure` still takes a context.
+- `reach::RunReach::vouch_scheduled` and `kept_for` (new): a run a
+  schedule fired, which nobody asked for, carries the tenant its schedule
+  is kept for, and `reach_for_run` proves that tenant for it, and no other.
+- `derived::request` (and `DerivedViews::request`) take a `Reached` in place
+  of a context and a tenant: the view's run is queued in the tenant proven.
+- `audit::AuditEvent::in_reached` (new): an act recorded in the tenant a
+  proof proves, by its subject. `AuditEvent::by_subject` (new): a gear's
+  own act under its own subject id, with no caller's context.
 
 Ports for the last three kit gears still in the core (studio-documents,
 studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all
@@ -167,6 +189,10 @@ additions:
   `catalog_graph::HeldRelations` with `ModelRelation` (collected by
   `inventory`): the relations a gear's node types have and which of its
   types are searchable, so the core's model store names no gear's types.
+  `catalog_graph::HeldMoves` (collected by `inventory`, new): what the
+  core's model store moves for a gear when it takes the gear's catalogue
+  over from the graph store (its snapshot type, and the types an earlier
+  move left behind), so that move names no gear's types either.
   `kit_registry`, new: `KitPassport` and `PASSPORT_FILE` (a kit's
   `kit.gdl`), `GearClaims`, moved from the core's `kit_registry` (which
   re-exports them), and `read_passport`, `gear_claims` and `tools_by_gear`,

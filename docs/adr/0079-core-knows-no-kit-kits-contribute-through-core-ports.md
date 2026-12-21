@@ -404,9 +404,41 @@ caller and ids").
   so a kit from another publisher is reviewed before it is linked, as §6 and Amendment 1
   already require; a gear beside Studio (ADR-0077) is held by the directory instead.
 
-- **Not yet.** The ports that keep a kit's own state or a run's bookkeeping (the kits'
-  records, the task queue and its runs, the schedules, the audit and usage recorders)
-  still take a tenant id; moving them onto the proof is a later version's.
+- **Closed in 0.3.0 (residuals).** A run's bookkeeping acts on the proof: the task queue
+  queues a run only in the tenant its `Reached` proves (`NewRun::within`), and reads,
+  stops and retries a run by id, lists recent runs and runs of a type, only within it
+  (`TaskQueue`, `RecentRuns`); a derived view's run is queued on the proof
+  (`derived::request`); `Schedules::find` finds only a schedule kept for the proven
+  tenant (`kept_for`, `SCHEDULE_TENANT_KEY`), and a run a schedule fired, which nobody
+  asked for, is handed by `reach_for_run` to the tenant its schedule is kept for and to
+  no other (`RunReach::kept_for`). Where a kit picks the tenant of an audit
+  or usage record, it is the proof's: `AuditEvent::in_reached`, the IDE agent's noted
+  question in the project the core proves, the assistant's usage in the tenant its
+  proof acts in. A CI check (`scripts/check-kit-identity.mjs`) fails when a kit's
+  crate builds a `SecurityContext`, takes the voucher or vouches outside its tests;
+  the Project Git kit's source detach and the audit kit's dropped-events record no
+  longer build one.
+- **Not yet.** Each is an entry of the check's allowlist, which names it:
+  - *The kits' records.* `records::KitRecords` still takes a tenant id, and the
+    delivery, costs and product kits keep their account-management rows as their own
+    service subject; they move together onto a proof-taking records port.
+  - *The catalogue's own acting-in.* The Components kit's `registry::in_tenant`
+    re-tenants its caller into a project or the platform at some twenty sites, several
+    inside runs; each moves onto `reach`, `reach_for_run` or `reach_platform`.
+  - *A run acting as the person who asked.* The delivery kit's build run reads the
+    member's own Research connection as that member; `RunReach` proves the run's
+    worker, not the person, and no port proves a person for a run yet.
+  - *A gear's own broker identity.* The IDE kit's event-broker producer (an opt-in
+    feature, with the broker not linked) publishes as its own subject.
+  - `Schedules::ensure` still takes a context: the catalogue ensures the platform's
+    schedule with its own acting-in (above). So the tenant a schedule is kept for, which
+    its run is handed to, is the one the kit named when it ensured it.
+  - `RoadmapCatalog::sync_board` takes a context and the board's tenant; the catalogue
+    proves the tenant itself before it queues the sync. A port that takes the proof
+    would let the reports' refresh run pass on its own.
+  - `objects::as_gear` mints the gear's own identity in the tenant of the context it
+    is given; it is the core's, reached by kits that keep their own records
+    (`KeptByGear`), and stays until the records port takes a proof.
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
 adapts).
@@ -439,7 +471,7 @@ view's state and rows are kept (gear-held domain objects, ADR-0066 §8a), the
 run taken up again. A kit names only the shapes (`ViewSpec`, `ViewInput`,
 `ViewStatus`, `ViewState`, `Derived`, `DerivePayload`) and its own `Derive`, and reaches
 the mechanism through three functions: `register(hub, derive)` (its run and its
-recompute trigger), `request(hub, ctx, tenant, spec, project)` and `store(hub)`, an
+recompute trigger), `request(hub, reached, spec, project)` (queued in the tenant `reached` proves) and `store(hub)`, an
 `Arc<dyn ViewStore>` (`ensure_types`, `read`, `mark_computing`, `store`) or `None` where
 the deployment keeps no model. A view's records live in the project's organization; a
 gear acts there as the core's proof that its caller reaches it carries it
