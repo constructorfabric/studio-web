@@ -345,6 +345,9 @@ pub struct OrganizationCiDto {
 #[toolkit_macros::api_dto(response)]
 pub struct OrganizationCiOptionDto {
     pub ci: String,
+    /// What a person reads for it: Studio's own CI's name, or the one the
+    /// kit that brings it registered.
+    pub label: String,
     /// The kit that must apply to the organization for it, if any.
     pub requires_kit: Option<String>,
     /// Whether it may be chosen now.
@@ -369,6 +372,7 @@ fn ci_dto(view: super::ci::CiView) -> OrganizationCiDto {
             .into_iter()
             .map(|o| OrganizationCiOptionDto {
                 ci: o.ci.as_str().to_owned(),
+                label: o.ci.label().to_owned(),
                 requires_kit: o.requires_kit.map(str::to_owned),
                 available: o.available,
             })

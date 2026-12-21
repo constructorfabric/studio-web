@@ -103,6 +103,12 @@ impl Ci {
         self.registered().map_or("environment", |c| c.build_on)
     }
 
+    /// What a person reads for this CI: Studio's own CI's name, or the one
+    /// its kit registered.
+    pub fn label(self) -> &'static str {
+        self.registered().map_or("Studio CI", |c| c.label)
+    }
+
     /// Whether this choice may be made where `kits` apply. A CI no linked
     /// kit brings is never available.
     pub fn available(self, kits: &[String]) -> bool {

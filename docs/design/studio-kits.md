@@ -1486,10 +1486,12 @@ with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
   apply to the organization, the status answers `available: false` and a
   request is refused with `KIT_NOT_INSTALLED`. `studio_kit_ports::git::
   GitSpaces` (a company's space, for Vendor code) reads the same port.
-- **Gitea Actions**: the kit says which CI it brings and where a project's
-  build then starts (`studio_kit_ports::org::CiKit { ci: "gitea-actions",
-  kit: "gitea", build_on: "ci" }`), so the organization's `ci` setting
-  (`organizations::ci`) names only Studio's own value, `studio`; a value no
+- **Gitea Actions**: the kit says which CI it brings, where a project's
+  build then starts and what a person reads for it
+  (`studio_kit_ports::org::CiKit { ci: "gitea-actions", kit: "gitea",
+  build_on: "ci", label: "Gitea Actions" }`), so the organization's `ci`
+  setting (`organizations::ci`) names only Studio's own value, `studio`, and
+  Organization › Settings shows the label each option comes with; a value no
   linked kit brings is never available, and a stored one reads as `studio`.
 - **A source host**: the kit submits its driver's instance id as a
   `studio_kit_ports::connectors::DriverSlot` marked `source_host`, so

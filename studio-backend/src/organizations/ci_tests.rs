@@ -10,6 +10,7 @@ inventory::submit! {
         ci: "acme-ci",
         kit: "acme",
         build_on: "ci",
+        label: "Acme CI",
     }
 }
 
@@ -26,6 +27,9 @@ fn the_values_are_studio_s_and_the_registered_ones() {
     assert_eq!(Ci::parse("studio"), Some(Ci::STUDIO));
     assert_eq!(Ci::parse(" ACME-ci "), Some(acme()));
     assert_eq!(acme().as_str(), "acme-ci");
+    // What a person reads: the kit's word for its CI, the core's for its own.
+    assert_eq!(acme().label(), "Acme CI");
+    assert_eq!(Ci::STUDIO.label(), "Studio CI");
     assert_eq!(Ci::parse("nobody-registered-this"), None);
     assert_eq!(Ci::parse(""), None);
     assert_eq!(Ci::default(), Ci::STUDIO);

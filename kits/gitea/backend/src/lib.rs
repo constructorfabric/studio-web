@@ -87,6 +87,7 @@ inventory::submit! {
         kit: KIT,
         // A project builds in its repository's own CI.
         build_on: "ci",
+        label: "Gitea Actions",
     }
 }
 
@@ -122,6 +123,7 @@ mod registration_tests {
             .expect("registered");
         assert_eq!(ci.kit, super::KIT);
         assert_eq!(ci.build_on, "ci");
+        assert_eq!(ci.label, "Gitea Actions");
         assert_eq!(studio_kit_ports::org::ci_kit(super::CI), Some(super::KIT));
     }
 }

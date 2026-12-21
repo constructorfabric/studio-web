@@ -200,7 +200,8 @@ the new field:
   the Inbox read again); `inbox::InboxToolSource` gains `describes`.
   `inbox::sources` (new) lists the registered sources.
 - `org::CiKit` gains `build_on`, where a project's build starts while that
-  CI is in force; `org::ci_kits` (new) lists the registered CIs.
+  CI is in force, and `label`, what a person reads for it; `org::ci_kits`
+  (new) lists the registered CIs.
 - `tasks::TaskHandler::solo` (provided: `false`): a long, tenant-wide task
   type runs on the queue's partition kept for such work.
 - `models::SessionEnv` (new): where a session's agents reach their models,

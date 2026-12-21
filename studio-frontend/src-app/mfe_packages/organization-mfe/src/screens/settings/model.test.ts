@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_LOGO_BYTES, base64Of, ciNameKey, ciRow, heldBy, logoProblem, logoSrc, modeAction } from './model';
+import { MAX_LOGO_BYTES, base64Of, ciName, ciRow, heldBy, logoProblem, logoSrc, modeAction } from './model';
 
 describe('organization settings model', () => {
   it('takes a small image as a logo and refuses other types and big files', () => {
@@ -31,31 +31,39 @@ describe('organization settings model', () => {
   });
 
   it('offers the CI switch only where a kit brings another CI, and keeps a choice whose kit went away', () => {
-    const options = (gitea: boolean) => [
+    // A CI a kit brings, as the server lists it: here a test kit's.
+    const options = (applies: boolean) => [
       { ci: 'studio', requires_kit: null, available: true },
-      { ci: 'gitea-actions', requires_kit: 'gitea', available: gitea },
+      { ci: 'acme-ci', requires_kit: 'acme', available: applies },
     ];
     const without = ciRow({ ci: 'studio', effective_ci: 'studio', options: options(false) });
     expect(without.switchable).toBe(false);
-    expect(without.offers).toEqual([{ ci: 'gitea-actions', available: false, requiresKit: 'gitea' }]);
+    expect(without.offers).toEqual([{ ci: 'acme-ci', available: false, requiresKit: 'acme' }]);
 
     const withKit = ciRow({ ci: 'studio', effective_ci: 'studio', options: options(true) });
     expect(withKit.switchable).toBe(true);
     expect(withKit.keptChoice).toBeNull();
 
-    const chosen = ciRow({ ci: 'gitea-actions', effective_ci: 'gitea-actions', options: options(true) });
-    expect(chosen.effective).toBe('gitea-actions');
+    const chosen = ciRow({ ci: 'acme-ci', effective_ci: 'acme-ci', options: options(true) });
+    expect(chosen.effective).toBe('acme-ci');
     expect(chosen.offers.map((o) => o.ci)).toEqual(['studio']);
 
-    const gone = ciRow({ ci: 'gitea-actions', effective_ci: 'studio', options: options(false) });
+    const gone = ciRow({ ci: 'acme-ci', effective_ci: 'studio', options: options(false) });
     expect(gone.switchable).toBe(true);
-    expect(gone.keptChoice).toBe('gitea-actions');
+    expect(gone.keptChoice).toBe('acme-ci');
     expect(gone.offers.map((o) => o.ci)).toEqual(['studio']);
   });
 
-  it('names the CIs it knows and leaves another value as spelled', () => {
-    expect(ciNameKey('studio')).toBe('ci_studio');
-    expect(ciNameKey('gitea-actions')).toBe('ci_gitea_actions');
-    expect(ciNameKey('gitlab-ci')).toBeNull();
+  it("names Studio's CI in its words, a kit's by the server's label, and a value with none as spelled", () => {
+    const options = [
+      { ci: 'studio', label: 'Studio CI' },
+      { ci: 'acme-ci', label: 'Acme CI' },
+      { ci: 'beta-ci', label: null },
+    ];
+    expect(ciName('studio', options, 'CI Studio')).toBe('CI Studio');
+    expect(ciName('acme-ci', options, 'CI Studio')).toBe('Acme CI');
+    expect(ciName('beta-ci', options, 'CI Studio')).toBe('beta-ci');
+    // A choice whose kit went away is no longer among the options.
+    expect(ciName('gone-ci', options, 'CI Studio')).toBe('gone-ci');
   });
 });

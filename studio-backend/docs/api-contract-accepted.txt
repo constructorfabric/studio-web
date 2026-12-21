@@ -6279,6 +6279,7 @@ response	GET /studio-organizations/v1/ci	effective_ci	String	always
 response	GET /studio-organizations/v1/ci	options	Vec<{}>	always
 response	GET /studio-organizations/v1/ci	options.available	bool	always
 response	GET /studio-organizations/v1/ci	options.ci	String	always
+response	GET /studio-organizations/v1/ci	options.label	String	always
 response	GET /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	GET /studio-organizations/v1/logo	content_type	String	always
 response	GET /studio-organizations/v1/logo	data	String	always
@@ -11882,6 +11883,7 @@ response	PUT /studio-organizations/v1/ci	effective_ci	String	always
 response	PUT /studio-organizations/v1/ci	options	Vec<{}>	always
 response	PUT /studio-organizations/v1/ci	options.available	bool	always
 response	PUT /studio-organizations/v1/ci	options.ci	String	always
+response	PUT /studio-organizations/v1/ci	options.label	String	always
 response	PUT /studio-organizations/v1/ci	options.requires_kit	String	optional
 response	PUT /studio-organizations/v1/logo	content_type	String	always
 response	PUT /studio-organizations/v1/logo	data	String	always

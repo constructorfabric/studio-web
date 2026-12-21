@@ -87,11 +87,11 @@ pub trait OrganizationCi: Send + Sync {
 
 /// A CI an organization may choose besides Studio's own (ADR-0090 §3),
 /// contributed by the kit that brings it, from the kit's own module:
-/// `inventory::submit! { CiKit { ci: "gitea-actions", kit: "gitea",
-/// build_on: "ci" } }`. The core names only its own CI (`studio`): the other
-/// values, which kit must apply to the organization for each and where a
-/// project's build then starts are the kits' words, so the core names no
-/// kit.
+/// `inventory::submit! { CiKit { ci: "acme-ci", kit: "acme", build_on: "ci",
+/// label: "Acme CI" } }`. The core names only its own CI (`studio`): the
+/// other values, which kit must apply to the organization for each, where a
+/// project's build then starts and what a person reads are the kits' words,
+/// so the core names no kit.
 pub struct CiKit {
     /// The value, as the organization's `ci` setting spells it.
     pub ci: &'static str,
@@ -100,6 +100,9 @@ pub struct CiKit {
     /// The ADR-0089 `build_on` kind a project's build configuration starts
     /// from while this CI is in force (`ci`: the repository's own CI).
     pub build_on: &'static str,
+    /// What a person reads for it (`Acme CI`): a product's name, which the
+    /// screens show as it is.
+    pub label: &'static str,
 }
 
 inventory::collect!(CiKit);
