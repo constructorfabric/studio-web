@@ -1,5 +1,10 @@
 # components-mfe — the Components kit
 
+The Components kit's screens, in the kit's own folder (`kits/components/mfe`,
+issue #1201) beside its `kit.json` and its crate (`backend/`, gear
+`studio-components-catalog`): it imports only the shell SDK's packages and
+builds and tests with the shell SDK's helpers.
+
 The prototype's Components area carried over (ADR-0069), as the built-in kit
 `components` (ADR-0068 §7). One entry, four extensions, switched by the
 extension the shell mounted (`scopeOf`):

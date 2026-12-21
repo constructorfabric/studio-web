@@ -5,7 +5,8 @@
 #
 # The Components kit: a built-in kit (ADR-0068 §7), a base kit by default
 # (ADR-0069 §4). Platform › Components, Repositories and Publication requests,
-# and Organization › Components, from one entry.
+# and Organization › Components, from one entry, in the kit's folder
+# (`kits/components/mfe`).
 gdl_version = "1.5"
 
 mfe(
