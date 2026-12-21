@@ -245,7 +245,8 @@ mna-kit = { path = "../kits/mna/backend" }
 dependency-map-kit = { path = "../kits/dependency-map/backend" }
 # The Project lifecycle kit's function on studio-kits (#1201), the same way.
 project-lifecycle-kit = { path = "../kits/project-lifecycle/backend" }
-# The Constructor Research kit's Research emulator (#1201), the same way.
+# The Constructor Research kit's connector driver and Research emulator
+# (#1201), the same way.
 constructor-research-kit = { path = "../kits/constructor-research/backend" }
 # The assistant kit's gear, studio-llm-proxy (#1201), the same way.
 assistant-kit = { path = "../kits/assistant/backend" }
@@ -360,9 +361,11 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support", "remote"] }
 # The Project lifecycle kit's scenarios over the remote ports too, the same way.
 project-lifecycle-kit = { path = "../kits/project-lifecycle/backend", features = ["remote-tests"] }
-# The Research emulator on a free port, for the Research client's own tests
-# (connectors/research_emulator_tests.rs).
-constructor-research-kit = { path = "../kits/constructor-research/backend", features = ["test-support"] }
+# The delivery kit's Research client against the Constructor Research kit's
+# emulator: a crate of its own, since neither kit's crate depends on the
+# other's; tested in the same `cargo test` as this crate, so both kits are
+# built once.
+constructor-research-e2e = { path = "../kits/constructor-research/e2e" }
 # The delivery kit's records tests against a throwaway PostgreSQL. Cargo takes
 # no `--features` for a package outside the workspace: tested in the same
 # `cargo test` as this crate, the feature reaches it from here.

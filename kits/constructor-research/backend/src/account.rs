@@ -5,10 +5,10 @@
 //!
 //! Studio's full Research client -- desks, builds, applications, services --
 //! is the delivery kit's (`kits/delivery/backend`, `research_api`), the gear
-//! that builds and runs on Research. The connector keeps only these two, so
-//! the core names no kit; they speak to Research the same way: the same
-//! roots, the same `X-Research-AccessKey` header for a key, the same words
-//! for a refusal.
+//! that builds and runs on Research. The connector driver keeps only these
+//! two, so neither kit's crate depends on the other's; they speak to
+//! Research the same way: the same roots, the same `X-Research-AccessKey`
+//! header for a key, the same words for a refusal.
 
 use anyhow::{anyhow, bail};
 use serde::Deserialize;

@@ -7,4 +7,4 @@
 //! The state between the two halves of a sign-in stays the service's
 //! business (`ConnectorService::oauth_start` / `oauth_complete`).
 
-pub use studio_kit_ports::oauth::{OAuthClient, Pkce, Tokens};
+pub use studio_kit_ports::oauth::{Pkce, Tokens};

@@ -72,8 +72,6 @@ mod provider_form_tests;
 mod references; // the one resolver of references (ADR-0047)
 mod registry; // an OCI registry products ship through (ADR-0048)
 mod repository;
-mod research; // where a member's products are built and run (ADR-0049)
-mod research_account; // the two calls the Research connector makes of Research itself (ADR-0049 §6)
 mod rest;
 pub mod sdk;
 mod service;
@@ -104,7 +102,7 @@ use service::ConnectorService;
 /// Every driver instance id the assembly knows how to look for. Resolution is
 /// by GTS id through ClientHub, so an id whose plugin gear is not linked
 /// simply yields no driver.
-const KNOWN_DRIVERS: [&str; 13] = [
+const KNOWN_DRIVERS: [&str; 12] = [
     gts::GITLAB_INSTANCE_ID,
     gts::GITHUB_INSTANCE_ID,
     gts::BITBUCKET_INSTANCE_ID,
@@ -116,7 +114,6 @@ const KNOWN_DRIVERS: [&str; 13] = [
     gts::DISCORD_WEBHOOK_INSTANCE_ID,
     gts::GEAR_REPOSITORY_INSTANCE_ID,
     gts::REGISTRY_INSTANCE_ID,
-    gts::RESEARCH_INSTANCE_ID,
     gts::ASSEMBLY_SERVICE_INSTANCE_ID,
 ];
 

@@ -43,7 +43,8 @@ pub const BITBUCKET_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.stu
 // as a `sdk::drivers::DriverSlot` (ADR-0079), marked when it is a source
 // host's (`source_driver_ids`): the model providers' are in the assistant
 // kit's crate (`kits/assistant/backend`), a cluster's (Kubernetes) in
-// `environments::cluster_driver`.
+// `environments::cluster_driver`, Constructor Research's (ADR-0049) in its
+// kit's crate.
 // Chat platforms. Two ids per platform, because a bot token and an incoming
 // webhook are different credentials with different reach — see
 // `super::slack`'s module note — and a driver is addressed by exactly one id.
@@ -58,9 +59,6 @@ pub const DISCORD_WEBHOOK_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~
 
 /// An OCI registry an organization's products ship through (ADR-0048).
 pub const REGISTRY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.registry_connector.v1";
-/// Constructor Research, where a member's products are built and run
-/// (ADR-0049).
-pub const RESEARCH_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.research_connector.v1";
 /// An assembly strategy's service, bound by an organization (ADR-0074,
 /// amendment).
 pub const ASSEMBLY_SERVICE_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.assembly_service_connector.v1";

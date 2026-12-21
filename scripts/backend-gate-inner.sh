@@ -46,8 +46,9 @@ clippy=(env CARGO_TARGET_DIR=target/clippy cargo clippy --locked --all-targets -
 # project-git-kit, project-specs-kit, project-product-kit, the ports and
 # project-lifecycle-kit are tested beside this crate: their `test-support`,
 # `remote` and `remote-tests` come from this crate's dev-dependencies, which
-# only that invocation unifies.
-test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit "$@" && cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit' gate-test "$@")
+# only that invocation unifies. constructor-research-e2e (the delivery kit's
+# Research client against the emulator) too, so both kits build once.
+test=(bash -c 'cargo test --locked --features "$GATE_FEATURES" -p cf-studio-backend -p ide-kit -p delivery-kit -p constructor-research-e2e -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit "$@" && cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit' gate-test "$@")
 build=(cargo test --locked --features "$GATE_FEATURES" --no-run "$@")
 
 if [ -n "${GATE_RAW:-}" ]; then

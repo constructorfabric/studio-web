@@ -1,3 +1,20 @@
+//! The Constructor Research kit's backend (ADR-0049): two things Studio
+//! needs of Constructor Research besides building and running there (the
+//! delivery kit's).
+//!
+//! - **The connector driver.** `driver`, the Research driver, and the plugin
+//!   gear `research-connector-plugin` (`plugin/`), which registers it under
+//!   studio-connector's plugin point through the connector-driver port
+//!   (`studio_kit_ports::connectors::ProviderDriver`), with its sign-in
+//!   (`studio_kit_ports::oauth`), keeping its GTS id ([`INSTANCE_ID`]),
+//!   its provider key, its configuration (`research-connector-plugin`'s
+//!   section) and its words. `account` is the two calls the driver makes of
+//!   Research itself. The core keeps the connection records, credstore, the
+//!   sign-in's state and the driver contract, and names no Research code.
+//!   With the kit switched off the gear does not start, and Research is not
+//!   offered.
+//! - **The emulator**, below.
+//!
 //! `studio-backend research-emulator`: a stand-in for Constructor Research,
 //! for as long as Studio cannot reach a real one (ADR-0049).
 //!
@@ -35,9 +52,72 @@
 //! and brings its command through the command-line port
 //! (`studio_kit_ports::cli::CliCommand`).
 
+mod account; // the two calls the Research connector makes of Research itself (ADR-0049 §6)
+mod driver; // the Research connector driver (ADR-0049 §1)
 mod oidc;
 mod pages;
 mod state;
+
+// One module per plugin gear: `#[toolkit::gear]` aliases its dependencies at
+// module scope.
+#[path = "plugin/mod.rs"]
+mod research_connector_plugin;
+
+/// The kit's slug.
+pub const KIT: &str = "constructor-research";
+
+/// The driver's plugin instance id: the one it had in the core.
+pub const INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.research_connector.v1";
+
+// studio-connector looks for the driver under its id: the kit's word, so the
+// core names no kit (ADR-0079). Not a source host's.
+inventory::submit! {
+    studio_kit_ports::connectors::DriverSlot {
+        instance_id: INSTANCE_ID,
+        source_host: false,
+    }
+}
+
+// The plugin gear starts only while the kit is on (ADR-0079 §5).
+inventory::submit! {
+    studio_kit_ports::composition::KitGear {
+        gear: "research-connector-plugin",
+        kit: KIT,
+    }
+}
+
+/// The plain HTTPS client the driver calls Research with, as the core gives
+/// its own drivers: a connection that cannot be opened fails after ten
+/// seconds rather than whenever the OS gives up (a stand this deployment has
+/// no route to otherwise held a sign-in for minutes), and there is no overall
+/// timeout.
+fn http_client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent("constructor-studio")
+        .connect_timeout(Duration::from_secs(10))
+        .build()?)
+}
+
+#[cfg(test)]
+mod registration_tests {
+    /// studio-connector looks for the driver only because the kit's slot
+    /// says so; it is no source host's.
+    #[test]
+    fn the_driver_s_slot_is_the_kit_s_and_no_source_host_s() {
+        assert!(studio_kit_ports::connectors::slots().contains(&super::INSTANCE_ID));
+        assert!(!studio_kit_ports::connectors::source_host_slots().contains(&super::INSTANCE_ID));
+    }
+
+    /// The plugin gear is the kit's: it stands down with the kit off.
+    #[test]
+    fn the_plugin_gear_is_the_kit_s() {
+        let gear = inventory::iter::<studio_kit_ports::composition::KitGear>
+            .into_iter()
+            .find(|g| g.gear == "research-connector-plugin")
+            .expect("registered");
+        assert_eq!(gear.kit, super::KIT);
+    }
+}
 
 use std::convert::Infallible;
 use std::path::PathBuf;

@@ -1,16 +1,19 @@
+//! The Constructor Research kit's connector plugin gear: the Research
+//! driver under studio-connector's plugin point (ADR-0049 §1), through the
+//! connector-driver port.
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::Deserialize;
+use studio_kit_ports::connectors::{ProviderDriver, register_driver};
+use studio_kit_ports::oauth::OAuthClient;
 use toolkit::Gear;
 use toolkit::context::GearCtx;
 use tracing::info;
 
-use super::super::driver::ConnectorDriver;
-use super::super::gts::RESEARCH_INSTANCE_ID;
-use super::super::oauth::OAuthClient;
-use super::super::research::ResearchDriver;
-use super::{http_client, register_driver};
+use super::driver::ResearchDriver;
+use super::{INSTANCE_ID, http_client};
 
 /// This driver's section. Beside the vendor and priority every driver has, the
 /// client Studio is registered as with the Constructor identity provider and
@@ -135,6 +138,11 @@ pub struct ResearchConnectorPlugin {}
 #[async_trait]
 impl Gear for ResearchConnectorPlugin {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not start,
+        // and Constructor Research is not offered.
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         let cfg: Config = ctx.config_or_default()?;
         let Some(driver) = cfg.driver(http_client()?) else {
             info!(
@@ -143,8 +151,8 @@ impl Gear for ResearchConnectorPlugin {
             );
             return Ok(());
         };
-        let driver: Arc<dyn ConnectorDriver> = Arc::new(driver);
-        register_driver(ctx, RESEARCH_INSTANCE_ID, &cfg.vendor, cfg.priority, driver).await
+        let driver: Arc<dyn ProviderDriver> = Arc::new(driver);
+        register_driver(ctx, INSTANCE_ID, &cfg.vendor, cfg.priority, driver).await
     }
 }
 

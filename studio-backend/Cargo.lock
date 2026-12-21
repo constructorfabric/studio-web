@@ -2755,6 +2755,7 @@ dependencies = [
  "chrono",
  "clap",
  "components-kit",
+ "constructor-research-e2e",
  "constructor-research-kit",
  "crc32fast",
  "delivery-kit",
@@ -3053,13 +3054,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "constructor-research-e2e"
+version = "0.1.0"
+dependencies = [
+ "constructor-research-kit",
+ "delivery-kit",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde_json",
+ "studio-kit-ports",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "constructor-research-kit"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "aws-lc-rs",
  "axum",
  "base64 0.22.1",
+ "cf-gears-toolkit",
+ "cf-gears-types-registry",
  "chrono",
  "clap",
  "futures-util",
@@ -3072,6 +3090,7 @@ dependencies = [
  "sha2 0.10.9",
  "studio-kit-ports",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

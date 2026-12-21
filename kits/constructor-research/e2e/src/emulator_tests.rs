@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 
-use super::super::oauth::{OAuthClient, Pkce};
 use constructor_research_kit::{Timings, spawn_for_tests};
 use delivery_kit::research_api::*;
+use studio_kit_ports::oauth::{OAuthClient, Pkce};
 
 const CALLBACK: &str = "https://studio.example/connections/oauth/callback";
 

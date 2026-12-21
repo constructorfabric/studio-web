@@ -1,15 +1,18 @@
-//! Constructor Research driver: where a member's products are built and run
-//! on the hardware Research allocates (ADR-0049).
+//! The Constructor Research connector driver: where a member's products are
+//! built and run on the hardware Research allocates (ADR-0049). The kit's,
+//! brought to studio-connector through the connector-driver port
+//! (`studio_kit_ports::connectors::ProviderDriver`), which also carries its
+//! sign-in.
 //!
 //! Studio never reaches into Research's cluster. The connection's address is
 //! Research's own public API (`https://<stand>/api/platform-account/v1`),
 //! and every call goes there with an access token of the member's own.
 //!
 //! The member either pastes an `rk-` access key made in Research itself, or
-//! signs in to the shared Constructor identity provider ([`super::oauth`])
-//! once; with the token that comes back Studio makes the member an `rk-`
-//! access key that runs out after [`KEY_LIFETIME_DAYS`], and the connection
-//! stores the key (ADR-0049 §1).
+//! signs in to the shared Constructor identity provider
+//! ([`studio_kit_ports::oauth`]) once; with the token that comes back Studio
+//! makes the member an `rk-` access key that runs out after
+//! `KEY_LIFETIME_DAYS`, and the connection stores the key (ADR-0049 §1).
 //! Research limits a key to the routes Studio calls. When it runs out, the
 //! member signs in again. A connection made before the keys stored a refresh
 //! token, and still trades it for an access token on each use. A successful
@@ -25,16 +28,18 @@ use async_trait::async_trait;
 
 use serde::{Deserialize, Serialize};
 
-use super::driver::{
-    AccessToken, ConnectionAuth, ConnectorCategory, ConnectorDriver, DriverIdentity, FormField,
-    Holder, SignedIn,
+use studio_kit_ports::connectors::{
+    AccessToken, ConnectionAuth, ConnectorCategory, DriverIdentity, FormField, Holder,
+    ProviderDriver, SignedIn,
 };
-use super::oauth::{OAuthClient, Pkce, Tokens};
-use super::research_account::{ACCESS_KEY_PREFIX, ResearchAccount};
+use studio_kit_ports::oauth::{OAuthClient, Pkce, Tokens};
 
-/// How long a key Studio makes lasts: the connectors port's, which the
-/// delivery kit reads too.
-pub use studio_kit_ports::connectors::RESEARCH_KEY_LIFETIME_DAYS as KEY_LIFETIME_DAYS;
+// How long a key Studio makes lasts, and the provider key: the connectors
+// port's, which the delivery kit reads connections by too.
+use studio_kit_ports::connectors::RESEARCH_KEY_LIFETIME_DAYS as KEY_LIFETIME_DAYS;
+use studio_kit_ports::connectors::RESEARCH_PROVIDER as PROVIDER;
+
+use super::account::{ACCESS_KEY_PREFIX, ResearchAccount};
 
 /// What a connection stores: the member's key, its id (to delete it by) and
 /// when it runs out.
@@ -44,8 +49,6 @@ struct StoredKey {
     id: String,
     expires_at: String,
 }
-
-pub use studio_kit_ports::connectors::RESEARCH_PROVIDER as PROVIDER;
 
 pub struct ResearchDriver {
     http: reqwest::Client,
@@ -78,7 +81,7 @@ impl ResearchDriver {
 }
 
 #[async_trait]
-impl ConnectorDriver for ResearchDriver {
+impl ProviderDriver for ResearchDriver {
     fn provider(&self) -> &'static str {
         PROVIDER
     }
@@ -253,6 +256,19 @@ mod tests {
         assert!(err.contains("paste a Research access key"), "{err}");
     }
 
+    /// Research's address is the deployment's; a member pastes only a key,
+    /// and the account is their own.
+    #[test]
+    fn it_asks_only_for_a_key_and_starts_personal() {
+        let d = key_only();
+        let fields = d.form_fields();
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, [FormField::TOKEN]);
+        assert_eq!(fields[0].placeholder, "rk-…");
+        assert!(!fields[0].hint.is_empty());
+        assert_eq!(d.holder(), Holder::Personal);
+    }
+
     #[test]
     fn with_a_client_it_offers_both() {
         let d = signing_in();
@@ -294,11 +310,3 @@ mod tests {
         assert!(err.contains("paste a Research access key"), "{err}");
     }
 }
-
-// Studio's Research client (the delivery kit's) against the Research
-// emulator (the Constructor Research kit's), signed in through this
-// connector's OAuth client: the one test that needs all three, so it stays
-// with the core, which links both kits.
-#[cfg(test)]
-#[path = "research_emulator_tests.rs"]
-mod emulator_tests;

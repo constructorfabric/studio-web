@@ -34,6 +34,7 @@ const KIT_GEARS: &[(&str, &str)] = &[
     ("studio-environments", "delivery"),
     ("kubernetes-connector-plugin", "delivery"),
     ("gitea-connector-plugin", "gitea"),
+    ("research-connector-plugin", "constructor-research"),
     ("studio-product", "project-product"),
     ("studio-components-catalog", "components"),
     ("studio-reports", "org-reports"),

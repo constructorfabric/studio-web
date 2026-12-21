@@ -3376,24 +3376,37 @@ mod base_url_rule_tests {
         }
     }
 
-    /// The deployment's own Research address is taken as configured -- a stand
-    /// on the Research emulator runs it over plain http on a `.localhost` name
-    /// -- while the same address typed by a member is still refused.
+    /// The deployment's own address of a provider is taken as configured --
+    /// a stand on an emulator runs it over plain http on a `.localhost` name
+    /// (Constructor Research's, its kit's driver) -- while the same address
+    /// typed by a member is still refused.
     #[test]
-    fn a_configured_research_address_is_the_operators_not_a_members() {
-        let oauth = crate::connectors::oauth::OAuthClient {
-            authorize_url: "http://research.localhost:8095/idp/connect/authorize".into(),
-            token_url: "http://research.localhost:8095/idp/connect/token".into(),
-            client_id: "constructor-studio".into(),
-            client_secret: "research-emulator".into(),
-            scope: "openid offline_access".into(),
-            redirect_uris: vec!["http://localhost:8081/connections/oauth/callback".into()],
-        };
-        let api = "http://research.localhost:8095/api/platform-account/v1";
-        let driver =
-            crate::connectors::research::ResearchDriver::new(http(), Some(oauth), api.into());
-        assert_eq!(resolve_base_url(&driver, None).unwrap(), api);
-        assert!(resolve_base_url(&driver, Some(api)).is_err());
+    fn a_configured_address_is_the_operators_not_a_members() {
+        const API: &str = "http://emulator.localhost:8095/api/platform-account/v1";
+        struct Configured;
+        #[async_trait::async_trait]
+        impl ConnectorDriver for Configured {
+            fn provider(&self) -> &'static str {
+                "configured"
+            }
+            fn display_name(&self) -> &'static str {
+                "Configured"
+            }
+            fn default_base_url(&self) -> &'static str {
+                API
+            }
+            fn category(&self) -> crate::connectors::driver::ConnectorCategory {
+                crate::connectors::driver::ConnectorCategory::Compute
+            }
+            async fn test(
+                &self,
+                _auth: &crate::connectors::driver::ConnectionAuth,
+            ) -> anyhow::Result<crate::connectors::driver::DriverIdentity> {
+                unreachable!("only the address is resolved")
+            }
+        }
+        assert_eq!(resolve_base_url(&Configured, None).unwrap(), API);
+        assert!(resolve_base_url(&Configured, Some(API)).is_err());
     }
 
     /// A gear repository is one repository; none is assumed for it.

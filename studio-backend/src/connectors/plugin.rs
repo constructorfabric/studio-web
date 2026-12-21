@@ -107,7 +107,7 @@ pub async fn register_drivers(
 /// A kit's [`studio_kit_ports::connectors::ProviderDriver`] as one of this
 /// gear's drivers: what it says is forwarded, everything else is the
 /// driver's default.
-struct KitDriver(Arc<dyn studio_kit_ports::connectors::ProviderDriver>);
+pub(crate) struct KitDriver(pub(crate) Arc<dyn studio_kit_ports::connectors::ProviderDriver>);
 
 #[async_trait::async_trait]
 impl ConnectorDriver for KitDriver {
@@ -781,10 +781,8 @@ mod gear_repository_plugin;
 
 #[path = "plugins/registry/mod.rs"]
 mod registry_plugin;
-/// Constructor Research (ADR-0049): signed in to, and registered only when
-/// its identity provider client is configured.
-#[path = "plugins/research/mod.rs"]
-mod research_plugin;
+// Constructor Research's driver (ADR-0049), signed in to, is its kit's,
+// through the connector-driver port (`studio_kit_ports::connectors`).
 
 /// An assembly strategy's service (ADR-0074, amendment).
 #[path = "plugins/assembly_service/mod.rs"]

@@ -298,8 +298,10 @@ jobs:
         # likewise: their store tests' `test-support` comes from this crate's
         # dev-dependencies. So do the ports' `remote` and the Project
         # lifecycle kit's `remote-tests`: the kit-runtime port's remote side
-        # against its routes (studio-kits §3.23 step 3).
-        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit
+        # against its routes (studio-kits §3.23 step 3). The delivery kit's
+        # Research client against the Constructor Research kit's emulator
+        # (`constructor-research-e2e`) is here too, so both kits build once.
+        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p constructor-research-e2e -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit
       # A kit's own crate keeps its tests (#1158); `cargo test` above runs
       # only the crates it names.
       - name: Test the kit crates
