@@ -245,6 +245,19 @@ tab; `only` picks the stages a screen shows.
   and `stagesFromDelivery` say those as stages by the same rules, and
   `joinStages` puts them in path order with the focus marked.
 
+## How a product is assembled
+
+The Project product kit's Product page (its assembly panel) and the Gears
+matcher kit's screens (Gear match and Organization › Gears matcher) read and
+write the same studio-product routes
+(ADR-0072, ADR-0074), so their client sits here, on its own entry:
+`@constructor-studio/mfe-shared/assembly` (`AssemblyApiService`: a project's
+strategy and the organization's default, and the gear matches, with their
+decisions and answers) and its DTOs, `…/assembly/types`. Neither kit's MFE
+imports the other's. Each realm registers the service itself; the reads land
+in the one query cache the host shares. What each kit draws from them (the
+proposals, the report's grids) stays its own.
+
 ## The Inbox count
 
 A screen that reads the person's open Inbox (`GET /studio-user/v1/me/inbox`)

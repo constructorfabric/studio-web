@@ -12,6 +12,10 @@
  * - `studio-artifact-ingest` — the graph's nodes (builds);
  * - `account-management` — the project's configuration (tenant metadata).
  *
+ * How a product is assembled and the gear matches (studio-product, ADR-0072)
+ * are not here: the Gears matcher kit reads them too, so their client is
+ * mfe-shared's (`@constructor-studio/mfe-shared/assembly`).
+ *
  * The catalogue, product, spec-mapping and reports routes name the
  * organization on screen (`organization_id`), as the prototype's `orgScoped`
  * did: a caller's home tenant need not be it.
@@ -59,8 +63,6 @@ import type { ProjectComponent } from '../model/project-checks';
 import type { GlossaryEntry, SpecModel } from '../model/spec-model';
 import type { GearCatalogue } from '../model/product-configurator';
 import type { GearBrings } from '../model/gear-brings';
-import type { GearMatch, GearMatchDecision, GearMatchDiff, GearMatchItem } from '../model/gear-match';
-import type { AssemblyStrategy, StrategyId } from '../model/assembly';
 import type { GearMatchUsage } from '../model/gear-match-usage';
 import type { MatcherSettings, MatcherSettingsUpdate } from '../model/matcher-settings';
 
@@ -89,16 +91,13 @@ export function orgScoped(path: string, org: string | null): string {
 }
 
 const enc = encodeURIComponent;
-/** `&strategy=` for a strategy other than the shipped one. */
-const strategyParam = (s?: string) => (s && s !== 'gears_matcher' ? `&strategy=${enc(s)}` : '');
 const project = (id: string) => `project_id=${enc(id)}`;
 
 /** The POSTs that start background work: a lost answer retried answers the
- *  run the first one started instead of a second. */
+ *  run the first one started instead of a second. A match's start is
+ *  mfe-shared's `AssemblyApiService`'s. */
 const idempotentPost = (url: string) =>
-  /\/studio-components-catalog\/v1\/sync(\?|$)|\/studio-environments\/v1\/images\/imports(\?|$)|\/studio-product\/v1\/gear-matches(\?|$)/.test(
-    url
-  );
+  /\/studio-components-catalog\/v1\/sync(\?|$)|\/studio-environments\/v1\/images\/imports(\?|$)/.test(url);
 
 class IdempotencyPlugin extends RestPlugin {
   onRequest(context: RestRequestContext): RestRequestContext {
@@ -554,10 +553,8 @@ export class ProductApiService extends BaseApiService {
     { projectId: string }
   >(({ projectId }) => `/studio-artifact-ingest/v1/sources/clone-status?project_id=${enc(projectId)}`);
 
-  /* ── gear matches (studio-product, docs/design/product-gear-match.md) ── */
+  /* ── the product's checks (studio-product) ── */
 
-  /** Send the project's specifications to the gears-matcher: one background run. */
-  /** Start a match; `strategy` is the service strategy (`gears_matcher` when absent, ADR-0074). */
   /** Queue the engine's check of the latest saved revision for one profile. */
   startProductCheck(org: string | null, projectId: string) {
     return this.rest.mutation<
@@ -566,25 +563,13 @@ export class ProductApiService extends BaseApiService {
     >('POST', orgScoped(`/studio-product/v1/product-check-runs?${project(projectId)}`, org));
   }
 
-  startGearMatch(org: string | null, projectId: string, strategy?: string) {
-    return this.rest.mutation<
-      { run_id: string; match_id: string; state: string },
-      { paths?: string[]; glob?: string; extract_max_calls?: number; idempotency_key?: string }
-    >('POST', orgScoped(`/studio-product/v1/gear-matches?${project(projectId)}${strategyParam(strategy)}`, org));
-  }
-
-  readonly gearMatches = this.protocol(RestEndpointProtocol).queryWith<
-    { items: GearMatchItem[]; total: number },
-    { projectId: string; strategy?: string; org: string | null }
-  >(({ projectId, strategy, org }) => orgScoped(`/studio-product/v1/gear-matches?${project(projectId)}${strategyParam(strategy)}`, org));
-
-  /** One match (`latest` of a strategy, or its id), read per requirement. */
-  readonly gearMatch = this.protocol(RestEndpointProtocol).queryWith<
-    GearMatch,
-    { projectId: string; matchId: string; strategy?: string; org: string | null }
-  >(({ projectId, matchId, strategy, org }) =>
-    orgScoped(`/studio-product/v1/gear-matches/${enc(matchId)}?${project(projectId)}${strategyParam(strategy)}`, org)
-  );
+  /*
+   * ── the Gears matcher kit's organization page (ADR-0072, ADR-0074) ──
+   *
+   * A project's strategy, the organization's default and the gear matches are
+   * mfe-shared's (`@constructor-studio/mfe-shared/assembly`): the Gears
+   * matcher kit's screens read and write them too.
+   */
 
   /** Connect the service an assembly strategy runs on, for the organization (an `assembly-service` connection). */
   connectStrategyService() {
@@ -600,63 +585,6 @@ export class ProductApiService extends BaseApiService {
         owner_tenant_id: string;
       }
     >('POST', '/studio-connector/v1/connections');
-  }
-
-  readonly gearMatchDiff = this.protocol(RestEndpointProtocol).queryWith<
-    GearMatchDiff,
-    { projectId: string; matchId: string; base?: string; org: string | null }
-  >(({ projectId, matchId, base, org }) =>
-    orgScoped(`/studio-product/v1/gear-matches/${enc(matchId)}/diff?${project(projectId)}${base ? `&base=${enc(base)}` : ''}`, org)
-  );
-
-  cancelGearMatch(org: string | null, projectId: string, matchId: string) {
-    return this.rest.mutation<GearMatchItem, Record<string, never>>(
-      'POST',
-      orgScoped(`/studio-product/v1/gear-matches/${enc(matchId)}/cancel?${project(projectId)}`, org)
-    );
-  }
-
-  putGearMatchDecision(org: string | null, projectId: string) {
-    return this.rest.mutation<
-      { subject: string; value?: string | null },
-      { requirement_id: string; gear_id: string; decision: GearMatchDecision; match_id?: string }
-    >('PUT', orgScoped(`/studio-product/v1/gear-match-decisions?${project(projectId)}`, org));
-  }
-
-  putGearMatchAnswer(org: string | null, projectId: string) {
-    return this.rest.mutation<
-      { subject: string; value?: string | null },
-      { question_id: string; text: string; topic?: string; match_id?: string }
-    >('PUT', orgScoped(`/studio-product/v1/gear-match-answers?${project(projectId)}`, org));
-  }
-
-  /* ── how a product is assembled (studio-product, ADR-0072) ── */
-
-  /** The strategy the project's product is assembled by, where it comes from, and why it falls back. */
-  readonly assemblyStrategy = this.protocol(RestEndpointProtocol).queryWith<AssemblyStrategy, { projectId: string; org: string | null }>(
-    ({ projectId, org }) => orgScoped(`/studio-product/v1/project-assembly-strategy?${project(projectId)}`, org)
-  );
-
-  /** The project's own choice; `null` follows the organization's default. */
-  setAssemblyStrategy(org: string | null, projectId: string) {
-    return this.rest.mutation<AssemblyStrategy, { strategy: StrategyId | null }>(
-      'PUT',
-      orgScoped(`/studio-product/v1/project-assembly-strategy?${project(projectId)}`, org)
-    );
-  }
-
-  /** The organization's default (the organization on screen). */
-  readonly organizationAssemblyStrategy = this.protocol(RestEndpointProtocol).queryWith<
-    AssemblyStrategy,
-    { organizationId: string }
-  >(({ organizationId }) => orgScoped('/studio-product/v1/assembly-strategy', organizationId));
-
-  /** Set the organization's default; `null` goes back to Studio's. */
-  setOrganizationAssemblyStrategy(organizationId: string) {
-    return this.rest.mutation<AssemblyStrategy, { strategy: StrategyId | null }>(
-      'PUT',
-      orgScoped('/studio-product/v1/assembly-strategy', organizationId)
-    );
   }
 
   /** How the organization's projects use the gears matcher, over the last `periodDays` (Organization › Gears matcher). */

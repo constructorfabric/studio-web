@@ -22,13 +22,19 @@ vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
 vi.mock('./api/ProductApiService', () => ({
   ProductApiService: class ProductApiService {},
 }));
+vi.mock('@constructor-studio/mfe-shared/assembly', () => ({
+  AssemblyApiService: class AssemblyApiService {},
+}));
 
 describe('product-mfe init', () => {
-  it('registers its API service before building the app', async () => {
+  it('registers its API services before building the app', async () => {
     const module = await import('./init');
-    expect(register).toHaveBeenCalledTimes(1);
+    expect(register.mock.calls.map(([service]) => (service as { name: string }).name)).toEqual([
+      'ProductApiService',
+      'AssemblyApiService',
+    ]);
     expect(initialize).toHaveBeenCalledTimes(1);
-    expect(register.mock.invocationCallOrder[0]).toBeLessThan(build.mock.invocationCallOrder[0]);
+    expect(register.mock.invocationCallOrder[1]).toBeLessThan(build.mock.invocationCallOrder[0]);
     // authShared last: without it every read goes out with no bearer (401).
     expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
     expect(module.mfeApp).toEqual({ id: 'product-mfe-app' });

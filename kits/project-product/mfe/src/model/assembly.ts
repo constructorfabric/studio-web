@@ -11,63 +11,25 @@
  *   nobody rejected and the catalogue the product reads holds.
  */
 
+import type {
+  AssemblyStrategy,
+  StrategyId,
+  StrategyKit,
+  StrategyUsed,
+} from '@constructor-studio/mfe-shared/assembly/types';
 import type { PlanRow } from '../api/types';
 import { addability, type GearMatch } from './gear-match';
 import { candidateStrength, couldBecomeGear } from './spec-coverage';
 
-/** A strategy's id as its kit declares it: `spec_mapping`, `gears_matcher`, or an organization's kit's own (ADR-0074). */
-export type StrategyId = string;
+// The wire shapes are mfe-shared's (`…/assembly/types`), as the client that reads them is.
+export type { AssemblyStrategy, StrategyId, StrategyKit, StrategyUsed };
 
 /** The strategy Studio ships whose service is the gears-matcher; every service strategy runs through its pipeline. */
 export const SHIPPED_SERVICE: StrategyId = 'gears_matcher';
 
-/** What a product is assembled by: a strategy, or `manual` where none can be used. */
-export type StrategyUsed = StrategyId | 'manual';
-
 /** Every strategy this screen knows how to propose with, in the order to offer them. Which of them a
  *  project may use is not this list: it is `strategies`, what the installed kits provide (ADR-0074). */
 export const STRATEGIES: readonly StrategyId[] = ['spec_mapping', 'gears_matcher'];
-
-/** A strategy a kit that applies provides. */
-export interface StrategyKit {
-  id: StrategyId;
-  name: string;
-  description: string;
-  /** The kit that provides it. */
-  kit: string;
-  /** The contract of the service that runs it (`gears-matcher/v1`); null for `spec_mapping`. */
-  service?: string | null;
-  /** It can be used now; else `reason` says why. */
-  offered: boolean;
-  reason?: string | null;
-}
-
-export interface AssemblyStrategy {
-  organization_id: string;
-  project_id?: string | null;
-  /** What is used; `manual` where no strategy can be. */
-  strategy: StrategyUsed;
-  /** What the settings ask for. */
-  chosen: StrategyUsed;
-  source: 'project' | 'organization' | 'studio';
-  /** The project's own choice; null: it follows the organization's default. */
-  project?: StrategyId | null;
-  /** The organization's default; null: what the installed kits make it. */
-  organization_default?: StrategyId | null;
-  fallback?: { code: string; reason: string } | null;
-  gears_matcher: {
-    kit_installed?: boolean | null;
-    configured: boolean;
-    missing?: string | null;
-    offered: boolean;
-  };
-  /** The strategies the kits that apply provide; empty: the product is assembled by hand. */
-  strategies: StrategyId[];
-  /** The same, with names and whether each can be used now (absent from an older server). */
-  strategy_kits?: StrategyKit[];
-  settable: boolean;
-  may_set_default: boolean;
-}
 
 /** What the project's choice control shows: the organization's default, or one strategy. */
 export type ProjectChoice = 'default' | StrategyId;

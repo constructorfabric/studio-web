@@ -16,6 +16,8 @@
     "./testing": "./src/data/testing.ts",
     "./page": "./src/page.ts",
     "./path": "./src/path.ts",
+    "./assembly": "./src/assembly/AssemblyApiService.ts",
+    "./assembly/types": "./src/assembly/assemblyTypes.ts",
     "./artifacts": "./src/artifacts/ArtifactIngestApiService.ts",
     "./artifacts/types": "./src/artifacts/artifactTypes.ts",
     "./artifacts/sync": "./src/artifacts/sync/index.ts",

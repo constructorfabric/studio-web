@@ -5,124 +5,30 @@
  * do about each requirement (docs/design/product-gear-match.md §3). Pure.
  */
 
-export type GearMatchState = 'queued' | 'running' | 'cancelling' | 'succeeded' | 'partial' | 'failed' | 'cancelled';
+import type {
+  GearMatchCandidate,
+  GearMatchItem,
+  GearMatchRequirement,
+} from '@constructor-studio/mfe-shared/assembly/types';
 
-export type Coverage = 'covered' | 'partial' | 'gap' | 'clarification_needed' | 'not_assessed';
-
-/** What a member decided about a requirement no gear covers: no gear can answer it, or wait until it is built. */
-export type RequirementDecision = 'not_a_gear' | 'deferred';
-/** Every value a decision can be saved with: on a gear, or on a requirement itself. */
-export type GearMatchDecision = 'accepted' | 'rejected' | 'undecided' | RequirementDecision;
-
-export type MatchAction = 'propose' | 'review' | 'create_gear' | 'answer' | 'rerun' | 'none';
-
-export interface GearMatchTotals {
-  requirements: number;
-  covered: number;
-  partial: number;
-  gap: number;
-  clarification_needed: number;
-  not_assessed: number;
-}
-
-export interface GearMatchItem {
-  match_id: string;
-  run_id?: string | null;
-  state: GearMatchState | string;
-  requested_by: string;
-  created_at: string;
-  finished_at?: string | null;
-  matcher_run_id?: string | null;
-  totals?: GearMatchTotals | null;
-  progress?: { requirements_done?: number | null; requirements_total?: number | null } | null;
-  error?: string | null;
-}
-
-export interface GearMatchCandidate {
-  gear_id: string;
-  pick: string;
-  name?: string | null;
-  verdict: string;
-  confidence?: number | null;
-  role: string;
-  evidence: string;
-  covers: string;
-  missing: string;
-  rationale: string;
-  in_code?: boolean | null;
-  listed?: string | null;
-  proposed: boolean;
-  decision?: 'accepted' | 'rejected' | string | null;
-}
-
-export interface GearMatchRequirement {
-  requirement_id: string;
-  kind: string;
-  coverage: Coverage | string;
-  confidence?: number | null;
-  low_confidence: boolean;
-  /** The PRD line starts `Planned.`: not built yet, so a gap is expected. */
-  planned?: boolean;
-  /** A member's decision on the requirement itself, kept with the project. */
-  decision?: RequirementDecision | null;
-  extracted: boolean;
-  reason: string;
-  gear_provides: string;
-  remaining_work: string;
-  action: MatchAction | string;
-  candidates: GearMatchCandidate[];
-  passage?: { path: string; line: number; text: string } | null;
-}
-
-export interface GearMatchQuestion {
-  id: string;
-  requirement_id?: string | null;
-  topic: string;
-  reason: string;
-  quote?: string | null;
-  path?: string | null;
-  answer?: string | null;
-  answered_by?: string | null;
-}
-
-export interface GearMatchDocument {
-  path: string;
-  matcher_path: string;
-  sha256: string;
-  bytes: number;
-  doc_type?: string | null;
-  commit?: string | null;
-  branch?: string | null;
-  answered: string[];
-}
-
-export interface GearMatch {
-  summary: GearMatchItem;
-  project_id: string;
-  product: string;
-  documents: GearMatchDocument[];
-  matcher?: Record<string, unknown> | null;
-  catalogue_commit?: string | null;
-  schema_version?: string | null;
-  usage?: { calls?: number; cache_hits?: number } | null;
-  requirements: GearMatchRequirement[];
-  questions: GearMatchQuestion[];
-}
-
-export interface GearMatchChange {
-  requirement_id: string;
-  before?: string | null;
-  after?: string | null;
-  gears_before: string[];
-  gears_after: string[];
-}
-
-export interface GearMatchDiff {
-  match_id: string;
-  base: string;
-  changes: GearMatchChange[];
-  same: number;
-}
+// The wire shapes are mfe-shared's (`…/assembly/types`), as the client that
+// reads them is: re-exported here, where the screens have always taken them.
+export type {
+  Coverage,
+  GearMatch,
+  GearMatchCandidate,
+  GearMatchChange,
+  GearMatchDecision,
+  GearMatchDiff,
+  GearMatchDocument,
+  GearMatchItem,
+  GearMatchQuestion,
+  GearMatchRequirement,
+  GearMatchState,
+  GearMatchTotals,
+  MatchAction,
+  RequirementDecision,
+} from '@constructor-studio/mfe-shared/assembly/types';
 
 /** A match still on its way. */
 export function isRunning(state: string): boolean {
