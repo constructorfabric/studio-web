@@ -61,13 +61,9 @@ async fn execute(
     let reached = studio_kit_ports::reach::reach(hub, ctx, project)
         .await
         .map_err(|_| denied())?;
-    crate::organizations::project_settings::read(
-        svc.account_management(),
-        reached.caller(),
-        project,
-    )
-    .await
-    .map_err(|_| denied())?;
+    crate::organizations::project_settings_as(svc.account_management(), reached.caller(), project)
+        .await
+        .map_err(|_| denied())?;
     let org = studio_kit_ports::reach::reach_organization_of(hub, ctx, project)
         .await
         .map_err(|_| denied())?;

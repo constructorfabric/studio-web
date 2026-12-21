@@ -62,6 +62,9 @@ pub use logo::LOGO_METADATA_TYPE;
 pub use logo::SERVICE_SUBJECT_ID;
 /// The vendor flag only this gear writes, for the PDP's gear-held list.
 pub use platform_contributors::PLATFORM_CONTRIBUTORS_METADATA_TYPE;
+/// A project's settings as the caller reads them: refused when the caller
+/// reaches no project of that id.
+pub use project_settings::read as project_settings_as;
 pub use vendor::VENDOR_METADATA_TYPE;
 /// Whether a proof admits an organization's space: its subject reaches it,
 /// or the proof is of a vendor organization (ADR-0079 Amendment 3).

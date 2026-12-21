@@ -49,6 +49,9 @@ fn the_builtin_screens_are_today_s_tabs() {
     for gone in ["org-connections", "project-team", "project-artifacts"] {
         assert!(builtin_catalogue().iter().all(|k| k.slug != gone), "{gone}");
     }
+    // The Git kit's tabs come from two of its packages: Activity and
+    // Artifacts from activity-mfe (kits/project-git/mfe), Pull requests from
+    // pull-requests-mfe (kits/project-git/mfe-pull-requests).
     assert_eq!(
         screens("project-git"),
         [
@@ -56,6 +59,10 @@ fn the_builtin_screens_are_today_s_tabs() {
             (
                 "Artifacts".to_owned(),
                 Some("/projects/artifacts".to_owned())
+            ),
+            (
+                "Pull requests".to_owned(),
+                Some("/projects/pull-requests".to_owned())
             )
         ]
     );

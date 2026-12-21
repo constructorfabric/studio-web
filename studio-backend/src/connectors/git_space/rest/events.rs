@@ -112,7 +112,12 @@ pub(super) async fn receive(
         .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
         .map_err(unavailable)?;
     let am = svc.account_management().as_ref();
-    let projects = crate::organizations::rollups::projects_of(am, &ctx, org)
+    // The organizations gear walks its tree; this gear asks it (its port).
+    let projects = spaces
+        .0
+        .get::<dyn crate::organizations::port::ProjectsOf>()
+        .map_err(unavailable)?
+        .projects_of(&ctx, org)
         .await
         .map_err(unavailable)?;
     let mut queued = 0;
