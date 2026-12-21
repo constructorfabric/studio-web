@@ -3427,29 +3427,25 @@ mod base_url_rule_tests {
         }
     }
 
-    /// What the Gitea kit's driver leaves to the contract's defaults, as it is
-    /// registered: no pull request offered, no numeric workflow listed (a
-    /// Gitea workflow's id is its file name, so runs are read
-    /// repository-wide), and an empty issue page that ends the listing.
+    /// The Gitea kit's driver as it is registered (`KitGitHost`): it offers
+    /// pull requests (#1136), and lists no numeric workflow, the contract's
+    /// default (a Gitea workflow's id is its file name, so runs are read
+    /// repository-wide). Its issue and pull request reads go to the Gitea
+    /// API, tested in the kit's crate against a fake Gitea.
     #[tokio::test]
-    async fn the_gitea_kit_s_driver_keeps_the_contract_s_defaults() {
+    async fn the_gitea_kit_s_driver_offers_pull_requests_and_no_numeric_workflow() {
         let d = gitea();
         let auth = crate::connectors::driver::ConnectionAuth {
             base_url: "https://git.example.org".into(),
             token: "t".into(),
         };
-        assert!(!d.supports_pull_requests());
+        assert!(d.supports_pull_requests());
         assert!(
             d.list_workflows(&auth, "acme/storefront")
                 .await
                 .unwrap()
                 .is_empty()
         );
-        let (issues, more) = d
-            .list_issue_page(&auth, "glasshouse/learn", None, 1, 50)
-            .await
-            .unwrap();
-        assert!(issues.is_empty() && !more);
     }
 
     /// A Gitea is the installation's own: any public host, its default
