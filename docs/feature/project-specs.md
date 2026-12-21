@@ -162,7 +162,7 @@ rows algorithm's (#689).
 - `cpt-studiofrontend-flow-project-specs-from-source`
 
 **Touches**:
-- Entities: `specsFilterSlice`, `model/specsFilter`, `navSlice`
+- Entities: `specsFilterSlice`, `model/specsFilter`, `useSpecsHandoff` (mfe-shared `documents/specs-handoff`), `navSlice`
 
 ## 6. Acceptance Criteria
 

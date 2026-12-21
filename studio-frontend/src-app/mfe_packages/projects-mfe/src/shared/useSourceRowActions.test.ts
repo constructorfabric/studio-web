@@ -13,7 +13,7 @@ const { connections, emit, dispatch, bridge, announceSection, detachView } = vi.
   detachView: { detach: () => undefined, detaching: new Set<string>() },
 }));
 
-const queryCache = { invalidate: vi.fn() };
+const queryCache = { invalidate: vi.fn(), set: vi.fn() };
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
   useQueryCache: () => queryCache,
@@ -42,7 +42,7 @@ vi.mock('./useSourceDetach', () => ({
 }));
 
 import { sourceRow } from '../model/sourceRows.fixture';
-import { showSourceSpecs } from '../slices/specsFilterSlice';
+import { specsHandoffKey } from '@constructor-studio/mfe-shared/documents/specs-handoff';
 import { useSourceRowActions } from './useSourceRowActions';
 
 const connection = (id: string, provider: string): ConnectionDto =>
@@ -98,9 +98,10 @@ it('Cancel sync asks the import to stop the run', () => {
   });
 });
 
-it('Open specs filters Specs to the path and asks the shell for the section', () => {
+it('Open specs leaves Specs the path, where a tab in any realm reads it, and asks the shell for the section', () => {
   render().openSpecs(ROW);
-  expect(dispatch).toHaveBeenCalledWith(showSourceSpecs('acme/api'));
+  expect(queryCache.set).toHaveBeenCalledWith(specsHandoffKey('p-1'), { source: 'acme/api' });
+  expect(dispatch).not.toHaveBeenCalled();
   expect(announceSection).toHaveBeenCalledWith(bridge, 'specs');
 });
 

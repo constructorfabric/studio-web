@@ -3,7 +3,7 @@
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-sync:p1
 // @cpt-dod:cpt-studiofrontend-dod-project-sources-menu-specs:p1
 import { useCallback, useMemo } from 'react';
-import { apiRegistry, eventBus, useAppDispatch, useMfeBridge, useQueryCache } from '@gears-frontx/react';
+import { apiRegistry, eventBus, useMfeBridge, useQueryCache } from '@gears-frontx/react';
 import {
   AccountsApiService,
   PROJECT_CONFIG_TYPE,
@@ -15,7 +15,7 @@ import { announceSection } from '../actions/projectsActions';
 import { withBranch, type ShareMode } from '../model/projectSources';
 import type { SourceRow } from '../model/sourceRows';
 import { syncRunView } from '../model/sourceSyncRun';
-import { showSourceSpecs } from '../slices/specsFilterSlice';
+import { handOffSourceSpecs } from '@constructor-studio/mfe-shared/documents/specs-handoff';
 import { cancelRepoSync, retryRepoSync, syncPlan } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { useSourceDetach } from './useSourceDetach';
 import { projectConfigQuery } from './useProjectConfig';
@@ -48,8 +48,8 @@ export function useSourceRowActions(
   workspaceId: string | null,
   orgId: string
 ): SourceRowActions {
-  const dispatch = useAppDispatch();
   const bridge = useMfeBridge();
+  const cache = useQueryCache();
   const { byId, loading, failed, providerName } = useSourceConnections(orgId, projectId);
   const { detach, detaching } = useSourceDetach(projectId);
 
@@ -78,12 +78,13 @@ export function useSourceRowActions(
     [projectId]
   );
 
+  // Through the shared query cache: the Specs tab may be drawn in another realm, which reads it on mount.
   const openSpecs = useCallback(
     (row: SourceRow) => {
-      dispatch(showSourceSpecs(row.fullPath));
+      handOffSourceSpecs(cache, projectId, row.fullPath);
       announceSection(bridge, 'specs');
     },
-    [dispatch, bridge]
+    [cache, projectId, bridge]
   );
 
   const openUploads = useCallback(() => announceSection(bridge, 'artifacts'), [bridge]);
@@ -102,7 +103,6 @@ export function useSourceRowActions(
     [projectId]
   );
 
-  const cache = useQueryCache();
   const changeBranch = useCallback(
     async (row: SourceRow, branch: string) => {
       // The config is one value written whole: read fresh, change this

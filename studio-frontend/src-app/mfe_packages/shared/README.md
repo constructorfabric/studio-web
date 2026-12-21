@@ -196,6 +196,23 @@ from the root.
   invalidate the shared documents read (`…/documents/read`), so another
   realm's lists show the new documents.
 
+## Hand-offs between realms
+
+A screen that opens another tab with something to show there cannot dispatch
+to that tab's store or emit on its eventBus: the tab may be another realm,
+mounted only when it opens. The hand-off goes through the one thing every
+realm shares, the host's query cache, under a key of its own that no
+endpoint uses; the tab reads it once on mount and removes it.
+
+- **A source's specs**, `@constructor-studio/mfe-shared/documents/specs-handoff`:
+  Sources' "Open specs" calls `handOffSourceSpecs(cache, projectId, fullPath)`
+  and opens Specs; the Specs list seeds its search and filter from
+  `useSpecsHandoff(projectId)` (`{ source }`) over what its realm kept. The
+  key is `['studio-documents', 'specs-handoff', projectId]`
+  (`specsHandoffKey`); `takeSpecsHandoff` reads it outside React. An entry
+  nobody takes is dropped by the cache's garbage collection, as any entry
+  without an observer.
+
 ## The project path
 
 One project path, from its sources to its running product, is drawn the same

@@ -1017,7 +1017,7 @@ Nothing shows the filter until the Specs list does (#692).
 - `cpt-studiofrontend-flow-project-specs-from-source`
 
 **Touches**:
-- Entities: `useSourceRowActions`, `specsFilterSlice` (`showSourceSpecs`), `announceSection`
+- Entities: `useSourceRowActions`, `handOffSourceSpecs` (mfe-shared `documents/specs-handoff`), `announceSection`
 
 ### The repository's page opens from its clone URL
 

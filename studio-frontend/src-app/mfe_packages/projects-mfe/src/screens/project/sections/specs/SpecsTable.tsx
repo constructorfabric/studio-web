@@ -21,7 +21,8 @@ import { useSpecsText } from '../../../../i18n';
 import { requestOpenSpec } from '../../../../actions/specActions';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
 import { documentTypeOptions, specsFooter, type SpecRow } from '../../../../model/specRows';
-import { isSpecsFilter, SPECS_FILTERS } from '../../../../model/specsFilter';
+import { isSpecsFilter, sourceSpecsFilter, SPECS_FILTERS } from '../../../../model/specsFilter';
+import { useSpecsHandoff } from '@constructor-studio/mfe-shared/documents/specs-handoff';
 import {
   GRID_PAGE_LIMITS,
   GridEmpty,
@@ -49,14 +50,15 @@ import styles from './SpecsTable.module.css';
 const checkable = (row: SpecRow): boolean => row.checkable;
 
 /**
- * The search and both filters start from #683's slice, so Sources can open the
- * list on one repository (#686), and write every change back, so they survive a
- * switch of section. The kit's plugins take no initial value: seeding them is
+ * The search and both filters start from what Sources' "Open specs" left in the
+ * shared query cache, so it can open the list on one repository (#686) from any
+ * realm, or else from #683's slice; every change is written back to the slice,
+ * so they survive a switch of section. The kit's plugins take no initial value: seeding them is
  * more loads. Those wait for the first good read and answer from memory: a load
  * the search starts that fails escapes the kit as an unhandled rejection. Until
  * the seed is in, nothing is written back, so a Retry starts from it again.
  */
-const FiltersFromSlice: React.FC<{ read: boolean }> = ({ read }) => {
+const FiltersFromSlice: React.FC<{ projectId: string; read: boolean }> = ({ projectId, read }) => {
   const grid = useDataGrid();
   const search = grid.getPlugin<DataGridTextSearchPluginApi>('textSearch');
   const filters = grid.getPlugin<DataGridFiltersPluginApi>('filters');
@@ -65,9 +67,11 @@ const FiltersFromSlice: React.FC<{ read: boolean }> = ({ read }) => {
   }
   const dispatch = useAppDispatch();
   const saved = useAppSelector((state) => state[SPECS_FILTER_SLICE_KEY]);
+  // Sources' "Open specs" left its source in the shared query cache: it wins over what this realm kept.
+  const handoff = useSpecsHandoff(projectId);
   const [seed] = useState(() => screenView(window.location.search) === 'failing-specs'
     ? { search: '', filter: 'failing' as const, documentType: null }
-    : saved);
+    : handoff ? sourceSpecsFilter(handoff.source) : saved);
   const seeding = useRef(seed.search !== '' || seed.filter !== 'all' || seed.documentType !== null);
   const query = search.useQuery();
   const filter = tagGroupChoice(filters.useState(SPECS_FILTER_KEYS.filter));
@@ -225,7 +229,7 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
         >
           <DataGridTextSearchPlugin placeholder={t('search')} />
           <DataGridFiltersPlugin entities={filterEntities} isAllFiltersOptionVisible={false} />
-          <FiltersFromSlice read={snapshot !== null && !snapshot.failed} />
+          <FiltersFromSlice projectId={projectId} read={snapshot !== null && !snapshot.failed} />
           <DataGridRowSelectPlugin<SpecRow> visible={checkable} onSelectionChange={select} />
           <DataGridOrderPlugin />
           <DataGridPaginationPlugin defaultLimit={GRID_PAGE_LIMITS[0]} limits={[...GRID_PAGE_LIMITS]} />

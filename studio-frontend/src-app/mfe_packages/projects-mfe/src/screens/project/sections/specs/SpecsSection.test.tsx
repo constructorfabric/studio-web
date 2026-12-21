@@ -6,8 +6,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpecRowDto, SpecRowListDto, SpecRowsSourcesDto } from '@constructor-studio/mfe-shared/documents/types';
 
-const { state, workspace, dispatched, specRows, translations, requestOpenSpec, openSourcesConnect } = vi.hoisted(() => ({
+const { state, handoffs, workspace, dispatched, specRows, translations, requestOpenSpec, openSourcesConnect } = vi.hoisted(() => ({
   state: { current: {} as Record<string, unknown> },
+  /** The shared query cache's entries, by key. */
+  handoffs: new Map<string, unknown>(),
   workspace: { current: { workspace: null as { id: string; name: string } | null, loading: false } },
   dispatched: [] as { type: string; payload?: unknown }[],
   specRows: vi.fn(),
@@ -25,6 +27,11 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
     }),
   },
   useAppSelector: (select: (store: unknown) => unknown) => select(state.current),
+  useQueryCache: () => ({
+    get: (key: readonly unknown[]) => handoffs.get(JSON.stringify(key)),
+    set: (key: readonly unknown[], value: unknown) => handoffs.set(JSON.stringify(key), value),
+    remove: (key: readonly unknown[]) => handoffs.delete(JSON.stringify(key)),
+  }),
   useAppDispatch: () => (action: { type: string; payload?: unknown }) => dispatched.push(action),
   useMfeBridge: () => 'the-bridge',
   useFormatters: () => ({ formatPercent: (value: number) => `${Math.round(value * 100)}%` }),
@@ -317,6 +324,19 @@ describe('the Specs section', () => {
     await waitFor(() => expect(screen.queryByText('prd.md')).toBeNull());
     expect(screen.getByText('adr.md')).toBeTruthy();
     expect(lastPayload('setSpecsDocumentType')).toBe('adr');
+  });
+
+  it("starts from the source Sources handed off through the shared cache, over the slice's, and takes it", async () => {
+    specRows.mockResolvedValue(answer([PRD, API, ADR]));
+    given('prd', 'with_findings', 'adr');
+    handoffs.set(JSON.stringify(['studio-documents', 'specs-handoff', 'p-1']), { source: 'acme/api' });
+    renderSection();
+
+    await screen.findByText('api.md');
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('acme/api');
+    await waitFor(() => expect(lastPayload('setSpecsFilter')).toBe('type_confirmed'));
+    expect(lastPayload('setSpecsDocumentType')).toBeNull();
+    expect(handoffs.size).toBe(0);
   });
 
   it("starts from the slice's filter and document type, so Sources opens it on confirmed types", async () => {

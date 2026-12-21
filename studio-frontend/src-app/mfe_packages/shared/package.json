@@ -22,7 +22,8 @@
     "./documents": "./src/documents/DocumentsApiService.ts",
     "./documents/types": "./src/documents/documentTypes.ts",
     "./documents/read": "./src/documents/useProjectDocuments.ts",
-    "./documents/upload": "./src/documents/upload/index.ts"
+    "./documents/upload": "./src/documents/upload/index.ts",
+    "./documents/specs-handoff": "./src/documents/specsHandoff.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit",
