@@ -243,7 +243,7 @@ assistant-kit = { path = "../kits/assistant/backend" }
 gears-matcher-kit = { path = "../kits/gears-matcher/backend" }
 # The Insight kit's gear (#1201), the same way.
 insight-kit = { path = "../kits/insight/backend" }
-# The Specs kit's studio-spec-quality (#1201), the same way.
+# The Specs kit's studio-spec-quality and studio-documents (#1201), the same way.
 project-specs-kit = { path = "../kits/project-specs/backend" }
 # The Costs kit's gear, studio-usage (#1201), the same way.
 org-costs-kit = { path = "../kits/org-costs/backend" }
@@ -351,6 +351,8 @@ constructor-research-kit = { path = "../kits/constructor-research/backend", feat
 delivery-kit = { path = "../kits/delivery/backend", features = ["test-support"] }
 # The Project Git kit's index and clone-status tests, the same way.
 project-git-kit = { path = "../kits/project-git/backend", features = ["test-support"] }
+# The Specs kit's documents store tests, the same way.
+project-specs-kit = { path = "../kits/project-specs/backend", features = ["test-support"] }
 # The audit kit's store tests on the same kind of throwaway PostgreSQL, the
 # same way.
 audit-kit = { path = "../kits/audit/backend", features = ["test-support"] }

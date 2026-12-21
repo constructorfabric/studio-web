@@ -22,7 +22,7 @@ use super::port::TypeNeed;
 fn declared() -> Vec<TypeNeed> {
     let mut needs: Vec<TypeNeed> = Vec::new();
     needs.extend(project_git_kit::artifact_ingest::declared_types());
-    needs.extend(crate::documents::declared_types());
+    needs.extend(project_specs_kit::documents::declared_types());
     needs.extend(crate::components_catalog::declared_types());
     needs.extend(crate::organizations::declared_view_types());
     needs.extend(crate::product::declared_types());

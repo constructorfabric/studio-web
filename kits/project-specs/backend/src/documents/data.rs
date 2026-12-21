@@ -1770,8 +1770,7 @@ impl DocumentsData {
     }
 }
 
-/// Every type this gear's tables become, for the kits' claims test.
-#[cfg(test)]
+/// Every type this gear's tables become, for the core's claims test.
 pub(super) fn table_needs() -> Vec<TypeNeed> {
     vec![
         doc_type::Model::need(),

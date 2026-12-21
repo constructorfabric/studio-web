@@ -1,8 +1,11 @@
 //! The gear's records kept as domain objects: the move out of the tables,
 //! upserts that keep what the tables kept, long fields, cascades and pages.
 //!
-//! The model is the real one, in memory; the tables are the real Postgres of
-//! [`super::repo_tests`].
+//! The model is the objects port's double, in memory
+//! (`studio_kit_ports::objects::MemoryObjects`); the tables are the real
+//! Postgres of [`super::repo_tests`]. That the core's objects port refuses a
+//! gear's record to the generic writes is the core's to test, and it does
+//! (`domain_model::kept_by_gear_tests`).
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -18,14 +21,10 @@ use super::entity::{analysis, document, document_binding};
 use super::repo::{DocScope, analysis_row_id, binding_row_id};
 use studio_kit_ports::objects::OrgObjects;
 
-/// The model in memory with the real query and write rules, as the objects
-/// port hands it to a kit (the core's; a kit's crate has the port's
-/// `MemoryObjects`).
+/// An organization's objects in memory, the objects port's double for a
+/// gear's tests.
 fn in_memory() -> Arc<dyn OrgObjects> {
-    Arc::new(crate::domain_model::port::KitObjectsPort(
-        crate::domain_model::port::in_memory(),
-        None,
-    ))
+    Arc::new(studio_kit_ports::objects::MemoryObjects::new())
 }
 
 fn ctx() -> SecurityContext {
@@ -319,50 +318,6 @@ async fn documents_page_newest_first_within_their_scope() {
         .await
         .unwrap();
     assert_eq!(found.into_iter().collect::<Vec<_>>(), [new.id]);
-}
-
-#[tokio::test]
-async fn a_gear_record_is_refused_to_the_generic_object_writes() {
-    let r = rig().await;
-    let d = doc(r.ws, None, "Kept", "x", 1);
-    r.data.upsert_doc(&ctx(), d.clone()).await.unwrap();
-
-    let forged = r
-        .port
-        .upsert(
-            &ctx(),
-            "studio-document",
-            "forged",
-            json!({"title": "Forged"}),
-        )
-        .await
-        .unwrap_err();
-    assert!(
-        forged.to_string().contains("kept by studio-documents"),
-        "{forged}"
-    );
-    let (stored, _) = r
-        .port
-        .query(
-            &ctx(),
-            json!({"type": "studio-document", "where": {"title": {"_eq": "Kept"}}}),
-        )
-        .await
-        .unwrap();
-    // The caller's own organization, proven, as a kit's gear would pass it.
-    let org = studio_kit_ports::reach::Reached::vouch(
-        crate::org_scope::voucher(),
-        &ctx(),
-        ctx().subject_tenant_id(),
-    )
-    .unwrap();
-    let removed = r
-        .port
-        .delete(&ctx(), &org, &stored[0].instance_id)
-        .await
-        .unwrap_err();
-    assert!(removed.to_string().contains("kept by"), "{removed}");
-    assert!(r.data.get_doc(&ctx(), r.ws, d.id).await.unwrap().is_some());
 }
 
 #[tokio::test]

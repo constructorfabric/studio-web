@@ -26,7 +26,7 @@ This README is what you need to work in the directory.
   [`tasks`](../../../studio-backend/src/tasks) and announce every transition on
   [`studio_events`](../../../studio-backend/src/studio_events); follow them as
   `subject_type: task_run`.
-- What a verdict means is [`documents`](../../../studio-backend/src/documents)' and its callers'
+- What a verdict means is [`documents`](src/documents)' and its callers'
   business, by design; this gear only reads it.
 - The upstream's result shapes are undocumented. `verdict.rs`, `findings.rs`
   and `analysis.rs` read every key defensively, and their tests pin the

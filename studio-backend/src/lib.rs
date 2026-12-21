@@ -22,9 +22,8 @@ mod credstore_pg; // persistent credstore value store (issue #66)
 mod data_places; // where each gear keeps its records, as the architecture page shows it
 mod database_bootstrap; // config-discovered PostgreSQL provisioning + migrations
 mod derived_view; // what a gear computes from a project's synced repositories, kept until they move
-mod documents; // document management: types + templates + section-checklist validation
 mod domain_model; // store the Studio domain model as GTS types in the graph; create/extend objects
-mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by gears
+mod flight_cache; // single-flight reads under a key, kept a few seconds: shared by the core's gears
 mod gdl_literal; // the literal subset of GDL a passport is written in, read without evaluating it
 mod graph_error; // a gear refusal said in full: CanonicalError plus its field violations
 mod gts_audit; // `gts-audit`: diff the live registries against that inventory (ADR-0013)
@@ -45,7 +44,6 @@ mod model_sweep; // moves every tenant's records into (or back out of) the domai
 // official plugin went green — see docs/keycloak-idp-migration.md.
 mod mcp; // studio-mcp: Studio's functions as MCP tools for a developer's own agent (docs/mcp.md)
 mod notify; // studio-notify: durable delivery queue for notifications (toolkit-db outbox)
-mod object_store; // the file-storage gear over REST: the bytes there, a reference here
 mod org_scope; // `?organization_id=`: a request acts in the organization it names, once the caller reaches it
 mod organizations; // studio-organizations: a person creates an organization and owns it (ADR-0018)
 mod outbox_repair; // bring pre-0.16 toolkit-db outboxes up to the schema 0.16 expects (gears-rust#5044)
@@ -504,7 +502,10 @@ mod operation_docs_tests {
             include_str!("components_catalog/rest.rs"),
         ),
         ("connectors", include_str!("connectors/rest.rs")),
-        ("documents", include_str!("documents/rest.rs")),
+        (
+            "project-specs-kit/documents",
+            include_str!("../../kits/project-specs/backend/src/documents/rest.rs"),
+        ),
         ("domain_model", include_str!("domain_model/rest.rs")),
         (
             "identity_directory",

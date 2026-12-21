@@ -8303,7 +8303,6 @@ enum ReviewEvent {
 }
 
 impl ReviewEvent {
-    #[cfg(test)]
     const ALL: [Self; 3] = [Self::Created, Self::Decided, Self::Cancelled];
 
     fn kind(self) -> &'static str {
@@ -8313,6 +8312,14 @@ impl ReviewEvent {
             Self::Cancelled => "review_request.cancelled",
         }
     }
+}
+
+/// Every `review_request.*` kind this gear publishes.
+pub(super) fn review_event_kinds() -> Vec<&'static str> {
+    ReviewEvent::ALL
+        .into_iter()
+        .map(ReviewEvent::kind)
+        .collect()
 }
 
 /// Tell the caller's organization a review request changed, so an inbox or a
@@ -12971,25 +12978,21 @@ pub fn register_routes(
 mod tests {
     use super::*;
 
-    /// The review kinds this gear publishes are the ones the events catalogue
-    /// lists, no more and no fewer.
+    /// Every review kind this gear publishes is in `ALL`, which the core
+    /// holds to the events catalogue (`docs/events-catalog.md`): this crate
+    /// cannot read the catalogue's parser.
     #[test]
-    fn the_review_kinds_are_the_ones_the_catalogue_lists() {
+    fn every_review_kind_is_one_the_core_is_shown() {
         for event in ReviewEvent::ALL {
             // A new variant stops compiling here until it is in `ALL`.
             match event {
                 ReviewEvent::Created | ReviewEvent::Decided | ReviewEvent::Cancelled => {}
             }
         }
-        let published: std::collections::BTreeSet<String> = ReviewEvent::ALL
-            .into_iter()
-            .map(|event| event.kind().to_string())
-            .collect();
-        assert_eq!(
-            published,
-            crate::api_contract::events::documented_kinds("review_request."),
-            "docs/events-catalog.md and studio-documents disagree on the `review_request.*` kinds"
-        );
+        let kinds = review_event_kinds();
+        let distinct: std::collections::BTreeSet<&str> = kinds.iter().copied().collect();
+        assert_eq!(distinct.len(), ReviewEvent::ALL.len());
+        assert!(kinds.iter().all(|k| k.starts_with("review_request.")));
     }
 
     #[test]

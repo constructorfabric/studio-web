@@ -402,7 +402,7 @@ impl ProcessStore {
                 .map_err(anyhow::Error::new),
             PortSource::None => anyhow::bail!("there is no model to keep {owner}'s entries in"),
             #[cfg(test)]
-            PortSource::Fixed(_) => Reached::vouch(crate::org_scope::voucher(), ctx, owner)
+            PortSource::Fixed(_) => Reached::vouch(crate::test_voucher(), ctx, owner)
                 .map_err(|e| anyhow::anyhow!("{e}")),
         }
     }
@@ -611,7 +611,8 @@ impl ProcessStore {
     }
 }
 
-#[cfg(test)]
+// Its PostgreSQL comes from `test-support` (`crate::test_pg`).
+#[cfg(all(test, feature = "test-support"))]
 #[path = "process_store_tests.rs"]
 mod tests;
 

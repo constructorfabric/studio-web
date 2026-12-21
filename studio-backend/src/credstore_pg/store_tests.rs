@@ -9,7 +9,7 @@
 //! backend-agnostic. Two things retired it: the gear only ever runs on
 //! PostgreSQL, so the SQLite half of its migration was shipped code that
 //! nothing in production executes; and the suite stopped being dependency-free
-//! anyway once `documents::repo_tests` began asking for a server. What is left
+//! anyway once studio-documents' `repo_tests` began asking for a server. What is left
 //! of the argument is that this file now proves the SQL the deployment runs.
 //!
 //! Each test takes a **database of its own** ([`crate::test_pg::fresh_database`])

@@ -981,8 +981,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // `kits/org-reports/`: its screen, and its gear, studio-reports, the
     // crate in `backend/` (org-reports-kit).
     include_str!("../../../kits/org-reports/kit.json"),
-    // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
-    // (project-specs-kit); studio-documents is still this crate's.
+    // Its gears, studio-spec-quality and studio-documents, are the crate in
+    // `kits/project-specs/backend/` (project-specs-kit).
     include_str!("../../../kits/project-specs/kit.json"),
     // The API reference: a screen and the route it reads. Its folder is
     // `kits/studio-api-docs/` (its screen; the route is the gateway's).
@@ -1004,8 +1004,8 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("builtin/project-product.kit.json"),
     // What a project's documents say (ADR-0071 §6). Its folder is
     // `kits/project-domain-model/` (its two screens); its claims are on
-    // studio-documents and studio-artifact-ingest, core gears, and on
-    // studio-spec-mapping (kits/spec-mapping).
+    // studio-documents (kits/project-specs), studio-artifact-ingest
+    // (kits/project-git) and studio-spec-mapping (kits/spec-mapping).
     include_str!("../../../kits/project-domain-model/kit.json"),
     // The project types come in the wizard's order: Gears, Constructor
     // Research, M&A due diligence, Vendor code. The Gears project type has

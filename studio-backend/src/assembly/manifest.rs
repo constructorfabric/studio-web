@@ -358,12 +358,12 @@ mod tests {
 
     #[test]
     fn a_gear_says_which_studio_gears_it_uses_and_how() {
-        // Read from the code: the documents gear writes to the artifact
-        // graph through the artifact-ingest gear's `port`.
-        let uses = uses_of("studio-documents");
-        let ingest = uses.iter().find(|u| u.gear == "studio-artifact-ingest");
+        // Read from the code: the organizations gear keeps a new project's
+        // object in the model through the domain-model gear's `port`.
+        let uses = uses_of("studio-organizations");
+        let model = uses.iter().find(|u| u.gear == "studio-domain-model");
         assert!(
-            ingest.is_some_and(|u| u.items.iter().any(|i| i == "port")),
+            model.is_some_and(|u| u.items.iter().any(|i| i == "port")),
             "{uses:?}"
         );
         assert!(
@@ -372,7 +372,7 @@ mod tests {
         );
         assert!(
             uses.iter()
-                .all(|u| u.gear.starts_with("studio-") && u.gear != "studio-documents")
+                .all(|u| u.gear.starts_with("studio-") && u.gear != "studio-organizations")
         );
         assert!(uses_of("account-management").is_empty());
     }

@@ -356,8 +356,8 @@ fn units(paths: &[&str], texts: &HashMap<String, String>, gears: &[LocalGear]) -
     out
 }
 
-/// The text after `needle` in `body` at a word boundary: `crate::documents`
-/// is in `use crate::documents::port;`, not in `crate::documents_tests`.
+/// The text after `needle` in `body` at a word boundary: `crate::billing`
+/// is in `use crate::billing::port;`, not in `crate::billing_tests`.
 fn mentions(body: &str, needle: &str) -> bool {
     body.match_indices(needle).any(|(i, _)| {
         body[i + needle.len()..]

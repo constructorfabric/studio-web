@@ -31,6 +31,13 @@
 //! starts, the installation's API gate, its MCP tools, the task queue, and
 //! the spec-quality port (`studio_kit_ports::spec_quality`), through which
 //! studio-documents queues a batch and a run records its verdicts.
+//!
+//! Its other gear, studio-documents ([`documents`]), moved here from the
+//! core's crate (#1201): a project's documents, their types and the project
+//! domain model read from them. It reaches the core through the ports and
+//! the kits it works with through the contracts between kits (ADR-0079
+//! Amendment 4), and does its step of a project's creation through the
+//! creation-step port (`studio_kit_ports::creation`).
 
 use studio_kit_ports::composition;
 use studio_kit_ports::mcp as mcp_port;
@@ -39,10 +46,27 @@ pub mod analysis;
 pub mod analyze_task;
 pub mod batch_task;
 pub mod config;
+pub mod documents;
 pub mod findings;
+mod flight_cache; // single-flight reads under a key, kept a few seconds
 pub mod gear;
 mod idempotency;
 mod mcp;
+mod object_store; // studio-documents' seam to the file-storage gear
+mod plural; // "1 document", "2 documents"
+#[cfg(all(test, feature = "test-support"))]
+mod test_pg; // one PostgreSQL for the documents' store tests
+
+/// This test binary's voucher, for the core's proofs its fakes make: taken
+/// once, here only (`studio_kit_ports::reach::Voucher`).
+#[cfg(test)]
+pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
+    static V: std::sync::OnceLock<&'static studio_kit_ports::reach::Voucher> =
+        std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
+    })
+}
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
     mcp_port::ToolSet {

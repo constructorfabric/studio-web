@@ -16,12 +16,13 @@
 mod approvals;
 mod brief;
 mod classify;
-#[cfg(test)]
+// The store tests' PostgreSQL comes from `test-support` (`crate::test_pg`).
+#[cfg(all(test, feature = "test-support"))]
 mod confirm_types_tests;
 mod creation_steps; // its part of a project's creation (ADR-0079)
 mod cypilot;
 mod data;
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 mod data_tests;
 mod delivery;
 mod entity;
@@ -45,7 +46,7 @@ mod quality;
 mod reading; // what a document needs, read through the Spec mapping kit's hook
 mod remarks;
 mod repo;
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 mod repo_tests;
 mod rest;
 mod review_guide;
@@ -57,7 +58,7 @@ mod spec_rows;
 mod spec_texts;
 mod stamp;
 mod status_part; // its part of a project's status (ADR-0079)
-#[cfg(test)]
+#[cfg(all(test, feature = "test-support"))]
 mod sync_analysis_tests;
 mod uploads;
 mod validate;
@@ -95,10 +96,10 @@ inventory::submit! {
     }
 }
 
-/// Every type this gear declares in the model, for the kits' claims test:
-/// its tables' rows, their chunks, the review records and the process's.
-#[cfg(test)]
-pub(crate) fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+/// Every type this gear declares in the model, for the core's claims and
+/// model snapshot tests: its tables' rows, their chunks, the review records
+/// and the process's.
+pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     let mut out = data::table_needs();
     out.push(model_table::chunk_need("studio-documents"));
     out.push(process_store::stage_need());
@@ -106,6 +107,12 @@ pub(crate) fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     out.extend(review_store::needs());
     out.extend(pipeline::VIEW.needs());
     out
+}
+
+/// The `review_request.*` kinds this gear publishes on `studio-events`, for
+/// the core's check against the events catalogue (`docs/events-catalog.md`).
+pub fn review_event_kinds() -> Vec<&'static str> {
+    rest::review_event_kinds()
 }
 
 /// `gears.studio-documents.config`.

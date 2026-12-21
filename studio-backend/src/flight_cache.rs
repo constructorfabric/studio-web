@@ -6,9 +6,9 @@
 //! kept: the next caller reads again. A write the process sees forgets the
 //! keys it touched ([`FlightCache::forget`]).
 //!
-//! Shared by gears rather than owned by one: the documents gear keeps a
-//! project's sources and its spec-model state this way (#1041), and the
-//! organizations gear its `GET /rollups` answers.
+//! Shared by the core's gears rather than owned by one: the organizations
+//! gear keeps its `GET /rollups` answers this way. A kit's crate keeps its
+//! own copy (the Specs kit's studio-documents, #1041).
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -61,6 +61,9 @@ impl<K: Eq + Hash + Clone, V> FlightCache<K, V> {
 
     /// Forget every entry whose key `stale` names. A read in flight under
     /// such a key finishes for its own callers, but nobody after asks it.
+    /// No core gear forgets yet (studio-documents, which did, keeps its own
+    /// copy in the Specs kit's crate); kept with its tests for the next.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn forget(&self, stale: impl Fn(&K) -> bool) {
         self.slots
             .lock()

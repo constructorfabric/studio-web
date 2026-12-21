@@ -280,8 +280,8 @@ Every IDE capability is hung on a published Theia contribution point so Theia ca
 | Access config | The organization's access model (`tenant` or `roles`) and grants, tenant metadata `cf.studio.access.config.v1` | [`access_config.rs`](../../studio-backend/src/access_config.rs) |
 | User, Login, Membership, Alias, Invitation | The canonical person and what binds to it | [`user_profile/migrations.rs`](../../studio-backend/src/user_profile/migrations.rs) |
 | Connection | A provider, label, base URL, scope and owner tenant with a credstore reference | [`connectors/`](../../studio-backend/src/connectors/) |
-| Document type, Stage, Capability | The document catalogue | [`documents/migrations.rs`](../../studio-backend/src/documents/migrations.rs) |
-| Document, Analysis, Binding | Authored documents, their quality verdicts, and repository files bound to types | [`documents/migrations.rs`](../../studio-backend/src/documents/migrations.rs) |
+| Document type, Stage, Capability | The document catalogue | [`documents/migrations.rs`](../../kits/project-specs/backend/src/documents/migrations.rs) |
+| Document, Analysis, Binding | Authored documents, their quality verdicts, and repository files bound to types | [`documents/migrations.rs`](../../kits/project-specs/backend/src/documents/migrations.rs) |
 | Artifact node | Issue, pull request, commit, comment, file or author as `gts.cf.studio.artifact.*` | [`studio-backend/gts/artifact/`](../../studio-backend/gts/artifact/) |
 | Gear, Crate version | Catalogue nodes joined by `has_version` | [`catalog_graph/gts.rs`](../../studio-backend/crates/studio-kit-ports/src/catalog_graph/gts.rs) |
 | Project gear repository, Project product | What a project builds: its gear repository and the product composed from gears, in the same graph | [`catalog_graph/gts.rs`](../../studio-backend/crates/studio-kit-ports/src/catalog_graph/gts.rs) |
@@ -477,7 +477,7 @@ An organization's opinion of what a document contains, and whether it is complet
 
 ##### Responsibility scope
 
-`studio-backend/src/documents/`: document types, stages and capabilities per organization and workspace; documents with validation and questionnaire composition (`intake.rs`); repository document bindings with classification (`classify.rs`) and validation (`validate.rs`) against the built-in templates; spec rows and the spec pipeline; stage status. Routes under `/studio-documents/v1`.
+`kits/project-specs/backend/src/documents/` (the Specs kit's crate): document types, stages and capabilities per organization and workspace; documents with validation and questionnaire composition (`intake.rs`); repository document bindings with classification (`classify.rs`) and validation (`validate.rs`) against the built-in templates; spec rows and the spec pipeline; stage status. Routes under `/studio-documents/v1`.
 
 ##### Responsibility boundaries
 

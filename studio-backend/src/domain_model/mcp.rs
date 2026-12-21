@@ -1,6 +1,6 @@
 //! The Studio domain model as MCP tools (`crate::mcp`): Studio's own types and
 //! objects, not a project's domain model (what a project's documents say,
-//! `crate::documents::mcp`).
+//! studio-documents' tools, in the Specs kit's crate).
 //!
 //! Reads, and the model edits the gear records as versions: a field added,
 //! changed or removed is one version with its inverse, so whatever an agent
