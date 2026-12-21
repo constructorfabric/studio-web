@@ -1,6 +1,6 @@
 # Constructor Studio — Keycloak image
 
-Custom Keycloak runtime for the DMZ and Kubernetes deployments (INFRA-3767 → real SSO).
+Custom Keycloak runtime for real SSO in the DMZ and Kubernetes deployments.
 
 The public image deliberately contains no realm or credentials. Kubernetes must
 mount an environment-specific `realm-studio.json` from a Secret at

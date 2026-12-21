@@ -877,7 +877,7 @@ ingress:
   enabled: true
   className: "nginx"
   # Private by default; public exposure (ext-ingress + basic auth) is an
-  # explicit per-environment override (INFRA-3725).
+  # explicit per-environment override.
   annotations: {}
   tls: []
 
@@ -938,7 +938,7 @@ containerSecurityContext:
   capabilities:
     drop: ["ALL"]
 
-# Self-hosted Keycloak (real SSO, INFRA-3767). Off by default — enable per
+# Self-hosted Keycloak (real SSO). Off by default — enable per
 # environment once (a) a cf-studio-keycloak image exists for the release tag,
 # (b) the PGO cluster has a keycloak DB user, and (c) the admin + vault Secrets
 # are sealed. The image bakes the studio realm and vault; only env-specific,

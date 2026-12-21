@@ -234,7 +234,7 @@ async fn handle(
             "id": p, "name": "ML team", "deployment_enabled": f.deployment_enabled
         }))
         .into_response(),
-        // As Research (HYP-3135): a key turns deployments on with this
+        // As Research does: a key turns deployments on with this
         // route, and only the project's owner may.
         ("POST", ["projects", p, "deployment"]) => {
             f.bodies.push((format!("DEPLOYMENT {p}"), json_body.clone()));
@@ -1389,7 +1389,7 @@ async fn a_key_the_gateway_refuses_says_the_gateways_words() {
 #[test]
 fn refusals_a_person_can_act_on_say_what_to_do() {
     use reqwest::StatusCode as S;
-    // The owner's running services limit (HYP-3311), by its code.
+    // The owner's running services limit, by its code.
     let limit = r#"{"detail":{"msg":"Running services limit reached (3 of 3) for the project owner. Stop a running service or ask an administrator to raise the limit.","error_code":230006,"info":{"limit":3,"running":3}}}"#;
     let said = refusal_text(
         "starting service web",

@@ -28,7 +28,7 @@ Status: **proposed** · Date: 2026-11-10 · Relates to the design [studio-gears-
 ## Context and Problem Statement
 
 `studio-spec-mapping` proposes the gears that cover a specification by matching words. The gears-matcher
-(constructorfabric/gears-matcher, T9 / HYP-3172) does it with models: it reads a specification, asks
+(constructorfabric/gears-matcher, T9) does it with models: it reads a specification, asks
 several models which Gears cover each requirement, checks the answers, and writes a coverage report
 with a confidence per Gear. It is written in Python, and it is validated there.
 

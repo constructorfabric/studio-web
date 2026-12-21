@@ -1109,7 +1109,7 @@ fn account(emu: &Shared, m: &str, rest: &[&str], headers: &HeaderMap, body: &Byt
             }))
             .into_response()
         }
-        // How a key turns deployments on or off (HYP-3135): the owner only,
+        // How a key turns deployments on or off: the owner only,
         // a collaborator is refused `ProjectNotOwned` (421, 40005).
         ("POST", ["projects", p, "deployment"]) => {
             if !owns(&st, p) {
@@ -1387,7 +1387,7 @@ fn account(emu: &Shared, m: &str, rest: &[&str], headers: &HeaderMap, body: &Byt
             StatusCode::NO_CONTENT.into_response()
         }
         ("POST", ["services", s, verb]) if *verb == "start" || *verb == "restart" => {
-            // The project owner's running services limit (HYP-3311).
+            // The project owner's running services limit.
             if let Some(limit) = st.running_limit {
                 let owner_of = |app: &str| {
                     st.apps

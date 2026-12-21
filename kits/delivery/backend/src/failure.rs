@@ -190,7 +190,7 @@ pub fn explain(of: Of, text: &str, step: Option<&str>, research: bool) -> Failur
     }
 
     // The Research project's owner runs as many services as Research lets
-    // them (HYP-3311): Research's own words say "running services limit",
+    // them: Research's own words say "running services limit",
     // as `research_api::RUNNING_LIMIT` does. Before the owner's cause below:
     // Research's words name "the project owner" too.
     if research && has(text, &["running services limit"]) {
@@ -224,9 +224,9 @@ pub fn explain(of: Of, text: &str, step: Option<&str>, research: bool) -> Failur
         );
     }
 
-    // Every `rk-` key call needs the Research licence of the member's tenant
-    // (HYP-3154): without it Research refuses each one 403 "Insufficient
-    // permission", which the quota cause below would read as a limit.
+    // Every `rk-` key call needs the Research licence of the member's tenant:
+    // without it Research refuses each one 403 "Insufficient permission",
+    // which the quota cause below would read as a limit.
     if research
         && has(
             text,

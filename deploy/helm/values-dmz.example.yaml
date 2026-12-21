@@ -70,7 +70,7 @@ imagePullSecrets:
 ingress:
   enabled: true
   className: "nginx"
-  # Private by default (INFRA-3725); TLS per cluster convention:
+  # Private by default; TLS per cluster convention:
   # tls:
   #   - hosts: ["studio.example.com"]
   #     secretName: studio-dmz-tls

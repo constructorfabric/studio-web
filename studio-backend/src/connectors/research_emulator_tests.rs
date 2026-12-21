@@ -535,7 +535,8 @@ async fn a_key_is_refused_a_route_research_keeps_from_keys_and_without_the_licen
     let api = signed_in(&url).await;
     let p = api.projects().await.unwrap()[0].clone();
 
-    // What Studio sent before HYP-3135: a key may not PATCH a project.
+    // What Studio sent before it used the deployment route: a key may not
+    // PATCH a project.
     let key = api.token();
     let patched = reqwest::Client::new()
         .patch(format!("{url}/api/platform-account/v1/projects/{}", p.id))

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: gears-matcher service
   version: 0.1.0-draft
-  summary: Run the verified matcher on a spec and read the coverage report (T9, HYP-3172).
+  summary: Run the verified matcher on a spec and read the coverage report (T9).
   description: |
     DRAFT for review with the studio-web architect. Not final; nothing here is built yet.
 
@@ -32,7 +32,7 @@ info:
     name: Apache-2.0
 servers:
   - url: http://matcher.local/
-    description: Placeholder; the real address is set by the deployment task (HYP-3177).
+    description: Placeholder; the real address is set by the deployment.
 security:
   - sharedSecret: []
 paths:
@@ -77,7 +77,7 @@ paths:
         the existing run, never a second one, with the same `202` as the first submit (so a
         caller needs no special case for a retry). The same key with a different body is
         `409 idempotency_conflict`. A key is remembered as long as its run record is kept
-        (retention is set by HYP-3178). **Only an accepted run is remembered**: a submit refused
+        (its retention is a separate decision). **Only an accepted run is remembered**: a submit refused
         with a `4xx` starts nothing and stores nothing, so the caller may fix the request and
         send it again with the same key. Use one key per intent, and reuse it only to retry that
         intent with the same body.
@@ -126,7 +126,7 @@ paths:
         '422':
           $ref: '#/components/responses/Problem'
         '429':
-          description: Too many runs at the same time (the concurrency cap, HYP-3178).
+          description: Too many runs at the same time (the concurrency cap).
           headers:
             Retry-After:
               schema:
@@ -434,7 +434,7 @@ components:
           description: |
             Read Gear descriptions from the service's gears bundle (`gears.gdl`) instead of the
             pinned `gear.gdl` files. The bundle is held by the service, not sent in the request.
-            Whether the bundle becomes the default is decided in HYP-3179.
+            Whether the bundle becomes the default is decided separately.
         max_calls:
           type: integer
           minimum: 1
