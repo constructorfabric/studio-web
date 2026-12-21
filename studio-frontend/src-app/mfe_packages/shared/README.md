@@ -167,7 +167,8 @@ scope's, which is right for a realm that keeps its scope there (the project
 frame's nav slice). A realm that learns its project from the host in its
 root (`STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT`) makes a holder with
 `createProjectScope()`, passes it to the engines in `init.ts`, and `set`s it
-from the root.
+from the root, as the Specs kit's tab does (`kits/project-specs/mfe`,
+`src/scope.ts` and `SpecsRoot`).
 
 - **The artifact sync**, `@constructor-studio/mfe-shared/artifacts/sync`
   (studio-artifact-ingest's syncs, studio-tasks' runs): `artifactSyncSlice`
@@ -211,8 +212,9 @@ realm shares, the host's query cache, under a key of its own that no
 endpoint uses; the tab reads it once on mount and removes it.
 
 - **A source's specs**, `@constructor-studio/mfe-shared/documents/specs-handoff`:
-  Sources' "Open specs" calls `handOffSourceSpecs(cache, projectId, fullPath)`
-  and opens Specs; the Specs list seeds its search and filter from
+  the frame's Sources' "Open specs" calls `handOffSourceSpecs(cache,
+  projectId, fullPath)` and opens Specs, the Specs kit's tab, with
+  `openScreen` (the shell's `screen.open`); the Specs list seeds its search and filter from
   `useSpecsHandoff(projectId)` (`{ source }`) over what its realm kept. The
   key is `['studio-documents', 'specs-handoff', projectId]`
   (`specsHandoffKey`); `takeSpecsHandoff` reads it outside React. An entry

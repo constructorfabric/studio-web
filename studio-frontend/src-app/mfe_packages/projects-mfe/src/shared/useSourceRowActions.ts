@@ -43,6 +43,9 @@ export interface SourceRowActions {
 /** Organization › Background work, the screen that lists `studio-tasks` runs (`organization-mfe/mfe.json`). */
 export const BACKGROUND_WORK_ROUTE = '/organization/tasks';
 
+/** Project › Specs, the project-specs kit's tab (`kits/project-specs/mfe/mfe.json`). */
+export const SPECS_ROUTE = '/projects/specs';
+
 export function useSourceRowActions(
   projectId: string,
   workspaceId: string | null,
@@ -78,11 +81,12 @@ export function useSourceRowActions(
     [projectId]
   );
 
-  // Through the shared query cache: the Specs tab may be drawn in another realm, which reads it on mount.
+  // Specs is the project-specs kit's tab, another realm: the source goes through the shared
+  // query cache, which the tab reads on mount, and the tab is opened by the shell.
   const openSpecs = useCallback(
     (row: SourceRow) => {
       handOffSourceSpecs(cache, projectId, row.fullPath);
-      announceSection(bridge, 'specs');
+      openScreen(bridge, SPECS_ROUTE);
     },
     [cache, projectId, bridge]
   );

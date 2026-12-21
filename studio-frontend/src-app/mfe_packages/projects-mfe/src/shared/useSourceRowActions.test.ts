@@ -4,12 +4,13 @@ import type { ConnectionDto } from '@constructor-studio/mfe-shared';
 
 /** What the row menu's items do (DoDs `...-sources-menu-sync`, `...-sources-menu-specs`). */
 
-const { connections, emit, dispatch, bridge, announceSection, detachView } = vi.hoisted(() => ({
+const { connections, emit, dispatch, bridge, announceSection, openScreen, detachView } = vi.hoisted(() => ({
   connections: { current: { connections: [] as ConnectionDto[], loading: false, failed: false } },
   emit: vi.fn(),
   dispatch: vi.fn(),
   bridge: { id: 'bridge' },
   announceSection: vi.fn(),
+  openScreen: vi.fn(),
   detachView: { detach: () => undefined, detaching: new Set<string>() },
 }));
 
@@ -35,6 +36,7 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
     }
     return views.get(connections.current);
   },
+  openScreen,
 }));
 vi.mock('../actions/projectsActions', () => ({ announceSection }));
 vi.mock('./useSourceDetach', () => ({
@@ -98,11 +100,12 @@ it('Cancel sync asks the import to stop the run', () => {
   });
 });
 
-it('Open specs leaves Specs the path, where a tab in any realm reads it, and asks the shell for the section', () => {
+it("Open specs leaves Specs the path, which the kit's tab reads in its realm, and asks the shell for the tab", () => {
   render().openSpecs(ROW);
   expect(queryCache.set).toHaveBeenCalledWith(specsHandoffKey('p-1'), { source: 'acme/api' });
   expect(dispatch).not.toHaveBeenCalled();
-  expect(announceSection).toHaveBeenCalledWith(bridge, 'specs');
+  expect(openScreen).toHaveBeenCalledWith(bridge, '/projects/specs');
+  expect(announceSection).not.toHaveBeenCalled();
 });
 
 it("Changes asks for the row's share mode to be written, and nothing when it is unchanged", () => {

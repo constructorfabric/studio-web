@@ -23,11 +23,9 @@ import { announceSection } from '../../actions/projectsActions';
 import { PlaceholderSection } from './sections/PlaceholderSection';
 import { ArtifactsSection } from './sections/ArtifactsSection';
 import { OverviewSection } from './sections/overview/OverviewSection';
-import { SpecsSection } from './sections/specs/SpecsSection';
 import { SourcesSection } from './sections/sources/SourcesSection';
 import { SettingsSection } from './sections/settings/SettingsSection';
 import { SourcesActions } from './sections/sources/SourcesActions';
-import { SpecsActions } from './sections/specs/SpecsActions';
 import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
 import { useProjectSettings } from '../../shared/useProjectSettings';
 
@@ -36,12 +34,15 @@ const ArtifactsActions: React.FC<{ projectId: string }> = ({ projectId }) => (
   <UploadDocumentsButton projectId={projectId} section="artifacts" />
 );
 
-/** A section's buttons in the project header, given the open project. */
+/**
+ * A section's buttons in the project header, given the open project. Specs'
+ * are the project-specs kit's MFE's (kits/project-specs/mfe), which draws
+ * that tab and its header itself.
+ */
 const SECTION_ACTIONS: Partial<
   Record<ProjectSection, React.FC<{ projectId: string; projectName: string }>>
 > = {
   artifacts: ArtifactsActions,
-  specs: SpecsActions,
   sources: SourcesActions,
 };
 
@@ -148,8 +149,6 @@ export const ProjectScreen: React.FC<ProjectScreenProps> = ({ projectId }) => {
         );
       case 'artifacts':
         return <ArtifactsSection projectId={projectId} projectName={project.name} />;
-      case 'specs':
-        return <SpecsSection projectId={projectId} projectName={project.name} />;
       case 'sources':
         return <SourcesSection projectId={projectId} projectName={project.name} />;
       case 'settings':

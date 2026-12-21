@@ -7,15 +7,18 @@
 import { eventBus, type ChildMfeBridge } from '@gears-frontx/react';
 import {
   STUDIO_EXTENSION_CONNECTION_CREATE,
+  STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT,
   closeOverlay,
   openOverlay,
 } from '@constructor-studio/mfe-shared';
 import type { RepositoryPick } from '../model/projectDraft';
 import '../events/sourcesConnectEvents';
 
-/** This MFE's fourth extension. Must match `mfe.json`. */
-export const SOURCES_CONNECT_EXTENSION_ID =
-  'gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.overlay.v1~constructor_studio.overlays.project_sources_connect.main.v1';
+/**
+ * This MFE's fourth extension. Must match `mfe.json`. Named in mfe-shared,
+ * since the Specs kit's empty list opens it too.
+ */
+export const SOURCES_CONNECT_EXTENSION_ID = STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT;
 
 export function openSourcesConnect(bridge: ChildMfeBridge | null): void {
   openOverlay(bridge, SOURCES_CONNECT_EXTENSION_ID);

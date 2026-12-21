@@ -453,15 +453,17 @@ describe('generated MFE manifest', () => {
         value,
       } as never);
 
-    it('is declared as a domain action by projects-mfe, issues-mfe and Search, and by no other entry', () => {
-      // #319: the MFE asks; the answer below is the shell's (#320). The Issues
-      // kit opens a passage's document in the editor, as the prototype's tab did;
-      // Search opens a file it found, from the overlay domain.
+    it('is declared as a domain action by projects-mfe, Specs, issues-mfe and Search, and by no other entry', () => {
+      // #319: the MFE asks; the answer below is the shell's (#320). The Specs
+      // kit's tab opens a spec, the Issues kit a passage's document in the
+      // editor, as the prototype's tab did; Search opens a file it found, from
+      // the overlay domain.
       const entries = manifests.flatMap((config) => config.entries);
       const declaring = entries.filter((entry) =>
         (entry.domainActions ?? []).includes(STUDIO_ACTION_ARTIFACT_OPEN)
       );
       expect(declaring.map((entry) => entry.id).sort()).toEqual([
+        expect.stringContaining('constructor_studio.document_types.mfe.specs'),
         expect.stringContaining('constructor_studio.issues.mfe.main'),
         expect.stringContaining('constructor_studio.projects.mfe.main'),
         expect.stringContaining('constructor_studio.search.mfe.main'),
@@ -489,13 +491,14 @@ describe('generated MFE manifest', () => {
   });
 
   describe('notify action', () => {
-    it('is declared by the projects screen, the entry that asks for toasts', () => {
+    it('is declared by the projects screen and Specs, the entries that ask for toasts', () => {
       // The shell registers an action schema only when an entry declares the
       // action, and routes nothing whose type it has not registered.
       const declaring = manifests
         .flatMap((config) => config.entries)
         .filter((entry) => (entry.domainActions ?? []).includes(STUDIO_ACTION_NOTIFY));
-      expect(declaring.map((entry) => entry.id)).toEqual([
+      expect(declaring.map((entry) => entry.id).sort()).toEqual([
+        expect.stringContaining('constructor_studio.document_types.mfe.specs'),
         expect.stringContaining('constructor_studio.projects.mfe.main'),
       ]);
     });
@@ -648,7 +651,7 @@ describe('generated MFE manifest', () => {
       // (ADR-0069) is a screen of its own, never the shell's entry; a kit with
       // several tabs on one entry (product-mfe: Product and Components)
       // switches on sections of its own.
-      // Some of the shell entry's sections belong to a kit (Specs): still
+      // Some of the shell entry's sections belong to a kit (Artifacts): still
       // sections of that entry, shown only where their kit is installed.
       // The project's People (team-mfe) is the shell's too since ADR-0071
       // step 6, on a package of its own.

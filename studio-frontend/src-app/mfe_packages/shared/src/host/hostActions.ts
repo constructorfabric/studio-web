@@ -100,6 +100,14 @@ export type StudioNotice =
 export const STUDIO_EXTENSION_WORKSPACE_CREATE =
   'gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.overlay.v1~constructor_studio.overlays.workspace_create.main.v1';
 
+/**
+ * projects-mfe's Connect source, which picks repositories and attaches them to
+ * the open project: opened from the project's Sources and Settings, and from
+ * an empty Specs list (the `project-specs` kit's MFE).
+ */
+export const STUDIO_EXTENSION_PROJECT_SOURCES_CONNECT =
+  'gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.overlay.v1~constructor_studio.overlays.project_sources_connect.main.v1';
+
 /** connections-mfe's connection form, opened from projects-mfe as well. */
 export const STUDIO_EXTENSION_CONNECTION_CREATE =
   'gts.frontx.mfes.ext.extension.v1~frontx.screensets.layout.overlay.v1~constructor_studio.overlays.connect_source.main.v1';

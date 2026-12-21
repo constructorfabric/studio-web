@@ -91,7 +91,7 @@ describe('ProjectsRoot', () => {
     // heavier again: 40s alone, over 45s beside the other suites.
   }, 120_000);
 
-  // #881: the tabs showed Specs, the body Overview.
+  // #881: the tabs showed another section (Specs, then the frame's), the body Overview.
   it('opens a project on the section the shell published before it', async () => {
     const { mfeApp } = await import('./init');
     const { ProjectsRoot } = await import('./ProjectsRoot');
@@ -111,12 +111,12 @@ describe('ProjectsRoot', () => {
     // A direct link: the shell publishes the section at once, and the project
     // only once the workspace list has vouched for its workspace (ADR-0028).
     await act(async () => {
-      setProperty(STUDIO_SHARED_PROPERTY_CONTEXT_SECTION, 'specs');
+      setProperty(STUDIO_SHARED_PROPERTY_CONTEXT_SECTION, 'sources');
     });
     await act(async () => {
       setProperty(STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, '11111111-1111-4111-8111-111111111111');
     });
 
-    expect(container.querySelector('[data-section]')?.getAttribute('data-section')).toBe('specs');
+    expect(container.querySelector('[data-section]')?.getAttribute('data-section')).toBe('sources');
   }, 120_000);
 });

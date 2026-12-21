@@ -63,12 +63,6 @@ vi.mock('../../shared/useProjectSettings', () => ({
 }));
 vi.mock('../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
 vi.mock('./sections/ArtifactsSection', () => ({ ArtifactsSection: () => null }));
-vi.mock('./sections/specs/SpecsSection', () => ({ SpecsSection: () => null }));
-vi.mock('./sections/specs/SpecsActions', () => ({
-  SpecsActions: ({ projectId, projectName }: { projectId: string; projectName: string }) => (
-    <button type="button">{`check ${projectId} ${projectName}`}</button>
-  ),
-}));
 vi.mock('./sections/sources/SourcesSection', () => ({ SourcesSection: () => null }));
 vi.mock('./sections/settings/SettingsSection', () => ({
   SettingsSection: (props: SettingsSectionProps) => {
@@ -147,12 +141,12 @@ describe('the project header', () => {
     expect(screen.getByRole('button', { name: 'upload p-1' })).toBeTruthy();
   });
 
-  it('offers Check in Specs, for the open project', () => {
+  // Specs is the project-specs kit's MFE's, header and all: the frame draws no buttons for it.
+  it('offers nothing of its own in Specs', () => {
     nav.section = 'specs';
     render(<ProjectScreen projectId="p-1" />);
 
-    expect(screen.getByRole('button', { name: 'check p-1 Billing' })).toBeTruthy();
-    expect(connectSource()).toBeNull();
+    expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
   it('offers nothing while the project loads or when it cannot be read', () => {

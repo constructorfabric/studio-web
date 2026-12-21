@@ -11,7 +11,7 @@ mfe(
 
     # The backend gears its screens call, by gear id (the `<gear>` of a
     # `/cf/<gear>/v1` base URL). Its own services: ArtifactIngestApiService,
-    # DocumentsApiService, SpecQualityApiService, ProjectStatusApiService,
+    # DocumentsApiService, ProjectStatusApiService,
     # ProjectPhaseApiService (Project lifecycle's phase, studio-kits). Through
     # @constructor-studio/mfe-shared: AccountsApiService (project config),
     # ConnectorsApiService, StudioEventsApiService and StudioTasksApiService.
@@ -23,7 +23,6 @@ mfe(
         "studio-events",
         "studio-kits",
         "studio-organizations",
-        "studio-spec-quality",
         "studio-tasks",
     ],
 
@@ -37,7 +36,6 @@ mfe(
         "Connect source",
         "Overview",
         "Artifacts",
-        "Specs",
         "Sources",
         "Activity",
         "Timeline",
@@ -51,7 +49,6 @@ mfe(
         "/projects/sources/connect",
         "/projects/overview",
         "/projects/artifacts",
-        "/projects/specs",
         "/projects/sources",
         "/projects/activity",
         "/projects/timeline",
@@ -71,7 +68,6 @@ mfe(
         "/projects",
         "/projects/overview",
         "/projects/artifacts",
-        "/projects/specs",
         "/projects/sources",
         "/projects/activity",
         "/projects/timeline",

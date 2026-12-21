@@ -1980,7 +1980,15 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
   (`@constructor-studio/mfe-shared/assembly`); the few helpers and the
   starter-gear dialog both kits draw are copies, each marked as one;
 - `components-mfe` (`kits/components/mfe`), beside the kit's crate: the
-  catalogue's platform and organization screens.
+  catalogue's platform and organization screens;
+- `projects-mfe`'s Specs tab, `project-specs`'s, carved into
+  `kits/project-specs/mfe` (`document-types-mfe`) as the entry `specs`; its
+  extension keeps its id, its route and the `specs` section. What the frame
+  shared with it moved to `mfe-shared` first (the artifact sync, Upload
+  documents, the Sources-to-Specs hand-off, the shared reads), so the tab's
+  realm registers its own slices and those engines on a scope its root sets,
+  and the frame opens it through the shell (`screen.open`, an overlay by its
+  id) without naming the kit.
 
 A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
@@ -1992,7 +2000,7 @@ core's admission port, ADR-0085).
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
-| `projects-mfe` | core; hosts `project-git`'s Artifacts and `project-specs`'s Specs tabs | the project screens' frame; the two tabs need carving out, and are not a cut yet: the frame's Overview, Sources and Settings share about 30 modules with each (the artifact sync, document upload and spec-check slices and effects of one store, their services, `useArtifacts`, `useProjectDocuments`), so those move to `mfe-shared` or to server state first, and the frame's header actions and import watch stop naming the tabs |
+| `projects-mfe` | core; hosts `project-git`'s Artifacts tab | the project screens' frame; Specs is carved out (above), Artifacts is next: what it shares with the frame is in `mfe-shared` now, and the frame's header actions, import watch and nav sections stop naming the two tabs |
 | `admin-mfe`, `organization-mfe`, `people-mfe`, `team-mfe`, `kits-mfe`, `search-mfe`, `connections-mfe` | core | platform and organization screens |
 | `shared` (`mfe-shared`), `shell-sdk` | core | the SDK a kit MFE builds on |
 | `_blank-mfe`, `_iframe-fixture` | core | the scaffold and a test fixture |
