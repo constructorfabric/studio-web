@@ -982,8 +982,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // Its studio-spec-quality is the crate in `kits/project-specs/backend/`
     // (project-specs-kit); studio-documents is still this crate's.
     include_str!("../../../kits/project-specs/kit.json"),
-    // The API reference: a screen and the route it reads.
-    include_str!("builtin/studio-api-docs.kit.json"),
+    // The API reference: a screen and the route it reads. Its folder is
+    // `kits/studio-api-docs/` (its screen; the route is the gateway's).
+    include_str!("../../../kits/studio-api-docs/kit.json"),
     // A project's IDE (`space-mfe`) and the desktop hand-off (studio-theia),
     // out of the shell (ADR-0079); a base kit by default. Its folder is
     // `kits/ide/` (the studio-theia gear, the crate ide-kit).
