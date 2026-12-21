@@ -201,6 +201,44 @@ pub(crate) struct KitGitHost(pub(crate) Arc<dyn studio_kit_ports::git_host::GitH
 
 #[async_trait::async_trait]
 impl ConnectorDriver for KitGitHost {
+    fn supports_pull_requests(&self) -> bool {
+        self.0.supports_pull_requests()
+    }
+    async fn open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> anyhow::Result<studio_kit_ports::repositories::OpenedPullRequest> {
+        self.0
+            .open_pull_request(auth, repo, head, base, title, body)
+            .await
+    }
+    async fn find_open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+    ) -> anyhow::Result<Option<studio_kit_ports::repositories::OpenedPullRequest>> {
+        self.0.find_open_pull_request(auth, repo, head, base).await
+    }
+    async fn create_issue(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        title: &str,
+        body: &str,
+        assignees: &[String],
+    ) -> anyhow::Result<studio_kit_ports::repositories::CreatedIssue> {
+        self.0
+            .create_issue(auth, repo, title, body, assignees)
+            .await
+    }
+
     fn provider(&self) -> &'static str {
         self.0.provider()
     }

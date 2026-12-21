@@ -445,6 +445,43 @@ pub struct RemoteWorkflow {
 /// method's default is the one the core gives its own drivers.
 #[async_trait]
 pub trait GitHostDriver: ProviderDriver {
+    fn supports_pull_requests(&self) -> bool {
+        false
+    }
+    async fn open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> anyhow::Result<crate::repositories::OpenedPullRequest> {
+        let _ = (auth, repo, head, base, title, body);
+        anyhow::bail!("operation unsupported by this Git host")
+    }
+    async fn find_open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+    ) -> anyhow::Result<Option<crate::repositories::OpenedPullRequest>> {
+        let _ = (auth, repo, head, base);
+        Ok(None)
+    }
+    async fn create_issue(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        title: &str,
+        body: &str,
+        assignees: &[String],
+    ) -> anyhow::Result<crate::repositories::CreatedIssue> {
+        let _ = (auth, repo, title, body, assignees);
+        anyhow::bail!("operation unsupported by this Git host")
+    }
+
     /// Repositories the credential can reach. `search` narrows server-side
     /// where the provider supports it; `limit` caps one page.
     ///

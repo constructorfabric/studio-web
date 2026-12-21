@@ -5,10 +5,7 @@
 //! What a project source and a vendor snapshot need: whose the token is, the
 //! repositories it reaches, a clone over http(s) with the token, an empty
 //! repository made in an organization, the tree, a file, branches and tags.
-//! Issues and pull requests are not read yet: a sync of a Gitea source lists
-//! none rather than failing (the files come from its clone), and comments and
-//! commits are refused in the provider's words, which the sync logs and goes
-//! on past.
+//! Issue and pull request sync and sharing use the repository API (#1136).
 //!
 //! The CI half (ADR-0090 §4, phase 1): Gitea Actions' runs, a run's jobs, a
 //! job's log, the artifacts runs kept and their download, a workflow started
@@ -36,10 +33,13 @@
 //! token as the password under any user name; `oauth2` is what the session's
 //! credential helper and Studio's git proxy send already.
 
+mod items;
 use async_trait::async_trait;
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use studio_kit_ports::git_host::RemoteComment;
+use studio_kit_ports::repositories::{CreatedIssue, OpenedPullRequest};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -733,40 +733,79 @@ impl GitHostDriver for GiteaDriver {
             .collect())
     }
 
-    /// Not read from Gitea yet: none, so a sync goes on with the files.
     async fn list_issues(
         &self,
-        _auth: &ConnectionAuth,
-        repo_full_path: &str,
-        _since: Option<&str>,
+        a: &ConnectionAuth,
+        repo: &str,
+        since: Option<&str>,
         page: u32,
-        _per_page: u32,
+        limit: u32,
     ) -> anyhow::Result<Vec<RemoteIssue>> {
-        if page <= 1 {
-            tracing::info!(
-                repo = repo_full_path,
-                "studio-connector: issues are not supported for Gitea yet; none are read"
-            );
-        }
-        Ok(Vec::new())
+        self.issues(a, repo, since, page, limit).await
     }
-
-    /// Not read from Gitea yet: none, so a sync goes on with the files.
     async fn list_pull_requests(
         &self,
-        _auth: &ConnectionAuth,
-        repo_full_path: &str,
-        _since: Option<&str>,
+        a: &ConnectionAuth,
+        repo: &str,
+        since: Option<&str>,
         page: u32,
-        _per_page: u32,
+        limit: u32,
     ) -> anyhow::Result<Vec<RemotePullRequest>> {
-        if page <= 1 {
-            tracing::info!(
-                repo = repo_full_path,
-                "studio-connector: pull requests are not supported for Gitea yet; none are read"
-            );
-        }
-        Ok(Vec::new())
+        self.pulls(a, repo, since, page, limit).await
+    }
+    async fn pull_request_files(
+        &self,
+        a: &ConnectionAuth,
+        repo: &str,
+        n: i64,
+    ) -> anyhow::Result<Vec<String>> {
+        self.changed_files(a, repo, n).await
+    }
+    fn comments_per_item(&self) -> bool {
+        true
+    }
+    async fn list_item_comments(
+        &self,
+        a: &ConnectionAuth,
+        repo: &str,
+        since: Option<&str>,
+        pr: bool,
+        n: i64,
+    ) -> anyhow::Result<Vec<RemoteComment>> {
+        self.notes(a, repo, since, pr, n).await
+    }
+    fn supports_pull_requests(&self) -> bool {
+        true
+    }
+    async fn open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: Option<&str>,
+    ) -> anyhow::Result<OpenedPullRequest> {
+        self.open_pull(auth, repo, head, base, title, body).await
+    }
+    async fn find_open_pull_request(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        head: &str,
+        base: &str,
+    ) -> anyhow::Result<Option<OpenedPullRequest>> {
+        self.find_pull(auth, repo, head, base).await
+    }
+    async fn create_issue(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        title: &str,
+        body: &str,
+        assignees: &[String],
+    ) -> anyhow::Result<CreatedIssue> {
+        self.new_issue(auth, repo, title, body, assignees).await
     }
 
     async fn list_files(

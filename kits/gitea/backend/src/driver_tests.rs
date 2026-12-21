@@ -409,29 +409,65 @@ async fn a_repository_that_exists_is_gitea_s_conflict() {
 }
 
 #[tokio::test]
-async fn issues_and_pull_requests_are_none_rather_than_a_failed_sync() {
-    let (base, seen) = fake(|_| None).await;
+async fn syncs_items_files_and_reviews() {
+    let (base,seen)=fake(|c|{
+if c.query.contains("page=2"){return ok(json!([]))}
+if c.path.ends_with("/files"){return ok(json!([{"filename":"README.md"}]))}
+if c.path.ends_with("/comments"){return ok(json!([{"id":1,"body":"note"}]))}
+if c.path.ends_with("/reviews"){return ok(json!([{"id":1,"state":"APPROVED"}]))}
+ok(json!([{"id":7,"number":4,"title":"work","state":"closed","merged":true,"updated_at":"2026-01-01T00:00:00Z","head":{"ref":"topic","sha":"abc"},"requested_reviewers":[{"login":"reader"}]}]))
+}).await;
     let d = driver();
     let a = auth(&base);
-    // The core's `list_issue_page` reads this, and stops: an empty page.
+    let repo = "org/demo";
+    let p = d
+        .list_pull_requests(&a, repo, Some("2026-01-01T00:00:00Z"), 1, 150)
+        .await
+        .unwrap();
+    assert_eq!(p[0].state, "merged");
+    assert_eq!(p[0].requested_reviewers, ["reader"]);
+    assert!(calls(&seen)[0].query.contains("limit=100"));
     assert!(
-        d.list_issues(&a, "glasshouse/learn", None, 1, 50)
+        d.list_pull_requests(&a, repo, Some("2026-01-02T00:00:00Z"), 1, 50)
             .await
             .unwrap()
             .is_empty()
     );
+    assert_eq!(
+        d.list_issues(&a, repo, None, 1, 50).await.unwrap()[0].number,
+        4
+    );
+    assert_eq!(
+        d.pull_request_files(&a, repo, 4).await.unwrap(),
+        ["README.md"]
+    );
+    let notes = d.list_item_comments(&a, repo, None, true, 4).await.unwrap();
+    assert_eq!(notes.len(), 2);
+    assert_ne!(notes[0].id, notes[1].id);
+}
+#[tokio::test]
+async fn shares_once_and_creates_an_issue() {
+    let (base,seen)=fake(|c|{
+if c.method==Method::POST{return ok(json!({"number":5}))}
+ok(json!([{"id":7,"number":4,"title":"work","state":"open","head":{"ref":"topic","repo":{"full_name":"org/demo"}},"base":{"ref":"main"}}]))
+}).await;
+    let d = driver();
+    let a = auth(&base);
+    assert!(d.supports_pull_requests());
     assert!(
-        d.list_pull_requests(&a, "glasshouse/learn", None, 1, 50)
+        !d.open_pull_request(&a, "org/demo", "topic", "main", "work", None)
             .await
             .unwrap()
-            .is_empty()
+            .created
     );
-    assert!(
-        calls(&seen).is_empty(),
-        "nothing is asked of Gitea for them"
+    assert_eq!(
+        d.create_issue(&a, "org/demo", "bug", "details", &[])
+            .await
+            .unwrap()
+            .number,
+        5
     );
-    // That it offers no pull request is the core contract's default
-    // (`supports_pull_requests`), held by the core's test of `KitGitHost`.
+    assert_eq!(calls(&seen).len(), 2);
 }
 
 /* ── The CI half: Gitea Actions (ADR-0090), on Gitea 28.4's replies ── */
