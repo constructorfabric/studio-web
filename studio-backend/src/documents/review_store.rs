@@ -298,12 +298,16 @@ impl ReviewStore {
         ctx: &SecurityContext,
         workspace: Uuid,
     ) -> Result<Option<(Arc<dyn OrgObjects>, SecurityContext)>> {
-        // The workspace's reviews live in its organization's model.
-        let org_ctx = match self.hub.as_ref().and_then(|h| {
-            h.get::<dyn account_management_sdk::AccountManagementClient>()
-                .ok()
-        }) {
-            Some(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, workspace).await,
+        // The workspace's reviews live in its organization's model, read and
+        // kept as the `acting` of the core's proof that the caller reaches it
+        // (ADR-0079 Amendment 3); the caller as it is without one.
+        let org_ctx = match self.hub.as_ref() {
+            Some(hub) => {
+                match studio_kit_ports::reach::reach_organization_of(hub, ctx, workspace).await {
+                    Ok(reached) => reached.acting().clone(),
+                    Err(_) => ctx.clone(),
+                }
+            }
             None => ctx.clone(),
         };
         let ctx = &org_ctx;

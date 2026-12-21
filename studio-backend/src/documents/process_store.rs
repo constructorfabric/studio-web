@@ -33,6 +33,7 @@ use uuid::Uuid;
 use super::entity::{capability, stage};
 use super::repo::{DocumentsRepo, capability_row_id, stage_row_id};
 use studio_kit_ports::objects::{KeptByGear, OrgObjects, StoredObject, TypeNeed};
+use studio_kit_ports::reach::Reached;
 
 /// The configured strategy (`gears.studio-documents.config.storage.process`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
@@ -326,16 +327,11 @@ impl ProcessStore {
             return Ok(());
         }
         let rows = self.repo.list_stages(&[owner]).await?;
+        let scope = self.scope(ctx, owner).await?;
         for row in &rows {
-            port.upsert_in(
-                ctx,
-                STAGE_TYPE,
-                &row.key,
-                &owner.to_string(),
-                stage_payload(row)?,
-            )
-            .await
-            .with_context(|| format!("moving stage `{}` into the domain model", row.key))?;
+            port.upsert_in(ctx, STAGE_TYPE, &row.key, &scope, stage_payload(row)?)
+                .await
+                .with_context(|| format!("moving stage `{}` into the domain model", row.key))?;
         }
         for row in &rows {
             self.repo.delete_stage(owner, &row.key).await?;
@@ -357,12 +353,13 @@ impl ProcessStore {
             return Ok(());
         }
         let rows = self.repo.list_capabilities(&[owner]).await?;
+        let scope = self.scope(ctx, owner).await?;
         for row in &rows {
             port.upsert_in(
                 ctx,
                 CAPABILITY_TYPE,
                 &row.key,
-                &owner.to_string(),
+                &scope,
                 capability_payload(row),
             )
             .await
@@ -378,18 +375,35 @@ impl ProcessStore {
         Ok(())
     }
 
-    /// The caller acting in the organization `owner` belongs to: where the
-    /// owner's entries live in the model.
+    /// The caller acting in the organization `owner` belongs to, where the
+    /// owner's entries live in the model: the `acting` of the core's proof
+    /// that the caller reaches it (`reach::reach_organization_of`, ADR-0079
+    /// Amendment 3). The caller as it is where there is no such proof; the
+    /// model then refuses the owner's scope.
     async fn in_org_of(&self, ctx: &SecurityContext, owner: Uuid) -> SecurityContext {
-        let am = match &self.port {
-            PortSource::Hub(hub) => hub
-                .get::<dyn account_management_sdk::AccountManagementClient>()
-                .ok(),
-            _ => None,
-        };
-        match am {
-            Some(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, owner).await,
-            None => ctx.clone(),
+        match &self.port {
+            PortSource::Hub(hub) => {
+                match studio_kit_ports::reach::reach_organization_of(hub, ctx, owner).await {
+                    Ok(reached) => reached.acting().clone(),
+                    Err(_) => ctx.clone(),
+                }
+            }
+            _ => ctx.clone(),
+        }
+    }
+
+    /// The core's proof that `ctx` reaches `owner`, the scope its entries are
+    /// kept in (`reach::reach`); a test's own, which the model it gives takes
+    /// as it is.
+    async fn scope(&self, ctx: &SecurityContext, owner: Uuid) -> Result<Reached> {
+        match &self.port {
+            PortSource::Hub(hub) => studio_kit_ports::reach::reach(hub, ctx, owner)
+                .await
+                .map_err(anyhow::Error::new),
+            PortSource::None => anyhow::bail!("there is no model to keep {owner}'s entries in"),
+            #[cfg(test)]
+            PortSource::Fixed(_) => Reached::vouch(crate::org_scope::voucher(), ctx, owner)
+                .map_err(|e| anyhow::anyhow!("{e}")),
         }
     }
 
@@ -413,20 +427,20 @@ impl ProcessStore {
             if self.has_moved("back", owner) {
                 continue;
             }
-            let scope = owner.to_string();
             let ctx = &self.in_org_of(ctx, owner).await;
             let result = async {
+                let scope = self.scope(ctx, owner).await?;
                 let mut n = 0;
                 for o in port.list_in(ctx, STAGE_TYPE, &scope).await? {
                     self.repo.upsert_stage(stage_row(owner, &o)).await?;
-                    port.delete(ctx, &o.instance_id).await?;
+                    port.delete(ctx, &scope, &o.instance_id).await?;
                     n += 1;
                 }
                 for o in port.list_in(ctx, CAPABILITY_TYPE, &scope).await? {
                     self.repo
                         .upsert_capability(capability_row(owner, &o))
                         .await?;
-                    port.delete(ctx, &o.instance_id).await?;
+                    port.delete(ctx, &scope, &o.instance_id).await?;
                     n += 1;
                 }
                 anyhow::Ok(n)
@@ -464,7 +478,8 @@ impl ProcessStore {
         let mut out = Vec::new();
         for owner in owners {
             self.move_stages(ctx, port.as_ref(), *owner).await?;
-            for o in port.list_in(ctx, STAGE_TYPE, &owner.to_string()).await? {
+            let scope = self.scope(ctx, *owner).await?;
+            for o in port.list_in(ctx, STAGE_TYPE, &scope).await? {
                 out.push(stage_row(*owner, &o));
             }
         }
@@ -482,7 +497,7 @@ impl ProcessStore {
             ctx,
             STAGE_TYPE,
             &row.key,
-            &row.tenant_id.to_string(),
+            &self.scope(ctx, row.tenant_id).await?,
             stage_payload(&row)?,
         )
         .await?;
@@ -523,7 +538,7 @@ impl ProcessStore {
         for owner in owners {
             self.move_capabilities(ctx, port.as_ref(), *owner).await?;
             for o in port
-                .list_in(ctx, CAPABILITY_TYPE, &owner.to_string())
+                .list_in(ctx, CAPABILITY_TYPE, &self.scope(ctx, *owner).await?)
                 .await?
             {
                 out.push(capability_row(*owner, &o));
@@ -548,7 +563,7 @@ impl ProcessStore {
             ctx,
             CAPABILITY_TYPE,
             &row.key,
-            &row.tenant_id.to_string(),
+            &self.scope(ctx, row.tenant_id).await?,
             capability_payload(&row),
         )
         .await?;
@@ -580,14 +595,15 @@ impl ProcessStore {
         owner: Uuid,
         key: &str,
     ) -> Result<bool> {
+        let scope = self.scope(ctx, owner).await?;
         let found = port
-            .list_in(ctx, kind, &owner.to_string())
+            .list_in(ctx, kind, &scope)
             .await?
             .into_iter()
             .find(|o| o.payload.get("key").and_then(Value::as_str) == Some(key));
         match found {
             Some(o) => {
-                port.delete(ctx, &o.instance_id).await?;
+                port.delete(ctx, &scope, &o.instance_id).await?;
                 Ok(true)
             }
             None => Ok(false),

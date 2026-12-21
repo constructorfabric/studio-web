@@ -6676,11 +6676,10 @@ impl crate::documents::port::AnalysisRecorder for DocumentsService {
 impl crate::documents::port::CapabilityVocabulary for DocumentsService {
     async fn organization_vocabulary(
         &self,
-        ctx: &SecurityContext,
-        organization_id: Uuid,
+        organization: &studio_kit_ports::reach::Reached,
     ) -> anyhow::Result<Vec<studio_kit_ports::spec_needs::CapabilityWords>> {
         Ok(self
-            .list_organization_capabilities(ctx, organization_id)
+            .list_organization_capabilities(organization.caller(), organization.tenant())
             .await?
             .iter()
             .map(Capability::words)

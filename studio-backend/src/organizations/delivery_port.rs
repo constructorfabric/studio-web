@@ -10,10 +10,9 @@
 use async_trait::async_trait;
 use studio_kit_ports::path::{ProjectDeliveryStages, ProjectDeployments};
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use super::port::{StatusContributor, StatusPart, StatusSource, deploys};
+use studio_kit_ports::reach::Reached;
 
 // The delivering kit's part of a project's status: stages 5-9 as Releases
 // says them, and the project's deployments.
@@ -30,7 +29,8 @@ pub struct DeliveryStatus;
 
 #[async_trait]
 impl StatusSource for DeliveryStatus {
-    async fn read(&self, hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+    async fn read(&self, hub: &ClientHub, reached: &Reached) -> StatusPart {
+        let (ctx, project) = (reached.caller(), reached.tenant());
         // Stages 5-9 as Releases says them, read as the organizations gear.
         // A refused read is said in the log: without it the Overview falls
         // back to the CI runs and stops agreeing with Releases, and nothing

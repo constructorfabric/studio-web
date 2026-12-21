@@ -28,6 +28,12 @@ fn owned(id: &str, scope: &str, payload: Value) -> OwnedObject {
     }
 }
 
+/// The core's proof that `ctx` reaches `tenant`, as this test binary makes
+/// it.
+fn reached(ctx: &SecurityContext, tenant: u128) -> Reached {
+    Reached::vouch(crate::reach::tests::voucher(), ctx, Uuid::from_u128(tenant)).unwrap()
+}
+
 fn ids(rows: &[StoredObject]) -> Vec<&str> {
     rows.iter().map(|r| r.instance_id.as_str()).collect()
 }
@@ -36,18 +42,13 @@ fn ids(rows: &[StoredObject]) -> Vec<&str> {
 async fn scoped_objects_are_read_back_in_their_scope_and_deleted_by_id() {
     let model = MemoryObjects::new();
     let ctx = ctx_in(1);
+    let (ws_1, ws_2) = (reached(&ctx, 0x31), reached(&ctx, 0x32));
     let a = model
-        .upsert_in(&ctx, "stage", "review", "ws-1", json!({"label": "Review"}))
+        .upsert_in(&ctx, "stage", "review", &ws_1, json!({"label": "Review"}))
         .await
         .unwrap();
     let again = model
-        .upsert_in(
-            &ctx,
-            "stage",
-            "review",
-            "ws-1",
-            json!({"label": "Reviewed"}),
-        )
+        .upsert_in(&ctx, "stage", "review", &ws_1, json!({"label": "Reviewed"}))
         .await
         .unwrap();
     assert_eq!(
@@ -55,26 +56,33 @@ async fn scoped_objects_are_read_back_in_their_scope_and_deleted_by_id() {
         "the same key in the same scope is the same object"
     );
     model
-        .upsert_in(&ctx, "stage", "review", "ws-2", json!({"label": "Other"}))
+        .upsert_in(&ctx, "stage", "review", &ws_2, json!({"label": "Other"}))
         .await
         .unwrap();
 
-    let in_one = model.list_in(&ctx, "stage", "ws-1").await.unwrap();
+    let in_one = model.list_in(&ctx, "stage", &ws_1).await.unwrap();
     assert_eq!(in_one.len(), 1);
     assert_eq!(in_one[0].payload["label"], "Reviewed");
-    assert_eq!(in_one[0].payload["_scope"], "ws-1");
+    assert_eq!(
+        in_one[0].payload["_scope"],
+        Uuid::from_u128(0x31).to_string()
+    );
 
-    model.delete(&ctx, &a).await.unwrap();
+    assert!(
+        model.delete(&ctx, &ws_2, &a).await.is_err(),
+        "an object is deleted only in its own scope"
+    );
+    model.delete(&ctx, &ws_1, &a).await.unwrap();
     assert!(
         model
-            .list_in(&ctx, "stage", "ws-1")
+            .list_in(&ctx, "stage", &ws_1)
             .await
             .unwrap()
             .is_empty()
     );
-    assert_eq!(model.list_in(&ctx, "stage", "ws-2").await.unwrap().len(), 1);
+    assert_eq!(model.list_in(&ctx, "stage", &ws_2).await.unwrap().len(), 1);
     assert!(
-        model.delete(&ctx, &a).await.is_err(),
+        model.delete(&ctx, &ws_1, &a).await.is_err(),
         "an object not there is not deleted"
     );
 }
@@ -323,7 +331,7 @@ impl OrgObjects for Callers {
         ctx: &SecurityContext,
         _: &str,
         _: &str,
-        _: &str,
+        _: &Reached,
         _: Value,
     ) -> anyhow::Result<String> {
         self.saw("upsert_in", ctx);
@@ -333,12 +341,12 @@ impl OrgObjects for Callers {
         &self,
         ctx: &SecurityContext,
         _: &str,
-        _: &str,
+        _: &Reached,
     ) -> anyhow::Result<Vec<StoredObject>> {
         self.saw("list_in", ctx);
         Ok(Vec::new())
     }
-    async fn delete(&self, ctx: &SecurityContext, _: &str) -> anyhow::Result<()> {
+    async fn delete(&self, ctx: &SecurityContext, _: &Reached, _: &str) -> anyhow::Result<()> {
         self.saw("delete", ctx);
         Ok(())
     }
@@ -349,11 +357,12 @@ async fn the_gear_keeps_its_records_as_itself_but_asks_what_the_caller_may_read(
     let callers = Arc::new(Callers::default());
     let port = KeptByGear::wrap(callers.clone());
     let ctx = ctx_in(1);
-    port.upsert_in(&ctx, "stage", "k", "ws", json!({}))
+    let ws = reached(&ctx, 0x31);
+    port.upsert_in(&ctx, "stage", "k", &ws, json!({}))
         .await
         .unwrap();
-    port.list_in(&ctx, "stage", "ws").await.unwrap();
-    port.delete(&ctx, "stage:ws:k").await.unwrap();
+    port.list_in(&ctx, "stage", &ws).await.unwrap();
+    port.delete(&ctx, &ws, "stage:ws:k").await.unwrap();
     port.put_objects(&ctx, "doc", Vec::new()).await.unwrap();
     let _ = port.read_access(&ctx, None).await;
 

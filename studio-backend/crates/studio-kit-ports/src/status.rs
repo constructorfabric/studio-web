@@ -31,10 +31,9 @@
 use async_trait::async_trait;
 use serde_json::Value;
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use crate::path::ProjectStageDto;
+use crate::reach::Reached;
 
 /// A kit's contribution to a project's status, registered by its gear.
 pub struct StatusContributor {
@@ -51,11 +50,10 @@ inventory::collect!(StatusContributor);
 /// What a contributor reads.
 #[async_trait]
 pub trait StatusSource: Send + Sync {
-    /// The facts this kit owns about `project`, read as `ctx` through the
+    /// The facts this kit owns about the project `project` proves (the
+    /// core's proof, ADR-0079 Amendment 3), read as its caller through the
     /// kit's own clients in `hub`. A read that fails leaves its facts `None`.
-    // TODO(0.3.0 Reached): take the core's proof that `ctx` reaches the
-    // project rather than the context and the project's id.
-    async fn read(&self, hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart;
+    async fn read(&self, hub: &ClientHub, project: &Reached) -> StatusPart;
 }
 
 /// The facts a project's status reads, each `None` until a kit says it.

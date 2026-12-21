@@ -72,14 +72,15 @@ impl OrgObjects for Model {
         _: &SecurityContext,
         entity: &str,
         key: &str,
-        scope: &str,
+        scope: &studio_kit_ports::reach::Reached,
         payload: Value,
     ) -> anyhow::Result<String> {
+        let scope = scope.tenant().to_string();
         let id = format!("{entity}|{scope}|{key}");
         self.objects
             .lock()
             .unwrap()
-            .insert((entity.into(), scope.into(), key.into()), payload);
+            .insert((entity.into(), scope, key.into()), payload);
         Ok(id)
     }
 
@@ -87,14 +88,15 @@ impl OrgObjects for Model {
         &self,
         _: &SecurityContext,
         entity: &str,
-        scope: &str,
+        scope: &studio_kit_ports::reach::Reached,
     ) -> anyhow::Result<Vec<StoredObject>> {
+        let scope = scope.tenant().to_string();
         Ok(self
             .objects
             .lock()
             .unwrap()
             .iter()
-            .filter(|((e, s, _), _)| e == entity && s == scope)
+            .filter(|((e, s, _), _)| e == entity && *s == scope)
             .map(|((e, s, k), v)| StoredObject {
                 instance_id: format!("{e}|{s}|{k}"),
                 payload: v.clone(),
@@ -102,7 +104,12 @@ impl OrgObjects for Model {
             .collect())
     }
 
-    async fn delete(&self, _: &SecurityContext, instance_id: &str) -> anyhow::Result<()> {
+    async fn delete(
+        &self,
+        _: &SecurityContext,
+        _: &studio_kit_ports::reach::Reached,
+        instance_id: &str,
+    ) -> anyhow::Result<()> {
         let mut parts = instance_id.splitn(3, '|');
         let key = (
             parts.next().unwrap().to_string(),

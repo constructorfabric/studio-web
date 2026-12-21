@@ -26,6 +26,8 @@ use serde_json::Value;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
 /// A type a gear needs in the model, with the fields it writes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -188,37 +190,43 @@ pub trait OrgObjects: Send + Sync + 'static {
     port's. */
 
     /// Create or replace the object of `entity` keyed by `key` in one
-    /// tenant's scope (`scope` is its id: a project, a workspace, the
-    /// organization), written unchecked: the gear owns the shape. Answers its
-    /// instance id, the same for the same key and scope every time.
-    // TODO(0.3.0 Reached): take the core's proof that `ctx` reaches `scope`
-    // rather than the context and the scope's id.
+    /// tenant's scope, written unchecked: the gear owns the shape. `scope` is
+    /// the core's proof that the caller reaches that tenant (a project, a
+    /// workspace, the organization; ADR-0079 Amendment 3), and the core's
+    /// port refuses one that is not in the organization `ctx` acts in.
+    /// Answers its instance id, the same for the same key and scope every
+    /// time.
     async fn upsert_in(
         &self,
         _ctx: &SecurityContext,
         _entity: &str,
         _key: &str,
-        _scope: &str,
+        _scope: &Reached,
         _payload: Value,
     ) -> anyhow::Result<String> {
         anyhow::bail!("scoped writes are not offered here")
     }
 
-    /// The objects of `entity` in one tenant's scope the caller may read.
-    // TODO(0.3.0 Reached): take the core's proof that `ctx` reaches `scope`
-    // rather than the context and the scope's id.
+    /// The objects of `entity` in one tenant's scope the caller may read,
+    /// `scope` proven as for [`Self::upsert_in`].
     async fn list_in(
         &self,
         _ctx: &SecurityContext,
         _entity: &str,
-        _scope: &str,
+        _scope: &Reached,
     ) -> anyhow::Result<Vec<StoredObject>> {
         anyhow::bail!("scoped reads are not offered here")
     }
 
-    /// Delete one object by its instance id; writing its key again brings it
+    /// Delete one object of a tenant's scope by its instance id, `scope`
+    /// proven as for [`Self::upsert_in`]; writing its key again brings it
     /// back.
-    async fn delete(&self, _ctx: &SecurityContext, _instance_id: &str) -> anyhow::Result<()> {
+    async fn delete(
+        &self,
+        _ctx: &SecurityContext,
+        _scope: &Reached,
+        _instance_id: &str,
+    ) -> anyhow::Result<()> {
         anyhow::bail!("deletes are not offered here")
     }
 }
@@ -387,7 +395,7 @@ impl OrgObjects for KeptByGear {
         ctx: &SecurityContext,
         entity: &str,
         key: &str,
-        scope: &str,
+        scope: &Reached,
         payload: Value,
     ) -> anyhow::Result<String> {
         self.0
@@ -399,20 +407,26 @@ impl OrgObjects for KeptByGear {
         &self,
         ctx: &SecurityContext,
         entity: &str,
-        scope: &str,
+        scope: &Reached,
     ) -> anyhow::Result<Vec<StoredObject>> {
         self.0.list_in(&as_gear(ctx)?, entity, scope).await
     }
 
-    async fn delete(&self, ctx: &SecurityContext, instance_id: &str) -> anyhow::Result<()> {
-        self.0.delete(&as_gear(ctx)?, instance_id).await
+    async fn delete(
+        &self,
+        ctx: &SecurityContext,
+        scope: &Reached,
+        instance_id: &str,
+    ) -> anyhow::Result<()> {
+        self.0.delete(&as_gear(ctx)?, scope, instance_id).await
     }
 }
 
 /// An organization's objects kept in memory: a double of the core's port for
 /// a gear's tests, with no model and no policy behind it. Objects are kept
 /// per organization (the caller's context's tenant) and every caller reaches
-/// all of them.
+/// all of them; a scope's proof is taken as it is, not checked against the
+/// organization as the core's port checks it.
 ///
 /// Its rules, which a test may lean on:
 ///
@@ -851,15 +865,16 @@ impl OrgObjects for MemoryObjects {
         ctx: &SecurityContext,
         entity: &str,
         key: &str,
-        scope: &str,
+        scope: &Reached,
         payload: Value,
     ) -> anyhow::Result<String> {
+        let scope = scope.tenant().to_string();
         let id = format!("{entity}:{scope}:{key}");
         self.keep(
             ctx.subject_tenant_id(),
             id.clone(),
             entity,
-            scope,
+            &scope,
             payload,
             false,
         );
@@ -870,25 +885,33 @@ impl OrgObjects for MemoryObjects {
         &self,
         ctx: &SecurityContext,
         entity: &str,
-        scope: &str,
+        scope: &Reached,
     ) -> anyhow::Result<Vec<StoredObject>> {
         Ok(self
             .select(
                 ctx.subject_tenant_id(),
-                &serde_json::json!({"type": entity, "project_ids": [scope]}),
+                &serde_json::json!({"type": entity, "project_ids": [scope.tenant().to_string()]}),
             )
             .0)
     }
 
-    async fn delete(&self, ctx: &SecurityContext, instance_id: &str) -> anyhow::Result<()> {
-        match self
-            .lock()
+    async fn delete(
+        &self,
+        ctx: &SecurityContext,
+        scope: &Reached,
+        instance_id: &str,
+    ) -> anyhow::Result<()> {
+        let mut kept = self.lock();
+        let at = (ctx.subject_tenant_id(), instance_id.to_owned());
+        let in_scope = kept
             .objects
-            .remove(&(ctx.subject_tenant_id(), instance_id.to_owned()))
-        {
-            Some(_) => Ok(()),
-            None => anyhow::bail!("there is no object {instance_id}"),
+            .get(&at)
+            .is_some_and(|o| o.scope == scope.tenant().to_string());
+        if !in_scope {
+            anyhow::bail!("there is no object {instance_id} in {}", scope.tenant());
         }
+        kept.objects.remove(&at);
+        Ok(())
     }
 }
 

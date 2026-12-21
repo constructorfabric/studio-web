@@ -11,8 +11,6 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use super::port::{SpecText, SpecTexts, SpecTextsRead, SpecTextsRefused};
 use super::service::DocumentsService;
@@ -33,11 +31,11 @@ impl SpecTextsPort {
 impl SpecTexts for SpecTextsPort {
     async fn spec_texts(
         &self,
-        ctx: &SecurityContext,
-        project_id: Uuid,
+        project: &studio_kit_ports::reach::Reached,
         paths: &[String],
         glob: Option<&str>,
     ) -> Result<SpecTextsRead, SpecTextsRefused> {
+        let (ctx, project_id) = (project.caller(), project.tenant());
         let not_found = || {
             SpecTextsRefused::NotFound(format!("there is no project {project_id} for this caller"))
         };

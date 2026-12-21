@@ -160,16 +160,17 @@ impl ModelTable {
         }
     }
 
-    /// The caller acting in the organization `owner` belongs to: where the
-    /// owner's records live in the model. Unchanged without account-management.
+    /// The caller acting in the organization `owner` belongs to, where the
+    /// owner's records live in the model: the `acting` of the core's proof
+    /// that the caller reaches it (`reach::reach_organization_of`, ADR-0079
+    /// Amendment 3). Unchanged where there is no such proof.
     pub async fn in_org_of(&self, ctx: &SecurityContext, owner: Uuid) -> SecurityContext {
-        let am = self.hub.as_ref().and_then(|h| {
-            h.get::<dyn account_management_sdk::AccountManagementClient>()
-                .ok()
-        });
-        match am {
-            Some(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, owner).await,
-            None => ctx.clone(),
+        let Some(hub) = self.hub.as_ref() else {
+            return ctx.clone();
+        };
+        match studio_kit_ports::reach::reach_organization_of(hub, ctx, owner).await {
+            Ok(reached) => reached.acting().clone(),
+            Err(_) => ctx.clone(),
         }
     }
 

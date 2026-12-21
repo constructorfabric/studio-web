@@ -13,11 +13,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use studio_kit_ports::artifacts::{CiRun, DeliveryEvidence, OpenPull, OpenPullRequests};
 
 use super::port::{BuildFacts, Pull, StatusContributor, StatusPart, StatusSource, build_facts};
+use studio_kit_ports::reach::Reached;
 
 /// CI runs read for the last build, newest first.
 const RUNS: u32 = 50;
@@ -39,7 +39,8 @@ struct GitStatus;
 
 #[async_trait]
 impl StatusSource for GitStatus {
-    async fn read(&self, hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+    async fn read(&self, hub: &ClientHub, reached: &Reached) -> StatusPart {
+        let (ctx, project) = (reached.caller(), reached.tenant());
         let scope = project.to_string();
         let runs = async {
             let port = hub.get::<dyn DeliveryEvidence>().ok()?;

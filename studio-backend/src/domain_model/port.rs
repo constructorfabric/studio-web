@@ -293,7 +293,41 @@ pub trait DomainObjects: Send + Sync {
 /// port's own [`TypeAbsence`](studio_kit_ports::model::TypeAbsence), which a
 /// kit's crate can downcast to, since it cannot name the core's
 /// [`AccessError`](super::access::AccessError); every other error unchanged.
-pub struct KitObjectsPort(pub Arc<dyn DomainObjects>);
+///
+/// A scoped call carries the core's proof of its scope (ADR-0079 Amendment
+/// 3), admitted only in the organization the call acts in: the scope is that
+/// organization, or hangs under it as account-management (the second field)
+/// reads it as the proof's caller. Without account-management only the
+/// organization itself is admitted.
+pub struct KitObjectsPort(
+    pub Arc<dyn DomainObjects>,
+    pub Option<Arc<dyn account_management_sdk::AccountManagementClient>>,
+);
+
+impl KitObjectsPort {
+    /// `scope`'s id, once it is shown to be in the organization `ctx` acts
+    /// in.
+    async fn scope_in(
+        &self,
+        ctx: &SecurityContext,
+        scope: &studio_kit_ports::reach::Reached,
+    ) -> anyhow::Result<String> {
+        let org = ctx.subject_tenant_id();
+        let tenant = scope.tenant();
+        let inside = tenant == org
+            || match &self.1 {
+                Some(am) => {
+                    crate::org_scope::org_of(am.as_ref(), scope.acting(), tenant).await == org
+                }
+                None => false,
+            };
+        anyhow::ensure!(
+            inside,
+            "{tenant} is not in the organization {org} this call acts in"
+        );
+        Ok(tenant.to_string())
+    }
+}
 
 fn kit_error(e: anyhow::Error) -> anyhow::Error {
     match type_absence(&e) {
@@ -430,11 +464,12 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
         ctx: &SecurityContext,
         entity: &str,
         key: &str,
-        scope: &str,
+        scope: &studio_kit_ports::reach::Reached,
         payload: Value,
     ) -> anyhow::Result<String> {
+        let scope = self.scope_in(ctx, scope).await?;
         self.0
-            .upsert_in(ctx, entity, key, scope, payload)
+            .upsert_in(ctx, entity, key, &scope, payload)
             .await
             .map_err(kit_error)
     }
@@ -443,12 +478,19 @@ impl studio_kit_ports::objects::OrgObjects for KitObjectsPort {
         &self,
         ctx: &SecurityContext,
         entity: &str,
-        scope: &str,
+        scope: &studio_kit_ports::reach::Reached,
     ) -> anyhow::Result<Vec<StoredObject>> {
-        self.0.list_in(ctx, entity, scope).await.map_err(kit_error)
+        let scope = self.scope_in(ctx, scope).await?;
+        self.0.list_in(ctx, entity, &scope).await.map_err(kit_error)
     }
 
-    async fn delete(&self, ctx: &SecurityContext, instance_id: &str) -> anyhow::Result<()> {
+    async fn delete(
+        &self,
+        ctx: &SecurityContext,
+        scope: &studio_kit_ports::reach::Reached,
+        instance_id: &str,
+    ) -> anyhow::Result<()> {
+        self.scope_in(ctx, scope).await?;
         self.0.delete(ctx, instance_id).await.map_err(kit_error)
     }
 }

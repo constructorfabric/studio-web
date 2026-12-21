@@ -640,10 +640,18 @@ impl SpecPipeline {
         };
         // A key the matcher accepts: letters, digits and `:`.
         let key = format!("pipeline:{}", &digest[..digest.len().min(32)]);
-        match proposals
-            .propose(org, org.subject_tenant_id(), project, &key)
-            .await
-        {
+        // Started in the project's organization, on the core's proof that
+        // the run reaches it (ADR-0079 Amendment 3).
+        let organization =
+            match studio_kit_ports::reach::reach_organization_of(&self.hub, org, project).await {
+                Ok(reached) => reached,
+                Err(e) => {
+                    return Step::new("product", StepState::Stopped)
+                        .reason(format!("the project's organization cannot be reached: {e}"))
+                        .input(Some(digest));
+                }
+            };
+        match proposals.propose(&organization, project, &key).await {
             Ok(m) => {
                 let mut s = Step::new("product", StepState::Done)
                     .summary(format!("gear match {}", m.state))

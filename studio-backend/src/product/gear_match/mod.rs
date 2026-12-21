@@ -650,8 +650,18 @@ impl GearMatches {
                     .to_owned(),
             )
         })?;
+        // The project, on the core's proof that the caller reaches it
+        // (ADR-0079 Amendment 3).
+        let reached = studio_kit_ports::reach::reach(&self.hub, ctx, project)
+            .await
+            .map_err(|e| match e {
+                studio_kit_ports::reach::NotReached::Refused(_) => {
+                    Refusal::NotFound(format!("there is no project {project} for this caller"))
+                }
+                studio_kit_ports::reach::NotReached::Unavailable(m) => Refusal::Unavailable(m),
+            })?;
         let read = port
-            .spec_texts(ctx, project, &request.paths, request.glob.as_deref())
+            .spec_texts(&reached, &request.paths, request.glob.as_deref())
             .await
             .map_err(|e| match e {
                 SpecTextsRefused::NotFound(m) => Refusal::NotFound(m),

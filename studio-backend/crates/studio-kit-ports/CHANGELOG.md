@@ -120,14 +120,16 @@ additions:
   `product_record_facts`, moved from `organizations::{status, status_read}`
   and `project_path` (which re-export them). `StatusPart::delivery` holds the
   delivering kit's stages as `path::ProjectStageDto`; the core reads them into
-  its own.
+  its own. `StatusSource::read` takes the core's proof of the project.
 - `objects`: `OrgObjects::upsert_in`, `list_in` and `delete`, what a gear
-  keeping its records per project or workspace asks (provided: a port that
-  does not offer them refuses); `KeptByGear`, the port reached as the gear
+  keeping its records per project or workspace asks, each with the core's
+  proof of the scope (a project, a workspace, the organization), which the
+  core's port refuses outside the organization the call acts in (provided:
+  a port that does not offer them refuses); `KeptByGear`, the port reached as the gear
   itself but for the read access, as the core's `domain_model::port` has it;
   `MemoryObjects`, an organization's objects kept in memory, a double of the
   port for a gear's tests.
-- Contracts between kits (Amendment 3, "How kits depend on each other"),
+- Contracts between kits (ADR-0079 Amendment 4, "How kits depend on each other"),
   each answered on the ClientHub by the kit that keeps the data and absent
   without it: `spec_texts` (`SpecTexts`, `SpecText`, `SpecTextsRead`,
   `SpecTextsRefused`), a project's specifications with their text, moved
@@ -136,6 +138,8 @@ additions:
   `CapabilityWords`; `documents::DOCUMENT_TYPE`, the type a document type
   is; `product::ProductProposals` with `ProposalStarted`, a proposal of the
   gears that build a project's product, moved from studio-product's `port`.
+  Each that acts in a tenant takes the core's proof of it: `SpecTexts` the
+  project's, `organization_vocabulary` and `propose` the organization's.
 - `git_host::GitHostDriver` gains two provided methods: `graphql`, one
   GraphQL request answered as the provider sent it, and `set_commit_status`,
   a check said on a commit. Both default to an error; the core's host driver

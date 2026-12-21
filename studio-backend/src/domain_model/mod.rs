@@ -317,6 +317,9 @@ impl RestApiCapability for StudioDomainModelGear {
         ctx.client_hub()
             .register::<dyn studio_kit_ports::objects::OrgObjects>(Arc::new(port::KitObjectsPort(
                 objects,
+                ctx.client_hub()
+                    .get::<dyn account_management_sdk::AccountManagementClient>()
+                    .ok(),
             )));
         // Who may change the model (ADR-0035 §1). studio-user publishes it in
         // its `init`, which runs before any gear's REST phase. Absent, nobody

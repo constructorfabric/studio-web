@@ -20,9 +20,8 @@
 //! are merged lowest `order` first, and the first contributor to say a fact
 //! says it.
 
+use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 /// What a kit's gear registers and answers: the project status port's
 /// (`studio_kit_ports::status`), moved there for the kits' own crates
@@ -39,15 +38,13 @@ pub fn registered() -> Vec<&'static StatusContributor> {
     out
 }
 
-/// Every contributor's part, read side by side and merged in order.
-pub async fn read_all(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+/// Every contributor's part of the project `project` proves, read side by
+/// side and merged in order.
+pub async fn read_all(hub: &ClientHub, project: &Reached) -> StatusPart {
     let contributors = registered();
-    let parts = futures_util::future::join_all(
-        contributors
-            .iter()
-            .map(|c| c.source.read(hub, ctx, project)),
-    )
-    .await;
+    let parts =
+        futures_util::future::join_all(contributors.iter().map(|c| c.source.read(hub, project)))
+            .await;
     let mut out = StatusPart::default();
     for part in parts {
         out.absorb(part);

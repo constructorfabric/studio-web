@@ -8,10 +8,9 @@ use studio_kit_ports::status::{
     FindingFacts, ModelFacts, StatusContributor, StatusPart, StatusSource, spec_queues,
 };
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use super::port::ProjectStatusFacts;
+use studio_kit_ports::reach::Reached;
 
 inventory::submit! {
     StatusContributor {
@@ -25,7 +24,8 @@ struct DocumentsStatus;
 
 #[async_trait]
 impl StatusSource for DocumentsStatus {
-    async fn read(&self, hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+    async fn read(&self, hub: &ClientHub, reached: &Reached) -> StatusPart {
+        let (ctx, project) = (reached.caller(), reached.tenant());
         let Ok(port) = hub.get::<dyn ProjectStatusFacts>() else {
             return StatusPart::default();
         };

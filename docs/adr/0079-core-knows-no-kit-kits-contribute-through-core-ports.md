@@ -495,8 +495,8 @@ and connector-ownership items, imported beside core items, follow with the moves
 the gears' uses of the core's `acting_in` and `in_org_of`, which give way to the core's
 proof (Amendment 3) as each gear leaves the core.
 
-**Implemented for studio-documents** (2026-12-21), in the same unreleased ports version:
-the project status as a port (`status`: `StatusContributor`, `StatusPart`,
+**Implemented for studio-documents** (2026-12-21), in ports 0.3.0: the project status
+as a port (`status`: `StatusContributor`, `StatusPart`,
 `StatusSource`, the facts, `spec_queues`, `product_record_facts`; the core merges the
 parts in order and reads the delivery stages into its own); an organization's objects in
 a scope (`OrgObjects::{upsert_in, list_in, delete}`), reached as the gear
@@ -504,13 +504,17 @@ a scope (`OrgObjects::{upsert_in, list_in, delete}`), reached as the gear
 studio-documents answers, `spec_texts::SpecTexts` (read by studio-product),
 `spec_needs::CapabilityVocabulary` and `documents::DOCUMENT_TYPE` (read by the
 catalogue), and the one it reads, `product::ProductProposals` (answered by
-studio-product); and `GitHostDriver::{graphql, set_commit_status}`, so the gear opens a
+studio-product), each that acts in a tenant on the core's proof of it (Amendment 3:
+a status source and `SpecTexts` the project's, `CapabilityVocabulary` and `propose` the
+organization's, a scoped object call its scope's, which the core's objects port admits
+only in the organization the call acts in); and
+`GitHostDriver::{graphql, set_commit_status}`, so the gear opens a
 source's repository as the Project Git kit's ingest does (`ConnectionCatalog`,
 `SourceHosts`). Its Overview block, rollup counts, Inbox source, organization tree,
 route claims and source connections come through the ports. studio-documents names the
 core only for `object_store` and the utilities its crate copies, project creation's
-steps, `org_scope::in_org_of` (the core's proof replaces it when the ports are hardened)
-and test fixtures.
+steps and test fixtures; its records are kept in their organization as the `acting` of
+the core's proof (`reach::reach_organization_of`), no longer the core's `in_org_of`.
 
 **Pending:** the contracts and ports the product and catalogue gears need, then the
 three moves, documents first.

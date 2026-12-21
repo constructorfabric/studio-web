@@ -157,9 +157,22 @@ pub fn service_ctx(org: Uuid) -> anyhow::Result<SecurityContext> {
 }
 
 /// Every read of the path and the signals, side by side, through the other
-/// gears' ports, as `ctx`.
+/// gears' ports, as `ctx`: this gear's own identity in the project's
+/// organization (`service_ctx`), which found the project there. The kits'
+/// sources get the core's proof of the project made for it (ADR-0079
+/// Amendment 3); none when it cannot be made.
 pub async fn read(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> Read {
-    let part = super::status_port::read_all(hub, ctx, project).await;
+    let part = match studio_kit_ports::reach::Reached::vouch(
+        crate::org_scope::voucher(),
+        ctx,
+        project,
+    ) {
+        Ok(reached) => super::status_port::read_all(hub, &reached).await,
+        Err(e) => {
+            tracing::warn!(%project, error = %e, "studio-organizations: no proof of the project for its status; the kits' parts are left out");
+            super::status_port::StatusPart::default()
+        }
+    };
     Read {
         path: PathFacts {
             repositories: None,

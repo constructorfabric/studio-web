@@ -59,10 +59,14 @@ impl Catalog {
         else {
             return Vec::new();
         };
-        let caps = match v
-            .organization_vocabulary(ctx, ctx.subject_tenant_id())
-            .await
-        {
+        // The caller's organization, on the core's proof that it reaches it
+        // (ADR-0079 Amendment 3).
+        let read =
+            match studio_kit_ports::reach::reach(&self.hub, ctx, ctx.subject_tenant_id()).await {
+                Ok(organization) => v.organization_vocabulary(&organization).await,
+                Err(e) => Err(anyhow::Error::new(e)),
+            };
+        let caps = match read {
             Ok(caps) => caps,
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "components-catalog: the organization's capability vocabulary did not answer; the built-in one bounds the suggestion");

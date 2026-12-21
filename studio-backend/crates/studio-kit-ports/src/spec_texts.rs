@@ -1,6 +1,6 @@
 //! A project's specifications with their text, for a kit's gear that sends
 //! them elsewhere (the product kit's gear match): a contract between kits
-//! (ADR-0079 Amendment 3, "How kits depend on each other", #1201).
+//! (ADR-0079 Amendment 4, "How kits depend on each other", #1201).
 //!
 //! The kit that keeps a project's documents (the Specs kit's studio-documents)
 //! answers [`SpecTexts`] on the ClientHub
@@ -12,8 +12,8 @@
 //! `port`, which re-exports each item.
 
 use async_trait::async_trait;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
+
+use crate::reach::Reached;
 
 /// One of a project's specifications as its text is read now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,12 +64,11 @@ pub trait SpecTexts: Send + Sync + 'static {
     /// The documents `paths` and `glob` select (`docs/project-domain-model.md`,
     /// "Selecting what a build reads"); every document of the model when both
     /// are empty.
-    // TODO(0.3.0 Reached): take the core's proof that `ctx` reaches the
-    // project rather than the context and the project's id.
+    /// `project` is the core's proof that the caller reaches the project
+    /// (ADR-0079 Amendment 3); they are read as its caller.
     async fn spec_texts(
         &self,
-        ctx: &SecurityContext,
-        project_id: Uuid,
+        project: &Reached,
         paths: &[String],
         glob: Option<&str>,
     ) -> Result<SpecTextsRead, SpecTextsRefused>;

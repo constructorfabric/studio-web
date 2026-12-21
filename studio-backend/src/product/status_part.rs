@@ -4,13 +4,12 @@
 
 use async_trait::async_trait;
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
-use uuid::Uuid;
 
 use super::port::ProjectProducts;
 use crate::organizations::port::{
     PathStage, ProjectKitParts, StatusContributor, StatusPart, StatusSource, product_record_facts,
 };
+use studio_kit_ports::reach::Reached;
 
 inventory::submit! {
     StatusContributor {
@@ -24,7 +23,8 @@ struct ProductStatus;
 
 #[async_trait]
 impl StatusSource for ProductStatus {
-    async fn read(&self, hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> StatusPart {
+    async fn read(&self, hub: &ClientHub, reached: &Reached) -> StatusPart {
+        let (ctx, project) = (reached.caller(), reached.tenant());
         let Ok(port) = hub.get::<dyn ProjectProducts>() else {
             return StatusPart::default();
         };

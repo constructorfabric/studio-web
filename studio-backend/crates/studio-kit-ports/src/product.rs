@@ -16,6 +16,8 @@ use serde_json::Value;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
+use crate::reach::Reached;
+
 /// The commits or branches a build takes for each source a description uses
 /// (ADR-0060 §3).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -168,7 +170,7 @@ pub trait ProjectFiles: Send + Sync {
 
 /// A proposal of which gears build a project's product, from its
 /// specifications: what the Specs kit's spec pipeline asks at its last step.
-/// A contract between kits (ADR-0079 Amendment 3): answered on the ClientHub
+/// A contract between kits (ADR-0079 Amendment 4): answered on the ClientHub
 /// by the kit that keeps a project's product (the product kit's
 /// studio-product, a gear match); without it the step stops and says so.
 /// Nothing in the product changes; a member adds a proposed gear. Moved from
@@ -176,15 +178,14 @@ pub trait ProjectFiles: Send + Sync {
 #[async_trait]
 pub trait ProductProposals: Send + Sync + 'static {
     /// Start a proposal for `project` under `key`, or answer the one already
-    /// started under it: the same key never proposes twice. `ctx` acts in
-    /// `org`, the project's organization. `Err` is the reason, for a person:
-    /// the matcher is not set up, the project has no PRD.
-    // TODO(0.3.0 Reached): take the core's proof that `ctx` reaches the
-    // project rather than the context and the two ids.
+    /// started under it: the same key never proposes twice. `organization`
+    /// is the core's proof that the caller reaches the project's
+    /// organization (`reach::reach_organization_of` of the project, ADR-0079
+    /// Amendment 3), whose `acting` starts it. `Err` is the reason, for a
+    /// person: the matcher is not set up, the project has no PRD.
     async fn propose(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
+        organization: &Reached,
         project: Uuid,
         key: &str,
     ) -> Result<ProposalStarted, String>;

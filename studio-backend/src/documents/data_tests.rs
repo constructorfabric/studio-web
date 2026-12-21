@@ -24,6 +24,7 @@ use studio_kit_ports::objects::OrgObjects;
 fn in_memory() -> Arc<dyn OrgObjects> {
     Arc::new(crate::domain_model::port::KitObjectsPort(
         crate::domain_model::port::in_memory(),
+        None,
     ))
 }
 
@@ -348,9 +349,16 @@ async fn a_gear_record_is_refused_to_the_generic_object_writes() {
         )
         .await
         .unwrap();
+    // The caller's own organization, proven, as a kit's gear would pass it.
+    let org = studio_kit_ports::reach::Reached::vouch(
+        crate::org_scope::voucher(),
+        &ctx(),
+        ctx().subject_tenant_id(),
+    )
+    .unwrap();
     let removed = r
         .port
-        .delete(&ctx(), &stored[0].instance_id)
+        .delete(&ctx(), &org, &stored[0].instance_id)
         .await
         .unwrap_err();
     assert!(removed.to_string().contains("kept by"), "{removed}");

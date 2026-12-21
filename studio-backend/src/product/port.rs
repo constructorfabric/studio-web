@@ -1025,12 +1025,12 @@ impl Proposals {
 impl ProductProposals for Proposals {
     async fn propose(
         &self,
-        ctx: &SecurityContext,
-        org: Uuid,
+        organization: &studio_kit_ports::reach::Reached,
         project: Uuid,
         key: &str,
     ) -> Result<ProposalStarted, String> {
         use super::gear_match::services::SHIPPED_STRATEGY;
+        let (ctx, org) = (organization.acting(), organization.tenant());
         // The product id the match is told, as a person's match is.
         let product_id = self
             .service
