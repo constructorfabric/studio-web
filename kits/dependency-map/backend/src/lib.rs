@@ -63,6 +63,11 @@ pub struct DependencyMapGear {}
 #[async_trait]
 impl Gear for DependencyMapGear {
     async fn init(&self, _ctx: &GearCtx) -> anyhow::Result<()> {
+        // Its kit is switched off in this deployment: the gear does not
+        // start, and says so (the core boot proof reads it).
+        if composition::stands_down(Self::MODULE_NAME) {
+            return Ok(());
+        }
         Ok(())
     }
 }
