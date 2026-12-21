@@ -79,7 +79,8 @@ Any request the restricted gateway in front of a real stand would refuse
 (another method on the WebDAV paths, a path Studio does not call) is answered
 404 or 405 and listed in red on the dashboard. A change in what Studio calls
 shows up there before it reaches a stand. The end-to-end test
-(`connectors/research_emulator_tests.rs`) runs Studio's own client through a
+(`kits/constructor-research/e2e`, the delivery kit's client against the
+Constructor Research kit's emulator) runs Studio's own client through a
 sign-in, a build and a deploy, and fails on any such request.
 
 ## Dashboard

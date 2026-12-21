@@ -57,10 +57,15 @@ token as the connection's secret. The pending sign-in is spent on the first
 attempt, and nobody but its creator can read it. On every use the service
 trades the refresh token for an access token (`access_token()`) and stores the
 replacement when the provider rotates it. A pasted credential for a signed-in
-provider is refused. `oauth.rs` is the generic half (PKCE, the authorize
-address, the token endpoint); `research.rs` is the driver, whose address is
-Research's own public API and whose `test()` is its `GET /auth/session`. The
-plugin registers nothing until its identity provider client is configured.
+provider is refused. The generic half (PKCE, the authorize address, the
+token endpoint) is the connector-driver port's (`studio_kit_ports::oauth`,
+re-exported as `oauth.rs`), so a kit's driver signs in through it as the
+core's would; `ProviderDriver` carries the sign-in methods. The Research
+driver is the Constructor Research kit's (`constructor-research-kit`,
+`kits/constructor-research/backend/src/driver.rs`): its address is Research's
+own public API and its `test()` is its `GET /auth/session`. Its plugin
+registers nothing until Research's `api_url` is configured, and nothing
+while its kit is off.
 
 A gear repository connection is one repository, not a host: its address is
 `https://github.com/<owner>/<repo>`, and its `options` say which ref to read
@@ -401,7 +406,9 @@ its own crate `gitea-kit`, `kits/gitea/backend/src/plugin/`, ADR-0090 §1),
 `zulip-webhook-connector-plugin`, `discord-connector-plugin`,
 `discord-webhook-connector-plugin`, `kubernetes-connector-plugin`,
 `gear-repository-connector-plugin`, `registry-connector-plugin`,
-`research-connector-plugin`, `assembly-service-connector-plugin` (the service
+`research-connector-plugin` (the Constructor Research kit's, in its own crate
+`constructor-research-kit`, `kits/constructor-research/backend/src/plugin/`,
+ADR-0049), `assembly-service-connector-plugin` (the service
 an organization kit's assembly strategy runs on: its address and secret, one
 option `strategy`, verified with `GET /v1/info`; ADR-0074). Each registers its instance (vendor
 `constructorfabric`, priority 100 by default) and publishes its

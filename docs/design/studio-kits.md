@@ -980,7 +980,8 @@ A kit an organization, or one project, installs to build a product in
 Constructor Research and run it as one of Research's applications
 (`cpt-studio-adr-research-environments`, ADR-0049). The machinery is
 studio-environments' and studio-connector's and stays there: the `research`
-connection and its sign-in (ADR-0049 §1), `kind: research` environments on a
+connection's records and its sign-in's state (ADR-0049 §1; its driver is this
+kit's, below), `kind: research` environments on a
 Research project (§2), the build Studio prepares and Research compiles (§3),
 the deploy as an application of services, status, logs, rollback and
 uninstall (§4). The kit is what switches it on, the screen that walks an
@@ -1006,10 +1007,18 @@ leaves nothing marked removed. It needs no other kit; its screen's links into
 Infrastructure and Releases lead nowhere when those base kits are removed.
 Its folder is `kits/constructor-research/` (#1201): its compiled-in
 `kit.json`, and its backend, the crate `constructor-research-kit`
-(`backend/`), which is the Research emulator (`studio-backend
-research-emulator`, brought through the command-line port
-`studio_kit_ports::cli::CliCommand`). Its Studio side, the Research client
-and routes, is still studio-environments'.
+(`backend/`): the Research connector driver with its plugin gear
+`research-connector-plugin`, registered under studio-connector's plugin
+point through the connector-driver port with its sign-in
+(`studio_kit_ports::connectors::ProviderDriver`, `studio_kit_ports::oauth`),
+and the Research emulator (`studio-backend research-emulator`, brought
+through the command-line port `studio_kit_ports::cli::CliCommand`). With the
+kit switched off in a deployment (or outside its edition) the plugin gear
+does not start and Research is not offered as a connection. The test of the
+delivery kit's Research client against the emulator is a crate of its own,
+`e2e/` (`constructor-research-e2e`), since no kit's crate depends on
+another's. Its Studio side, the Research client and routes, is still
+studio-environments'.
 
 **What it brings** (`GET /studio-kits/v1/catalog/constructor-research`):
 
@@ -1560,9 +1569,9 @@ crate (`backend/gear.gdl`, `src/plugins/kubernetes/gear.gdl`).
   Studio backend's dev-dependencies turn on: the kit is tested in the same
   `cargo test` as the core).
 - **The Research API client** (`research_api.rs`) moved with the kit. The
-  core's Research connector keeps only its sign-in calls
-  (`connectors::research_account`); the Research emulator test stays in the
-  core and names the kit's client.
+  Research connector driver keeps only its sign-in calls; it is the
+  Constructor Research kit's since wave 2c of §3.31 (§3.13), and the
+  Research emulator test is that kit's `e2e/` crate.
 - The routes are behind the installation's trusted-device check
   (`studio_kit_ports::gate::gate_api`), as every kit crate's.
 
@@ -2757,7 +2766,7 @@ The waves, in short (the details are in
 2. Moves: the quotas gear with an admission port; the IDE runtimes and
    their features into the ide kit; the Research driver into the
    constructor-research kit, which registers the connection driver and
-   which delivery reads through a port.
+   which delivery reads through a port (done: §3.13).
 3. Ports, as the owner decided them:
    - path steps, signals, stages and the rollup columns (`spec_finding`,
      `open_findings`, `phase`) are contributed by the kits through

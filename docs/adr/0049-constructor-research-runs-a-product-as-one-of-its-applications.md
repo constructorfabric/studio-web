@@ -152,6 +152,8 @@ training stand) is reached.
 does not need refresh tokens from this client, and a token from it is not
 limited to the allowed routes.
 
+*Where it lives (2026-12-21):* the driver and its plugin gear `research-connector-plugin` are the Constructor Research kit's (`kits/constructor-research/backend`), brought to the connector through the connector-driver port with its sign-in (`studio_kit_ports::connectors`, `studio_kit_ports::oauth`); the core keeps the connections, their secrets and the sign-in's state.
+
 ### 2. A Research environment is a Research project
 
 An environment (ADR-0043 §1) gets a `kind`: `kubernetes`, as today, or

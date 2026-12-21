@@ -135,7 +135,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 | `sb/src/quotas/**`, `kit_registry/builtin/quotas.kit.json`, `lib.rs:58` | quotas kit gear in src | A | `kits/quotas/backend` crate | M | admission port into studio-kit-ports |
 | `sb/src/ide_theia/mod.rs`, `ide_vscode/mod.rs`, `lib.rs:33-34` | ide-theia / ide-vscode runtimes | A | into `kits/ide/backend`; `ide_runtime.rs`, `ide_bridge.rs` stay (port) | M | – |
 | `sb/src/ide_bridge.rs:20`, `assembly/manifest.rs:236-240`, `Cargo.toml:30,36` | theia-bridge / theia-event-broker features | B | ide kit owns the features; the core asks whether an `IdeBridge` is registered | S | IDE move |
-| `sb/src/connectors/research.rs`, `research_account.rs`, `plugins/research/`, `gts.rs:68` | Research driver | A (was A/D) | into the constructor-research kit, which registers the connection driver; delivery reads it through a port (§2.5) | M | – |
+| ~~`sb/src/connectors/research.rs`, `research_account.rs`, `plugins/research/`, `gts.rs:68`~~ | Research driver | A (was A/D) | **done** (wave 2c): the driver, its two calls of Research and `research-connector-plugin` are the kit's crate's; the kit registers the driver under its slot and stands it down with the kit off; its sign-in comes through the connector-driver port (`ProviderDriver`, `studio_kit_ports::oauth`); delivery reads the connections through `ConnectionCatalog` (§2.5) | M | – |
 | `sb/src/connectors/gts.rs:46`, `mod.rs:191-197`, `gts_inventory.rs:187` | Gitea instance id as source host | B | Gitea kit submits a `DriverSlot` marked as a source host | S | – |
 | `sb/src/connectors/assembly_service.rs:7-10,147` | `gears-matcher/v1` contract | B | from the kit's `assembly_strategy` | S | – |
 | `sb/src/registered_gears.rs:26-48` | `use <kit>_kit as _;` ×20 | B | delete (`linked_kits.rs` already links them) | S | – |
@@ -161,7 +161,7 @@ Paths: `sb/` = `studio-backend/`, `fe/` = `studio-frontend/src-app/`,
 
 | where | names | class | change | size |
 |---|---|---|---|---|
-| `kit_registry/mna_kit_tests.rs`, `project_lifecycle_kit_tests.rs`, `project_path_tests.rs:400`, `connectors/research_emulator_tests.rs` | kit routes and paths tested in the core | A | move to the kit crates (installer double through the ports' test-support) | M |
+| `kit_registry/mna_kit_tests.rs`, `project_lifecycle_kit_tests.rs`, `project_path_tests.rs:400`, ~~`connectors/research_emulator_tests.rs`~~ | kit routes and paths tested in the core | A | move to the kit crates (installer double through the ports' test-support); the Research emulator test is done (wave 2c): a crate of its own, `kits/constructor-research/e2e`, since it needs the delivery kit's client and the Constructor Research kit's emulator and no kit's crate depends on another's | M |
 | `domain_model/gear_types_snapshot_tests.rs:24-32`, `kit_registry/claims_tests.rs:18-26` | `<kit>::declared_types()` by name | B | registration through inventory | M |
 | `api_contract/events.rs:256-300` | `ide_kit::sink`, `project_specs_kit::review_event_kinds` | B | kits register event kinds | S |
 | `lib.rs:520-621` (`REST_MODULES`) | `include_str!` of 22 kit `rest.rs` | B | walk `kits_layout::rust_source_roots` | S |
@@ -254,6 +254,12 @@ Taken on 2026-12-21; each D item above shows what it became.
    - 2a: the quotas crate plus the admission port;
    - 2b: the IDE runtimes and their features into the ide kit;
    - 2c: the Research driver into the constructor-research kit (decided).
+     Landed on 2026-12-21: the driver, its account calls and
+     `research-connector-plugin` are the kit crate's, registered through
+     the connector-driver port, which gained the sign-in (ports 0.3.0,
+     not yet tagged); the core's tests that used the driver use fakes; the
+     end-to-end test of the delivery kit's Research client against the
+     emulator is `kits/constructor-research/e2e`. The wire is unchanged.
 3. **Ports for the larger B items** (all decided):
    - 3a: privileges from kits;
    - 3b: status, path and rollups contributed by kits;
