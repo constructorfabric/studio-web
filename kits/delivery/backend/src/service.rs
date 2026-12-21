@@ -4257,7 +4257,7 @@ impl EnvironmentService {
         org: Uuid,
         connection_id: Uuid,
     ) -> Result<crate::research_api::ResearchApi> {
-        research::api(&self.hub, ctx, org, connection_id, None)
+        research::api(&self.hub, ctx, org, connection_id)
             .await
             .map_err(|e| Refusal::Precondition("ENVIRONMENT_RESEARCH_UNUSABLE", format!("{e:#}")))
     }

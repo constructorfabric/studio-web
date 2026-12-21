@@ -378,6 +378,25 @@ fn vouched(ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
     Reached::vouch(voucher(), ctx, tenant).map_err(|e| NotReached::Unavailable(e.to_string()))
 }
 
+impl CoreReach {
+    /// The person `asker` in `tenant`, as a signed-in person's context is,
+    /// once their own read of it passes (their memberships, not a worker's
+    /// home); refused otherwise.
+    async fn person_in(&self, asker: Uuid, tenant: Uuid) -> Result<SecurityContext, NotReached> {
+        let person = SecurityContext::builder()
+            .subject_id(asker)
+            .subject_type("user")
+            .subject_tenant_id(tenant)
+            .token_scopes(vec!["*".to_owned()])
+            .build()
+            .map_err(|e| NotReached::Unavailable(e.to_string()))?;
+        if self.am.get_tenant(&person, tenant).await.is_err() {
+            return Err(NotReached::Refused(tenant));
+        }
+        Ok(person)
+    }
+}
+
 #[async_trait::async_trait]
 impl TenantReach for CoreReach {
     async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
@@ -421,17 +440,18 @@ impl TenantReach for CoreReach {
             }
             return Err(NotReached::Refused(tenant));
         };
-        let person = SecurityContext::builder()
-            .subject_id(asker)
-            .subject_type("user")
-            .subject_tenant_id(tenant)
-            .token_scopes(vec!["*".to_owned()])
-            .build()
-            .map_err(|e| NotReached::Unavailable(e.to_string()))?;
-        if self.am.get_tenant(&person, tenant).await.is_err() {
-            return Err(NotReached::Refused(tenant));
-        }
+        self.person_in(asker, tenant).await?;
         vouched(run.home().caller(), tenant)
+    }
+
+    async fn reach_asker(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+        // The person the queue recorded, read in the tenant as themselves
+        // now: removed since they asked, the run acts for nobody.
+        let Some(asker) = run.asked_by() else {
+            return Err(NotReached::Refused(tenant));
+        };
+        let person = self.person_in(asker, tenant).await?;
+        vouched(&person, tenant)
     }
 
     async fn as_gear(

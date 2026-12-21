@@ -42,14 +42,6 @@ const ALLOWED = [
       "each moves onto reach / reach_for_run / reach_platform in a change of its own",
   },
   {
-    file: "kits/delivery/backend/src/research.rs",
-    hits: 1,
-    residual: "a run acting as the person who asked for it",
-    reason:
-      "a build run reads the member's own Research connection as that member (ADR-0049 §1); the " +
-      "core's RunReach proves the run's worker, not the person, and no port yet proves a person for a run",
-  },
-  {
     file: "kits/ide/backend/src/sink.rs",
     hits: 1,
     residual: "a gear's own identity on the event broker",

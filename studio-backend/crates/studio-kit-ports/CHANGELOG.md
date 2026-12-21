@@ -159,6 +159,11 @@ id to a port.
   reads as itself once its own rules decided the caller may (an
   environment's shared connections, the secrets it keeps). A core gear is
   refused.
+- `reach::TenantReach::reach_asker` (provided; the default refuses) with
+  the function `reach::reach_asker`: the core's proof, for a run, that the
+  person who asked for it (`RunReach::asked_by`, recorded by the core) still
+  reaches a tenant, its caller and `acting` that person. Refused for a run
+  nobody asked for.
 - `tasks::EndedByQueue` gains `reach`: the core's proof of the run's tenant,
   vouched for the worker, `None` where the dispatcher could not vouch it.
 - `builds::Published` gains `within`, required: the core's proof of the

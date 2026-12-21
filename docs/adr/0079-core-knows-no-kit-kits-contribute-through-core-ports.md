@@ -431,13 +431,22 @@ caller and ids").
   rules let the caller use (an environment's shared connections, the secrets it keeps),
   the core makes the gear's identity in a tenant at or under a proven one
   (`TenantReach::as_gear`), for a kit's gear only.
+- **A run acting as the person who asked.** `RunReach` proves a run's worker in its
+  tenant; what only a person may read (a member's own Research sign-in, ADR-0049 §1)
+  needs a proof of that person. The core records the subject of the proof a run is
+  queued on, which a kit cannot write, and `TenantReach::reach_asker` makes at run
+  time a proof whose caller and `acting` are that person, after reading the tenant as
+  the person again. A run nobody asked for (a schedule's), or one whose person has
+  since lost the tenant (removed from the organization or the project), is refused:
+  the run fails rather than act for somebody who may no longer. The kit names whom it
+  expects (the delivery kit's payload keeps its requester), and a run whose payload
+  names another subject than the core recorded is refused. A run that queues a
+  follow-up for its person (a build that deploys after it) queues it on that proof,
+  so the follow-up is asked for by the same person.
 - **Not yet.** Each is an entry of the check's allowlist, which names it:
   - *The catalogue's own acting-in.* The Components kit's `registry::in_tenant`
     re-tenants its caller into a project or the platform at some twenty sites, several
     inside runs; each moves onto `reach`, `reach_for_run` or `reach_platform`.
-  - *A run acting as the person who asked.* The delivery kit's build run reads the
-    member's own Research connection as that member; `RunReach` proves the run's
-    worker, not the person, and no port proves a person for a run yet.
   - *A gear's own broker identity.* The IDE kit's event-broker producer (an opt-in
     feature, with the broker not linked) publishes as its own subject.
   - `Schedules::ensure` still takes a context: the catalogue ensures the platform's

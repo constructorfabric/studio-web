@@ -249,6 +249,19 @@ pub trait TenantReach: Send + Sync + 'static {
     /// ([`RunReach::kept_for`]).
     async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached>;
 
+    /// `tenant` for the person who asked for `run`, as that person: the
+    /// proof's caller and `acting` are the person, not the run's worker
+    /// (ADR-0079 Amendment 3, "A run acting as the person who asked"). What
+    /// a run reads that only its person may, such as their own sign-in. The
+    /// person is the subject the core recorded when it queued the run
+    /// ([`RunReach::asked_by`]), never one a kit names, and the core reads
+    /// `tenant` as that person again now: a run nobody asked for, or whose
+    /// person no longer reaches `tenant`, is refused. Provided as refused.
+    async fn reach_asker(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+        let _ = run;
+        Err(NotReached::Refused(tenant))
+    }
+
     /// The platform's root tenant ([`crate::connectors::PLATFORM_ROOT_TENANT`])
     /// for a platform administrator (the core's studio-user answers who is
     /// one, [`crate::org::OrgAuthority::may_administer_platform`]): the same
@@ -374,6 +387,15 @@ pub async fn set_platform_contributors(
     people: &[String],
 ) -> Result<(), NotReached> {
     check(hub)?.set_platform_contributors(ctx, people).await
+}
+
+/// [`TenantReach::reach_asker`] over `hub`.
+pub async fn reach_asker(
+    hub: &ClientHub,
+    run: &RunReach,
+    tenant: Uuid,
+) -> Result<Reached, NotReached> {
+    check(hub)?.reach_asker(run, tenant).await
 }
 
 /// [`TenantReach::reach_for_run`] over `hub`.
