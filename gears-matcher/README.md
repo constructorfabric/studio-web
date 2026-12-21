@@ -56,7 +56,7 @@ public_connector_id = "..."
 # deepseek-v4.1-flash-1017, deepseek-v4.1-flash):
 # provider = "litellm"
 # litellm_api_key = "..."       # the gateway's key: ask its owner; a secret, kept only here
-# litellm_base_url = "..."      # optional, default https://litellm.ext.constr.dev/v1 (https only)
+# litellm_base_url = "..."      # the gateway, e.g. https://litellm.example.com/v1 (https only; the default is that placeholder)
 # models = "glm-5.3-flash"      # one id for all three: the service's own default. A run that chooses
 #                               # litellm uses it too, fixed. (deepseek-v4.1-flash took 104 s for
 #                               # one call and times out, so it is not used.)

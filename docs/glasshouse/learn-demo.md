@@ -1,10 +1,10 @@
 # Glasshouse Learn demo: a partner changes Learn's frontend, Studio builds and shows it
 
 The Learn track of the [Glasshouse plan](../glasshouse-plan.md) ("The Learn
-demo track"): a company customizes Constructor Learn's frontend
-(`gitlab.constr.dev:frontend/learn`, pnpm 10 + Turbo, Vue fragments) in a
-Studio IDE session, and Studio builds the change and shows it running against
-Learn's dev backend, `dev-constructor.dev`. Two ways to run it, the same
+demo track"): a company customizes Constructor Learn's frontend (a partner
+team's frontend repository on the company's Git host; pnpm 10 + Turbo, Vue
+fragments) in a Studio IDE session, and Studio builds the change and shows it
+running against the company's dev backend. Two ways to run it, the same
 Dockerfile in both:
 
 - **Cluster** (items 5–6 of the plan): the project's own build in Kubernetes
@@ -26,7 +26,7 @@ outside the shell:
 
 | Build | What it is | Can it be shown from our host? |
 |---|---|---|
-| `pnpm build` (fragment) | the entries, a manifest; no page | Only inside a shell that loads this version: the real shell on `dev-constructor.dev` would need to be pointed at our build (the Learn team's mechanism), see [In the real shell](#in-the-real-shell) |
+| `pnpm build` (fragment) | the entries, a manifest; no page | Only inside a shell that loads this version: the real shell on the company's dev backend would need to be pointed at our build (the partner team's mechanism), see [In the real shell](#in-the-real-shell) |
 | `pnpm build:playground` (`FRONT_FRAGMENT_PLAYGROUND_BUILD=1`) | a standalone page (`@constructor/fragment-playground`): an entry list, the entry's components, a sign-in link; relative base, hash routing | Yes. It reads `<version>` from its own URL, `/fragments-playground/learner-app/<version>/`, and **loads the fragment at that version** from `/static/fragments/learner-app/<version>/`; other fragments at `main` |
 
 So the playground alone shows whatever version the platform serves, not our
@@ -53,16 +53,16 @@ flow with Keycloak client `web-ui` and `redirect_uri=https://<this host>/oidc/ca
 A static build has no such server, and `web-ui` will not know our host as a
 redirect URI. The image therefore does what the dev server does after
 sign-in, with the token pasted by hand: `/fragments-playground/_signin/` takes
-an access token of `dev-constructor.dev` (its `ap_access_token` cookie, from
+an access token of the dev backend (its `ap_access_token` cookie, from
 DevTools after signing in there), keeps it as this host's HttpOnly cookie,
 and nginx sends it on as Bearer to `/api` only; `/oidc/login` leads there.
 Tokens are short-lived: paste again when the API answers 401. A real OIDC
-flow needs a redirect URI on `web-ui` (or a client of ours) from the Learn
+flow needs a redirect URI on `web-ui` (or a client of ours) from the partner
 team; that is item 0 of the plan.
 
 ## Vendor snapshot
 
-The company never forks Learn on `gitlab.constr.dev` and never reaches the
+The company never forks Learn on the company's Git host and never reaches the
 vendor's Git ([plan](../glasshouse-plan.md), "Decision: Studio does not host
 Git"). The vendor publishes a snapshot of Learn into the installation's Git
 (the operator's self-managed GitLab, or a GitHub organization) as the
@@ -72,10 +72,10 @@ Who does what:
 
 | Who | Does |
 |---|---|
-| Operator | Runs the installation's Git (Gitea). **The installation Git is connected from the deployment's Secret**: the chart's `backend.installationGit` names it (`url`, `token`, and the site administrator's `username`/`password` or an `admin_token`), and Studio keeps the platform connection "Installation Git" from it at every start, never typed in ([ADR-0087](../adr/0087-an-organization-asks-for-a-git-space-and-studio-provisions-it.md)). Adds the **vendor's** connection at the platform's root (Platform › Connections: `gitlab`, base URL `https://gitlab.constr.dev`, a read-only token on `frontend/learn`: `read_repository`). Makes nothing per company: **a company asks for a Git space** (Organization › Settings › Connections › Request a Git space), a platform administrator approves it in Admin › Organizations (or the platform approves automatically), and Studio makes the company's private Gitea organization, its service user and token, and the organization-level connection sessions and own builds clone through |
+| Operator | Runs the installation's Git (Gitea). **The installation Git is connected from the deployment's Secret**: the chart's `backend.installationGit` names it (`url`, `token`, and the site administrator's `username`/`password` or an `admin_token`), and Studio keeps the platform connection "Installation Git" from it at every start, never typed in ([ADR-0087](../adr/0087-an-organization-asks-for-a-git-space-and-studio-provisions-it.md)). Adds the **vendor's** connection at the platform's root (Platform › Connections: `gitlab`, base URL the company's Git host, e.g. `https://gitlab.example.com`, and a read-only token from the partner team on its frontend repository: `read_repository`). Makes nothing per company: **a company asks for a Git space** (Organization › Settings › Connections › Request a Git space), a platform administrator approves it in Admin › Organizations (or the platform approves automatically), and Studio makes the company's private Gitea organization, its service user and token, and the organization-level connection sessions and own builds clone through |
 | Platform administrator | Marks the vendor's organization a vendor: Admin › Organizations, the organization's **Vendor** switch, or **Vendor** when creating it (`PUT /studio-organizations/v1/vendor?organization_id=<org>` with `{"vendor": true}`, or the `organization_vendor_set` MCP tool). Only a platform administrator may; a company is no vendor and has no Shared with tab |
 | Vendor (the operator, signed in) | Creates an **Existing product** project (New project › Existing product: just a name, a goal and an owner), then, its first next step, connects Learn's repositories in Sources through the vendor organization's Git connections (Learn is several repositories). Shares it from the project's **Shared with** tab: Share with a company publishes a snapshot of one of the project's repositories into a company's repository, the run recording the project; each company's row shows its repository, the newest snapshot and the commit it has, and Publish a snapshot shares the next release. Organization › **Vendor snapshots** › Publish a snapshot (any repository of the organization's connections) and `scripts/glasshouse/publish-snapshot` still work |
-| Company | Creates a "Work on vendor code" project on its repository: the source picked through its organization's connection, `vendor_repository` = `frontend/learn`, `base_ref` = the snapshot's ref; works on branches; merges `vendor` into `main` on a later release |
+| Company | Creates a "Work on vendor code" project on its repository: the source picked through its organization's connection, `vendor_repository` = the partner repository's path, `base_ref` = the snapshot's ref; works on branches; merges `vendor` into `main` on a later release |
 
 What a snapshot is (`POST /studio-vendor-code/v1/snapshots`, the
 `vendor_code.snapshot` run of the `studio-vendor-code` gear, kit
@@ -106,7 +106,7 @@ What a snapshot is (`POST /studio-vendor-code/v1/snapshots`, the
 export STUDIO_API=https://studio-glasshouse.cfabric.org/cf   # local stand: http://localhost:8090/cf
 export STUDIO_TOKEN_FILE=~/.studio-token                     # the operator's access token
 scripts/glasshouse/publish-snapshot \
-  --source-connection <vendor connection id> --source frontend/learn --ref <tag or branch> \
+  --source-connection <vendor connection id> --source <partner repository> --ref <tag or branch> \
   --target-connection <installation Git connection id> --target glasshouse/acme/learn \
   --label Learn --company acme
 ```
@@ -114,8 +114,8 @@ scripts/glasshouse/publish-snapshot \
 Locally (the docker-compose stand) the same script runs against
 `http://localhost:8090/cf`; the backend container needs git (it has it) and a
 route to both Gits. In the cluster the backend Pod needs egress to both.
-Without access to `gitlab.constr.dev` yet, a GitHub repository as the source
-works the same way through a `github` connection.
+Without access to the company's Git host yet, a GitHub repository as the
+source works the same way through a `github` connection.
 
 **The target locally is Gitea.** The installation's Git on the stand is the
 Gitea `local-cluster.sh` runs ([run.md](run.md) "Gitea: the company's Git"):
@@ -124,7 +124,7 @@ Gitea `local-cluster.sh` runs ([run.md](run.md) "Gitea: the company's Git"):
 `~/.glasshouse-local/gitea.env`) and prints its id. A snapshot into it:
 
 ```sh
-scripts/glasshouse/publish-snapshot   --source-connection <vendor connection id> --source frontend/learn --ref <tag or branch>   --target-connection "$GITEA_CONNECTION" --target glasshouse/learn   --label Learn --company acme
+scripts/glasshouse/publish-snapshot   --source-connection <vendor connection id> --source <partner repository> --ref <tag or branch>   --target-connection "$GITEA_CONNECTION" --target glasshouse/learn   --label Learn --company acme
 ```
 
 Gitea has no nested groups: the target is `owner/name`, the owner the
@@ -148,7 +148,7 @@ installation's Git):
   (sessions' credential helper, the Git proxy, own builds' clone). A
   connection is a token, not an OAuth app: `keycloak/GITLAB_SSO.md` is
   signing people in to Studio with GitLab, a separate thing.
-- **The address check.** A public name such as `gitlab.constr.dev` passes as
+- **The address check.** A public name such as `gitlab.example.com` passes as
   it is (HTTPS only). A host on a private network (`gitlab.corp.internal`,
   `10.20.0.5`) is refused unless the deployment allows it: chart value
   `backend.connections.privateHosts: [gitlab.corp.internal]` (env
@@ -174,9 +174,9 @@ commits into its repository (the vendor snapshot) as `deploy/glasshouse/`:
 
 | File | What |
 |---|---|
-| `Dockerfile` | `node:24.22.2-bookworm-slim` (`.nvmrc`; engines `>=24.22.2`, engine-strict) + corepack `pnpm@10.30.2`; `pnpm fetch` from the lockfile alone into a BuildKit cache mount (`id=learn-pnpm-store`), then `COPY . .` and `pnpm install --frozen-lockfile --offline`; `RUN_TESTS=1` runs the app's `test:unit`; `pnpm run build` (version `FRAGMENT_VERSION`) and `pnpm run build:playground`; runtime `nginxinc/nginx-unprivileged:1.29-alpine` on 8080, user 101. Args: `APP` (default `learner-app`), `FRAGMENT` (the vite `name` if not `APP`: `instructor-reports` is `learn-instructor-reports`), `FRAGMENT_VERSION` (default `glasshouse`), `RUN_TESTS`. `@constructor/*` from Nexus as the repo's `.npmrc` says, anonymously; an optional BuildKit secret `npmrc` (`--secret id=npmrc,src=…`) is used as the npm user config if a token is ever needed (Studio's own builds pass no secrets yet) |
+| `Dockerfile` | `node:24.22.2-bookworm-slim` (`.nvmrc`; engines `>=24.22.2`, engine-strict) + corepack `pnpm@10.30.2`; `pnpm fetch` from the lockfile alone into a BuildKit cache mount (`id=learn-pnpm-store`), then `COPY . .` and `pnpm install --frozen-lockfile --offline`; `RUN_TESTS=1` runs the app's `test:unit`; `pnpm run build` (version `FRAGMENT_VERSION`) and `pnpm run build:playground`; runtime `nginxinc/nginx-unprivileged:1.29-alpine` on 8080, user 101. Args: `APP` (default `learner-app`), `FRAGMENT` (the vite `name` if not `APP`: `instructor-reports` is `learn-instructor-reports`), `FRAGMENT_VERSION` (default `glasshouse`), `RUN_TESTS`. `@constructor/*` from the company's npm mirror as the repo's `.npmrc` says, anonymously; an optional BuildKit secret `npmrc` (`--secret id=npmrc,src=…`) is used as the npm user config if a token is ever needed (Studio's own builds pass no secrets yet) |
 | `Dockerfile.dockerignore` | `node_modules`, `dist`, `dist-playground`, `.turbo`, `.git` out of the context |
-| `nginx/default.conf.template`, `nginx/learn-upstream.inc.template` | the paths above; `UPSTREAM_ORIGIN` (default `https://dev-constructor.dev`) resolved at request time through the pod's resolver, so the preview starts even when the backend is unreachable |
+| `nginx/default.conf.template`, `nginx/learn-upstream.inc.template` | the paths above; `UPSTREAM_ORIGIN` (the binding's `upstreamOrigin`, the company's dev backend; the image's default is the placeholder `https://dev.example.com`) resolved at request time through the pod's resolver, so the preview starts even when the backend is unreachable |
 | `nginx/18-learn-preview.envsh` | the entrypoint's step that reads the fragment and version the image was built as and derives `UPSTREAM_HOST` |
 | `nginx/signin.html` | the token form |
 | `chart/` | `learn-preview`: Deployment (uid 101, no privilege, `/healthz` probes), Service, Ingress (`traefik`, the Studio host, no TLS secret). The deploy sets `preview.image.repository/tag` (the image's `app` is `preview`, the `ValuesPaths` convention `<app>.image.*`); the binding sets `fragment`, `host`, `upstreamOrigin`. `paths` lists the prefixes routed to the preview on the host: `/fragments-playground`, `/static/fragments`, `/oidc/login` (Exact), and Learn's API prefixes the app uses (`/api/platform`, `/api/lms`, `/api/lms-km`, `/api/lms-storage`, `/api/announcement`, `/api/widgets`, `/api/fragment`), all longer than the portal's `/`, none of them Studio's |
@@ -201,7 +201,8 @@ installation's GitLab, or a GitHub organization), an organization registry
 connection on the environment, the bootstrapped deployer. Build Pods need
 egress to Docker Hub (`node`, `nginxinc/nginx-unprivileged`, `moby/buildkit`),
 `registry.npmjs.org` (corepack fetches pnpm, and the public packages),
-`nexus.constr.dev`, and the registry; the preview Pod to `dev-constructor.dev`.
+the company's npm mirror, and the registry; the preview Pod to the company's
+dev backend.
 
 ```sh
 cp -r <studio-web>/scripts/glasshouse/learn-overlay/deploy <learn fork>/   # commit it on the fork
@@ -282,7 +283,7 @@ the repository:
 |---|---|
 | Node `>=24.22.2`, `engine-strict` (`.nvmrc`) | Node 24.22.2 in `/opt/node24` (nodejs.org tarball, sha256-pinned), first on `PATH` |
 | `packageManager: pnpm@10.30.2` | corepack enabled in `/opt/node24/bin`, its cache (`COREPACK_HOME=/opt/corepack`) seeded with pnpm 10.34.10 and writable by the session user: Learn's 10.30.2 is downloaded there on the first `pnpm` in the checkout, without root. 10.30.2 is not seeded because it bundles tar 7.5.9 and cross-spawn 7.0.6, CRITICAL in the image scan |
-| `@constructor/*` from Nexus (the repo's `.npmrc`) | nothing to do from the Constructor network: Nexus answers anonymously. If it ever needs a token, set `GLASSHOUSE_NPM_TOKEN` in the session's environment (compose: on the host; Helm: `backend.sessions.extraEnv`); at start `session-entrypoint` writes `//nexus.constr.dev/repository/npm-gitlab-frontend/:_authToken=${GLASSHOUSE_NPM_TOKEN}` into `~/.npmrc` (a reference, the value stays in the environment; `GLASSHOUSE_NPM_REGISTRY` names another registry). Never in the image |
+| `@constructor/*` from the company's npm mirror (the repo's `.npmrc`) | nothing to do from the company network: the mirror answers anonymously. If it ever needs a token, set `GLASSHOUSE_NPM_TOKEN` and `GLASSHOUSE_NPM_REGISTRY` (the mirror's npm repository, as the `.npmrc` names it) in the session's environment (compose: on the host; Helm: `backend.sessions.extraEnv`); at start `session-entrypoint` writes `//<registry host and path>/:_authToken=${GLASSHOUSE_NPM_TOKEN}` into `~/.npmrc` (a reference, the value stays in the environment; without `GLASSHOUSE_NPM_REGISTRY` it names the placeholder `npm-mirror.example.com`). Never in the image |
 | `prepare`: `husky && constructor-cli postinstall`; husky's `pre-commit` / `prepare-commit-msg` call `pnpm` | git hooks run from the IDE's Source Control and from terminals with Node 24 on `PATH` |
 | vitest (`test:unit`) | runs on Node 24; Playwright's Chromium (`test:storybook`) is not in the image |
 | Claude Code with the repo's `.claude` (skills, the `PostToolUse` hook `validate-architecture.sh`, which needs `jq`) | `jq` installed; Claude Code (the chat's SDK and the `claude` CLI) runs on Node 24 and reads project settings (`settingSources` include `project`). The chat's working directory is the workspace root (`/workspace`), and the checkout is `/workspace/<source>`: for the repo's hooks and skills start `claude` in a terminal inside the checkout. The hook's `cpt validate` is `|| true`; there is no `cpt` in the image |
@@ -302,7 +303,7 @@ The Rust toolchain stays in the same image (`glasshouse` is `FROM rust`): one
 image serves both tracks, and Node adds tens of MB to a multi-GB image. The
 `rust` target alone is still buildable, without Node 24.
 
-Session network: `pnpm install` needs `nexus.constr.dev` and
+Session network: `pnpm install` needs the company's npm mirror and
 `registry.npmjs.org` (corepack's other pnpm versions, public packages); on the
 cluster that is egress the sessions' network policy must allow. The deploy
 does not depend on the session's Node: the build is in Docker. Memory and
@@ -350,12 +351,13 @@ The change is not committed to Learn: the agent makes it in the session.
 
 The playground shows the fragment alone, with the playground's chrome and
 `/api` calls through our proxy. To show it inside the Constructor shell on
-`dev-constructor.dev` (the end of the SDLC, the week after the demo), one of:
+the company's dev backend (the end of the SDLC, the week after the demo), one
+of:
 
 - **The shell loads our version.** The fragment build is already laid out as
   the platform serves it (`/static/fragments/learner-app/glasshouse/`). The
   shell would need to load `learner-app` at version `glasshouse` from our
-  host: the Learn team's override mechanism (a version override plus a
+  host: the partner team's override mechanism (a version override plus a
   static origin that is ours), and CORS on our side for the shell's origin.
   Their call.
 - **`serve:cloud` in the session** (`FRONT_FRAGMENT_CLOUD_SERVE=1 vite`): the
@@ -373,7 +375,7 @@ Nothing here has run. In order, with what to look for:
 1. **Image builds** (a Learn checkout with `deploy/glasshouse/` copied in;
    more than 6 GB free and no `cf-studio-gate-slot` container on this
    machine): `docker buildx build -f deploy/glasshouse/Dockerfile -t
-   learn-preview .`. Look for: `pnpm fetch` reaching Nexus without a token;
+   learn-preview .`. Look for: `pnpm fetch` reaching the npm mirror without a token;
    `pnpm install --offline` passing with scripts on (husky off by
    `HUSKY=0`; `constructor-cli postinstall` must not need git or a token,
    otherwise add `--ignore-scripts` and check the build still works);
@@ -396,12 +398,12 @@ Nothing here has run. In order, with what to look for:
    tenant settings and permissions answer 200 and an entry (`loggedInEntry`
    → `learnerMain`) mounts. Screenshot. If the API refuses the proxied
    requests (an Origin or CSRF check), that is the first thing to settle
-   with the Learn team.
+   with the partner team.
 5. **Before/after:** `/fragments-playground/learner-app/main/` and
    `/…/glasshouse/` side by side with the demo change made.
 6. **IDE loop** (a session of the `glasshouse` image, the Learn checkout
    open): `node -v` is 24.22.2 in a terminal while Theia runs on
-   `/usr/local/bin/node` (22); `pnpm install` reaches Nexus without a token
+   `/usr/local/bin/node` (22); `pnpm install` reaches the npm mirror without a token
    (`constructor-cli postinstall` and husky pass); `pnpm --filter
    @constructor/learner-app test:unit`; a commit from Source Control runs
    husky's hooks; `claude` in the checkout lists the repo's `/cypilot-*`

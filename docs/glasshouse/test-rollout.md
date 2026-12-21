@@ -261,7 +261,8 @@ administrator runs that step there.
    the first deploy), or drop the list (every namespace). Without it the
    deploy succeeds and the app is unreachable.
 2. **DNS for the app**: a Cloudflare-proxied record like `studio-test`'s for
-   the app host (e.g. `frontx-showcase-test.cfabric.org` -> `188.42.240.112`),
+   the app host (e.g. `frontx-showcase-test.cfabric.org` -> the Traefik
+   LoadBalancer's IP),
    or a wildcard `*.test.cfabric.org` for every preview. Gitea needs none
    (it is a path on `studio-test.cfabric.org`).
 3. **Bootstrap v3**: `kubectl apply -f deploy/k8s/studio-environments/bootstrap.yaml`

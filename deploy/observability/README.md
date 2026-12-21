@@ -261,7 +261,7 @@ client secret. Its redirect URIs cover both the public host and port-forward.
 
 Grafana serves both Studio environments at `https://monitoring.cfabric.org/`.
 Cloudflare proxies the DNS record to the same Traefik LoadBalancer as the
-frontend (`188.42.240.112`). TLS terminates at Cloudflare; the Grafana Ingress
+frontend. TLS terminates at Cloudflare; the Grafana Ingress
 has no cert-manager annotations or Kubernetes TLS Secret.
 
 The shared Traefik release must watch `studio-monitoring` in addition to

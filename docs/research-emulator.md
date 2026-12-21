@@ -143,8 +143,8 @@ Studio is then configured with:
 
 ## A Research stand without a sign-in client
 
-A stand where Studio has no `constructor-studio` client (the training stand,
-`https://training.constructor.app`) is still reachable: set only `api_url`
+A stand where Studio has no `constructor-studio` client (a training stand,
+`https://training.example.com`) is still reachable: set only `api_url`
 (`https://<stand>/api/platform-account/v1`) and leave `issuer` and
 `client_id` empty. Research is then offered key-only: a member logs in to
 Research with a login and password, makes an access key there and pastes the
@@ -153,13 +153,14 @@ Research with a login and password, makes an access key there and pastes the
 
 ## A local stand against Research DEV
 
-A machine on the VPN reaches Research DEV (`https://dev-constructor.dev`), and
-a local backend can be pointed at it through `.env`:
+A machine on the company network reaches Research DEV (here
+`https://dev.example.com`), and a local backend can be pointed at it through
+`.env`:
 
 | Variable | Value |
 |---|---|
-| `STUDIO_RESEARCH_ISSUER` | `https://dev-constructor.dev/idp` |
-| `STUDIO_RESEARCH_API_URL` | `https://dev-constructor.dev/api/platform-account/v1` |
+| `STUDIO_RESEARCH_ISSUER` | `https://dev.example.com/idp` |
+| `STUDIO_RESEARCH_API_URL` | `https://dev.example.com/api/platform-account/v1` |
 | `STUDIO_RESEARCH_CLIENT_ID` | `constructor-studio` |
 | `STUDIO_RESEARCH_CLIENT_SECRET` | `research_client_secret` of the `studio-web-app` Secret (namespace `studio-dev`) |
 

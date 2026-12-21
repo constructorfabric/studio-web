@@ -229,8 +229,8 @@ A sync reads a repository's files, issues, pull requests, comments and
 commits whole: every listing is walked until the provider answers an empty
 page, and no count of files, items or pages stops it. Ceilings used to (10,000
 files, 20,000 comments and commits, 50 pages of 100 per channel), and a large
-repository came in cut short -- platform/alms/core at exactly 5,000 merge
-requests and 5,000 commits -- with nothing on the run to say so. What is left
+repository came in cut short -- one at exactly 5,000 merge requests and
+5,000 commits -- with nothing on the run to say so. What is left
 is a guard against a provider that never ends: a page that repeats the one
 before it, or 100,000 pages, stops the walk and is logged as an error naming
 the repository (`paging.rs`). Memory stays bounded by storing as it reads:

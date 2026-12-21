@@ -189,7 +189,7 @@ The chart's deployer cannot do these (Argo CD project and RBAC limits).
    `codeload.github.com`, plus the registry the demo pushes to and pulls its
    base from (`ghcr.io`, `pkg-containers.githubusercontent.com`,
    `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com`,
-   or `harbor.constr.dev`). The chart's NetworkPolicy cannot name hosts.
+   or the company's registry). The chart's NetworkPolicy cannot name hosts.
    The session itself pushes only to the git host; the registry is the
    build Job's egress, which Studio's builds already need.
 6. **The environment** in the portal (an administrator of the demo

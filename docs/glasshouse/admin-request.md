@@ -24,7 +24,7 @@ What we found on the cluster (read-only, 2026-12-01): 3 workers with 8 CPU /
 (the only admission policies are the ValidatingAdmissionPolicies
 `constructor-studio-environments` and the Gateway API one); Dev and Test pull
 straight from `ghcr.io/andrejk666/*`; TLS for `*.cfabric.org` ends at
-Cloudflare in front of the Traefik LoadBalancer `188.42.240.112`; the
+Cloudflare in front of the cluster's Traefik LoadBalancer; the
 namespaces Studio makes (`studio-web-dev`, `studio-web-test`, `studioweb-dev`)
 have no LimitRange, quota or pod-security label.
 
@@ -83,8 +83,8 @@ may use 8 CPU / 14Gi -- half a worker node reserved, all of it at peak.
 ## 3. DNS and TLS: `studio-glasshouse.cfabric.org`
 
 A record for `studio-glasshouse.cfabric.org` exactly like
-`studio-test.cfabric.org`: Cloudflare-proxied, origin the Traefik LoadBalancer
-`188.42.240.112`, same SSL mode. Today the name does not resolve; there is no
+`studio-test.cfabric.org`: Cloudflare-proxied, origin the cluster's Traefik
+LoadBalancer, same SSL mode. Today the name does not resolve; there is no
 `*.cfabric.org` wildcard.
 
 **Why:** the chart serves the portal and Keycloak (`/auth`) on one host; the
@@ -194,7 +194,8 @@ Studio makes it itself on the first build through its cluster connection
 5. **Images admitted:** `moby/buildkit:v0.20.0-rootless` (Docker Hub) and
    `ghcr.io/<owner>/studio-web/studio-builder@sha256:…`. Nothing blocks them
    today. If a registry policy (Kyverno, Harbor-only) is ever added, we
-   switch to `harbor.constr.dev/proxy-docker.io/moby/buildkit` via
+   switch to `registry.example.com/proxy-docker.io/moby/buildkit` (the
+   company registry's Docker Hub proxy) via
    `STUDIO_BUILDKIT_IMAGE` -- tell us before.
 6. **A registry to push to:** a ghcr.io organization or a Harbor project for
    the demo, with a robot account that may push under `<project>/*` and a
