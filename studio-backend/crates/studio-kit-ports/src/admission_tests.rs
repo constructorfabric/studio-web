@@ -1,3 +1,7 @@
+//! The admission port: a handle reaches the port a kit registered, an
+//! assembly without one admits everything, and a reservation counts only in
+//! the organization its proof is for.
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -9,14 +13,31 @@ use super::{
     Admission, AdmissionPort, Allocation, LIMIT_EXHAUSTED, LIMITS_UNAVAILABLE, Lease, LimitState,
     LimitsUnavailable, Refusal, Verdict, resources,
 };
+use crate::reach::Reached;
+
+const ORG: Uuid = Uuid::from_u128(7);
 
 fn allocation() -> Allocation {
     Allocation {
-        org: Uuid::from_u128(7),
+        org: ORG,
         resource: resources::SESSIONS_RUNNING.to_owned(),
         amount: 1,
         key: "session:a:b".to_owned(),
     }
+}
+
+fn caller() -> SecurityContext {
+    SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0xC0))
+        .subject_type("user")
+        .subject_tenant_id(Uuid::from_u128(0x11))
+        .build()
+        .unwrap()
+}
+
+/// The core's proof that the caller reaches `tenant`.
+fn within(tenant: Uuid) -> Reached {
+    Reached::vouch(crate::reach::tests::voucher(), &caller(), tenant).unwrap()
 }
 
 /// Counts what it was asked, and holds a token for every reservation.
@@ -27,7 +48,8 @@ struct Counting {
 
 #[async_trait]
 impl AdmissionPort for Counting {
-    async fn reserve(&self, _ctx: &SecurityContext, allocation: Allocation) -> Verdict {
+    async fn reserve(&self, within: &Reached, allocation: Allocation) -> Verdict {
+        assert_eq!(within.tenant(), allocation.org);
         self.calls.lock().unwrap().push("reserve");
         Verdict::Admitted(Lease {
             allocation,
@@ -46,11 +68,11 @@ impl AdmissionPort for Counting {
         self.calls.lock().unwrap().push("give_back");
         Ok(())
     }
-    async fn debit(&self, _ctx: &SecurityContext, allocation: Allocation) -> Verdict {
+    async fn debit(&self, _within: &Reached, allocation: Allocation) -> Verdict {
         self.calls.lock().unwrap().push("debit");
         Verdict::Admitted(Lease::unlimited(allocation))
     }
-    async fn state(&self, _ctx: &SecurityContext, _org: Uuid) -> anyhow::Result<Vec<LimitState>> {
+    async fn state(&self, _within: &Reached) -> anyhow::Result<Vec<LimitState>> {
         self.calls.lock().unwrap().push("state");
         Ok(vec![LimitState {
             resource: resources::SESSIONS_RUNNING.to_owned(),
@@ -60,13 +82,12 @@ impl AdmissionPort for Counting {
     }
 }
 
-/// THE DEFAULT ADMITS (ADR-0085 §8): an assembly without the quotas kit
+/// THE DEFAULT ADMITS (ADR-0085 §8): an assembly without a kit that counts
 /// creates as before, and nothing is held, so nothing has to be given back.
 #[tokio::test]
 async fn without_a_port_everything_is_admitted_and_nothing_held() {
-    let ctx = SecurityContext::anonymous();
     let admission = Admission::none();
-    let Verdict::Admitted(lease) = admission.reserve(&ctx, allocation()).await else {
+    let Verdict::Admitted(lease) = admission.reserve(&within(ORG), allocation()).await else {
         panic!("refused without a port");
     };
     assert!(!lease.holds());
@@ -74,28 +95,27 @@ async fn without_a_port_everything_is_admitted_and_nothing_held() {
     admission.release(&lease).await.unwrap();
     admission.give_back(&allocation()).await.unwrap();
     assert!(matches!(
-        admission.debit(&ctx, allocation()).await,
+        admission.debit(&within(ORG), allocation()).await,
         Verdict::Admitted(_)
     ));
-    assert!(admission.state(&ctx, Uuid::nil()).await.unwrap().is_empty());
+    assert!(admission.state(&within(ORG)).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn a_port_in_the_hub_is_asked() {
-    let ctx = SecurityContext::anonymous();
     let hub = Arc::new(ClientHub::new());
     let port = Arc::new(Counting::default());
     hub.register::<dyn AdmissionPort>(port.clone());
     let admission = Admission::new(hub);
     let lease = admission
-        .reserve(&ctx, allocation())
+        .reserve(&within(ORG), allocation())
         .await
         .into_lease()
         .unwrap();
     assert!(lease.holds());
     admission.commit(&lease).await.unwrap();
     admission.give_back(&lease.allocation).await.unwrap();
-    assert_eq!(admission.state(&ctx, Uuid::nil()).await.unwrap().len(), 1);
+    assert_eq!(admission.state(&within(ORG)).await.unwrap().len(), 1);
     assert_eq!(
         *port.calls.lock().unwrap(),
         ["reserve", "commit", "give_back", "state"]
@@ -112,6 +132,25 @@ async fn a_lease_that_holds_nothing_is_not_passed_on() {
     admission.commit(&lease).await.unwrap();
     admission.release(&lease).await.unwrap();
     assert!(port.calls.lock().unwrap().is_empty());
+}
+
+/// A proof of another tenant counts nothing: the port is not asked, and the
+/// answer is the unavailable one (fail closed).
+#[tokio::test]
+async fn a_proof_of_another_tenant_is_not_an_admission() {
+    let port = Arc::new(Counting::default());
+    let admission = Admission::fixed(port.clone());
+    let elsewhere = within(Uuid::from_u128(8));
+    assert!(matches!(
+        admission.reserve(&elsewhere, allocation()).await,
+        Verdict::Unavailable(why) if why.contains("the proof for tenant")
+    ));
+    assert!(matches!(
+        admission.debit(&elsewhere, allocation()).await,
+        Verdict::Unavailable(_)
+    ));
+    assert!(port.calls.lock().unwrap().is_empty());
+    assert!(allocation().proven_by(&within(ORG)).is_ok());
 }
 
 #[test]

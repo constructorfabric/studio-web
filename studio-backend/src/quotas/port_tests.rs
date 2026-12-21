@@ -1,14 +1,15 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use studio_kit_ports::admission::{AdmissionPort, Allocation, Lease, Verdict, resources};
+use studio_kit_ports::claims::{KitGate, KitRefused};
+use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::super::resolver::{Denial, LeaseOutcome, NotConnected, QuotaReading, QuotaResolver};
 use super::{QUOTAS_KIT, QuotaAdmission, SESSIONS_RUNNING_METRIC, Settings};
-use crate::admission::{AdmissionPort, Allocation, Lease, Verdict, resources};
-use crate::kit_registry::port::KitPresence;
 
 const ORG: Uuid = Uuid::from_u128(0x0a);
 
@@ -123,30 +124,42 @@ impl QuotaResolver for FakeResolver {
 struct Installed(bool);
 
 #[async_trait]
-impl KitPresence for Installed {
+impl KitGate for Installed {
     async fn applies(&self, _ctx: &SecurityContext, _t: Uuid, kit: &str) -> anyhow::Result<bool> {
         Ok(self.0 && kit == QUOTAS_KIT)
     }
-    async fn effective(&self, _ctx: &SecurityContext, _t: Uuid) -> anyhow::Result<Vec<String>> {
-        Ok(Vec::new())
+    async fn require(
+        &self,
+        _ctx: &SecurityContext,
+        _t: Uuid,
+        _kit: &str,
+    ) -> Result<(), KitRefused> {
+        Ok(())
     }
 }
 
 fn port(resolver: Option<Arc<dyn QuotaResolver>>, installed: bool) -> QuotaAdmission {
     let hub = Arc::new(ClientHub::new());
-    hub.register::<dyn KitPresence>(Arc::new(Installed(installed)));
+    hub.register::<dyn KitGate>(Arc::new(Installed(installed)));
     QuotaAdmission::new(resolver, hub, Settings::default())
 }
 
-fn ctx() -> SecurityContext {
-    SecurityContext::anonymous()
+/// The core's proof that a person reaches the organization.
+fn within() -> Reached {
+    let person = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0xC0))
+        .subject_type("user")
+        .subject_tenant_id(ORG)
+        .build()
+        .unwrap();
+    Reached::vouch(crate::org_scope::voucher(), &person, ORG).unwrap()
 }
 
 #[tokio::test]
 async fn under_the_limit_a_session_is_admitted_committed_and_given_back() {
     let resolver = FakeResolver::capped(2, 1);
     let port = port(Some(resolver.clone()), true);
-    let Verdict::Admitted(lease) = port.reserve(&ctx(), allocation()).await else {
+    let Verdict::Admitted(lease) = port.reserve(&within(), allocation()).await else {
         panic!("refused under the limit");
     };
     assert_eq!(lease.token.as_deref(), Some("lease-1"));
@@ -172,7 +185,7 @@ async fn under_the_limit_a_session_is_admitted_committed_and_given_back() {
 async fn at_the_limit_the_refusal_carries_the_limit_and_the_use() {
     let resolver = FakeResolver::capped(2, 2);
     let port = port(Some(resolver), true);
-    let Verdict::Refused(refusal) = port.reserve(&ctx(), allocation()).await else {
+    let Verdict::Refused(refusal) = port.reserve(&within(), allocation()).await else {
         panic!("admitted at the limit");
     };
     assert_eq!(refusal.resource, resources::SESSIONS_RUNNING);
@@ -187,12 +200,12 @@ async fn a_resolver_that_cannot_answer_is_unavailable() {
     });
     let port = port(Some(resolver), true);
     assert!(matches!(
-        port.reserve(&ctx(), allocation()).await,
+        port.reserve(&within(), allocation()).await,
         Verdict::Unavailable(_)
     ));
     // Enforcing with no resolver URL configured is the same answer.
     let hub = Arc::new(ClientHub::new());
-    hub.register::<dyn KitPresence>(Arc::new(Installed(true)));
+    hub.register::<dyn KitGate>(Arc::new(Installed(true)));
     let enforcing = super::super::QuotasConfig {
         enforce: true,
         ..super::super::QuotasConfig::default()
@@ -202,7 +215,7 @@ async fn a_resolver_that_cannot_answer_is_unavailable() {
         .unwrap();
     let port = super::super::admission(&enforcing, resolver, hub);
     assert!(matches!(
-        port.reserve(&ctx(), allocation()).await,
+        port.reserve(&within(), allocation()).await,
         Verdict::Unavailable(why) if why.contains("no quota-resolver client")
     ));
 }
@@ -212,7 +225,7 @@ async fn a_failed_create_releases_its_lease() {
     let resolver = FakeResolver::capped(1, 0);
     let port = port(Some(resolver.clone()), true);
     let lease = port
-        .reserve(&ctx(), allocation())
+        .reserve(&within(), allocation())
         .await
         .into_lease()
         .unwrap();
@@ -220,7 +233,7 @@ async fn a_failed_create_releases_its_lease() {
     assert_eq!(*resolver.held.lock().unwrap(), 0);
     assert!(
         matches!(
-            port.reserve(&ctx(), allocation()).await,
+            port.reserve(&within(), allocation()).await,
             Verdict::Admitted(_)
         ),
         "the released unit is free again"
@@ -231,10 +244,29 @@ async fn a_failed_create_releases_its_lease() {
 #[tokio::test]
 async fn no_quota_for_the_organization_admits_uncounted() {
     let port = port(Some(Arc::new(FakeResolver::default())), true);
-    let Verdict::Admitted(lease) = port.reserve(&ctx(), allocation()).await else {
+    let Verdict::Admitted(lease) = port.reserve(&within(), allocation()).await else {
         panic!("refused without a quota");
     };
     assert!(!lease.holds());
+}
+
+/// The core's proof is for the organization counted: an allocation of
+/// another one is unavailable, and the resolver is not asked.
+#[tokio::test]
+async fn an_allocation_of_another_organization_is_not_counted() {
+    let resolver = FakeResolver::capped(2, 0);
+    let port = port(Some(resolver.clone()), true);
+    let mut other = allocation();
+    other.org = Uuid::from_u128(0x0b);
+    assert!(matches!(
+        port.reserve(&within(), other.clone()).await,
+        Verdict::Unavailable(_)
+    ));
+    assert!(matches!(
+        port.debit(&within(), other).await,
+        Verdict::Unavailable(_)
+    ));
+    assert!(resolver.calls().is_empty());
 }
 
 /// Opt-in: an organization that does not have the kit is not asked about.
@@ -242,7 +274,7 @@ async fn no_quota_for_the_organization_admits_uncounted() {
 async fn where_the_kit_is_not_installed_nothing_is_asked() {
     let resolver = FakeResolver::capped(0, 0);
     let port = port(Some(resolver.clone()), false);
-    let Verdict::Admitted(lease) = port.reserve(&ctx(), allocation()).await else {
+    let Verdict::Admitted(lease) = port.reserve(&within(), allocation()).await else {
         panic!("refused where the kit does not apply");
     };
     assert!(!lease.holds());
@@ -252,7 +284,7 @@ async fn where_the_kit_is_not_installed_nothing_is_asked() {
 #[tokio::test]
 async fn without_a_resolver_it_admits_and_holds_nothing() {
     let port = port(None, true);
-    let Verdict::Admitted(lease) = port.reserve(&ctx(), allocation()).await else {
+    let Verdict::Admitted(lease) = port.reserve(&within(), allocation()).await else {
         panic!("refused with enforcement off");
     };
     assert_eq!(lease, Lease::unlimited(allocation()));
@@ -265,7 +297,7 @@ async fn a_resource_the_kit_does_not_limit_is_admitted() {
     let mut other = allocation();
     other.resource = "studio.something.else".to_owned();
     assert!(matches!(
-        port.reserve(&ctx(), other).await,
+        port.reserve(&within(), other).await,
         Verdict::Admitted(l) if !l.holds()
     ));
     assert!(resolver.calls().is_empty());
@@ -274,7 +306,7 @@ async fn a_resource_the_kit_does_not_limit_is_admitted() {
 #[tokio::test]
 async fn the_state_lists_each_limited_resource() {
     let port = port(Some(FakeResolver::capped(3, 1)), true);
-    let state = port.state(&ctx(), ORG).await.unwrap();
+    let state = port.state(&within()).await.unwrap();
     assert_eq!(state.len(), 2);
     assert_eq!(state[1].resource, resources::PREVIEWS_RUNNING);
     assert_eq!(state[0].resource, resources::SESSIONS_RUNNING);
@@ -295,16 +327,16 @@ async fn enforce_off_asks_nothing_and_admits_everything() {
         .unwrap();
     assert!(resolver.is_none());
     let hub = Arc::new(ClientHub::new());
-    hub.register::<dyn KitPresence>(Arc::new(Installed(true)));
+    hub.register::<dyn KitGate>(Arc::new(Installed(true)));
     let port = super::super::admission(&off, resolver, hub);
     assert!(!port.enforces());
     for _ in 0..3 {
         assert!(matches!(
-            port.reserve(&ctx(), allocation()).await,
+            port.reserve(&within(), allocation()).await,
             Verdict::Admitted(l) if !l.holds()
         ));
     }
-    assert!(port.state(&ctx(), ORG).await.unwrap().is_empty());
+    assert!(port.state(&within()).await.unwrap().is_empty());
     // Enforcing without a URL is the one place `NotConnected` answers.
     let _: Arc<dyn QuotaResolver> = Arc::new(NotConnected);
 }
@@ -440,7 +472,7 @@ async fn an_unknown_denial_is_a_refusal() {
         }
     }
     let port = port(Some(Arc::new(Odd)), true);
-    let Verdict::Refused(refusal) = port.reserve(&ctx(), allocation()).await else {
+    let Verdict::Refused(refusal) = port.reserve(&within(), allocation()).await else {
         panic!("an unknown denial admitted");
     };
     assert_eq!((refusal.limit, refusal.used), (None, None));
@@ -456,7 +488,7 @@ async fn a_preview_uses_its_own_metric_and_returns_the_same_charge() {
         amount: 1,
         key: "preview:test".into(),
     };
-    let lease = port.reserve(&ctx(), a).await.into_lease().unwrap();
+    let lease = port.reserve(&within(), a).await.into_lease().unwrap();
     port.commit(&lease).await.unwrap();
     port.give_back(&lease.allocation).await.unwrap();
     assert_eq!(*resolver.held.lock().unwrap(), 0);

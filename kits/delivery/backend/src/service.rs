@@ -3088,9 +3088,11 @@ impl EnvironmentService {
         let Some(_) = &d.preview else {
             return self.submit(&organization, &env, d, chart, config).await;
         };
+        // Reserved on the core's proof of the organization, the same one the
+        // preview's run is queued on.
         let admission = studio_kit_ports::admission::Admission::new(self.hub.clone());
         let lease = admission
-            .reserve(ctx, preview::allocation(org, d.id))
+            .reserve(&organization, preview::allocation(org, d.id))
             .await
             .into_lease()
             .map_err(|e| Refusal::Precondition("PREVIEW_ADMISSION_REFUSED", e.to_string()))?;

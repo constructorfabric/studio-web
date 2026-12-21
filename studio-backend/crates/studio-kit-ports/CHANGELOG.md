@@ -623,6 +623,24 @@ core's ports it writes and reads through.
   service's connection is named, moved from the core's connector: what the
   gear-match finds a strategy's service by.
 
+For the Limits kit's crate (`quotas-kit`, the studio-quotas gear moved out
+of the core, ADR-0085), an addition:
+
+- `admission`: the admission port, moved from the core's `admission` (which
+  re-exports it). `AdmissionPort` (`reserve`, `commit`, `release`,
+  `give_back`, `debit`, `state`), registered on the ClientHub by the kit
+  that counts an organization's limits, and `Admission`, the handle a
+  creating gear asks through (`new`, `fixed`, `none`): with no port it
+  admits everything and holds nothing. With them `Allocation` (and
+  `proven_by`), `Lease`, `Verdict`, `Refusal`, `LimitsUnavailable`,
+  `LimitState`, `resources::{SESSIONS_RUNNING, PREVIEWS_RUNNING}` and the
+  codes `LIMIT_EXHAUSTED` and `LIMITS_UNAVAILABLE`. A reservation, a debit
+  and a read of the limits take the core's proof of the organization
+  (`Reached`); an allocation of another organization than the proof's is
+  unavailable, never counted. What follows a granted reservation (`commit`,
+  `release`, `give_back`) names what was granted and no caller. The core's
+  sessions and the delivery kit's previews ask through it.
+
 ## [0.2.0]
 
 The kit crates of wave 3 (#1201). A kit has to adapt to it, so the minor

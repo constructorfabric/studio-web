@@ -1,18 +1,26 @@
-//! Organization limits: the core's admission port (ADR-0085 §8).
+//! Organization limits: the admission port (ADR-0085 §8).
 //!
-//! Before Studio creates something an organization's limits count -- an IDE
+//! Before Studio creates something an organization's limits count -- IDE
 //! sessions and previews today; environments, projects and members later
 //! (ADR-0085 §11) -- the creating gear asks this port. It answers in Studio's
 //! words: a resource (`studio.sessions.running`), an organization, an amount.
-//! What counts them is a kit's business: the `quotas` kit registers an
-//! [`AdmissionPort`] in the ClientHub at init, and the core never names it or
+//! What counts them is a kit's business: the kit registers an
+//! [`AdmissionPort`] on the ClientHub at init, and the core never names it or
 //! any type of the platform's quota gears (ADR-0079).
 //!
 //! An assembly without a registered port **admits everything**, so an
-//! installation without the kit behaves as before. A creating gear holds an
+//! installation without such a kit, or with it switched off, behaves as
+//! before: nothing is held, nothing is counted. A creating gear holds an
 //! [`Admission`] handle, resolved per call like the metering port's
-//! [`crate::metering::Usage`]: Studio's gears share one crate, so the toolkit's
-//! `deps` cannot order a creating gear after the kit's.
+//! [`crate::metering::Usage`]: the toolkit's `deps` cannot order a creating
+//! gear after a kit's.
+//!
+//! A reservation, a debit and a read of the limits act in the organization,
+//! so each takes the core's proof that the caller reaches it
+//! ([`Reached`], ADR-0079 Amendment 3), whose tenant is the organization the
+//! allocation names. What follows a granted reservation names what was
+//! granted and no caller: a reaper ends a session long after the person who
+//! started it.
 //!
 //! The flow of an allocation (something that exists until it is removed):
 //!
@@ -32,17 +40,21 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use toolkit::client_hub::ClientHub;
-use toolkit_security::SecurityContext;
 use uuid::Uuid;
+
+use crate::reach::Reached;
 
 /// The resources the core asks about, in Studio's own words. A kit maps each
 /// to whatever its backend counts; a resource a kit does not know is not
 /// limited by it.
 pub mod resources {
-    pub const PREVIEWS_RUNNING: &str = "studio.previews.running";
     /// IDE sessions running at once in an organization: an allocation, one
     /// per session, taken at launch and given back when the session ends.
     pub const SESSIONS_RUNNING: &str = "studio.sessions.running";
+    /// Previews running at once in an organization: an allocation, one per
+    /// preview deployment, taken when it is deployed and given back when it
+    /// is removed.
+    pub const PREVIEWS_RUNNING: &str = "studio.previews.running";
 }
 
 /// The code a refusal answers with (`429`, ADR-0085 §3).
@@ -64,6 +76,22 @@ pub struct Allocation {
     /// Identifies this one use, the same on every retry of it: a kit derives
     /// the idempotency keys of its calls from it.
     pub key: String,
+}
+
+impl Allocation {
+    /// `Err` with why, when `within` is not the proof of this allocation's
+    /// organization: a reservation counts only where its caller reaches.
+    pub fn proven_by(&self, within: &Reached) -> Result<(), String> {
+        if within.tenant() == self.org {
+            Ok(())
+        } else {
+            Err(format!(
+                "the allocation is for organization {} and the proof for tenant {}",
+                self.org,
+                within.tenant()
+            ))
+        }
+    }
 }
 
 /// A granted reservation.
@@ -191,8 +219,6 @@ impl Verdict {
 }
 
 /// One limit of an organization, for the screens (ADR-0085 §9).
-// Phase 2 callers (ADR-0085 §11-§12): token debits and the Limits screens.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LimitState {
     pub resource: String,
@@ -202,13 +228,12 @@ pub struct LimitState {
 }
 
 /// What a kit registers to count an organization's resources.
-// Phase 2 callers (ADR-0085 §11-§12): token debits and the Limits screens.
-#[cfg_attr(not(test), allow(dead_code))]
 #[async_trait]
 pub trait AdmissionPort: Send + Sync {
     /// Hold `allocation.amount` of `allocation.resource` for the
-    /// organization while the thing is created, as `ctx`.
-    async fn reserve(&self, ctx: &SecurityContext, allocation: Allocation) -> Verdict;
+    /// organization while the thing is created. `within` is the core's proof
+    /// that the caller reaches the organization ([`Allocation::proven_by`]).
+    async fn reserve(&self, within: &Reached, allocation: Allocation) -> Verdict;
 
     /// The thing exists: the held amount stays counted until
     /// [`Self::give_back`].
@@ -222,12 +247,13 @@ pub trait AdmissionPort: Send + Sync {
     /// removal, so a kit makes it idempotent by [`Allocation::key`].
     async fn give_back(&self, allocation: &Allocation) -> anyhow::Result<()>;
 
-    /// Count spending known only afterwards. A refusal here means the limit
-    /// is spent and the next use is refused; this one is already done.
-    async fn debit(&self, ctx: &SecurityContext, allocation: Allocation) -> Verdict;
+    /// Count spending known only afterwards, in the organization `within`
+    /// proves. A refusal here means the limit is spent and the next use is
+    /// refused; this one is already done.
+    async fn debit(&self, within: &Reached, allocation: Allocation) -> Verdict;
 
-    /// The organization's limits and their use.
-    async fn state(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Vec<LimitState>>;
+    /// The limits of the organization `within` proves, and their use.
+    async fn state(&self, within: &Reached) -> anyhow::Result<Vec<LimitState>>;
 }
 
 /// What a creating gear holds to ask for admission.
@@ -235,7 +261,6 @@ pub trait AdmissionPort: Send + Sync {
 pub struct Admission(Source);
 
 #[derive(Clone)]
-#[cfg_attr(not(test), allow(dead_code))]
 enum Source {
     /// The [`AdmissionPort`] registered in the hub, looked up per call.
     Hub(Arc<ClientHub>),
@@ -243,16 +268,13 @@ enum Source {
     Fixed(Arc<dyn AdmissionPort>),
 }
 
-// `fixed` is for tests and kits' own tests; `debit` and `state` wait for
-// their phase 2 callers.
-#[cfg_attr(not(test), allow(dead_code))]
 impl Admission {
     /// The port registered in the hub, looked up per call.
     pub fn new(hub: Arc<ClientHub>) -> Self {
         Self(Source::Hub(hub))
     }
 
-    /// A given port.
+    /// A given port: what a test counts with.
     pub fn fixed(port: Arc<dyn AdmissionPort>) -> Self {
         Self(Source::Fixed(port))
     }
@@ -269,9 +291,14 @@ impl Admission {
         }
     }
 
-    pub async fn reserve(&self, ctx: &SecurityContext, allocation: Allocation) -> Verdict {
+    /// No port: admitted, nothing held. A proof of another tenant than the
+    /// allocation's organization is not an answer to give: unavailable.
+    pub async fn reserve(&self, within: &Reached, allocation: Allocation) -> Verdict {
+        if let Err(why) = allocation.proven_by(within) {
+            return Verdict::Unavailable(why);
+        }
         match self.port() {
-            Some(port) => port.reserve(ctx, allocation).await,
+            Some(port) => port.reserve(within, allocation).await,
             None => Verdict::Admitted(Lease::unlimited(allocation)),
         }
     }
@@ -297,18 +324,25 @@ impl Admission {
         }
     }
 
-    pub async fn debit(&self, ctx: &SecurityContext, allocation: Allocation) -> Verdict {
+    pub async fn debit(&self, within: &Reached, allocation: Allocation) -> Verdict {
+        if let Err(why) = allocation.proven_by(within) {
+            return Verdict::Unavailable(why);
+        }
         match self.port() {
-            Some(port) => port.debit(ctx, allocation).await,
+            Some(port) => port.debit(within, allocation).await,
             None => Verdict::Admitted(Lease::unlimited(allocation)),
         }
     }
 
     /// No port: nothing is limited, so there is nothing to show.
-    pub async fn state(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Vec<LimitState>> {
+    pub async fn state(&self, within: &Reached) -> anyhow::Result<Vec<LimitState>> {
         match self.port() {
-            Some(port) => port.state(ctx, org).await,
+            Some(port) => port.state(within).await,
             None => Ok(Vec::new()),
         }
     }
 }
+
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod tests;

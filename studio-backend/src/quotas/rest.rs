@@ -17,7 +17,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::port::QuotaAdmission;
-use crate::admission::{AdmissionPort, LimitsUnavailable};
+use crate::admission::LimitsUnavailable;
 use crate::org_scope::OrganizationScopeError;
 
 struct License;
@@ -118,7 +118,7 @@ async fn get_limits(
     let read = if applies {
         limits
             .admission
-            .state(&ctx, org)
+            .limits_of(&ctx, org)
             .await
             .map_err(|e| unavailable(format!("{e:#}")))?
     } else {

@@ -4,6 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use studio_kit_ports::admission::{AdmissionPort, Allocation, Verdict, resources};
+use studio_kit_ports::reach::Reached;
 use tokio_util::sync::CancellationToken;
 use toolkit::client_hub::ClientHub;
 use uuid::Uuid;
@@ -12,7 +14,6 @@ use super::super::fake_resolver::{FakePlatform, dead_url, serve};
 use super::super::port::{QuotaAdmission, SESSIONS_RUNNING_METRIC, Settings};
 use super::super::resolver::{Denial, LeaseOutcome, QuotaResolver};
 use super::{Credential, Remote, RemoteSettings, is_final};
-use crate::admission::{AdmissionPort, Allocation, Verdict, resources};
 
 const ORG: Uuid = Uuid::from_u128(0x0a);
 const TENANT_SUBJECT: &str = "gts.cf.core.quota.subj.v1~cf.core.quota.tenant.v1~";
@@ -144,11 +145,11 @@ async fn denials_are_answers_not_errors() {
 async fn at_the_limit_the_port_refuses_with_the_limit_and_the_use() {
     let url = serve(FakePlatform::capped(3, 3)).await;
     let port = port(remote(url, Credential::None).await);
-    let Verdict::Refused(refusal) = port.reserve(&ctx(), allocation()).await else {
+    let Verdict::Refused(refusal) = port.reserve(&within(), allocation()).await else {
         panic!("admitted at the limit");
     };
     assert_eq!((refusal.limit, refusal.used), (Some(3), Some(3)));
-    let state = port.state(&ctx(), ORG).await.unwrap();
+    let state = port.state(&within()).await.unwrap();
     assert_eq!(state.len(), 2);
     assert_eq!(
         state[1].resource,
@@ -163,7 +164,7 @@ async fn at_the_limit_the_port_refuses_with_the_limit_and_the_use() {
 async fn a_resolver_that_is_down_is_unavailable_and_owed_give_backs_wait() {
     let port = port(remote(dead_url().await, Credential::None).await);
     assert!(matches!(
-        port.reserve(&ctx(), allocation()).await,
+        port.reserve(&within(), allocation()).await,
         Verdict::Unavailable(_)
     ));
     let err = port.give_back(&allocation()).await.unwrap_err();
@@ -186,6 +187,13 @@ fn only_a_refusal_the_resolver_understood_is_final() {
     assert!(!is_final(&unavailable));
 }
 
-fn ctx() -> toolkit_security::SecurityContext {
-    toolkit_security::SecurityContext::anonymous()
+/// The core's proof that a person reaches the organization.
+fn within() -> Reached {
+    let person = toolkit_security::SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0xC0))
+        .subject_type("user")
+        .subject_tenant_id(ORG)
+        .build()
+        .unwrap();
+    Reached::vouch(crate::org_scope::voucher(), &person, ORG).unwrap()
 }

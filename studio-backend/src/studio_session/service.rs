@@ -1391,8 +1391,8 @@ impl SessionService {
         Ok((session, false))
     }
 
-    /// The admission port: the hub's (the quotas kit's, when it runs), else
-    /// one that admits everything.
+    /// The admission port: the hub's (the kit's that counts limits, when it
+    /// runs), else one that admits everything.
     async fn admission(&self) -> crate::admission::Admission {
         #[cfg(test)]
         if let Some((admission, _)) = self
@@ -1454,10 +1454,19 @@ impl SessionService {
         let Some(org) = self.limits_org(ctx, workspace_id).await else {
             return Ok(None);
         };
+        // The port acts in the organization on the core's proof: `create`
+        // checked that the caller reaches the workspace, and the
+        // organization above it was just read as the caller.
+        let within = studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), ctx, org)
+            .map_err(|e| {
+                crate::admission::LimitsUnavailable(format!(
+                    "the organization {org} could not be acted in: {e}"
+                ))
+            })?;
         let lease = self
             .admission()
             .await
-            .reserve(ctx, session_allocation(org, session_id, launch_id))
+            .reserve(&within, session_allocation(org, session_id, launch_id))
             .await
             .into_lease()?;
         Ok(Some(lease))
@@ -1476,8 +1485,8 @@ impl SessionService {
     }
 
     /// The session has ended: give its unit back to the organization's limit.
-    /// Nothing when none was held. Best effort, and logged: the quotas kit
-    /// keeps a give-back quota-enforcement did not take and retries it, and
+    /// Nothing when none was held. Best effort, and logged: the kit that
+    /// counts keeps a give-back it could not hand over and retries it, and
     /// what a restart loses is what the sweep of ADR-0085 §8 (phase 2) finds.
     async fn give_back(&self, session_id: Uuid, launch_id: Option<Uuid>, limit_org: Option<Uuid>) {
         let (Some(org), Some(launch_id)) = (limit_org, launch_id) else {

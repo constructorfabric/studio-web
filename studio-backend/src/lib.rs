@@ -9,7 +9,7 @@
 //! `studio-backend` binary is `main.rs`, which calls it.
 
 mod access_config; // the Studio access-config document: one shape, one reader, one writer
-mod admission; // organization limits: the admission port a creating gear asks, filled by the quotas kit (ADR-0085)
+mod admission; // organization limits: the admission port a creating gear asks, filled by a kit (ADR-0085)
 mod api_contract; // the mechanical half of docs/api-conventions.md, as a ratchet
 mod assembly; // studio-assembly: the gears this process linked, its build, its session image
 mod audit; // the audit port: who did what, where and when, recorded through the audit kit's recorder

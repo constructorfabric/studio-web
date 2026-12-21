@@ -7,6 +7,11 @@
 //! - [`access`]: a service identity a gear vouches for in the PDP
 //!   ([`access::ServiceRule`]), and the metadata types only a gear writes
 //!   ([`access::GearHeldMetadata`]);
+//! - [`admission`]: the admission port -- whether an organization may run
+//!   one more of something within its limits ([`admission::AdmissionPort`],
+//!   filled by the kit that counts them), asked through one handle
+//!   ([`admission::Admission`]) on the core's proof of the organization,
+//!   and the give-back when it ends;
 //! - [`audit`]: who did what ([`audit::AuditEvent`]), written through one
 //!   handle ([`audit::Audit`]) as each gear's catalogue declares it
 //!   ([`audit::AuditAction`]), with what the request said

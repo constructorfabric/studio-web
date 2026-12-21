@@ -2,9 +2,13 @@
 //! platform's quota metrics, asked of a [`QuotaResolver`] (ADR-0085 §8).
 //!
 //! - **Opt-in per organization.** The kit is a built-in kit nobody has until
-//!   it is installed (`"opt_in": true` in its `kit.json`): where it does not apply, everything
-//!   is admitted and nothing is held. Whether it applies is studio-kits'
-//!   [`KitPresence`]; an answer it cannot give is unavailable (fail closed).
+//!   it is installed (Studio's edition lists it as optional): where it does
+//!   not apply, everything is admitted and nothing is held. Whether it
+//!   applies is studio-kits' [`KitGate`]; an answer it cannot give is
+//!   unavailable (fail closed).
+//! - **On the core's proof.** A reservation, a debit and a read of the
+//!   limits act in the organization the core's proof is for ([`Reached`]):
+//!   an allocation of another organization is unavailable, never counted.
 //! - **No resolver** (`enforce: false`, the default while no client exists):
 //!   admitted, nothing held, and a log line says what would have been asked.
 //! - **A resolver that fails** to decide: unavailable. A denial is not a
@@ -36,13 +40,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use studio_kit_ports::admission::{
+    AdmissionPort, Allocation, Lease, LimitState, Refusal, Verdict, resources,
+};
+use studio_kit_ports::claims::KitGate;
+use studio_kit_ports::reach::Reached;
 use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::resolver::{Denial, LeaseOutcome, QuotaResolver};
-use crate::admission::{AdmissionPort, Allocation, Lease, LimitState, Refusal, Verdict, resources};
-use crate::kit_registry::port::KitPresence;
 
 /// The Limits kit (ADR-0085), whose `kit.json` says it is opt-in: it counts
 /// only for an organization it is installed for.
@@ -67,7 +74,6 @@ pub const SESSIONS_RUNNING_METRIC: &str =
     "gts.cf.core.quota.metric.v1~cf.studio.session.running.v1~";
 
 /// Every resource the kit limits.
-#[cfg_attr(not(test), allow(dead_code))]
 const LIMITED: &[&str] = &[resources::SESSIONS_RUNNING, resources::PREVIEWS_RUNNING];
 
 /// How the port behaves; the gear's configuration.
@@ -169,7 +175,7 @@ async fn return_amount(
 pub struct QuotaAdmission {
     /// `None`: no resolver; admit and log.
     resolver: Option<Arc<dyn QuotaResolver>>,
-    /// Where [`KitPresence`] is found, per call (studio-kits may register
+    /// Where [`KitGate`] is found, per call (studio-kits may register
     /// after this gear).
     hub: Arc<ClientHub>,
     settings: Settings,
@@ -249,27 +255,60 @@ impl QuotaAdmission {
     /// be read. An assembly without studio-kits has no installations to
     /// read, so the kit applies wherever it runs.
     pub async fn applies(&self, ctx: &SecurityContext, org: Uuid) -> Result<bool, String> {
-        let Ok(presence) = self.hub.get::<dyn KitPresence>() else {
+        let Ok(gate) = self.hub.get::<dyn KitGate>() else {
             return Ok(true);
         };
-        presence
-            .applies(ctx, org, QUOTAS_KIT)
+        gate.applies(ctx, org, QUOTAS_KIT)
             .await
             .map_err(|e| format!("whether the quotas kit applies could not be read: {e:#}"))
+    }
+
+    /// The organization's limits and their use, as `ctx`, who reaches it:
+    /// empty when nothing is asked (enforce off) or the kit does not apply.
+    pub async fn limits_of(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+    ) -> anyhow::Result<Vec<LimitState>> {
+        let Some(resolver) = &self.resolver else {
+            return Ok(Vec::new());
+        };
+        if !self.applies(ctx, org).await.map_err(anyhow::Error::msg)? {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for resource in LIMITED {
+            let Some(metric) = metric_of(resource) else {
+                continue;
+            };
+            let quotas = resolver.quota_state(org, metric).await?;
+            if quotas.is_empty() {
+                continue;
+            }
+            out.push(LimitState {
+                resource: (*resource).to_owned(),
+                limit: quotas.iter().filter_map(|q| q.cap).min(),
+                used: quotas.iter().map(|q| q.consumed).max().unwrap_or(0),
+            });
+        }
+        Ok(out)
     }
 
     /// The resolver and the metric for `allocation`, or the verdict that
     /// answers without asking.
     async fn target(
         &self,
-        ctx: &SecurityContext,
+        within: &Reached,
         allocation: &Allocation,
     ) -> Result<(Arc<dyn QuotaResolver>, &'static str), Verdict> {
+        if let Err(why) = allocation.proven_by(within) {
+            return Err(Verdict::Unavailable(why));
+        }
         let admit = || Verdict::Admitted(Lease::unlimited(allocation.clone()));
         let Some(metric) = metric_of(&allocation.resource) else {
             return Err(admit());
         };
-        match self.applies(ctx, allocation.org).await {
+        match self.applies(within.caller(), allocation.org).await {
             Ok(true) => {}
             Ok(false) => return Err(admit()),
             Err(why) => return Err(Verdict::Unavailable(why)),
@@ -325,8 +364,8 @@ fn key(allocation: &Allocation, call: &str) -> String {
 
 #[async_trait]
 impl AdmissionPort for QuotaAdmission {
-    async fn reserve(&self, ctx: &SecurityContext, allocation: Allocation) -> Verdict {
-        let (resolver, metric) = match self.target(ctx, &allocation).await {
+    async fn reserve(&self, within: &Reached, allocation: Allocation) -> Verdict {
+        let (resolver, metric) = match self.target(within, &allocation).await {
             Ok(target) => target,
             Err(verdict) => return verdict,
         };
@@ -393,8 +432,8 @@ impl AdmissionPort for QuotaAdmission {
         }
     }
 
-    async fn debit(&self, ctx: &SecurityContext, allocation: Allocation) -> Verdict {
-        let (resolver, metric) = match self.target(ctx, &allocation).await {
+    async fn debit(&self, within: &Reached, allocation: Allocation) -> Verdict {
+        let (resolver, metric) = match self.target(within, &allocation).await {
             Ok(target) => target,
             Err(verdict) => return verdict,
         };
@@ -416,29 +455,8 @@ impl AdmissionPort for QuotaAdmission {
         }
     }
 
-    async fn state(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Vec<LimitState>> {
-        let Some(resolver) = &self.resolver else {
-            return Ok(Vec::new());
-        };
-        if !self.applies(ctx, org).await.map_err(anyhow::Error::msg)? {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        for resource in LIMITED {
-            let Some(metric) = metric_of(resource) else {
-                continue;
-            };
-            let quotas = resolver.quota_state(org, metric).await?;
-            if quotas.is_empty() {
-                continue;
-            }
-            out.push(LimitState {
-                resource: (*resource).to_owned(),
-                limit: quotas.iter().filter_map(|q| q.cap).min(),
-                used: quotas.iter().map(|q| q.consumed).max().unwrap_or(0),
-            });
-        }
-        Ok(out)
+    async fn state(&self, within: &Reached) -> anyhow::Result<Vec<LimitState>> {
+        self.limits_of(within.caller(), within.tenant()).await
     }
 }
 
