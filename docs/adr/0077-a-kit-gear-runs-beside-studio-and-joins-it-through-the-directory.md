@@ -8,7 +8,7 @@ date: 2026-11-23
 
 **ID**: `cpt-studio-adr-kit-gears-at-runtime`
 
-Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendment 3) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
 
 ## Table of Contents
 
@@ -28,6 +28,7 @@ Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2) 
 - [Phases](#phases)
 - [Amendment 1: accepted for platform kits only; organizations' backends deferred](#amendment-1-accepted-for-platform-kits-only-organizations-backends-deferred)
 - [Amendment 2: wave 4's decisions; the kit's CI builds the gear's image](#amendment-2-wave-4s-decisions-the-kits-ci-builds-the-gears-image)
+- [Amendment 3: the pilot runs on Dev](#amendment-3-the-pilot-runs-on-dev)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -213,9 +214,9 @@ ADR-0074 C is generalised from strategies to any kit route:
 
 | Phase | Delivers | Depends on |
 |---|---|---|
-| 1 | Pilot on the stand: Project lifecycle's phase function as the kit gear `kit-project-lifecycle-phase` (design §9) | — |
-| 2 | Dev/Test: `kube` platform auth, the kit gear chart, NetworkPolicy, deploy into Studio's namespace | 1 |
-| 3 | The kit egress check on Studio's routes | 1 |
+| 1 | Pilot on Dev (Amendment 3; first planned on the stand): Project lifecycle's phase function as the kit gear `kit-project-lifecycle-phase` (design §9) | 2, 3 |
+| 2 | Dev/Test: `kube` platform auth, the kit gear chart, NetworkPolicy, deploy into the kits' namespace beside Studio's (Amendment 2, decision 8) | 3 |
+| 3 | The kit egress check on Studio's routes | — |
 | 4 | `kit-service/v1` for organizations' kits, optionally deployed by studio-environments | 3 |
 | 5 | WebAssembly functions behind the same check (ADR-0068 phase 8) | 3 |
 | 6 | Remote plugins and token exchange, when the platform has them | upstream |
@@ -330,6 +331,45 @@ install by digest stays limited to platform administrators, as Amendment 1 requi
 
 **Pending (#1202):** steps 1 to 9 of studio-kits §3.23. Open questions 5 and 7 stay open.
 
+## Amendment 3: the pilot runs on Dev
+
+Date: 2026-12-21 · #1202 (wave 4 of #1197) · Decided by the owner. Moves the pilot from the
+local stand to Dev: supersedes decision 5 of Amendment 2, changes decisions 7 and 10, and
+reorders the steps of studio-kits §3.23.
+
+Amendment 2 placed the pilot on a local stand. That stand is retired and is not coming back,
+so the pilot runs on Dev. What that changes:
+
+- **Decision 5 is superseded.** No person's token reaches a kit gear before the kit egress
+  check (§5, phase 3): the rule Amendment 2 set for Dev and Test now holds wherever a gear
+  runs. The egress check (step 6) therefore merges before the pilot gear runs anywhere, and
+  no kit gear ever holds a person's token unchecked.
+- **Decision 7.** The deployer port comes with its `kubernetes` driver first, with the
+  pilot. The `external` driver, there for the stand's compose script, is deferred, and
+  dropped unless a future stand needs it. Studio still never runs compose.
+- **Decision 10.** The gear's identity is a `kube` platform-plane identity from the start.
+  The egress check is enforced on Dev; there is no report-mode phase. `shared_secret` (§2's
+  setting for the stand) is not used for kit gears.
+- **Decision 2 stands**: the pilot lives in a public repository of the organization. The
+  repository is not created yet; creating it is the owner's call, and it stays pending.
+- **The step order** of studio-kits §3.23 becomes: 1, 2 and 3 in parallel; 4, the pilot
+  repository; 6, the egress check; 7, Dev: `kube` platform-plane auth and the `kubernetes`
+  deployer, the gear run in the `<studio>-kits` namespace (decision 8); 5, install and
+  remove, on Dev; 8, upgrade and rollback; 9, signatures. The steps keep their numbers.
+- **Phases and confirmation.** Phase 1, the pilot, follows phases 2 and 3 (the table above),
+  and the confirmation list below is proved on Dev. §4's compose service on the stand goes
+  with the stand.
+
+*Why:* the stand was the one place a person's token in a kit gear was to be accepted before
+the check; without it, the check comes first. *Consequence:* the pilot's first run is on
+Dev, with its `kube` identity and the check enforced, and the steps of §3.23 that named the
+stand or compose (2, 4, 5, 6, 7) are rewritten.
+
+**Implemented** (2026-12-21): this amendment, docs only.
+
+**Pending (#1202):** steps 1 to 9 of studio-kits §3.23 in the order above; the pilot's
+repository (decision 2), at the owner's call. Open questions 5 and 7 stay open.
+
 ## Consequences
 
 - Good: a platform kit's gear ships, upgrades and rolls back without a
@@ -348,8 +388,9 @@ install by digest stays limited to platform administrators, as Amendment 1 requi
 
 ## Confirmation
 
-The pilot's exit criteria (design §9), all on the stand, with the backend's
-image digest the same before install, after install and after uninstall:
+The pilot's exit criteria (design §9), all on Dev (Amendment 3; first written for the
+stand), with the backend's image digest the same before install, after install and after
+uninstall:
 
 - the kit gear's routes behave as the in-process ones, including the PDP's
   403;
@@ -369,7 +410,8 @@ image digest the same before install, after install and after uninstall:
    instance: Amendment 1.
 3. ~~Accept the person's token in Constructor's kit gears until the egress check
    (phase 3), or build the check first?~~ Accepted on the stand for the pilot only; the
-   check merges before Dev/Test: Amendment 2.
+   check merges before Dev/Test: Amendment 2. The check first, before any kit gear runs:
+   Amendment 3.
 4. ~~Where platform kit gear images live: the cluster's registry or ghcr.~~ ghcr:
    Amendment 2.
 5. WebAssembly after the pilot, as ADR-0068 §9 says, or dropped for agent

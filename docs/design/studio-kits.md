@@ -1639,7 +1639,8 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
 | Upgrade and rollback | A shelf kit is pinned to a `kit-dist` commit; versions a refresh replaces are kept for installations elsewhere | An image digest on the installation, the previous digest kept, a rollback act, the migration rule, signatures (#1159, #1009) |
 
 **Decisions** (1–11 decided as recommended, by ADR-0077 Amendment 2 of
-2026-12-17; 12 waits for an ADR of its own)
+2026-12-17; 5, 7 and 10 changed by Amendment 3 of 2026-12-21, the pilot on
+Dev; 12 waits for an ADR of its own)
 
 1. *Pilot slug and gear id.* `run_gears` ids are `kit-<slug>-<name>`; the
    built-in `project-lifecycle` keeps its in-process path for comparison,
@@ -1661,7 +1662,9 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
    is a deployment's choice, not the kit's.
 5. *The person's token before the egress check* (open question 3).
    Recommended: accepted on the stand for the pilot only; the egress check
-   is merged before any kit gear runs on Dev or Test.
+   is merged before any kit gear runs on Dev or Test. *Superseded*
+   (Amendment 3): there is no stand; the egress check merges before the
+   pilot gear runs anywhere.
 6. *Version coupling* (open question 6). Recommended: a kit gear pins the
    gears-rust versions of the Studio release its `studio` range starts at;
    the range is checked at install and again when the gear registers (a
@@ -1671,6 +1674,8 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
    platform's own connection) and `external` (Studio records the desired
    digest and waits for the registration; the stand's compose script reads
    the desired state and starts the container). Studio never runs compose.
+   *Changed* (Amendment 3): `kubernetes` first, with the pilot; `external`
+   is deferred, and dropped unless a future stand needs it.
 8. *Which namespace on Dev and Test.* A namespace kept by GitOps prunes a
    release that is not in Git. Recommended: a namespace of its own beside
    Studio's (`<studio>-kits`), outside the GitOps application, named in
@@ -1683,7 +1688,8 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
     the same identity, so the egress check cannot tell gears apart there.
     Recommended: enforced with `kube` identities only; on the stand the
     check runs in report mode, unless the toolkit takes a secret per peer
-    (a pilot check).
+    (a pilot check). *Changed* (Amendment 3): a `kube` identity from the
+    start; the check is enforced on Dev, with no report-mode phase.
 11. *Ports a kit answers on the ClientHub* (`ProjectPhases`, metering,
     `GitSpaceProvider`). A gear out of process cannot fill them.
     Recommended: not in wave 4; a kit that fills a hub port stays linked
@@ -1695,9 +1701,11 @@ decide, and the order of the work. (Numbered 3.23 as the next free number on
     its own; until it lands, install by digest is limited to platform
     administrators, which Amendment 1 already requires.
 
-**Step plan.** Each step merges alone and leaves main working. After 0,
-steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
-7 needs 6 (decision 5); 8 needs 7; 9 needs 8.
+**Step plan.** Each step merges alone and leaves main working. The order
+is ADR-0077 Amendment 3's, and the steps keep their numbers: after 0,
+steps 1–3 go in parallel; 4 needs 3; 6 needs 1, 2 and 4, and merges
+before the pilot gear runs anywhere; 7 needs 6; 5 needs 7 and runs on
+Dev; 8 needs 5; 9 needs 8.
 
 0. *ADR-0077 Amendment 2* (docs only): decisions 1–11 above, the `run_gears`
    id rule, deployment by the kit's CI image. **Done** (2026-12-17). Acceptance: `check-docs`
@@ -1715,8 +1723,8 @@ steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
 2. *The host profile.* A configuration overlay `kit-gears`: grpc-hub on TCP
    with platform-plane auth enforced, service-discovery limited to the
    namespaces of decision 8, `gateway_proxy` on; a start-time check that
-   refuses a TCP listener without enforced auth; the stand's compose gets
-   the overlay and the gear's service. The pilot check of one `listen_addr`
+   refuses a TCP listener without enforced auth; the chart's values carry
+   the overlay for Dev and Test. The pilot check of one `listen_addr`
    for in-process gears and remote ones is settled here. Acceptance: the
    backend image digest is unchanged; with the overlay, a registration under
    another gear's name is refused; without it, nothing listens on TCP.
@@ -1737,26 +1745,29 @@ steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
    with `run_gears`, the gear binary built from `project-lifecycle-kit`'s
    phase logic on ports 0.3.0, its `gts_publication`, an image workflow
    pushing by digest to ghcr, and its `kit-dist` branch. Acceptance: the
-   image runs on the stand with the overlay, registers, and answers
-   `/cf/kit-project-lifecycle-phase/v1/project-phase` as the in-process
-   route does (`NO_SUCH_TRANSITION`, the PDP's 403). Touches the new
+   kit's CI builds and pushes the image by digest and its tests pass
+   there (the phase routes answer as the in-process ones do,
+   `NO_SUCH_TRANSITION`, the PDP's 403); `kit_platform_shelf_preview` reads
+   its `kit.json`. The gear runs beside Studio only after step 6, first on
+   Dev in step 7. The repository is created at the owner's call (decision
+   2). Touches the new
    repository; in this one, `docs/kits-in-their-own-repository.md` (a kit
    with a gear). MCP: `kit_platform_shelf_preview` reads it.
 5. *Install and remove a platform kit gear.* A platform shelf add or base
    install of a kit with `run_gears` starts the run `kit_gear.deploy`
-   (decision 7's deployer, `external` driver first), waits for
+   (decision 7's deployer, its `kubernetes` driver from step 7), waits for
    `reported_state = ready`, then turns the kit's contributions on;
    uninstall stops the gear once no organization has the kit and keeps its
    database until `kit_gear_purge`. MCP tools for a gear's routes come from
    `run_gears[].mcp_tools` with schemas from the gear's OpenAPI (an owned
    tool registry beside the inventory's); an Inbox `endpoint` may name a
    `GET /kit-…/v1/…` route the kit's `permissions.reads` lists. Acceptance:
-   ADR-0077's confirmation list on the stand (routes, no answer without a
+   ADR-0077's confirmation list on Dev (routes, no answer without a
    token, MCP and Inbox through Studio, the type in types-registry, 503 then
    recovery after a kill, routes gone within one proxy sync, p95 overhead
    under 10 ms), with the backend's digest the same throughout. Touches
    `kit_registry/` (install, `mcp.rs`, `inbox.rs`, `manifest.rs`),
-   `mcp/mod.rs`, `kits/delivery/backend/src/` (the deployer port).
+   `mcp/mod.rs`.
    MCP: `kit_platform_shelf_add`, `kit_base_install`, `kit_base_uninstall`
    as today, plus `kit_gears`, `kit_gear_log`, `kit_gear_purge`; the run in
    `task_*`.
@@ -1764,19 +1775,27 @@ steps 1–3 can go in parallel; 4 needs 3; 5 needs 1, 2 and 4; 6 needs 5;
    carrying a gear's platform-plane token is mapped to its kit and refused
    (`KIT_EGRESS_DENIED`, 403) on any route the kit's approved `permissions`
    do not list; a request from the gear's address without its token is
-   refused too. Acceptance: the pilot gear's call to a listed route passes
-   and to another route is refused; enforced with `kube` identities, report
-   mode on the stand (decision 10). Touches a new `kit_registry/egress.rs`,
+   refused too. Acceptance: the layer's tests: a call carrying a kit gear's
+   `kube` identity to a route its kit's `permissions` list passes, to
+   another route is refused, and so is a call from its address without the
+   token; enforced from the start, with no report mode (Amendment 3). It
+   merges before the pilot gear runs anywhere; the pilot's own calls are
+   proved on Dev in step 7. Touches a new `kit_registry/egress.rs`,
    the router assembly, `studio-kit-ports` `remote` (the token on every
    call). MCP: `kit_gears` reports each gear's last refusals.
-7. *Dev and Test.* `kube` platform-plane auth, the `kubernetes` deployer
-   driver, the gear chart (Deployment, service account named after the gear,
-   NetworkPolicy allowing the gateway, the directory, Postgres and DNS only,
-   limits, a database and role of its own), deployed into the namespace of
-   decision 8. Acceptance: step 5's list on Dev; the deployer's rights are
+7. *Dev (then Test): `kube` auth and the `kubernetes` deployer.* `kube`
+   platform-plane auth, the deployer port with its `kubernetes` driver
+   (decision 7), the gear chart (Deployment, service account named after
+   the gear, NetworkPolicy allowing the gateway, the directory, Postgres and
+   DNS only, limits, a database and role of its own), deployed into the
+   `<studio>-kits` namespace of decision 8. Acceptance: on Dev, the
+   deployer runs the pilot's digest there, the gear registers under its own
+   name with its `kube` identity (another name is refused), and the egress
+   check holds it to its kit's `permissions`; the deployer's rights are
    listed in the chart and checked by a test. Touches `deploy/` (chart,
-   RBAC), the environments gear, `studio-delivery.yml` only for the overlay
-   switch. MCP: as step 5.
+   RBAC), the environments gear, `kits/delivery/backend/src/` (the deployer
+   port), `studio-delivery.yml` only for the overlay switch. MCP:
+   `kit_gears`; the deploy run in `task_*`.
 8. *Upgrade and rollback.* The installation records the gear's digest and
    keeps the previous ones; a platform shelf refresh to a `kit-dist` commit
    with a new digest is an upgrade (a rolling update, contributions switched

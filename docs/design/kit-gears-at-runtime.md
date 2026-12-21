@@ -311,7 +311,9 @@ sequenceDiagram
   `kubernetes` driver (a Helm release, on Dev/Test into a namespace of its own,
   `<studio>-kits`, outside GitOps) and an `external` driver for the stand
   (Studio records the desired digest; the compose script reads it and starts
-  the container). Studio never runs compose.
+  the container). Studio never runs compose. Amendment 3 puts the pilot on
+  Dev: `kubernetes` comes first, and `external` is deferred, dropped unless a
+  future stand needs it.
 - **Rollback**: a gear's migrations are expand-only within a kit minor; a
   rollback across minors is refused (`KIT_ROLLBACK_ACROSS_MIGRATION`).
 - **Health and logs**: the run shows in Background work (studio-tasks);
@@ -447,6 +449,11 @@ compiled once per digest and cached; an upgrade swaps the digest.
 > image built by the kit's CI and pulled from ghcr by digest, deployed by the
 > `external` driver; the steps are studio-kits §3.23. Items 2 and 4 below are
 > replaced accordingly.
+>
+> Updated by ADR-0077 Amendment 3: the local stand is retired, so the pilot
+> runs on Dev, deployed by the `kubernetes` driver into `<studio>-kits` with
+> a `kube` identity, after the kit egress check has merged. Item 3 and the
+> stand in the exit criteria below read as Dev.
 
 Project lifecycle's phase function is the candidate: it is the code
 studio-kits compiled in "until kit functions run" (`phase.rs`), it is small
@@ -509,6 +516,7 @@ these pass.
    platform for joined gears; per organization only through §7.
 3. ~~**The person's token in a kit gear.**~~ Accepted on the stand for the
    pilot only; the egress check merges before Dev/Test (ADR-0077 Amendment 2).
+   The check first, before any kit gear runs (Amendment 3).
 4. ~~**Where platform kit gear images live.**~~ ghcr (ADR-0077 Amendment 2).
 5. **WebAssembly**: keep ADR-0068 §9 as written but after the pilot, or drop
    it in favour of agent functions plus §7.
