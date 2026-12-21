@@ -849,6 +849,28 @@ async fn a_platform_kit_runs_gears_and_the_preview_shows_them() {
         .unwrap();
 }
 
+/// ADR-0077 §6: a kit gear's tools are served beside Studio's own, so one
+/// may not take a name a built-in kit claims (`project_phase_set` is the
+/// Project lifecycle kit's).
+#[tokio::test]
+async fn a_kit_gear_serving_a_tool_a_built_in_kit_claims_is_refused() {
+    let (installer, repo) = setup("phase");
+    *repo.body.lock().unwrap() =
+        manifest_running("phase", "kit-phase").replace("kit_phase_set", "project_phase_set");
+    let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    match installer
+        .preview_platform_shelf_kit(&platform_admin, source())
+        .await
+    {
+        Err(Refusal::ModelConflict(why)) => assert!(
+            why.contains("`project_phase_set`") && why.contains("`project-lifecycle`"),
+            "{why}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert!(installer.platform_shelf().await.unwrap().is_empty());
+}
+
 /// One gear name, one kit: `kit-a-b` is kit `a`'s gear `b` and kit `a-b`'s
 /// only gear, so the platform shelf refuses the second kit to name it.
 #[tokio::test]
