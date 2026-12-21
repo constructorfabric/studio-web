@@ -23,7 +23,7 @@ fn claims_and_tools(names: &[String]) -> (Vec<ComponentKitClaimDto>, Vec<Compone
             continue;
         }
         seen.push(key);
-        for c in crate::kit_registry::port::builtin_gear_claims(name) {
+        for c in studio_kit_ports::kit_registry::gear_claims(name) {
             if !claims
                 .iter()
                 .any(|x| x.kit == c.kit && x.gear.eq_ignore_ascii_case(name))
@@ -39,7 +39,7 @@ fn claims_and_tools(names: &[String]) -> (Vec<ComponentKitClaimDto>, Vec<Compone
             }
         }
     }
-    let tools = crate::mcp::tools_by_gear()
+    let tools = studio_kit_ports::kit_registry::tools_by_gear()
         .into_iter()
         .filter(|(gear, _)| seen.iter().any(|s| s == gear))
         .map(|(_, t)| ComponentToolDto {
@@ -181,7 +181,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .authenticated()
         .require_license_features::<License>([])
         .path_param("name", "Component name")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(get_component)
         .json_response_with_schema::<ComponentDetailDto>(openapi, StatusCode::OK, "The component")
         .error_400(openapi)

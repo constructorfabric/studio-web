@@ -1490,8 +1490,20 @@ pub trait GearRepositoryAccess: Send + Sync {
     ) -> anyhow::Result<(String, String)>;
 }
 
-/// [`GearRepositoryAccess`] through the connector service.
-pub struct ConnectorAccess(pub Arc<crate::connectors::sdk::ConnectorService>);
+/// [`GearRepositoryAccess`] through the core's connections: the connection
+/// catalogue, and the repository port on the core's proof of the
+/// organization (ADR-0079 Amendment 3).
+pub struct ConnectorAccess(pub Arc<super::service::CatalogService>);
+
+impl ConnectorAccess {
+    fn repositories(
+        &self,
+    ) -> anyhow::Result<Arc<dyn studio_kit_ports::repositories::Repositories>> {
+        self.0
+            .repositories()
+            .ok_or_else(|| anyhow!("no connector service is available for the gear repository"))
+    }
+}
 
 #[async_trait::async_trait]
 impl GearRepositoryAccess for ConnectorAccess {
@@ -1501,12 +1513,11 @@ impl GearRepositoryAccess for ConnectorAccess {
         org: Uuid,
         id: Uuid,
     ) -> Option<FoundConnection> {
-        let (found, c) = self.0.nearest_by_id(ctx, org, id).await?;
         // The row's holder, not where it was found: an organization without
         // a catalogue of its own lists the root's as if they were its own.
-        let tenant = crate::connectors::sdk::holder_of_row(&c, found);
+        let c = self.0.connection_catalog()?.find(ctx, org, id).await?;
         Some(FoundConnection {
-            tenant,
+            tenant: c.holder,
             scope: c.scope,
             label: c.label,
             provider: c.provider,
@@ -1521,16 +1532,18 @@ impl GearRepositoryAccess for ConnectorAccess {
         repo: &str,
         branch: &str,
     ) -> anyhow::Result<()> {
-        let repository = crate::connectors::sdk::Repository::open(
-            &self.0,
-            ctx,
-            connection.tenant,
-            Some(connection_id),
-            &connection.provider,
-            repo,
-            Some(branch),
-        )
-        .await?;
+        let reached = self.0.reach(ctx).await?;
+        let repository = self
+            .repositories()?
+            .open(
+                &reached,
+                connection.tenant,
+                Some(connection_id),
+                &connection.provider,
+                repo,
+                Some(branch),
+            )
+            .await?;
         repository.tree().await.map(|_| ())
     }
 
@@ -1544,18 +1557,20 @@ impl GearRepositoryAccess for ConnectorAccess {
         name: &str,
         private: bool,
     ) -> anyhow::Result<(String, String)> {
-        let created = crate::connectors::sdk::create_repository(
-            &self.0,
-            ctx,
-            connection.tenant,
-            Some(connection_id),
-            &connection.provider,
-            owner,
-            is_org,
-            name,
-            private,
-        )
-        .await?;
+        let reached = self.0.reach(ctx).await?;
+        let created = self
+            .repositories()?
+            .create(
+                &reached,
+                connection.tenant,
+                Some(connection_id),
+                &connection.provider,
+                owner,
+                is_org,
+                name,
+                private,
+            )
+            .await?;
         Ok((created.full_name, created.default_branch))
     }
 }
@@ -1593,19 +1608,6 @@ pub struct RepoWalk {
     /// What a person can do about `error`, when the walk knows.
     #[serde(default)]
     pub hint: Option<String>,
-}
-
-/// [`in_tenant`] as the core's proof (ADR-0079 Amendment 3), for a write a
-/// contract between kits makes there (`studio_kit_ports::gears::GearWrites`):
-/// the core's word for what the catalogue's own checks have shown, as it
-/// acted on before. The catalogue's move to a kit's crate takes it from
-/// `studio_kit_ports::reach` instead.
-pub fn vouched(
-    base: &SecurityContext,
-    tenant: Uuid,
-) -> anyhow::Result<studio_kit_ports::reach::Reached> {
-    studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), base, tenant)
-        .map_err(|e| anyhow!("cannot act in tenant {tenant}: {e}"))
 }
 
 /// `base` acting in `tenant`: the same subject, kind, scopes and bearer, with
@@ -1902,8 +1904,15 @@ impl CatalogService {
         if super::tiers::is_platform(ctx) {
             return None;
         }
-        let connectors = self.connector_service()?;
-        let own = match connectors.gear_repositories(ctx, org).await {
+        let repositories = self.repositories()?;
+        let reached = match self.reach(ctx).await {
+            Ok(reached) => reached,
+            Err(e) => {
+                tracing::warn!(organization_id = %org, error = %format!("{e:#}"), "components-catalog: the organization is not reached; its gear repositories are not read");
+                return None;
+            }
+        };
+        let own = match repositories.gear_repositories(&reached).await {
             Ok(own) => own,
             Err(e) => {
                 tracing::warn!(organization_id = %org, error = %format!("{e:#}"), "components-catalog: the organization's gear repositories could not be read");
@@ -1915,16 +1924,16 @@ impl CatalogService {
             .find(|r| r.create_target)
             .or_else(|| own.first())?;
         let branch = if pick.git_ref.is_empty() {
-            match crate::connectors::sdk::Repository::open(
-                &connectors,
-                ctx,
-                org,
-                Some(pick.connection_id),
-                crate::connectors::sdk::GEAR_REPOSITORY_PROVIDER,
-                &pick.repo,
-                None,
-            )
-            .await
+            match repositories
+                .open(
+                    &reached,
+                    org,
+                    Some(pick.connection_id),
+                    studio_kit_ports::repositories::GEAR_REPOSITORY_PROVIDER,
+                    &pick.repo,
+                    None,
+                )
+                .await
             {
                 Ok(repo) => repo
                     .default_branch()
@@ -2142,10 +2151,10 @@ impl CatalogService {
     }
 
     /// An organization's projects, from the organizations gear.
-    fn projects_of(&self) -> anyhow::Result<Arc<dyn crate::organizations::port::ProjectsOf>> {
+    fn projects_of(&self) -> anyhow::Result<Arc<dyn studio_kit_ports::org::ProjectsOf>> {
         self.hub
             .get()
-            .and_then(|hub| hub.get::<dyn crate::organizations::port::ProjectsOf>().ok())
+            .and_then(|hub| hub.get::<dyn studio_kit_ports::org::ProjectsOf>().ok())
             .ok_or_else(|| {
                 anyhow!("the registry cannot list the organization's projects: studio-organizations is not part of this deployment")
             })
@@ -2190,7 +2199,7 @@ impl CatalogService {
         // Its stored tenant is the organization (see `gear_repository`); the
         // connection itself must be held there or below, never above.
         let holder = self
-            .connection_holder(ctx, repo.tenant, Some(repo.connection_id))
+            .connection_holder(ctx, repo.tenant, repo.connection_id)
             .await
             .unwrap_or(repo.tenant);
         let target = ProjectRepo {
@@ -2211,7 +2220,13 @@ impl CatalogService {
             statuses.push(status);
             return;
         }
-        let readers = match self.enrichers(vec![target]) {
+        // Read on the core's proof of the organization (ADR-0079 Amendment 3).
+        let readers = match async {
+            let readers = self.enrichers(vec![target])?;
+            anyhow::Ok((self.reach(ctx).await?, readers))
+        }
+        .await
+        {
             Ok(readers) => readers,
             Err(e) => {
                 let error = format!("{e:#}");
@@ -2227,13 +2242,14 @@ impl CatalogService {
             }
         };
         walk.projects_resolved.insert(org);
+        let (reached, readers) = readers;
         for (target, reader) in readers {
             let key = reader.repo_key();
             walk.resolved.insert((org, key.clone()));
             let known = stored.get(&(org, key.clone())).map(String::as_str);
             let components = held.get(&(org, key.clone())).copied().unwrap_or(0);
             match reader
-                .project_gears_unless(ctx, &self.project_gears, known, true)
+                .project_gears_unless(&reached, &self.project_gears, known, true)
                 .await
             {
                 Ok(ProjectGearsRead::Unchanged) => {
@@ -2264,7 +2280,7 @@ impl CatalogService {
                         repo: target.repo.clone(),
                         repo_key: key,
                         git_ref: reader.git_ref().to_string(),
-                        commit: reader.head_commit(ctx).await,
+                        commit: reader.head_commit(&reached).await,
                         fingerprint,
                         gears: gears.as_ref().clone(),
                         candidates: candidates.as_ref().clone(),
@@ -2464,7 +2480,14 @@ impl CatalogService {
                     continue;
                 }
             };
-            let readers = match self.enrichers(repos) {
+            // Read on the core's proof of the project (ADR-0079 Amendment 3),
+            // where its connections' tokens are readable.
+            let readers = match async {
+                let readers = self.enrichers(repos)?;
+                anyhow::Ok((self.reach(&pctx).await?, readers))
+            }
+            .await
+            {
                 Ok(readers) => readers,
                 Err(e) => {
                     tracing::warn!(project_id = %project.id, error = %format!("{e:#}"), "components-catalog: registry: a project's repositories cannot be read");
@@ -2481,12 +2504,13 @@ impl CatalogService {
                 }
             };
             walk.projects_resolved.insert(project.id);
+            let (reached, readers) = readers;
             for (target, reader) in readers {
                 let key = reader.repo_key();
                 walk.resolved.insert((project.id, key.clone()));
                 let known = stored.get(&(project.id, key.clone())).map(String::as_str);
                 match reader
-                    .project_gears_unless(&pctx, &self.project_gears, known, true)
+                    .project_gears_unless(&reached, &self.project_gears, known, true)
                     .await
                 {
                     Ok(ProjectGearsRead::Unchanged) => {
@@ -2512,7 +2536,7 @@ impl CatalogService {
                         });
                         // What its code depends on (P4): kept on the read,
                         // so an unchanged repository keeps its consumers.
-                        let cargo_deps = match reader.cargo_dependencies(&pctx).await {
+                        let cargo_deps = match reader.cargo_dependencies(&reached).await {
                             Ok(deps) => deps.into_iter().collect(),
                             Err(e) => {
                                 tracing::warn!(project_id = %project.id, repo = %target.repo, error = %format!("{e:#}"), "components-catalog: registry: a repository's Cargo dependencies could not be read");
@@ -2527,7 +2551,7 @@ impl CatalogService {
                             repo: target.repo.clone(),
                             repo_key: key,
                             git_ref: reader.git_ref().to_string(),
-                            commit: reader.head_commit(&pctx).await,
+                            commit: reader.head_commit(&reached).await,
                             fingerprint,
                             gears: gears.as_ref().clone(),
                             candidates: candidates.as_ref().clone(),

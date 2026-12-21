@@ -308,7 +308,8 @@ impl Gear for StudioOrganizationsGear {
                 let _ = crate::org_scope::voucher();
                 ctx.client_hub()
                     .register::<dyn studio_kit_ports::reach::TenantReach>(Arc::new(
-                        crate::org_scope::CoreReach::new(Arc::clone(&am)),
+                        crate::org_scope::CoreReach::new(Arc::clone(&am))
+                            .with_platform(ctx.client_hub()),
                     ));
                 // What a kit's own crate keeps on an organization, and what it
                 // may know of one (ADR-0086's project shares).

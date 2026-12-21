@@ -77,11 +77,13 @@ fn rig() -> Rig {
     );
     let scaffolds = Arc::new(Scaffolds::default());
     hub.register::<dyn GearWrites>(scaffolds.clone());
+    crate::components_catalog::test_reach::admit_everywhere(&hub);
     let service = Arc::new(CatalogService::new(
         Arc::new(MemorySink::default()),
         "k".to_string(),
         None,
     ));
+    service.set_hub(Arc::clone(&hub));
     Rig {
         catalog: Catalog::new(service, hub, None),
         scaffolds,

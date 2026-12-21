@@ -53,6 +53,10 @@ pub struct FileToWrite {
     pub content: String,
 }
 
+/// The connection provider a gear repository (ADR-0046) is connected with:
+/// what [`Repositories::open`] names to read one.
+pub const GEAR_REPOSITORY_PROVIDER: &str = "gear-repository";
+
 /// A gear repository a tenant holds (ADR-0046), as the server clones it.
 #[derive(Clone)]
 pub struct GearRepositorySource {

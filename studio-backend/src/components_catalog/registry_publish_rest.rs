@@ -116,6 +116,9 @@ pub(super) fn publish_problem(e: PublishError) -> CanonicalError {
             format!("connection:{tenant}"),
             "PLATFORM_CONNECTION_NOT_OWNED",
         ),
+        PublishError::PlatformAdminRequired => StudioComponentsCatalogError::permission_denied()
+            .with_reason("PLATFORM_ADMIN_REQUIRED")
+            .create(),
         PublishError::Empty { path } => precondition(path, "REGISTRY_NOTHING_TO_GIVE"),
         PublishError::TooLarge { .. } => {
             precondition("occurrence".to_owned(), "REGISTRY_GEAR_TOO_LARGE")
@@ -229,7 +232,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .authenticated()
         .require_license_features::<License>([])
         .path_param("name", "Component name")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(suggest_registry_entry)
         .json_response_with_schema::<RegistrySuggestionDto>(
             openapi,

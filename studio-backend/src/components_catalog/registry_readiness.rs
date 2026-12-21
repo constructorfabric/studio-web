@@ -1253,14 +1253,14 @@ pub struct ReadinessFiles<'a> {
 
 impl ReadinessFiles<'_> {
     fn reader(&self, occ: &OccurrenceRecord) -> anyhow::Result<super::repo_enrich::RepoEnricher> {
-        let connectors = self.service.connector_service().ok_or_else(|| {
+        let repositories = self.service.repositories().ok_or_else(|| {
             anyhow::anyhow!("no connector service is available to read the component")
         })?;
         let tenant = occ
             .tenant
             .ok_or_else(|| anyhow::anyhow!("the occurrence names no tenant"))?;
         let reader = super::repo_enrich::RepoEnricher::new(
-            connectors,
+            repositories,
             tenant,
             occ.connection_id,
             occ.repo.clone(),
@@ -1294,7 +1294,8 @@ impl registry_publish::OccurrenceFiles for ReadinessFiles<'_> {
         ctx: &toolkit_security::SecurityContext,
         occ: &OccurrenceRecord,
     ) -> anyhow::Result<Vec<(String, Option<i64>)>> {
-        self.reader(occ)?.file_listing(ctx).await
+        let reached = self.service.reach(ctx).await?;
+        self.reader(occ)?.file_listing(&reached).await
     }
 
     async fn read(
@@ -1303,7 +1304,8 @@ impl registry_publish::OccurrenceFiles for ReadinessFiles<'_> {
         occ: &OccurrenceRecord,
         paths: &[String],
     ) -> anyhow::Result<Vec<(String, Option<String>)>> {
-        self.reader(occ)?.read_texts(ctx, paths).await
+        let reached = self.service.reach(ctx).await?;
+        self.reader(occ)?.read_texts(&reached, paths).await
     }
 }
 

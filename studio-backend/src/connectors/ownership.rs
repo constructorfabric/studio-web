@@ -31,16 +31,16 @@ use uuid::Uuid;
 pub use studio_kit_ports::connectors::{
     CONNECTION_NOT_OWNED, NOT_OWNED_HINT, NotOwned, PLATFORM_ROOT_TENANT, whose,
 };
+/// The tenant tree as the caller reads it, and whether a tenant is an
+/// organization or below it: the connector port's too, which a kit's gear
+/// applies the rule's first half with (the components catalogue's sources).
+pub use studio_kit_ports::connectors::{Tree, within};
 
-/// The tenant tree as the caller reads it.
-#[async_trait::async_trait]
-pub trait Tree: Send + Sync {
-    /// `tenant`'s parent: `Some(None)` for a tenant with none, `None` when it
-    /// cannot be read.
-    async fn parent_of(&self, tenant: Uuid) -> Option<Option<Uuid>>;
-}
-
-/// Where connections are held.
+/// Where connections are held. The rule over [`Holders`] is the table the
+/// rule is stated and tested in; no gear asks it any more (a kit's gear asks
+/// `Repositories::ensure_owned` on the core's proof), so it is compiled for
+/// the tests only.
+#[cfg(test)]
 #[async_trait::async_trait]
 pub trait Holders: Send + Sync {
     /// The tenant holding the connection a use from `tenant` would take --
@@ -49,33 +49,11 @@ pub trait Holders: Send + Sync {
     async fn holder_of(&self, tenant: Uuid, connection_id: Option<Uuid>) -> Option<Uuid>;
 }
 
-/// Whether `tenant` is `org` or below it. Fails closed: a tenant whose
-/// ancestry cannot be read, the platform's root (unless it is `org`) and
-/// anything above `org` are not within it.
-pub async fn within(org: Uuid, tenant: Uuid, tree: &dyn Tree) -> bool {
-    if tenant == org {
-        return true;
-    }
-    if tenant == PLATFORM_ROOT_TENANT {
-        return false;
-    }
-    // Project -> workspace -> organization: nothing Studio keeps is deeper.
-    let mut current = tenant;
-    for _ in 0..4 {
-        match tree.parent_of(current).await {
-            Some(Some(p)) if p == org => return true,
-            Some(Some(p)) if p == PLATFORM_ROOT_TENANT => return false,
-            Some(Some(p)) => current = p,
-            _ => return false,
-        }
-    }
-    false
-}
-
 /// Whether a use from `tenant` through `connection_id` (or the default
 /// connection, when none is named) is `org`'s to make: `tenant` is within the
 /// organization and so is the tenant holding the connection. A connection
 /// that cannot be found is let through: the use fails on its own, saying so.
+#[cfg(test)]
 pub async fn connection_is_owned(
     org: Uuid,
     tenant: Uuid,

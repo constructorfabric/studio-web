@@ -218,7 +218,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .authenticated()
         .require_license_features::<License>([])
         .path_param("name", "Component name")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(registry_entry_readiness)
         .json_response_with_schema::<RegistryReadinessDto>(openapi, StatusCode::OK, "The checks")
         .error_400(openapi)

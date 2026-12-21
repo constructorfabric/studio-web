@@ -24,8 +24,6 @@ use uuid::Uuid;
 pub use super::claims::{Claims, builtin_gear_claims};
 pub use super::gate::{KitRefusal, tool_refusal, with_claimed_routes};
 use super::installed::{KitInstaller, Refusal};
-/// A kit's passport (`kit.gdl`), which the component catalogue reads too.
-pub(crate) use super::kit_gdl;
 pub(crate) use super::manifest::{PROJECT_CREATION_STEPS, project_type_kit, project_type_kits};
 pub use super::owners::{KitOwners, MarkOn, Rehome};
 pub(crate) use super::project_types::{OrgProjectType, types_of};
@@ -35,6 +33,17 @@ use super::service::KitRegistryService;
 /// manifest's `assembly_strategy`. The assembly port's
 /// (`studio_kit_ports::assembly`), which the assembling kit reads.
 pub use studio_kit_ports::assembly::ProvidedStrategy;
+
+// What a kit's gear reads of the kits and the gears (the kit-registry
+// port): a kit's passport, the built-in kits' claims on a gear, and the MCP
+// tools by gear, studio-mcp's (ADR-0079 Amendment 4).
+inventory::submit! {
+    studio_kit_ports::kit_registry::KitRegistryCore {
+        read_passport: super::kit_gdl::read,
+        gear_claims: builtin_gear_claims,
+        tools_by_gear: crate::mcp::tools_by_gear,
+    }
+}
 
 /// A manifest's `assembly_strategy`, as the kit provides it.
 fn provided_of(m: super::manifest::KitManifest) -> Option<ProvidedStrategy> {

@@ -247,8 +247,8 @@ impl CatalogService {
         // connection's token is readable -- or, in the organization's gear
         // repository, in the organization's own.
         let pctx = match occ.project_id {
-            Some(project_id) => registry::vouched(ctx, project_id)?,
-            None if occ.in_organization() => registry::vouched(ctx, ctx.subject_tenant_id())?,
+            Some(project_id) => self.reach_in(ctx, project_id).await?,
+            None if occ.in_organization() => self.reach(ctx).await?,
             None => return Err(DeclareFailure::Refused(DeclareError::NoConnection)),
         };
         let target = RepositoryTarget {

@@ -4,16 +4,27 @@
 //! The rule itself -- an organization uses only a connection held by
 //! itself, one of its workspaces or one of its projects; the platform's own
 //! catalogue, synced in the root, reads with the root's connections because
-//! there the root is the organization -- lives with the connections, in
-//! [`crate::connectors::sdk::ownership`], so studio-product and studio-git
-//! ask the same question. What is here is the catalogue's use of it: which
-//! of a project's repositories the walk reads, which sources a sync keeps,
-//! and what a refused one looks like.
+//! there the root is the organization -- lives with the connections, the
+//! core's, so studio-product and studio-git ask the same question: whether a
+//! tenant is within the organization (`studio_kit_ports::connectors::within`)
+//! and whether a connection is its own
+//! (`studio_kit_ports::repositories::Repositories::ensure_owned`, on the
+//! core's proof of the organization). What is here is the catalogue's use of
+//! it: which of a project's repositories the walk reads, which sources a sync
+//! keeps, and what a refused one looks like.
 
 use uuid::Uuid;
 
-pub use crate::connectors::sdk::ownership::{Holders, NOT_OWNED_HINT, Tree, within};
-use crate::connectors::sdk::ownership::{connection_is_owned, whose};
+use studio_kit_ports::connectors::whose;
+pub use studio_kit_ports::connectors::{NOT_OWNED_HINT, Tree, within};
+
+/// Whether the organization owns the connection a use from `tenant` takes
+/// -- `connection_id`, or the default one when none is named: the core's
+/// rule, asked on the organization's proof (`Repositories::ensure_owned`).
+#[async_trait::async_trait]
+pub trait Owns: Send + Sync {
+    async fn owns(&self, tenant: Uuid, connection_id: Option<Uuid>) -> bool;
+}
 
 use super::registry::RepoWalk;
 use super::service::{ProjectRepo, RepoSource, SyncSources};
@@ -63,13 +74,13 @@ pub(super) async fn split_owned(
 pub async fn retain_owned_sources(
     org: Uuid,
     sources: &mut SyncSources,
-    holders: &dyn Holders,
+    owns: &dyn Owns,
     tree: &dyn Tree,
 ) -> Vec<String> {
     let mut refused = Vec::new();
     let mut repos = Vec::with_capacity(sources.repos.len());
     for s in std::mem::take(&mut sources.repos) {
-        if connection_is_owned(org, s.tenant, s.connection_id, holders, tree).await {
+        if within(org, s.tenant, tree).await && owns.owns(s.tenant, s.connection_id).await {
             repos.push(s);
         } else {
             refused.push(s.repo.clone());
@@ -78,7 +89,7 @@ pub async fn retain_owned_sources(
     sources.repos = repos;
     let mut roadmaps = Vec::with_capacity(sources.roadmaps.len());
     for r in std::mem::take(&mut sources.roadmaps) {
-        if connection_is_owned(org, r.tenant, r.connection_id, holders, tree).await {
+        if within(org, r.tenant, tree).await && owns.owns(r.tenant, r.connection_id).await {
             roadmaps.push(r);
         } else {
             refused.push(format!("{}/{}", r.owner, r.number));

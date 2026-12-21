@@ -312,6 +312,10 @@ pub async fn in_org_of(
 pub struct CoreReach {
     orgs: ScopeOrgs,
     am: Arc<dyn account_management_sdk::AccountManagementClient>,
+    /// Where studio-user's authority is resolved, per use, for the
+    /// platform's root ([`TenantReach::reach_platform`]); `None`: nobody
+    /// reaches the root that way.
+    hub: Option<Arc<toolkit::client_hub::ClientHub>>,
 }
 
 impl CoreReach {
@@ -319,7 +323,33 @@ impl CoreReach {
         Self {
             orgs: ScopeOrgs::new(Arc::clone(&am)),
             am,
+            hub: None,
         }
+    }
+
+    /// The same check, answering the platform's root for a platform
+    /// administrator as studio-user on `hub` tells one.
+    pub fn with_platform(mut self, hub: Arc<toolkit::client_hub::ClientHub>) -> Self {
+        self.hub = Some(hub);
+        self
+    }
+}
+
+/// Whether `ctx`'s subject is a platform administrator, as studio-user on
+/// `hub` answers it (`OrgAuthority::may_administer_platform`): nobody
+/// without studio-user.
+async fn platform_administrator(
+    hub: Option<&toolkit::client_hub::ClientHub>,
+    ctx: &SecurityContext,
+) -> bool {
+    let Some(hub) = hub else {
+        return false;
+    };
+    match hub.get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+        &toolkit::client_hub::ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
+    ) {
+        Ok(authority) => authority.may_administer_platform(ctx).await,
+        Err(_) => false,
     }
 }
 
@@ -376,6 +406,17 @@ impl TenantReach for CoreReach {
             return Err(NotReached::Refused(tenant));
         }
         vouched(run.home().caller(), tenant)
+    }
+
+    async fn reach_platform(&self, ctx: &SecurityContext) -> Result<Reached, NotReached> {
+        // The root's own records and connections, for a platform
+        // administrator only: studio-user's answer, never a membership the
+        // PDP reads, and never a role a kit keeps.
+        let root = studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+        if !platform_administrator(self.hub.as_deref(), ctx).await {
+            return Err(NotReached::Refused(root));
+        }
+        vouched(ctx, root)
     }
 }
 
@@ -549,6 +590,45 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    /// studio-user's authority, naming subject 7 the platform's
+    /// administrator.
+    struct Platform;
+
+    #[async_trait::async_trait]
+    impl studio_kit_ports::org::OrgAuthority for Platform {
+        async fn may_administer(&self, _: &SecurityContext, _: Uuid, _: &str) -> bool {
+            true
+        }
+
+        async fn may_dispose(&self, _: &SecurityContext, _: Uuid) -> bool {
+            true
+        }
+
+        async fn may_administer_platform(&self, ctx: &SecurityContext) -> bool {
+            ctx.subject_id() == Uuid::from_u128(7)
+        }
+    }
+
+    /// The platform's root is reached by a platform administrator, from any
+    /// home, and by nobody else: not an organization's administrator, and
+    /// nobody at all without studio-user.
+    #[tokio::test]
+    async fn only_a_platform_administrator_reaches_the_root() {
+        let hub = toolkit::client_hub::ClientHub::new();
+        hub.register_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+            toolkit::client_hub::ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
+            Arc::new(Platform),
+        );
+        let admin = SecurityContext::builder()
+            .subject_id(Uuid::from_u128(7))
+            .subject_tenant_id(Uuid::from_u128(0x0a6))
+            .build()
+            .unwrap();
+        assert!(platform_administrator(Some(&hub), &admin).await);
+        assert!(!platform_administrator(Some(&hub), &caller(1)).await);
+        assert!(!platform_administrator(None, &admin).await);
     }
 
     #[test]

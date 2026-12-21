@@ -4,9 +4,12 @@
 //! administrator asks (`request_publication`, recorded on the entry), and the
 //! request joins the platform's queue. A platform curator -- a platform
 //! administrator, or a person the platform's administrators named
-//! (`platform-gear-curator`) -- publishes it, which opens the pull request
-//! into the platform's gear repository (`registry_publish.rs`), or declines
-//! it with a reason. Either answer leaves the queue.
+//! (`platform-gear-curator`) -- reads it and declines it with a reason. A
+//! platform administrator publishes it, which opens the pull request into
+//! the platform's gear repository (`registry_publish.rs`): the core vouches
+//! for the root to a platform administrator only (`reach::reach_platform`,
+//! ADR-0079 Amendment 4), not for a role the catalogue keeps. Either answer
+//! leaves the queue.
 //!
 //! Both lists live in the platform's (root) tenant, in its registry settings
 //! record: the queue spans every organization, and the curators are the
@@ -27,7 +30,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::domain_model::port::{DomainObjects, OwnedObject, TypeNeed};
+use studio_kit_ports::objects::{OrgObjects, OwnedObject, TypeNeed};
 
 /// Where the publication queue is kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -203,11 +206,11 @@ impl CatalogService {
     }
 
     /// The model's port when the queue is kept there.
-    fn request_port(&self) -> Option<std::sync::Arc<dyn DomainObjects>> {
+    fn request_port(&self) -> Option<std::sync::Arc<dyn OrgObjects>> {
         if self.request_storage.get().copied().unwrap_or_default() != RequestStorage::Model {
             return None;
         }
-        self.hub.get()?.get::<dyn DomainObjects>().ok()
+        self.hub.get()?.get::<dyn OrgObjects>().ok()
     }
 
     /// The queue as the model holds it, after moving what the settings record
@@ -215,7 +218,7 @@ impl CatalogService {
     async fn model_requests(
         &self,
         ctx: &SecurityContext,
-        port: &dyn DomainObjects,
+        port: &dyn OrgObjects,
     ) -> anyhow::Result<Vec<PublicationRequest>> {
         let (root, mut settings) = self.root_settings(ctx).await?;
         port.ensure_type(&root, &request_need()).await?;

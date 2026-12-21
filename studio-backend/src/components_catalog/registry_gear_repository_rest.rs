@@ -205,8 +205,10 @@ impl Catalog {
         &self,
     ) -> ApiResult<crate::components_catalog::registry::ConnectorAccess> {
         self.service
-            .connector_service()
-            .map(crate::components_catalog::registry::ConnectorAccess)
+            .repositories()
+            .map(|_| {
+                crate::components_catalog::registry::ConnectorAccess(Arc::clone(&self.service))
+            })
             .ok_or_else(|| {
                 CanonicalError::service_unavailable()
                     .with_detail("no connector service is available for the gear repository")
@@ -406,8 +408,7 @@ async fn scaffold_organization_gear(
     let dry_run = gear.dry_run;
     // The organization's gear repository, written as the caller acting in
     // the organization, on the core's word (ADR-0079 Amendment 3).
-    let organization = crate::components_catalog::registry::vouched(&ctx, ctx.subject_tenant_id())
-        .map_err(internal)?;
+    let organization = catalog.service.reach(&ctx).await.map_err(internal)?;
     let done = scaffolds
         .scaffold_into(&organization, &scaffold_target(&repo), &gear)
         .await
@@ -454,7 +455,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(get_gear_repository)
         .json_response_with_schema::<GearRepositoryStateDto>(
             openapi,
@@ -487,7 +492,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(set_gear_repository)
         .json_request::<SetGearRepositoryRequest>(openapi, "The gear repository")
         .json_response_with_schema::<GearRepositoryStateDto>(
@@ -513,7 +522,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(delete_gear_repository)
         .json_response_with_schema::<GearRepositoryStateDto>(openapi, StatusCode::OK, "Removed")
         .error_401(openapi)
@@ -536,7 +549,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
             .tag("StudioComponentsCatalog")
             .authenticated()
             .require_license_features::<License>([])
-            .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+            .query_param(
+                crate::components_catalog::org_scope::PARAM,
+                false,
+                crate::components_catalog::org_scope::PARAM_DOC,
+            )
             .handler(create_gear_repository)
             .json_request::<CreateGearRepositoryRequest>(openapi, "The new repository")
             .json_response_with_schema::<GearRepositoryStateDto>(
@@ -565,7 +582,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(scaffold_organization_gear)
         .json_request::<RegistryScaffoldRequest>(openapi, "The new gear")
         .json_response_with_schema::<RegistryScaffoldResultDto>(

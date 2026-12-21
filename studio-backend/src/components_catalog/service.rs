@@ -24,7 +24,8 @@ use super::gts::{self, GtsEdge, GtsNode};
 use super::registry::RepoWalk;
 use super::repo_enrich::{RepoEnricher, RepoGear, RepoMode};
 use super::roadmap::{self, RoadmapSource};
-use crate::connectors::sdk::{ConnectorService, Connectors};
+use studio_kit_ports::reach::{Reached, RunReach};
+use studio_kit_ports::repositories::Repositories;
 use studio_kit_ports::tasks::SyncReporter;
 
 /// Pause between crates.io detail calls — crates.io asks callers to stay near
@@ -409,11 +410,60 @@ impl CatalogCounts {
     }
 }
 
+/// The core's connections, as the catalogue reads repositories and boards
+/// through them: the repository port, the connection catalogue and the
+/// source hosts (`studio_kit_ports::{repositories, connectors, git_host}`),
+/// each resolved when used, so the order gears start in does not matter.
+/// Every read through a connection acts on the core's proof of the tenant
+/// it is for ([`CatalogService::reach`], ADR-0079 Amendment 3).
+#[derive(Clone)]
+pub struct Connections(Arc<toolkit::client_hub::ClientHub>);
+
+impl Connections {
+    pub fn new(hub: Arc<toolkit::client_hub::ClientHub>) -> Self {
+        Self(hub)
+    }
+
+    fn repositories(&self) -> Option<Arc<dyn Repositories>> {
+        self.0.get::<dyn Repositories>().ok()
+    }
+
+    fn catalog(&self) -> Option<Arc<dyn studio_kit_ports::connectors::ConnectionCatalog>> {
+        self.0
+            .get::<dyn studio_kit_ports::connectors::ConnectionCatalog>()
+            .ok()
+    }
+
+    fn hosts(&self) -> Option<Arc<dyn studio_kit_ports::git_host::SourceHosts>> {
+        self.0
+            .get::<dyn studio_kit_ports::git_host::SourceHosts>()
+            .ok()
+    }
+}
+
+tokio::task_local! {
+    /// The run this work is done for, when it is one of the catalogue's runs
+    /// (`catalog.sync`, `catalog.registry`): its proof is the core's
+    /// (`TaskContext::reach`), so a read through a connection acts on the
+    /// run's tenant as the core vouched for it, never on a proof asked for
+    /// the run's worker.
+    static RUN: RunReach;
+}
+
+/// Do `work` as `run`'s ([`CatalogService::reach`]): a run without a proof
+/// (a test's) reaches nothing through a connection.
+pub(super) async fn as_run<F: std::future::Future>(run: Option<RunReach>, work: F) -> F::Output {
+    match run {
+        Some(run) => RUN.scope(run, work).await,
+        None => work.await,
+    }
+}
+
 pub struct CatalogService {
     crates: CratesIoClient,
     pub(super) sink: Arc<dyn CatalogSink>,
     keyword: String,
-    connectors: Option<Connectors>,
+    connections: Option<Connections>,
     /// The Gearbox engine, when previews are configured: a sync writes what it
     /// knows about each gear into the gear's profile. Set once, after
     /// construction, because the engine is configured separately.
@@ -462,21 +512,79 @@ impl Drop for Changed {
 }
 
 impl CatalogService {
-    /// The connector service, when `studio-connector` has published one.
-    pub(super) fn connector_service(&self) -> Option<Arc<ConnectorService>> {
-        self.connectors.as_ref()?.get()
+    /// The core's repository port, when `studio-connector` has published
+    /// it.
+    pub(super) fn repositories(&self) -> Option<Arc<dyn Repositories>> {
+        self.connections.as_ref()?.repositories()
+    }
+
+    /// The core's connection catalogue, when `studio-connector` has
+    /// published it.
+    pub(super) fn connection_catalog(
+        &self,
+    ) -> Option<Arc<dyn studio_kit_ports::connectors::ConnectionCatalog>> {
+        self.connections.as_ref()?.catalog()
+    }
+
+    /// The core's source hosts, when `studio-connector` has published them.
+    pub(super) fn source_hosts(&self) -> Option<Arc<dyn studio_kit_ports::git_host::SourceHosts>> {
+        self.connections.as_ref()?.hosts()
+    }
+
+    /// The core's proof (ADR-0079 Amendment 3) a read or write through a
+    /// connection acts on, for work done as `ctx` in the tenant it acts in
+    /// (a project's token is readable from the project, not from its
+    /// organization). On a route, that tenant reached as `ctx` -- or, in the
+    /// platform's root, the root for a platform administrator
+    /// (`reach::reach_platform`). In one of the catalogue's runs, the run's
+    /// own: its tenant (an organization, or the root for the platform's
+    /// catalogue), and another tenant only where the person who asked for
+    /// the run reaches it now; a run nobody asked for (a schedule's) reads
+    /// from its own tenant.
+    pub(super) async fn reach(&self, ctx: &SecurityContext) -> anyhow::Result<Reached> {
+        use studio_kit_ports::reach::NotReached;
+        let tenant = ctx.subject_tenant_id();
+        let hub = self.hub.get();
+        if let Ok(run) = RUN.try_with(Clone::clone) {
+            let Some(hub) = hub.filter(|_| tenant != run.home().tenant()) else {
+                return Ok(run.home().clone());
+            };
+            return match studio_kit_ports::reach::reach_for_run(hub, &run, tenant).await {
+                Ok(reached) => Ok(reached),
+                Err(NotReached::Refused(_)) => Ok(run.home().clone()),
+                Err(e) => Err(anyhow::Error::new(e)),
+            };
+        }
+        let hub =
+            hub.ok_or_else(|| anyhow::anyhow!("the core's reachability check is not running"))?;
+        let reached = if tenant == super::tiers::PLATFORM_TENANT {
+            studio_kit_ports::reach::reach_platform(hub, ctx).await
+        } else {
+            studio_kit_ports::reach::reach(hub, ctx, tenant).await
+        };
+        reached.map_err(anyhow::Error::new)
+    }
+
+    /// [`Self::reach`] for `ctx` acting in `tenant` (a project of its
+    /// organization).
+    pub(super) async fn reach_in(
+        &self,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+    ) -> anyhow::Result<Reached> {
+        self.reach(&super::registry::in_tenant(ctx, tenant)?).await
     }
 
     pub fn new(
         sink: Arc<dyn CatalogSink>,
         keyword: String,
-        connectors: Option<Connectors>,
+        connections: Option<Connections>,
     ) -> Self {
         Self {
             crates: CratesIoClient::new(),
             sink,
             keyword,
-            connectors,
+            connections,
             gearbox: std::sync::OnceLock::new(),
             products: std::sync::OnceLock::new(),
             account_management: std::sync::OnceLock::new(),
@@ -561,7 +669,7 @@ impl CatalogService {
     /// a write: those keep the caller's authority ([`Self::platform_ctx`]).
     pub(super) fn platform_read_ctx(&self, ctx: &SecurityContext) -> Option<SecurityContext> {
         let pctx = self.platform_ctx(ctx)?;
-        match crate::domain_model::port::as_gear(&pctx) {
+        match studio_kit_ports::objects::as_gear(&pctx) {
             Ok(gear) => Some(gear),
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "components-catalog: the platform's tier is unreadable to the catalogue");
@@ -624,10 +732,11 @@ impl CatalogService {
         ctx: &SecurityContext,
         source: &RepoSource,
     ) -> Option<studio_kit_ports::gears::CorpusSource> {
-        let connectors = self.connector_service()?;
+        let repositories = self.repositories()?;
+        let reached = self.reach(ctx).await.ok()?;
         let repo = super::repo_enrich::open_or_public(
-            &connectors,
-            ctx,
+            repositories.as_ref(),
+            &reached,
             source.tenant,
             source.connection_id,
             &source.repo,
@@ -693,7 +802,7 @@ impl CatalogService {
         let mut planned: Vec<GtsNode> = Vec::new();
         let mut boards_read: Vec<String> = Vec::new();
         let mut unread: Vec<UnreadBoard> = Vec::new();
-        let Some(connectors) = self.connector_service() else {
+        let Some(hosts) = self.source_hosts() else {
             tracing::warn!("components-catalog: no connector service; roadmap boards skipped");
             unread.extend(roadmaps.iter().map(|s| UnreadBoard {
                 board: format!("{}/{}", s.owner, s.number),
@@ -714,7 +823,7 @@ impl CatalogService {
                 "reading roadmap {}/{}",
                 source.owner, source.number
             ));
-            let board = match roadmap::fetch(connectors.clone(), ctx, source).await {
+            let board = match roadmap::fetch(hosts.as_ref(), ctx, source).await {
                 Ok(board) => board,
                 Err(e) => {
                     tracing::warn!(error = %format!("{e:#}"), owner = %source.owner, number = source.number, "components-catalog: roadmap board unreadable");
@@ -844,12 +953,12 @@ impl CatalogService {
         ctx: &SecurityContext,
         source: &RepoSource,
     ) -> anyhow::Result<Vec<RepoGear>> {
-        let connectors = self
-            .connector_service()
+        let repositories = self
+            .repositories()
             .ok_or_else(|| anyhow!("no connector service is available for repository sources"))?;
         let mode = RepoMode::parse(&source.mode);
         let mut enricher = RepoEnricher::new(
-            connectors,
+            repositories,
             source.tenant,
             source.connection_id,
             source.repo.clone(),
@@ -872,7 +981,7 @@ impl CatalogService {
                 }
             }
         }
-        enricher.enrich(ctx).await
+        enricher.enrich(&self.reach(ctx).await?).await
     }
 
     /// Read the selected sources into gear + version nodes and upsert them.
@@ -1967,12 +2076,13 @@ impl CatalogService {
         // so an owned repository that cannot be read still fails the call
         // the way it did when they were read one after another.
         let enrichers = self.enrichers_on_clones(ctx, project_id, repos).await?;
+        let reached = self.reach(ctx).await?;
         // A loop rather than a closure over `iter()`: a closure borrowing
         // each pair is not general enough for the `Send` the async trait
         // asks of this future.
         let mut reads = Vec::with_capacity(enrichers.len());
         for (_, enricher) in &enrichers {
-            reads.push(enricher.cargo_dependencies(ctx));
+            reads.push(enricher.cargo_dependencies(&reached));
         }
         let found = futures_util::future::join_all(reads).await;
         let mut read = Vec::new();
@@ -2016,8 +2126,10 @@ impl CatalogService {
         if repos.is_empty() {
             return Ok(out);
         }
-        for (target, enricher) in self.enrichers_on_clones(ctx, project_id, repos).await? {
-            match enricher.project_gears(ctx, &self.project_gears).await {
+        let enrichers = self.enrichers_on_clones(ctx, project_id, repos).await?;
+        let reached = self.reach(ctx).await?;
+        for (target, enricher) in enrichers {
+            match enricher.project_gears(&reached, &self.project_gears).await {
                 Ok(found) => {
                     for gear in found.iter() {
                         if !out.iter().any(|g| g.name.eq_ignore_ascii_case(&gear.name)) {
@@ -2039,13 +2151,13 @@ impl CatalogService {
         &self,
         repos: Vec<ProjectRepo>,
     ) -> anyhow::Result<Vec<(ProjectRepo, RepoEnricher)>> {
-        let connectors = self
-            .connector_service()
+        let repositories = self
+            .repositories()
             .ok_or_else(|| anyhow!("no connector service is available for repository sources"))?;
         let mut out = Vec::new();
         for target in repos {
             match RepoEnricher::new(
-                Arc::clone(&connectors),
+                Arc::clone(&repositories),
                 target.tenant,
                 target.connection_id,
                 target.repo.clone(),
@@ -2188,19 +2300,20 @@ impl CatalogService {
         super::ownership::within(org, tenant, &TreeAs(self, ctx)).await
     }
 
-    /// The tenant holding the connection a read from `tenant` goes through:
-    /// `connection_id`'s, or the default GitHub connection's when none is
-    /// named -- the row's holder, possibly above `tenant`
-    /// ([`ConnectorService::holder_of`]). `None` when there is none to find.
+    /// The tenant holding connection `connection_id`, found from `tenant`
+    /// as `ctx` reads the catalogue: the row's holder, possibly above
+    /// `tenant` (the connection catalogue's `ConnectionInfo::holder`).
+    /// `None` when there is none to find.
     pub(super) async fn connection_holder(
         &self,
         ctx: &SecurityContext,
         tenant: Uuid,
-        connection_id: Option<Uuid>,
+        connection_id: Uuid,
     ) -> Option<Uuid> {
-        self.connector_service()?
-            .holder_of(ctx, tenant, connection_id, "github")
+        self.connection_catalog()?
+            .find(ctx, tenant, connection_id)
             .await
+            .map(|c| c.holder)
     }
 
     /// Take out of an organization's sync every source read through a
@@ -2212,10 +2325,23 @@ impl CatalogService {
         ctx: &SecurityContext,
         sources: &mut SyncSources,
     ) -> Vec<String> {
+        // On the core's proof of the organization (the run's own): without
+        // one, no connection is the organization's. Without connections
+        // there is nothing to read through and nothing to ask.
+        let reached = match self.repositories() {
+            Some(_) => match self.reach(ctx).await {
+                Ok(reached) => Some(reached),
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "studio-components-catalog: the organization is not reached; no source is read through a connection");
+                    None
+                }
+            },
+            None => None,
+        };
         let refused = super::ownership::retain_owned_sources(
             ctx.subject_tenant_id(),
             sources,
-            &HoldersAs(self, ctx),
+            &OwnsAs(self, reached),
             &TreeAs(self, ctx),
         )
         .await;
@@ -2275,10 +2401,11 @@ impl CatalogService {
         let connection_id = Uuid::parse_str(&text("connection_id")).ok();
         // The tenant it names is where the read starts; the connection may be
         // held above it.
-        let holder = self
-            .connection_holder(ctx, tenant, connection_id)
-            .await
-            .unwrap_or(tenant);
+        let holder = match connection_id {
+            Some(id) => self.connection_holder(ctx, tenant, id).await,
+            None => None,
+        }
+        .unwrap_or(tenant);
         Ok(vec![ProjectRepo {
             tenant,
             holder,
@@ -2310,7 +2437,7 @@ impl CatalogService {
         project_id: &str,
     ) -> (Vec<ProjectRepo>, Vec<SkippedSource>) {
         let (Some(am), Some(connectors)) =
-            (self.account_management.get(), self.connector_service())
+            (self.account_management.get(), self.connection_catalog())
         else {
             return (Vec::new(), Vec::new());
         };
@@ -2340,10 +2467,10 @@ impl CatalogService {
                 ));
                 continue;
             };
-            match connectors.nearest_by_id(ctx, project, connection_id).await {
-                Some((tenant, c)) => out.push(ProjectRepo {
-                    tenant,
-                    holder: crate::connectors::sdk::holder_of_row(&c, tenant),
+            match connectors.find(ctx, project, connection_id).await {
+                Some(c) => out.push(ProjectRepo {
+                    tenant: c.located,
+                    holder: c.holder,
                     connection_id: Some(connection_id),
                     repo: source.full_path,
                     branch: source.branch.unwrap_or_default(),
@@ -2410,16 +2537,25 @@ impl super::ownership::Tree for TreeAs<'_> {
     }
 }
 
-/// Where connections are held, as `ctx` reads them
-/// ([`CatalogService::connection_holder`]).
-struct HoldersAs<'a>(&'a CatalogService, &'a SecurityContext);
+/// Whose connections the proven organization may use: the core's rule
+/// (`Repositories::ensure_owned`). Every one is let through where there is
+/// no connector at all (nothing is read through one), none where the
+/// organization was not reached.
+struct OwnsAs<'a>(&'a CatalogService, Option<Reached>);
 
 #[async_trait::async_trait]
-impl super::ownership::Holders for HoldersAs<'_> {
-    async fn holder_of(&self, tenant: Uuid, connection_id: Option<Uuid>) -> Option<Uuid> {
-        self.0
-            .connection_holder(self.1, tenant, connection_id)
-            .await
+impl super::ownership::Owns for OwnsAs<'_> {
+    async fn owns(&self, tenant: Uuid, connection_id: Option<Uuid>) -> bool {
+        let Some(repositories) = self.0.repositories() else {
+            return true;
+        };
+        match &self.1 {
+            Some(reached) => repositories
+                .ensure_owned(reached, tenant, connection_id, "github")
+                .await
+                .is_ok(),
+            None => false,
+        }
     }
 }
 

@@ -153,6 +153,21 @@ additions:
   GraphQL request answered as the provider sent it, and `set_commit_status`,
   a check said on a commit. Both default to an error; the core's host driver
   answers them as its connector drivers do.
+- For studio-components-catalog: `reach::TenantReach::reach_platform`
+  (provided; the default refuses) with the function `reach::reach_platform`,
+  the core's proof of the platform's root for a platform administrator
+  (`org::OrgAuthority::may_administer_platform`) and nobody else.
+  `catalog_graph::HeldRelations` with `ModelRelation` (collected by
+  `inventory`): the relations a gear's node types have and which of its
+  types are searchable, so the core's model store names no gear's types.
+  `kit_registry`, new: `KitPassport` and `PASSPORT_FILE` (a kit's
+  `kit.gdl`), `GearClaims`, moved from the core's `kit_registry` (which
+  re-exports them), and `read_passport`, `gear_claims` and `tools_by_gear`,
+  answered by the core (`KitRegistryCore`, `inventory`), an error or nothing
+  with no core linked. `connectors::Tree` and `connectors::within`, moved
+  from the core's `connectors::ownership`: is a tenant at or under an
+  organization. `repositories::GEAR_REPOSITORY_PROVIDER`, the provider a
+  gear repository's connection is stored under.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):

@@ -83,7 +83,11 @@ fn ctx() -> SecurityContext {
 }
 
 fn service() -> CatalogService {
-    CatalogService::new(Arc::new(MemorySink::default()), "k".to_string(), None)
+    let svc = CatalogService::new(Arc::new(MemorySink::default()), "k".to_string(), None);
+    // The core's check, admitting every tenant: who may write is the
+    // routes' check, tested beside them.
+    svc.set_hub(crate::components_catalog::test_reach::everywhere());
+    svc
 }
 
 fn candidate(name: &str, path: &str) -> Candidate {

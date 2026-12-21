@@ -20,8 +20,9 @@
 //!   ([`claims::KitGate`]);
 //! - [`catalog_graph`]: the catalogue-graph port -- the vocabulary of
 //!   catalogue nodes ([`catalog_graph::gts`]), the store's contract
-//!   ([`catalog_graph::CatalogSink`]), the node types a gear other than the
-//!   catalogue writes ([`catalog_graph::HeldNodeTypes`]) and the store a gear
+//!   ([`catalog_graph::CatalogSink`]), the node types and relations each
+//!   gear writes ([`catalog_graph::HeldNodeTypes`],
+//!   [`catalog_graph::HeldRelations`]) and the store a gear
 //!   keeps its nodes in ([`catalog_graph::store`]), the core's;
 //! - [`catalogue`]: the catalogue port -- the components a specification is
 //!   matched against and a project's code ([`catalogue::ComponentCatalog`]),
@@ -83,6 +84,10 @@
 //! - [`ide`]: the IDE a session runs ([`ide::IdeRuntime`]), what the core
 //!   asks of it ([`ide::IdeBridge`]) and a session's control endpoint
 //!   ([`ide::StudioSessionDiscoveryClientV1`]);
+//! - [`kit_registry`]: what the core's kit registry says of the kits and the
+//!   gears -- a kit's passport ([`kit_registry::read_passport`]), the
+//!   built-in kits' claims on a gear ([`kit_registry::gear_claims`]) and the
+//!   MCP tools by gear ([`kit_registry::tools_by_gear`]);
 //! - [`mcp`]: the MCP port -- a gear's tools ([`mcp::ToolSet`]), how a tool
 //!   reaches Studio ([`mcp::Api`]), and this backend's API as a caller
 //!   ([`mcp::api_as`]);
@@ -231,6 +236,7 @@ pub mod git_space;
 pub mod gts_inventory;
 pub mod ide;
 pub mod inbox;
+pub mod kit_registry;
 pub mod mcp;
 pub mod metering;
 pub mod metrics;

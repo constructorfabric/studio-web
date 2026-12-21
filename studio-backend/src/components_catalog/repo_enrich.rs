@@ -23,15 +23,15 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
-use toolkit_security::SecurityContext;
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::frontx_gdl::{self, FrontxDescription};
 use super::project_gears;
 use super::repo_facts::{self, CommitFacts, SpecStats, Version};
-use crate::connectors::sdk::ConnectorService;
-use crate::connectors::sdk::{RemoteFileList, Repository};
+use studio_kit_ports::git_host::RemoteFileList;
+use studio_kit_ports::reach::Reached;
+use studio_kit_ports::repositories::{Repositories, RepositoryAccess};
 
 /// One gear discovered in the repository: the directory that carries its
 /// `gear.toml`, the crate name it maps to, and the field map the UI renders.
@@ -183,29 +183,25 @@ fn cargo_fingerprint(manifests: &[(String, String)]) -> String {
 /// platform's catalogue of the public `gears-rust` failed every night on Dev
 /// with "no github connection in this tenant" (31 runs to 2026-12-01), so
 /// its tier stayed months behind the organizations' copies.
+///
+/// Read on the core's proof `reached` (ADR-0079 Amendment 3), the
+/// connection found from `tenant`.
 pub(super) async fn open_or_public(
-    connectors: &ConnectorService,
-    ctx: &SecurityContext,
+    repositories: &dyn Repositories,
+    reached: &Reached,
     tenant: Uuid,
     connection_id: Option<Uuid>,
     repo: &str,
     git_ref: Option<&str>,
-) -> Result<Repository> {
-    match Repository::open(
-        connectors,
-        ctx,
-        tenant,
-        connection_id,
-        "github",
-        repo,
-        git_ref,
-    )
-    .await
+) -> Result<Arc<dyn RepositoryAccess>> {
+    match repositories
+        .open(reached, tenant, connection_id, "github", repo, git_ref)
+        .await
     {
         Ok(r) => Ok(r),
         Err(e) if connection_id.is_none() => {
             warn!(repo, error = %format!("{e:#}"), "studio-gears-catalog: no usable connection; reading the repository as a public one");
-            Repository::public(connectors, "github", repo, git_ref)
+            repositories.public("github", repo, git_ref)
         }
         Err(e) => Err(e),
     }
@@ -214,7 +210,7 @@ pub(super) async fn open_or_public(
 /// Reads gear metadata from a repository, using a Studio GitHub connection for
 /// auth. Constructed per sync from the source the caller chose on the Gears page.
 pub struct RepoEnricher {
-    connectors: Arc<ConnectorService>,
+    repositories: Arc<dyn Repositories>,
     tenant: Uuid,
     connection_id: Option<Uuid>,
     repo: String,
@@ -235,7 +231,7 @@ impl RepoEnricher {
     /// Build from an explicit source selection (a connection + repo picked in
     /// the UI). `git_ref` empty falls back to `HEAD`.
     pub fn new(
-        connectors: Arc<ConnectorService>,
+        repositories: Arc<dyn Repositories>,
         tenant: Uuid,
         connection_id: Option<Uuid>,
         repo: String,
@@ -248,7 +244,7 @@ impl RepoEnricher {
         }
         let git_ref = normalize_ref(&git_ref);
         Some(Self {
-            connectors,
+            repositories,
             tenant,
             connection_id,
             repo,
@@ -289,8 +285,8 @@ impl RepoEnricher {
     /// as a component depends on the mode: a gear directory, described by a
     /// `gear.gdl` or a `gear.toml` (Gears), or a `packages/*/package.json`
     /// package (FrontX micro-frontends).
-    pub async fn enrich(&self, ctx: &SecurityContext) -> Result<Vec<RepoGear>> {
-        let src = self.open(ctx).await?;
+    pub async fn enrich(&self, reached: &Reached) -> Result<Vec<RepoGear>> {
+        let src = self.open(reached).await?;
         let listing: Vec<String> = match &self.checkout {
             Some(dir) => {
                 let dir = dir.clone();
@@ -299,7 +295,7 @@ impl RepoEnricher {
                     .context("listing the checkout")?
             }
             None => {
-                let tree = self.tree(&src).await?;
+                let tree = self.tree(src.as_ref()).await?;
                 if tree.truncated {
                     warn!(
                         repo = %self.repo,
@@ -311,15 +307,15 @@ impl RepoEnricher {
         };
         let paths: Vec<&str> = listing.iter().map(String::as_str).collect();
         let mut found = match self.mode {
-            RepoMode::Gears => self.discover_gears(&src, &paths).await,
-            RepoMode::Frontx => self.discover_frontx(&src, &paths).await,
-            RepoMode::Kits => self.discover_kits(&src, &paths).await,
+            RepoMode::Gears => self.discover_gears(src.as_ref(), &paths).await,
+            RepoMode::Frontx => self.discover_frontx(src.as_ref(), &paths).await,
+            RepoMode::Kits => self.discover_kits(src.as_ref(), &paths).await,
         }?;
         // Whatever the mode, a repository's own services and kits are found
         // by their passports (ADR-0061): a `service.gdl` or `kit.gdl` is one
         // component wherever it sits. A kit both a manifest and a passport
         // describe is one kit, the passport's.
-        let passports = self.discover_passports(&src, &paths).await;
+        let passports = self.discover_passports(src.as_ref(), &paths).await;
         found.retain(|c| {
             c.payload.is_none()
                 || !passports
@@ -333,7 +329,11 @@ impl RepoEnricher {
     /// Own services and kits, one per `service.gdl` or `kit.gdl` (ADR-0061).
     /// A passport that does not read is skipped with its reason in the log:
     /// one bad file must not cost the catalogue the rest.
-    async fn discover_passports(&self, src: &Repository, paths: &[&str]) -> Vec<RepoGear> {
+    async fn discover_passports(
+        &self,
+        src: &dyn RepositoryAccess,
+        paths: &[&str],
+    ) -> Vec<RepoGear> {
         let mut out: Vec<RepoGear> = Vec::new();
         for path in passport_paths(paths) {
             let Some(body) = self.read_file(src, path).await else {
@@ -374,7 +374,11 @@ impl RepoEnricher {
     /// repository would call it. A manifest that cannot be read is skipped with
     /// a warning rather than failing the sync — one bad kit must not cost the
     /// catalogue the others.
-    async fn discover_kits(&self, src: &Repository, paths: &[&str]) -> Result<Vec<RepoGear>> {
+    async fn discover_kits(
+        &self,
+        src: &dyn RepositoryAccess,
+        paths: &[&str],
+    ) -> Result<Vec<RepoGear>> {
         let manifests: Vec<&str> = paths
             .iter()
             .copied()
@@ -433,7 +437,11 @@ impl RepoEnricher {
     }
 
     /// Gears: one component per gear directory, as [`gear_dirs`] finds them.
-    async fn discover_gears(&self, src: &Repository, paths: &[&str]) -> Result<Vec<RepoGear>> {
+    async fn discover_gears(
+        &self,
+        src: &dyn RepositoryAccess,
+        paths: &[&str],
+    ) -> Result<Vec<RepoGear>> {
         let gear_dirs = gear_dirs(paths);
         let codeowners = self.read_codeowners(src).await;
         let wide = self.repo_wide(src).await;
@@ -546,17 +554,17 @@ impl RepoEnricher {
     /// Tags are listed rather than searched: gears-rust carries over two
     /// thousand of them, which is two dozen pages read once, against a search
     /// per gear that GitHub rate-limits to thirty a minute.
-    async fn repo_wide(&self, src: &Repository) -> RepoWide {
+    async fn repo_wide(&self, src: &dyn RepositoryAccess) -> RepoWide {
         const MAX_PAGES: usize = 40;
         let mut tags: Vec<String> = Vec::new();
         // The checkout holds the tags it was cloned with: no request at all.
         let local_tags = match self.checkout.clone() {
-            Some(dir) => tokio::task::spawn_blocking(move || {
-                crate::connectors::sdk::git_checkout::tags(&dir)
-            })
-            .await
-            .ok()
-            .flatten(),
+            Some(dir) => {
+                tokio::task::spawn_blocking(move || studio_kit_ports::git_checkout::tags(&dir))
+                    .await
+                    .ok()
+                    .flatten()
+            }
             None => None,
         };
         let pages = if local_tags.is_some() { 0 } else { MAX_PAGES };
@@ -607,7 +615,11 @@ impl RepoEnricher {
     /// than nested under a component. `src-app` is in [`SKIP_SEGMENTS`] for
     /// exactly that reason — except its `mfe_packages/*`, the micro-frontends
     /// themselves; see the note there.
-    async fn discover_frontx(&self, src: &Repository, paths: &[&str]) -> Result<Vec<RepoGear>> {
+    async fn discover_frontx(
+        &self,
+        src: &dyn RepositoryAccess,
+        paths: &[&str],
+    ) -> Result<Vec<RepoGear>> {
         // Every manifest in the tree, shallowest first, so a container is
         // always seen before the packages it contains.
         let manifests = frontx_manifest_paths(paths);
@@ -681,7 +693,7 @@ impl RepoEnricher {
     /// Build one FrontX component from its directory and its package.json.
     async fn frontx_component(
         &self,
-        src: &Repository,
+        src: &dyn RepositoryAccess,
         dir: &str,
         pkg: &str,
         paths: &[&str],
@@ -885,7 +897,7 @@ impl RepoEnricher {
 
     /// The repository through the chosen GitHub connection -- the token stays
     /// in credstore; the connection's driver speaks to the provider.
-    async fn open(&self, ctx: &SecurityContext) -> Result<Repository> {
+    async fn open(&self, reached: &Reached) -> Result<Arc<dyn RepositoryAccess>> {
         if !self.provider_reads && self.checkout.is_none() {
             anyhow::bail!(
                 "{} has not been synced to the server yet: Re-sync the project to clone it",
@@ -893,8 +905,8 @@ impl RepoEnricher {
             );
         }
         open_or_public(
-            &self.connectors,
-            ctx,
+            self.repositories.as_ref(),
+            reached,
             self.tenant,
             self.connection_id,
             &self.repo,
@@ -907,19 +919,18 @@ impl RepoEnricher {
     ///
     /// With a checkout, `git ls-tree` of it: the server's own clone answers,
     /// never the provider, and the blob shas key the caches as the API's did.
-    async fn tree(&self, src: &Repository) -> Result<RemoteFileList> {
+    async fn tree(&self, src: &dyn RepositoryAccess) -> Result<RemoteFileList> {
         if let Some(dir) = &self.checkout {
             let dir = dir.clone();
-            let listed = tokio::task::spawn_blocking(move || {
-                crate::connectors::sdk::git_checkout::ls_tree(&dir)
-            })
-            .await
-            .context("listing the checkout")?;
+            let listed =
+                tokio::task::spawn_blocking(move || studio_kit_ports::git_checkout::ls_tree(&dir))
+                    .await
+                    .context("listing the checkout")?;
             if let Some(files) = listed {
                 return Ok(RemoteFileList {
                     files: files
                         .into_iter()
-                        .map(|(path, sha, size)| crate::connectors::sdk::RemoteFile {
+                        .map(|(path, sha, size)| studio_kit_ports::git_host::RemoteFile {
                             path,
                             sha,
                             is_dir: false,
@@ -942,15 +953,15 @@ impl RepoEnricher {
     /// the product is made of. Vendored and built trees are skipped.
     pub async fn cargo_dependencies(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
     ) -> Result<std::collections::BTreeSet<String>> {
         use futures_util::{StreamExt, stream};
         const MAX_MANIFESTS: usize = 300;
         // Manifests read at once: enough to hide the round trip, few enough
         // not to look like a burst to the provider's abuse limits.
         const PARALLEL_READS: usize = 8;
-        let src = self.open(ctx).await?;
-        let tree = self.tree(&src).await?;
+        let src = self.open(reached).await?;
+        let tree = self.tree(src.as_ref()).await?;
         let manifests: Vec<(String, String)> = tree
             .files
             .iter()
@@ -984,7 +995,7 @@ impl RepoEnricher {
         // polled, so no more than PARALLEL_READS are in flight.
         let mut reads = Vec::with_capacity(manifests.len());
         for (path, _) in &manifests {
-            reads.push(self.read_file(&src, path));
+            reads.push(self.read_file(src.as_ref(), path));
         }
         let mut bodies = stream::iter(reads).buffer_unordered(PARALLEL_READS);
         let mut out = std::collections::BTreeSet::new();
@@ -1001,9 +1012,9 @@ impl RepoEnricher {
 
     /// Every file at the ref with its size when the host reports it: one
     /// tree listing. What publishing bounds a gear's directory by.
-    pub async fn file_listing(&self, ctx: &SecurityContext) -> Result<Vec<(String, Option<i64>)>> {
-        let src = self.open(ctx).await?;
-        let tree = self.tree(&src).await?;
+    pub async fn file_listing(&self, reached: &Reached) -> Result<Vec<(String, Option<i64>)>> {
+        let src = self.open(reached).await?;
+        let tree = self.tree(src.as_ref()).await?;
         if tree.truncated {
             anyhow::bail!(
                 "the repository {} is too large to list in one read",
@@ -1022,13 +1033,13 @@ impl RepoEnricher {
     /// repository; `None` for a file that is gone or not text.
     pub async fn read_texts(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         paths: &[String],
     ) -> Result<Vec<(String, Option<String>)>> {
-        let src = self.open(ctx).await?;
+        let src = self.open(reached).await?;
         let mut out = Vec::with_capacity(paths.len());
         for path in paths {
-            out.push((path.clone(), self.read_file(&src, path).await));
+            out.push((path.clone(), self.read_file(src.as_ref(), path).await));
         }
         Ok(out)
     }
@@ -1040,10 +1051,13 @@ impl RepoEnricher {
     /// is the one request a repeated call costs.
     pub async fn project_gears(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         cache: &project_gears::Cache,
     ) -> Result<Arc<Vec<project_gears::LocalGear>>> {
-        match self.project_gears_unless(ctx, cache, None, false).await? {
+        match self
+            .project_gears_unless(reached, cache, None, false)
+            .await?
+        {
             ProjectGearsRead::Read { gears, .. } => Ok(gears),
             // Asked with no fingerprint to compare with, so never answered.
             ProjectGearsRead::Unchanged => Ok(Arc::new(Vec::new())),
@@ -1071,16 +1085,16 @@ impl RepoEnricher {
 
     /// The newest commit on the ref, best effort: one request, and `None`
     /// when the host does not say.
-    pub async fn head_commit(&self, ctx: &SecurityContext) -> Option<String> {
+    pub async fn head_commit(&self, reached: &Reached) -> Option<String> {
         if let Some(dir) = self.checkout.clone() {
             return tokio::task::spawn_blocking(move || {
-                crate::connectors::sdk::git_checkout::head_commit(&dir)
+                studio_kit_ports::git_checkout::head_commit(&dir)
             })
             .await
             .ok()
             .flatten();
         }
-        let src = self.open(ctx).await.ok()?;
+        let src = self.open(reached).await.ok()?;
         src.history("", 1)
             .await
             .ok()?
@@ -1100,15 +1114,15 @@ impl RepoEnricher {
     /// `Cargo.toml` files.
     pub async fn project_gears_unless(
         &self,
-        ctx: &SecurityContext,
+        reached: &Reached,
         cache: &project_gears::Cache,
         known: Option<&str>,
         with_candidates: bool,
     ) -> Result<ProjectGearsRead> {
         use project_gears::{LocalGear, MAX_FILE_BYTES, MAX_PROJECT_GEARS};
 
-        let src = self.open(ctx).await?;
-        let tree = self.tree(&src).await?;
+        let src = self.open(reached).await?;
+        let tree = self.tree(src.as_ref()).await?;
         if tree.truncated {
             warn!(repo = %self.repo, "studio-components-catalog: repository tree truncated — some of the project's gears may be missing");
         }
@@ -1173,7 +1187,7 @@ impl RepoEnricher {
         }
         let rust_files = project_gears::rust_candidates(&paths);
         first.extend(rust_files.iter().map(|p| (*p).to_string()));
-        let mut read = self.read_many(&src, first).await;
+        let mut read = self.read_many(src.as_ref(), first).await;
 
         // Described by a manifest: the catalogue's own rule for a gear directory.
         let mut gears: Vec<LocalGear> = Vec::new();
@@ -1258,7 +1272,7 @@ impl RepoEnricher {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let mut doc_bodies = self.read_many(&src, docs).await;
+        let mut doc_bodies = self.read_many(src.as_ref(), docs).await;
         for doc in declaring
             .iter()
             .map(|(file, _)| project_gears::doc_file(file, &paths))
@@ -1310,7 +1324,7 @@ impl RepoEnricher {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let readmes = self.read_many(&src, readmes).await;
+        let readmes = self.read_many(src.as_ref(), readmes).await;
         for gear in &mut gears {
             let Some(path) = project_gears::readme(&gear.path, &paths) else {
                 continue;
@@ -1334,7 +1348,7 @@ impl RepoEnricher {
                 .filter(|m| !texts.contains_key(*m))
                 .map(str::to_string)
                 .collect();
-            for (manifest, body) in self.read_many(&src, manifests).await {
+            for (manifest, body) in self.read_many(src.as_ref(), manifests).await {
                 if let Some(body) = body {
                     texts.insert(manifest, body);
                 }
@@ -1363,7 +1377,7 @@ impl RepoEnricher {
     /// `Send` the callers' tasks ask of this future.
     async fn read_many(
         &self,
-        src: &Repository,
+        src: &dyn RepositoryAccess,
         paths: Vec<String>,
     ) -> std::collections::HashMap<String, Option<String>> {
         use futures_util::{StreamExt, stream};
@@ -1381,14 +1395,14 @@ impl RepoEnricher {
     }
 
     /// Fetch one text file's raw content, or `None` when it is absent.
-    async fn read_file(&self, src: &Repository, path: &str) -> Option<String> {
+    async fn read_file(&self, src: &dyn RepositoryAccess, path: &str) -> Option<String> {
         if let Some(dir) = &self.checkout {
             return tokio::fs::read_to_string(dir.join(path)).await.ok();
         }
         src.read_file(path).await.ok().flatten().map(|f| f.text)
     }
 
-    async fn read_codeowners(&self, src: &Repository) -> Option<String> {
+    async fn read_codeowners(&self, src: &dyn RepositoryAccess) -> Option<String> {
         for path in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"] {
             if let Some(text) = self.read_file(src, path).await {
                 return Some(text);
@@ -1403,18 +1417,13 @@ impl RepoEnricher {
         &self,
         dir: &str,
         max: usize,
-    ) -> Vec<crate::connectors::sdk::RemoteCommit> {
+    ) -> Vec<studio_kit_ports::git_host::RemoteCommit> {
         let Some(checkout) = self.checkout.clone() else {
             return Vec::new();
         };
         let dir = dir.to_owned();
         tokio::task::spawn_blocking(move || {
-            crate::connectors::sdk::git_checkout::history_at(
-                &checkout,
-                "HEAD",
-                Some(dir.as_str()),
-                max,
-            )
+            studio_kit_ports::git_checkout::history_at(&checkout, "HEAD", Some(dir.as_str()), max)
         })
         .await
         .ok()
@@ -1423,7 +1432,7 @@ impl RepoEnricher {
     }
 
     /// The last commit ISO date that touched a directory.
-    async fn last_change(&self, src: &Repository, dir: &str) -> Option<String> {
+    async fn last_change(&self, src: &dyn RepositoryAccess, dir: &str) -> Option<String> {
         if self.checkout.is_some() {
             return self
                 .local_history(dir, 1)
@@ -1444,7 +1453,11 @@ impl RepoEnricher {
     /// commits' authors and messages -- enough to name who works on it and
     /// how much of it is signed off, in the one call the last-change date
     /// already cost.
-    async fn history(&self, src: &Repository, dir: &str) -> (Option<String>, Vec<CommitFacts>) {
+    async fn history(
+        &self,
+        src: &dyn RepositoryAccess,
+        dir: &str,
+    ) -> (Option<String>, Vec<CommitFacts>) {
         let commits = if self.checkout.is_some() {
             self.local_history(dir, 100).await
         } else {
@@ -1469,7 +1482,7 @@ impl RepoEnricher {
     #[allow(clippy::too_many_arguments)]
     async fn gear_fields(
         &self,
-        src: &Repository,
+        src: &dyn RepositoryAccess,
         dir: &str,
         slug: &str,
         self_crate: &str,
@@ -3094,7 +3107,8 @@ fn passport_paths<'a>(paths: &[&'a str]) -> Vec<&'a str> {
         .copied()
         .filter(|p| {
             let name = p.rsplit('/').next().unwrap_or(p);
-            (name == super::service_gdl::FILE || name == crate::kit_registry::port::kit_gdl::FILE)
+            (name == super::service_gdl::FILE
+                || name == studio_kit_ports::kit_registry::PASSPORT_FILE)
                 && !skip_path(p)
         })
         .collect();
@@ -3163,7 +3177,7 @@ fn passport_component(
         }
         (s.name, s.description, "service", payload)
     } else {
-        let k = crate::kit_registry::port::kit_gdl::read(body)?;
+        let k = studio_kit_ports::kit_registry::read_passport(body)?;
         let docs = docs_of(dir, &k.docs, paths);
         let manifest = k.manifest.as_deref().and_then(resolve).or_else(|| {
             let beside = if dir.is_empty() {

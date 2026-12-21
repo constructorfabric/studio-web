@@ -3,11 +3,12 @@
 //! ([`CatalogSink`]) and the store a gear asks for ([`store`]).
 //!
 //! The components catalogue and the product keep their records in the
-//! catalogue graph; each reads and writes only the node types it owns, and a
-//! gear other than the catalogue names its own with [`HeldNodeTypes`]. The
+//! catalogue graph; each reads and writes only the node types it owns, and
+//! names them with [`HeldNodeTypes`]. The
 //! stores behind the contract are the core's: graph-storage, and the
 //! catalogue kept as domain objects and moved there tenant by tenant
-//! (ADR-0066 §8a). The core answers [`store`] once, with
+//! (ADR-0066 §8a), which keeps the types and relations each gear registers
+//! ([`HeldNodeTypes`], [`HeldRelations`]). The core answers [`store`] once, with
 //! `inventory::submit! { CatalogStoresCore { store } }`; in a build that
 //! links no core it is a [`MemorySink`].
 //!
@@ -26,9 +27,9 @@ pub use sink::{CatalogNodeView, CatalogSink, GraphNodeType, MemorySink};
 /// `(type id, model entity, name, description)`.
 pub type ModelEntity = (&'static str, &'static str, &'static str, &'static str);
 
-/// Node types of the catalogue graph a gear other than the catalogue writes,
-/// registered by that gear (`inventory::submit!`, ADR-0079 §4): the
-/// catalogue writes every type no gear registers.
+/// Node types of the catalogue graph a gear writes, registered by that gear
+/// (`inventory::submit!`, ADR-0079 §4): a gear that registers none writes
+/// every type no gear registers.
 pub struct HeldNodeTypes {
     pub gear: &'static str,
     pub type_ids: &'static [&'static str],
@@ -38,6 +39,30 @@ pub struct HeldNodeTypes {
 }
 
 inventory::collect!(HeldNodeTypes);
+
+/// A relation between two catalogue node types, as the model keeps it:
+/// `(edge type id, model relation, source model type, target model type,
+/// verb)`.
+pub type ModelRelation = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+/// What the model keeps of a gear's node types beyond the types themselves
+/// ([`HeldNodeTypes`]): the relations between them, and which of their model
+/// types a domain search reads. Registered by the gear that writes them
+/// (`inventory::submit!`), so the core names none.
+pub struct HeldRelations {
+    pub gear: &'static str,
+    pub relations: &'static [ModelRelation],
+    /// Model types (the second element of a [`ModelEntity`]) a search reads.
+    pub searchable: &'static [&'static str],
+}
+
+inventory::collect!(HeldRelations);
 
 /// Which store a gear asks for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -248,7 +248,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
     .authenticated()
     .require_license_features::<License>([])
     .path_param("name", "Component name")
-    .query_param(crate::org_scope::PARAM, true, "The requesting organization")
+    .query_param(
+        crate::components_catalog::org_scope::PARAM,
+        true,
+        "The requesting organization",
+    )
     .json_request::<RegistryDecisionRequest>(openapi, "`publish` or `decline_publication`")
     .handler(decide_publication_request)
     .json_response_with_schema::<RegistryEntryDto>(openapi, StatusCode::OK, "The entry")

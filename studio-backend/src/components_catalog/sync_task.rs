@@ -63,6 +63,14 @@ impl TaskHandler for CatalogSyncTask {
     }
 
     async fn run(&self, ctx: &TaskContext) -> TaskOutcome {
+        // A read through a connection acts on the run's proof, the core's
+        // (`CatalogService::reach`).
+        super::service::as_run(ctx.reach.clone(), self.run_as(ctx)).await
+    }
+}
+
+impl CatalogSyncTask {
+    async fn run_as(&self, ctx: &TaskContext) -> TaskOutcome {
         let mut sources: SyncSources = match serde_json::from_value(ctx.payload.clone()) {
             Ok(sources) => sources,
             // Written by a different version of this route; a retry cannot make

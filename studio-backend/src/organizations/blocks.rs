@@ -26,7 +26,7 @@
 //!
 //! - a **tile**: a title, a figure, quieter lines and where its figures come
 //!   from, in the kit's own words ([`Words`](studio_kit_ports::overview::Words)) with the numbers as arguments
-//!   the portal formats ([`LineDto`]) -- so the portal draws any kit's tile
+//!   the portal formats ([`LineDto`](studio_kit_ports::overview::LineDto)) -- so the portal draws any kit's tile
 //!   without knowing the kit;
 //! - **needs**: what waits on the organization's leaders, worded the same way;
 //! - **signals** the core's own rules read: spend and stuck work per project
@@ -49,8 +49,8 @@ pub use super::status::Kits;
 // The block a kit registers, what it is given and what it answers are the
 // Overview port's (`studio_kit_ports::overview`); the core collects them here.
 pub use studio_kit_ports::overview::{
-    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, Level, LineDto, LinkDto,
-    OverviewBlock, Prepared, Signals, TileDto, english,
+    Activity, BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, Level, OverviewBlock,
+    Prepared, Signals, TileDto,
 };
 
 /// Every registered block of `level`, lowest `order` first, then by id.

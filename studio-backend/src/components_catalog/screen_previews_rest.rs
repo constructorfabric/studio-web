@@ -152,7 +152,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .json_request::<SaveScreenPreviewRequest>(openapi, "One screen's picture")
         .handler(save_screen_preview)
         .json_response_with_schema::<ScreenPreviewDto>(openapi, StatusCode::OK, "Kept")
@@ -177,7 +181,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
             true,
             "The component: a micro-frontend's npm name",
         )
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_screen_previews)
         .json_response_with_schema::<ScreenPreviewListDto>(openapi, StatusCode::OK, "The pictures")
         .error_400(openapi)

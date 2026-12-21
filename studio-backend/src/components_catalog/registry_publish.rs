@@ -84,6 +84,10 @@ pub enum PublishError {
     PlatformConnectionNotOwned {
         tenant: uuid::Uuid,
     },
+    /// The core does not vouch for the caller in the platform's root: only
+    /// a platform administrator writes into the platform's gear
+    /// repositories (`reach::reach_platform`, ADR-0079 Amendment 4).
+    PlatformAdminRequired,
     /// The directory holds no file to give.
     Empty {
         path: String,
@@ -125,6 +129,10 @@ impl std::fmt::Display for PublishError {
             Self::PlatformConnectionNotOwned { tenant } => write!(
                 f,
                 "the platform's gear repository names a connection of tenant {tenant}, not the platform's own; a platform administrator sets the platform's source again"
+            ),
+            Self::PlatformAdminRequired => write!(
+                f,
+                "only a platform administrator writes into the platform's gear repositories"
             ),
             Self::Empty { path } => write!(f, "`{path}` holds no file to give"),
             Self::TooLarge { files, bytes } => write!(
@@ -175,15 +183,15 @@ pub struct RepositoryFiles<'a>(pub &'a CatalogService);
 
 impl RepositoryFiles<'_> {
     fn reader(&self, occ: &OccurrenceRecord) -> anyhow::Result<super::repo_enrich::RepoEnricher> {
-        let connectors = self
+        let repositories = self
             .0
-            .connector_service()
+            .repositories()
             .ok_or_else(|| anyhow::anyhow!("no connector service is available to read the gear"))?;
         let tenant = occ
             .tenant
             .ok_or_else(|| anyhow::anyhow!("the occurrence names no tenant"))?;
         super::repo_enrich::RepoEnricher::new(
-            connectors,
+            repositories,
             tenant,
             occ.connection_id,
             occ.repo.clone(),
@@ -201,7 +209,8 @@ impl OccurrenceFiles for RepositoryFiles<'_> {
         ctx: &SecurityContext,
         occ: &OccurrenceRecord,
     ) -> anyhow::Result<Vec<(String, Option<i64>)>> {
-        self.reader(occ)?.file_listing(ctx).await
+        let reached = self.0.reach(ctx).await?;
+        self.reader(occ)?.file_listing(&reached).await
     }
 
     async fn read(
@@ -210,7 +219,8 @@ impl OccurrenceFiles for RepositoryFiles<'_> {
         occ: &OccurrenceRecord,
         paths: &[String],
     ) -> anyhow::Result<Vec<(String, Option<String>)>> {
-        self.reader(occ)?.read_texts(ctx, paths).await
+        let reached = self.0.reach(ctx).await?;
+        self.reader(occ)?.read_texts(&reached, paths).await
     }
 }
 
@@ -642,11 +652,12 @@ impl CatalogService {
         category: Option<&str>,
         named: Option<&str>,
     ) -> Result<(RepoSource, Option<String>, Vec<PublishTarget>), PublishFailure> {
-        let repositories = match self.connector_service() {
-            Some(connectors) => connectors
-                .gear_repositories(pctx, super::tiers::PLATFORM_TENANT)
-                .await
-                .unwrap_or_default(),
+        // The root's gear repositories, as the core reads them for the
+        // platform (`Repositories::platform_gear_repositories`): listing them
+        // needs no proof; reading one does (below).
+        let ports = self.repositories();
+        let repositories = match &ports {
+            Some(ports) => ports.platform_gear_repositories().await.unwrap_or_default(),
             None => Vec::new(),
         };
         if repositories.is_empty() {
@@ -688,21 +699,26 @@ impl CatalogService {
         // A gear repository read at its default branch takes the pull
         // request there too.
         let git_ref = if repo.git_ref.is_empty() {
-            match self.connector_service() {
-                Some(connectors) => match crate::connectors::sdk::Repository::open(
-                    &connectors,
-                    pctx,
-                    super::tiers::PLATFORM_TENANT,
-                    Some(repo.connection_id),
-                    crate::connectors::sdk::GEAR_REPOSITORY_PROVIDER,
-                    &repo.repo,
-                    None,
-                )
-                .await
-                {
-                    Ok(r) => r.default_branch().await.unwrap_or_default(),
-                    Err(_) => String::new(),
-                },
+            match &ports {
+                // Read in the root on the core's proof of it, a platform
+                // administrator's (`reach::reach_platform`).
+                Some(ports) => {
+                    let root = platform_reached(self, pctx).await?;
+                    match ports
+                        .open(
+                            &root,
+                            super::tiers::PLATFORM_TENANT,
+                            Some(repo.connection_id),
+                            studio_kit_ports::repositories::GEAR_REPOSITORY_PROVIDER,
+                            &repo.repo,
+                            None,
+                        )
+                        .await
+                    {
+                        Ok(r) => r.default_branch().await.unwrap_or_default(),
+                        Err(_) => String::new(),
+                    }
+                }
                 None => String::new(),
             }
         } else {
@@ -734,7 +750,7 @@ impl CatalogService {
     ) -> Result<(RegistryEntry, Vec<DecisionRecord>), PublishFailure> {
         let (entry, plan) = self.plan_publish(ctx, name, input, files).await?;
         let pctx = platform_ctx(ctx)?;
-        let platform = registry::vouched(&pctx, pctx.subject_tenant_id())?;
+        let platform = platform_reached(self, &pctx).await?;
         let written = contributions
             .contribute(
                 &platform,
@@ -766,6 +782,24 @@ impl CatalogService {
                 DecideFailure::Failed(e) => PublishFailure::Failed(e),
             })
     }
+}
+
+/// The core's proof of the platform's root for the caller acting there
+/// (`pctx`): a platform administrator's (`reach::reach_platform`, ADR-0079
+/// Amendment 4). Nobody else writes into the platform's gear repositories,
+/// so anybody else is refused, not failed.
+async fn platform_reached(
+    service: &CatalogService,
+    pctx: &SecurityContext,
+) -> Result<studio_kit_ports::reach::Reached, PublishFailure> {
+    service.reach(pctx).await.map_err(|e| {
+        match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
+            Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
+                PublishFailure::Refused(PublishError::PlatformAdminRequired)
+            }
+            _ => PublishFailure::Failed(e),
+        }
+    })
 }
 
 /// The caller acting in the platform's (root) tenant, where its gear

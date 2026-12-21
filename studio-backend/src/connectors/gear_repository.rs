@@ -32,7 +32,7 @@ use super::github::GitHubDriver;
 use super::url_guard::HostRule;
 
 /// The provider key a gear repository connection is stored under.
-pub const PROVIDER: &str = "gear-repository";
+pub const PROVIDER: &str = studio_kit_ports::repositories::GEAR_REPOSITORY_PROVIDER;
 /// The option naming the ref to read.
 pub const OPTION_REF: &str = "ref";
 /// The option naming the repository for the engine (its root's directory).

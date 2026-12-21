@@ -196,6 +196,20 @@ pub trait TenantReach: Send + Sync + 'static {
     /// tenant answers [`RunReach::home`]; a run nobody asked for reaches
     /// nothing else.
     async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached>;
+
+    /// The platform's root tenant ([`crate::connectors::PLATFORM_ROOT_TENANT`])
+    /// for a platform administrator (the core's studio-user answers who is
+    /// one, [`crate::org::OrgAuthority::may_administer_platform`]): the same
+    /// subject acting there, wherever its token's home is. What a kit's gear
+    /// acts in for the platform's own records and connections -- the
+    /// platform's catalogue, a contribution into the platform's gear
+    /// repositories (ADR-0042 §4). Nobody else reaches the root this way: an
+    /// organization's member, or a role a kit keeps, does not. Provided as
+    /// refused, so a check written before it still builds and admits nobody.
+    async fn reach_platform(&self, ctx: &SecurityContext) -> Result<Reached, NotReached> {
+        let _ = ctx;
+        Err(NotReached::Refused(crate::connectors::PLATFORM_ROOT_TENANT))
+    }
 }
 
 /// The core's check, as `hub` has it.
@@ -221,6 +235,11 @@ pub async fn reach_organization_of(
     scope: Uuid,
 ) -> Result<Reached, NotReached> {
     check(hub)?.reach_organization_of(ctx, scope).await
+}
+
+/// [`TenantReach::reach_platform`] over `hub`.
+pub async fn reach_platform(hub: &ClientHub, ctx: &SecurityContext) -> Result<Reached, NotReached> {
+    check(hub)?.reach_platform(ctx).await
 }
 
 /// [`TenantReach::reach_for_run`] over `hub`.

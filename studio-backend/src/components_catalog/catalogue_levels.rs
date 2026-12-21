@@ -829,16 +829,19 @@ impl CatalogService {
                 "the source `{repo}` `{name}` was read from"
             ))));
         };
-        let read_ctx = match tier {
-            Some(tiers::PLATFORM) => self.platform_ctx(ctx).unwrap_or_else(|| ctx.clone()),
-            Some(tiers::PROJECT) => pctx.cloned().unwrap_or_else(|| ctx.clone()),
-            _ => ctx.clone(),
-        };
-        let connectors = self
-            .connector_service()
+        // Read on the core's proof (ADR-0079 Amendment 3), the connection
+        // found from the source's tenant: a project's source in the project,
+        // the organization's and the platform's (which every organization
+        // reads, ADR-0042 §1) in the organization.
+        let repositories = self
+            .repositories()
             .ok_or_else(|| anyhow!("no connector service is available to read a document"))?;
+        let reached = match (tier, pctx) {
+            (Some(tiers::PROJECT), Some(pctx)) => self.reach(pctx).await?,
+            _ => self.reach(ctx).await?,
+        };
         let reader = super::repo_enrich::RepoEnricher::new(
-            connectors,
+            repositories,
             source.tenant,
             source.connection_id,
             source.repo.clone(),
@@ -846,7 +849,7 @@ impl CatalogService {
             super::repo_enrich::RepoMode::parse(&source.mode),
         )
         .ok_or_else(|| anyhow!("invalid source"))?;
-        let read = reader.read_texts(&read_ctx, &[path.to_owned()]).await?;
+        let read = reader.read_texts(&reached, &[path.to_owned()]).await?;
         let Some(Some(mut text)) = read.into_iter().next().map(|(_, t)| t) else {
             return Ok(Err(LevelError::NotFound(format!(
                 "`{path}` in {repo}@{}",

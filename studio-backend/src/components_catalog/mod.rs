@@ -16,6 +16,7 @@ pub(crate) mod field_schema;
 mod frontx_gdl;
 mod history;
 mod memo;
+mod model_types; // its node types and relations, as the model keeps them
 /// The Decisions block of an organization's Overview (ADR-0079 §4).
 pub mod overview_block;
 // What this gear registers, contributed to the offline GTS inventory
@@ -79,6 +80,7 @@ fn refresh_registry_after_push(
     })
 }
 
+mod org_scope; // `?organization_id=`, on the core's check
 mod ownership;
 pub mod port;
 mod project_components; // a project's components, derived when its repositories sync
@@ -105,15 +107,18 @@ pub(crate) mod service_gdl;
 mod services;
 mod sync_task;
 mod taxonomy;
+#[cfg(test)]
+mod test_reach; // the core's reachability check, faked
 mod tiers;
 pub(crate) mod values;
 
-/// Every type this gear declares in the model, for the kits' claims test:
-/// the catalogue's and its publication requests.
+/// The types this gear declares in the model itself, for the kits' claims
+/// test: its publication requests and its derived view. The catalogue's own
+/// node types are the catalogue graph's to declare
+/// (`catalog_graph::needs_of`), which a test adds.
 #[cfg(test)]
-pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
-    let mut out = crate::catalog_graph::needs_of("studio-components-catalog");
-    out.push(registry_curation::request_need());
+pub(crate) fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+    let mut out = vec![registry_curation::request_need()];
     out.extend(project_components::VIEW.needs());
     out
 }
@@ -213,8 +218,8 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         );
         // The one connector service, resolved when a sync needs it: without a
         // GitHub connector the catalogue is crates.io only.
-        let connectors = Some(crate::connectors::sdk::Connectors::new(ctx.client_hub()));
-        let service = Arc::new(CatalogService::new(sink, keyword, connectors));
+        let connections = Some(service::Connections::new(ctx.client_hub()));
+        let service = Arc::new(CatalogService::new(sink, keyword, connections));
 
         // A sync is a `catalog.sync` run on studio-tasks — durable,
         // cancellable, retried with backoff. Registered here because the
@@ -269,9 +274,7 @@ impl RestApiCapability for StudioComponentsCatalogGear {
             .client_hub()
             .get::<dyn account_management_sdk::AccountManagementClient>()
         {
-            org_access = Some(crate::org_scope::OrgAccess(Arc::new(
-                crate::studio_session::sdk::TenantMembership::new(Arc::clone(&am)),
-            )));
+            org_access = Some(org_scope::OrgAccess(ctx.client_hub()));
             service.set_account_management(am);
         }
 
@@ -307,11 +310,10 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         let router = studio_kit_ports::gears::with_gear_roots(router, &ctx.client_hub());
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
-        let router = crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-components-catalog",
-        );
+        let claims = ctx
+            .client_hub()
+            .get::<dyn studio_kit_ports::claims::RouteClaims>()?;
+        let router = claims.with_claimed_routes(router, "studio-components-catalog");
         // Without it, a request that names an organization is refused rather
         // than served from the caller's home tenant.
         Ok(studio_kit_ports::gate::gate_api(match org_access {

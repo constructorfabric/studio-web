@@ -100,6 +100,18 @@ impl TaskHandler for RegistryTask {
     }
 
     async fn run(&self, ctx: &TaskContext) -> TaskOutcome {
+        // A read through a connection acts on the run's proof, the core's
+        // (`CatalogService::reach`).
+        super::service::as_run(ctx.reach.clone(), self.run_as(ctx)).await
+    }
+
+    fn max_attempts(&self) -> i16 {
+        2
+    }
+}
+
+impl RegistryTask {
+    async fn run_as(&self, ctx: &TaskContext) -> TaskOutcome {
         let p: RegistryPayload = match serde_json::from_value(ctx.payload.clone()) {
             Ok(p) => p,
             Err(e) => {
@@ -150,10 +162,6 @@ impl TaskHandler for RegistryTask {
             // transient; the attempt cap ends the rest.
             Err(e) => TaskOutcome::Retry(format!("{e:#}")),
         }
-    }
-
-    fn max_attempts(&self) -> i16 {
-        2
     }
 }
 

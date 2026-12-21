@@ -247,7 +247,7 @@ fn admin_refusal() -> CanonicalError {
 pub(super) async fn project_ctx(
     catalog: &Catalog,
     ctx: &SecurityContext,
-    access: Option<&crate::org_scope::OrgAccess>,
+    access: Option<&crate::components_catalog::org_scope::OrgAccess>,
     raw: &str,
 ) -> ApiResult<SecurityContext> {
     let project = Uuid::parse_str(raw.trim()).map_err(|_| {
@@ -267,7 +267,7 @@ pub(super) async fn project_ctx(
         return Err(not_found());
     }
     match access {
-        Some(access) => crate::org_scope::resolve(access.0.as_ref(), ctx, Some(project))
+        Some(access) => crate::components_catalog::org_scope::resolve(access, ctx, Some(project))
             .await
             .map_err(|_| not_found()),
         // A deployment that resolves no organizations has one caller's tree.
@@ -371,7 +371,7 @@ pub(super) async fn update_pins(
 pub(super) async fn sync_project_catalogue(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Query(q): Query<OptionalProject>,
 ) -> ApiResult<(StatusCode, JsonBody<CatalogSyncEnqueued>)> {
     let raw = q.project_id.unwrap_or_default();
@@ -393,7 +393,7 @@ pub(super) async fn sync_project_catalogue(
 pub(super) async fn list_publications(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Query(q): Query<OptionalProject>,
 ) -> ApiResult<JsonBody<CataloguePublicationsDto>> {
     let project = match q.project_id.as_deref().filter(|p| !p.trim().is_empty()) {
@@ -428,7 +428,7 @@ pub(super) async fn list_publications(
 pub(super) async fn request_publication(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Query(q): Query<OptionalProject>,
     Json(body): Json<CatalogueRequestPublicationRequest>,
 ) -> ApiResult<(StatusCode, JsonBody<CataloguePublicationDto>)> {
@@ -491,7 +491,7 @@ pub(super) async fn decide_publication(
 pub(super) async fn component_doc(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Path(name): Path<String>,
     Query(q): Query<OptionalProject>,
 ) -> ApiResult<JsonBody<CatalogueComponentDocDto>> {
@@ -537,7 +537,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_pins)
         .json_response_with_schema::<CataloguePlatformPinsDto>(openapi, StatusCode::OK, "The pins")
         .error_401(openapi)
@@ -555,7 +559,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .json_request::<CatalogueSetPinsRequest>(openapi, "The pins")
         .handler(update_pins)
         .json_response_with_schema::<CataloguePlatformPinsDto>(openapi, StatusCode::OK, "The pins")
@@ -577,7 +585,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .query_param("project_id", true, "The project")
         .handler(sync_project_catalogue)
         .json_response_with_schema::<CatalogSyncEnqueued>(
@@ -600,7 +612,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .query_param("project_id", false, "One project's")
         .query_param("state", false, "`requested`, `approved` or `declined`")
         .handler(list_publications)
@@ -627,7 +643,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .query_param("project_id", true, "The project proposing it")
         .json_request::<CatalogueRequestPublicationRequest>(openapi, "What to publish")
         .handler(request_publication)
@@ -655,7 +675,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
             .tag("StudioComponentsCatalog")
             .authenticated()
             .require_license_features::<License>([])
-            .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+            .query_param(
+                crate::components_catalog::org_scope::PARAM,
+                false,
+                crate::components_catalog::org_scope::PARAM_DOC,
+            )
             .path_param("id", "The publication")
             .json_request::<CataloguePublicationDecisionRequest>(openapi, "`approve` or `decline`")
             .handler(decide_publication)
@@ -681,7 +705,11 @@ pub(super) fn register(router: Router, openapi: &dyn OpenApiRegistry) -> Router 
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .path_param("name", "Component name")
         .query_param("path", true, "The document, from the repository root")
         .query_param("project_id", false, "The project, for its own component")

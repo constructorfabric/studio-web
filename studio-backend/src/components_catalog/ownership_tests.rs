@@ -71,15 +71,21 @@ fn board(tenant: Uuid, connection: Option<u128>, number: u32) -> RoadmapSource {
 }
 
 /// Connections by id, with the tenant holding each; `None` reads the
-/// default one, held where the second field says.
-struct Held<'a>(&'a HashMap<Uuid, Uuid>, Option<Uuid>);
+/// default one, held where the second field says. Owned by the
+/// organization when its holder is within it (the core's rule, which
+/// `Repositories::ensure_owned` answers), or when it cannot be found.
+struct Held<'a>(&'a HashMap<Uuid, Uuid>, Option<Uuid>, Uuid, &'a Table);
 
 #[async_trait::async_trait]
-impl Holders for Held<'_> {
-    async fn holder_of(&self, _tenant: Uuid, connection_id: Option<Uuid>) -> Option<Uuid> {
-        match connection_id {
+impl Owns for Held<'_> {
+    async fn owns(&self, _tenant: Uuid, connection_id: Option<Uuid>) -> bool {
+        let holder = match connection_id {
             Some(id) => self.0.get(&id).copied(),
             None => self.1,
+        };
+        match holder {
+            Some(holder) => within(self.2, holder, self.3).await,
+            None => true,
         }
     }
 }
@@ -93,10 +99,7 @@ async fn the_catalogue_asks_the_connectors_rule() {
     assert!(within(ORG, P1, p).await);
     assert!(!within(ORG, ROOT, p).await);
     assert!(within(ROOT, ROOT, p).await);
-    assert_eq!(
-        ROOT,
-        crate::connectors::sdk::ownership::PLATFORM_ROOT_TENANT
-    );
+    assert_eq!(ROOT, studio_kit_ports::connectors::PLATFORM_ROOT_TENANT);
 }
 
 /// A project without a catalogue of its own lists the root's connections as
@@ -195,7 +198,13 @@ async fn an_organizations_sync_reads_only_through_its_own_connections() {
         roadmaps: vec![board(ORG, Some(0xc0), 1), board(ORG, Some(0xc1), 2)],
         ..SyncSources::default()
     };
-    let refused = retain_owned_sources(ORG, &mut sources, &Held(&held, Some(ROOT)), &tree).await;
+    let refused = retain_owned_sources(
+        ORG,
+        &mut sources,
+        &Held(&held, Some(ROOT), ORG, &tree),
+        &tree,
+    )
+    .await;
     assert_eq!(
         refused,
         ["root/named", "root/inherited", "root/default", "acme/2"]
@@ -210,7 +219,13 @@ async fn an_organizations_sync_reads_only_through_its_own_connections() {
         repos: vec![source(ORG, None, "acme/default")],
         ..SyncSources::default()
     };
-    let refused = retain_owned_sources(ORG, &mut sources, &Held(&held, Some(ORG)), &tree).await;
+    let refused = retain_owned_sources(
+        ORG,
+        &mut sources,
+        &Held(&held, Some(ORG), ORG, &tree),
+        &tree,
+    )
+    .await;
     assert!(refused.is_empty());
     assert_eq!(sources.repos.len(), 1);
 }
@@ -229,7 +244,13 @@ async fn the_platforms_sync_still_reads_with_the_roots_connections() {
         roadmaps: vec![board(ROOT, Some(0xc1), 7)],
         ..SyncSources::default()
     };
-    let refused = retain_owned_sources(ROOT, &mut sources, &Held(&held, Some(ROOT)), &tree).await;
+    let refused = retain_owned_sources(
+        ROOT,
+        &mut sources,
+        &Held(&held, Some(ROOT), ROOT, &tree),
+        &tree,
+    )
+    .await;
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(sources.repos.len(), 2);
     assert_eq!(sources.roadmaps.len(), 1);

@@ -32,129 +32,9 @@ use uuid::Uuid;
 use crate::domain_model::port::{DomainObjects, OwnedObject, TypeNeed};
 use studio_kit_ports::catalog_graph::gts::{self as cgts, GtsEdge, GtsNode};
 use studio_kit_ports::catalog_graph::{
-    CatalogNodeView, CatalogSink, GraphNodeType, HeldNodeTypes, ModelEntity,
+    CatalogNodeView, CatalogSink, GraphNodeType, HeldNodeTypes, HeldRelations, ModelEntity,
+    ModelRelation,
 };
-
-/// Each catalogue node type the catalogue itself writes, the model type it
-/// becomes, and how it is named. A kit's gear that writes node types of its
-/// own names them in its [`HeldNodeTypes`] ([`types`] has both).
-const TYPES: [ModelEntity; 15] = [
-    (
-        cgts::GEAR_TYPE,
-        "gear",
-        "Gear",
-        "A gear: a published crate or one found in a repository.",
-    ),
-    (
-        cgts::CRATE_VERSION_TYPE,
-        "gear-version",
-        "Gear Version",
-        "One published version of a gear.",
-    ),
-    (
-        cgts::GEAR_PROFILE_TYPE,
-        "gear-profile",
-        "Gear Profile",
-        "What an organization says about a gear, kept apart from its source.",
-    ),
-    (
-        cgts::KIT_TYPE,
-        "catalog-kit",
-        "Catalog Kit",
-        "A set of files a project installs into its repositories.",
-    ),
-    (
-        cgts::FRONTX_TYPE,
-        "frontx-package",
-        "FrontX Package",
-        "A FrontX micro-frontend package.",
-    ),
-    (
-        cgts::SERVICE_TYPE,
-        "catalog-service",
-        "Catalog Service",
-        "A service image and its service.gdl declaration, distinct from a gear crate.",
-    ),
-    (
-        cgts::FIELD_SCHEMA_TYPE,
-        "component-field-schema",
-        "Component Field Schema",
-        "Which fields a page shows for one component type, and where each is read.",
-    ),
-    (
-        cgts::COMPONENT_SNAPSHOT_TYPE,
-        "component-snapshot",
-        "Component Snapshot",
-        "What one component's fields said on one day.",
-    ),
-    (
-        cgts::ROADMAP_ITEM_TYPE,
-        "roadmap-item",
-        "Roadmap Item",
-        "A gear on a roadmap board, planned whether or not it exists yet.",
-    ),
-    (
-        cgts::SOURCE_TYPE,
-        "catalog-source",
-        "Catalog Source",
-        "A repository an organization's catalogue reads, its ref and mode.",
-    ),
-    (
-        cgts::REGISTRY_ENTRY_TYPE,
-        "registry-entry",
-        "Registry Entry",
-        "A component of an organization's registry and where it is in its lifecycle.",
-    ),
-    (
-        cgts::OCCURRENCE_TYPE,
-        "registry-occurrence",
-        "Registry Occurrence",
-        "Where a registry entry was found: project, repository, ref, path.",
-    ),
-    (
-        cgts::REGISTRY_READ_TYPE,
-        "registry-read",
-        "Registry Read",
-        "One repository the registry walk read, and what it found unchanged.",
-    ),
-    (
-        cgts::REGISTRY_SETTINGS_TYPE,
-        "registry-settings",
-        "Registry Settings",
-        "An organization's registry settings: the projects its walk skips.",
-    ),
-    (
-        cgts::REGISTRY_DECISION_TYPE,
-        "registry-decision",
-        "Registry Decision",
-        "A decision a person made about a registry entry, and why.",
-    ),
-];
-
-/// Each catalogue relation: its type, the model relation, source, target, verb.
-const RELATIONS: [(&str, &str, &str, &str, &str); 3] = [
-    (
-        cgts::REL_HAS_VERSION,
-        "has_version",
-        "gear",
-        "gear-version",
-        "has",
-    ),
-    (
-        cgts::REL_FOUND_IN,
-        "found_in",
-        "registry-entry",
-        "registry-occurrence",
-        "found in",
-    ),
-    (
-        cgts::REL_DECIDED,
-        "decided",
-        "registry-entry",
-        "registry-decision",
-        "decided",
-    ),
-];
 
 /// The catalogue's own id of a node, kept on its object.
 const CATALOG_ID: &str = "catalog_id";
@@ -173,22 +53,38 @@ fn object_id(instance_id: &str) -> String {
     format!("cat-{instance_id}")
 }
 
-/// Every catalogue node type and its model type: the catalogue's own, then
-/// those the running kits' gears register.
+/// Every catalogue node type and its model type, as the running kits' gears
+/// register them ([`HeldNodeTypes`]): the core names none.
 fn types() -> Vec<&'static ModelEntity> {
-    TYPES
-        .iter()
-        .chain(
-            inventory::iter::<HeldNodeTypes>
-                .into_iter()
-                .filter(|h| crate::composition::contributes(h.gear))
-                .flat_map(|h| h.entities.iter()),
-        )
+    inventory::iter::<HeldNodeTypes>
+        .into_iter()
+        .filter(|h| crate::composition::contributes(h.gear))
+        .flat_map(|h| h.entities.iter())
         .collect()
 }
 
+/// Every relation between catalogue node types, and the model types a
+/// search reads, as the running kits' gears register them
+/// ([`HeldRelations`]).
+fn relations() -> impl Iterator<Item = &'static HeldRelations> {
+    inventory::iter::<HeldRelations>
+        .into_iter()
+        .filter(|h| crate::composition::contributes(h.gear))
+}
+
+fn relation_of(edge_type: &str) -> Option<&'static ModelRelation> {
+    relations()
+        .flat_map(|h| h.relations.iter())
+        .find(|r| r.0 == edge_type)
+}
+
+fn searchable(entity: &str) -> bool {
+    relations().any(|h| h.searchable.contains(&entity))
+}
+
 /// Whether `gear` writes nodes of `type_id`: a gear that registered its
-/// types those, the catalogue the rest. Only those are moved and held by it.
+/// types those, a gear that registered none the rest. Only those are moved
+/// and held by it.
 fn owns_type(gear: &str, type_id: &str) -> bool {
     let mut held = inventory::iter::<HeldNodeTypes>.into_iter();
     match inventory::iter::<HeldNodeTypes>
@@ -222,21 +118,13 @@ pub(crate) fn needs_of(gear: &str) -> Vec<TypeNeed> {
                 ("day".to_owned(), "integer?".to_owned(), String::new()),
                 ("component".to_owned(), "string?".to_owned(), String::new()),
             ],
-            relations: RELATIONS
-                .iter()
+            relations: relations()
+                .flat_map(|h| h.relations.iter())
                 .filter(|r| r.2 == *entity)
                 .map(|r| (r.1.to_owned(), r.3.to_owned(), r.4.to_owned()))
                 .collect(),
             held_by: owns_type(gear, type_id).then(|| gear.to_owned()),
-            searchable: matches!(
-                *entity,
-                "gear"
-                    | "catalog-kit"
-                    | "frontx-package"
-                    | "catalog-service"
-                    | "registry-entry"
-                    | "roadmap-item"
-            ),
+            searchable: searchable(entity),
         })
         .collect()
 }
@@ -297,8 +185,9 @@ impl ModelSink {
         port
     }
 
-    /// Whether this gear writes nodes of `type_id`: the product its two,
-    /// the catalogue the rest. Only those are moved and held by it.
+    /// Whether this gear writes nodes of `type_id`: those it registered
+    /// ([`HeldNodeTypes`]), or, for a gear that registered none, the rest.
+    /// Only those are moved and held by it.
     fn owns(&self, type_id: &str) -> bool {
         owns_type(&self.gear, type_id)
     }
@@ -646,7 +535,7 @@ impl CatalogSink for ModelSink {
         let links: Vec<(String, String, String, String)> = edges
             .iter()
             .filter_map(|e| {
-                let r = RELATIONS.iter().find(|r| r.0 == e.type_id)?;
+                let r = relation_of(e.type_id)?;
                 Some((
                     r.2.to_owned(),
                     r.1.to_owned(),

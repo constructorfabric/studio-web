@@ -368,27 +368,20 @@ async fn the_platforms_sources_are_read_in_the_platforms_tenant_only() {
 
 // ── who may run the platform's catalogue ─────────────────────────────────────
 
+/// studio-user's authority, saying whether the caller is a platform
+/// administrator.
 struct Reader(bool);
 
 #[async_trait::async_trait]
-impl crate::user_profile::OrganizationReader for Reader {
-    async fn organizations_of(&self, _subject: &str) -> anyhow::Result<Vec<Uuid>> {
-        Ok(vec![ORG])
+impl studio_kit_ports::org::OrgAuthority for Reader {
+    async fn may_administer(&self, _: &SecurityContext, _: Uuid, _: &str) -> bool {
+        false
     }
-    async fn grant_keys_of(&self, subject: &str) -> anyhow::Result<Vec<String>> {
-        Ok(vec![subject.to_owned()])
+    async fn may_dispose(&self, _: &SecurityContext, _: Uuid) -> bool {
+        false
     }
-    async fn is_platform_admin(&self, _subject: &str) -> anyhow::Result<bool> {
-        Ok(self.0)
-    }
-    async fn memberships_of_subject(
-        &self,
-        _subject: &str,
-    ) -> anyhow::Result<Vec<crate::user_profile::SubjectMembership>> {
-        Ok(Vec::new())
-    }
-    fn membership_generation(&self) -> u64 {
-        0
+    async fn may_administer_platform(&self, _: &SecurityContext) -> bool {
+        self.0
     }
 }
 

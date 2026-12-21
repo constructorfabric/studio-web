@@ -130,7 +130,11 @@ impl GearWrites for FakeContributions {
 }
 
 fn service() -> CatalogService {
-    CatalogService::new(Arc::new(MemorySink::tenant_scoped()), "k".to_string(), None)
+    let svc = CatalogService::new(Arc::new(MemorySink::tenant_scoped()), "k".to_string(), None);
+    // The core's check, admitting every tenant: who may write is the
+    // routes' check, tested beside them.
+    svc.set_hub(crate::components_catalog::test_reach::everywhere());
+    svc
 }
 
 fn by() -> Decider {

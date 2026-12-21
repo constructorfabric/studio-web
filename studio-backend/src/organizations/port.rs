@@ -42,9 +42,6 @@ impl ProjectsOf for TenantTreeProjects {
     }
 }
 
-/// The Overview port (ADR-0079 §4): what a kit's gear registers to put a
-/// block on an organization's Overview, and what it is given to compute it.
-pub use super::blocks::*;
 /// Which parts of a project's status and delivery path a kit owns (ADR-0079
 /// §4): what a kit's gear registers so the core names no kit.
 pub use super::kit_parts::{path_on, stage as path_stage};

@@ -578,6 +578,37 @@ server's clones; so the kit never acts in the root, and its warm-up no longer bu
 service context there. `repositories::is_source_id` and
 `assembly::{SERVICE_PROVIDER, SERVICE_STRATEGY_OPTION}` moved from the core's connector.
 
+**Implemented for studio-components-catalog** (2026-12-21), in ports 0.3.0. The
+catalogue reads and writes repositories through the repository port, finds connections
+through `ConnectionCatalog` and opens a roadmap's host through `SourceHosts`, each on
+the core's proof: on a route, the tenant the work acts in reached as the caller (a
+project's token is read from the project, the organization's and the platform's from the
+organization); in one of its runs, the run's `RunReach` (`reach_for_run` for another
+tenant, the run's own tenant for a run nobody asked for). Which connections an
+organization's walk may read is the port's `Repositories::ensure_owned` on that proof,
+with the pure rule `connectors::{Tree, within}` moved into the port. Its writes
+(Declare, Extract, a gear repository's scaffold) take the core's proof of the tenant
+they act in in place of a proof the gear made itself. The node types and relations it
+writes to the model are its own `inventory` contribution (`HeldNodeTypes`,
+`catalog_graph::HeldRelations`), so the core's model store names no catalogue type. A
+kit's passport (`kit.gdl`), a gear's claims and the MCP tools by gear come through
+`kit_registry`, answered by the core once (`KitRegistryCore`). Its organization scope
+(`?organization_id=`) is its own copy over `reach::reach`; whether a caller is a platform
+administrator is `org::OrgAuthority::may_administer_platform`.
+
+**Publishing into the platform** is the one write that acts in the platform's root.
+An organization's member does not reach the root, so `reach::reach` refuses it; the
+core gives one narrow rule, `TenantReach::reach_platform` (provided, refusing by
+default): the root's proof for a platform administrator
+(`OrgAuthority::may_administer_platform`), for nobody else. Which gear repositories the
+platform holds is still read with no proof (`Repositories::platform_gear_repositories`,
+as studio-product reads its corpus); reading one and writing into it take the root's
+proof. A role a kit keeps -- the catalogue's named curators, kept in the root's
+settings record -- is not one the core can check, so it does not open the root: a
+curator who is not a platform administrator still reads and declines the platform's
+queue, but publishing into the platform's gear repositories takes a platform
+administrator.
+
 **Pending:** the catalogue gear's move.
 
 ## Consequences

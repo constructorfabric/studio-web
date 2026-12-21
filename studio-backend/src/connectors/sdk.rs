@@ -17,11 +17,8 @@ use std::sync::Arc;
 
 use toolkit::client_hub::ClientHub;
 
-pub use super::driver::{
-    ConnectionAuth, ConnectorDriver, NotifyMessage, RemoteCommit, RemoteFile, RemoteFileList,
-};
-pub use super::gear_repository::PROVIDER as GEAR_REPOSITORY_PROVIDER;
-pub use super::repository::{Repository, create_repository};
+pub use super::driver::NotifyMessage;
+pub use super::repository::Repository;
 pub use super::service::{ConnectorService, check_owned, connection_by_id, holder_of_row};
 /// A working copy on disk: shallow clone, fast-forward, walk. Credentials go
 /// to `git` through a helper, never the URL or argv. The ports'

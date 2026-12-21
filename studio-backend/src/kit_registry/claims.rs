@@ -426,18 +426,9 @@ pub fn builtin_manifests() -> Vec<KitManifest> {
         .collect()
 }
 
-/// What one built-in kit claims of one gear: the kit, and the gear's types,
-/// MCP tools and write routes it stands for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GearClaims {
-    /// The kit's slug.
-    pub kit: String,
-    /// The kit's name, as the library shows it.
-    pub kit_name: String,
-    pub types: Vec<String>,
-    pub mcp_tools: Vec<String>,
-    pub routes: Vec<String>,
-}
+/// What one built-in kit claims of one gear: the kit-registry port's
+/// (`studio_kit_ports::kit_registry`), which a kit's gear reads it through.
+pub use studio_kit_ports::kit_registry::GearClaims;
 
 /// Every built-in kit's claims on `gear` (case-blind), in the catalogue's
 /// order: what a component's page lists as the kits that stand for it.

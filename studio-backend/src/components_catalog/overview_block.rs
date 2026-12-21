@@ -10,7 +10,7 @@ use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 
 use super::port::Registry;
-use crate::organizations::port::{
+use studio_kit_ports::overview::{
     BlockAnswer, BlockAt, BlockNeedDto, BlockScope, BlockSource, Level, LineDto, LinkDto,
     OverviewBlock, Prepared, english,
 };

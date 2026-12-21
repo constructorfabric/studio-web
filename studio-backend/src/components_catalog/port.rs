@@ -355,9 +355,12 @@ impl Registry for CatalogRegistry {
         if org == ctx.subject_tenant_id() {
             return self.service.registry_entries(ctx).await;
         }
-        let acting = crate::org_scope::acting_in(ctx, org)
+        // Another organization, on the core's proof that the caller reaches
+        // it (ADR-0079 Amendment 3).
+        let reached = studio_kit_ports::reach::reach(&self.hub, ctx, org)
+            .await
             .map_err(|e| anyhow::anyhow!("acting in organization {org}: {e}"))?;
-        self.service.registry_entries(&acting).await
+        self.service.registry_entries(reached.acting()).await
     }
 
     async fn queue_refresh(

@@ -25,7 +25,7 @@ use super::reference::ComponentReferenceListDto;
 use super::roadmap::{RoadmapFields, RoadmapSource};
 use super::service::{CatalogService, RepoSource, SyncSources};
 use super::sync_task::TASK_TYPE;
-use crate::org_scope::OrgCtx;
+use crate::components_catalog::org_scope::OrgCtx;
 /// The Gearbox engine, as the kit that runs it answers it (a contract between
 /// kits, `studio_kit_ports::gears`).
 type Gearbox = dyn studio_kit_ports::gears::GearEngine;
@@ -609,7 +609,7 @@ impl From<&studio_kit_ports::derived::ViewState> for ProjectComponentsViewDto {
 async fn readable_project(
     catalog: &Catalog,
     ctx: &SecurityContext,
-    access: Option<&crate::org_scope::OrgAccess>,
+    access: Option<&crate::components_catalog::org_scope::OrgAccess>,
     raw: &str,
 ) -> ApiResult<Uuid> {
     catalogue_levels_routes::project_ctx(catalog, ctx, access, raw).await?;
@@ -652,7 +652,7 @@ fn view_failed(e: anyhow::Error) -> CanonicalError {
 async fn list_project_components(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Query(query): Query<ProjectScopeQuery>,
 ) -> ApiResult<JsonBody<ProjectComponentListDto>> {
     let project = readable_project(
@@ -741,7 +741,7 @@ async fn list_project_components(
 async fn refresh_project_components(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Query(query): Query<ProjectScopeQuery>,
 ) -> ApiResult<(StatusCode, JsonBody<CatalogSyncEnqueued>)> {
     let project = readable_project(
@@ -775,7 +775,7 @@ async fn refresh_project_components(
 async fn list_gears(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Query(scope): Query<catalogue_levels_routes::OptionalProject>,
 ) -> ApiResult<JsonBody<CatalogNodeListResponse>> {
     // A project's catalogue is the organization's and its own (ADR-0061);
@@ -1742,7 +1742,7 @@ async fn component_reference(
 async fn list_profiles(
     OrgCtx(ctx): OrgCtx,
     Extension(catalog): Extension<Catalog>,
-    access: Option<Extension<crate::org_scope::OrgAccess>>,
+    access: Option<Extension<crate::components_catalog::org_scope::OrgAccess>>,
     Query(scope): Query<catalogue_levels_routes::OptionalProject>,
 ) -> ApiResult<JsonBody<CatalogNodeListResponse>> {
     let mut nodes = catalog
@@ -2847,17 +2847,15 @@ pub struct ReplacePlatformSourcesRequest {
 }
 
 /// May the caller run the platform's catalogue? Only a platform
-/// administrator, as studio-user answers it; without studio-user nobody can
+/// administrator, as studio-user answers it
+/// (`OrgAuthority::may_administer_platform`); without studio-user nobody can
 /// be shown to be one, so nobody is.
 pub(crate) async fn may_run_platform(
-    reader: Option<&dyn crate::user_profile::OrganizationReader>,
+    authority: Option<&dyn studio_kit_ports::org::OrgAuthority>,
     ctx: &SecurityContext,
 ) -> bool {
-    match reader {
-        Some(reader) => reader
-            .is_platform_admin(&ctx.subject_id().to_string())
-            .await
-            .unwrap_or(false),
+    match authority {
+        Some(authority) => authority.may_administer_platform(ctx).await,
         None => false,
     }
 }
@@ -2869,19 +2867,10 @@ fn platform_refusal() -> CanonicalError {
 }
 
 impl Catalog {
-    /// studio-user's reader, resolved per request like every other port.
-    fn organizations(&self) -> Option<Arc<dyn crate::user_profile::OrganizationReader>> {
-        self.hub
-            .get_scoped::<dyn crate::user_profile::OrganizationReader>(&ClientScope::gts_id(
-                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
-            ))
-            .ok()
-    }
-
     /// The caller acting in the platform's tenant, once shown to be a
     /// platform administrator; 403 otherwise.
     async fn as_platform(&self, ctx: &SecurityContext) -> ApiResult<SecurityContext> {
-        if !may_run_platform(self.organizations().as_deref(), ctx).await {
+        if !may_run_platform(self.authority().as_deref(), ctx).await {
             return Err(platform_refusal());
         }
         super::registry::in_tenant(ctx, super::tiers::PLATFORM_TENANT).map_err(internal)
@@ -3235,7 +3224,7 @@ impl Catalog {
     /// A platform administrator, or one of the platform's gear curators
     /// (`platform-gear-curator`, `registry_curation.rs`).
     pub(super) async fn may_curate(&self, ctx: &SecurityContext) -> bool {
-        if may_run_platform(self.organizations().as_deref(), ctx).await {
+        if may_run_platform(self.authority().as_deref(), ctx).await {
             return true;
         }
         let me = self.decider(ctx).await;
@@ -3250,7 +3239,7 @@ impl Catalog {
 
     /// May the caller name the platform's gear curators? Its administrators.
     pub(super) async fn may_run_the_platform(&self, ctx: &SecurityContext) -> bool {
-        may_run_platform(self.organizations().as_deref(), ctx).await
+        may_run_platform(self.authority().as_deref(), ctx).await
     }
 }
 
@@ -3529,7 +3518,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_sources)
         .json_response_with_schema::<RepoSourceListDto>(openapi, StatusCode::OK, "Sources")
         .error_401(openapi)
@@ -3552,7 +3545,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(update_sources)
         .json_request::<ReplaceSourcesRequest>(openapi, "The sources")
         .json_response_with_schema::<RepoSourceListDto>(openapi, StatusCode::OK, "Stored sources")
@@ -3591,7 +3588,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
             "integer",
         )
         .query_param_typed("limit", false, "Page size, 1..=200 (default 50)", "integer")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_registry_entries)
         .json_response_with_schema::<RegistryEntryListDto>(openapi, StatusCode::OK, "Entries")
         .error_400(openapi)
@@ -3611,7 +3612,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .authenticated()
         .require_license_features::<License>([])
         .path_param("name", "Component name")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(get_registry_entry)
         .json_response_with_schema::<RegistryEntryDto>(openapi, StatusCode::OK, "The entry")
         .error_401(openapi)
@@ -3659,7 +3664,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .authenticated()
         .require_license_features::<License>([])
         .path_param("name", "Component name")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(decide_registry_entry)
         .json_request::<RegistryDecisionRequest>(openapi, "The decision")
         .json_response_with_schema::<RegistryEntryDto>(
@@ -3702,7 +3711,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .authenticated()
         .require_license_features::<License>([])
         .path_param("name", "Component name")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(declare_registry_entry)
         .json_request::<RegistryDeclareRequest>(openapi, "What to declare it with (optional)")
         .json_response_with_schema::<RegistryDeclareResultDto>(
@@ -3730,7 +3743,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_registry_projects)
         .json_response_with_schema::<RegistryProjectListDto>(
             openapi,
@@ -3751,7 +3768,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(get_registry_excluded_projects)
         .json_response_with_schema::<ExcludedProjectsDto>(
             openapi,
@@ -3774,7 +3795,11 @@ fn register_registry_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Ro
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(update_registry_excluded_projects)
         .json_request::<ExcludedProjectsDto>(openapi, "The excluded projects")
         .json_response_with_schema::<ExcludedProjectsDto>(
@@ -3822,7 +3847,11 @@ pub fn register_routes(
         .require_license_features::<License>([])
         .param(crate::idempotency::param())
         .json_request::<SyncRequestDto>(openapi, "Sources to sync")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(sync)
         .json_response_with_schema::<CatalogSyncEnqueued>(
             openapi,
@@ -3871,7 +3900,7 @@ pub fn register_routes(
             false,
             "`previous` also returns pull requests over the window of the same length just before, as `pull_requests_previous`",
         )
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(crate::components_catalog::org_scope::PARAM, false, crate::components_catalog::org_scope::PARAM_DOC)
         .handler(gear_activity)
         .json_response_with_schema::<GearActivityListDto>(
             openapi,
@@ -3911,7 +3940,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(component_values)
         .json_response_with_schema::<ComponentValuesListDto>(
             openapi,
@@ -3951,7 +3984,11 @@ pub fn register_routes(
             false,
             "One component's every snapshot in the window, instead of each component's earliest",
         )
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(component_history)
         .json_response_with_schema::<ComponentHistoryDto>(
             openapi,
@@ -4003,7 +4040,7 @@ pub fn register_routes(
             false,
             "`components` (default) or `all` (adds non-components and superseded nodes, with reasons)",
         )
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(crate::components_catalog::org_scope::PARAM, false, crate::components_catalog::org_scope::PARAM_DOC)
         .handler(component_reference)
         .json_response_with_schema::<ComponentReferenceListDto>(
             openapi,
@@ -4034,7 +4071,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .query_param("project_id", true, "The project")
         .handler(list_project_components)
         .json_response_with_schema::<ProjectComponentListDto>(
@@ -4062,7 +4103,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .query_param("project_id", true, "The project")
         .handler(refresh_project_components)
         .json_response_with_schema::<CatalogSyncEnqueued>(
@@ -4088,7 +4133,7 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(crate::components_catalog::org_scope::PARAM, false, crate::components_catalog::org_scope::PARAM_DOC)
         .query_param(
             "project_id",
             false,
@@ -4110,7 +4155,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_versions)
         .json_response_with_schema::<CatalogNodeListResponse>(openapi, StatusCode::OK, "Versions")
         .error_401(openapi)
@@ -4128,7 +4177,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .query_param(
             "project_id",
             false,
@@ -4156,7 +4209,11 @@ pub fn register_routes(
         .authenticated()
         .require_license_features::<License>([])
         .path_param("name", "Crate name")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(save_profile)
         .json_request::<SaveGearProfileRequest>(openapi, "Gear profile")
         .json_response_with_schema::<CatalogNodeDto>(openapi, StatusCode::OK, "Saved Gear profile")
@@ -4176,7 +4233,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_types)
         .json_response_with_schema::<CatalogTypeListResponse>(
             openapi,
@@ -4197,7 +4258,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(count_types)
         .json_response_with_schema::<TypeCountListResponse>(
             openapi,
@@ -4219,7 +4284,11 @@ pub fn register_routes(
         .authenticated()
         .require_license_features::<License>([])
         .path_param("type_id", "GTS type id (the leaf form)")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(set_type_component)
         .json_request::<SetTypeComponentRequest>(openapi, "The mark")
         .json_response_with_schema::<CatalogTypeDto>(
@@ -4242,7 +4311,11 @@ pub fn register_routes(
         .tag("StudioComponentsCatalog")
         .authenticated()
         .require_license_features::<License>([])
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(list_field_schemas)
         .json_response_with_schema::<FieldSchemaListResponse>(
             openapi,
@@ -4265,7 +4338,11 @@ pub fn register_routes(
         .authenticated()
         .require_license_features::<License>([])
         .path_param("describes", "GTS type id the schema describes")
-        .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+        .query_param(
+            crate::components_catalog::org_scope::PARAM,
+            false,
+            crate::components_catalog::org_scope::PARAM_DOC,
+        )
         .handler(save_field_schema)
         .json_request::<SaveFieldSchemaRequest>(openapi, "Field schema")
         .json_response_with_schema::<CatalogNodeDto>(openapi, StatusCode::OK, "Saved field schema")
@@ -4287,7 +4364,11 @@ pub fn register_routes(
             .authenticated()
             .require_license_features::<License>([])
             .path_param("describes", "GTS type id the schema describes")
-            .query_param(crate::org_scope::PARAM, false, crate::org_scope::PARAM_DOC)
+            .query_param(
+                crate::components_catalog::org_scope::PARAM,
+                false,
+                crate::components_catalog::org_scope::PARAM_DOC,
+            )
             .handler(delete_field_schema)
             .no_content_response(StatusCode::NO_CONTENT, "Reverted")
             .error_400(openapi)

@@ -29,29 +29,8 @@ impl studio_kit_ports::org::OrgAuthority for Authority {
     async fn may_dispose(&self, _ctx: &SecurityContext, _org: Uuid) -> bool {
         false
     }
-}
-
-struct Reader;
-
-#[async_trait::async_trait]
-impl crate::user_profile::OrganizationReader for Reader {
-    async fn organizations_of(&self, _subject: &str) -> anyhow::Result<Vec<Uuid>> {
-        Ok(vec![ORG])
-    }
-    async fn grant_keys_of(&self, subject: &str) -> anyhow::Result<Vec<String>> {
-        Ok(vec![subject.to_owned()])
-    }
-    async fn is_platform_admin(&self, subject: &str) -> anyhow::Result<bool> {
-        Ok(subject == Uuid::from_u128(PLATFORM_ADMIN).to_string())
-    }
-    async fn memberships_of_subject(
-        &self,
-        _subject: &str,
-    ) -> anyhow::Result<Vec<crate::user_profile::SubjectMembership>> {
-        Ok(Vec::new())
-    }
-    fn membership_generation(&self) -> u64 {
-        0
+    async fn may_administer_platform(&self, ctx: &SecurityContext) -> bool {
+        ctx.subject_id().as_u128() == PLATFORM_ADMIN
     }
 }
 
@@ -83,18 +62,16 @@ fn catalog(with_model: bool) -> Catalog {
         ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
         Arc::new(Authority),
     );
-    hub.register_scoped::<dyn crate::user_profile::OrganizationReader>(
-        ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
-        Arc::new(Reader),
-    );
     if with_model {
         hub.register::<dyn ModelProviders>(Arc::new(Keyless));
     }
+    crate::components_catalog::test_reach::admit_everywhere(&hub);
     let service = Arc::new(CatalogService::new(
         Arc::new(MemorySink::default()),
         "k".to_string(),
         None,
     ));
+    service.set_hub(Arc::clone(&hub));
     Catalog::new(service, hub, None)
 }
 

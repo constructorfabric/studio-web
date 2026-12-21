@@ -49,33 +49,11 @@ use crate::gdl_literal::{self, Args, Lit};
 pub(crate) const GDL_VERSION: &str = "1.6";
 
 /// The file that marks a kit.
-pub(crate) const FILE: &str = "kit.gdl";
+pub(crate) const FILE: &str = studio_kit_ports::kit_registry::PASSPORT_FILE;
 
-/// What a `kit.gdl` declares.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct KitPassport {
-    /// Its slug: what a project installs it by.
-    pub name: String,
-    /// What a person calls it.
-    pub title: Option<String>,
-    pub version: Option<String>,
-    pub description: Option<String>,
-    pub publisher: Option<String>,
-    /// `public` or `private`.
-    pub visibility: Option<String>,
-    /// The installer's manifest, relative to the passport's directory.
-    pub manifest: Option<String>,
-    /// The kinds of artifact it brings templates and rules for.
-    pub kinds: Vec<String>,
-    /// Its documents, relative to the passport's directory.
-    pub docs: Vec<String>,
-    /// The levels it may be installed on (GDL 1.7): `platform`,
-    /// `organization`, `workspace`, `project`.
-    pub levels: Vec<String>,
-    /// Its built micro-frontend bundles (GDL 1.7), relative to the passport's
-    /// directory.
-    pub mfe: Vec<String>,
-}
+/// What a `kit.gdl` declares: the kit-registry port's, which a kit's gear
+/// reads through (`studio_kit_ports::kit_registry::read_passport`).
+pub(crate) use studio_kit_ports::kit_registry::KitPassport;
 
 /// The levels a kit may name.
 pub(crate) const LEVELS: [&str; 4] = ["platform", "organization", "workspace", "project"];

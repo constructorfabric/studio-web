@@ -59,7 +59,8 @@ use serde_json::{Map, Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::connectors::sdk::{ConnectionAuth, ConnectorDriver, ConnectorService};
+use studio_kit_ports::connectors::ConnectionAuth;
+use studio_kit_ports::git_host::{GitHostDriver, SourceHosts};
 
 /// Items per GraphQL page — GitHub's maximum.
 const PAGE: u32 = 100;
@@ -246,21 +247,19 @@ fn refused_issue_fields(reply: &Value) -> bool {
 /// Resolve the GitHub connection a source names, or the tenant's first one
 /// this sync can read.
 async fn connect(
-    connectors: &ConnectorService,
+    hosts: &dyn SourceHosts,
     ctx: &SecurityContext,
     tenant: Uuid,
     connection_id: Option<Uuid>,
 ) -> Result<Gh> {
-    let (driver, auth, _conn) = connectors
-        .named_or_default(ctx, tenant, connection_id, "github")
-        .await?;
+    let (driver, auth) = hosts.open(ctx, tenant, connection_id, "github").await?;
     Ok(Gh { driver, auth })
 }
 
 /// A GitHub connection's driver and credentials: what every GraphQL call of a
 /// board read goes through.
 struct Gh {
-    driver: Arc<dyn ConnectorDriver>,
+    driver: Arc<dyn GitHostDriver>,
     auth: ConnectionAuth,
 }
 
@@ -269,11 +268,11 @@ struct Gh {
 /// The owner may be an organization or a user, and GraphQL has no field that
 /// answers for both, so the organization is asked first and the user second.
 pub async fn fetch(
-    connectors: Arc<ConnectorService>,
+    hosts: &dyn SourceHosts,
     ctx: &SecurityContext,
     source: &RoadmapSource,
 ) -> Result<Roadmap> {
-    let gh = connect(&connectors, ctx, source.tenant, source.connection_id).await?;
+    let gh = connect(hosts, ctx, source.tenant, source.connection_id).await?;
     for issue_fields in [true, false] {
         for owner_kind in ["organization", "user"] {
             match fetch_as(&gh, owner_kind, source, issue_fields).await? {

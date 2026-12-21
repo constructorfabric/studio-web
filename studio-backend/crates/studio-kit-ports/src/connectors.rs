@@ -645,3 +645,34 @@ impl std::fmt::Display for NotOwned {
 }
 
 impl std::error::Error for NotOwned {}
+
+/// The tenant tree as the caller reads it.
+#[async_trait]
+pub trait Tree: Send + Sync {
+    /// `tenant`'s parent: `Some(None)` for a tenant with none, `None` when it
+    /// cannot be read.
+    async fn parent_of(&self, tenant: Uuid) -> Option<Option<Uuid>>;
+}
+
+/// Whether `tenant` is `org` or below it. Fails closed: a tenant whose
+/// ancestry cannot be read, the platform's root (unless it is `org`) and
+/// anything above `org` are not within it.
+pub async fn within(org: Uuid, tenant: Uuid, tree: &dyn Tree) -> bool {
+    if tenant == org {
+        return true;
+    }
+    if tenant == PLATFORM_ROOT_TENANT {
+        return false;
+    }
+    // Project -> workspace -> organization: nothing Studio keeps is deeper.
+    let mut current = tenant;
+    for _ in 0..4 {
+        match tree.parent_of(current).await {
+            Some(Some(p)) if p == org => return true,
+            Some(Some(p)) if p == PLATFORM_ROOT_TENANT => return false,
+            Some(Some(p)) => current = p,
+            _ => return false,
+        }
+    }
+    false
+}

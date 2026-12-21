@@ -29,6 +29,7 @@
 //! whole of it is tested without a provider.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use toolkit_security::SecurityContext;
@@ -223,21 +224,22 @@ impl ConnectionRepos<'_> {
         ctx: &SecurityContext,
         at: &RepositoryTarget,
         branch: Option<&str>,
-    ) -> anyhow::Result<crate::connectors::sdk::Repository> {
-        let connectors = self
+    ) -> anyhow::Result<Arc<dyn studio_kit_ports::repositories::RepositoryAccess>> {
+        let repositories = self
             .0
-            .connector_service()
+            .repositories()
             .ok_or_else(|| anyhow::anyhow!("no connector service is available"))?;
-        crate::connectors::sdk::Repository::open(
-            &connectors,
-            ctx,
-            at.tenant,
-            at.connection_id,
-            "github",
-            &at.repo,
-            branch,
-        )
-        .await
+        let reached = self.0.reach(ctx).await?;
+        repositories
+            .open(
+                &reached,
+                at.tenant,
+                at.connection_id,
+                "github",
+                &at.repo,
+                branch,
+            )
+            .await
     }
 }
 
@@ -863,7 +865,7 @@ impl CatalogService {
     ) -> Result<(RegistryEntry, Vec<DecisionRecord>), ExtractFailure> {
         let (entry, mut plan) = self.plan_extract(ctx, name, by, files, repos).await?;
         // The gear repository is the organization's, written as it.
-        let organization = registry::vouched(ctx, ctx.subject_tenant_id())?;
+        let organization = self.reach(ctx).await?;
         let gear = contributions
             .contribute(
                 &organization,
@@ -876,7 +878,7 @@ impl CatalogService {
         plan.extraction.gear_pr_url = gear.pr_url;
         // The project's, through its own connection, acting in its tenant.
         let octx = match plan.source_tenant {
-            Some(project) => registry::vouched(ctx, project)?,
+            Some(project) => self.reach_in(ctx, project).await?,
             None => organization.clone(),
         };
         let organization = self.organization_name(ctx, ctx.subject_tenant_id()).await;
@@ -995,7 +997,7 @@ impl CatalogService {
                 what: missing.join("; "),
             }));
         }
-        let organization = registry::vouched(ctx, ctx.subject_tenant_id())?;
+        let organization = self.reach(ctx).await?;
         let sha = contributions
             .tag(&organization, &gear_target, &x.tag)
             .await?;
