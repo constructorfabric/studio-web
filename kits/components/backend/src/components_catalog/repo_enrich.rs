@@ -5383,12 +5383,58 @@ gear(
         assert_eq!(p["passport_path"], "theia/service.gdl");
     }
 
+    /// The `kit.gdl` [`a_kit_passport_finds_the_manifest_beside_it`] reads.
+    const SDLC_KIT_GDL: &str = "gdl_version = \"1.6\"\nkit(name = \"sdlc\", version = \"1.0.0\", docs = [\"../../README.md\"])\n";
+
+    /// What the core's reader makes of [`SDLC_KIT_GDL`]; any other passport
+    /// does not read here.
+    fn read_sdlc(
+        src: &str,
+    ) -> std::result::Result<studio_kit_ports::kit_registry::KitPassport, String> {
+        if src != SDLC_KIT_GDL {
+            return Err("only the sdlc kit's passport reads in these tests".to_string());
+        }
+        Ok(studio_kit_ports::kit_registry::KitPassport {
+            name: "sdlc".to_string(),
+            version: Some("1.0.0".to_string()),
+            docs: vec!["../../README.md".to_string()],
+            ..Default::default()
+        })
+    }
+
+    fn no_claims(_: &str) -> Vec<studio_kit_ports::kit_registry::GearClaims> {
+        Vec::new()
+    }
+
+    fn no_tools() -> Vec<(&'static str, studio_kit_ports::mcp::Tool)> {
+        Vec::new()
+    }
+
+    // The core's kit registry, as this crate's tests have it. A kit's crate
+    // links no core, and without one `studio_kit_ports::kit_registry` reads
+    // no passport. Reading a `kit.gdl` is the core's, tested there
+    // (`kit_registry::kit_gdl`); what the catalogue makes of the passport is
+    // this crate's. No gear has claims or tools, as with no core.
+    inventory::submit! {
+        studio_kit_ports::kit_registry::KitRegistryCore {
+            read_passport: read_sdlc,
+            gear_claims: no_claims,
+            tools_by_gear: no_tools,
+        }
+    }
+
     #[test]
     fn a_kit_passport_finds_the_manifest_beside_it() {
         let tree = ["kits/sdlc/kit.gdl", "kits/sdlc/.cf-studio-kit.toml"];
-        let body = "gdl_version = \"1.6\"\nkit(name = \"sdlc\", version = \"1.0.0\", docs = [\"../../README.md\"])\n";
-        let g = passport_component("o/r", "main", "kits/sdlc/kit.gdl", "kits/sdlc", body, &tree)
-            .unwrap();
+        let g = passport_component(
+            "o/r",
+            "main",
+            "kits/sdlc/kit.gdl",
+            "kits/sdlc",
+            SDLC_KIT_GDL,
+            &tree,
+        )
+        .unwrap();
         let p = g.payload.unwrap();
         assert_eq!(p["slug"], "sdlc");
         assert_eq!(p["manifest_path"], "kits/sdlc/.cf-studio-kit.toml");
