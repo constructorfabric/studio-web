@@ -260,9 +260,11 @@ impl NotifyService {
             }
         };
 
+        // The core's own delivery, in the tenant its caller named: the core
+        // vouches for it.
         self.queue()?
             .enqueue(
-                ctx,
+                &crate::tasks::core_reached(ctx, req.tenant)?,
                 NewRun {
                     tenant: req.tenant,
                     task_type: TASK_TYPE,

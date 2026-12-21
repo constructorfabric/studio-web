@@ -414,6 +414,11 @@ impl TenantReach for CoreReach {
         // the run reaches now, read as that person (their memberships, not
         // the worker's home), and then the run's worker acting there.
         let Some(asker) = run.asked_by() else {
+            // Nobody asked for it: a schedule fired it, and it is handed to
+            // the tenant its schedule is kept for, and to no other.
+            if run.kept_for() == Some(tenant) {
+                return vouched(run.home().caller(), tenant);
+            }
             return Err(NotReached::Refused(tenant));
         };
         let person = SecurityContext::builder()

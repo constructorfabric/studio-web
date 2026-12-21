@@ -196,15 +196,17 @@ struct Queue(Mutex<Vec<Value>>);
 
 #[async_trait]
 impl TaskQueue for Queue {
-    async fn enqueue(&self, _ctx: &SecurityContext, run: NewRun<'_>) -> anyhow::Result<Uuid> {
+    async fn enqueue(&self, reached: &Reached, run: NewRun<'_>) -> anyhow::Result<Uuid> {
+        // As the core's queue: only in the tenant proven.
+        run.within(reached)?;
         let mut runs = self.0.lock().unwrap();
         runs.push(run.payload);
         Ok(Uuid::from_u128(0x1000 + runs.len() as u128))
     }
-    async fn run(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<Option<RunView>> {
+    async fn run(&self, _reached: &Reached, _run: Uuid) -> anyhow::Result<Option<RunView>> {
         Ok(None)
     }
-    async fn request_cancel(&self, _tenant: Uuid, _run: Uuid) -> anyhow::Result<()> {
+    async fn request_cancel(&self, _reached: &Reached, _run: Uuid) -> anyhow::Result<()> {
         Ok(())
     }
 }

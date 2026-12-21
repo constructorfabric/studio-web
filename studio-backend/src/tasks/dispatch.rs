@@ -92,6 +92,18 @@ fn announce(hub: &ClientHub, tenant: Uuid, run_id: Uuid, kind: &str, payload: Va
 /// queues after itself (a delivery). Everything else was asked for by
 /// somebody -- through the portal, the IDE or the API -- and its ending is
 /// something they may be waiting on.
+/// The tenant a scheduled run's schedule is kept for: a run the scheduler
+/// queued whose payload names one (`tasks::SCHEDULE_TENANT_KEY`).
+fn scheduled_for(requested_by: Uuid, payload: &serde_json::Value) -> Option<Uuid> {
+    if requested_by != crate::scheduler::SERVICE_SUBJECT_ID {
+        return None;
+    }
+    payload
+        .get(studio_kit_ports::tasks::SCHEDULE_TENANT_KEY)
+        .and_then(serde_json::Value::as_str)
+        .and_then(|t| Uuid::parse_str(t).ok())
+}
+
 fn asked_by_person(requested_by: Uuid) -> bool {
     requested_by != SERVICE_SUBJECT_ID && requested_by != crate::scheduler::SERVICE_SUBJECT_ID
 }
@@ -672,11 +684,19 @@ impl LeasedMessageHandler for TaskDispatcher {
             studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), &security, tenant)
                 .ok()
                 .map(|home| {
-                    studio_kit_ports::reach::RunReach::vouch(
-                        crate::org_scope::voucher(),
-                        home,
-                        asked_by_person(row.requested_by).then_some(row.requested_by),
-                    )
+                    let voucher = crate::org_scope::voucher();
+                    // A schedule's run is handed on to the tenant the schedule
+                    // is kept for (its payload names it), and only that one.
+                    match scheduled_for(row.requested_by, &row.payload) {
+                        Some(kept_for) => studio_kit_ports::reach::RunReach::vouch_scheduled(
+                            voucher, home, kept_for,
+                        ),
+                        None => studio_kit_ports::reach::RunReach::vouch(
+                            voucher,
+                            home,
+                            asked_by_person(row.requested_by).then_some(row.requested_by),
+                        ),
+                    }
                 });
         let ctx = TaskContext {
             tenant,

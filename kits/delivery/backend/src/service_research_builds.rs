@@ -129,8 +129,14 @@ impl EnvironmentService {
     /// organization, nor in the root where a platform administrator's runs
     /// went before -- is recorded failed once it is old enough ([`lost`]),
     /// so it no longer holds a deploy back as still running.
+    ///
+    /// The runs are read on the core's proofs (ADR-0079 Amendment 3): the
+    /// organization's, that `ctx` reaches it, and the root's, which only a
+    /// platform administrator has; for anybody else there is no run in the
+    /// root.
     pub(super) async fn reconcile_research_builds(
         &self,
+        ctx: &SecurityContext,
         org: Uuid,
         project: Uuid,
         mut records: Vec<BuildRecord>,
@@ -152,6 +158,10 @@ impl EnvironmentService {
         let Ok(svc) = super::service_context(org) else {
             return records;
         };
+        // Without the organization's proof nothing is concluded.
+        let Ok(organization) = studio_kit_ports::reach::reach(&self.hub, ctx, org).await else {
+            return records;
+        };
         for record in &mut records {
             if record.status != "running" || record.r#where.as_deref() != Some("research") {
                 continue;
@@ -159,8 +169,16 @@ impl EnvironmentService {
             // In the organization; else in the root, where a platform
             // administrator's run was queued before runs went to the
             // project's organization.
-            let found = match queue.run_by_key(org, &record.build_id).await {
-                Ok(None) if org != ROOT => queue.run_by_key(ROOT, &record.build_id).await,
+            let found = match queue.run_by_key(&organization, &record.build_id).await {
+                Ok(None) if org != ROOT => {
+                    match studio_kit_ports::reach::reach_platform(&self.hub, ctx).await {
+                        Ok(root) => queue.run_by_key(&root, &record.build_id).await,
+                        // Not a platform administrator: no run of the root's
+                        // is theirs to read, so there is none.
+                        Err(studio_kit_ports::reach::NotReached::Refused(_)) => Ok(None),
+                        Err(e) => Err(anyhow::Error::new(e)),
+                    }
+                }
                 other => other,
             };
             let run = match found {
@@ -259,7 +277,7 @@ impl EnvironmentService {
                 )
             })?;
         let record = self
-            .reconcile_research_builds(org, project, vec![record])
+            .reconcile_research_builds(ctx, org, project, vec![record])
             .await
             .into_iter()
             .next()
@@ -383,11 +401,14 @@ impl EnvironmentService {
     /// The deploy "Build and run in Research" asked for, started by the
     /// build's run once Research has built every image: as this gear's
     /// service in the organization, with what the member's request kept
-    /// (`basis`), so it happens whether or not anyone still watches.
+    /// (`basis`), so it happens whether or not anyone still watches. Its run
+    /// is queued on the build run's proof of the organization
+    /// (`organization`).
     pub(crate) async fn deploy_after_build(
         &self,
         p: &research::ResearchBuildPayload,
         basis: &research::DeployBasis,
+        organization: &studio_kit_ports::reach::Reached,
     ) -> Result<Deployment> {
         let org = p.organization_id;
         let svc = self.service(org)?;
@@ -423,7 +444,7 @@ impl EnvironmentService {
         let description = p.description_revision.zip(p.description_text.clone());
         self.research_deploy_with(
             &svc,
-            org,
+            organization,
             p.project_id,
             &env,
             req,

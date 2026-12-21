@@ -27,6 +27,7 @@ use toolkit::client_hub::{ClientHub, ClientScope};
 use uuid::Uuid;
 
 use super::service::CatalogService;
+use studio_kit_ports::reach::{NotReached, Reached};
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task type. A wire contract: stored on every queued run and every schedule.
@@ -121,19 +122,34 @@ impl RegistryTask {
             }
         };
         if let Route::HandTo(org) = route(&p, ctx.tenant) {
-            return match queue(&self.hub) {
-                Ok(queue) => {
-                    let handed = RegistryPayload {
-                        organization_id: None,
-                        project_ids: p.project_ids,
-                    };
-                    match enqueue(queue.as_ref(), &ctx.security, org, &handed).await {
-                        Ok(run) => {
-                            TaskOutcome::done(format!("handed to organization {org}: run {run}"))
-                        }
-                        Err(e) => TaskOutcome::Retry(format!("{e:#}")),
+            let queue = match queue(&self.hub) {
+                Ok(queue) => queue,
+                Err(e) => return TaskOutcome::Retry(format!("{e:#}")),
+            };
+            // Queued in the organization only on the core's proof that this
+            // run reaches it (ADR-0079 Amendment 3).
+            let Some(run) = ctx.reach.as_ref() else {
+                return TaskOutcome::Failed(
+                    "studio-components-catalog: this run carries no proof of its tenant".to_owned(),
+                );
+            };
+            let organization =
+                match studio_kit_ports::reach::reach_for_run(&self.hub, run, org).await {
+                    Ok(organization) => organization,
+                    Err(NotReached::Unavailable(why)) => return TaskOutcome::Retry(why),
+                    Err(e @ NotReached::Refused(_)) => {
+                        return TaskOutcome::Failed(format!(
+                            "studio-components-catalog: the walk cannot be handed to \
+                             organization {org}: {e}"
+                        ));
                     }
-                }
+                };
+            let handed = RegistryPayload {
+                organization_id: None,
+                project_ids: p.project_ids,
+            };
+            return match enqueue(queue.as_ref(), &organization, org, &handed).await {
+                Ok(run) => TaskOutcome::done(format!("handed to organization {org}: run {run}")),
                 Err(e) => TaskOutcome::Retry(format!("{e:#}")),
             };
         }
@@ -173,16 +189,17 @@ pub fn queue(hub: &ClientHub) -> anyhow::Result<Arc<dyn studio_kit_ports::tasks:
     .map_err(|_| anyhow::anyhow!("studio-tasks is not available in this deployment"))
 }
 
-/// Queue a walk in the organization's tenant, where its registry is.
+/// Queue a walk in the organization's tenant, where its registry is, on the
+/// core's proof of that organization (the queue refuses any other).
 pub async fn enqueue(
     queue: &dyn studio_kit_ports::tasks::TaskQueue,
-    security: &toolkit_security::SecurityContext,
+    organization: &Reached,
     org: Uuid,
     payload: &RegistryPayload,
 ) -> anyhow::Result<Uuid> {
     queue
         .enqueue(
-            security,
+            organization,
             studio_kit_ports::tasks::NewRun {
                 tenant: org,
                 task_type: TASK_TYPE,

@@ -236,11 +236,21 @@ impl GitProxy {
         // Filed under the project's organization, where the sync writes and
         // the organization's Background work lists it -- not the pusher's
         // home, which for a platform administrator is the root. The pusher
-        // stays the run's `requested_by` and decides the token check.
-        let org = remotes
-            .organization_of(ctx, project_id)
-            .await
-            .unwrap_or_else(|| ctx.subject_tenant_id());
+        // stays the run's `requested_by` and decides the token check. The
+        // queue files a run only on the core's proof that the pusher reaches
+        // that organization; without one nothing is re-synced.
+        let reached = match studio_kit_ports::reach::reach_organization_of(
+            &self.hub, ctx, project_id,
+        )
+        .await
+        {
+            Ok(reached) => reached,
+            Err(error) => {
+                tracing::warn!(%project_id, %error, "studio-git: the project's organization is not reached; a push re-syncs nothing");
+                return;
+            }
+        };
+        let org = reached.tenant();
         for mut run in runs {
             run.organization_id = Some(org);
             run.requested_in = Some(ctx.subject_tenant_id());
@@ -251,7 +261,7 @@ impl GitProxy {
             };
             let queued = queue
                 .enqueue(
-                    ctx,
+                    &reached,
                     NewRun {
                         tenant: org,
                         task_type: crate::artifact_ingest::INGEST_TASK_TYPE,

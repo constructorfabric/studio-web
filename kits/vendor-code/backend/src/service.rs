@@ -295,13 +295,11 @@ impl Ports {
             .map_err(|e| Denied::Unavailable(format!("{e:#}")))
     }
 
-    /// The audit's event of a step: in `tenant` (the side that took it),
-    /// with the other side as a party, so both read it (ADR-0086, ADR-0092
-    /// D3).
-    async fn note(&self, ctx: &SecurityContext, tenant: Uuid, action: &str, detail: Value) {
-        self.audit
-            .note(ctx, share_event(ctx, tenant, action, detail))
-            .await;
+    /// The audit's event of a step: in the tenant `at` proves (the side that
+    /// took it), with the other side as a party, so both read it (ADR-0086,
+    /// ADR-0092 D3).
+    async fn note(&self, ctx: &SecurityContext, at: &Reached, action: &str, detail: Value) {
+        self.audit.note(ctx, share_event(at, action, detail)).await;
     }
 
     /// A gated step written ahead, before it changes anything (ADR-0092
@@ -311,12 +309,12 @@ impl Ports {
     async fn attempt(
         &self,
         ctx: &SecurityContext,
-        tenant: Uuid,
+        at: &Reached,
         action: &str,
         detail: Value,
     ) -> Result<Attempt, Denied> {
         self.audit
-            .attempt(ctx, share_event(ctx, tenant, action, detail))
+            .attempt(ctx, share_event(at, action, detail))
             .await
             .map_err(|unavailable| Denied::Unavailable(unavailable.detail()))
     }
@@ -492,7 +490,7 @@ impl Ports {
             .ok_or_else(|| not_found(id))?;
         self.note(
             ctx,
-            vendor,
+            &vendor_at,
             "project_share.project_shared",
             detail(
                 &share,
@@ -531,9 +529,11 @@ impl Ports {
                 if let Ok(ledger) = self.ledger(vendor).await
                     && let Some(share) = ledger.share(id)
                 {
+                    // Taken by the vendor's publish, on its proof; the
+                    // company reads it as a party.
                     self.note(
                         ctx,
-                        share.company_organization_id,
+                        reached,
                         "project_share.company_project",
                         detail(
                             share,
@@ -622,7 +622,7 @@ impl Ports {
             json!({ "parts": part_keys(&share.selection) }),
         );
         let attempt = self
-            .attempt(ctx, vendor, "project_share.started", started.clone())
+            .attempt(ctx, &vendor_at, "project_share.started", started.clone())
             .await?;
         let made = self.record_start(&share, &at).await;
         close(attempt, &made, |()| started).await;
@@ -743,7 +743,7 @@ impl Ports {
         org: Option<Uuid>,
         parts: Vec<SharePart>,
     ) -> Result<ProjectShare, Denied> {
-        let (share, _) = self.vendors_share(ctx, id, org).await?;
+        let (share, vendor_at) = self.vendors_share(ctx, id, org).await?;
         let selection = self.selection(ctx, share.project_id, parts).await?;
         let at = now();
         let changed = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
@@ -754,7 +754,7 @@ impl Ports {
         .await?;
         self.note(
             ctx,
-            changed.vendor_organization_id,
+            &vendor_at,
             "project_share.selection_changed",
             detail(
                 &changed,
@@ -780,7 +780,7 @@ impl Ports {
         let attempt = self
             .attempt(
                 ctx,
-                share.vendor_organization_id,
+                &vendor_at,
                 "project_share.version_published",
                 detail(&share, None, json!({})),
             )
@@ -948,7 +948,7 @@ impl Ports {
                 }),
                 target_in_git_space: in_space,
             };
-            match self.enqueue(ctx, &payload).await {
+            match self.enqueue(vendor_at, &payload).await {
                 Ok(run_id) => {
                     let pending = CopiedPart {
                         state: Some(PartState::Copying),
@@ -977,7 +977,9 @@ impl Ports {
         Ok((shared.clone(), version))
     }
 
-    async fn enqueue(&self, ctx: &SecurityContext, p: &SnapshotPayload) -> Result<Uuid, String> {
+    /// Queue `p`'s snapshot in the vendor's organization, on the core's proof
+    /// of it (`vendor_at`): the queue files a run only in the tenant proven.
+    async fn enqueue(&self, vendor_at: &Reached, p: &SnapshotPayload) -> Result<Uuid, String> {
         let Some(queue) = &self.queue else {
             return Err("background work is not available in this deployment".to_owned());
         };
@@ -990,7 +992,7 @@ impl Ports {
         let value = serde_json::to_value(p).map_err(|e| format!("{e:#}"))?;
         queue
             .enqueue(
-                ctx,
+                vendor_at,
                 NewRun {
                     tenant: p.source.tenant,
                     task_type: TASK_TYPE,
@@ -1041,11 +1043,11 @@ impl Ports {
         id: Uuid,
         org: Option<Uuid>,
     ) -> Result<ProjectShare, Denied> {
-        let (share, _) = self.vendors_share(ctx, id, org).await?;
+        let (share, vendor_at) = self.vendors_share(ctx, id, org).await?;
         let attempt = self
             .attempt(
                 ctx,
-                share.vendor_organization_id,
+                &vendor_at,
                 "project_share.revoked",
                 detail(&share, share.latest_published(), json!({})),
             )
@@ -1106,7 +1108,7 @@ impl Ports {
                 .await?
                 .share);
         }
-        let (share, _) = self.company_share(ctx, id, org).await?;
+        let (share, company_at) = self.company_share(ctx, id, org).await?;
         let at = now();
         let answered = store::update(self.records.as_ref(), share.vendor_organization_id, |l| {
             let s = l.share_mut(id).ok_or(Refused::NoShare)?;
@@ -1116,7 +1118,7 @@ impl Ports {
         .await?;
         self.note(
             ctx,
-            answered.company_organization_id,
+            &company_at,
             "project_share.declined",
             detail(&answered, answered.latest_published(), json!({})),
         )
@@ -1146,7 +1148,7 @@ impl Ports {
         let attempt = self
             .attempt(
                 ctx,
-                share.company_organization_id,
+                &company_at,
                 "project_share.accepted",
                 detail(&share, share.latest_published(), json!({})),
             )
@@ -1703,14 +1705,15 @@ fn part_keys(parts: &[SharePart]) -> Vec<String> {
 
 /// An audit event's detail: both organizations, the share, the version.
 /// A share's step as the audit keeps it: on the share, with both
-/// organizations as parties (the one it happened in is the tenant).
-fn share_event(ctx: &SecurityContext, tenant: Uuid, action: &str, detail: Value) -> AuditEvent {
+/// organizations as parties (the one the core proved it was taken in is the
+/// tenant).
+fn share_event(at: &Reached, action: &str, detail: Value) -> AuditEvent {
     let subject = detail["share_id"].as_str().map(str::to_owned);
     let parties: Vec<Uuid> = ["vendor_organization_id", "company_organization_id"]
         .iter()
         .filter_map(|k| detail[*k].as_str().and_then(|v| v.parse().ok()))
         .collect();
-    let mut event = AuditEvent::new(ctx, tenant, GEAR, action)
+    let mut event = AuditEvent::in_reached(at, GEAR, action)
         .with(detail)
         .parties(parties);
     if let Some(s) = subject {

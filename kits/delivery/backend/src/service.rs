@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use sha2::{Digest, Sha256};
+use studio_kit_ports::reach::{NotReached, Reached};
 use toolkit::client_hub::{ClientHub, ClientScope};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
@@ -622,6 +623,20 @@ impl EnvironmentService {
                     project.to_string(),
                     format!("there is no project {project} for this caller"),
                 )
+            })
+    }
+
+    /// The core's proof that `ctx` reaches `org` (ADR-0079 Amendment 3):
+    /// what the organization's runs are queued on and read with.
+    pub(crate) async fn reach_org(&self, ctx: &SecurityContext, org: Uuid) -> Result<Reached> {
+        studio_kit_ports::reach::reach(&self.hub, ctx, org)
+            .await
+            .map_err(|e| match e {
+                NotReached::Refused(_) => Refusal::NotFound(
+                    org.to_string(),
+                    format!("there is no organization {org} for this caller"),
+                ),
+                NotReached::Unavailable(why) => Refusal::Unavailable(why),
             })
     }
 
@@ -2303,7 +2318,8 @@ impl EnvironmentService {
 
     /* ── deployments ── */
 
-    async fn enqueue(&self, org: Uuid, payload: &DeployPayload) -> Result<Uuid> {
+    /// Queue the deploy's run in the organization `organization` proves.
+    async fn enqueue(&self, organization: &Reached, payload: &DeployPayload) -> Result<Uuid> {
         let queue = self
             .hub
             .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
@@ -2312,13 +2328,12 @@ impl EnvironmentService {
             .map_err(|_| {
                 Refusal::Unavailable("background runs are not available in this deployment".into())
             })?;
-        let svc = self.service(org)?;
         let partition = format!("{}:{}", payload.namespace, payload.release);
         queue
             .enqueue(
-                &svc,
+                organization,
                 studio_kit_ports::tasks::NewRun {
-                    tenant: org,
+                    tenant: organization.tenant(),
                     task_type: deploy::TASK_TYPE,
                     payload: serde_json::to_value(payload).map_err(anyhow::Error::from)?,
                     // One release is installed by one run at a time.
@@ -2336,11 +2351,12 @@ impl EnvironmentService {
     /// `queued` with no run would say "deploying" for ever.
     async fn queue_or_fail(
         &self,
-        org: Uuid,
+        organization: &Reached,
         d: &mut Deployment,
         payload: DeployPayload,
     ) -> Result<Uuid> {
-        match self.enqueue(org, &payload).await {
+        let org = organization.tenant();
+        match self.enqueue(organization, &payload).await {
             Ok(run) => Ok(run),
             Err(refusal) => {
                 d.state = DeploymentState::Failed;
@@ -2811,6 +2827,9 @@ impl EnvironmentService {
                 .request_research_deploy(ctx, org, project, &env, req)
                 .await;
         }
+        // The organization's runs are read and queued on the core's proof
+        // that the caller reaches it (ADR-0079 Amendment 3).
+        let organization = self.reach_org(ctx, org).await?;
         if env.project_id.is_some() {
             // An organization environment added after this one may give the
             // project the same namespace on the same cluster (ADR-0054 §6).
@@ -2898,7 +2917,7 @@ impl EnvironmentService {
             // An uninstall takes every release the last install of the
             // product here put beside it (ADR-0054 §7).
             d.components = self
-                .deployments(ctx, org, Some(project), Some(env.id))
+                .deployments_on(ctx, Some(&organization), org, Some(project), Some(env.id))
                 .await?
                 .into_iter()
                 .filter(|x| {
@@ -3003,7 +3022,7 @@ impl EnvironmentService {
             }
             // A preview is how a release is tried before it is promoted.
             if preview.is_none() {
-                self.check_promoted(ctx, org, &env, &d).await?;
+                self.check_promoted(ctx, &organization, &env, &d).await?;
             }
         }
         d.preview = preview;
@@ -3022,7 +3041,7 @@ impl EnvironmentService {
         }
         d.warnings = config.warnings.clone();
         let previewing = d.preview.is_some();
-        let d = self.submit(org, &env, d, chart, config).await?;
+        let d = self.submit(&organization, &env, d, chart, config).await?;
         if previewing {
             self.keep_sweeping(org).await;
         }
@@ -3152,11 +3171,11 @@ impl EnvironmentService {
             .map_err(|_| {
                 Refusal::Unavailable("background runs are not available in this deployment".into())
             })?;
-        let svc = self.service(org)?;
+        let organization = self.reach_org(ctx, org).await?;
         let partition = format!("previews:{org}");
         queue
             .enqueue(
-                &svc,
+                &organization,
                 studio_kit_ports::tasks::NewRun {
                     tenant: org,
                     task_type: preview::SWEEP_TASK_TYPE,
@@ -3964,6 +3983,9 @@ impl EnvironmentService {
             build_resources: build::build_resources(),
             own_sources,
         };
+        // Queued on the core's proof of the organization, had before the
+        // build is recorded as running.
+        let organization = self.reach_org(ctx, org).await?;
         if let Ok(builds) = super::build_records::OrgBuilds::of(&self.hub, org) {
             let mut running =
                 studio_kit_ports::builds::BuildOutcome::running(&build_id, &target.repo, &profile);
@@ -3976,7 +3998,7 @@ impl EnvironmentService {
         }
         let run_id = build::enqueue(
             &self.hub,
-            org,
+            &organization,
             build::TASK_TYPE,
             serde_json::to_value(&payload).map_err(anyhow::Error::from)?,
             &format!("build:{}", place.build_namespace),
@@ -4303,6 +4325,9 @@ impl EnvironmentService {
             description_text: description.map(|d| d.text),
             requested_by: Some(research::Requester::of(ctx)),
         };
+        // Queued on the core's proof of the organization, had before the
+        // build is recorded as running.
+        let organization = self.reach_org(ctx, org).await?;
         if let Ok(builds) = super::build_records::OrgBuilds::of(&self.hub, org) {
             let mut running =
                 studio_kit_ports::builds::BuildOutcome::running(&build_id, &repo.repo, &profile);
@@ -4322,7 +4347,7 @@ impl EnvironmentService {
         }
         let run_id = build::enqueue(
             &self.hub,
-            org,
+            &organization,
             research::BUILD_TASK_TYPE,
             serde_json::to_value(&payload).map_err(anyhow::Error::from)?,
             &format!("research-build:{application}"),
@@ -4386,9 +4411,10 @@ impl EnvironmentService {
                 .map(|d| (d.revision, d.text)),
             _ => None,
         };
+        let organization = self.reach_org(ctx, org).await?;
         self.research_deploy_with(
             ctx,
-            org,
+            &organization,
             project,
             env,
             req,
@@ -4465,7 +4491,7 @@ impl EnvironmentService {
     pub(super) async fn research_deploy_with(
         &self,
         ctx: &SecurityContext,
-        org: Uuid,
+        organization: &Reached,
         project: Uuid,
         env: &Environment,
         req: DeployRequest,
@@ -4473,6 +4499,7 @@ impl EnvironmentService {
         basis: research::DeployBasis,
         description: Option<(i64, String)>,
     ) -> Result<Deployment> {
+        let org = organization.tenant();
         let target = env.research.clone().ok_or_else(|| {
             Refusal::Precondition(
                 "ENVIRONMENT_RESEARCH_UNUSABLE",
@@ -4589,12 +4616,12 @@ impl EnvironmentService {
             components: Vec::new(),
         };
         if d.action == DeploymentAction::Install {
-            self.check_promoted(ctx, org, env, &d).await?;
+            self.check_promoted(ctx, organization, env, &d).await?;
         }
         let config = self
             .project_config(ctx, org, project, env, &d.profile, d.build.as_deref())
             .await?;
-        self.submit(org, env, d, None, config).await
+        self.submit(organization, env, d, None, config).await
     }
 
     /// A short-lived token that may push `repositories` (names under the
@@ -4638,14 +4665,16 @@ impl EnvironmentService {
     }
 
     /// Refused when `env` takes releases from another environment and this
-    /// one has not succeeded there (ADR-0048 §5).
+    /// one has not succeeded there (ADR-0048 §5). The history's runs are read
+    /// on `organization`, the core's proof of the organization.
     async fn check_promoted(
         &self,
         ctx: &SecurityContext,
-        org: Uuid,
+        organization: &Reached,
         env: &Environment,
         d: &Deployment,
     ) -> Result<()> {
+        let org = organization.tenant();
         let Some(from) = env.promote_from else {
             return Ok(());
         };
@@ -4655,7 +4684,7 @@ impl EnvironmentService {
             .map(|e| e.name)
             .unwrap_or_else(|_| from.to_string());
         let history = self
-            .deployments(ctx, org, Some(d.project_id), Some(from))
+            .deployments_on(ctx, Some(organization), org, Some(d.project_id), Some(from))
             .await?;
         match model::promotion_gap(env, &from_name, d, &history) {
             None => Ok(()),
@@ -4664,15 +4693,16 @@ impl EnvironmentService {
     }
 
     /// Record `d` and queue its run, or hold it for an administrator when the
-    /// environment is protected.
+    /// environment is protected: in the organization `organization` proves.
     async fn submit(
         &self,
-        org: Uuid,
+        organization: &Reached,
         env: &Environment,
         mut d: Deployment,
         chart: Option<String>,
         config: Config,
     ) -> Result<Deployment> {
+        let org = organization.tenant();
         config.check(d.action)?;
         if env.protected {
             d.state = DeploymentState::AwaitingApproval;
@@ -4701,7 +4731,7 @@ impl EnvironmentService {
             // the record of it exists.
             self.record(org, d.clone()).await?;
             let payload = Self::payload(org, env, &d, chart, config);
-            let run = self.queue_or_fail(org, &mut d, payload).await?;
+            let run = self.queue_or_fail(organization, &mut d, payload).await?;
             d.run_id = Some(run);
             self.record(org, d.clone()).await?;
         }
@@ -4782,11 +4812,14 @@ impl EnvironmentService {
                 }
             };
             config.check(d.action)?;
+            // Queued on the core's proof that the administrator reaches the
+            // organization, before the record says it is queued.
+            let organization = self.reach_org(ctx, org).await?;
             d.state = DeploymentState::Queued;
             d.warnings = config.warnings.clone();
             self.record(org, d.clone()).await?;
             let payload = Self::payload(org, &env, &d, chart, config);
-            let run = self.queue_or_fail(org, &mut d, payload).await?;
+            let run = self.queue_or_fail(&organization, &mut d, payload).await?;
             d.run_id = Some(run);
         } else {
             d.state = DeploymentState::Declined;
@@ -4840,6 +4873,21 @@ impl EnvironmentService {
         project: Option<Uuid>,
         environment: Option<Uuid>,
     ) -> Result<Vec<Deployment>> {
+        self.deployments_on(ctx, None, org, project, environment)
+            .await
+    }
+
+    /// [`Self::deployments`], the runs read on `organization`, the core's
+    /// proof of the organization, when the caller has one to hand on (a
+    /// build's run does), else on one asked for as `ctx`.
+    async fn deployments_on(
+        &self,
+        ctx: &SecurityContext,
+        organization: Option<&Reached>,
+        org: Uuid,
+        project: Option<Uuid>,
+        environment: Option<Uuid>,
+    ) -> Result<Vec<Deployment>> {
         let (list, _) = self
             .store
             .read::<DeploymentList>(ctx, org, DEPLOYMENTS_METADATA_TYPE)
@@ -4850,6 +4898,22 @@ impl EnvironmentService {
                 studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .ok();
+        // The runs are read on the core's proof that the caller reaches the
+        // organization, asked for only when a run is to be read; without
+        // one, each record answers as it is kept.
+        let following = |d: &Deployment| {
+            d.run_id.is_some()
+                && matches!(d.state, DeploymentState::Queued | DeploymentState::Running)
+        };
+        let organization = match (&queue, organization) {
+            (Some(_), Some(organization)) => Some(organization.clone()),
+            (Some(_), None) if list.items.iter().any(following) => {
+                studio_kit_ports::reach::reach(&self.hub, ctx, org)
+                    .await
+                    .ok()
+            }
+            _ => None,
+        };
         let mut ended = Vec::new();
         let mut items = Vec::new();
         for mut d in list.items {
@@ -4858,9 +4922,13 @@ impl EnvironmentService {
             {
                 continue;
             }
-            if let (Some(queue), Some(run), DeploymentState::Queued | DeploymentState::Running) =
-                (&queue, d.run_id, d.state)
-                && let Ok(Some(view)) = queue.run(org, run).await
+            if let (
+                Some(queue),
+                Some(organization),
+                Some(run),
+                DeploymentState::Queued | DeploymentState::Running,
+            ) = (&queue, &organization, d.run_id, d.state)
+                && let Ok(Some(view)) = queue.run(organization, run).await
             {
                 let state = match view.state {
                     // Between two attempts (a Research deploy hands its

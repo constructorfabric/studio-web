@@ -478,23 +478,26 @@ async fn a_run_for_an_organizations_project_is_filed_under_the_organization() {
     assert_eq!(
         svc.run_tenant(&admin(), Some(project.as_str()))
             .await
-            .unwrap(),
+            .unwrap()
+            .tenant(),
         ORG
     );
     assert_eq!(
         svc.run_tenant(&admin(), Some(workspace.as_str()))
             .await
-            .unwrap(),
+            .unwrap()
+            .tenant(),
         ORG
     );
     assert_eq!(
         svc.run_tenant(&member(), Some(project.as_str()))
             .await
-            .unwrap(),
+            .unwrap()
+            .tenant(),
         ORG
     );
     // Unscoped: the caller's own tenant, as before.
-    assert_eq!(svc.run_tenant(&admin(), None).await.unwrap(), ROOT);
+    assert_eq!(svc.run_tenant(&admin(), None).await.unwrap().tenant(), ROOT);
     assert!(
         svc.run_tenant(&stranger(), Some(project.as_str()))
             .await

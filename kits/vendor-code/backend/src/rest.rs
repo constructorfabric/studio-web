@@ -220,6 +220,8 @@ async fn publish_snapshot(
         .hub
         .get::<dyn GitConnections>()
         .map_err(|_| unavailable("connections are not available in this deployment"))?;
+    // The source's proof is what the run is filed on.
+    let mut source_at = None;
     for (field, s) in [("source", &payload.source), ("target", &payload.target)] {
         // Each side's connection is read in its own organization: credstore
         // answers an organization's connection token only there, and the
@@ -245,7 +247,13 @@ async fn publish_snapshot(
                     format!("the connection cannot be used: {e:#}"),
                 )
             })?;
+        if field == "source" {
+            source_at = Some(in_side);
+        }
     }
+    let source_at = source_at.ok_or_else(|| {
+        CanonicalError::internal("the source organization was not reached").create()
+    })?;
     let queue = st
         .hub
         .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
@@ -259,10 +267,10 @@ async fn publish_snapshot(
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let run_id = queue
         .enqueue(
-            &ctx,
+            &source_at,
             NewRun {
                 // The vendor's organization: where its snapshots are listed.
-                tenant: payload.source.tenant,
+                tenant: source_at.tenant(),
                 task_type: TASK_TYPE,
                 payload: value,
                 partition_key: Some(&partition),
@@ -389,27 +397,24 @@ pub fn record_of(run: RunRecord) -> Option<VendorSnapshotDto> {
     })
 }
 
-/// `tenant`, once the caller is shown to reach it (account-management answers
-/// it for them); the caller's home when absent.
+/// `tenant`, as the core's proof that the caller reaches it; the caller's
+/// home when absent.
 async fn reached(
     st: &State,
     ctx: &SecurityContext,
     tenant: Option<Uuid>,
-) -> Result<Uuid, CanonicalError> {
-    let own = ctx.subject_tenant_id();
-    let Some(tenant) = tenant.filter(|t| *t != own) else {
-        return Ok(own);
-    };
-    let am = st
-        .hub
-        .get::<dyn account_management_sdk::AccountManagementClient>()
-        .map_err(|_| unavailable("account-management is not available"))?;
-    am.get_tenant(ctx, tenant).await.map_err(|_| {
-        VendorCodeError::not_found(format!("tenant {tenant} is not found"))
-            .with_resource(tenant.to_string())
-            .create()
-    })?;
-    Ok(tenant)
+) -> Result<studio_kit_ports::reach::Reached, CanonicalError> {
+    let tenant = tenant.unwrap_or_else(|| ctx.subject_tenant_id());
+    studio_kit_ports::reach::reach(&st.hub, ctx, tenant)
+        .await
+        .map_err(|e| match e {
+            NotReached::Refused(tenant) => {
+                VendorCodeError::not_found(format!("tenant {tenant} is not found"))
+                    .with_resource(tenant.to_string())
+                    .create()
+            }
+            NotReached::Unavailable(why) => unavailable(why),
+        })
 }
 
 async fn list_snapshots(
@@ -417,14 +422,14 @@ async fn list_snapshots(
     Extension(st): Extension<Arc<State>>,
     Query(q): Query<SnapshotsQuery>,
 ) -> ApiResult<JsonBody<VendorSnapshotListDto>> {
-    let tenant = reached(&st, &ctx, q.tenant).await?;
+    let at = reached(&st, &ctx, q.tenant).await?;
     let runs = st
         .hub
         .get::<dyn RecentRuns>()
         .map_err(|_| unavailable("background work is not available in this deployment"))?;
     let (runs, total) = runs
         .runs_of_type(
-            tenant,
+            &at,
             TASK_TYPE,
             q.page.offset() as u64,
             q.page.limit() as u64,

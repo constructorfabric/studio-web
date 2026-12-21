@@ -550,9 +550,12 @@ impl CatalogService {
             .get()
             .ok_or_else(|| anyhow!("studio-tasks is not available in this deployment"))?;
         let queue = super::registry_task::queue(hub)?;
+        // On the core's proof of the organization (ADR-0079 Amendment 3):
+        // the caller's on a route, the walk's own in a run.
+        let organization = self.reach(ctx).await?;
         queue
             .enqueue(
-                ctx,
+                &organization,
                 studio_kit_ports::tasks::NewRun {
                     tenant: ctx.subject_tenant_id(),
                     task_type: super::sync_task::TASK_TYPE,

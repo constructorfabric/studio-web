@@ -155,6 +155,7 @@ impl PlatformContribution {
 pub struct RunReach {
     home: Reached,
     asked_by: Option<Uuid>,
+    kept_for: Option<Uuid>,
 }
 
 impl RunReach {
@@ -162,7 +163,30 @@ impl RunReach {
     /// and the subject who asked for it (`None` for a run nobody asked for).
     pub fn vouch(voucher: &Voucher, home: Reached, asked_by: Option<Uuid>) -> Self {
         let _ = voucher;
-        Self { home, asked_by }
+        Self {
+            home,
+            asked_by,
+            kept_for: None,
+        }
+    }
+
+    /// The core's word for a run a schedule fired, which nobody asked for:
+    /// `home`, the schedule's own tenant, and `kept_for`, the tenant the
+    /// schedule is kept for (`tasks::SCHEDULE_TENANT_KEY`), the one other
+    /// tenant such a run is handed to ([`TenantReach::reach_for_run`]).
+    pub fn vouch_scheduled(voucher: &Voucher, home: Reached, kept_for: Uuid) -> Self {
+        let _ = voucher;
+        Self {
+            home,
+            asked_by: None,
+            kept_for: Some(kept_for),
+        }
+    }
+
+    /// The tenant the schedule that fired this run is kept for, when a
+    /// schedule fired it.
+    pub fn kept_for(&self) -> Option<Uuid> {
+        self.kept_for
     }
 
     /// The run's tenant, as its worker reaches it.
@@ -221,7 +245,8 @@ pub trait TenantReach: Send + Sync + 'static {
     /// `tenant` for a background run: once the person who asked for `run`
     /// is shown to reach it now, the run's worker acting there. Its own
     /// tenant answers [`RunReach::home`]; a run nobody asked for reaches
-    /// nothing else.
+    /// nothing else, but a scheduled run the tenant its schedule is kept for
+    /// ([`RunReach::kept_for`]).
     async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached>;
 
     /// The platform's root tenant ([`crate::connectors::PLATFORM_ROOT_TENANT`])

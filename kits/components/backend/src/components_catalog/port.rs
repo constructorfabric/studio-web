@@ -77,9 +77,14 @@ impl RoadmapCatalog for CatalogRoadmaps {
             ))
             .map_err(|_| anyhow::anyhow!("catalog syncs are not available in this deployment (studio-tasks has no database configured)"))?;
         let tenant = board.tenant;
+        // Queued in the board's tenant on the core's proof that the caller
+        // reaches it (ADR-0079 Amendment 3).
+        let reached = studio_kit_ports::reach::reach(&self.hub, ctx, tenant)
+            .await
+            .map_err(|e| anyhow::anyhow!("acting in tenant {tenant}: {e}"))?;
         queue
             .enqueue(
-                ctx,
+                &reached,
                 studio_kit_ports::tasks::NewRun {
                     tenant,
                     task_type: super::sync_task::TASK_TYPE,
@@ -370,9 +375,19 @@ impl Registry for CatalogRegistry {
         project_ids: &[Uuid],
     ) -> anyhow::Result<Uuid> {
         let queue = super::registry_task::queue(&self.hub)?;
+        // The walk is queued in the organization on the core's proof of it
+        // (ADR-0079 Amendment 3): through the project named, whose members
+        // reach its organization's records, else the organization itself.
+        let organization = match project_ids.first() {
+            Some(project) => {
+                studio_kit_ports::reach::reach_organization_of(&self.hub, ctx, *project).await
+            }
+            None => studio_kit_ports::reach::reach(&self.hub, ctx, org).await,
+        }
+        .map_err(|e| anyhow::anyhow!("acting in organization {org}: {e}"))?;
         super::registry_task::enqueue(
             queue.as_ref(),
-            ctx,
+            &organization,
             org,
             &super::registry_task::RegistryPayload {
                 organization_id: None,

@@ -285,8 +285,7 @@ pub async fn ensure_types(
 /// to one already waiting, behind one running.
 pub async fn request(
     hub: &ClientHub,
-    ctx: &SecurityContext,
-    tenant: Uuid,
+    reached: &studio_kit_ports::reach::Reached,
     spec: &'static ViewSpec,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
@@ -298,9 +297,9 @@ pub async fn request(
     let partition = format!("{}:{project}", spec.view);
     queue
         .enqueue(
-            ctx,
+            reached,
             crate::tasks::sdk::NewRun {
-                tenant,
+                tenant: reached.tenant(),
                 task_type: spec.task_type,
                 payload: serde_json::to_value(DerivePayload {
                     project_id: project.to_string(),
@@ -419,7 +418,13 @@ impl crate::repository_synced::RepositorySynced for RecomputeOnSync {
         else {
             return;
         };
-        if let Err(e) = request(&self.hub, ctx, repo.run_tenant, self.spec, project).await {
+        // The core's own recompute, in the tenant the sync ran in: the core
+        // vouches for it.
+        let queued = async {
+            let reached = crate::tasks::core_reached(ctx, repo.run_tenant)?;
+            request(&self.hub, &reached, self.spec, project).await
+        };
+        if let Err(e) = queued.await {
             warn!(view = self.spec.view, %project, error = %format!("{e:#}"), "derived view: could not queue the recomputation after a sync");
         }
     }
@@ -483,12 +488,11 @@ impl DerivedViews for CoreViews {
     async fn request(
         &self,
         hub: &ClientHub,
-        ctx: &SecurityContext,
-        tenant: Uuid,
+        reached: &studio_kit_ports::reach::Reached,
         spec: &'static ViewSpec,
         project: Uuid,
     ) -> anyhow::Result<Uuid> {
-        request(hub, ctx, tenant, spec, project).await
+        request(hub, reached, spec, project).await
     }
 
     fn store(&self, hub: &ClientHub) -> Option<Arc<dyn ViewStore>> {

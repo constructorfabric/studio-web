@@ -67,6 +67,43 @@ pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
         studio_kit_ports::reach::Voucher::take().expect("nothing else in this binary takes it")
     })
 }
+
+/// The core's check as a test that is not about who reaches what has it:
+/// every caller reaches every tenant, and a scope is its own organization.
+#[cfg(test)]
+pub(crate) struct ReachesEverything;
+
+#[cfg(test)]
+mod reaches_everything {
+    use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach};
+    use toolkit_security::SecurityContext;
+    use uuid::Uuid;
+
+    fn vouched(ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+        Reached::vouch(super::test_voucher(), ctx, tenant)
+            .map_err(|e| NotReached::Unavailable(e.to_string()))
+    }
+
+    #[async_trait::async_trait]
+    impl TenantReach for super::ReachesEverything {
+        async fn reach(&self, ctx: &SecurityContext, tenant: Uuid) -> Result<Reached, NotReached> {
+            vouched(ctx, tenant)
+        }
+
+        async fn reach_organization_of(
+            &self,
+            ctx: &SecurityContext,
+            scope: Uuid,
+        ) -> Result<Reached, NotReached> {
+            vouched(ctx, scope)
+        }
+
+        async fn reach_for_run(&self, run: &RunReach, tenant: Uuid) -> Result<Reached, NotReached> {
+            vouched(run.home().caller(), tenant)
+        }
+    }
+}
+
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
     mcp_port::ToolSet {

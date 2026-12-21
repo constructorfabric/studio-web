@@ -717,7 +717,28 @@ pub async fn request(
     ctx: &SecurityContext,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
-    studio_kit_ports::derived::request(hub, ctx, ctx.subject_tenant_id(), &VIEW, project).await
+    queue_in(hub, &organization_of(hub, ctx, project).await?, project).await
+}
+
+/// The core's proof that `ctx` reaches the organization `project` is under:
+/// where the view is kept and its run is queued (ADR-0079 Amendment 3).
+async fn organization_of(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    project: Uuid,
+) -> anyhow::Result<studio_kit_ports::reach::Reached> {
+    studio_kit_ports::reach::reach_organization_of(hub, ctx, project)
+        .await
+        .map_err(|e| anyhow::anyhow!("the project's organization cannot be reached: {e}"))
+}
+
+/// Queue the pipeline's run in the organization `reached` proves.
+async fn queue_in(
+    hub: &ClientHub,
+    reached: &studio_kit_ports::reach::Reached,
+    project: Uuid,
+) -> anyhow::Result<Uuid> {
+    studio_kit_ports::derived::request(hub, reached, &VIEW, project).await
 }
 
 /// Hand the pipeline its next turn once a build of the model ended. Never
@@ -737,16 +758,11 @@ pub async fn run_again(
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
     // The view's records live in the project's organization: read and kept
-    // there as the core's proof that the caller reaches it carries it. A
-    // caller it does not reach has nothing there to forget.
-    let reached = match studio_kit_ports::derived::store(hub) {
-        Some(views) => studio_kit_ports::reach::reach_organization_of(hub, ctx, project)
-            .await
-            .ok()
-            .map(|reached| (views, reached)),
-        None => None,
-    };
-    if let Some((views, reached)) = reached {
+    // there as the core's proof that the caller reaches it carries it, and
+    // the run is queued there on the same proof. A caller it does not reach
+    // has nothing there to forget, and nothing is queued.
+    let reached = organization_of(hub, ctx, project).await?;
+    if let Some(views) = studio_kit_ports::derived::store(hub) {
         let org = reached.acting();
         if let Ok((Some(state), rows)) = views.read(org, &VIEW, project).await {
             let mut steps = steps_of(rows);
@@ -780,7 +796,7 @@ pub async fn run_again(
             }
         }
     }
-    request(hub, ctx, project).await
+    queue_in(hub, &reached, project).await
 }
 
 #[cfg(test)]

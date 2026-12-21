@@ -250,6 +250,20 @@ impl DocumentsService {
             );
             return 0;
         };
+        // Filed in the tenant the sync acts in, on the core's proof that it
+        // reaches it: the queue files a run only on one.
+        let home = match studio_kit_ports::reach::reach(&sync.hub, ctx, ctx.subject_tenant_id())
+            .await
+        {
+            Ok(home) => home,
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "studio-documents: the sync's tenant is not reached — documents it changed are not analysed"
+                );
+                return 0;
+            }
+        };
         if changed.len() > sync.max_documents {
             tracing::warn!(
                 changed = changed.len(),
@@ -293,9 +307,9 @@ impl DocumentsService {
             let payload = quality::batch_payload(detector, &texts, &set_id, Some(&spec(&docs)));
             match queue
                 .enqueue(
-                    ctx,
+                    &home,
                     studio_kit_ports::tasks::NewRun {
-                        tenant: ctx.subject_tenant_id(),
+                        tenant: home.tenant(),
                         task_type: studio_kit_ports::spec_quality::BATCH_TASK_TYPE,
                         payload,
                         partition_key: None,

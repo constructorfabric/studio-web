@@ -426,9 +426,11 @@ async fn sync(
         .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
 
     let queue = catalog.queue()?;
+    // On the core's proof of the organization (ADR-0079 Amendment 3).
+    let organization = catalog.service.reach(&ctx).await.map_err(internal)?;
     let run_id = queue
         .enqueue(
-            &ctx,
+            &organization,
             studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: TASK_TYPE,
@@ -620,17 +622,18 @@ async fn readable_project(
     })
 }
 
-/// Queue a computation of the project's components and say so on its state.
+/// Queue a computation of the project's components, in the organization's
+/// queue on the core's proof of it, and say so on its state.
 async fn queue_project_components(
     catalog: &Catalog,
     ctx: &SecurityContext,
     views: &dyn studio_kit_ports::derived::ViewStore,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
+    let organization = catalog.service.reach(ctx).await?;
     let run = studio_kit_ports::derived::request(
         &catalog.hub,
-        ctx,
-        ctx.subject_tenant_id(),
+        &organization,
         &super::project_components::VIEW,
         project,
     )
@@ -2954,9 +2957,12 @@ async fn sync_platform(
     let pctx = catalog.as_platform(&ctx).await?;
     let idempotency_key = crate::idempotency::key(&headers)?;
     let queue = catalog.queue()?;
+    // On the core's proof of the platform's root, a platform
+    // administrator's (`reach::reach_platform`).
+    let platform = catalog.service.reach(&pctx).await.map_err(internal)?;
     let run_id = queue
         .enqueue(
-            &pctx,
+            &platform,
             studio_kit_ports::tasks::NewRun {
                 tenant: super::tiers::PLATFORM_TENANT,
                 task_type: TASK_TYPE,

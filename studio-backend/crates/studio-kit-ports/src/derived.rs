@@ -256,13 +256,13 @@ pub trait DerivedViews: Send + Sync + 'static {
     /// repositories.
     fn register(&self, hub: Arc<ClientHub>, derive: Arc<dyn Derive>) -> anyhow::Result<()>;
 
-    /// Queue a computation of `spec` for `project` in `tenant`'s queue:
-    /// joined to one already waiting, behind one running.
+    /// Queue a computation of `spec` for `project` in the queue of the tenant
+    /// `reached` proves (the project's organization, where its views are
+    /// kept): joined to one already waiting, behind one running.
     async fn request(
         &self,
         hub: &ClientHub,
-        ctx: &SecurityContext,
-        tenant: Uuid,
+        reached: &crate::reach::Reached,
         spec: &'static ViewSpec,
         project: Uuid,
     ) -> anyhow::Result<Uuid>;
@@ -294,18 +294,18 @@ pub fn register(hub: Arc<ClientHub>, derive: Arc<dyn Derive>) -> anyhow::Result<
         .register(hub, derive)
 }
 
-/// Queue a computation of `spec` for `project` in `tenant`'s queue (see
-/// [`DerivedViews::request`]). Refused in a build that links no core.
+/// Queue a computation of `spec` for `project` in the queue of the tenant
+/// `reached` proves (see [`DerivedViews::request`]). Refused in a build that
+/// links no core.
 pub async fn request(
     hub: &ClientHub,
-    ctx: &SecurityContext,
-    tenant: Uuid,
+    reached: &crate::reach::Reached,
     spec: &'static ViewSpec,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
     core()
         .ok_or_else(|| anyhow::anyhow!(NO_CORE))?
-        .request(hub, ctx, tenant, spec, project)
+        .request(hub, reached, spec, project)
         .await
 }
 

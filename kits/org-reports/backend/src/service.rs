@@ -36,6 +36,7 @@ pub enum PlanEditError {
 }
 use super::store::ReportStore;
 use studio_kit_ports::objects::OrgObjects;
+use studio_kit_ports::reach::Reached;
 use studio_kit_ports::roadmap::{BoardSource, RoadmapCatalog, RoadmapFields};
 use studio_kit_ports::tasks::{ScheduleSpec, ScheduleView, Schedules};
 
@@ -283,18 +284,21 @@ impl ReportsService {
         link()
     }
 
-    /// The schedule that keeps the report current, if there is one.
+    /// The schedule that keeps the report current, if there is one: found
+    /// on the core's proof of the organization, as the scheduler answers
+    /// only for the organization a schedule is kept for.
     pub async fn schedule(
         &self,
-        ctx: &SecurityContext,
+        organization: &Reached,
         report: &str,
     ) -> Result<Option<ScheduleView>> {
         let Ok(s) = self.schedules() else {
             return Ok(None);
         };
         s.find(
+            organization,
             super::refresh_task::TASK_TYPE,
-            &Self::schedule_payload(ctx, report),
+            &Self::schedule_payload(organization.acting(), report),
         )
         .await
     }

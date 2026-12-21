@@ -255,14 +255,23 @@ impl EnvironmentService {
             },
             digest: r.digest.clone(),
         };
-        self.enqueue_image(org, &op, &format!("delete:{}", r.id))
+        self.enqueue_image(ctx, org, &op, &format!("delete:{}", r.id))
             .await
     }
 
-    async fn enqueue_image(&self, org: Uuid, op: &ImageOp, key: &str) -> Result<Uuid> {
+    /// Queue an image run in the organization, on the core's proof that the
+    /// caller reaches it.
+    async fn enqueue_image(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+        op: &ImageOp,
+        key: &str,
+    ) -> Result<Uuid> {
+        let organization = self.reach_org(ctx, org).await?;
         build::enqueue(
             &self.hub,
-            org,
+            &organization,
             image_tasks::TASK_TYPE,
             serde_json::to_value(op).map_err(anyhow::Error::from)?,
             &format!("images:{org}"),
@@ -355,7 +364,7 @@ impl EnvironmentService {
             record: Box::new(made.clone()),
         };
         let run = self
-            .enqueue_image(org, &op, &format!("promote:{}", r.id))
+            .enqueue_image(ctx, org, &op, &format!("promote:{}", r.id))
             .await?;
         Ok((run, made.id))
     }
@@ -447,7 +456,7 @@ impl EnvironmentService {
             record: Box::new(made.clone()),
         };
         let run = self
-            .enqueue_image(org, &op, &format!("import:{project}"))
+            .enqueue_image(ctx, org, &op, &format!("import:{project}"))
             .await?;
         Ok((run, made.id))
     }
@@ -766,7 +775,7 @@ impl EnvironmentService {
             },
             digest: digest.to_owned(),
         };
-        self.enqueue_image(org, &op, &format!("delete:{repository}@{digest}"))
+        self.enqueue_image(ctx, org, &op, &format!("delete:{repository}@{digest}"))
             .await
     }
 

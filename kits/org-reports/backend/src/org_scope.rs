@@ -50,8 +50,21 @@ async fn resolve(
     };
     // The core's check, the tenant read as the caller: its proof carries
     // the caller acting there.
-    match studio_kit_ports::reach::reach(&access.0, ctx, org).await {
-        Ok(reached) => Ok(reached.acting().clone()),
+    reach(&access.0, ctx, org)
+        .await
+        .map(|reached| reached.acting().clone())
+}
+
+/// The core's proof that `ctx` reaches `org` (`studio_kit_ports::reach`),
+/// or the answer a route gives when it does not: 404, "not yours" and "not
+/// there" being one answer, or 503 when it cannot be told now.
+pub async fn reach(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    org: Uuid,
+) -> Result<studio_kit_ports::reach::Reached, CanonicalError> {
+    match studio_kit_ports::reach::reach(hub, ctx, org).await {
+        Ok(reached) => Ok(reached),
         Err(studio_kit_ports::reach::NotReached::Refused(_)) => Err(StudioReportsError::not_found(
             format!("there is no organization {org} for this caller"),
         )

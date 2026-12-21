@@ -90,6 +90,12 @@ fn ctx() -> SecurityContext {
     crate::test_ctx(0x7e4a47)
 }
 
+/// The core's proof that `ctx` reaches its own organization, made with this
+/// test binary's voucher.
+fn reached(ctx: &SecurityContext) -> Reached {
+    Reached::vouch(crate::test_voucher(), ctx, ctx.subject_tenant_id()).expect("a proof")
+}
+
 fn service(catalog: Arc<FakeCatalog>, repo: Option<Arc<FakeRepo>>) -> ReportsService {
     let link: CatalogLink = Arc::new(move || Ok(Arc::clone(&catalog) as Arc<dyn RoadmapCatalog>));
     ReportsService::new(
@@ -503,7 +509,8 @@ async fn a_refresh_of_an_unsaved_source_writes_nothing() {
     assert!(s.store.get(&ctx(), "roadmap").await.unwrap().is_none());
 }
 
-/// A scheduler that keeps schedules in a list.
+/// A scheduler that keeps schedules in a list, and finds one only for the
+/// organization it is kept for, as the core's does.
 #[derive(Default)]
 struct FakeSchedules {
     all: Mutex<Vec<(ScheduleSpec, ScheduleView)>>,
@@ -511,7 +518,12 @@ struct FakeSchedules {
 
 #[async_trait]
 impl Schedules for FakeSchedules {
-    async fn find(&self, task_type: &str, matching: &Value) -> Result<Option<ScheduleView>> {
+    async fn find(
+        &self,
+        reached: &Reached,
+        task_type: &str,
+        matching: &Value,
+    ) -> Result<Option<ScheduleView>> {
         Ok(self
             .all
             .lock()
@@ -519,6 +531,7 @@ impl Schedules for FakeSchedules {
             .iter()
             .find(|(s, _)| {
                 s.task_type == task_type
+                    && studio_kit_ports::tasks::kept_for(&s.payload, reached.tenant())
                     && studio_kit_ports::tasks::payload_matches(&s.payload, matching)
             })
             .map(|(_, v)| v.clone()))
@@ -558,7 +571,12 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
         Arc::new(move || Ok(Arc::clone(&sched) as Arc<dyn Schedules>))
     };
     let s = service(Arc::default(), None).with_schedules(link);
-    assert!(s.schedule(&ctx(), "roadmap").await.unwrap().is_none());
+    assert!(
+        s.schedule(&reached(&ctx()), "roadmap")
+            .await
+            .unwrap()
+            .is_none()
+    );
     let on = s.set_schedule(&ctx(), "roadmap", true, None).await.unwrap();
     assert!(on.enabled);
     assert_eq!(on.expression, HOURLY);
@@ -579,20 +597,25 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
     assert_eq!(sched.all.lock().unwrap().len(), 1);
     // Another organization has its own.
     let other = crate::test_ctx(0xbeef);
-    assert!(s.schedule(&other, "roadmap").await.unwrap().is_none());
+    assert!(
+        s.schedule(&reached(&other), "roadmap")
+            .await
+            .unwrap()
+            .is_none()
+    );
     s.set_schedule(&other, "roadmap", true, Some("*/30 * * * *"))
         .await
         .unwrap();
     assert_eq!(sched.all.lock().unwrap().len(), 2);
     assert_eq!(
-        s.schedule(&other, "roadmap")
+        s.schedule(&reached(&other), "roadmap")
             .await
             .unwrap()
             .map(|v| v.expression),
         Some("*/30 * * * *".into())
     );
     assert_eq!(
-        s.schedule(&ctx(), "roadmap")
+        s.schedule(&reached(&ctx()), "roadmap")
             .await
             .unwrap()
             .map(|v| v.enabled),
@@ -603,7 +626,12 @@ async fn the_schedule_names_the_organization_and_is_one_per_organization() {
 #[tokio::test]
 async fn without_a_scheduler_there_is_no_schedule_and_switching_one_on_says_why() {
     let s = service(Arc::default(), None);
-    assert!(s.schedule(&ctx(), "roadmap").await.unwrap().is_none());
+    assert!(
+        s.schedule(&reached(&ctx()), "roadmap")
+            .await
+            .unwrap()
+            .is_none()
+    );
     let err = s
         .set_schedule(&ctx(), "roadmap", true, None)
         .await

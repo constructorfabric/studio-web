@@ -846,12 +846,21 @@ impl ResearchBuildTask {
     }
 
     /// Start the deploy a build-and-run asked for: the deployment's id, or
-    /// why it was not started.
-    async fn deploy(&self, p: &ResearchBuildPayload, basis: &DeployBasis) -> Result<Uuid, String> {
+    /// why it was not started. Queued in the organization on this run's
+    /// proof of it.
+    async fn deploy(
+        &self,
+        ctx: &TaskContext,
+        p: &ResearchBuildPayload,
+        basis: &DeployBasis,
+    ) -> Result<Uuid, String> {
         let Some(service) = super::images_sink::service() else {
             return Err("the environments' service is not running on this server".into());
         };
-        match service.deploy_after_build(p, basis).await {
+        let organization = build::run_reached(&self.hub, ctx, p.organization_id)
+            .await
+            .map_err(|e| format!("{e:#}"))?;
+        match service.deploy_after_build(p, basis, &organization).await {
             Ok(d) => Ok(d.id),
             Err(r) => {
                 let why = r.line();
@@ -1241,7 +1250,7 @@ impl TaskHandler for ResearchBuildTask {
                 };
                 // Build and run: the deploy starts here, not in a dialog.
                 ctx.progress(format!("{built}: starting the deploy")).await;
-                let (summary, result, place) = match self.deploy(&p, basis).await {
+                let (summary, result, place) = match self.deploy(ctx, &p, basis).await {
                     Ok(id) => (
                         format!("{built}; deploying them as deployment {id}"),
                         serde_json::json!({ "deployment_id": id }),

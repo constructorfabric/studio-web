@@ -618,15 +618,31 @@ impl IngestService {
             .map_err(|e| anyhow!("the artifacts of {scope} cannot be reached: {e}"))
     }
 
-    /// The tenant a run for `scope` is filed under: the organization its
-    /// artifacts live in, so the organization's Background work lists it and
-    /// the worker acts there. Who asked stays the run's `requested_by`.
+    /// The tenant a run for `scope` is filed under, as the core's proof that
+    /// the caller reaches it (the queue files a run only on one): the
+    /// organization its artifacts live in, so the organization's Background
+    /// work lists it and the worker acts there. Who asked stays the run's
+    /// `requested_by`. A scope that is not a tenant id files the run in the
+    /// caller's own tenant, proven the same way; a service built without the
+    /// hub has no proof to give, so it files nothing.
     pub async fn run_tenant(
         &self,
         ctx: &SecurityContext,
         scope: Option<&str>,
-    ) -> anyhow::Result<Uuid> {
-        Ok(self.org_ctx(ctx, scope).await?.subject_tenant_id())
+    ) -> anyhow::Result<studio_kit_ports::reach::Reached> {
+        let Some(hub) = self.reach.as_ref() else {
+            return Err(anyhow!(
+                "a run cannot be filed without the core's reachability check"
+            ));
+        };
+        match scope.and_then(|s| Uuid::parse_str(s.trim()).ok()) {
+            Some(scope) => studio_kit_ports::reach::reach_organization_of(hub, ctx, scope)
+                .await
+                .map_err(|e| anyhow!("the artifacts of {scope} cannot be reached: {e}")),
+            None => studio_kit_ports::reach::reach(hub, ctx, ctx.subject_tenant_id())
+                .await
+                .map_err(|e| anyhow!("the caller's own tenant cannot be reached: {e}")),
+        }
     }
 
     /// [`Self::org_ctx`] for a read: the caller's own context when the

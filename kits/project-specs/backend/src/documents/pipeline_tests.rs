@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::*;
 use studio_kit_ports::models::{CompletionError, CompletionRequest, ModelInfo, ModelProviders};
+use studio_kit_ports::reach::Reached;
 use studio_kit_ports::tasks::NewRun;
 use studio_kit_ports::tasks::{RunView, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
@@ -357,7 +358,9 @@ struct RecordingQueue(Mutex<Vec<Queued>>);
 
 #[async_trait]
 impl TaskQueue for RecordingQueue {
-    async fn enqueue(&self, _: &SecurityContext, run: NewRun<'_>) -> anyhow::Result<Uuid> {
+    async fn enqueue(&self, reached: &Reached, run: NewRun<'_>) -> anyhow::Result<Uuid> {
+        // As the core's queue: only in the tenant proven.
+        run.within(reached)?;
         self.0.lock().unwrap().push((
             run.task_type.to_owned(),
             run.payload,
@@ -366,10 +369,10 @@ impl TaskQueue for RecordingQueue {
         ));
         Ok(Uuid::new_v4())
     }
-    async fn run(&self, _: Uuid, _: Uuid) -> anyhow::Result<Option<RunView>> {
+    async fn run(&self, _: &Reached, _: Uuid) -> anyhow::Result<Option<RunView>> {
         Ok(None)
     }
-    async fn request_cancel(&self, _: Uuid, _: Uuid) -> anyhow::Result<()> {
+    async fn request_cancel(&self, _: &Reached, _: Uuid) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -382,6 +385,7 @@ async fn a_build_that_ended_queues_the_next_turn_of_the_pipeline_once() {
         ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID),
         queue.clone(),
     );
+    hub.register::<dyn studio_kit_ports::reach::TenantReach>(Arc::new(crate::ReachesEverything));
     let project = Uuid::from_u128(0x77);
 
     after_build(&hub, &worker(), project).await;

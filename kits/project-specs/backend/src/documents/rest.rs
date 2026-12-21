@@ -2051,6 +2051,22 @@ async fn analyze_project_documents(
         .authorize(&ctx, project_id)
         .await
         .map_err(no_tenant)?;
+    // The run is filed in the caller's own tenant, on the core's proof that
+    // the caller reaches it: the queue files a run only on one.
+    let home =
+        match studio_kit_ports::reach::reach(&quality.hub, &ctx, ctx.subject_tenant_id()).await {
+            Ok(home) => home,
+            Err(studio_kit_ports::reach::NotReached::Refused(_)) => {
+                return Err(no_tenant(anyhow::anyhow!(
+                    "the caller's tenant is not reached"
+                )));
+            }
+            Err(studio_kit_ports::reach::NotReached::Unavailable(why)) => {
+                return Err(CanonicalError::service_unavailable()
+                    .with_detail(why)
+                    .create());
+            }
+        };
 
     let detector = crate::documents::quality::Detector::parse(&detector).ok_or_else(|| {
         DocumentsError::invalid_argument()
@@ -2137,9 +2153,9 @@ async fn analyze_project_documents(
     let run_id = quality
         .queue()?
         .enqueue(
-            &ctx,
+            &home,
             studio_kit_ports::tasks::NewRun {
-                tenant: ctx.subject_tenant_id(),
+                tenant: home.tenant(),
                 task_type: studio_kit_ports::spec_quality::BATCH_TASK_TYPE,
                 payload,
                 partition_key: None,

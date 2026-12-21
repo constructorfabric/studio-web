@@ -633,11 +633,15 @@ impl Overview {
             if workspace != org {
                 tenants.push(workspace);
             }
-            let reads = futures_util::future::join_all(
-                tenants
-                    .iter()
-                    .map(|t| source.recent_runs(*t, RUNS_PER_TENANT)),
-            )
+            let reads = futures_util::future::join_all(tenants.iter().map(|t| {
+                let source = &source;
+                // The overview read each of these tenants as the
+                // caller: the core vouches for the runs read there.
+                async move {
+                    let reached = crate::tasks::core_reached(ctx, *t)?;
+                    source.recent_runs(&reached, RUNS_PER_TENANT).await
+                }
+            }))
             .await;
             let mut all: Vec<RunSummary> =
                 reads.into_iter().filter_map(Result::ok).flatten().collect();
@@ -812,11 +816,15 @@ impl Overview {
             let source = self.hub.get::<dyn RecentRuns>().ok()?;
             let mut tenants = vec![org];
             tenants.extend(rows.iter().map(|r| r.id));
-            let reads = futures_util::future::join_all(
-                tenants
-                    .iter()
-                    .map(|t| source.recent_runs(*t, RUNS_PER_TENANT)),
-            )
+            let reads = futures_util::future::join_all(tenants.iter().map(|t| {
+                let source = &source;
+                // The overview read each of these tenants as the
+                // caller: the core vouches for the runs read there.
+                async move {
+                    let reached = crate::tasks::core_reached(ctx, *t)?;
+                    source.recent_runs(&reached, RUNS_PER_TENANT).await
+                }
+            }))
             .await;
             let mut all: Vec<RunSummary> =
                 reads.into_iter().filter_map(Result::ok).flatten().collect();

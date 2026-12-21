@@ -61,9 +61,11 @@ impl Sessions {
         .ok()?;
         let partition = session.id.to_string();
         let key = session.readiness_key();
+        // In the caller's own tenant, where the session was launched.
+        let reached = crate::tasks::core_reached(ctx, ctx.subject_tenant_id()).ok()?;
         match queue
             .enqueue(
-                ctx,
+                &reached,
                 crate::tasks::sdk::NewRun {
                     tenant: ctx.subject_tenant_id(),
                     task_type: super::ready_task::TASK_TYPE,

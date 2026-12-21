@@ -398,6 +398,23 @@ impl GearMatches {
             })
     }
 
+    /// The core's proof that the caller reaches `org`: the queue files,
+    /// reads and stops a match's run only on it (ADR-0079 Amendment 3).
+    async fn reach_org(
+        &self,
+        ctx: &SecurityContext,
+        org: Uuid,
+    ) -> Result<studio_kit_ports::reach::Reached, Refusal> {
+        studio_kit_ports::reach::reach(&self.hub, ctx, org)
+            .await
+            .map_err(|e| match e {
+                studio_kit_ports::reach::NotReached::Refused(_) => {
+                    Refusal::NotFound(format!("there is no organization {org} for this caller"))
+                }
+                studio_kit_ports::reach::NotReached::Unavailable(m) => Refusal::Unavailable(m),
+            })
+    }
+
     /// Start a match of `project` (in organization `org`) as the caller:
     /// read its specifications as they read them, prepare what is sent, keep
     /// the match and queue its run. The same idempotency key answers the
@@ -581,11 +598,13 @@ impl GearMatches {
             strategy: strategy.to_owned(),
         };
         let queue = self.queue()?;
+        // Before the match is kept: one that cannot be queued is not kept.
+        let reached = self.reach_org(ctx, org).await?;
         store.insert(row.clone()).await?;
         let project_key = project.to_string();
         let run = queue
             .enqueue(
-                ctx,
+                &reached,
                 studio_kit_ports::tasks::NewRun {
                     tenant: org,
                     task_type: task::TASK_TYPE,
@@ -735,7 +754,10 @@ impl GearMatches {
         let (Some(run_id), Ok(queue)) = (row.run_id, self.queue()) else {
             return row;
         };
-        let Ok(Some(view)) = queue.run(row.tenant_id, run_id).await else {
+        let Ok(reached) = self.reach_org(ctx, row.tenant_id).await else {
+            return row;
+        };
+        let Ok(Some(view)) = queue.run(&reached, run_id).await else {
             return row;
         };
         use studio_kit_ports::tasks::RunState;
@@ -806,7 +828,8 @@ impl GearMatches {
             )
             .await?;
         if let Some(run_id) = row.run_id {
-            self.queue()?.request_cancel(org, run_id).await?;
+            let reached = self.reach_org(ctx, org).await?;
+            self.queue()?.request_cancel(&reached, run_id).await?;
         }
         Ok(Match {
             state: store::CANCELLING.to_owned(),

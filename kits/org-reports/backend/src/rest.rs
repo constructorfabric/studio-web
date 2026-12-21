@@ -55,13 +55,17 @@ impl Reports {
     /// catalogue's run says so in its result.
     async fn board_error(&self, ctx: &SecurityContext, s: &ReportSource) -> Option<String> {
         let run = s.last_refresh.as_ref()?.sync_run?;
-        let view = self
-            .queue()
-            .ok()?
-            .run(ctx.subject_tenant_id(), run)
-            .await
-            .ok()??;
+        let queue = self.queue().ok()?;
+        let organization = self.reached(ctx).await.ok()?;
+        let view = queue.run(&organization, run).await.ok()??;
         board_error_of(&view)
+    }
+
+    /// The core's proof of the organization `ctx` acts in (ADR-0079
+    /// Amendment 3): its runs are queued and read, and its schedule found,
+    /// only on it.
+    async fn reached(&self, ctx: &SecurityContext) -> ApiResult<studio_kit_ports::reach::Reached> {
+        crate::org_scope::reach(&self.hub, ctx, ctx.subject_tenant_id()).await
     }
 
     async fn source_dto(&self, ctx: &SecurityContext, s: &ReportSource) -> ReportSourceDto {
@@ -514,10 +518,11 @@ async fn sync_report(
         organization_id: None,
     })
     .map_err(internal)?;
-    let run = reports
-        .queue()?
+    let queue = reports.queue()?;
+    let organization = reports.reached(&ctx).await?;
+    let run = queue
         .enqueue(
-            &ctx,
+            &organization,
             studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: TASK_TYPE,
@@ -562,9 +567,10 @@ async fn get_report_schedule(
     Path(id): Path<String>,
 ) -> ApiResult<JsonBody<ReportScheduleDto>> {
     let k = report(&id)?;
+    let organization = reports.reached(&ctx).await?;
     let v = reports
         .service
-        .schedule(&ctx, k.id)
+        .schedule(&organization, k.id)
         .await
         .map_err(|e| internal(format!("{e:#}")))?;
     Ok(Json(schedule_dto(v)))

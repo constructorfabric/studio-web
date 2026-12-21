@@ -185,7 +185,7 @@ pub struct QueueRunner {
 #[async_trait]
 impl Runner for QueueRunner {
     async fn start(&self, reached: &Reached) -> anyhow::Result<Option<Uuid>> {
-        let (ctx, org) = (reached.caller(), reached.tenant());
+        let org = reached.tenant();
         if let Ok(queue) = self
             .hub
             .get_scoped::<dyn TaskQueue>(&ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID))
@@ -193,7 +193,7 @@ impl Runner for QueueRunner {
             let partition = org.to_string();
             let run = queue
                 .enqueue(
-                    ctx,
+                    reached,
                     NewRun {
                         tenant: org,
                         task_type: task::TASK_TYPE,

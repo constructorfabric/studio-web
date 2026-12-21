@@ -21,7 +21,10 @@ use super::service::{NewSchedule, ScheduleUpdate, SchedulerService};
 // `payload_matches`) live in `studio_kit_ports::tasks` (ADR-0079, #1201): a
 // kit's crate keeps one without naming this crate. Re-exported here, where
 // the core has always named them.
-pub use studio_kit_ports::tasks::{ScheduleSpec, ScheduleView, Schedules, payload_matches};
+use studio_kit_ports::reach::Reached;
+pub use studio_kit_ports::tasks::{
+    ScheduleSpec, ScheduleView, Schedules, kept_for, payload_matches,
+};
 
 fn view(m: &super::entity::Model) -> ScheduleView {
     ScheduleView {
@@ -35,12 +38,23 @@ fn view(m: &super::entity::Model) -> ScheduleView {
 
 #[async_trait]
 impl Schedules for SchedulerService {
-    async fn find(&self, task_type: &str, matching: &Value) -> Result<Option<ScheduleView>> {
+    async fn find(
+        &self,
+        reached: &Reached,
+        task_type: &str,
+        matching: &Value,
+    ) -> Result<Option<ScheduleView>> {
+        // Only a schedule kept for the tenant proven: another organization's
+        // is not this caller's to read.
         Ok(self
             .list()
             .await?
             .iter()
-            .find(|s| s.task_type == task_type && payload_matches(&s.payload, matching))
+            .find(|s| {
+                s.task_type == task_type
+                    && kept_for(&s.payload, reached.tenant())
+                    && payload_matches(&s.payload, matching)
+            })
             .map(view))
     }
 

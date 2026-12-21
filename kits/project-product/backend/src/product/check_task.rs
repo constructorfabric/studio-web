@@ -318,11 +318,13 @@ async fn start_product_check(
             .filter(|s| !s.is_empty()),
     };
     let partition = project_id.to_string();
+    // Filed under the project's organization, on the proof the description
+    // was read on: the run reads it again on its own tenant's proof.
     let run_id = queue
         .enqueue(
-            &ctx,
+            &reached,
             studio_kit_ports::tasks::NewRun {
-                tenant: ctx.subject_tenant_id(),
+                tenant: reached.tenant(),
                 task_type: TASK_TYPE,
                 payload: serde_json::to_value(&payload).unwrap_or(Value::Null),
                 // One project's checks one after another; the same check

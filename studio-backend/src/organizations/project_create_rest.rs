@@ -774,9 +774,13 @@ async fn create_project(
     let idempotency = key.map(|k| format!("{TASK_TYPE}:{}:{k}", plan.project_id));
     let payload = serde_json::to_value(&plan)
         .map_err(|e| CanonicalError::internal(e.to_string()).create())?;
+    // `approve` read the organization as the caller: the core vouches for
+    // the creation's run there.
+    let org = crate::tasks::core_reached(&ctx, plan.organization_id)
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let run_id = queue
         .enqueue(
-            &ctx,
+            &org,
             crate::tasks::sdk::NewRun {
                 tenant: plan.organization_id,
                 task_type: TASK_TYPE,
@@ -795,7 +799,7 @@ async fn create_project(
     let mut state = "queued".to_string();
     let mut record = Record::resume(&plan, None);
     if idempotency.is_some()
-        && let Ok(Some(view)) = queue.run(plan.organization_id, run_id).await
+        && let Ok(Some(view)) = queue.run(&org, run_id).await
     {
         if let Some(r) = view
             .result
@@ -807,7 +811,7 @@ async fn create_project(
         state = view.state.as_str().to_string();
         if matches!(state.as_str(), "failed" | "cancelled") {
             queue
-                .retry(plan.organization_id, run_id)
+                .retry(&org, run_id)
                 .await
                 .map_err(|e| unavailable(&format!("the creation could not be retried: {e:#}")))?;
             state = "queued".to_string();
@@ -844,8 +848,10 @@ async fn get_project_creation(
     c.am.get_tenant(&ctx, q.organization_id)
         .await
         .map_err(|_| not_found())?;
+    let org = crate::tasks::core_reached(&ctx, q.organization_id)
+        .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
     let view = queue(&c.hub)?
-        .run(q.organization_id, run_id)
+        .run(&org, run_id)
         .await
         .map_err(|e| unavailable(&format!("the run could not be read: {e:#}")))?
         .ok_or_else(not_found)?;

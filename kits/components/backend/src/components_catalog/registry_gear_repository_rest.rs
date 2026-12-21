@@ -183,15 +183,19 @@ impl Catalog {
     async fn walk_after_gear_repository(&self, ctx: &SecurityContext) {
         self.ensure_registry_schedule(ctx).await;
         let queued = match crate::components_catalog::registry_task::queue(&self.hub) {
-            Ok(queue) => {
-                crate::components_catalog::registry_task::enqueue(
-                    queue.as_ref(),
-                    ctx,
-                    ctx.subject_tenant_id(),
-                    &crate::components_catalog::registry_task::RegistryPayload::default(),
-                )
-                .await
-            }
+            // On the core's proof of the organization (ADR-0079 Amendment 3).
+            Ok(queue) => match self.service.reach(ctx).await {
+                Ok(organization) => {
+                    crate::components_catalog::registry_task::enqueue(
+                        queue.as_ref(),
+                        &organization,
+                        ctx.subject_tenant_id(),
+                        &crate::components_catalog::registry_task::RegistryPayload::default(),
+                    )
+                    .await
+                }
+                Err(e) => Err(e),
+            },
             Err(e) => Err(e),
         };
         if let Err(e) = queued {

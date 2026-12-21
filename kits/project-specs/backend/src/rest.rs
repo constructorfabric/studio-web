@@ -133,6 +133,24 @@ impl ProxyState {
             })
     }
 
+    /// The core's proof that the caller reaches its own tenant, where its
+    /// analyses are queued: the queue files a run only on one.
+    async fn home(&self, ctx: &SecurityContext) -> ApiResult<studio_kit_ports::reach::Reached> {
+        use studio_kit_ports::reach::NotReached;
+        let tenant = ctx.subject_tenant_id();
+        match studio_kit_ports::reach::reach(&self.hub, ctx, tenant).await {
+            Ok(reached) => Ok(reached),
+            Err(NotReached::Refused(_)) => Err(SpecQualityError::not_found(format!(
+                "there is no tenant {tenant} for this caller"
+            ))
+            .with_resource(tenant.to_string())
+            .create()),
+            Err(NotReached::Unavailable(why)) => Err(CanonicalError::service_unavailable()
+                .with_detail(why)
+                .create()),
+        }
+    }
+
     /// One upstream call whose body we read rather than stream back.
     ///
     /// The passthrough [`Self::forward`] exists for the caller's own requests;
@@ -294,7 +312,9 @@ async fn enqueue_analysis(
     let request_key = super::idempotency::key(headers)?;
     // Resolved before the submit: accepting an analysis we then cannot watch
     // would leave the caller holding an id nothing in the portal can follow.
+    // So is the proof the run is filed on.
     let queue = state.queue()?;
+    let home = state.home(ctx).await?;
 
     let created = state
         .upstream_json(
@@ -324,12 +344,11 @@ async fn enqueue_analysis(
     })
     .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
 
-    let tenant = ctx.subject_tenant_id();
     let run_id = queue
         .enqueue(
-            ctx,
+            &home,
             studio_kit_ports::tasks::NewRun {
-                tenant,
+                tenant: home.tenant(),
                 task_type: ANALYZE_TASK_TYPE,
                 payload: run_payload,
                 // No partition: analyses are independent of each other, and
@@ -446,11 +465,12 @@ async fn analyze_batch(
     })
     .map_err(|e| CanonicalError::internal(format!("{e:#}")).create())?;
 
+    let home = state.home(&ctx).await?;
     let run_id = queue
         .enqueue(
-            &ctx,
+            &home,
             studio_kit_ports::tasks::NewRun {
-                tenant: ctx.subject_tenant_id(),
+                tenant: home.tenant(),
                 task_type: BATCH_TASK_TYPE,
                 payload: run_payload,
                 // One sweep at a time per detector: they compete for the same

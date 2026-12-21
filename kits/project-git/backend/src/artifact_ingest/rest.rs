@@ -555,10 +555,11 @@ async fn sync(
     // organization's Background work lists it; never the caller's home, which
     // for a platform administrator is the root. The caller must reach the
     // project; they stay the run's `requested_by`.
-    let org = svc
+    let reached = svc
         .run_tenant(&ctx, project_id.as_deref().or(workspace_id.as_deref()))
         .await
         .map_err(|e| scope_not_found(tenant, &e))?;
+    let org = reached.tenant();
     let run = IngestPayload {
         provider,
         base_url: trimmed(req.base_url.as_deref()),
@@ -577,7 +578,7 @@ async fn sync(
 
     let run_id = queue
         .enqueue(
-            &ctx,
+            &reached,
             studio_kit_ports::tasks::NewRun {
                 tenant: org,
                 task_type: TASK_TYPE,
@@ -1007,11 +1008,12 @@ async fn detach_source(
     // The tenant a sync of the repository writes its nodes in: the
     // project's organization.
     let project = project_id.to_string();
-    let org = ingest
+    let reached = ingest
         .get()?
         .run_tenant(&ctx, Some(project.as_str()))
         .await
         .map_err(|e| scope_not_found(project_id, &e))?;
+    let org = reached.tenant();
     let payload = serde_json::to_value(DetachPayload {
         project_id,
         clone_url: source.clone_url.clone(),
@@ -1023,7 +1025,7 @@ async fn detach_source(
 
     let run_id = queue
         .enqueue(
-            &ctx,
+            &reached,
             studio_kit_ports::tasks::NewRun {
                 tenant: org,
                 task_type: DETACH_TASK_TYPE,

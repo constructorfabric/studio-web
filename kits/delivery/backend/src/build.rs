@@ -43,6 +43,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use super::deploy::{self, cluster_access, registry_access};
+use studio_kit_ports::reach::Reached;
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task types: a wire contract.
@@ -1220,10 +1221,12 @@ pub fn registry_path(prefix: &str) -> &str {
     prefix.split_once('/').map(|(_, p)| p).unwrap_or("")
 }
 
-/// Queue a run as the service of `tenant`.
+/// Queue a run in the tenant `reached` proves (ADR-0079 Amendment 3): the
+/// organization, on the proof of the person who asked or of the run that
+/// queues the next.
 pub async fn enqueue(
     hub: &Arc<ClientHub>,
-    tenant: Uuid,
+    reached: &Reached,
     task_type: &'static str,
     payload: serde_json::Value,
     partition: &str,
@@ -1234,12 +1237,11 @@ pub async fn enqueue(
             studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
         ))
         .map_err(|_| anyhow!("background runs are not available in this deployment"))?;
-    let svc = super::store::service_context(tenant)?;
     queue
         .enqueue(
-            &svc,
+            reached,
             studio_kit_ports::tasks::NewRun {
-                tenant,
+                tenant: reached.tenant(),
                 task_type,
                 payload,
                 partition_key: Some(partition),
@@ -1249,6 +1251,22 @@ pub async fn enqueue(
             },
         )
         .await
+}
+
+/// The core's proof of `org` for the run `ctx` is: its own tenant, or one the
+/// person who asked for it reaches now (`reach::reach_for_run`).
+pub(crate) async fn run_reached(
+    hub: &ClientHub,
+    ctx: &TaskContext,
+    org: Uuid,
+) -> anyhow::Result<Reached> {
+    let run = ctx
+        .reach
+        .as_ref()
+        .ok_or_else(|| anyhow!("this run carries no proof of its tenant"))?;
+    studio_kit_ports::reach::reach_for_run(hub, run, org)
+        .await
+        .map_err(|e| anyhow!("acting in organization {org}: {e}"))
 }
 
 /// Keep what a build's lock says of its infra services on the project
@@ -1612,7 +1630,7 @@ impl BuildTask {
         };
         enqueue(
             &self.hub,
-            p.organization_id,
+            &run_reached(&self.hub, ctx, p.organization_id).await?,
             WATCH_TASK_TYPE,
             serde_json::to_value(&watch)?,
             &format!("build-watch:{}", p.build_id),
@@ -2014,7 +2032,7 @@ impl WatchTask {
                         };
                         enqueue(
                             &self.hub,
-                            p.organization_id,
+                            &run_reached(&self.hub, ctx, p.organization_id).await?,
                             WATCH_TASK_TYPE,
                             serde_json::to_value(&next)?,
                             &format!("build-watch:{}", p.build_id),

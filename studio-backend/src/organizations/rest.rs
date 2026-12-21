@@ -1721,13 +1721,12 @@ async fn get_project_status(
             }
         };
         if super::status_view::stale(&state, time::OffsetDateTime::now_utc())
-            && let Err(e) = crate::derived_view::request(
-                &hub,
-                &model_ctx,
-                model_ctx.subject_tenant_id(),
-                &super::status_view::VIEW,
-                id,
-            )
+            && let Err(e) = async {
+                // The status view's run is the core's own, in the
+                // organization the route already read the project's model in.
+                let org = crate::tasks::core_reached(&model_ctx, model_ctx.subject_tenant_id())?;
+                crate::derived_view::request(&hub, &org, &super::status_view::VIEW, id).await
+            }
             .await
         {
             tracing::warn!(project = %id, error = %format!("{e:#}"), "project status: could not queue its recomputation");

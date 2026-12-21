@@ -130,7 +130,7 @@ impl KitProjectCreation {
             .map_err(|_| anyhow::anyhow!("studio-tasks is not running here"))?;
         queue
             .enqueue(
-                &ctx,
+                &crate::tasks::core_reached(&ctx, plan.organization_id)?,
                 crate::tasks::sdk::NewRun {
                     tenant: plan.organization_id,
                     task_type: TASK_TYPE,

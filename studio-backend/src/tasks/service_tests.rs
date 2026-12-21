@@ -298,8 +298,9 @@ async fn a_run_given_up_on_tells_its_handler_and_is_found_by_its_key() {
     assert!(!cancelled);
     assert!(reason.contains("gave up after 1 deliveries"), "{reason}");
 
+    let reached = crate::tasks::core_reached(&ctx, tenant).unwrap();
     let found =
-        <TaskService as crate::tasks::TaskQueue>::run_by_key(svc.as_ref(), tenant, "research-1")
+        <TaskService as crate::tasks::TaskQueue>::run_by_key(svc.as_ref(), &reached, "research-1")
             .await
             .unwrap()
             .expect("found by its key");
