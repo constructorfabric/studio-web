@@ -248,7 +248,7 @@ impl ProductService {
         // One repository is one source (ADR-0060 §2): refused before
         // anything is kept.
         let sources = self.project_sources(ctx, &project.to_string()).await;
-        let home = crate::project_sources::description_home(&sources);
+        let home = studio_kit_ports::source_roles::description_home(&sources);
         let declared = sources_lock::sources(text);
         let twice =
             sources_lock::duplicates(&declared, &product_path, home.map(|h| h.clone_url.as_str()));
@@ -588,7 +588,7 @@ impl ProductService {
         product_path: &str,
         sources: &[studio_kit_ports::sources::ProjectSource],
     ) -> sources_lock::SourcesLock {
-        let home = crate::project_sources::description_home(sources);
+        let home = studio_kit_ports::source_roles::description_home(sources);
         let planned = sources_lock::plan(declared, product_path, sources, home);
         let mut heads: std::collections::HashMap<String, Option<String>> =
             std::collections::HashMap::new();

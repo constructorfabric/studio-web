@@ -249,6 +249,7 @@ pub mod registry;
 pub mod roadmap;
 pub mod rollups;
 pub mod runtime;
+pub mod source_roles;
 pub mod sources;
 pub mod spec_needs;
 pub mod spec_quality;

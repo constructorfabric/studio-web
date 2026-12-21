@@ -13,7 +13,7 @@
 //! - A published `product.gdl` goes to the source marked `publish_here`, and
 //!   nowhere when none is: Studio keeps the revisions (ADR-0053).
 //! - The description travels with its *home* source
-//!   ([`crate::project_sources::description_home`]): its `path(...)` sources
+//!   ([`studio_kit_ports::source_roles::description_home`]): its `path(...)` sources
 //!   resolve there, and a build lays it in that checkout.
 //!
 //! Writing into a repository goes through its connection, so its credential
@@ -296,7 +296,7 @@ impl ProductService {
             None => None,
         };
         match studio_kit_ports::sources::update_config(am.as_ref(), ctx, project, |config| {
-            crate::project_sources::fold_gear_repo(config, &node.value, host.as_deref())
+            studio_kit_ports::source_roles::fold_gear_repo(config, &node.value, host.as_deref())
         })
         .await
         {
@@ -322,7 +322,11 @@ impl ProductService {
     ) -> anyhow::Result<Option<GtsNode>> {
         self.fold_legacy_gear_repo(ctx, project_id).await;
         if let Some(t) = self
-            .flagged_target(ctx, project_id, crate::project_sources::gears_source)
+            .flagged_target(
+                ctx,
+                project_id,
+                studio_kit_ports::source_roles::gears_source,
+            )
             .await
         {
             let value = json!({
@@ -378,7 +382,12 @@ impl ProductService {
                 host.as_deref().unwrap_or("https://github.com")
             );
             studio_kit_ports::sources::update_config(am.as_ref(), ctx, project, |config| {
-                crate::project_sources::set_gears_here(config, &value, &url, host.as_deref())
+                studio_kit_ports::source_roles::set_gears_here(
+                    config,
+                    &value,
+                    &url,
+                    host.as_deref(),
+                )
             })
             .await?;
             return Ok(gts::project_gear_repo_node(project_id, value));
@@ -726,7 +735,7 @@ impl ProductService {
     }
 
     /// The project's home repository: the source its description travels
-    /// with ([`crate::project_sources::description_home`]). A `path(...)`
+    /// with ([`studio_kit_ports::source_roles::description_home`]). A `path(...)`
     /// source of the description resolves in it, and a build lays the
     /// description in its checkout. Not the project's gear repository: where
     /// new gears go decides nothing about the product (ADR-0060 §1).
@@ -735,9 +744,13 @@ impl ProductService {
         ctx: &SecurityContext,
         project_id: &str,
     ) -> anyhow::Result<RepositoryTarget> {
-        self.flagged_target(ctx, project_id, crate::project_sources::description_home)
-            .await
-            .ok_or_else(no_repo)
+        self.flagged_target(
+            ctx,
+            project_id,
+            studio_kit_ports::source_roles::description_home,
+        )
+        .await
+        .ok_or_else(no_repo)
     }
 
     /// Where a published description goes: the source marked
@@ -748,15 +761,19 @@ impl ProductService {
         ctx: &SecurityContext,
         project_id: &str,
     ) -> anyhow::Result<RepositoryTarget> {
-        self.flagged_target(ctx, project_id, crate::project_sources::publish_source)
-            .await
-            .ok_or_else(no_publish_source)
+        self.flagged_target(
+            ctx,
+            project_id,
+            studio_kit_ports::source_roles::publish_source,
+        )
+        .await
+        .ok_or_else(no_publish_source)
     }
 
     /// `owner/name` of the project's home repository, when it has one.
     pub async fn write_repo(&self, ctx: &SecurityContext, project_id: &str) -> Option<String> {
         let sources = self.project_sources(ctx, project_id).await;
-        crate::project_sources::description_home(&sources).map(|s| s.full_path.clone())
+        studio_kit_ports::source_roles::description_home(&sources).map(|s| s.full_path.clone())
     }
 
     /// How the project shares into its home repository: that source's
@@ -767,7 +784,7 @@ impl ProductService {
         project_id: &str,
     ) -> Option<studio_kit_ports::sources::ShareMode> {
         let sources = self.project_sources(ctx, project_id).await;
-        crate::project_sources::description_home(&sources).map(|s| s.share_mode)
+        studio_kit_ports::source_roles::description_home(&sources).map(|s| s.share_mode)
     }
 
     /// Where new gears go, as a write target: the source marked

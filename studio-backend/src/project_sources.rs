@@ -63,10 +63,6 @@ pub use studio_kit_ports::sources::{
 #[cfg(test)]
 pub use studio_kit_ports::sources::{checkout_dir, repository_key};
 
-fn flag(entry: &Value, key: &str) -> bool {
-    entry.get(key).and_then(Value::as_bool).unwrap_or(false)
-}
-
 fn text<'a>(entry: &'a Value, key: &str) -> Option<&'a str> {
     entry
         .get(key)
@@ -75,126 +71,15 @@ fn text<'a>(entry: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-/// The source the product's description travels with: the one marked
-/// `publish_here`, else the first read through a connection, else the first.
-/// A `path(...)` source of the description resolves inside it, and a build
-/// lays the description in its checkout. `None` for a project with no
-/// sources.
-pub fn description_home(sources: &[ProjectSource]) -> Option<&ProjectSource> {
-    sources
-        .iter()
-        .find(|s| s.publish_here)
-        .or_else(|| sources.iter().find(|s| s.connection_id.is_some()))
-        .or_else(|| sources.first())
-}
-
-/// The source a published description goes to: only the one marked
-/// `publish_here`. `None` keeps the revisions in Studio alone.
-pub fn publish_source(sources: &[ProjectSource]) -> Option<&ProjectSource> {
-    sources.iter().find(|s| s.publish_here)
-}
-
-/// The source "Create a gear" writes into: the one marked `gears_here`.
-pub fn gears_source(sources: &[ProjectSource]) -> Option<&ProjectSource> {
-    sources.iter().find(|s| s.gears_here)
-}
-
-/// A project gear repository as it was recorded before it became a source
-/// (`project_gear_repo`: `{tenant, connection_id, repo, branch}`), folded
-/// into `config`'s `sources[]` as the source marked `gears_here`.
-///
-/// The source that is that repository already takes the flag; otherwise the
-/// repository is appended, with `clone_url` on `host` (GitHub when the
-/// connection's host is not known). Idempotent: a config with a `gears_here`
-/// source already is left as it is. `true` when `config` changed.
-pub fn fold_gear_repo(config: &mut Value, gear_repo: &Value, host: Option<&str>) -> bool {
-    let Some(repo) = text(gear_repo, "repo").map(str::to_owned) else {
-        return false;
-    };
-    if !config.is_object() {
-        *config = Value::Object(serde_json::Map::new());
-    }
-    let Some(obj) = config.as_object_mut() else {
-        return false;
-    };
-    let sources = obj
-        .entry("sources")
-        .or_insert_with(|| Value::Array(Vec::new()));
-    if !sources.is_array() {
-        *sources = Value::Array(Vec::new());
-    }
-    let Some(list) = sources.as_array_mut() else {
-        return false;
-    };
-    if list.iter().any(|e| flag(e, "gears_here")) {
-        return false;
-    }
-    let host = host
-        .map(|h| h.trim().trim_end_matches('/'))
-        .filter(|h| !h.is_empty())
-        .unwrap_or("https://github.com");
-    let url = format!("{host}/{repo}.git");
-    let same = |e: &Value| {
-        text(e, "clone_url").is_some_and(|u| same_repository(u, &url))
-            || text(e, "full_path").is_some_and(|p| p.eq_ignore_ascii_case(&repo))
-    };
-    if let Some(entry) = list.iter_mut().find(|e| same(e)) {
-        if let Some(e) = entry.as_object_mut() {
-            e.insert("gears_here".into(), Value::Bool(true));
-        }
-        return true;
-    }
-    let mut entry = serde_json::Map::new();
-    if let Some(c) = text(gear_repo, "connection_id") {
-        entry.insert("connection_id".into(), Value::String(c.to_owned()));
-    }
-    entry.insert("full_path".into(), Value::String(repo));
-    entry.insert("clone_url".into(), Value::String(url));
-    if let Some(b) = text(gear_repo, "branch") {
-        entry.insert("branch".into(), Value::String(b.to_owned()));
-    }
-    entry.insert("gears_here".into(), Value::Bool(true));
-    entry.insert(
-        "folded_from".into(),
-        Value::String("project_gear_repo".into()),
-    );
-    list.push(Value::Object(entry));
-    true
-}
-
-/// Make `repo` (`{connection_id, repo, branch}`, cloned from `url`) the
-/// source marked `gears_here`: the flag moves to it, and it is added to the
-/// sources when it is not one. Always a change.
-pub fn set_gears_here(config: &mut Value, repo: &Value, url: &str, host: Option<&str>) -> bool {
-    if !mark_only(config, "gears_here", Some(url)) {
-        mark_only(config, "gears_here", None);
-        fold_gear_repo(config, repo, host);
-    }
-    true
-}
-
-/// Mark the source of `config` that is `url`'s repository with `key`, and
-/// clear it on every other: one source carries each flag. `false` when no
-/// source is that repository.
-pub fn mark_only(config: &mut Value, key: &str, url: Option<&str>) -> bool {
-    let Some(list) = config.get_mut("sources").and_then(Value::as_array_mut) else {
-        return url.is_none();
-    };
-    let mut found = url.is_none();
-    for entry in list.iter_mut() {
-        let this =
-            url.is_some_and(|u| text(entry, "clone_url").is_some_and(|c| same_repository(c, u)));
-        found |= this;
-        if let Some(e) = entry.as_object_mut() {
-            if this {
-                e.insert(key.into(), Value::Bool(true));
-            } else {
-                e.remove(key);
-            }
-        }
-    }
-    found
-}
+/// What a project's sources are for and the config edits that move it (the
+/// `gears_here` and `publish_here` flags): the kits' port's
+/// (`studio_kit_ports::source_roles`), which a kit's crate writes a project's
+/// config with, re-exported where they were.
+pub use studio_kit_ports::source_roles::description_home;
+#[cfg(test)]
+pub use studio_kit_ports::source_roles::{
+    fold_gear_repo, gears_source, mark_only, publish_source, set_gears_here,
+};
 
 /// Every repository the project's config names, as `owner/name` paths: its
 /// sources (path and clone url), the git url it was seeded from, and the

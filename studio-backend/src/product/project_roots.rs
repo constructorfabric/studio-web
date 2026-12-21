@@ -559,7 +559,7 @@ pub async fn home_checkout(
             .into()));
         }
     };
-    let home = crate::project_sources::description_home(&sources)?.clone();
+    let home = studio_kit_ports::source_roles::description_home(&sources)?.clone();
     let Some(checkout) = checkouts.checkout_of(ctx, project, &home.full_path).await else {
         return Some(Err(HomeUnreadable(UnreadableSource::new(
             Some(project),

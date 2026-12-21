@@ -213,7 +213,7 @@ impl ProjectProducts for super::service::ProductService {
             &super::sources_lock::sources(&latest.text),
             path.as_deref().unwrap_or("product.gdl"),
             &sources,
-            crate::project_sources::description_home(&sources),
+            studio_kit_ports::source_roles::description_home(&sources),
         )
         .into_iter()
         .map(|(l, _)| l)
