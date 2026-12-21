@@ -1,5 +1,13 @@
 # domain-model-mfe — the Project domain model kit
 
+The kit's main screen, in the kit's own folder
+(`kits/project-domain-model/mfe`, issue #1201) beside its `kit.json`; the
+kit's other screen, Open questions, is `issues-mfe` in `mfe-issues/`, a
+second whole package (`docs/design/studio-kits.md` §3.24). It imports only
+the shell SDK's packages and builds and tests with the shell SDK's helpers.
+The shell's own model screens (Admin › Studio domain model, the `type:` tabs,
+Attributes) are `admin-mfe`'s and stay in the portal.
+
 Project › Project domain model (what a project's documents say; not the Studio
 domain model), carried over from the prototype's `spec-model-tab.tsx`
 (ADR-0069). A built-in kit (`project-domain-model`, ADR-0068 §7) and, until a

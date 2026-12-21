@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FRONTX_SHARED_PROPERTY_LANGUAGE, FRONTX_SHARED_PROPERTY_THEME } from '@gears-frontx/react';
-import { createMfeBridgeFixture } from '@frontx-test-utils/createMfeBridgeFixture';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+import { createMfeBridgeFixture, stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpecModelIssueRow } from '../../api/types';
 

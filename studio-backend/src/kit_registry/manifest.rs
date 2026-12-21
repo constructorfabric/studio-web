@@ -1000,7 +1000,11 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // What the product is made of (ADR-0071 §6): product-releases' Product
     // and the project's Components.
     include_str!("builtin/project-product.kit.json"),
-    include_str!("builtin/project-domain-model.kit.json"),
+    // What a project's documents say (ADR-0071 §6). Its folder is
+    // `kits/project-domain-model/` (its two screens); its claims are on
+    // studio-documents and studio-artifact-ingest, core gears, and on
+    // studio-spec-mapping (kits/spec-mapping).
+    include_str!("../../../kits/project-domain-model/kit.json"),
     // The project types come in the wizard's order: Gears, Constructor
     // Research, M&A due diligence, Vendor code.
     include_str!("builtin/gears-project.kit.json"),

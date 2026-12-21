@@ -1855,13 +1855,13 @@ Moved in
 wave 3: `document-types-mfe` (`project-specs`), `project-templates-mfe`
 (`project-lifecycle`), `space-mfe` (`ide`), `assistant-mfe` (`assistant`),
 `tests-mfe` (`project-tests`) and `api-docs-mfe` (`studio-api-docs`), each
-with its kit's `kit.json`, and `releases-mfe` (`delivery`, in
-`kits/delivery/mfe-releases`), beside the earlier `costs-mfe`, `reports-mfe`
-and `infrastructure-mfe`.
+with its kit's `kit.json`; `domain-model-mfe` and `issues-mfe`
+(`project-domain-model`, `mfe/` and `mfe-issues/`, with the kit's `kit.json`);
+`releases-mfe` (`delivery`, in `kits/delivery/mfe-releases`); beside the
+earlier `costs-mfe`, `reports-mfe` and `infrastructure-mfe`.
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
-| `domain-model-mfe`, `issues-mfe` | `project-domain-model` | builtin `kit.json` (as above) |
 | `product-mfe` | `project-product` (Product, Components) and `gears-matcher` (Gear match, Gears matcher) | builtin `kit.json`, and two kits' screens in one package: split first |
 | `components-mfe` | `components` | builtin `kit.json` |
 | `activity-mfe` | core; hosts `project-git`'s Activity and `project-lifecycle`'s Timeline, and the Overview's widgets | two kits' tabs and core widgets in one package: split first |

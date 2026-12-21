@@ -1,5 +1,11 @@
 # issues-mfe — Open questions, the Project model's screen
 
+The project-domain-model kit's second screen, in the kit's own folder
+(`kits/project-domain-model/mfe-issues`, issue #1201) beside `mfe/`
+(`domain-model-mfe`): a kit's second whole package keeps its name, remote
+and GTS ids (`docs/design/studio-kits.md` §3.24). It imports only the shell
+SDK's packages and builds and tests with the shell SDK's helpers.
+
 Project › Open questions (the prototype's Issues tab, at `/issues`), carried over from the prototype (ADR-0069): everything to
 decide about a project in one table — what stops a build, what to look at,
 how the documentation could be better, what was decided. It shows the open
