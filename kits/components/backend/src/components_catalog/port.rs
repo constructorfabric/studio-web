@@ -335,6 +335,17 @@ pub trait Registry: Send + Sync {
     async fn entries(&self, ctx: &SecurityContext, org: Uuid)
     -> anyhow::Result<Vec<RegistryEntry>>;
 
+    /// The state of every entry of `org`: [`Self::entries`] without the
+    /// occurrences, which a count by state does not need (studio-web#1077).
+    async fn entry_states(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Vec<String>> {
+        Ok(self
+            .entries(ctx, org)
+            .await?
+            .into_iter()
+            .map(|e| e.entry.state)
+            .collect())
+    }
+
     /// Queue a walk of the named projects of `org` (all of them when none is
     /// named). Answers the run's id.
     async fn queue_refresh(
@@ -373,6 +384,16 @@ impl Registry for CatalogRegistry {
             .await
             .map_err(|e| anyhow::anyhow!("acting in organization {org}: {e}"))?;
         self.service.registry_entries(reached.acting()).await
+    }
+
+    async fn entry_states(&self, ctx: &SecurityContext, org: Uuid) -> anyhow::Result<Vec<String>> {
+        if org == ctx.subject_tenant_id() {
+            return self.service.registry_states(ctx).await;
+        }
+        let reached = studio_kit_ports::reach::reach(&self.hub, ctx, org)
+            .await
+            .map_err(|e| anyhow::anyhow!("acting in organization {org}: {e}"))?;
+        self.service.registry_states(reached.acting()).await
     }
 
     async fn queue_refresh(

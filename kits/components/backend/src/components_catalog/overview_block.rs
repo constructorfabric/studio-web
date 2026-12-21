@@ -44,11 +44,7 @@ impl BlockSource for DecisionsBlock {
             return Box::new(None::<Vec<String>>);
         }
         let states: States = match hub.get::<dyn Registry>() {
-            Ok(registry) => registry
-                .entries(ctx, at.organization)
-                .await
-                .ok()
-                .map(|es| es.into_iter().map(|e| e.entry.state).collect()),
+            Ok(registry) => registry.entry_states(ctx, at.organization).await.ok(),
             Err(_) => None,
         };
         Box::new(states)

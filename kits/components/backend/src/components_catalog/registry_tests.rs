@@ -963,3 +963,43 @@ fn the_organizations_registered_gears_from_elsewhere_are_offered_with_where_they
     );
     assert!(profiles.contains_key("analytics"));
 }
+
+/// studio-web#1077: the Overview's Decisions block counts entries by state;
+/// it reads the entries' states, the same ones the whole registry says,
+/// without the occurrences.
+#[tokio::test]
+async fn the_entries_states_are_the_registrys_without_its_occurrences() {
+    let svc = service();
+    let ctx = ctx();
+    assert!(svc.registry_states(&ctx).await.unwrap().is_empty());
+    let w = walk(
+        "t1",
+        vec![read(
+            P1,
+            "k1",
+            "f1",
+            vec![
+                gear("studio-tasks", "src/tasks", "src/tasks/mod.rs"),
+                gear("studio-user", "src/user", "src/user/mod.rs"),
+            ],
+        )],
+        &[(P1, "k1")],
+    );
+    let plan = plan(&w, &[], &[], &[]);
+    svc.sink
+        .upsert(&ctx, &plan.upsert, &plan.edges)
+        .await
+        .unwrap();
+    let mut whole: Vec<String> = svc
+        .registry_entries(&ctx)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.entry.state)
+        .collect();
+    let mut states = svc.registry_states(&ctx).await.unwrap();
+    whole.sort();
+    states.sort();
+    assert_eq!(states.len(), 2);
+    assert_eq!(states, whole);
+}

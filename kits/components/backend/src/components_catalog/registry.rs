@@ -2119,6 +2119,21 @@ impl CatalogService {
         Ok(join(entries, occurrences))
     }
 
+    /// The state of every entry of the organization's registry, and nothing
+    /// else: what the Overview's Decisions block counts. The entries alone,
+    /// where [`Self::registry_entries`] also read every occurrence of every
+    /// entry and joined them, for a count by state (studio-web#1077).
+    pub async fn registry_states(&self, ctx: &SecurityContext) -> anyhow::Result<Vec<String>> {
+        let org = ctx.subject_tenant_id();
+        Ok(
+            records::<EntryRecord>(self.sink.list(ctx, Some(gts::REGISTRY_ENTRY_TYPE)).await?)
+                .into_iter()
+                .filter(|(_, e)| e.organization_id == org)
+                .map(|(_, e)| e.state)
+                .collect(),
+        )
+    }
+
     /// One entry, by name (case-blind).
     pub async fn registry_entry(
         &self,
