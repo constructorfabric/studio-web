@@ -410,6 +410,7 @@ fn an_unknown_slug_is_not_found_and_a_known_one_lists_every_section() {
             "services",
             "inbox",
             "mcp_tools",
+            "run_gears",
             "material",
             "kinds",
             "docs",

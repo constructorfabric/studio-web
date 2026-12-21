@@ -247,7 +247,8 @@ This README is what you need to work in the directory.
   `POST /organization-shelf/{kit_slug}/refresh`,
   `DELETE /organization-shelf/{kit_slug}` (kit administrators). Refusals:
   `KIT_SLUG_TAKEN` (a built-in or official slug), `KIT_INSTALLED` (removing an
-  installed kit). `GET /catalog?organization_id=` adds the shelf;
+  installed kit), `KIT_RUN_GEARS_NOT_ALLOWED` (a kit with code of its own to
+  run: `run_gears`, a `wasm` function, `services`; ADR-0077 Amendment 1). `GET /catalog?organization_id=` adds the shelf;
   `GET /catalog/{kit_slug}` describes a shelf kit with `origin`. MCP:
   `kits_shelf`, `kit_shelf_preview`, `kit_shelf_add`, `kit_shelf_refresh`,
   `kit_shelf_remove`. `kit.json` is documented in
@@ -260,7 +261,10 @@ This README is what you need to work in the directory.
   connection (`PinnedBundles::holder`). A replaced or removed version stays in
   the root's `shelf_versions`, so installations elsewhere keep their
   manifest; removal is refused while it is a base kit (`KIT_INSTALLED`).
-  An organization's shelf kit may not take a platform shelf kit's slug.
+  An organization's shelf kit may not take a platform shelf kit's slug. A
+  platform shelf kit may run gears beside Studio (`run_gears`, ADR-0077 §3,
+  checked by `manifest::check_run_gears`; nothing deploys them yet), each a
+  gear no other platform shelf or built-in kit runs (`KIT_GEAR_TAKEN`).
   Routes `GET /platform-shelf` (any signed-in person), `POST
   /platform-shelf/preview`, `POST /platform-shelf`, `POST
   /platform-shelf/{kit_slug}/refresh`, `DELETE /platform-shelf/{kit_slug}`

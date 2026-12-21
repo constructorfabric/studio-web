@@ -328,7 +328,10 @@ catalogue reads gear repositories through), a directory in it and a ref.
    the functions' runtimes, distinct inbox source ids and each source's kind
    (a `query` names its type; an `endpoint` names a route of Studio's own
    that `permissions.reads` lists). Unknown keys are
-   refused, so a typo is a diagnostic before anything is added.
+   refused, so a typo is a diagnostic before anything is added. An
+   organization's kit runs no code of its own (ADR-0077 Amendment 1): one
+   with `run_gears`, a `wasm` function or `services` is refused
+   (`KIT_RUN_GEARS_NOT_ALLOWED`; an `agent` function is not code it runs).
 4. It keeps the manifest as it was at the commit on the organization's
    installed-kits document (`shelf`), so describing the kit reads nothing.
 
@@ -348,7 +351,23 @@ kit claims. A claimed route is `METHOD /<gear>/v1/…`, never a `GET`, and is
 also in `permissions.writes`; nothing is claimed twice in one manifest, and a
 shelf kit may not claim what a built-in kit claims, a core gear type or a
 shell tool (`KIT_MODEL_CONFLICT`). `kit.gdl` takes the same shape
-(`gears = [kit_gear_claim(gear = …, types = […], …)]`). A
+(`gears = [kit_gear_claim(gear = …, types = […], …)]`). A platform shelf
+kit or a built-in kit may also run gears beside Studio, `run_gears`
+(ADR-0077 §3, §3.23): per gear, `{gear, package: {name, version}, image,
+routes?, mcp_tools?: [{name, route}], resources: {memory_mb, cpu_m},
+database?}`. `gear` is `kit-<slug>` for the kit's only gear and
+`kit-<slug>-<name>` for any (at most 53 characters, the gear's release
+name); `package.version` is semver; `image` is the digest the kit's CI
+pushed, `sha256:` and 64 lowercase hex digits; each route is `METHOD
+/<gear>/v1/…` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`; literal segments or
+`{name}`), once; each tool calls one of its gear's routes and is named once
+in the kit, not among the tools its `gears` claim; `memory_mb` is 64..=4096
+and `cpu_m` 10..=4000; at most 8 gears, 64 routes and 64 tools each. A
+gear's tool may not take a name a built-in kit claims or the shell has
+(`KIT_MODEL_CONFLICT`), and a platform shelf kit may not name a gear another
+platform shelf or built-in kit runs (`KIT_GEAR_TAKEN`). The rendered
+`kit.gdl` writes `run_gears = [kit_gear(…)]`; the passport (`kit_gdl.rs`)
+carries no sections. A
 kit described only by `.cf-studio-kit.toml` brings working material: its
 resources' install paths and its artifact kinds; a manifest that lists
 several kits needs `slug` to say which.
@@ -1720,6 +1739,16 @@ Dev; 8 needs 5; 9 needs 8.
    the gears. Touches `kit_registry/manifest.rs`, `shelf.rs`, `kind.rs`,
    `kit_gdl.rs`, the errors catalogue. MCP: `kit_shelf_add` and
    `kit_platform_shelf_preview` answer the refusal and the parsed section.
+   **Done** (2026-12-21): `run_gears` is read and checked as §3.9 says
+   (`manifest.rs`, `check_run_gears`); an organization's shelf refuses a
+   kit with code of its own to run (`KIT_RUN_GEARS_NOT_ALLOWED`, `shelf.rs`,
+   on preview, add and refresh), and the platform shelf a gear another kit
+   runs (`KIT_GEAR_TAKEN`). `kits_describe`, the shelves and both previews
+   answer `contents.run_gears` (`KitRunGearDto`, an additive field); the
+   kit's `kind` is `runtime`; the rendered `kit.gdl` writes
+   `run_gears = [kit_gear(…)]`. The passport `kit.gdl` (`kit_gdl.rs`) is
+   unchanged: it carries no sections, and its reader is the ports crate's.
+   Nothing deploys a gear yet (steps 5 and 7).
 2. *The host profile.* A configuration overlay `kit-gears`: grpc-hub on TCP
    with platform-plane auth enforced, service-discovery limited to the
    namespaces of decision 8, `gateway_proxy` on; a start-time check that

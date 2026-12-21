@@ -55,6 +55,9 @@ pub struct KitContents {
     /// What it claims of the gears it stands for: types, tools and write
     /// routes (ADR-0071 §2).
     pub gears: Vec<super::manifest::ManifestGearClaim>,
+    /// The gears it runs beside Studio (ADR-0077 §3, Amendment 2): a
+    /// platform shelf kit's or a built-in kit's only.
+    pub run_gears: Vec<super::manifest::ManifestRunGear>,
     pub permissions: KitPermissions,
     pub material: Vec<KitMaterial>,
     pub kinds: Vec<String>,
@@ -248,6 +251,7 @@ fn builtin_contents(slug: &str) -> Option<KitContents> {
         inbox: more.inbox,
         mcp_tools: more.mcp_tools,
         gears: more.gears,
+        run_gears: more.run_gears,
         requires: more.requires,
         rules: more.rules,
         functions: more.functions,

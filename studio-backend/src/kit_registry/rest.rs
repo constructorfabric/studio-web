@@ -330,6 +330,84 @@ impl From<super::manifest::ManifestGearClaim> for KitGearClaimDto {
     }
 }
 
+/// A gear the kit runs beside Studio (ADR-0077 §3, Amendment 2), as its
+/// manifest's `run_gears` says: only a platform shelf kit or a built-in kit
+/// carries one. Read and checked; nothing deploys it yet.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearDto {
+    /// The gear's name, `kit-<slug>` or `kit-<slug>-<name>`: its identity in
+    /// Studio's directory, its routes served at `/cf/<gear>/v1/…`.
+    pub gear: String,
+    /// The published package it is built from.
+    pub package: KitRunGearPackageDto,
+    /// The image the kit's CI built, by its digest (`sha256:…`).
+    pub image: String,
+    /// Its routes, `METHOD /<gear>/v1/…`.
+    pub routes: Vec<String>,
+    /// The MCP tools Studio serves for it, each with the route it calls.
+    pub mcp_tools: Vec<KitRunGearToolDto>,
+    /// What one instance may use.
+    pub resources: KitRunGearResourcesDto,
+    /// It needs a database and a role of its own.
+    pub database: bool,
+}
+
+/// The package a kit's gear is built from.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearPackageDto {
+    pub name: String,
+    /// Semver.
+    pub version: String,
+}
+
+/// An MCP tool of a kit's gear.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearToolDto {
+    pub name: String,
+    /// The gear's route it calls, `METHOD /<gear>/v1/…`.
+    pub route: String,
+}
+
+/// What one instance of a kit's gear may use.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct KitRunGearResourcesDto {
+    /// Memory limit, MiB.
+    pub memory_mb: u32,
+    /// CPU limit, millicores.
+    pub cpu_m: u32,
+}
+
+impl From<super::manifest::ManifestRunGear> for KitRunGearDto {
+    fn from(g: super::manifest::ManifestRunGear) -> Self {
+        Self {
+            gear: g.gear,
+            package: KitRunGearPackageDto {
+                name: g.package.name,
+                version: g.package.version,
+            },
+            image: g.image,
+            routes: g.routes,
+            mcp_tools: g
+                .mcp_tools
+                .into_iter()
+                .map(|t| KitRunGearToolDto {
+                    name: t.name,
+                    route: t.route,
+                })
+                .collect(),
+            resources: KitRunGearResourcesDto {
+                memory_mb: g.resources.memory_mb,
+                cpu_m: g.resources.cpu_m,
+            },
+            database: g.database,
+        }
+    }
+}
+
 /// What a kit brings, by the sections of its manifest (ADR-0068 §3, §8).
 /// Every list is present, empty when the kit brings none.
 #[derive(Debug)]
@@ -345,6 +423,10 @@ pub struct KitContentsDto {
     /// What it claims of the gears it stands for (ADR-0071 §2): their types,
     /// tools and write routes, one entry per gear.
     pub gears: Vec<KitGearClaimDto>,
+    /// The gears it runs beside Studio (ADR-0077 §3): a platform shelf
+    /// kit's or a built-in kit's only; an organization's shelf refuses a
+    /// kit that has any (`KIT_RUN_GEARS_NOT_ALLOWED`).
+    pub run_gears: Vec<KitRunGearDto>,
     pub permissions: KitPermissionsDto,
     pub material: Vec<KitMaterialDto>,
     /// The artifact kinds it brings templates and rules for (PRD, ADR, ...).
@@ -630,6 +712,7 @@ impl From<KitDetail> for KitDetailDto {
                     .collect(),
                 mcp_tools: named(c.mcp_tools),
                 gears: c.gears.into_iter().map(Into::into).collect(),
+                run_gears: c.run_gears.into_iter().map(Into::into).collect(),
                 permissions: KitPermissionsDto {
                     reads: c.permissions.reads,
                     writes: c.permissions.writes,
@@ -2219,7 +2302,9 @@ fn register_platform_shelf_routes(mut router: Router, openapi: &dyn OpenApiRegis
                  shelf, is 400 `failed_precondition` (`KIT_SLUG_TAKEN`; for organizations, one \
                  violation per organization, its id as the subject); a kit whose `editions` do \
                  not name this Studio's edition is 400 `failed_precondition` \
-                 (`KIT_NOT_IN_EDITION`).",
+                 (`KIT_NOT_IN_EDITION`). A platform kit may run gears beside Studio: \
+                 `contents.run_gears` is that section as read and checked (ADR-0077 §3); a gear \
+                 another kit already runs is 400 `failed_precondition` (`KIT_GEAR_TAKEN`).",
         )
         .tag("StudioKits")
         .authenticated()
@@ -2342,7 +2427,9 @@ fn register_shelf_routes(mut router: Router, openapi: &dyn OpenApiRegistry) -> R
                  organization's own, a repository it cannot read, a directory with no \
                  manifest or a manifest that does not check is 400; a slug a built-in or \
                  official kit has, or one the platform shelf offers, is 400 \
-                 `failed_precondition` (`KIT_SLUG_TAKEN`).",
+                 `failed_precondition` (`KIT_SLUG_TAKEN`). A kit that brings code of its own to \
+                 run (`run_gears`, a `wasm` function, `services`) is 400 `failed_precondition` \
+                 (`KIT_RUN_GEARS_NOT_ALLOWED`): only a platform shelf kit runs code.",
         )
         .tag("StudioKits")
         .authenticated()

@@ -395,6 +395,19 @@ impl Claims {
                 }
             }
         }
+        // A kit gear's tools (ADR-0077 §6) are served beside Studio's own:
+        // none may take a name a built-in kit claims or the shell has.
+        for t in m.run_gears.iter().flat_map(|g| &g.mcp_tools) {
+            if let Some(c) = self.tools.get(&t.name).filter(|c| c.kit != m.slug) {
+                return Some(format!(
+                    "the tool `{}` of its gear is claimed by the kit `{}`",
+                    t.name, c.kit
+                ));
+            }
+            if SHELL_MCP_TOOLS.contains(&t.name.as_str()) {
+                return Some(format!("the tool `{}` of its gear is the shell's", t.name));
+            }
+        }
         None
     }
 }

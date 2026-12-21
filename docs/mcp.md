@@ -294,7 +294,7 @@ The tool list itself does not change with the kits.
 | Tool | What it answers or does |
 | --- | --- |
 | `kits_catalog` | the kit library, each kit with its shelf (`builtin`, `official`, `organization`) and its type, `kind` (`runtime`, `gears`, `model`, `material`) with every tier it `brings`, and `required_by_edition` (the edition that cannot run without it, or null) |
-| `kits_describe` | one kit and what is inside it before install: screens, types, rules, functions, services, inbox, MCP tools (with descriptions), gear claims, permissions, material, kinds, docs, its `kind`, and the manifest it was read from |
+| `kits_describe` | one kit and what is inside it before install: screens, types, rules, functions, services, inbox, MCP tools (with descriptions), gear claims, the gears a platform kit runs beside Studio (`run_gears`: package, image digest, routes, MCP tools, resources, database; ADR-0077 §3), permissions, material, kinds, docs, its `kind`, and the manifest it was read from |
 | `kit_gdl` | one kit's manifest as `kit.gdl` text (GDL 1.7, ADR-0068 §3): authored, or rendered by Studio from the manifest it read, which its first line says |
 | `kits_installed` | an organization's kits, or a project's with `project_id`: `base`, the organization's, the project's, and `effective`; each entry's `required_by_edition` names the edition that requires the kit |
 | `kits_edition` | the edition this deployment runs and its kit set from the edition's file: each kit's `level` (`required`: never removed or switched off, with its `reason`; `default`: a base kit a deployment may switch off; `optional`: installed only where somebody asks), and whether the deployment `runs` it; and its `guarantees`: `audit` where a gated action whose audit event is not kept is refused (`AUDIT_UNAVAILABLE`, ADR-0092) |
@@ -305,13 +305,13 @@ The tool list itself does not change with the kits.
 | `kit_project_install` | *changes:* installs a kit for one project (the organization's kit administrators); only a kit whose levels include `project`, and only where what it requires applies (`KIT_REQUIRES_KIT`) |
 | `kit_project_uninstall` | *changes:* uninstalls the project's own kit; a base or organization kit is refused, and so is one another of the project's kits requires (`KIT_REQUIRED_BY`) |
 | `kits_shelf` | the kits an organization added from its own repositories, each with its `origin` (connection, repository, directory, ref, pinned commit) |
-| `kit_shelf_preview` | reads a kit from a repository through the organization's connection without adding it (kit administrators) |
-| `kit_shelf_add` | *changes:* adds a kit from a repository to the organization's shelf, pinned to a commit (kit administrators); a slug Studio's library or the platform shelf has is refused (`KIT_SLUG_TAKEN`) |
+| `kit_shelf_preview` | reads a kit from a repository through the organization's connection without adding it (kit administrators); a kit that brings code of its own to run (`run_gears`, a `wasm` function, `services`) is refused (`KIT_RUN_GEARS_NOT_ALLOWED`) |
+| `kit_shelf_add` | *changes:* adds a kit from a repository to the organization's shelf, pinned to a commit (kit administrators); a slug Studio's library or the platform shelf has is refused (`KIT_SLUG_TAKEN`), and so is a kit that brings code of its own to run (`KIT_RUN_GEARS_NOT_ALLOWED`: only a platform shelf kit runs code, ADR-0077 Amendment 1) |
 | `kit_shelf_refresh` | *changes:* reads a shelf kit again at its ref and re-pins it |
 | `kit_shelf_remove` | *changes:* takes a kit off the shelf; refused while the organization has it installed (`KIT_INSTALLED`) |
 | `kits_platform_shelf` | the kits the platform added from repositories for every organization (`shelf` = `platform`), each with its `origin` |
-| `kit_platform_shelf_preview` | reads a kit from a repository through a platform connection without adding it (platform administrators) |
-| `kit_platform_shelf_add` | *changes:* adds a kit to the platform's shelf, offered to every organization (platform administrators); a slug Studio's library or an organization's own shelf has is refused (`KIT_SLUG_TAKEN`, naming the organizations), `KIT_NOT_IN_EDITION` |
+| `kit_platform_shelf_preview` | reads a kit from a repository through a platform connection without adding it (platform administrators), with `contents.run_gears`, the gears it would run beside Studio as read and checked; a gear another kit already runs is refused (`KIT_GEAR_TAKEN`) |
+| `kit_platform_shelf_add` | *changes:* adds a kit to the platform's shelf, offered to every organization (platform administrators); a slug Studio's library or an organization's own shelf has is refused (`KIT_SLUG_TAKEN`, naming the organizations), `KIT_NOT_IN_EDITION`, `KIT_GEAR_TAKEN` |
 | `kit_platform_shelf_refresh` | *changes:* reads a platform shelf kit again at its ref and re-pins it |
 | `kit_platform_shelf_remove` | *changes:* takes a kit off the platform's shelf; refused while it is a base kit (`KIT_INSTALLED`) |
 | `project_phase` | a project's phase (Project lifecycle): the phase, its owner, since when, and the moves open |

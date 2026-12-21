@@ -707,3 +707,184 @@ async fn an_organization_kit_refreshes_past_an_older_platform_clash() {
         Err(Refusal::SlugOnPlatformShelf(slug)) if slug == "ops"
     ));
 }
+
+/// `slug`'s `kit.json` running one gear, `gear`, as a platform kit's does
+/// (ADR-0077 §3, Amendment 2).
+fn manifest_running(slug: &str, gear: &str) -> String {
+    let digest = format!("sha256:{}", "0a".repeat(32));
+    manifest_with(
+        slug,
+        &format!(
+            r#", "run_gears": [{{"gear": "{gear}",
+                "package": {{"name": "cf-kit-phase", "version": "0.1.0"}},
+                "image": "{digest}",
+                "routes": ["GET /{gear}/v1/project-phase", "PUT /{gear}/v1/project-phase"],
+                "mcp_tools": [{{"name": "project_phase_set", "route": "PUT /{gear}/v1/project-phase"}}],
+                "resources": {{"memory_mb": 128, "cpu_m": 100}}, "database": true}}]"#
+        ),
+    )
+}
+
+/// ADR-0077 Amendment 1 (studio-kits §3.23, step 1): an organization's kit
+/// runs no code of its own. One that brings a gear, a `wasm` function or a
+/// service is refused on its shelf, to a preview, an addition and a refresh
+/// alike; an `agent` function is not code it runs.
+#[tokio::test]
+async fn an_organization_kit_that_runs_code_is_refused() {
+    let (installer, repo) = setup("ops");
+    let admin = caller(ADMIN, ORG);
+    for (case, body) in [
+        ("a gear", manifest_running("ops", "kit-ops")),
+        (
+            "a wasm function",
+            manifest_with(
+                "ops",
+                r#", "functions": [{"name": "add", "runtime": "wasm"}]"#,
+            ),
+        ),
+        (
+            "a service",
+            manifest_with("ops", r#", "services": [{"name": "indexer"}]"#),
+        ),
+    ] {
+        *repo.body.lock().unwrap() = body;
+        for refused in [
+            installer.preview_shelf_kit(&admin, ORG, source()).await,
+            installer.add_shelf_kit(&admin, ORG, source()).await,
+        ] {
+            match refused {
+                Err(Refusal::Precondition("kit", why, KIT_RUN_GEARS_NOT_ALLOWED)) => {
+                    assert!(why.contains("`ops`"), "{case}: {why}");
+                }
+                other => panic!("{case}: {other:?}"),
+            }
+        }
+    }
+    assert!(installer.shelf(&admin, ORG).await.unwrap().is_empty());
+    // An agent function runs as an agent, through Studio's tools.
+    *repo.body.lock().unwrap() = manifest_with(
+        "ops",
+        r#", "functions": [{"name": "summarize", "runtime": "agent"}]"#,
+    );
+    installer
+        .add_shelf_kit(&admin, ORG, source())
+        .await
+        .unwrap();
+
+    // A kit kept from before the rule is refused when it is read again.
+    *repo.body.lock().unwrap() = manifest_running("runbooks", "kit-runbooks");
+    let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    let kit = installer
+        .preview_platform_shelf_kit(&platform_admin, source())
+        .await
+        .unwrap();
+    installer.put_on_shelf(ORG, kit).await.unwrap();
+    assert!(matches!(
+        installer.refresh_shelf_kit(&admin, ORG, "runbooks").await,
+        Err(Refusal::Precondition(_, _, KIT_RUN_GEARS_NOT_ALLOWED))
+    ));
+}
+
+/// ADR-0077 §3: a platform shelf kit runs gears; the preview answers them as
+/// read and checked, the kit is `runtime`, and its description and rendered
+/// `kit.gdl` carry them.
+#[tokio::test]
+async fn a_platform_kit_runs_gears_and_the_preview_shows_them() {
+    let (installer, repo) = setup("phase");
+    *repo.body.lock().unwrap() = manifest_running("phase", "kit-phase");
+    let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    let preview = installer
+        .preview_platform_shelf_kit(&platform_admin, source())
+        .await
+        .unwrap();
+    assert!(installer.platform_shelf().await.unwrap().is_empty());
+    let gear = &preview.manifest.run_gears[0];
+    assert_eq!(gear.gear, "kit-phase");
+    assert_eq!(gear.mcp_tools[0].route, "PUT /kit-phase/v1/project-phase");
+
+    let added = installer
+        .add_platform_shelf_kit(&platform_admin, source())
+        .await
+        .unwrap();
+    let detail = detail(&added);
+    assert_eq!(detail.contents.run_gears, added.manifest.run_gears);
+    assert_eq!(
+        crate::kit_registry::kind::kind_of(&detail).kind,
+        crate::kit_registry::kind::KIND_RUNTIME
+    );
+    // On the wire, as `kits_describe` and the preview answer it.
+    let dto = crate::kit_registry::rest::KitDetailDto::from(detail.clone());
+    let json = serde_json::to_value(&dto).unwrap();
+    let wire = &json["contents"]["run_gears"][0];
+    assert_eq!(wire["gear"], "kit-phase");
+    assert_eq!(wire["package"]["version"], "0.1.0");
+    assert_eq!(wire["image"], format!("sha256:{}", "0a".repeat(32)));
+    assert_eq!(wire["mcp_tools"][0]["name"], "project_phase_set");
+    assert_eq!(wire["resources"]["memory_mb"], 128);
+    assert_eq!(wire["database"], true);
+    let kind = crate::kit_registry::kind::kind_of(&detail);
+    let gdl = crate::kit_registry::gdl::render(&crate::kit_registry::gdl::GdlInput {
+        detail: &detail,
+        rendered_from: "kit.json",
+        overlay: false,
+        kind: &kind,
+    });
+    assert!(
+        gdl.contains(r#"kit_gear(gear = "kit-phase", package = "cf-kit-phase""#),
+        "{gdl}"
+    );
+
+    // An organization installs it: what it contributes is switched on there;
+    // no process starts (nothing deploys a gear yet).
+    installer
+        .install_for_organization(&caller(ADMIN, ORG), ORG, "phase", None)
+        .await
+        .unwrap();
+    // A refresh reads it again.
+    *repo.commit.lock().unwrap() = C2.into();
+    installer
+        .refresh_platform_shelf_kit(&platform_admin, "phase")
+        .await
+        .unwrap();
+}
+
+/// One gear name, one kit: `kit-a-b` is kit `a`'s gear `b` and kit `a-b`'s
+/// only gear, so the platform shelf refuses the second kit to name it.
+#[tokio::test]
+async fn a_gear_another_platform_kit_runs_is_refused() {
+    let (installer, repo) = setup("a-b");
+    let platform_admin = caller(PLATFORM_ADMIN, PLATFORM_TENANT);
+    *repo.body.lock().unwrap() = manifest_running("a-b", "kit-a-b");
+    installer
+        .add_platform_shelf_kit(&platform_admin, source())
+        .await
+        .unwrap();
+    *repo.body.lock().unwrap() = manifest_running("a", "kit-a-b");
+    for refused in [
+        installer
+            .preview_platform_shelf_kit(&platform_admin, source())
+            .await,
+        installer
+            .add_platform_shelf_kit(&platform_admin, source())
+            .await,
+    ] {
+        match refused {
+            Err(Refusal::Precondition(_, why, KIT_GEAR_TAKEN)) => {
+                assert!(why.contains("`kit-a-b`") && why.contains("`a-b`"), "{why}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    // Under a name of its own it is added.
+    *repo.body.lock().unwrap() = manifest_running("a", "kit-a-c");
+    installer
+        .add_platform_shelf_kit(&platform_admin, source())
+        .await
+        .unwrap();
+    // The kit itself re-reads its own gear.
+    *repo.body.lock().unwrap() = manifest_running("a-b", "kit-a-b");
+    installer
+        .refresh_platform_shelf_kit(&platform_admin, "a-b")
+        .await
+        .unwrap();
+}

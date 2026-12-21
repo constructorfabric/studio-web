@@ -112,6 +112,15 @@ fn a_kit_with_its_own_code_is_runtime_and_lists_the_rest() {
             "services": [{"name": "indexer"}]}"#,
     );
     assert_eq!(kind(&service).0, KIND_RUNTIME);
+    // A gear it runs beside Studio (ADR-0077 §3).
+    let gear = shelf_kit(&format!(
+        r#"{{"slug": "phase", "name": "Phase", "levels": ["organization"],
+            "run_gears": [{{"gear": "kit-phase",
+                "package": {{"name": "cf-kit-phase", "version": "0.1.0"}},
+                "image": "sha256:{}", "resources": {{"memory_mb": 64, "cpu_m": 10}}}}]}}"#,
+        "0".repeat(64)
+    ));
+    assert_eq!(kind(&gear), (KIND_RUNTIME, vec![KIND_RUNTIME]));
 }
 
 #[test]

@@ -861,3 +861,364 @@ fn a_linked_kit_crate_brings_its_kit_json() {
         1
     );
 }
+
+/// The pilot's kit (ADR-0077 Amendment 2, decision 1).
+const PHASE_KIT: &str = "project-lifecycle-phase";
+
+/// One gear of `PHASE_KIT` named `id`, as its `kit.json` says it: two
+/// routes, one MCP tool on one of them, a digest, resources, a database.
+fn gear_named(id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "gear": id,
+        "package": {"name": "cf-kit-project-lifecycle", "version": "0.1.0"},
+        "image": format!("sha256:{}", "0a".repeat(32)),
+        "routes": [format!("GET /{id}/v1/project-phase"), format!("PUT /{id}/v1/project-phase")],
+        "mcp_tools": [{"name": format!("{}_set", id.replace('-', "_")),
+                       "route": format!("PUT /{id}/v1/project-phase")}],
+        "resources": {"memory_mb": 128, "cpu_m": 100},
+        "database": true
+    })
+}
+
+fn pilot_gear() -> serde_json::Value {
+    gear_named("kit-project-lifecycle-phase")
+}
+
+/// `PHASE_KIT`'s `kit.json` with these `run_gears`, read.
+fn with_run_gears(gears: Vec<serde_json::Value>) -> Result<KitManifest, String> {
+    read_kit_json(
+        &serde_json::json!({
+            "slug": PHASE_KIT, "name": "Project phase",
+            "levels": ["organization", "project"],
+            "run_gears": gears,
+        })
+        .to_string(),
+    )
+}
+
+#[test]
+fn a_kit_json_names_the_gears_it_runs() {
+    let m = with_run_gears(vec![pilot_gear()]).unwrap();
+    let g = &m.run_gears[0];
+    assert_eq!(g.gear, "kit-project-lifecycle-phase");
+    assert_eq!(g.package.name, "cf-kit-project-lifecycle");
+    assert_eq!(g.package.version, "0.1.0");
+    assert_eq!(g.routes.len(), 2);
+    assert_eq!(g.mcp_tools[0].route, g.routes[1]);
+    assert_eq!(
+        g.resources,
+        ManifestGearResources {
+            memory_mb: 128,
+            cpu_m: 100
+        }
+    );
+    assert!(g.database);
+    // What the kit is described by, and what a shelf keeps: the same.
+    assert_eq!(contents_of(&m).run_gears, m.run_gears);
+    let kept: KitManifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+    assert_eq!(kept, m);
+    // A kit without the section keeps no trace of it.
+    assert!(serde_json::to_value(read_kit_json(OPS).unwrap()).unwrap()["run_gears"].is_null());
+
+    // A lone gear may also take a name of its own; several gears each do.
+    with_run_gears(vec![gear_named("kit-project-lifecycle-phase-main")]).unwrap();
+    let two = with_run_gears(vec![
+        gear_named("kit-project-lifecycle-phase-api"),
+        gear_named("kit-project-lifecycle-phase-2"),
+    ])
+    .unwrap();
+    assert_eq!(two.run_gears.len(), 2);
+    // A route may take a parameter.
+    let mut g = pilot_gear();
+    g["routes"]
+        .as_array_mut()
+        .unwrap()
+        .push("DELETE /kit-project-lifecycle-phase/v1/phases/{phase_id}".into());
+    with_run_gears(vec![g]).unwrap();
+}
+
+/// Every rule of `run_gears`, one case each: what is changed of the pilot's
+/// one gear, and what the refusal says.
+#[test]
+fn a_run_gear_that_does_not_check_is_refused() {
+    type Change = fn(&mut serde_json::Value);
+    let id = "kit-project-lifecycle-phase";
+    let cases: &[(&str, Change, &str)] = &[
+        (
+            "another kit's id",
+            |g| *g = gear_named("kit-other"),
+            "is not `kit-project-lifecycle-phase`",
+        ),
+        (
+            "a Studio gear's id",
+            |g| *g = gear_named("studio-phase"),
+            "is not `kit-project-lifecycle-phase`",
+        ),
+        (
+            "a name that is not lowercase",
+            |g| *g = gear_named("kit-project-lifecycle-phase-Main"),
+            "is not `kit-",
+        ),
+        (
+            "an empty name",
+            |g| *g = gear_named("kit-project-lifecycle-phase-"),
+            "is not `kit-",
+        ),
+        (
+            "a name ending in `-`",
+            |g| *g = gear_named("kit-project-lifecycle-phase-main-"),
+            "ending in a letter",
+        ),
+        (
+            "an id longer than a release name",
+            |g| *g = gear_named(&format!("kit-project-lifecycle-phase-{}", "a".repeat(30))),
+            "at most 53",
+        ),
+        (
+            "a package that is not semver",
+            |g| g["package"]["version"] = "latest".into(),
+            "semver",
+        ),
+        (
+            "a package that is not a name",
+            |g| g["package"]["name"] = "Phase Kit".into(),
+            "package's name",
+        ),
+        (
+            "an image by tag",
+            |g| g["image"] = "ghcr.io/acme/phase:latest".into(),
+            "not a digest",
+        ),
+        (
+            "an image digest in capitals",
+            |g| g["image"] = format!("sha256:{}", "0A".repeat(32)).into(),
+            "not a digest",
+        ),
+        (
+            "a short digest",
+            |g| g["image"] = "sha256:0a0a".into(),
+            "not a digest",
+        ),
+        (
+            "another hash",
+            |g| g["image"] = format!("sha512:{}", "0a".repeat(64)).into(),
+            "not a digest",
+        ),
+        (
+            "a route of another gear",
+            |g| g["routes"][0] = "GET /studio-kits/v1/catalog".into(),
+            "not under the gear's own",
+        ),
+        (
+            "a route of another version",
+            |g| g["routes"][0] = "GET /kit-project-lifecycle-phase/v2/x".into(),
+            "not under the gear's own",
+        ),
+        (
+            "a method it does not take",
+            |g| g["routes"][0] = "HEAD /kit-project-lifecycle-phase/v1/x".into(),
+            "one of GET",
+        ),
+        (
+            "a route without a method",
+            |g| g["routes"][0] = "/kit-project-lifecycle-phase/v1/x".into(),
+            "METHOD /path",
+        ),
+        (
+            "a query string",
+            |g| g["routes"][0] = "GET /kit-project-lifecycle-phase/v1/x?all=1".into(),
+            "no query string",
+        ),
+        (
+            "`..`",
+            |g| {
+                g["routes"][0] = "GET /kit-project-lifecycle-phase/v1/../../studio-kits/v1/x".into()
+            },
+            "no query string",
+        ),
+        (
+            "an empty segment",
+            |g| g["routes"][0] = "GET /kit-project-lifecycle-phase/v1/x/".into(),
+            "no query string",
+        ),
+        (
+            "the prefix alone",
+            |g| g["routes"][0] = "GET /kit-project-lifecycle-phase/v1/".into(),
+            "no query string",
+        ),
+        (
+            "a malformed parameter",
+            |g| g["routes"][0] = "GET /kit-project-lifecycle-phase/v1/{Id}".into(),
+            "no query string",
+        ),
+        (
+            "a route named twice",
+            |g| {
+                let first = g["routes"][0].clone();
+                g["routes"][1] = first;
+            },
+            "named twice",
+        ),
+        (
+            "a tool on no route of the gear",
+            |g| g["mcp_tools"][0]["route"] = "PUT /kit-project-lifecycle-phase/v1/other".into(),
+            "none of the gear's `routes`",
+        ),
+        (
+            "a tool that is not a tool name",
+            |g| g["mcp_tools"][0]["name"] = "Phase-Set".into(),
+            "not a tool name",
+        ),
+        (
+            "a tool named twice",
+            |g| {
+                let t = g["mcp_tools"][0].clone();
+                g["mcp_tools"].as_array_mut().unwrap().push(t);
+            },
+            "named twice in the kit",
+        ),
+        (
+            "too little memory",
+            |g| g["resources"]["memory_mb"] = 32.into(),
+            "resources",
+        ),
+        (
+            "too much memory",
+            |g| g["resources"]["memory_mb"] = 65536.into(),
+            "resources",
+        ),
+        (
+            "no CPU",
+            |g| g["resources"]["cpu_m"] = 0.into(),
+            "resources",
+        ),
+        (
+            "no resources",
+            |g| {
+                g.as_object_mut().unwrap().remove("resources");
+            },
+            "does not read",
+        ),
+        (
+            "no image",
+            |g| {
+                g.as_object_mut().unwrap().remove("image");
+            },
+            "does not read",
+        ),
+        (
+            "no package",
+            |g| {
+                g.as_object_mut().unwrap().remove("package");
+            },
+            "does not read",
+        ),
+        (
+            "a key it does not have",
+            |g| g["replicas"] = 2.into(),
+            "does not read",
+        ),
+    ];
+    for &(case, change, says) in cases {
+        let mut g = pilot_gear();
+        change(&mut g);
+        match with_run_gears(vec![g]) {
+            Err(why) => assert!(why.contains(says), "{case}: {why}"),
+            Ok(_) => panic!("{case}: read, though it should not ({id})"),
+        }
+    }
+}
+
+#[test]
+fn a_kit_s_several_gears_each_name_themselves_once() {
+    let refused = |gears: Vec<serde_json::Value>, says: &str| match with_run_gears(gears) {
+        Err(why) => assert!(why.contains(says), "{why}"),
+        Ok(m) => panic!("read: {:?}", m.run_gears),
+    };
+    // `kit-<slug>` is a lone gear's name.
+    refused(
+        vec![pilot_gear(), gear_named("kit-project-lifecycle-phase-api")],
+        "a kit that runs several",
+    );
+    let api = gear_named("kit-project-lifecycle-phase-api");
+    refused(
+        vec![api.clone(), api.clone()],
+        "named twice; one entry per gear",
+    );
+    // One tool name across the kit's gears.
+    let mut web = gear_named("kit-project-lifecycle-phase-web");
+    web["mcp_tools"][0]["name"] = api["mcp_tools"][0]["name"].clone();
+    refused(vec![api, web], "named twice in the kit");
+    refused(
+        (0..=MAX_RUN_GEARS)
+            .map(|i| gear_named(&format!("kit-project-lifecycle-phase-g{i}")))
+            .collect(),
+        "at most 8 gears",
+    );
+    // A tool the kit claims of a Studio gear is not also its gear's.
+    let mut v: serde_json::Value = serde_json::json!({
+        "slug": PHASE_KIT, "name": "Project phase", "levels": ["organization"],
+        "gears": [{"gear": "studio-kits", "mcp_tools": ["kit_project_lifecycle_phase_set"]}],
+        "run_gears": [pilot_gear()],
+    });
+    let why = read_kit_json(&v.to_string()).unwrap_err();
+    assert!(why.contains("named twice in the kit"), "{why}");
+    v["gears"][0]["mcp_tools"][0] = "project_phase".into();
+    read_kit_json(&v.to_string()).unwrap();
+}
+
+/// ADR-0077 Amendment 1: what an organization's kit may not bring, and what
+/// it may (an `agent` function, screens, a model).
+#[test]
+fn own_code_names_gears_wasm_functions_and_services() {
+    assert!(own_code(&read_kit_json(OPS).unwrap()).is_empty());
+    let with = |key: &str, value: serde_json::Value| {
+        let mut v: serde_json::Value = serde_json::from_str(OPS).unwrap();
+        v[key] = value;
+        own_code(&read_kit_json(&v.to_string()).unwrap())
+    };
+    assert_eq!(
+        with(
+            "functions",
+            serde_json::json!([{"name": "add", "runtime": "wasm"}, {"name": "ask", "runtime": "agent"}])
+        ),
+        ["the `wasm` function `add`"]
+    );
+    assert_eq!(
+        with("services", serde_json::json!([{"name": "indexer"}])),
+        ["the service `indexer` (`services`)"]
+    );
+    assert_eq!(
+        own_code(&with_run_gears(vec![pilot_gear()]).unwrap()),
+        ["the gear `kit-project-lifecycle-phase` (`run_gears`)"]
+    );
+}
+
+/// `kit-a-b` is kit `a`'s gear `b` and kit `a-b`'s only gear: the id rule
+/// alone does not keep two kits apart, the shelf does.
+#[test]
+fn a_gear_another_kit_runs_is_taken() {
+    let kit = |slug: &str, gear: &str| {
+        read_kit_json(
+            &serde_json::json!({
+                "slug": slug, "name": slug, "levels": ["organization"],
+                "run_gears": [{
+                    "gear": gear, "package": {"name": "p", "version": "1.0.0"},
+                    "image": format!("sha256:{}", "f".repeat(64)),
+                    "resources": {"memory_mb": 64, "cpu_m": 10}
+                }],
+            })
+            .to_string(),
+        )
+        .unwrap()
+    };
+    let a = kit("a", "kit-a-b");
+    let a_b = kit("a-b", "kit-a-b");
+    assert_eq!(
+        run_gear_taken(&a, [&a_b]),
+        Some(("kit-a-b".to_owned(), "a-b".to_owned()))
+    );
+    // Its own earlier version is not another kit.
+    assert_eq!(run_gear_taken(&a, [&a]), None);
+    assert_eq!(run_gear_taken(&a, [&kit("c", "kit-c")]), None);
+}

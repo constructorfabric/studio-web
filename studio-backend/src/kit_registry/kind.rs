@@ -3,7 +3,7 @@
 //!
 //! | `kind` | The kit | Today |
 //! | --- | --- | --- |
-//! | [`KIND_RUNTIME`] | brings its own code that runs in Studio: micro-frontend bundles loaded at run time (ADR-0068 phase 5), WebAssembly or agent functions (§8, §9), or a kit service container | a bundle kit (`STUDIO_KIT_BUNDLES_DIR`), an organization's `kit.json` with `mfe`, `functions` or `services` |
+//! | [`KIND_RUNTIME`] | brings its own code that runs in Studio: micro-frontend bundles loaded at run time (ADR-0068 phase 5), WebAssembly or agent functions (§8, §9), a kit service container, or a gear run beside Studio (ADR-0077 §3) | a bundle kit (`STUDIO_KIT_BUNDLES_DIR`), a shelf kit's `kit.json` with `mfe`, `functions` or `services`, a platform shelf kit's with `run_gears` |
 //! | [`KIND_GEARS`] | is built on Studio's gears: its screens are Studio's own and its data is held by gears it claims or calls | every built-in kit |
 //! | [`KIND_MODEL`] | brings types, fields and rules only, no code: the generic screens show its objects | an organization's `kit.json` with a model and nothing else |
 //! | [`KIND_MATERIAL`] | brings working material only, files `cfs` writes into a project's checkout | `sdlc`, `compete` (`.cf-studio-kit.toml`) |
@@ -37,7 +37,10 @@ pub struct KitKind {
 /// The kind of `detail`'s kit, from what it brings.
 pub fn kind_of(detail: &KitDetail) -> KitKind {
     let c = &detail.contents;
-    let runtime = !c.mfe.is_empty() || !c.functions.is_empty() || !c.services.is_empty();
+    let runtime = !c.mfe.is_empty()
+        || !c.functions.is_empty()
+        || !c.services.is_empty()
+        || !c.run_gears.is_empty();
     // Studio's own screens (a tab or section without a bundle of the kit's),
     // or the gears' data: claimed, or read and written through their routes.
     let gears = detail.kit.shelf == SHELF_BUILTIN

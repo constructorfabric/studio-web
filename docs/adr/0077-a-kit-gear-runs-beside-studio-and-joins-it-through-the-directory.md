@@ -365,9 +365,13 @@ the check; without it, the check comes first. *Consequence:* the pilot's first r
 Dev, with its `kube` identity and the check enforced, and the steps of §3.23 that named the
 stand or compose (2, 4, 5, 6, 7) are rewritten.
 
-**Implemented** (2026-12-21): this amendment, docs only.
+**Implemented** (2026-12-21): this amendment; and step 1 of studio-kits §3.23, `run_gears`
+read and checked (§3 and decision 1's id rule), refused on an organization's shelf with
+`KIT_RUN_GEARS_NOT_ALLOWED` (as is a `wasm` function or `services`, Amendment 1), a gear
+another platform kit runs refused with `KIT_GEAR_TAKEN`, and the parsed section in
+`kits_describe` and the shelf previews.
 
-**Pending (#1202):** steps 1 to 9 of studio-kits §3.23 in the order above; the pilot's
+**Pending (#1202):** steps 2 to 9 of studio-kits §3.23 in the order above; the pilot's
 repository (decision 2), at the owner's call. Open questions 5 and 7 stay open.
 
 ## Consequences
