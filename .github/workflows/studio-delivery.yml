@@ -1019,12 +1019,17 @@ jobs:
       #
       # The action comes from this workflow's own commit, not from SOURCE_SHA:
       # a manual build of an older commit has no .github/actions/ci-cache.
+      # So does .github/ci-scripts/buildx-cached.sh, which the builds below
+      # run: it builds once more without importing the cache when the cache
+      # names a layer the bucket no longer has.
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: .workflow-rev
-          sparse-checkout: .github/actions/ci-cache
+          sparse-checkout: |
+            .github/actions/ci-cache
+            .github/ci-scripts
       # The key only on our runners: a hosted runner (STUDIO_FORCE_GITHUB_HOSTED)
       # has no cache endpoint, and with a key the action would fail rather
       # than build uncached.
@@ -1101,8 +1106,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
-          # shellcheck disable=SC2046
-          docker buildx build $(ci-cache-buildx-args studio-builder) --push --target builder \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh studio-builder --push --target builder \
             --metadata-file /tmp/studio-builder.json \
             -f studio-backend/Dockerfile -t "$IMAGE_PREFIX/studio-builder:$tag" studio-backend
           digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' /tmp/studio-builder.json)"
@@ -1122,8 +1126,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
-          # shellcheck disable=SC2046 # the helper's arguments are meant to split
-          docker buildx build $(ci-cache-buildx-args studio-backend) --push \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh studio-backend --push \
             --build-arg "STUDIO_BUILDER_IMAGE_BUILT=${{ steps.builder.outputs.image }}" \
             --label "org.opencontainers.image.revision=$SOURCE_SHA" \
             -f studio-backend/Dockerfile -t "$IMAGE_PREFIX/studio-backend:$tag" studio-backend
@@ -1135,8 +1138,7 @@ jobs:
           tag="${{ steps.tags.outputs.immutable }}"
           mv studio-backend/.release/file-storage-sidecar-download/sidecar \
             studio-backend/.release/file-storage-sidecar
-          # shellcheck disable=SC2046
-          docker buildx build $(ci-cache-buildx-args file-storage-sidecar) --push \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh file-storage-sidecar --push \
             -f studio-backend/Dockerfile.file-storage-sidecar \
             -t "$IMAGE_PREFIX/file-storage-sidecar:$tag" studio-backend
 
@@ -1148,8 +1150,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.tags.outputs.immutable }}"
-          # shellcheck disable=SC2046
-          docker buildx build $(ci-cache-buildx-args studio-frontend) --push \
+          .workflow-rev/.github/ci-scripts/buildx-cached.sh studio-frontend --push \
             --build-arg "STUDIO_BUILD_COMMIT=$SOURCE_SHA" \
             --build-arg "STUDIO_BUILD_REF=$SOURCE_REF_NAME" \
             --build-arg "STUDIO_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
