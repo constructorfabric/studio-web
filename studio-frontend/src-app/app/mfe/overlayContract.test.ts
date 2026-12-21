@@ -105,6 +105,47 @@ const REQUEST_FROM_HOST_ENTRIES: Record<string, string[]> = {
   ],
 };
 
+/**
+ * The screens the shell keeps (ADR-0068 §1), by route, under the row of §1
+ * that keeps each. Every other screen arrives with a kit and names it in
+ * `presentation.kit`, which is what the shell shows it by: the shell's own
+ * always, a kit's where its kit is installed (`screenShows`). A screen that
+ * forgets its kit therefore shows in every organization, whatever it
+ * installed. Keep this short: a screen only some organizations need is a kit's.
+ */
+const SHELL_SCREENS: Record<string, readonly string[]> = {
+  // Organization → workspace → project, and the platform above them: every kit hangs off a level.
+  levels: ['/admin/organizations', '/admin/tenants', '/organization/workspaces', '/projects'],
+  // Membership, roles and the PDP: every kit's objects are authorized alike.
+  people: ['/people', '/manage/people', '/manage/access', '/admin/identities', '/projects/team'],
+  // The person's own: the profile, and the Inbox, which takes its items from kits (§6).
+  'the person and the Inbox': ['/profile', '/inbox'],
+  // Repositories and connections and their secrets (ADR-0079 §1); a Git space is a connection (ADR-0090).
+  sources: ['/connections', '/admin/integrations', '/manage/secrets', '/admin/git-spaces', '/projects/sources'],
+  // Settings, the kit library and the installer: how kits arrive.
+  settings: ['/organization/settings', '/projects/settings', '/kits', '/organization-kits', '/project-kits'],
+  // A level's Overview, made of the blocks kits contribute (ADR-0079 §4).
+  overview: ['/organization/overview', '/projects/overview'],
+  // Tasks and their runs, whichever kit started them (ADR-0079 §1).
+  'background work': ['/organization/tasks'],
+  // The model's core and the generic screens a kit fills with data, not a copy (ADR-0066, ADR-0067 §7).
+  'domain model': [
+    '/manage/domain-model',
+    '/manage/objects',
+    '/manage/views',
+    '/model-organization/attributes',
+    '/model-organization/types',
+    '/model-workspace/attributes',
+    '/model-workspace/types',
+    '/model-project/attributes',
+    '/model-project/types',
+  ],
+  // Admin's System: who is here and a test notification (ADR-0079 §1, notifications and presence).
+  'notifications and presence': ['/admin/system'],
+  // No feature at all: the frame entry's fixture (ADR-0021), hidden, proving the loader end to end.
+  fixture: ['/fixture/frame'],
+};
+
 /** studio-frontend: its src-app/mfe_packages, a kit's ../kits/<slug>/mfe, the kits' kit.json. */
 const FRONTEND = path.resolve(__dirname, '../../..');
 
@@ -224,6 +265,36 @@ describe('generated MFE manifest', () => {
       for (const ext of screenExtensions) {
         expect(ext.id.startsWith(screenDomain.extensionsTypeId as string)).toBe(true);
       }
+    });
+  });
+
+  describe('screens the shell keeps (ADR-0068 §1)', () => {
+    const screens = extensions.filter((ext) => ext.domain === screenDomain.id);
+    const shellRoutes = Object.values(SHELL_SCREENS).flat();
+
+    it('names a kit on every screen the shell does not keep', () => {
+      const unclaimed = screens.filter(
+        (ext) => !ext.presentation?.kit && !shellRoutes.includes(ext.presentation?.route ?? '')
+      );
+      expect(
+        unclaimed.map(
+          (ext) => `"${ext.presentation?.label ?? ext.id}" (${ext.presentation?.route}, ${ext.id.split('~').pop()})`
+        ),
+        "these screens name no kit: give each `presentation.kit`, its kit's slug, in its mfe.json — " +
+          "or, only if ADR-0068 §1 makes it the shell's, add its route to SHELL_SCREENS under the row that keeps it"
+      ).toEqual([]);
+    });
+
+    it('lists only kit-less screens there are, each once', () => {
+      expect(
+        shellRoutes.filter((route, index) => shellRoutes.indexOf(route) !== index),
+        'a route on two rows of SHELL_SCREENS'
+      ).toEqual([]);
+      const kitless = new Set(screens.filter((ext) => !ext.presentation?.kit).map((ext) => ext.presentation?.route));
+      expect(
+        shellRoutes.filter((route) => !kitless.has(route)),
+        'SHELL_SCREENS names a route no kit-less screen has: the screen moved to a kit, changed its route or left — drop or fix it'
+      ).toEqual([]);
     });
   });
 
