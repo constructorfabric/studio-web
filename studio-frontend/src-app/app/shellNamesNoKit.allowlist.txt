@@ -71,7 +71,6 @@ src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts insight        
 src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts project-git                        1
 src-app/mfe_packages/people-mfe/src/api/WorkSignalsApiService.ts studio-artifact-ingest             2
 src-app/mfe_packages/projects-mfe/src/api/ProjectSettingsApiService.ts studio-environments          2
-src-app/mfe_packages/projects-mfe/src/api/ProjectStatusApiService.ts studio-environments            1
 src-app/mfe_packages/projects-mfe/src/model/projectSources.ts gitea                                 1
 src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /domain-model                            1  # B: stage to kit route map, from kit.json screens (wave 6)
 src-app/mfe_packages/projects-mfe/src/model/projectStatus.ts /issues                                  1  # B: stage to kit route map, from kit.json screens (wave 6)

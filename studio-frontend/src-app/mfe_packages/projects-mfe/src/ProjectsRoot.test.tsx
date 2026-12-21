@@ -37,8 +37,6 @@ vi.mock('@constructor-studio/mfe-shared/artifacts', () => ({ ArtifactIngestApiSe
 vi.mock('@constructor-studio/mfe-shared/documents', () => ({ DocumentsApiService: SilentService }));
 vi.mock('./api/ProjectStatusApiService', () => ({
   ProjectStatusApiService: SilentService,
-  ProjectPhaseApiService: SilentService,
-  ProjectDeliveryApiService: SilentService,
 }));
 // Both gears' clients live in the shared package now, so one mock covers them.
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({

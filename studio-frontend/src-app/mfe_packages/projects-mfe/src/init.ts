@@ -28,7 +28,7 @@ import { artifactSyncSlice, initArtifactSyncEffects } from '@constructor-studio/
 import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
 import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/mfe-shared/documents/upload';
 import { ProjectSettingsApiService } from './api/ProjectSettingsApiService';
-import { ProjectDeliveryApiService, ProjectPhaseApiService, ProjectStatusApiService } from './api/ProjectStatusApiService';
+import { ProjectStatusApiService } from './api/ProjectStatusApiService';
 import {
   ConnectorsApiService,
   DomainModelApiService,
@@ -53,9 +53,6 @@ apiRegistry.register(ArtifactIngestApiService);
 apiRegistry.register(DocumentsApiService);
 apiRegistry.register(ProjectSettingsApiService);
 apiRegistry.register(ProjectStatusApiService);
-apiRegistry.register(ProjectPhaseApiService);
-// studio-environments: the path's stages 5-9, read only from a status without `stages`.
-apiRegistry.register(ProjectDeliveryApiService);
 apiRegistry.register(StudioTasksApiService);
 apiRegistry.register(StudioEventsApiService);
 // studio-domain-model: a project type's next step can wait on a field of the

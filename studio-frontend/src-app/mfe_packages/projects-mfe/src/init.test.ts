@@ -35,8 +35,6 @@ vi.mock('@constructor-studio/mfe-shared/documents', () => ({
 
 vi.mock('./api/ProjectStatusApiService', () => ({
   ProjectStatusApiService: class ProjectStatusApiService {},
-  ProjectPhaseApiService: class ProjectPhaseApiService {},
-  ProjectDeliveryApiService: class ProjectDeliveryApiService {},
 }));
 
 vi.mock('./api/ProjectSettingsApiService', () => ({
@@ -127,10 +125,9 @@ describe('projects-mfe init', () => {
     // catalogue the create wizard reads, the specs per source, uploads) and
     // studio-organizations (the project status Overview draws) and
     // studio-domain-model (a next step waiting on a project field), and
-    // studio-environments (the path's stages 5-9 from an older status), and
     // studio-organizations again for deleting the project, and Project ›
     // Settings' own reads and writes.
-    expect(register).toHaveBeenCalledTimes(12);
+    expect(register).toHaveBeenCalledTimes(10);
     expect(initialize).toHaveBeenCalledTimes(1);
     expect(createFrontX).toHaveBeenCalledTimes(1);
     expect(effects).toHaveBeenCalledTimes(1);

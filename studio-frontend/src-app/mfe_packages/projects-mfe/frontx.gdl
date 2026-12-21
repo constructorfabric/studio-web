@@ -16,8 +16,7 @@ mfe(
 
     # The backend gears its screens call, by gear id (the `<gear>` of a
     # `/cf/<gear>/v1` base URL). Its own services: ProjectSettingsApiService
-    # (studio-kits), ProjectStatusApiService and ProjectPhaseApiService
-    # (Project lifecycle's phase, studio-kits). Through
+    # (studio-kits) and ProjectStatusApiService (studio-organizations). Through
     # @constructor-studio/mfe-shared: ArtifactIngestApiService (Sources, the
     # first import), DocumentsApiService (Sources' uploads), AccountsApiService
     # (project config), ConnectorsApiService, StudioEventsApiService and
