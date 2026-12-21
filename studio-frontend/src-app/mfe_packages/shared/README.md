@@ -178,6 +178,23 @@ from the root.
   so a first import is asked for once.
 - The source-host connections a sync resolves a source against are the main
   entry's `useSourceConnections` (`connector/`).
+- **Upload documents**, `@constructor-studio/mfe-shared/documents/upload`
+  (studio-documents, `project-specs`'s gear; a stylesheet and a dictionary,
+  `src/documents/upload/i18n`): `documentUploadSlice` (`documents/upload`)
+  with `initDocumentUploadEffects(dispatch, app, scope)`, registered the same
+  way; `UploadDocumentsButton` and `UploadPanel`, each given its tab's
+  `section` (`sources`, `artifacts`, `specs`); `useUploadToasts()`, once in
+  the realm's root; and `requestOpenArtifact`/`requestOpenDocument`, which
+  open a row or an added document through the shell. The button and the
+  panel draw nothing where `project-specs` is not installed
+  (`useScreenAvailability().kit`). The panel empties when the scope opens
+  another project.
+
+  **Known residual:** an upload's files and progress are its realm's store's,
+  so they show only in the realm that started it, and its toasts are that
+  realm's eventBus's. What it added reaches every realm: the effects
+  invalidate the shared documents read (`…/documents/read`), so another
+  realm's lists show the new documents.
 
 ## The project path
 

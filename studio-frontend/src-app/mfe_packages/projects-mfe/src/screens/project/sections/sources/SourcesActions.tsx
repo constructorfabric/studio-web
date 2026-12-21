@@ -6,7 +6,7 @@ import { Button } from '@gears-frontx/ui-kit';
 import { openScreen, useEverLoaded } from '@constructor-studio/mfe-shared';
 import { useSourcesSectionTranslations, useSourcesText } from '../../../../i18n';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
-import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
+import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
 
 /**
  * Organization › Connections, the shell's (ADR-0071 step 6): where the
@@ -36,7 +36,7 @@ export const SourcesActions: React.FC<{ projectId: string }> = ({ projectId }) =
       >
         {t('manage_connections')}
       </Button>
-      <UploadDocumentsButton projectId={projectId} />
+      <UploadDocumentsButton projectId={projectId} section="sources" />
       <Button size="sm" icon={<Plug />} onClick={() => openSourcesConnect(bridge)}>
         {t('connect_source')}
       </Button>

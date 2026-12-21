@@ -33,11 +33,10 @@ import { useProjectText } from '../../../i18n';
 import { readArtifactsPage, useArtifacts } from '../../../shared/useArtifacts';
 import { useArtifactImport, useProjectImport } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { ReadFailed, SectionSkeleton } from '../../../components/SectionStates';
-import { requestOpenArtifact, requestOpenDocument } from '../../../actions/artifactActions';
 import type { ArtifactRow } from '../../../model/artifact';
 import type { ArtifactKind } from '@constructor-studio/mfe-shared/artifacts/types';
 import type { DocumentDto } from '@constructor-studio/mfe-shared/documents/types';
-import { UploadPanel } from '../upload/UploadPanel';
+import { UploadPanel, requestOpenArtifact, requestOpenDocument } from '@constructor-studio/mfe-shared/documents/upload';
 import {
   ARTIFACT_COLUMN_IDS,
   ArtifactCellsProvider,
@@ -301,7 +300,7 @@ export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, p
     const notThrough = importState.repos.filter(notComeThrough);
     return (
       <div className={`${styles.section} ${styles.stateBlock}`}>
-        <UploadPanel projectId={projectId} projectName={projectName} className={styles.upload} />
+        <UploadPanel projectId={projectId} projectName={projectName} section="artifacts" className={styles.upload} />
         <Empty className={styles.empty}>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -337,7 +336,7 @@ export const ArtifactsSection: React.FC<ArtifactsSectionProps> = ({ projectId, p
   const chosen = repositories.find((entry) => entry.id === repository) ?? null;
   return (
     <div ref={findThemedRoot} className={styles.section}>
-      <UploadPanel projectId={projectId} projectName={projectName} className={styles.upload} />
+      <UploadPanel projectId={projectId} projectName={projectName} section="artifacts" className={styles.upload} />
       <header className={styles.strip}>
         <p className={styles.totals}>
           {chosen === null ? (

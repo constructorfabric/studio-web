@@ -28,14 +28,19 @@ import { SourcesSection } from './sections/sources/SourcesSection';
 import { SettingsSection } from './sections/settings/SettingsSection';
 import { SourcesActions } from './sections/sources/SourcesActions';
 import { SpecsActions } from './sections/specs/SpecsActions';
-import { UploadDocumentsButton } from './upload/UploadDocumentsButton';
+import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
 import { useProjectSettings } from '../../shared/useProjectSettings';
+
+/** The Artifacts header's one button: Upload documents, where the documents' kit is installed. */
+const ArtifactsActions: React.FC<{ projectId: string }> = ({ projectId }) => (
+  <UploadDocumentsButton projectId={projectId} section="artifacts" />
+);
 
 /** A section's buttons in the project header, given the open project. */
 const SECTION_ACTIONS: Partial<
   Record<ProjectSection, React.FC<{ projectId: string; projectName: string }>>
 > = {
-  artifacts: UploadDocumentsButton,
+  artifacts: ArtifactsActions,
   specs: SpecsActions,
   sources: SourcesActions,
 };

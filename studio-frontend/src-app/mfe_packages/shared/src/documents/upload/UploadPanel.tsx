@@ -26,28 +26,30 @@ import {
   SelectValue,
   Spinner,
 } from '@gears-frontx/ui-kit';
-import { useEverLoaded, useWorkspace } from '@constructor-studio/mfe-shared';
-import { useThemedRoot } from '@constructor-studio/mfe-shared/grid';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import type { DocumentTypeDto } from '@constructor-studio/mfe-shared/documents/types';
-import { requestOpenDocument } from '../../../actions/artifactActions';
-import { requestDocumentsUpload } from '../../../actions/documentUploadActions';
-import { useUploadText, useUploadTranslations } from '../../../i18n';
+import { useScreenAvailability } from '../../host/screens';
+import { useWorkspace } from '../../host/workspace';
+import { useEverLoaded } from '../../i18n/screenTranslations';
+import { useThemedRoot } from '../../lists/grid/useThemedRoot';
+import { DocumentsApiService } from '../DocumentsApiService';
+import type { DocumentTypeDto } from '../documentTypes';
+import { useProjectDocuments } from '../useProjectDocuments';
+import { DOCUMENTS_KIT } from './documentsKit';
+import { requestOpenDocument } from './openArtifact';
+import { requestDocumentsUpload } from './uploadActions';
+import { useUploadText } from './uploadText';
 import {
   UPLOAD_LIMITS,
   addableIds,
   canSendAlone,
   isFileProblem,
   isNameProblem,
-  isUploadSection,
   rowProblem,
   uploadSummary,
   type BatchProblem,
   type UploadEntry,
   type UploadProblem,
   type UploadSection,
-} from '../../../model/documentUpload';
-import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
+} from './documentUpload';
 import {
   DOCUMENT_UPLOAD_SLICE_KEY,
   uploadDismissed,
@@ -55,8 +57,7 @@ import {
   uploadRetitled,
   uploadTyped,
   uploadTypedAll,
-} from '../../../slices/documentUploadSlice';
-import { NAV_SLICE_KEY } from '../../../slices/navSlice';
+} from './uploadSlice';
 import styles from './UploadPanel.module.css';
 
 const PROBLEM_KEY: Record<UploadProblem, string> = {
@@ -135,7 +136,7 @@ interface UploadRowProps {
 }
 
 const UploadRow: React.FC<UploadRowProps> = ({ entry, problem, types, container, onSend }) => {
-  const t = useUploadText();
+  const { t } = useUploadText();
   const dispatch = useAppDispatch();
   const fileOnly = isFileProblem(entry.problem);
   // Stopped by its name: the field stays while the name is fixed, whatever it says.
@@ -240,7 +241,7 @@ const PanelBody: React.FC<PanelBodyProps> = ({
   batchError,
   className,
 }) => {
-  const t = useUploadText();
+  const { t } = useUploadText();
   const dispatch = useAppDispatch();
   const bridge = useMfeBridge();
   const [container, findThemedRoot] = useThemedRoot();
@@ -356,22 +357,28 @@ const PanelBody: React.FC<PanelBodyProps> = ({
 
 PanelBody.displayName = 'UploadPanelBody';
 
+/**
+ * The files picked in `section` with `UploadDocumentsButton`, each with its
+ * type and how it stands, until the panel is dismissed. This realm's files
+ * only: an upload shows where it was started.
+ */
 export const UploadPanel: React.FC<{
   projectId: string;
   projectName: string;
+  section: UploadSection;
   className?: string;
-}> = ({ projectId, projectName, className }) => {
-  const { isLoaded } = useUploadTranslations();
-  const everLoaded = useEverLoaded(isLoaded);
+}> = ({ projectId, projectName, section, className }) => {
+  const { loading } = useUploadText();
+  const everLoaded = useEverLoaded(!loading);
+  const installed = useScreenAvailability().kit(DOCUMENTS_KIT);
   const { workspace } = useWorkspace();
-  const section = useAppSelector((state) => state[NAV_SLICE_KEY].section);
   const { entries, batchErrors } = useAppSelector((state) => state[DOCUMENT_UPLOAD_SLICE_KEY]);
   const shown = useMemo(
     () => entries.filter((entry) => entry.section === section),
     [entries, section]
   );
 
-  if (!everLoaded || !workspace || !isUploadSection(section)) return null;
+  if (!everLoaded || !installed || !workspace) return null;
   const batchError = batchErrors[section] ?? null;
   if (shown.length === 0 && batchError === null) return null;
   return (

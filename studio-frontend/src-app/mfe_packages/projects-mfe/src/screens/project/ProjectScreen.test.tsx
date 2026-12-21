@@ -78,7 +78,7 @@ vi.mock('./sections/settings/SettingsSection', () => ({
 }));
 vi.mock('./sections/PlaceholderSection', () => ({ PlaceholderSection: () => null }));
 vi.mock('./sections/overview/OverviewSection', () => ({ OverviewSection: () => null }));
-vi.mock('./upload/UploadDocumentsButton', () => ({
+vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
   UploadDocumentsButton: ({ projectId }: { projectId: string }) => (
     <button type="button">{`upload ${projectId}`}</button>
   ),

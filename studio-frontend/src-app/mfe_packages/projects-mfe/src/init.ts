@@ -21,7 +21,6 @@ import { workspaceCreateSlice } from './slices/workspaceSlice';
 import { sourcesConnectSlice } from './slices/sourcesConnectSlice';
 import { typeDecisionSlice } from './slices/typeDecisionSlice';
 import { specsCheckSlice } from './slices/specsCheckSlice';
-import { documentUploadSlice } from './slices/documentUploadSlice';
 import { initWizardEffects } from './effects/wizardEffects';
 import { initWorkspaceEffects } from './effects/workspaceEffects';
 import { initSourcesConnectEffects } from './effects/sourcesConnectEffects';
@@ -29,10 +28,10 @@ import { initSourceShareEffects } from './effects/sourceShareEffects';
 import { sourceShareSlice } from './slices/sourceShareSlice';
 import { initTypeDecisionEffects } from './effects/typeDecisionEffects';
 import { initSpecsCheckEffects } from './effects/specsCheckEffects';
-import { initDocumentUploadEffects } from './effects/documentUploadEffects';
 import { ArtifactIngestApiService } from '@constructor-studio/mfe-shared/artifacts';
 import { artifactSyncSlice, initArtifactSyncEffects } from '@constructor-studio/mfe-shared/artifacts/sync';
 import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
+import { documentUploadSlice, initDocumentUploadEffects } from '@constructor-studio/mfe-shared/documents/upload';
 import { SpecQualityApiService } from './api/SpecQualityApiService';
 import { ProjectSettingsApiService } from './api/ProjectSettingsApiService';
 import { ProjectDeliveryApiService, ProjectPhaseApiService, ProjectStatusApiService } from './api/ProjectStatusApiService';
@@ -109,7 +108,10 @@ registerSlice(sourceShareSlice, (dispatch) => initSourceShareEffects(dispatch, m
 registerSlice(typeDecisionSlice, (dispatch) => initTypeDecisionEffects(dispatch, mfeApp));
 // Check's runs, followed here so a check outlives a switch of section or project.
 registerSlice(specsCheckSlice, initSpecsCheckEffects);
-// Upload documents: the panel's rows are sent here, and the documents read invalidated on the app-bound QueryClient.
-registerSlice(documentUploadSlice, (dispatch) => initDocumentUploadEffects(dispatch, mfeApp));
+// Upload documents (mfe-shared's, which the Artifacts and Specs tabs register in
+// their own realms too): the panel's rows are sent here, the documents read
+// invalidated on the app-bound QueryClient, and the panel emptied when this
+// realm opens another project.
+registerSlice(documentUploadSlice, (dispatch) => initDocumentUploadEffects(dispatch, mfeApp, navScope));
 
 export { mfeApp };

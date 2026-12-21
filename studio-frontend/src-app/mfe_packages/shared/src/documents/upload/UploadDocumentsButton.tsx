@@ -2,23 +2,21 @@ import React, { useEffect, useRef } from 'react';
 import { Upload } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@gears-frontx/react';
 import { Button } from '@gears-frontx/ui-kit';
-import { useEverLoaded, useWorkspace } from '@constructor-studio/mfe-shared';
-import { useUploadText, useUploadTranslations } from '../../../i18n';
+import { useScreenAvailability } from '../../host/screens';
+import { useWorkspace } from '../../host/workspace';
+import { useEverLoaded } from '../../i18n/screenTranslations';
+import { useProjectDocuments } from '../useProjectDocuments';
 import {
   UPLOAD_ACCEPT,
   batchProblem,
   decodeUploadText,
-  isUploadSection,
   pickedEntry,
   type UploadRead,
-} from '../../../model/documentUpload';
-import { useProjectDocuments } from '@constructor-studio/mfe-shared/documents/read';
-import {
-  DOCUMENT_UPLOAD_SLICE_KEY,
-  uploadPicked,
-  uploadRead,
-} from '../../../slices/documentUploadSlice';
-import { NAV_SLICE_KEY } from '../../../slices/navSlice';
+  type UploadSection,
+} from './documentUpload';
+import { DOCUMENTS_KIT } from './documentsKit';
+import { DOCUMENT_UPLOAD_SLICE_KEY, uploadPicked, uploadRead } from './uploadSlice';
+import { useUploadText } from './uploadText';
 
 function readFile(file: File): Promise<UploadRead> {
   return file.arrayBuffer().then(
@@ -27,14 +25,22 @@ function readFile(file: File): Promise<UploadRead> {
   );
 }
 
-export const UploadDocumentsButton: React.FC<{ projectId: string }> = ({ projectId }) => {
-  const { isLoaded } = useUploadTranslations();
-  const everLoaded = useEverLoaded(isLoaded);
-  const t = useUploadText();
+/**
+ * Upload documents: picks `.md` and `.txt` files into the panel of `section`,
+ * where each gets its type before it is sent. Nothing shows where the
+ * documents' kit (`project-specs`) is not installed: the documents are its
+ * gear's.
+ */
+export const UploadDocumentsButton: React.FC<{ projectId: string; section: UploadSection }> = ({
+  projectId,
+  section,
+}) => {
+  const { t, loading } = useUploadText();
+  const everLoaded = useEverLoaded(!loading);
+  const installed = useScreenAvailability().kit(DOCUMENTS_KIT);
   const { workspace } = useWorkspace();
   const dispatch = useAppDispatch();
   const entries = useAppSelector((state) => state[DOCUMENT_UPLOAD_SLICE_KEY].entries);
-  const section = useAppSelector((state) => state[NAV_SLICE_KEY].section);
   const { documents } = useProjectDocuments(workspace?.id ?? null, projectId);
   const input = useRef<HTMLInputElement>(null);
 
@@ -43,7 +49,7 @@ export const UploadDocumentsButton: React.FC<{ projectId: string }> = ({ project
     titles.current = documents.map((document) => document.title);
   }, [documents]);
 
-  if (!everLoaded || !workspace || !isUploadSection(section)) return null;
+  if (!everLoaded || !installed || !workspace) return null;
 
   const pick = (files: File[]): void => {
     if (files.length === 0) return;

@@ -1,3 +1,9 @@
+/**
+ * Upload documents' files, from the pick to the document. A module each realm
+ * registers in its own store: the files picked in one realm are that realm's,
+ * and so is the panel that shows them.
+ */
+
 import { createSlice, type ReducerPayload } from '@gears-frontx/react';
 import {
   isFileProblem,
@@ -7,17 +13,18 @@ import {
   type UploadProblem,
   type UploadRead,
   type UploadSection,
-} from '../model/documentUpload';
-import { closeProject, openProject } from './navSlice';
+} from './documentUpload';
 
 export interface DocumentUploadState {
+  /** The project the files are for: another one empties the panel. */
+  projectId: string | null;
   entries: UploadEntry[];
   batchErrors: Partial<Record<UploadSection, BatchProblem>>;
 }
 
-const SLICE_KEY = 'projects/documentUpload' as const;
+const SLICE_KEY = 'documents/upload' as const;
 
-const initialState: DocumentUploadState = { entries: [], batchErrors: {} };
+const initialState: DocumentUploadState = { projectId: null, entries: [], batchErrors: {} };
 
 const entryOf = (state: DocumentUploadState, id: string) =>
   state.entries.find((entry) => entry.id === id);
@@ -34,6 +41,7 @@ const {
   uploadAdded,
   uploadRefused,
   uploadDismissed,
+  uploadProjectOpened,
 } = createSlice({
   name: SLICE_KEY,
   initialState,
@@ -130,9 +138,9 @@ const {
       state.entries = state.entries.filter((entry) => entry.section !== action.payload);
       delete state.batchErrors[action.payload];
     },
-  },
-  extraReducers: (builder) => {
-    builder.addCase(openProject, () => initialState).addCase(closeProject, () => initialState);
+    /** The realm opened another project, or closed it: nothing picked for the last one is kept. */
+    uploadProjectOpened: (state: DocumentUploadState, action: ReducerPayload<string | null>) =>
+      state.projectId === action.payload ? state : { ...initialState, projectId: action.payload },
   },
 });
 
@@ -148,12 +156,13 @@ export {
   uploadAdded,
   uploadRefused,
   uploadDismissed,
+  uploadProjectOpened,
 };
 export const DOCUMENT_UPLOAD_SLICE_KEY = SLICE_KEY;
 
 declare module '@gears-frontx/react' {
   interface RootState {
-    'projects/documentUpload': DocumentUploadState;
+    'documents/upload': DocumentUploadState;
   }
 }
 

@@ -18,7 +18,7 @@ import {
 } from '@gears-frontx/ui-kit';
 import { FileText, Plug } from 'lucide-react';
 import { useSpecsText } from '../../../../i18n';
-import { requestOpenSpec } from '../../../../actions/artifactActions';
+import { requestOpenSpec } from '../../../../actions/specActions';
 import { openSourcesConnect } from '../../../../actions/sourcesConnectActions';
 import { documentTypeOptions, specsFooter, type SpecRow } from '../../../../model/specRows';
 import { isSpecsFilter, SPECS_FILTERS } from '../../../../model/specsFilter';
@@ -40,9 +40,8 @@ import {
   setSpecsFilter,
   setSpecsSearch,
 } from '../../../../slices/specsFilterSlice';
-import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
 import { screenView } from '@constructor-studio/mfe-shared';
-import { UploadPanel } from '../../upload/UploadPanel';
+import { UploadDocumentsButton, UploadPanel } from '@constructor-studio/mfe-shared/documents/upload';
 import { SpecsCellsContext, specsColumns, type SpecsCells } from './specsColumns';
 import styles from './SpecsTable.module.css';
 
@@ -109,7 +108,7 @@ const SpecsEmpty: React.FC = () => {
       note={t('empty_note')}
       actions={
         <>
-          {cells && <UploadDocumentsButton projectId={cells.projectId} />}
+          {cells && <UploadDocumentsButton projectId={cells.projectId} section="specs" />}
           <Button size="sm" icon={<Plug />} onClick={() => openSourcesConnect(bridge)}>
             {t('empty_connect')}
           </Button>
@@ -210,7 +209,7 @@ export const SpecsTable: React.FC<SpecsTableProps> = ({
     snapshot && specsFooter(snapshot.rows, snapshot.sources.reviews_known, snapshot.filter);
   return (
     <div ref={findThemedRoot} className={styles.section}>
-      <UploadPanel projectId={projectId} projectName={projectName} />
+      <UploadPanel projectId={projectId} projectName={projectName} section="specs" />
       {snapshot && !snapshot.sources.files_known && (
         <Alert className={styles.notice}>
           <AlertDescription>{t('files_unknown')}</AlertDescription>

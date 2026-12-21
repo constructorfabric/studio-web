@@ -3,23 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { notify } = vi.hoisted(() => ({ notify: vi.fn() }));
 
-vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
-  useNotify: () => notify,
-}));
-vi.mock('../i18n', () => {
+vi.mock('../../host/useNotify', () => ({ useNotify: () => notify }));
+vi.mock('./uploadText', () => {
   const t = Object.assign((key: string) => key, {
     count: (key: string, count: number, params?: Record<string, unknown>) =>
       `${key}#${count}${params ? `(${Object.values(params).join('|')})` : ''}`,
   });
-  return { useUploadText: () => t, useUploadTranslations: () => ({ isLoaded: true }) };
+  return { useUploadText: () => ({ t, loading: false }) };
 });
 
 import { eventBus } from '@gears-frontx/react';
 import { useUploadToasts } from './useUploadToasts';
 
 const finish = (added: number, refused: number) =>
-  eventBus.emit('mfe/projects/documents-upload-finished', {
+  eventBus.emit('mfe/documents/upload-finished', {
     projectId: 'p-1',
     project: 'Billing',
     added,

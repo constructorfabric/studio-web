@@ -21,7 +21,8 @@
     "./artifacts/sync": "./src/artifacts/sync/index.ts",
     "./documents": "./src/documents/DocumentsApiService.ts",
     "./documents/types": "./src/documents/documentTypes.ts",
-    "./documents/read": "./src/documents/useProjectDocuments.ts"
+    "./documents/read": "./src/documents/useProjectDocuments.ts",
+    "./documents/upload": "./src/documents/upload/index.ts"
   },
   "scripts": {
     "type-check": "tsc --noEmit",

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { UploadEntry } from '../model/documentUpload';
-import { closeProject, openProject, selectSection } from './navSlice';
+import type { UploadEntry } from './documentUpload';
 import reducer, {
   uploadAdded,
   uploadAdding,
@@ -12,7 +11,8 @@ import reducer, {
   uploadRetitled,
   uploadTyped,
   uploadTypedAll,
-} from './documentUploadSlice';
+  uploadProjectOpened,
+} from './uploadSlice';
 
 function picked(id: string, overrides: Partial<UploadEntry> = {}): UploadEntry {
   return {
@@ -44,7 +44,7 @@ describe('the upload panel', () => {
       undefined,
       uploadPicked({ section: 'specs', entries: [], batchError: 'too_many' })
     );
-    expect(state).toEqual({ entries: [], batchErrors: { specs: 'too_many' } });
+    expect(state).toEqual({ projectId: null, entries: [], batchErrors: { specs: 'too_many' } });
   });
 
   it('readies a file once read, or holds what is wrong with it', () => {
@@ -126,10 +126,11 @@ describe('the upload panel', () => {
       pick(picked('a')),
       uploadPicked({ section: 'specs', entries: [], batchError: 'too_large' })
     );
-    const empty = { entries: [], batchErrors: {} };
-    expect(reducer(state, uploadDismissed('specs'))).toEqual(empty);
-    expect(reducer(state, openProject('p-2'))).toEqual(empty);
-    expect(reducer(state, closeProject())).toEqual(empty);
+    expect(reducer(state, uploadDismissed('specs'))).toEqual({ projectId: null, entries: [], batchErrors: {} });
+    expect(reducer(state, uploadProjectOpened('p-2'))).toEqual({ projectId: 'p-2', entries: [], batchErrors: {} });
+    const opened = reducer(reducer(undefined, uploadProjectOpened('p-1')), uploadPicked({ section: 'specs', entries: [picked('a')], batchError: null }));
+    expect(reducer(opened, uploadProjectOpened('p-1'))).toBe(opened);
+    expect(reducer(opened, uploadProjectOpened(null))).toEqual({ projectId: null, entries: [], batchErrors: {} });
   });
 });
 
@@ -147,7 +148,7 @@ describe("each section's panel", () => {
 
   it('keeps its files when the member moves to another section', () => {
     const state = both();
-    expect(reducer(state, selectSection('artifacts'))).toEqual(state);
+    expect(reducer(state, { type: 'projects/nav/selectSection', payload: 'artifacts' })).toEqual(state);
   });
 
   it('is dismissed alone', () => {

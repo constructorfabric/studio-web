@@ -1,16 +1,20 @@
-import { FRONTX_SCREEN_DOMAIN, type ChildMfeBridge } from '@gears-frontx/react';
-import {
-  STUDIO_ACTION_ARTIFACT_OPEN,
-  sendToHost,
-  type StudioArtifactKind,
-} from '@constructor-studio/mfe-shared';
-import type { ArtifactRow } from '../model/artifact';
-import type { SpecRow } from '../model/specRows';
+/**
+ * Opening what a project's tabs list, through the shell: an artifact-gear
+ * node, or a Studio document (#694). The upload panel opens the document it
+ * added; Artifacts and Specs open their rows.
+ */
 
-/** What the shell opens: an artifact-gear node, or a Studio document (#694). */
-type OpenableArtifact = Pick<ArtifactRow, 'id' | 'repository' | 'path'> & {
+import { FRONTX_SCREEN_DOMAIN, type ChildMfeBridge } from '@gears-frontx/react';
+import { STUDIO_ACTION_ARTIFACT_OPEN, sendToHost, type StudioArtifactKind } from '../../host/hostActions';
+
+/** What the shell opens: an artifact-gear node, or a Studio document. */
+export interface OpenableArtifact {
+  id: string;
+  repository: string;
+  path: string;
+  /** Nothing opens without one. */
   kind: StudioArtifactKind | null;
-};
+}
 
 // @cpt-dod:cpt-studiofrontend-dod-project-artifacts-open-request:p1
 export function requestOpenArtifact(
@@ -44,19 +48,4 @@ export function requestOpenDocument(
     path: document.title,
     kind: 'document',
   });
-}
-
-export function requestOpenSpec(bridge: ChildMfeBridge | null, projectId: string, row: SpecRow): void {
-  const { open } = row;
-  if (!open) return;
-  if (open.kind === 'file') {
-    requestOpenArtifact(bridge, projectId, {
-      id: open.nodeId,
-      repository: open.repository,
-      path: open.path,
-      kind: 'file',
-    });
-  } else {
-    requestOpenDocument(bridge, projectId, { id: open.documentId, title: row.name });
-  }
 }

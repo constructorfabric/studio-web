@@ -30,7 +30,7 @@ vi.mock('../../../../i18n', () => {
   };
 });
 vi.mock('../../../../actions/specsCheckActions', () => ({ requestSpecsCheck }));
-vi.mock('../../upload/UploadDocumentsButton', () => ({
+vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
   UploadDocumentsButton: ({ projectId }: { projectId: string }) => (
     <button type="button">{`upload ${projectId}`}</button>
   ),

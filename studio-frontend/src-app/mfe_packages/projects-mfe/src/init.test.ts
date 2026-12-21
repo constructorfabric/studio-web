@@ -94,8 +94,9 @@ vi.mock('./slices/specsCheckSlice', () => ({
   specsCheckSlice: { name: 'projects/specsCheck' },
 }));
 
-vi.mock('./slices/documentUploadSlice', () => ({
-  documentUploadSlice: { name: 'projects/documentUpload' },
+vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+  documentUploadSlice: { name: 'documents/upload' },
+  initDocumentUploadEffects: vi.fn(),
 }));
 
 vi.mock('./effects/wizardEffects', () => ({
@@ -127,9 +128,6 @@ vi.mock('./effects/specsCheckEffects', () => ({
   initSpecsCheckEffects: vi.fn(),
 }));
 
-vi.mock('./effects/documentUploadEffects', () => ({
-  initDocumentUploadEffects: vi.fn(),
-}));
 
 describe('projects-mfe init', () => {
   afterEach(() => {
@@ -220,7 +218,7 @@ describe('projects-mfe init', () => {
     );
     // Upload documents; the effect invalidates the documents read on the app.
     expect(registerSlice).toHaveBeenCalledWith(
-      { name: 'projects/documentUpload' },
+      { name: 'documents/upload' },
       expect.any(Function)
     );
     expect(module.mfeApp).toBe(expectedApp);

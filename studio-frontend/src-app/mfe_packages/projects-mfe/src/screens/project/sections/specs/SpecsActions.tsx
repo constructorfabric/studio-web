@@ -22,7 +22,7 @@ import { useSpecsSectionTranslations, useSpecsText } from '../../../../i18n';
 import { CHECK_CONFIRM_ABOVE, checkTargets } from '../../../../model/specsCheck';
 import { SPECS_CHECK_SLICE_KEY, checkRunning } from '../../../../slices/specsCheckSlice';
 import { requestSpecsCheck } from '../../../../actions/specsCheckActions';
-import { UploadDocumentsButton } from '../../upload/UploadDocumentsButton';
+import { UploadDocumentsButton } from '@constructor-studio/mfe-shared/documents/upload';
 import { ConfirmTypesActions } from './ConfirmTypesActions';
 
 interface SpecsActionsProps {
@@ -43,7 +43,7 @@ export const SpecsActions: React.FC<SpecsActionsProps> = ({ projectId, projectNa
   const [confirming, setConfirming] = useState(false);
   const [container, findThemedRoot] = useThemedRoot();
 
-  const upload = <UploadDocumentsButton projectId={projectId} />;
+  const upload = <UploadDocumentsButton projectId={projectId} section="specs" />;
   if (!everLoaded || shown === null || !workspace) return upload;
 
   const targets = checkTargets(selected, shown);

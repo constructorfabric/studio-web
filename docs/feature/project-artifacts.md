@@ -768,7 +768,7 @@ never the shared fetch cache.
 
 **Touches**:
 - API: `POST /cf/studio-artifact-ingest/v1/sync`, `GET /cf/studio-tasks/v1/runs/{id}`, `GET /cf/studio-events/v1/stream`, `GET /cf/studio-events/v1/events`
-- Entities: `artifactEffects`, `artifactSyncSlice`, `followRuns`
+- Entities: `syncEffects` (mfe-shared `artifacts/sync`), `artifactSyncSlice`, `followRuns`
 
 ### Only a provider that can sync is asked to
 
@@ -808,7 +808,7 @@ runs went on. #686 syncs one repository the same way.
 
 **Touches**:
 - Event: `mfe/artifacts/repos-added`
-- Entities: `artifactEffects`, `artifactSyncSlice`
+- Entities: `syncEffects` (mfe-shared `artifacts/sync`), `artifactSyncSlice`
 
 ### An import in flight is found again
 
@@ -840,7 +840,7 @@ a page holds may show only some of them.
 
 **Touches**:
 - API: `GET /cf/studio-tasks/v1/runs`
-- Entities: `artifactEffects`, `artifactSyncSlice`, `StudioTasksApiService`, `useArtifactImport`, `useSourcesSync`
+- Entities: `syncEffects` (mfe-shared `artifacts/sync`), `artifactSyncSlice`, `StudioTasksApiService`, `useArtifactImport`, `useSourcesSync`
 
 ### Every repository's sync is shown and can be stopped or retried
 
@@ -875,7 +875,7 @@ terminal event. A run that is waiting for another repository's sync is already
 
 **Touches**:
 - API: `POST /cf/studio-tasks/v1/runs/{id}/cancel`, `POST /cf/studio-tasks/v1/runs/{id}/retry`
-- Entities: `artifactEffects`, `artifactSyncSlice`
+- Entities: `syncEffects` (mfe-shared `artifacts/sync`), `artifactSyncSlice`
 
 ### A first import is recognised from data
 
@@ -998,7 +998,7 @@ refuses is dropped without a word to the MFE, and the row stays on screen.
 **Touches**:
 - Action: `constructor_studio.context.artifact.open.v1~`
 - Property: `constructor_studio.context.artifact.selected.v1~` (published by the shell from the address)
-- Entities: `artifactActions`, `opensInEditor`, `artifactColumns`, `ArtifactsSection`, `createArtifactOpenHandler`
+- Entities: `openArtifact` (mfe-shared `documents/upload`), `opensInEditor`, `artifactColumns`, `ArtifactsSection`, `createArtifactOpenHandler`
 
 ### Nothing is invented where the gear is silent
 

@@ -6,19 +6,20 @@ import {
   type FrontXApp,
   type RootState,
 } from '@gears-frontx/react';
-import { parseProblemDetails } from '@constructor-studio/mfe-shared';
-import { DocumentsApiService } from '@constructor-studio/mfe-shared/documents';
-import { isFileProblem, nameProblem, type UploadEntry } from '../model/documentUpload';
-import { projectDocumentsQuery } from '@constructor-studio/mfe-shared/documents/read';
+import { parseProblemDetails } from '../../errors/problemDetails';
+import { scopeSubscription, type ProjectScopeSource } from '../../project/projectScope';
+import { DocumentsApiService } from '../DocumentsApiService';
+import { projectDocumentsQuery } from '../useProjectDocuments';
+import { isFileProblem, nameProblem, type UploadEntry } from './documentUpload';
 import {
   DOCUMENT_UPLOAD_SLICE_KEY,
   uploadAdded,
   uploadAdding,
+  uploadProjectOpened,
   uploadRefused,
-} from '../slices/documentUploadSlice';
-import type { DocumentsUploadRequest } from '../events/documentUploadEvents';
-import '../events/documentUploadEvents';
-import '../events/specsEvents';
+} from './uploadSlice';
+import type { DocumentsUploadRequest } from './uploadEvents';
+import './uploadEvents';
 
 type Sendable = UploadEntry & { typeKey: string; content: string };
 
@@ -31,7 +32,27 @@ function sendable(entry: UploadEntry | undefined): entry is Sendable {
   );
 }
 
-export function initDocumentUploadEffects(dispatch: AppDispatch, app: FrontXApp): void {
+/**
+ * Upload documents' effects, in the realm that registers
+ * `documentUploadSlice`: they send the panel's rows one after another, and
+ * empty the panel when `scope` says another project is open. The documents
+ * read they refresh is the host's one query cache, so every realm's list
+ * shows what was added.
+ */
+export function initDocumentUploadEffects(
+  dispatch: AppDispatch,
+  app: FrontXApp,
+  scope: ProjectScopeSource
+): void {
+  const opened = (): void => {
+    const { projectId } = scope.get();
+    if ((app.store.getState() as RootState)[DOCUMENT_UPLOAD_SLICE_KEY].projectId !== projectId) {
+      dispatch(uploadProjectOpened(projectId));
+    }
+  };
+  scopeSubscription(scope, app)(opened);
+  opened();
+
   let queue = Promise.resolve();
   const send = async (
     { projectId, workspaceId }: DocumentsUploadRequest,
@@ -86,7 +107,7 @@ export function initDocumentUploadEffects(dispatch: AppDispatch, app: FrontXApp)
     return added;
   };
 
-  eventBus.on('mfe/projects/documents-upload-requested', (request) => {
+  eventBus.on('mfe/documents/upload-requested', (request) => {
     const batch = (app.store.getState() as RootState)[DOCUMENT_UPLOAD_SLICE_KEY].entries;
     const rows = request.ids
       .map((id) => batch.find((entry) => entry.id === id))
@@ -96,7 +117,7 @@ export function initDocumentUploadEffects(dispatch: AppDispatch, app: FrontXApp)
     queue = queue
       .then(async () => {
         const added = await send(request, batch, rows);
-        eventBus.emit('mfe/projects/documents-upload-finished', {
+        eventBus.emit('mfe/documents/upload-finished', {
           projectId: request.projectId,
           project: request.project,
           added,

@@ -43,10 +43,10 @@ vi.mock('../../../../i18n', () => {
 vi.mock('./useTypeDecisionRefusals', () => ({ useTypeDecisionRefusals: () => undefined }));
 // The pipeline strip reads its own route; SpecPipeline.test.tsx covers it.
 vi.mock('./SpecPipeline', () => ({ SpecPipeline: () => null }));
-vi.mock('../../../../actions/artifactActions', () => ({ requestOpenSpec }));
+vi.mock('../../../../actions/specActions', () => ({ requestOpenSpec }));
 vi.mock('../../../../actions/sourcesConnectActions', () => ({ openSourcesConnect }));
-vi.mock('../../upload/UploadPanel', () => ({ UploadPanel: () => null }));
-vi.mock('../../upload/UploadDocumentsButton', () => ({
+vi.mock('@constructor-studio/mfe-shared/documents/upload', () => ({
+  UploadPanel: () => null,
   UploadDocumentsButton: ({ projectId }: { projectId: string }) => (
     <button type="button">{`upload ${projectId}`}</button>
   ),
