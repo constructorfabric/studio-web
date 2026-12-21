@@ -1001,7 +1001,7 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     include_str!("../../../kits/dependency-map/kit.json"),
     // What the product is made of (ADR-0071 §6): product-releases' Product
     // and the project's Components.
-    include_str!("builtin/project-product.kit.json"),
+    include_str!("../../../kits/project-product/kit.json"),
     // What a project's documents say (ADR-0071 §6). Its folder is
     // `kits/project-domain-model/` (its two screens); its claims are on
     // studio-documents (kits/project-specs), studio-artifact-ingest
