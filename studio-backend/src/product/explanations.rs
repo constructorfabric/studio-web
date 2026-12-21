@@ -42,7 +42,7 @@ inventory::submit! {
     }
 }
 
-// A deployment's profile declares it (`crate::gts_inventory`, ADR-0079 §4).
+// A deployment's profile declares it (`studio_kit_ports::gts_inventory`, ADR-0079 §4).
 inventory::submit! {
     studio_kit_ports::gts_inventory::ProfileDeclaredType {
         gear: "studio-product",

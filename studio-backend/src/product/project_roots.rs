@@ -213,7 +213,7 @@ pub async fn read(
     };
     let (Some(service), Ok(projects), Ok(am)) = (
         connectors.get(),
-        hub.get::<dyn crate::organizations::port::ProjectsOf>(),
+        hub.get::<dyn studio_kit_ports::org::ProjectsOf>(),
         hub.get::<dyn account_management_sdk::AccountManagementClient>(),
     ) else {
         return kept(Vec::new());
@@ -588,7 +588,7 @@ pub async fn home_checkout(
         subdir: Some(String::new()),
     };
     let dir = checkout_dir(gearbox.workdir(), &probe);
-    let found = |clone: crate::connectors::sdk::git_checkout::CloneResult|
+    let found = |clone: studio_kit_ports::git_checkout::CloneResult|
      -> Option<anyhow::Result<super::gearbox::HomeCheckout>> {
         Some(Ok(super::gearbox::HomeCheckout {
             id: home.dir.clone(),
@@ -639,7 +639,7 @@ async fn gearbox_checkout(
     gearbox: &Arc<Gearbox>,
     dir: &std::path::Path,
     source: &CorpusSource,
-) -> Option<anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult>> {
+) -> Option<anyhow::Result<studio_kit_ports::git_checkout::CloneResult>> {
     let (gearbox, dir, source) = (Arc::clone(gearbox), dir.to_path_buf(), source.clone());
     let job = tokio::task::spawn_blocking(move || gearbox.checkout_at(&dir, &source));
     match tokio::time::timeout(CHECKOUT_WAIT, job).await {

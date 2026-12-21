@@ -81,7 +81,7 @@ pub(super) fn save_mode(
 }
 
 pub(super) fn write_problem(what: &str, e: &anyhow::Error) -> CanonicalError {
-    use crate::connectors::sdk::ownership::{CONNECTION_NOT_OWNED, NotOwned};
+    use studio_kit_ports::connectors::{CONNECTION_NOT_OWNED, NotOwned};
     if let Some(refused) = e.downcast_ref::<NotOwned>() {
         return StudioProductError::failed_precondition()
             .with_precondition_violation(

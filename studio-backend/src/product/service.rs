@@ -176,7 +176,7 @@ impl ProductService {
     /// root or another organization, which a project sees because
     /// connections are inherited downwards
     /// (`cpt-studio-constraint-connector-own-connections`). The error is a
-    /// [`crate::connectors::sdk::ownership::NotOwned`], which the REST layer answers 400 `CONNECTION_NOT_OWNED`.
+    /// [`studio_kit_ports::connectors::NotOwned`], which the REST layer answers 400 `CONNECTION_NOT_OWNED`.
     pub async fn ensure_owned(
         &self,
         ctx: &SecurityContext,

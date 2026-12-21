@@ -1,4 +1,4 @@
-//! The product's description, as MCP tools (`crate::mcp`).
+//! The product's description, as MCP tools (`studio_kit_ports::mcp`).
 //!
 //! The description is `product.gdl`, which Studio keeps as numbered
 //! revisions (ADR-0053): an agent reads the latest, writes a new one against

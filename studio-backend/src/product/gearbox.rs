@@ -3085,7 +3085,7 @@ impl Syncer {
         wanted: &[GearRoot],
         previous: Option<&Corpus>,
     ) -> anyhow::Result<Vec<Root>> {
-        let results: Vec<anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult>> =
+        let results: Vec<anyhow::Result<studio_kit_ports::git_checkout::CloneResult>> =
             futures_util::stream::iter(wanted.iter().cloned())
                 .map(|r| {
                     let (workdir, locks) = (self.workdir.clone(), Arc::clone(&self.checkouts));
@@ -3177,7 +3177,7 @@ fn checkout_root(
     workdir: &Path,
     locks: &CheckoutLocks,
     r: &GearRoot,
-) -> anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult> {
+) -> anyhow::Result<studio_kit_ports::git_checkout::CloneResult> {
     // `gearbox-roots/<key>/<source id>`: the engine names a root by its
     // directory -- the real one, after links are followed -- so the checkout
     // itself carries the id; the key keeps two repositories apart.
@@ -3358,8 +3358,8 @@ pub use studio_kit_ports::gears::CorpusSource;
 fn fetch_source(
     dir: &Path,
     s: &CorpusSource,
-) -> anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult> {
-    use crate::connectors::sdk::git_checkout;
+) -> anyhow::Result<studio_kit_ports::git_checkout::CloneResult> {
+    use studio_kit_ports::git_checkout;
     if let Some(local) = &s.local {
         let rev = git_checkout::synced_commit(local).ok_or_else(|| {
             anyhow::anyhow!(
@@ -3383,9 +3383,8 @@ fn fetch_source(
 type HomeCatalogues = Arc<std::sync::Mutex<HashMap<(PathBuf, String), Arc<EngineCatalogue>>>>;
 
 /// When each home checkout was last fetched, and what it was.
-type HomeFetches = std::sync::Mutex<
-    HashMap<PathBuf, (Instant, crate::connectors::sdk::git_checkout::CloneResult)>,
->;
+type HomeFetches =
+    std::sync::Mutex<HashMap<PathBuf, (Instant, studio_kit_ports::git_checkout::CloneResult)>>;
 
 /// One lock per checkout directory: a platform root is read by the platform's
 /// corpus and by every organization's, and two fetches into one directory at
@@ -3523,7 +3522,7 @@ impl Gearbox {
         &self,
         dir: &Path,
         source: &CorpusSource,
-    ) -> anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult> {
+    ) -> anyhow::Result<studio_kit_ports::git_checkout::CloneResult> {
         // A copy of a project's checkout is cheap to bring up to date (local
         // disk) and must follow its sync, so it is never served from here.
         if source.local.is_none()
@@ -3552,7 +3551,7 @@ impl Gearbox {
     pub fn home_as_cloned(
         &self,
         dir: &Path,
-    ) -> Option<crate::connectors::sdk::git_checkout::CloneResult> {
+    ) -> Option<studio_kit_ports::git_checkout::CloneResult> {
         if let Some((_, c)) = self
             .home_fetches
             .lock()
@@ -3565,9 +3564,9 @@ impl Gearbox {
         if !dir.join(".git").exists() {
             return None;
         }
-        Some(crate::connectors::sdk::git_checkout::CloneResult {
+        Some(studio_kit_ports::git_checkout::CloneResult {
             dir: dir.to_path_buf(),
-            commit: crate::connectors::sdk::git_checkout::head_commit(dir),
+            commit: studio_kit_ports::git_checkout::head_commit(dir),
         })
     }
 
@@ -3681,7 +3680,7 @@ impl Gearbox {
         &self,
         dir: &Path,
         source: &CorpusSource,
-    ) -> anyhow::Result<crate::connectors::sdk::git_checkout::CloneResult> {
+    ) -> anyhow::Result<studio_kit_ports::git_checkout::CloneResult> {
         let lock = Arc::clone(
             self.checkouts
                 .lock()
@@ -3957,7 +3956,7 @@ impl Gearbox {
         let dir = self
             .cfg
             .workdir
-            .join(crate::connectors::sdk::git_checkout::checkout_key(
+            .join(studio_kit_ports::git_checkout::checkout_key(
                 &source.key,
                 &source.repo,
             ));
@@ -3979,7 +3978,7 @@ impl Gearbox {
         tokio::task::spawn_blocking(move || {
             // An empty ref is the repository's default branch.
             let git_ref = Some(s.git_ref.as_str()).filter(|r| !r.trim().is_empty());
-            crate::connectors::sdk::git_checkout::clone_or_update(
+            studio_kit_ports::git_checkout::clone_or_update(
                 &workdir,
                 &s.key,
                 &s.repo,

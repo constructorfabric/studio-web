@@ -37,7 +37,7 @@ inventory::submit! {
 }
 
 // What this gear registers, contributed to the offline GTS inventory
-// (`crate::gts_inventory`, ADR-0079 §4). Its node types live in the
+// (`studio_kit_ports::gts_inventory`, ADR-0079 §4). Its node types live in the
 // catalogue graph, which the catalogue's store registers with graph-storage
 // whole; the types-registry entries are the product's own.
 inventory::submit! {
@@ -364,12 +364,13 @@ impl RestApiCapability for StudioProductGear {
         // The platform's gear repositories, read on the way in (ADR-0046).
         let router = port::with_gear_roots(router, &ctx.client_hub());
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
-        // (ADR-0071 §4): studio-kits' one shared check.
-        let router = crate::kit_registry::port::with_claimed_routes(
-            router,
-            ctx.client_hub(),
-            "studio-product",
-        );
+        // (ADR-0071 §4): studio-kits' one shared check, through the claims
+        // port (`studio_kit_ports::claims`), without which a gear whose kit
+        // claims write routes does not start.
+        let claims = ctx
+            .client_hub()
+            .get::<dyn studio_kit_ports::claims::RouteClaims>()?;
+        let router = claims.with_claimed_routes(router, "studio-product");
         // Without it, a request that names an organization is refused rather
         // than served from the caller's home tenant.
         Ok(studio_kit_ports::gate::gate_api(match org_access {
@@ -380,8 +381,8 @@ impl RestApiCapability for StudioProductGear {
 }
 
 // The kit this gear belongs to, and the API domain it serves: which kits
-// start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
-// the core lists no kit's domain (`crate::api_contract`).
+// start is the deployment's choice (the core's `composition`, ADR-0079 §5), and
+// the core lists no kit's domain (the core's `api_contract`).
 inventory::submit! {
     studio_kit_ports::composition::KitGear {
         gear: "studio-product",

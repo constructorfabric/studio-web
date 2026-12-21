@@ -26,7 +26,8 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::gearbox::{CorpusSource, GearRoot, Gearbox, Scope};
-use crate::connectors::sdk::{Connectors, GearRepositorySource, ownership::PLATFORM_ROOT_TENANT};
+use crate::connectors::sdk::{Connectors, GearRepositorySource};
+use studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
 
 /// The routes whose handlers may run the engine.
 const ENGINE_ROUTES: [&str; 2] = ["/studio-product/", "/studio-components-catalog/"];

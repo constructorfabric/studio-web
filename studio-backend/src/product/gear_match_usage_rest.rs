@@ -359,7 +359,7 @@ async fn get_gear_match_usage(
     let store = matches.store().map_err(|r| unavailable(r.to_string()))?;
     let projects = product
         .hub
-        .get::<dyn crate::organizations::port::ProjectsOf>()
+        .get::<dyn studio_kit_ports::org::ProjectsOf>()
         .map_err(|_| unavailable("the organization's projects cannot be listed here"))?
         .projects_of(&ctx, org)
         .await
