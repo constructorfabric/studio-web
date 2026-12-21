@@ -1,5 +1,12 @@
 # releases-mfe — the Releases kit
 
+The delivery kit's project screen, in the kit's own folder
+(`kits/delivery/mfe-releases`, issue #1201) beside `mfe/`
+(`infrastructure-mfe`, the kit's organization screen): a kit's second whole
+package keeps its name, remote and GTS ids (`docs/design/studio-kits.md`
+§3.24). It imports only the shell SDK's packages and builds and tests with the
+shell SDK's helpers.
+
 Project › Releases (ADR-0056 §4), carried over from the prototype's
 `releases-tab.tsx` (ADR-0069 §5). The built-in kit `delivery` (Builds, releases & environments, ADR-0071 step 5)
 (ADR-0068 §7) and, until a platform administrator removes it, a base kit

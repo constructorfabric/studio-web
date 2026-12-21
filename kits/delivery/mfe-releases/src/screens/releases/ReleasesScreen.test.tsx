@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openScreen } from '@constructor-studio/mfe-shared';
-import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+import { stubResizeObserver } from '@constructor-studio/shell-sdk/testing';
 import type { DeployEnvironment, Deployment, ProjectPath, ProjectTargets } from '../../api/types';
 
 // The lists are the kit's DataGrid, which measures its header.
