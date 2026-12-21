@@ -201,6 +201,10 @@ pub(crate) struct KitGitHost(pub(crate) Arc<dyn studio_kit_ports::git_host::GitH
 
 #[async_trait::async_trait]
 impl ConnectorDriver for KitGitHost {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        self.0.review_host()
+    }
+
     fn supports_pull_requests(&self) -> bool {
         self.0.supports_pull_requests()
     }

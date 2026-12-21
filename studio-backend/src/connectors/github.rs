@@ -820,7 +820,40 @@ fn check_platform_auth_option(
 }
 
 #[async_trait]
+impl studio_kit_ports::pull::ReviewHost for GitHubDriver {
+    fn format(&self) -> studio_kit_ports::pull::Format {
+        studio_kit_ports::pull::Format::Pull
+    }
+    fn request_for(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        method: reqwest::Method,
+        path: &str,
+    ) -> anyhow::Result<reqwest::RequestBuilder> {
+        anyhow::ensure!(
+            repo.split('/').count() == 2
+                && repo.split('/').all(|s| !s.is_empty()
+                    && s != "."
+                    && s != ".."
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))),
+            "invalid repository"
+        );
+        Ok(self.headers(
+            self.http
+                .request(method, format!("{}/repos/{repo}{path}", auth.root())),
+            auth,
+        ))
+    }
+}
+
+#[async_trait::async_trait]
 impl ConnectorDriver for GitHubDriver {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        Some(self)
+    }
+
     fn provider(&self) -> &'static str {
         "github"
     }
@@ -2511,6 +2544,14 @@ mod tests {
 
         let app = Router::new()
             .route("/graphql", post(graphql))
+            .route(
+                "/repos/{owner}/{repo}/pulls/8/merge",
+                axum::routing::put(|Json(body): Json<Value>| async move {
+                    assert_eq!(body["merge_method"], "squash");
+                    assert_eq!(body["sha"], "a".repeat(40));
+                    Json(json!({"merged":true}))
+                }),
+            )
             .route("/repos/{owner}/{repo}", get(repo))
             .route(
                 "/repos/{owner}/{repo}/git/ref/heads/{*branch}",
@@ -2545,6 +2586,15 @@ mod tests {
         )
     }
 
+    #[tokio::test]
+    async fn review_host_conditional_merge() {
+        let (url, _) = fake_github(Fixture::default()).await;
+        let (d, a) = driver_and_auth(url);
+        use studio_kit_ports::pull::ReviewHost;
+        d.merge(&a, "org/repo", 8, &"a".repeat(40), "squash")
+            .await
+            .unwrap();
+    }
     fn decoded_content(body: &Value) -> String {
         let encoded = body["content"].as_str().expect("content is a string");
         String::from_utf8(BASE64.decode(encoded).expect("valid base64")).unwrap()

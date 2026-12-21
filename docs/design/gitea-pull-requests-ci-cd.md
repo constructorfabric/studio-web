@@ -53,7 +53,11 @@ explicitly. Map GitLab merge requests to the same contract.
 
 Show pending, failed and missing checks separately. Link to the host for
 inline review. Agents may open, comment and review within their rights.
-Check agent merge policy on the server. Recheck the head and use the
+The server denies Studio merges by default. Project administrators use
+`pull_request_policy` and `pull_request_policy_set` to inspect and set
+`merge_through_studio`. A personal bearer token has the same authority
+through MCP and the portal. Wait for a distinct authenticated agent
+identity before adding a separate agent flag. Recheck the head and use the
 host's conditional merge without an administrator override. Return the
 host's refusal. Record the actor, revision, style and result.
 
@@ -72,11 +76,14 @@ with the [28.4.0 event definitions](https://github.com/go-gitea/gitea/blob/v28.4
 | `workflow_run` | Refresh run and artifacts |
 | `workflow_job` | Refresh jobs and reconcile ephemeral runner demand |
 
+Configure `STUDIO_GIT_HOOK_BASE_URL` with the public HTTPS API prefix
+reachable by Gitea. Without it, keep polling. The receiver appends
+`/studio-connector/v1/git-space/events?organization_id={organization_id}` to that prefix.
 At Git space provisioning (ADR-0087 §4), reconcile one organization hook
 via `/api/v1/orgs/{org}/hooks`. Keep its secret in credstore. Verify
 `X-Gitea-Signature` over the raw body with HMAC-SHA256 and constant-time
 comparison. Bind the hook to the organization before trusting repository
-IDs. Deduplicate by hook and delivery ID. Acknowledge after queuing the
+IDs. Deduplicate each project by the signed body. Acknowledge after queuing the
 same refresh as polling. Fetch current state so reordered events cannot
 revive a closed preview. Test actual deliveries on upgrade. Poll for any
 missing family and periodically reconcile all active runs.

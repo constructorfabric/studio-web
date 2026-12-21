@@ -415,6 +415,16 @@ impl SpaceCatalogue for ServiceCatalogue {
             .map(|_| ())
     }
 
+    async fn hook_secret(&self, reached: &Reached) -> anyhow::Result<String> {
+        self.provider_kind()?;
+        let key = format!("studio-git-hook-{}", reached.tenant());
+        if let Some(secret) = self.service.platform_secret(&key).await? {
+            return Ok(secret);
+        }
+        let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        self.service.keep_platform_secret(&key, &secret).await?;
+        Ok(secret)
+    }
     async fn provisioner_secret(&self) -> anyhow::Result<Option<String>> {
         self.provider_kind()?;
         self.service.platform_secret(PROVISIONER_SECRET_REF).await
@@ -544,6 +554,10 @@ impl ProviderDriver for CoreHostDriver {
 
 #[async_trait]
 impl GitHostDriver for CoreHostDriver {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        self.0.review_host()
+    }
+
     async fn list_repositories(
         &self,
         auth: &ConnectionAuth,

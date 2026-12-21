@@ -11,6 +11,28 @@ use super::mock::{Mock, Reply};
 
 const PROJECT: &str = "/api/v4/projects/acme%2Fplatform%2Fapp";
 
+#[tokio::test]
+async fn review_host_approval() {
+    use studio_kit_ports::pull::ReviewHost;
+    let path = format!("{PROJECT}/merge_requests/4/approve");
+    let mock = Mock::builder()
+        .post(&path, Reply::json(json!({})))
+        .start()
+        .await;
+    mock.driver()
+        .submit_review(
+            &mock.auth(),
+            "acme/platform/app",
+            4,
+            &"b".repeat(40),
+            "approve",
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(mock.calls(&path).len(), 1);
+}
+
 /* ── Transport ── */
 
 #[tokio::test]

@@ -470,6 +470,7 @@ impl toolkit::contracts::RestApiCapability for StudioConnectorGear {
 
         // Git spaces (ADR-0087): the routes are the core's, the spaces the
         // providing kit's, asked per call through its port.
+        let router = rest::pulls::register(router, openapi, ctx.client_hub());
         let router = git_space::rest::register_routes(router, openapi, ctx.client_hub());
 
         Ok(studio_kit_ports::gate::gate_api(rest::register_routes(

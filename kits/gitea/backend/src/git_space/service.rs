@@ -64,6 +64,14 @@ pub trait Backing: Send + Sync {
     /// The root's own connections.
     async fn platform_connections(&self) -> anyhow::Result<Vec<ConnectionRef>>;
     /// The installation Git's address and the admin token provisioning uses.
+    async fn reconcile_hook(
+        &self,
+        _reached: &Reached,
+        _admin: &GiteaAdmin,
+        _org: &str,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     async fn admin_access(&self, installation: &Installation) -> anyhow::Result<AdminAccess>;
     /// The name of the organization `reached` reached; `None` when there is
     /// no such organization.
@@ -787,6 +795,9 @@ impl GitSpaceService {
             progress.connection_id = Some(id);
         }
 
+        self.backing
+            .reconcile_hook(reached, &gitea, &gitea_org)
+            .await?;
         self.mutate(|ledger| {
             let r = ledger.request_mut(org).ok_or(Refusal::NotFound)?;
             r.progress = progress.clone();

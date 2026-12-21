@@ -13,6 +13,122 @@ use crate::mcp::sdk::{
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
+            name: "pull_request_list",
+            description: "List pull requests across project sources, one page per source.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"},"page":{"type":"integer","minimum":1}}),
+                    &["project_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-connector/v1/pull-requests/list"),
+        },
+        Tool {
+            name: "pull_request_get",
+            description: "Read a pull request, its reviews and head checks.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"},"source":{"type":"string"},"number":{"type":"integer","minimum":1}}),
+                    &["project_id", "source", "number"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-connector/v1/pull-requests/get"),
+        },
+        Tool {
+            name: "pull_request_diff",
+            description: "Read changed files and a bounded patch with the host URL.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"},"source":{"type":"string"},"number":{"type":"integer","minimum":1}}),
+                    &["project_id", "source", "number"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-connector/v1/pull-requests/diff"),
+        },
+        Tool {
+            name: "pull_request_review",
+            description: "Review the expected head of a pull request.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"},"source":{"type":"string"},"number":{"type":"integer","minimum":1},"sha":{"type":"string"},"event":{"type":"string","enum":["approve","request_changes","comment"]},"body":{"type":"string"}}),
+                    &["project_id", "source", "number", "sha", "event"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-connector/v1/pull-requests/review",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "pull_request_comment",
+            description: "Post a discussion comment on a pull request through its project source.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"},"source":{"type":"string"},"number":{"type":"integer","minimum":1},"body":{"type":"string"}}),
+                    &["project_id", "source", "number", "body"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-connector/v1/pull-requests/comment",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "pull_request_merge",
+            description: "Merge the expected head when project policy and host protection allow it.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"},"source":{"type":"string"},"number":{"type":"integer","minimum":1},"sha":{"type":"string"},"style":{"type":"string","enum":["merge","squash","rebase"]}}),
+                    &["project_id", "source", "number", "sha", "style"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-connector/v1/pull-requests/merge",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "pull_request_policy",
+            description: "Read the project merge policy and whether the caller may change it.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"}}),
+                    &["project_id"],
+                )
+            },
+            effect: Effect::Read,
+            experimental: false,
+            run: Run::Get("/studio-connector/v1/pull-requests/policy"),
+        },
+        Tool {
+            name: "pull_request_policy_set",
+            description: "Allow or disable merging through Studio for this project.",
+            input_schema: || {
+                object(
+                    json!({"project_id":{"type":"string","format":"uuid"},"merge_through_studio":{"type":"boolean"}}),
+                    &["project_id", "merge_through_studio"],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-connector/v1/pull-requests/policy-set",
+                query: &[],
+            },
+        },
+        Tool {
             name: "project_connections",
             description: "The connections a project can use: its own, its workspace's and its \
                 organization's together, each marked `inherited` when it is held above the \

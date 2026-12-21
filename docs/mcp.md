@@ -198,6 +198,14 @@ without the portal; each step is the REST route the portal calls for it.
 | Sources | `project_sources` | the repositories the project is made of |
 | | `project_sources_set` | *changes:* replaces the list (only `sources`; the rest of the config is kept) |
 | | `project_source_detach` | *changes:* takes one repository out of the sources and forgets what was synced from it, as one run (`task_run` reads it) |
+| | `pull_request_list` | List pull requests across project sources, one page per source. |
+| | `pull_request_get` | Read a pull request, its reviews and head checks. |
+| | `pull_request_diff` | Read changed files and a bounded patch with the host URL. |
+| | `pull_request_review` | Review the expected head of a pull request. |
+| | `pull_request_comment` | Add a pull request discussion comment. |
+| | `pull_request_merge` | Merge the expected head when project policy and host protection allow it. |
+| | `pull_request_policy` | Read the project merge policy and whether the caller may change it. |
+| | `pull_request_policy_set` | Allow or disable merging through Studio for this project. |
 | | `project_connections` | the connections the project can read through |
 | | `connection_repositories` | the repositories one connection reaches |
 | | `connection_providers` | the providers a connection can be made to, and whether each signs in (`sign_in`) or takes a pasted credential (`pasted_key`) |

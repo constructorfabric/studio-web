@@ -1442,6 +1442,78 @@
     },
     {
       "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/diff",
+      "operation_id": "studio_connector.pull_request_diff",
+      "tag": "StudioConnectors",
+      "summary": "Read changed files and a bounded patch with the host URL.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/get",
+      "operation_id": "studio_connector.pull_request_get",
+      "tag": "StudioConnectors",
+      "summary": "Read a pull request, its reviews and head checks.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/list",
+      "operation_id": "studio_connector.pull_request_list",
+      "tag": "StudioConnectors",
+      "summary": "List pull requests across project sources, one page per source.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-connector/v1/pull-requests/policy",
+      "operation_id": "studio_connector.pull_request_policy",
+      "tag": "StudioConnectors",
+      "summary": "Read the project merge policy and whether the caller may change it.",
+      "authenticated": true,
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-connector/v1/sources/{source}/sharing",
       "operation_id": "studio_connector.get_source_sharing",
       "tag": "StudioConnectors",
@@ -6584,6 +6656,22 @@
     },
     {
       "method": "POST",
+      "path": "/studio-connector/v1/git-space/events",
+      "operation_id": "studio_connector.accept_git_space_event",
+      "tag": "StudioConnectors",
+      "summary": "Receive a signed Git space event",
+      "authenticated": false,
+      "responses": [
+        "events::GitSpaceEventReceipt"
+      ],
+      "errors": [
+        "400",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-connector/v1/oauth/complete",
       "operation_id": "studio_connector.confirm_sign_in",
       "tag": "StudioConnectors",
@@ -6630,6 +6718,82 @@
       "errors": [
         "400",
         "401",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/comment",
+      "operation_id": "studio_connector.pull_request_comment",
+      "tag": "StudioConnectors",
+      "summary": "Add a pull request discussion comment.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/merge",
+      "operation_id": "studio_connector.pull_request_merge",
+      "tag": "StudioConnectors",
+      "summary": "Merge the expected head when project policy and host protection allow it.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/policy-set",
+      "operation_id": "studio_connector.pull_request_policy_set",
+      "tag": "StudioConnectors",
+      "summary": "Allow or disable merging through Studio for this project.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-connector/v1/pull-requests/review",
+      "operation_id": "studio_connector.pull_request_review",
+      "tag": "StudioConnectors",
+      "summary": "Review the expected head of a pull request.",
+      "authenticated": true,
+      "request": "StudioPullInput",
+      "responses": [
+        "StudioPullAnswer"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

@@ -151,7 +151,33 @@ fn repo_file_path(path: &str) -> anyhow::Result<String> {
 }
 
 #[async_trait]
+impl studio_kit_ports::pull::ReviewHost for GitLabDriver {
+    fn format(&self) -> studio_kit_ports::pull::Format {
+        studio_kit_ports::pull::Format::MergeRequest
+    }
+    fn request_for(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        method: reqwest::Method,
+        path: &str,
+    ) -> anyhow::Result<reqwest::RequestBuilder> {
+        let mut request = self
+            .http
+            .request(method, self.api(auth).project(repo, path));
+        if !auth.token.is_empty() {
+            request = request.header("PRIVATE-TOKEN", &auth.token)
+        }
+        Ok(request)
+    }
+}
+
+#[async_trait::async_trait]
 impl ConnectorDriver for GitLabDriver {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        Some(self)
+    }
+
     fn provider(&self) -> &'static str {
         "gitlab"
     }

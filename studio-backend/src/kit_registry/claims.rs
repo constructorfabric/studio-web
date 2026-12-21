@@ -125,6 +125,14 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     // A project's sources and the connections they are read through.
     "project_sources",
     "project_sources_set",
+    "pull_request_list",
+    "pull_request_get",
+    "pull_request_diff",
+    "pull_request_review",
+    "pull_request_comment",
+    "pull_request_merge",
+    "pull_request_policy",
+    "pull_request_policy_set",
     "project_connections",
     "connection_repositories",
     // Making a connection: a pasted credential, or a sign-in the person

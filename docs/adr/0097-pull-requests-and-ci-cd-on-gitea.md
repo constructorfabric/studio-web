@@ -58,8 +58,17 @@ This can ship independently.
 
 **B. Review across hosts.** GitHub, GitLab and Gitea expose checks, reviews,
 comments and protected merges through one contract. Show files and head
-status in Studio. Start with a link for full diff review. Reserve merge for
-a person unless project policy explicitly admits agents.
+status in Studio. Start with a link for full diff review. For safety, `merge_through_studio` defaults to false for everyone.
+A project administrator may enable it through REST or
+`pull_request_policy_set`. While disabled, return
+`MERGE_THROUGH_STUDIO_DISABLED` and the host URL. Merge there under the
+host's login and branch protection. When enabled, pass the expected SHA
+and surface the host's refusal.
+
+A personal bearer token represents its owner whether used in the portal
+or through MCP. ADR-0092 D3 forbids using channel headers as proof.
+The connector has no separate authenticated session-agent identity.
+Add a second opt-in only when the server can attest such an identity.
 
 **C. Wake sync on events.** Register a signed organization hook when Studio
 provisions the Git space. Keep the poller for missed or unavailable events.
@@ -96,7 +105,7 @@ so every consumer must tolerate a replay.
 
 ## Open questions for the owner
 
-1. Allow agent merges only by explicit project policy as recommended?
+1. Keep the safety default of host-only merges? Should a future distinct agent identity also require `agents_may_merge`?
 2. For the first review screen, link to the host for full diffs as recommended?
 3. Use the recommended Gitea-only workflow path even when it shadows GitHub workflows?
 4. Keep deployment with Studio as recommended?

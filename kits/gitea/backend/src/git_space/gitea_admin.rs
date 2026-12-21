@@ -156,6 +156,37 @@ impl GiteaAdmin {
         Ok((Created::Made, res.json().await.ok()))
     }
 
+    pub async fn ensure_hook(&self, org: &str, url: &str, secret: &str) -> anyhow::Result<()> {
+        let path = format!("/orgs/{}/hooks", seg(org));
+        let mut hook = None;
+        for page in 1..=100 {
+            let hooks = self
+                .get::<Vec<Value>>(&format!("{path}?limit=50&page={page}"))
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("organization hooks unavailable"))?;
+            if hooks.is_empty() {
+                break;
+            }
+            if let Some(id) = hooks
+                .iter()
+                .find(|v| v["config"]["url"] == url)
+                .and_then(|v| v["id"].as_i64())
+            {
+                hook = Some(id);
+                break;
+            }
+            anyhow::ensure!(page < 100, "too many organization hooks");
+        }
+        let body = serde_json::json!({"type":"gitea","active":true,"config":{"url":url,"content_type":"json","secret":secret},"events":["push","pull_request","pull_request_sync","pull_request_review","pull_request_review_approved","pull_request_review_rejected","pull_request_review_comment","status","workflow_run","workflow_job"]});
+        let req = match hook {
+            Some(id) => self.req(Method::PATCH, &format!("{path}/{id}")),
+            None => self.req(Method::POST, &path),
+        };
+        let status = req.json(&body).send().await?.status();
+        anyhow::ensure!(status.is_success(), "organization hook refused ({status})");
+        Ok(())
+    }
+
     pub async fn org(&self, name: &str) -> anyhow::Result<Option<GtOrg>> {
         self.get(&format!("/orgs/{}", seg(name))).await
     }

@@ -156,6 +156,10 @@ pub use studio_kit_ports::connectors::{FieldKind, FormField, Holder};
 
 #[async_trait]
 pub trait ConnectorDriver: Send + Sync + 'static {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        None
+    }
+
     /// Stable provider key used in the API and the UI (`gitlab`, `github`).
     fn provider(&self) -> &'static str;
 

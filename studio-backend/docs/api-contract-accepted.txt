@@ -429,6 +429,42 @@ request	POST /studio-connector/v1/oauth/start	scope	String	optional
 request	POST /studio-connector/v1/probe	base_url	String	optional
 request	POST /studio-connector/v1/probe	provider	String	required
 request	POST /studio-connector/v1/probe	token	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	body	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	event	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/comment	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/comment	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/comment	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/comment	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	source	String	optional
+request	POST /studio-connector/v1/pull-requests/comment	style	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	body	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	event	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/merge	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/merge	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/merge	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/merge	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	source	String	optional
+request	POST /studio-connector/v1/pull-requests/merge	style	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	body	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	event	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/policy-set	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	source	String	optional
+request	POST /studio-connector/v1/pull-requests/policy-set	style	String	optional
+request	POST /studio-connector/v1/pull-requests/review	body	String	optional
+request	POST /studio-connector/v1/pull-requests/review	event	String	optional
+request	POST /studio-connector/v1/pull-requests/review	merge_through_studio	bool	optional
+request	POST /studio-connector/v1/pull-requests/review	number	i64	optional
+request	POST /studio-connector/v1/pull-requests/review	page	u32	optional
+request	POST /studio-connector/v1/pull-requests/review	project_id	Uuid	required
+request	POST /studio-connector/v1/pull-requests/review	sha	String	optional
+request	POST /studio-connector/v1/pull-requests/review	source	String	optional
+request	POST /studio-connector/v1/pull-requests/review	style	String	optional
 request	POST /studio-connector/v1/sources/{}/pull-requests	base	String	optional
 request	POST /studio-connector/v1/sources/{}/pull-requests	body	String	optional
 request	POST /studio-connector/v1/sources/{}/pull-requests	head	String	required
@@ -2712,6 +2748,18 @@ response	GET /studio-connector/v1/providers	items.pasted_key	bool	always
 response	GET /studio-connector/v1/providers	items.provider	String	always
 response	GET /studio-connector/v1/providers	items.sign_in	bool	always
 response	GET /studio-connector/v1/providers	items.token_optional	bool	always
+response	GET /studio-connector/v1/pull-requests/diff	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/diff	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/diff	result	Value	always
+response	GET /studio-connector/v1/pull-requests/get	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/get	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/get	result	Value	always
+response	GET /studio-connector/v1/pull-requests/list	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/list	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/list	result	Value	always
+response	GET /studio-connector/v1/pull-requests/policy	can_manage	bool	always
+response	GET /studio-connector/v1/pull-requests/policy	merge_through_studio	bool	always
+response	GET /studio-connector/v1/pull-requests/policy	result	Value	always
 response	GET /studio-connector/v1/sources/{}/sharing	base	String	optional
 response	GET /studio-connector/v1/sources/{}/sharing	open_pull_request	{}	optional
 response	GET /studio-connector/v1/sources/{}/sharing	open_pull_request.number	i64	optional
@@ -8488,6 +8536,18 @@ response	POST /studio-connector/v1/probe	checks.detail	String	always
 response	POST /studio-connector/v1/probe	checks.name	String	always
 response	POST /studio-connector/v1/probe	checks.ok	bool	always
 response	POST /studio-connector/v1/probe	display_name	String	optional
+response	POST /studio-connector/v1/pull-requests/comment	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/comment	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/comment	result	Value	always
+response	POST /studio-connector/v1/pull-requests/merge	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/merge	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/merge	result	Value	always
+response	POST /studio-connector/v1/pull-requests/policy-set	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/policy-set	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/policy-set	result	Value	always
+response	POST /studio-connector/v1/pull-requests/review	can_manage	bool	always
+response	POST /studio-connector/v1/pull-requests/review	merge_through_studio	bool	always
+response	POST /studio-connector/v1/pull-requests/review	result	Value	always
 response	POST /studio-connector/v1/sources/{}/pull-requests	created	bool	always
 response	POST /studio-connector/v1/sources/{}/pull-requests	number	i64	always
 response	POST /studio-connector/v1/sources/{}/pull-requests	url	String	optional
@@ -12348,6 +12408,10 @@ route	GET /studio-connector/v1/git-space
 route	GET /studio-connector/v1/git-space-requests
 route	GET /studio-connector/v1/git-space-settings
 route	GET /studio-connector/v1/providers
+route	GET /studio-connector/v1/pull-requests/diff
+route	GET /studio-connector/v1/pull-requests/get
+route	GET /studio-connector/v1/pull-requests/list
+route	GET /studio-connector/v1/pull-requests/policy
 route	GET /studio-connector/v1/sources/{}/sharing
 route	GET /studio-dependency-map/v1/map
 route	GET /studio-dependency-map/v1/node
@@ -12662,9 +12726,14 @@ route	POST /studio-connector/v1/connections/{}/messages
 route	POST /studio-connector/v1/connections/{}/test
 route	POST /studio-connector/v1/git-space-requests
 route	POST /studio-connector/v1/git-space-requests/decide
+route	POST /studio-connector/v1/git-space/events
 route	POST /studio-connector/v1/oauth/complete
 route	POST /studio-connector/v1/oauth/start
 route	POST /studio-connector/v1/probe
+route	POST /studio-connector/v1/pull-requests/comment
+route	POST /studio-connector/v1/pull-requests/merge
+route	POST /studio-connector/v1/pull-requests/policy-set
+route	POST /studio-connector/v1/pull-requests/review
 route	POST /studio-connector/v1/sources/{}/pull-requests
 route	POST /studio-documents/v1/decisions
 route	POST /studio-documents/v1/delivery-scopes

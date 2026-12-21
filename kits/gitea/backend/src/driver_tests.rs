@@ -409,6 +409,42 @@ async fn a_repository_that_exists_is_gitea_s_conflict() {
 }
 
 #[tokio::test]
+async fn review_host_checks_revision_and_protection() {
+    use studio_kit_ports::pull::ReviewHost;
+    let (base, seen) = fake(|c| match c.path.as_str() {
+        "/api/v1/repos/org/demo/pulls/4/merge" => Some((
+            403,
+            vec![],
+            json!({"message":"approval required"}).to_string(),
+        )),
+        "/api/v1/repos/org/demo/pulls/4/reviews" => ok(json!({})),
+        "/api/v1/repos/org/demo/issues/4/comments" => ok(json!({})),
+        _ => ok(json!([{"context":"build","state":"success"}])),
+    })
+    .await;
+    let d = driver();
+    let a = auth(&base);
+    let sha = "c".repeat(40);
+    assert_eq!(
+        d.commit_statuses(&a, "org/demo", &sha).await.unwrap()[0]["state"],
+        "success"
+    );
+    d.submit_review(&a, "org/demo", 4, &sha, "approve", "")
+        .await
+        .unwrap();
+    d.comment(&a, "org/demo", 4, "ready").await.unwrap();
+    assert!(
+        d.merge(&a, "org/demo", 4, &sha, "merge")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("approval required")
+    );
+    assert_eq!(calls(&seen)[1].body["event"], "APPROVED");
+    assert_eq!(calls(&seen)[3].body["head_commit_id"], sha);
+    assert_eq!(calls(&seen)[3].body["force_merge"], false);
+}
+#[tokio::test]
 async fn syncs_items_files_and_reviews() {
     let (base,seen)=fake(|c|{
 if c.query.contains("page=2"){return ok(json!([]))}

@@ -1311,6 +1311,7 @@ async fn delete_connection(
 
 /* ── Registration ── */
 
+pub(super) mod pulls;
 pub fn register_routes(
     mut router: Router,
     openapi: &dyn OpenApiRegistry,

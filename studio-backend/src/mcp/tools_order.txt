@@ -80,6 +80,14 @@ studio-spec-quality spec_check_result
 studio-organizations project_sources
 studio-organizations project_sources_set
 studio-artifact-ingest project_source_detach
+studio-connector pull_request_list
+studio-connector pull_request_get
+studio-connector pull_request_diff
+studio-connector pull_request_review
+studio-connector pull_request_comment
+studio-connector pull_request_merge
+studio-connector pull_request_policy
+studio-connector pull_request_policy_set
 studio-connector project_connections
 studio-connector connection_repositories
 studio-connector connection_providers

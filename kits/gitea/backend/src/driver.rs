@@ -690,7 +690,31 @@ impl ProviderDriver for GiteaDriver {
 }
 
 #[async_trait]
+impl studio_kit_ports::pull::ReviewHost for GiteaDriver {
+    fn format(&self) -> studio_kit_ports::pull::Format {
+        studio_kit_ports::pull::Format::Forge
+    }
+    fn request_for(
+        &self,
+        auth: &ConnectionAuth,
+        repo: &str,
+        method: reqwest::Method,
+        path: &str,
+    ) -> anyhow::Result<reqwest::RequestBuilder> {
+        Ok(self.request(
+            method,
+            auth,
+            &Self::api(auth, &format!("/repos/{}{path}", repo_path(repo)?)),
+        ))
+    }
+}
+
+#[async_trait::async_trait]
 impl GitHostDriver for GiteaDriver {
+    fn review_host(&self) -> Option<&dyn studio_kit_ports::pull::ReviewHost> {
+        Some(self)
+    }
+
     async fn list_repositories(
         &self,
         auth: &ConnectionAuth,

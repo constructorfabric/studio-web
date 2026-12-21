@@ -52,6 +52,27 @@ impl ServiceBacking {
 
 #[async_trait]
 impl Backing for ServiceBacking {
+    async fn reconcile_hook(
+        &self,
+        reached: &Reached,
+        admin: &super::gitea_admin::GiteaAdmin,
+        org: &str,
+    ) -> anyhow::Result<()> {
+        let Ok(root) = std::env::var("STUDIO_GIT_HOOK_BASE_URL") else {
+            return Ok(());
+        };
+        let root = root.trim_end_matches('/');
+        anyhow::ensure!(
+            root.starts_with("https://"),
+            "Git hook base URL requires HTTPS"
+        );
+        let url = format!(
+            "{root}/studio-connector/v1/git-space/events?organization_id={}",
+            reached.tenant()
+        );
+        let secret = self.catalogue()?.hook_secret(reached).await?;
+        admin.ensure_hook(org, &url, &secret).await
+    }
     async fn load(&self) -> anyhow::Result<(Ledger, Option<i64>)> {
         match self
             .catalogue()?

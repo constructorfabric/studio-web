@@ -1893,7 +1893,7 @@ impl ConnectorService {
     }
 
     /// The project's source named by its checkout directory.
-    async fn project_source(
+    pub(super) async fn project_source(
         &self,
         ctx: &SecurityContext,
         project: Uuid,
@@ -1914,7 +1914,7 @@ impl ConnectorService {
 
     /// The driver and credentials of a source's connection, found from the
     /// project.
-    async fn source_connection(
+    pub(super) async fn source_connection(
         &self,
         ctx: &SecurityContext,
         project: Uuid,

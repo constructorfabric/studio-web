@@ -445,6 +445,10 @@ pub struct RemoteWorkflow {
 /// method's default is the one the core gives its own drivers.
 #[async_trait]
 pub trait GitHostDriver: ProviderDriver {
+    fn review_host(&self) -> Option<&dyn crate::pull::ReviewHost> {
+        None
+    }
+
     fn supports_pull_requests(&self) -> bool {
         false
     }

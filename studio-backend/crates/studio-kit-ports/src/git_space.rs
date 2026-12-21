@@ -294,6 +294,11 @@ pub trait SpaceCatalogue: Send + Sync + 'static {
 
     /// The provisioning token ([`PROVISIONER_SECRET_REF`]) the platform's
     /// root keeps in credstore; `None` when absent.
+    async fn hook_secret(&self, reached: &Reached) -> anyhow::Result<String> {
+        let _ = reached;
+        anyhow::bail!("Git space hooks are unavailable")
+    }
+
     async fn provisioner_secret(&self) -> anyhow::Result<Option<String>>;
 
     /// Keep the provisioning token, replacing it.
