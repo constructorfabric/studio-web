@@ -1590,10 +1590,8 @@ async fn a_project_subtype_is_a_project_in_both_readers_and_the_counts() {
 #[tokio::test]
 async fn every_project_s_phase_answers_the_same_from_postgres_and_finds_subtypes() {
     let p = Pair::new(Uuid::new_v4()).await;
-    let kit: Value = serde_json::from_str(include_str!(
-        "../kit_registry/builtin/gears-project.kit.json"
-    ))
-    .expect("gears-project kit.json");
+    let kit: Value = serde_json::from_str(include_str!("../../../kits/gears-project/kit.json"))
+        .expect("gears-project kit.json");
     let overlay: super::super::kit_overlay::KitOverlay =
         serde_json::from_value(kit["model"].clone()).expect("its model");
     for service in [&p.sql, &p.graph] {

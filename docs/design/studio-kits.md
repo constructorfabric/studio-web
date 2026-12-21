@@ -1851,14 +1851,24 @@ cases make more:
   kit's `mfe/`: it needs a new entry either way, so it takes one named for
   that package, and keeps its extension's id.
 
-Moved in
-wave 3: `document-types-mfe` (`project-specs`), `project-templates-mfe`
-(`project-lifecycle`), `space-mfe` (`ide`), `assistant-mfe` (`assistant`),
-`tests-mfe` (`project-tests`) and `api-docs-mfe` (`studio-api-docs`), each
-with its kit's `kit.json`; `domain-model-mfe` and `issues-mfe`
-(`project-domain-model`, `mfe/` and `mfe-issues/`, with the kit's `kit.json`);
-`releases-mfe` (`delivery`, in `kits/delivery/mfe-releases`); beside the
-earlier `costs-mfe`, `reports-mfe` and `infrastructure-mfe`.
+Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
+`infrastructure-mfe`:
+
+- `document-types-mfe` (`project-specs`), `project-templates-mfe`
+  (`project-lifecycle`), `space-mfe` (`ide`), `assistant-mfe` (`assistant`);
+- `tests-mfe` (`kits/project-tests/mfe`) and `api-docs-mfe`
+  (`kits/studio-api-docs/mfe`), each with its kit's `kit.json`;
+- `domain-model-mfe` and `issues-mfe` (`kits/project-domain-model/mfe` and
+  `mfe-issues`), with the kit's `kit.json`;
+- `releases-mfe` (`kits/delivery/mfe-releases`).
+
+A kit with no screen and no gear left in the core moves its manifest alone:
+`gears-project` (the Gears project type, a model and its project creation)
+is `kits/gears-project/kit.json`. Three manifests stay in
+`studio-backend/src/kit_registry/builtin/`: `components` and
+`project-product`, whose gears move out first, and `quotas`, whose gear,
+studio-quotas, is still the core's `src/quotas` (it fills the core's
+admission port, ADR-0085).
 
 | Package | Whose | Why it has not moved |
 |---|---|---|

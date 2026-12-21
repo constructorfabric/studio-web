@@ -1006,8 +1006,9 @@ const BUILTIN_MANIFESTS: &[&str] = &[
     // studio-spec-mapping (kits/spec-mapping).
     include_str!("../../../kits/project-domain-model/kit.json"),
     // The project types come in the wizard's order: Gears, Constructor
-    // Research, M&A due diligence, Vendor code.
-    include_str!("builtin/gears-project.kit.json"),
+    // Research, M&A due diligence, Vendor code. The Gears project type has
+    // no gear and no screen of its own: its folder is `kits/gears-project/`.
+    include_str!("../../../kits/gears-project/kit.json"),
     // Its folder is `kits/constructor-research/` (the Research emulator).
     include_str!("../../../kits/constructor-research/kit.json"),
     // An organization within the platform's limits (ADR-0085): fills the
