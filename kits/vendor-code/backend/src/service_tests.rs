@@ -16,6 +16,7 @@ use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::project::{
     NewProject, ProjectConfig, ProjectConfigs, ProjectCreation, SourceConnection,
 };
+use studio_kit_ports::records::KitRecords;
 use studio_kit_ports::tasks::{NewRun, RunView, TaskQueue};
 use toolkit_canonical_errors::CanonicalError;
 
@@ -26,6 +27,7 @@ use super::share::{
     CopiedPart, PartKind, PartState, RepositoryChoice, RepositoryPart, SHARE_REVOKED, SharePart,
     ShareState, VersionState, linked_project_id,
 };
+use super::store::GEAR;
 use super::store::memory::Records;
 use super::task::SnapshotPayload;
 use super::workspace::{CompanyWorkspaces, FoundBy, ORIGIN_METADATA_TYPE, WorkspaceChoice};
@@ -1300,4 +1302,55 @@ async fn a_company_project_not_made_on_accept_is_said_in_the_answer() {
         error.contains("studio-tasks is not running here"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn an_unreadable_mark_refuses_rather_than_reads_as_no_mark() {
+    let w = world(false, true);
+    let named = Uuid::from_u128(0xa1);
+    w.workspaces.add(named, "Acme — projects");
+    let id = published(&w).await;
+    // Taken for no mark, the workspace would be found by its name and the
+    // mark replaced.
+    w.records
+        .save(GEAR, named, ORIGIN_METADATA_TYPE, json!("unreadable"), None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        w.ports
+            .accept(&owner(), id, None, WorkspaceChoice::Vendors)
+            .await,
+        Err(Denied::Unavailable(_))
+    ));
+    assert_eq!(mark_of(&w, named), Some(json!("unreadable")));
+    assert_eq!(w.workspaces.names().len(), 2, "no workspace made");
+    let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
+    assert_eq!(kept.state, ShareState::Invited);
+}
+
+#[tokio::test]
+async fn a_mark_not_kept_leaves_the_invitation_and_the_next_accept_finds_the_workspace() {
+    let w = world(false, true);
+    let id = published(&w).await;
+    let acme_work = || WorkspaceChoice::Named("Acme work".to_owned());
+    // Every save of the mark races another: it is not kept.
+    *w.records.races.lock().unwrap() = 2;
+    assert!(matches!(
+        w.ports.accept(&owner(), id, None, acme_work()).await,
+        Err(Denied::Unavailable(_))
+    ));
+    let (kept, _) = w.ports.find(&owner(), id, None).await.unwrap();
+    assert_eq!(kept.state, ShareState::Invited);
+    // The workspace made stays; the next accept finds it and marks it.
+    assert_eq!(w.workspaces.names(), ["Default", "Acme work"]);
+    let placed = w
+        .ports
+        .accept(&owner(), id, None, acme_work())
+        .await
+        .unwrap()
+        .workspace
+        .unwrap();
+    assert_eq!((placed.name.as_str(), placed.created), ("Acme work", false));
+    assert!(mark_of(&w, placed.id).is_some());
+    assert_eq!(w.workspaces.names().len(), 2, "made once");
 }

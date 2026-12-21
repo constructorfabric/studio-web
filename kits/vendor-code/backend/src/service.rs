@@ -26,7 +26,7 @@ use studio_kit_ports::audit::{Attempt, Audit, AuditAction, AuditEvent, Gate};
 use studio_kit_ports::git::{GitSpace, GitSpaces};
 use studio_kit_ports::org::{OrganizationDirectory, OrganizationVendors};
 use studio_kit_ports::project::{NewProject, NewProjectSource, ProjectConfigs, ProjectCreation};
-use studio_kit_ports::records::KitRecords;
+use studio_kit_ports::records::{KitRecords, RecordConflict};
 use studio_kit_ports::tasks::{NewRun, TaskQueue};
 
 use super::share::{
@@ -1064,11 +1064,11 @@ impl Ports {
     /// An owner of the company accepts share `id`, its project going to the
     /// workspace `choice` says (ADR-0086 Amendment 3): the vendor's, made
     /// under the default name when the company has none, by default. The
-    /// workspace is found or made before the share changes, so a refused
-    /// workspace leaves the invitation as it was. With a version published,
-    /// the company's project is asked for at once; when that fails, the
-    /// share stays accepted and the answer says why (the next version asks
-    /// again).
+    /// workspace is found or made, and marked, before the share changes, so
+    /// a refused workspace or mark leaves the invitation as it was. With a
+    /// version published, the company's project is asked for at once; when
+    /// that fails, the share stays accepted and the answer says why (the
+    /// next version asks again).
     pub async fn accept(
         &self,
         ctx: &SecurityContext,
@@ -1182,7 +1182,7 @@ impl Ports {
             marked.push(CompanyWorkspace {
                 id,
                 name,
-                marked_for: self.marked_for(id).await,
+                marked_for: self.marked_for(id).await?,
             });
         }
         let default_name = default_name(&self.vendor_name(share).await);
@@ -1202,45 +1202,63 @@ impl Ports {
     }
 
     /// The vendor workspace `id` is marked for; none when it carries no
-    /// mark, or the mark is unreadable (logged).
-    async fn marked_for(&self, id: Uuid) -> Option<Uuid> {
-        match self.records.load(GEAR, id, ORIGIN_METADATA_TYPE).await {
-            Ok(Some(row)) => serde_json::from_value::<WorkspaceOrigin>(row.value)
-                .ok()
-                .map(|o| o.shared_from_organization_id),
-            Ok(None) => None,
-            Err(e) => {
-                tracing::warn!(workspace = %id, "studio-vendor-code: a workspace's mark is unreadable: {e:#}");
-                None
-            }
-        }
+    /// mark. A mark that cannot be read or decoded refuses: taken for none,
+    /// another vendor's workspace could be found by its name and its mark
+    /// replaced.
+    async fn marked_for(&self, id: Uuid) -> Result<Option<Uuid>, Denied> {
+        let unreadable = |e: String| {
+            Denied::Unavailable(format!("the mark of workspace {id} is unreadable: {e}"))
+        };
+        let row = self
+            .records
+            .load(GEAR, id, ORIGIN_METADATA_TYPE)
+            .await
+            .map_err(|e| unreadable(format!("{e:#}")))?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        serde_json::from_value::<WorkspaceOrigin>(row.value)
+            .map(|o| Some(o.shared_from_organization_id))
+            .map_err(|e| unreadable(e.to_string()))
     }
 
     /// Mark workspace `id` as `vendor`'s, so its later shares find it under
-    /// any name. A mark not kept is logged: the workspace is still found by
-    /// its name until another accept marks it.
-    async fn mark(&self, id: Uuid, vendor: Uuid) {
-        let origin = WorkspaceOrigin {
+    /// any name. A mark already on it is never replaced: `vendor`'s is kept,
+    /// another vendor's refuses. A mark not kept refuses too, so the accept
+    /// stops before the share changes and its next attempt finds the
+    /// workspace again.
+    async fn mark(&self, id: Uuid, vendor: Uuid) -> Result<(), Denied> {
+        let unkept = |e: String| {
+            Denied::Unavailable(format!("the mark of workspace {id} was not kept: {e}"))
+        };
+        let value = serde_json::to_value(WorkspaceOrigin {
             shared_from_organization_id: vendor,
-        };
-        let kept = match self.records.load(GEAR, id, ORIGIN_METADATA_TYPE).await {
-            Ok(row) => {
-                let value = serde_json::to_value(origin).unwrap_or_default();
-                self.records
-                    .save(
-                        GEAR,
-                        id,
-                        ORIGIN_METADATA_TYPE,
-                        value,
-                        row.map(|r| r.version),
-                    )
-                    .await
+        })
+        .map_err(|e| unkept(e.to_string()))?;
+        // A save that raced another is read again: that one's mark decides.
+        for _ in 0..2 {
+            match self.marked_for(id).await? {
+                Some(v) if v == vendor => return Ok(()),
+                Some(_) => {
+                    return Err(Denied::Unavailable(format!(
+                        "workspace {id} was marked as another vendor's meanwhile; try again"
+                    )));
+                }
+                None => {}
             }
-            Err(e) => Err(e),
-        };
-        if let Err(e) = kept {
-            tracing::warn!(workspace = %id, "studio-vendor-code: the workspace's mark was not kept: {e:#}");
+            match self
+                .records
+                .save(GEAR, id, ORIGIN_METADATA_TYPE, value.clone(), None)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(e) if e.downcast_ref::<RecordConflict>().is_some() => continue,
+                Err(e) => return Err(unkept(format!("{e:#}"))),
+            }
         }
+        Err(unkept(
+            "it changed under every attempt to write it".to_owned(),
+        ))
     }
 
     /// The vendor's name, as the share keeps it or the directory says it.
@@ -1292,7 +1310,7 @@ impl Ports {
                 WorkspaceChoice::Vendors => {
                     if let Some(found) = plan.vendors {
                         if found.found_by == Some(FoundBy::Name) {
-                            self.mark(found.id, vendor).await;
+                            self.mark(found.id, vendor).await?;
                         }
                         return Ok(Some(found));
                     }
@@ -1312,7 +1330,7 @@ impl Ports {
                         w.marked_for.is_none_or(|v| v == vendor) && same_name(&w.name, &name)
                     }) {
                         if w.marked_for.is_none() {
-                            self.mark(w.id, vendor).await;
+                            self.mark(w.id, vendor).await?;
                         }
                         return Ok(Some(Placed {
                             id: w.id,
@@ -1332,7 +1350,9 @@ impl Ports {
             .create(ctx, share.company_organization_id, &name)
             .await
             .map_err(|e| workspace_refused(&e))?;
-        self.mark(id, vendor).await;
+        // Not marked: refused, the workspace kept; the next attempt finds it
+        // by its name.
+        self.mark(id, vendor).await?;
         Ok(Some(Placed {
             id,
             name,
