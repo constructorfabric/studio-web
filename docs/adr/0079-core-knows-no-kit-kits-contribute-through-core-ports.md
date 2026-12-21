@@ -390,8 +390,8 @@ caller and ids").
   under the one proven, any organization to a vendor organization's subject (a vendor
   picks its company by name, ADR-0086), and a vendor organization to anybody. The alias
   resolver, the member aliases and the roster answer the proven organization's active
-  members only. An
-  organization's Git space opens, and a kit's project is created, for the organization's
+  members only. An organization's Git space opens, and a kit's project is created, for
+  the organization's
   own proof or a vendor organization's (a share's versions land in the company,
   ADR-0073 Amendment 4); the vendor flag is a platform administrator's, and the kits'
   records refuse any gear that is no kit's, so a kit cannot grant it. The Git space
@@ -438,11 +438,13 @@ view's state and rows are kept (gear-held domain objects, ADR-0066 §8a), the
 `studio-tasks` run that computes one, the recompute after every repository sync, a lost
 run taken up again. A kit names only the shapes (`ViewSpec`, `ViewInput`,
 `ViewStatus`, `ViewState`, `Derived`, `DerivePayload`) and its own `Derive`, and reaches
-the mechanism through four functions: `register(hub, derive)` (its run and its
-recompute trigger), `request(hub, ctx, tenant, spec, project)`, `in_org_of(hub, ctx,
-project)` and `store(hub)`, an `Arc<dyn ViewStore>` (`ensure_types`, `read`,
-`mark_computing`, `store`) or `None` where the deployment keeps no model. The core
-answers them as it answers `composition` and `records::client_for`: once, with
+the mechanism through three functions: `register(hub, derive)` (its run and its
+recompute trigger), `request(hub, ctx, tenant, spec, project)` and `store(hub)`, an
+`Arc<dyn ViewStore>` (`ensure_types`, `read`, `mark_computing`, `store`) or `None` where
+the deployment keeps no model. A view's records live in the project's organization; a
+gear acts there as the core's proof that its caller reaches it carries it
+(`reach::reach_organization_of`, Amendment 3), not through an `in_org_of` of its own.
+The core answers them as it answers `composition` and `records::client_for`: once, with
 `inventory::submit! { DerivedViewsCore(&...) }`, so a kit's `init` may register before
 any core gear has started. In a build that links no core, `register` and `request`
 refuse and `store` answers `None`: the gear runs without its views.
@@ -489,8 +491,9 @@ studio-documents, studio-components-catalog and studio-product register, queue a
 their views, build their catalogue store and note their stores through the ports, and
 name the tasks, records, GTS-inventory, events, people, scheduler, pagination, MCP,
 composition, access and sources items by the port's path. The Overview, rollup, inbox
-and connector-ownership items, imported beside core items, and `acting_in` and
-`in_org_of`, hardened on their own, follow with the moves.
+and connector-ownership items, imported beside core items, follow with the moves; so do
+the gears' uses of the core's `acting_in` and `in_org_of`, which give way to the core's
+proof (Amendment 3) as each gear leaves the core.
 
 **Pending:** the kit-to-kit contracts above and the ports left for the moves, then the
 three moves, documents first.

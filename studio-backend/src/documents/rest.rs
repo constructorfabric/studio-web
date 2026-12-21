@@ -3693,12 +3693,20 @@ async fn spec_pipeline_dto(
     use super::pipeline::{STEPS, VIEW, steps_of};
     let settings = service.pipeline_settings(ctx, project_id).await;
     let (state, rows) = match studio_kit_ports::derived::store(&quality.hub) {
+        // Kept in the project's organization, read as the core's proof that
+        // the caller reaches it carries it; a caller it does not reach has
+        // nothing kept to see.
         Some(views) => {
-            let org = studio_kit_ports::derived::in_org_of(&quality.hub, ctx, project_id).await;
-            views
-                .read(&org, &VIEW, project_id)
+            match studio_kit_ports::reach::reach_organization_of(&quality.hub, ctx, project_id)
                 .await
-                .map_err(internal)?
+            {
+                Ok(reached) => views
+                    .read(reached.acting(), &VIEW, project_id)
+                    .await
+                    .map_err(internal)?,
+                Err(studio_kit_ports::reach::NotReached::Refused(_)) => (None, Vec::new()),
+                Err(e) => return Err(internal(anyhow::anyhow!(e))),
+            }
         }
         None => (None, Vec::new()),
     };

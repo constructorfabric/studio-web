@@ -43,11 +43,11 @@ use crate::domain_model::port::{DomainObjects, KeptByGear, OwnedObject};
 use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 
 // The shapes and a kit's side of the mechanism are the derived-view port
-// (`studio_kit_ports::derived`, ADR-0079 Amendment 3); the mechanism below is
+// (`studio_kit_ports::derived`, ADR-0079 Amendment 4); the mechanism below is
 // the core's, and answers the port (`DerivedViewsCore`).
 pub use studio_kit_ports::derived::{
     Derive, DerivePayload, Derived, ViewInput, ViewSpec, ViewState, ViewStatus, ViewStore,
-    in_org_of, now_rfc3339,
+    now_rfc3339,
 };
 use studio_kit_ports::derived::{DerivedViews, DerivedViewsCore, PROJECT_FIELD};
 
@@ -244,6 +244,17 @@ async fn write_state(
 /// are the gear's, and its routes decide who reads them.
 pub fn port(hub: &ClientHub) -> Option<Arc<dyn DomainObjects>> {
     hub.get::<dyn DomainObjects>().ok().map(KeptByGear::wrap)
+}
+
+/// `ctx` acting in the organization `project` belongs to: where the view's
+/// records live in the model. `ctx` itself when account-management is not on
+/// the hub. The core's own, as `org_scope::in_org_of` is; a kit's gear acts
+/// there as the core's proof carries it (`studio_kit_ports::reach`).
+pub async fn in_org_of(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> SecurityContext {
+    match hub.get::<dyn account_management_sdk::AccountManagementClient>() {
+        Ok(am) => crate::org_scope::in_org_of(am.as_ref(), ctx, project).await,
+        Err(_) => ctx.clone(),
+    }
 }
 
 /// Make sure `ctx`'s model has the view's types, once per organization in

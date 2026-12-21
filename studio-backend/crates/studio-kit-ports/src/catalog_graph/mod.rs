@@ -1,4 +1,4 @@
-//! The catalogue-graph port (ADR-0079 Amendment 3): the vocabulary every
+//! The catalogue-graph port (ADR-0079 Amendment 4): the vocabulary every
 //! catalogue node and edge is written in ([`gts`]), the store's contract
 //! ([`CatalogSink`]) and the store a gear asks for ([`store`]).
 //!

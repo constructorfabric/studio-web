@@ -15,7 +15,7 @@ Their designs list the node types:
 ## The files
 
 - The vocabulary and the contract are the catalogue-graph port's
-  (`studio_kit_ports::catalog_graph`, ADR-0079 Amendment 3): `gts` (type ids,
+  (`studio_kit_ports::catalog_graph`, ADR-0079 Amendment 4): `gts` (type ids,
   deterministic instance ids in the catalogue's own uuid5 namespace, the node
   and edge shapes, and the schemas each gear registers), `CatalogSink`, the
   in-memory `MemorySink` and `HeldNodeTypes`. A gear asks for its store with

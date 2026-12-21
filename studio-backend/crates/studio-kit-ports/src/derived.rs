@@ -1,4 +1,4 @@
-//! The derived-view port (ADR-0079 Amendment 3): what a gear computes from a
+//! The derived-view port (ADR-0079 Amendment 4): what a gear computes from a
 //! project's synced repositories, computed when they move and kept, so a
 //! screen reads it in milliseconds.
 //!
@@ -6,8 +6,11 @@
 //! (gear-held domain objects, ADR-0066 §8a), the `studio-tasks` run that
 //! computes one, the recompute queued after every repository sync, a lost run
 //! taken up again. A kit's gear names only the shapes here and its own
-//! [`Derive`], and reaches the mechanism through [`register`], [`request`],
-//! [`in_org_of`] and [`store`]. The core answers them once, with
+//! [`Derive`], and reaches the mechanism through [`register`], [`request`]
+//! and [`store`]. A view's records live in the project's organization, and a
+//! gear acts there as the core's proof that its caller reaches it carries it
+//! (`crate::reach::reach_organization_of`, ADR-0079 Amendment 3), never in a
+//! tenant it names. The core answers them once, with
 //! `inventory::submit! { DerivedViewsCore(&...) }`, so a gear may register at
 //! `init` before any core gear has started. In a build that links no core,
 //! [`register`] and [`request`] refuse and [`store`] answers `None`: the gear
@@ -206,7 +209,8 @@ pub trait Derive: Send + Sync + 'static {
 
 /// Where a view's state and rows are kept, reached as the gear: the view's
 /// records are the gear's, and its routes decide who reads them. `ctx` acts
-/// where the records live, the project's organization ([`in_org_of`]).
+/// where the records live, the project's organization: the `acting` of the
+/// core's proof of it (`crate::reach::reach_organization_of`).
 #[async_trait]
 pub trait ViewStore: Send + Sync {
     /// Make sure `ctx`'s model has the view's types ([`ViewSpec::needs`]).
@@ -309,16 +313,6 @@ pub async fn request(
 /// build links no core.
 pub fn store(hub: &ClientHub) -> Option<Arc<dyn ViewStore>> {
     core().and_then(|c| c.store(hub))
-}
-
-/// `ctx` acting in the organization `project` belongs to: where the view's
-/// records live in the model. `ctx` itself when account-management is not on
-/// the hub.
-pub async fn in_org_of(hub: &ClientHub, ctx: &SecurityContext, project: Uuid) -> SecurityContext {
-    match hub.get::<dyn account_management_sdk::AccountManagementClient>() {
-        Ok(am) => crate::org::in_org_of(am.as_ref(), ctx, project).await,
-        Err(_) => ctx.clone(),
-    }
 }
 
 #[cfg(test)]

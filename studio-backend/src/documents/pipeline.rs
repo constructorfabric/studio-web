@@ -724,9 +724,19 @@ pub async fn run_again(
     ctx: &SecurityContext,
     project: Uuid,
 ) -> anyhow::Result<Uuid> {
-    if let Some(views) = studio_kit_ports::derived::store(hub) {
-        let org = studio_kit_ports::derived::in_org_of(hub, ctx, project).await;
-        if let Ok((Some(state), rows)) = views.read(&org, &VIEW, project).await {
+    // The view's records live in the project's organization: read and kept
+    // there as the core's proof that the caller reaches it carries it. A
+    // caller it does not reach has nothing there to forget.
+    let reached = match studio_kit_ports::derived::store(hub) {
+        Some(views) => studio_kit_ports::reach::reach_organization_of(hub, ctx, project)
+            .await
+            .ok()
+            .map(|reached| (views, reached)),
+        None => None,
+    };
+    if let Some((views, reached)) = reached {
+        let org = reached.acting();
+        if let Ok((Some(state), rows)) = views.read(org, &VIEW, project).await {
             let mut steps = steps_of(rows);
             let mut changed = false;
             for s in steps.values_mut() {
@@ -745,7 +755,7 @@ pub async fn run_again(
                     .collect();
                 views
                     .store(
-                        &org,
+                        org,
                         &VIEW,
                         project,
                         Derived {

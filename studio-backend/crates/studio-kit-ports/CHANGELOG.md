@@ -81,7 +81,7 @@ id to a port.
   (`composition::KitGear`) only, never a core gear's.
 
 Ports for the last three kit gears still in the core (studio-documents,
-studio-components-catalog, studio-product; ADR-0079 Amendment 3, #1201), all
+studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all
 additions:
 
 - `derived`: the derived-view port. The shapes, moved from the core's
@@ -90,8 +90,10 @@ additions:
   `ViewState` (with `lost`), `Derived`, `DerivePayload`, `PROJECT_FIELD`,
   `now_rfc3339` and a gear's `Derive`. The mechanism a gear reaches:
   `register(hub, derive)` (its `studio-tasks` run and its recompute after
-  every repository sync), `request`, `in_org_of` and `store`, a `ViewStore`
-  (`ensure_types`, `read`, `mark_computing`, `store`); the core answers
+  every repository sync), `request` and `store`, a `ViewStore`
+  (`ensure_types`, `read`, `mark_computing`, `store`), whose records a gear
+  reads and keeps as the `acting` of the core's proof of the project's
+  organization (`reach::reach_organization_of`); the core answers
   `DerivedViews` once (`DerivedViewsCore`, `inventory`). With no core linked,
   `register` and `request` refuse and `store` is `None`.
 - `catalog_graph`: the catalogue-graph port. Its vocabulary `gts` (type ids,
