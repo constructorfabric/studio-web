@@ -11,8 +11,9 @@
 // - every Module Federation build leaves exactly the singletons external:
 //   through the SDK (`sharedExternals()`), or a literal list equal to it;
 // - a kit's MFE reaches nothing in the portal's folder: no relative path out
-//   of its kit, no `studio-frontend/` path, no `@frontx-test-utils` alias.
-//   It takes what it needs from the SDK's packages.
+//   of its package at any depth, no import of a `studio-frontend/` path, no
+//   `@frontx-test-utils` alias. It takes what it needs from the SDK's
+//   packages.
 //
 //   node --test scripts/shared-contract.test.mjs
 //
@@ -21,7 +22,7 @@
 
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -139,6 +140,24 @@ function kitFiles(dir) {
   return out;
 }
 
+/**
+ * The quoted relative paths in a kit MFE's `file` that climb out of its
+ * package `dir`, however deep the file sits: an import, a config's `paths`
+ * or `extends`, a path a build config resolves.
+ */
+function pathsOutOf(dir, file, source) {
+  const out = [];
+  for (const [, path] of source.matchAll(/['"](\.{1,2}\/[^'"\s]*)/g)) {
+    const target = resolve(dirname(file), path);
+    if (target !== dir && !target.startsWith(dir + sep)) out.push(path);
+  }
+  return out;
+}
+
+/** What a source imports, re-exports, imports dynamically or requires, by specifier. */
+const specifiersOf = (source) =>
+  [...source.matchAll(/\b(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+
 test("a kit's MFE reaches nothing in the portal's folder, only the SDK's packages", () => {
   const problems = [];
   const kits = listMfePackages(frontend).filter((p) => p.kit !== null);
@@ -146,12 +165,16 @@ test("a kit's MFE reaches nothing in the portal's folder, only the SDK's package
   for (const { dir } of kits) {
     for (const file of kitFiles(dir)) {
       const source = readFileSync(file, 'utf8');
-      for (const [pattern, why] of [
-        [/studio-frontend\//, 'a path into studio-frontend'],
-        [/['"](\.\.\/){3,}/, 'a relative path out of the kit'],
-        [/@frontx-test-utils\//, "the portal's test utilities (use @constructor-studio/shell-sdk/testing)"],
-      ]) {
-        if (pattern.test(source)) problems.push(`${rel(file)}: ${why}`);
+      // A path into studio-frontend is a specifier that names it: a model of
+      // a repository's layout may say `studio-frontend/` in its test data.
+      if (specifiersOf(source).some((s) => /(^|\/)studio-frontend\//.test(s))) {
+        problems.push(`${rel(file)}: a path into studio-frontend`);
+      }
+      for (const path of pathsOutOf(dir, file, source)) {
+        problems.push(`${rel(file)}: a relative path out of the kit's package, ${path}`);
+      }
+      if (/@frontx-test-utils\//.test(source)) {
+        problems.push(`${rel(file)}: the portal's test utilities (use @constructor-studio/shell-sdk/testing)`);
       }
     }
     const manifest = readJson(join(dir, 'package.json'));
