@@ -374,11 +374,14 @@ decisions taken on 2026-12-15 bear on it:
   kit outside its `studio` range is refused (`KIT_STUDIO_INCOMPATIBLE`).
 - Kits in their own folder (`kits/<slug>/`: `kit.json`, `backend/`, `mfe/`):
   `vendor-code`, `spec-graph`, `mna` and `dependency-map`.
+- Every screen the shell does not keep names its kit: `overlayContract.test.ts`
+  holds the shell's screens by the rows of §1 and fails any other screen
+  without `presentation.kit` (#1010).
 
 **Pending:** `kit.gdl` (#1007); WebAssembly functions (#1008); signed artifacts, install
 by digest, upgrade and rollback (#1009, #1159); built-in kits out of
-`studio-backend/src/` and `mfe_packages` (#1201); the contribution-point test (#1010);
-the layered model (#1203).
+`studio-backend/src/` and `mfe_packages` (#1201); the same check for overlays and
+slots; the layered model (#1203).
 
 ## Consequences
 
