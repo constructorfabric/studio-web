@@ -1,17 +1,10 @@
-//! The `ide-theia` kit's runtime (ADR-0080 §3): the Theia session image as
+//! The `ide-theia` runtime (ADR-0080 §3): the Theia session image as
 //! studio-session launches and reaches it. Today's IDE, unchanged: the image,
 //! the gate on 3003, the `theia` container, and the v1 control path and token
 //! the image has always answered on (an image from before v2 answers only
-//! those, so the backend keeps dialling them). The bridge gear is the IDE
-//! kit's studio-theia (`kits/ide/backend/`), behind the `theia-bridge`
-//! feature; this descriptor is not, because a session launches whether or
-//! not the bridge is linked.
+//! those, so the backend keeps dialling them, as this kit's gear does).
 
-use crate::ide_runtime::{Capability, IdeRuntime};
-
-/// v1 (`ide-bridge/protocol.json`, `control.v1`): the IDE port's, which the
-/// IDE kit's gear dials too.
-pub use studio_kit_ports::ide::CONTROL_V1;
+use studio_kit_ports::ide::{CONTROL_V1, Capability, IdeRuntime};
 
 inventory::submit! {
     IdeRuntime {

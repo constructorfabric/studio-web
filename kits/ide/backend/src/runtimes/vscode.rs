@@ -1,6 +1,6 @@
-//! The `ide-vscode` kit's runtime (ADR-0080 §3): openvscode-server on the
-//! shared session base, with the `constructorfabric.studio-bridge` extension
-//! serving the v2 control endpoint behind the same gate on 3003.
+//! The `ide-vscode` runtime (ADR-0080 §3): openvscode-server on the shared
+//! session base, with the `constructorfabric.studio-bridge` extension serving
+//! the v2 control endpoint behind the same gate on 3003.
 //!
 //! The minimal flavour: files, portal documents (read-only), notifications and
 //! repositories. No git operation queue, no kit install, one person per
@@ -9,7 +9,7 @@
 //! backend's control channel only. Its bridge is the same control client as
 //! Theia's on the v2 path, so it has no gear of its own.
 
-use crate::ide_runtime::{CONTROL_V2, Capability, IdeRuntime};
+use studio_kit_ports::ide::{CONTROL_V2, Capability, IdeRuntime};
 
 inventory::submit! {
     IdeRuntime {

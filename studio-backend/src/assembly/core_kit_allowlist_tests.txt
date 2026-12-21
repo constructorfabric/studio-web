@@ -170,7 +170,6 @@ domain_model/rest.rs studio-components-catalog                                  
 gts_inventory.rs studio-artifact-ingest                                                1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 gts_inventory.rs studio-documents                                                      1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 gts_inventory.rs studio-product                                                        1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
-ide_runtime_tests.rs repositories                                                      1  # B: a core test on the real kit set; fake-kit fixtures or the kit's crate (wave 4)
 kit_registry/aliases_tests.rs assistant                                                1  # C: retired slugs kept readable
 kit_registry/aliases_tests.rs audit                                                    1  # C: retired slugs kept readable
 kit_registry/aliases_tests.rs components                                               1  # C: retired slugs kept readable

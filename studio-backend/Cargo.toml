@@ -22,18 +22,25 @@ name = "studio-backend"
 path = "src/main.rs"
 
 [features]
+# The IDE kit's features (`kits/ide/backend/Cargo.toml`), forwarded under the
+# same names, because CI, the gate and the Dockerfiles pass them to this crate
+# and cargo takes no `--features` for a package outside the workspace. The
+# core compiles nothing on them: it asks the ports whether a bridge is linked
+# (`studio_kit_ports::ide::IdeBridgeGear`) and which kit features the build has
+# (`studio_kit_ports::composition::LinkedFeature`).
+#
 # `theia-bridge` links the studio-theia gear (ADR-0022): the
-# backend-to-backend bridge to the per-session Theia node backend. Opt-in
-# and OFF by default while the control path + studio-session endpoint
-# discovery are still being wired, so the default build and CI are
-# unaffected until it is compile-verified. Build with `--features theia-bridge`.
-theia-bridge = ["ide-kit/bridge"]
+# backend-to-backend bridge to the per-session IDE. Opt-in and off by default.
+# Build with `--features theia-bridge`.
+theia-bridge = ["ide-kit/theia-bridge"]
 # `theia-event-broker` swaps the studio-theia ingress's default StudioEventsSink
 # (republishes forwarded Theia events onto studio-events as `theia.<kind>`) for
-# the EventBrokerEventSink (republishes them onto the event-broker gear). Implies `theia-bridge` and pulls the SDK. Still opt-in: it
-# cannot publish until the broker is linked (cluster + storage backend) and the
-# topic/event-type schema are registered. Build with `--features theia-event-broker`.
-theia-event-broker = ["theia-bridge", "ide-kit/event-broker"]
+# the EventBrokerEventSink (republishes them onto the event-broker gear).
+# Implies `theia-bridge` and pulls the SDK. Still opt-in: it cannot publish
+# until the broker is linked (cluster + storage backend) and the
+# topic/event-type schema are registered. Build with
+# `--features theia-event-broker`.
+theia-event-broker = ["ide-kit/theia-event-broker"]
 # `llm` pulls in the platform's AI chain: mini-chat and oagw (api_egress).
 # The in-crate studio-llm-proxy is NOT behind it any more: it is Studio's one
 # way out to a model provider (ADR-0039), so it is linked into every build,
@@ -250,8 +257,9 @@ project-specs-kit = { path = "../kits/project-specs/backend" }
 org-costs-kit = { path = "../kits/org-costs/backend" }
 # The Reports kit's gear, studio-reports (#1201), the same way.
 org-reports-kit = { path = "../kits/org-reports/backend" }
-# The IDE kit's studio-theia gear (#1201), the same way; its code behind the
-# `theia-bridge` feature above, its registrations always.
+# The IDE kit's runtimes and its studio-theia gear (#1201), the same way; the
+# gear behind the kit's `theia-bridge` feature, forwarded above, the runtimes
+# and its registrations always.
 ide-kit = { path = "../kits/ide/backend" }
 # The Project Git kit's studio-git gear (#1201), the same way.
 project-git-kit = { path = "../kits/project-git/backend" }

@@ -19,8 +19,8 @@ pub const LABEL: &str = "cf.studio/ide";
 // The runtime's description, its control endpoint and its capabilities are
 // the IDE port (`studio_kit_ports::ide`), which an IDE kit's crate names.
 #[cfg(test)]
-pub use studio_kit_ports::ide::method_capability;
-pub use studio_kit_ports::ide::{CONTROL_V2, Capability, IdeControl, IdeRuntime};
+pub use studio_kit_ports::ide::{CONTROL_V1, CONTROL_V2, method_capability};
+pub use studio_kit_ports::ide::{Capability, IdeControl, IdeRuntime};
 
 /// Every runtime this build registers.
 pub fn all() -> impl Iterator<Item = &'static IdeRuntime> {

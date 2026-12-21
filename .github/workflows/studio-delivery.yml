@@ -292,8 +292,9 @@ jobs:
         run: cargo build --locked --features theia-bridge,github-mirror
       - name: Test
         # The IDE kit's crate is tested here, not with the kits below: its gear
-        # is behind `ide-kit/bridge`, which this crate's `theia-bridge` turns on,
-        # and cargo refuses `--features` for a package outside the workspace.
+        # is behind the kit's own `theia-bridge`, which this crate's feature of
+        # the same name forwards to, and cargo refuses `--features` for a
+        # package outside the workspace.
         # The delivery, audit, Project Git, Specs and Project product kits'
         # likewise: their store tests' `test-support` comes from this crate's
         # dev-dependencies. So do the ports' `remote` and the Project

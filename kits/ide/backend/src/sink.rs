@@ -60,7 +60,7 @@ pub use crate::kinds::{REPUBLISHED_KINDS, REPUBLISHED_KINDS_V2};
 
 /// The `studio-events` kind a forwarded event is republished as, or `None`
 /// when its protocol does not carry that kind.
-#[cfg_attr(feature = "event-broker", allow(dead_code))]
+#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
 fn republished_kind(protocol: u8, kind: &str) -> Option<String> {
     let (prefix, kinds) = if protocol >= 2 {
         ("ide.", REPUBLISHED_KINDS_V2)
@@ -84,12 +84,12 @@ fn republished_kind(protocol: u8, kind: &str) -> Option<String> {
 /// structured trace it has always emitted.
 // The broker sink replaces this one under `theia-event-broker`
 // (`gear.rs` picks by feature), which leaves it unconstructed there.
-#[cfg_attr(feature = "event-broker", allow(dead_code))]
+#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
 pub struct StudioEventsSink {
     hub: std::sync::Arc<toolkit::client_hub::ClientHub>,
 }
 
-#[cfg_attr(feature = "event-broker", allow(dead_code))]
+#[cfg_attr(feature = "theia-event-broker", allow(dead_code))]
 impl StudioEventsSink {
     pub fn new(hub: std::sync::Arc<toolkit::client_hub::ClientHub>) -> Self {
         Self { hub }
@@ -156,7 +156,7 @@ impl TheiaEventSink for StudioEventsSink {
 /// and (b) the topic + event-type schema below are registered in the broker's
 /// types-registry. The GTS ids are PLACEHOLDERS — confirm the final names with
 /// the platform team before registering.
-#[cfg(feature = "event-broker")]
+#[cfg(feature = "theia-event-broker")]
 mod broker {
     use std::borrow::Cow;
     use std::collections::HashMap;
@@ -320,7 +320,7 @@ mod broker {
     }
 }
 
-#[cfg(feature = "event-broker")]
+#[cfg(feature = "theia-event-broker")]
 pub use broker::EventBrokerEventSink;
 
 #[cfg(test)]

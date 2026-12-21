@@ -10,38 +10,41 @@
 //! `docs/theia-bridge-contract-v1.md`.
 //!
 //! The IDE kit's crate (`kits/ide/backend/`, ADR-0079 §7, #1201): it names
-//! the core only through `studio_kit_ports`. The gear's code is compiled with
-//! the `bridge` feature (the core's `theia-bridge`); the kit's registrations
-//! below always are.
+//! the core only through `studio_kit_ports`. It owns the features
+//! `theia-bridge` and `theia-event-broker`, which the Studio backend forwards
+//! under the same names. The gear's code is compiled with `theia-bridge`; the
+//! IDE runtimes a session runs (`runtimes`, ADR-0080) and the kit's
+//! registrations below always are.
 
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod commands;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod config;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod control_client;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod discovery;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod gear;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod ide_bridge;
 pub mod kinds;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod mcp;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod rest;
-#[cfg(feature = "bridge")]
+mod runtimes;
+#[cfg(feature = "theia-bridge")]
 pub mod sdk;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod service;
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 pub mod sink;
 
 // The coding agent in a project's IDE session, for an agent outside Studio
 // (ADR-0082). Only where the bridge is linked: there is no agent to reach
 // without it.
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 inventory::submit! {
     studio_kit_ports::mcp::ToolSet {
         gear: "studio-theia",
@@ -52,14 +55,14 @@ inventory::submit! {
 
 // studio-theia registers the core's IDE bridge when it is wired, and the core
 // asks whether a gear that does is linked before it looks on the hub.
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 inventory::submit! { studio_kit_ports::ide::IdeBridgeGear { gear: "studio-theia" } }
 
 // The features this crate was built with, as the build's description lists
 // them (`theia-bridge`, `theia-event-broker`).
-#[cfg(feature = "bridge")]
+#[cfg(feature = "theia-bridge")]
 inventory::submit! { studio_kit_ports::composition::LinkedFeature("theia-bridge") }
-#[cfg(feature = "event-broker")]
+#[cfg(feature = "theia-event-broker")]
 inventory::submit! { studio_kit_ports::composition::LinkedFeature("theia-event-broker") }
 
 // The kit this gear belongs to, and the API domain it serves: which kits

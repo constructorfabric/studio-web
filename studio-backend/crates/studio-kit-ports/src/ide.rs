@@ -13,7 +13,8 @@
 //!   studio-session, for the IDE kit's gear.
 //!
 //! The core re-exports each from where it was (`ide_runtime`, `ide_bridge`,
-//! `ide_theia`, `studio_session::sdk`).
+//! `studio_session::sdk`). The runtimes themselves are the IDE kit's
+//! (`kits/ide/backend`).
 
 use async_trait::async_trait;
 use toolkit_security::SecurityContext;
