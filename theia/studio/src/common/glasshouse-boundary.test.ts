@@ -69,6 +69,19 @@ describe('the built-in protected paths', () => {
             expect([name, matches(name)]).toEqual([name, false]);
         }
     });
+
+    it("reach the agent as edit rules and as the guard's list", () => {
+        const config = boundaryOpenCodeConfig(GLASSHOUSE_FALLBACK_POLICY, { guard: '/guard', workspace: '/w', audit: '/a' }) as {
+            permissions: Array<{ action: string; resource: string; effect: string }>;
+            plugins: Array<{ options: { protectedPaths: string[] } }>;
+        };
+        const rules = config.permissions.map(rule => `${rule.effect} ${rule.action} ${rule.resource}`);
+        for (const path of ['.theia/*', '*/.vscode/*', 'AGENTS.md', '*/CLAUDE.md', '.cf-studio/*', 'AGENTS.override.md',
+            '*/CLAUDE.local.md', '.prompts/*', '*.theia-workspace', '*.code-workspace']) {
+            expect(rules).toContain(`deny edit ${path}`);
+        }
+        expect(config.plugins[0].options.protectedPaths).toEqual(GLASSHOUSE_FALLBACK_POLICY.protectedPaths);
+    });
 });
 
 describe('"text files only"', () => {
