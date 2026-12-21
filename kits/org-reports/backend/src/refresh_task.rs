@@ -83,7 +83,13 @@ impl TaskHandler for RefreshTask {
         if let Route::HandTo(org) = route(&p, ctx.tenant) {
             return self.hand_to(ctx, org, &p.report).await;
         }
-        match self.service.refresh(&ctx.security, &p.report).await {
+        // In its own tenant, the organization's: on the run's proof of it.
+        let Some(run) = ctx.reach.as_ref() else {
+            return TaskOutcome::Failed(
+                "studio-reports: this run carries no proof of its tenant".to_string(),
+            );
+        };
+        match self.service.refresh(run.home(), &p.report).await {
             Ok(r) => {
                 let summary = match r.sync_run {
                     Some(run) => format!("plan read; board sync {run} queued"),

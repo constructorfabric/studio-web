@@ -536,12 +536,9 @@ impl EnvironmentService {
         let Ok(organization) = self.reach_org(ctx, org).await else {
             return;
         };
-        let Ok(svc) = self.gear(&organization, org).await else {
-            return;
-        };
         if let Err(e) = schedules
             .ensure(
-                &svc,
+                &organization,
                 studio_kit_ports::tasks::ScheduleSpec {
                     name: format!("Sweep the images of {org} by their retention"),
                     task_type: image_tasks::SWEEP_TASK_TYPE,

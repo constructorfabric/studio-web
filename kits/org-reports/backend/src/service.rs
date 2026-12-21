@@ -303,18 +303,20 @@ impl ReportsService {
         .await
     }
 
-    /// Switch it on or off, creating it the first time.
+    /// Switch it on or off, creating it the first time, on the core's proof
+    /// of the organization it is kept for.
     pub async fn set_schedule(
         &self,
-        ctx: &SecurityContext,
+        organization: &Reached,
         report: &str,
         enabled: bool,
         cron: Option<&str>,
     ) -> Result<ScheduleView> {
-        let tenant = ctx.subject_tenant_id();
+        let tenant = organization.tenant();
+        let ctx = organization.acting();
         self.schedules()?
             .ensure(
-                ctx,
+                organization,
                 ScheduleSpec {
                     // Names are unique per tenant, and every one of these
                     // lives in the platform's: the organization makes it one.
@@ -328,13 +330,16 @@ impl ReportsService {
             .await
     }
 
-    pub async fn refresh(&self, ctx: &SecurityContext, report: &str) -> Result<Refresh> {
+    /// Read the plan again and queue its board's sync, in the organization
+    /// `organization` proves, as its `acting`.
+    pub async fn refresh(&self, organization: &Reached, report: &str) -> Result<Refresh> {
+        let ctx = organization.acting();
         // Nothing saved: nothing to refresh, and nothing to write -- a
         // refresh never makes a source up.
         let Some(mut source) = self.store.get(ctx, report).await? else {
             anyhow::bail!("this organization has not set up the {report} report yet");
         };
-        let outcome = self.refresh_inner(ctx, &mut source).await;
+        let outcome = self.refresh_inner(organization, &mut source).await;
         let record = match &outcome {
             Ok(run) => Refresh {
                 at: now(),
@@ -354,10 +359,11 @@ impl ReportsService {
 
     async fn refresh_inner(
         &self,
-        ctx: &SecurityContext,
+        organization: &Reached,
         source: &mut ReportSource,
     ) -> Result<Uuid> {
-        let tenant = ctx.subject_tenant_id();
+        let ctx = organization.acting();
+        let tenant = organization.tenant();
         if let Some(file) = source.file() {
             let file = file.map_err(|e| anyhow!(e))?;
             let reader = self.reader.as_ref().ok_or_else(|| {
@@ -396,7 +402,10 @@ impl ReportsService {
         }
         let catalog = (self.catalog)()?;
         catalog
-            .sync_board(ctx, board_source(tenant, source.connection_id, &effective))
+            .sync_board(
+                organization,
+                board_source(tenant, source.connection_id, &effective),
+            )
             .await
     }
 

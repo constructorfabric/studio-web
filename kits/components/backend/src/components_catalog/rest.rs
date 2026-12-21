@@ -2736,8 +2736,16 @@ impl Catalog {
             );
             return;
         };
-        let spec = super::registry_task::schedule_spec(ctx.subject_tenant_id());
-        if let Err(e) = schedules.ensure(ctx, spec).await {
+        // Kept for the organization, on the core's proof of it.
+        let organization = match self.service.reach(ctx).await {
+            Ok(organization) => organization,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "components-catalog: the registry schedule could not be ensured");
+                return;
+            }
+        };
+        let spec = super::registry_task::schedule_spec(organization.tenant());
+        if let Err(e) = schedules.ensure(&organization, spec).await {
             tracing::warn!(error = %format!("{e:#}"), "components-catalog: the registry schedule could not be ensured");
         }
     }
@@ -2879,17 +2887,25 @@ impl Catalog {
         super::registry::in_tenant(ctx, super::tiers::PLATFORM_TENANT).map_err(internal)
     }
 
-    /// Make sure the platform's catalogue is synced daily. Best effort, like
-    /// the registry's schedule.
-    async fn ensure_platform_schedule(&self, pctx: &SecurityContext) {
+    /// Make sure the platform's catalogue is synced daily, on the core's
+    /// proof that `ctx` administers the platform. Best effort, like the
+    /// registry's schedule.
+    async fn ensure_platform_schedule(&self, ctx: &SecurityContext) {
         let Ok(schedules) = self.hub.get::<dyn studio_kit_ports::tasks::Schedules>() else {
             tracing::info!(
                 "components-catalog: no scheduler; the platform's catalogue syncs when asked"
             );
             return;
         };
+        let platform = match studio_kit_ports::reach::reach_platform(&self.hub, ctx).await {
+            Ok(platform) => platform,
+            Err(e) => {
+                tracing::warn!(error = %e, "components-catalog: the platform's schedule could not be ensured");
+                return;
+            }
+        };
         if let Err(e) = schedules
-            .ensure(pctx, super::sync_task::platform_schedule_spec())
+            .ensure(&platform, super::sync_task::platform_schedule_spec())
             .await
         {
             tracing::warn!(error = %format!("{e:#}"), "components-catalog: the platform's schedule could not be ensured");
@@ -2941,7 +2957,7 @@ async fn update_platform_sources(
         .set_stored_keyword(&pctx, body.crates_io)
         .await
         .map_err(internal)?;
-    catalog.ensure_platform_schedule(&pctx).await;
+    catalog.ensure_platform_schedule(&ctx).await;
     Ok(Json(PlatformSourcesDto {
         total: u32::try_from(items.len()).unwrap_or(u32::MAX),
         items,

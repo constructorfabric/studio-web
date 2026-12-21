@@ -588,9 +588,10 @@ async fn update_report_schedule(
         .as_deref()
         .map(str::trim)
         .filter(|c| !c.is_empty());
+    let organization = reports.reached(&ctx).await?;
     let v = reports
         .service
-        .set_schedule(&ctx, k.id, input.enabled, cron)
+        .set_schedule(&organization, k.id, input.enabled, cron)
         .await
         .map_err(|e| {
             StudioReportsError::invalid_argument()

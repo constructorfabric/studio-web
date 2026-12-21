@@ -3159,11 +3159,11 @@ impl EnvironmentService {
             tracing::warn!("studio-environments: no scheduler here; previews expire only by hand");
             return;
         };
-        let ensured = match self.gear_for(ctx, org, org).await {
-            Ok(svc) => {
+        let ensured = match self.reach_org(ctx, org).await {
+            Ok(organization) => {
                 schedules
                     .ensure(
-                        &svc,
+                        &organization,
                         studio_kit_ports::tasks::ScheduleSpec {
                             // Names are unique, and every schedule lives in
                             // the platform's tenant: the organization makes

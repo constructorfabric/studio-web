@@ -443,18 +443,19 @@ caller and ids").
   names another subject than the core recorded is refused. A run that queues a
   follow-up for its person (a build that deploys after it) queues it on that proof,
   so the follow-up is asked for by the same person.
+- **Closed: schedules and the board sync on a proof.** `Schedules::ensure` takes the
+  proof of the tenant a schedule is kept for, and the core refuses a payload naming
+  another (`SCHEDULE_TENANT_KEY`): the tenant a scheduled run is handed to is one its
+  maker reached. Only the platform's root keeps a schedule whose payload names no
+  tenant, the platform's own, on a platform administrator's proof. The catalogue's
+  `RoadmapCatalog::sync_board` takes the proof of the board's tenant and queues on it,
+  so the reports' refresh run passes on its own (`RunReach::home`).
 - **Not yet.** Each is an entry of the check's allowlist, which names it:
   - *The catalogue's own acting-in.* The Components kit's `registry::in_tenant`
     re-tenants its caller into a project or the platform at some twenty sites, several
     inside runs; each moves onto `reach`, `reach_for_run` or `reach_platform`.
   - *A gear's own broker identity.* The IDE kit's event-broker producer (an opt-in
     feature, with the broker not linked) publishes as its own subject.
-  - `Schedules::ensure` still takes a context: the catalogue ensures the platform's
-    schedule with its own acting-in (above). So the tenant a schedule is kept for, which
-    its run is handed to, is the one the kit named when it ensured it.
-  - `RoadmapCatalog::sync_board` takes a context and the board's tenant; the catalogue
-    proves the tenant itself before it queues the sync. A port that takes the proof
-    would let the reports' refresh run pass on its own.
   - `objects::as_gear` mints the gear's own identity in the tenant of the context it
     is given; it is the core's, reached by kits that keep their own records
     (`KeptByGear`), and stays until the records port takes a proof.

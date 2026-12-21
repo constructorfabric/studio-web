@@ -13,7 +13,6 @@ use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
-use toolkit_security::SecurityContext;
 
 use super::service::{NewSchedule, ScheduleUpdate, SchedulerService};
 
@@ -25,6 +24,16 @@ use studio_kit_ports::reach::Reached;
 pub use studio_kit_ports::tasks::{
     ScheduleSpec, ScheduleView, Schedules, kept_for, payload_matches,
 };
+
+/// Whether `payload` is kept for `tenant`, the one a proof reaches: it names
+/// it ([`kept_for`]), or names no tenant at all where the proof is of the
+/// platform's root (the platform's own schedule).
+fn kept_for_proven(payload: &Value, tenant: uuid::Uuid) -> bool {
+    match payload.get(studio_kit_ports::tasks::SCHEDULE_TENANT_KEY) {
+        Some(_) => kept_for(payload, tenant),
+        None => tenant == studio_kit_ports::connectors::PLATFORM_ROOT_TENANT,
+    }
+}
 
 fn view(m: &super::entity::Model) -> ScheduleView {
     ScheduleView {
@@ -58,7 +67,7 @@ impl Schedules for SchedulerService {
             .map(view))
     }
 
-    async fn ensure(&self, ctx: &SecurityContext, spec: ScheduleSpec) -> Result<ScheduleView> {
+    async fn ensure(&self, reached: &Reached, spec: ScheduleSpec) -> Result<ScheduleView> {
         // A kit switched off registers no handler: no schedule is created or
         // changed for it, for any organization (#1131).
         if crate::tasks::sdk::handler(spec.task_type).is_none() {
@@ -68,6 +77,17 @@ impl Schedules for SchedulerService {
                 spec.task_type
             );
         }
+        // Kept for the tenant proven, and only for it: the tenant its runs
+        // are handed to is one the caller reaches.
+        if !kept_for_proven(&spec.payload, reached.tenant()) {
+            anyhow::bail!(
+                "a schedule of task type '{}' is kept for the tenant its proof reaches ({}), \
+                 which its payload must name",
+                spec.task_type,
+                reached.tenant()
+            );
+        }
+        let ctx = reached.acting();
         let existing =
             self.list().await?.into_iter().find(|s| {
                 s.task_type == spec.task_type && payload_matches(&s.payload, &spec.payload)
@@ -141,5 +161,18 @@ mod tests {
             &json!("x"),
             &json!({ "report": "roadmap" })
         ));
+    }
+
+    #[test]
+    fn a_schedule_is_kept_only_for_the_tenant_its_proof_reaches() {
+        let org = uuid::Uuid::from_u128(7);
+        let root = studio_kit_ports::connectors::PLATFORM_ROOT_TENANT;
+        let for_org = json!({ "organization_id": org.to_string() });
+        assert!(kept_for_proven(&for_org, org));
+        assert!(!kept_for_proven(&for_org, uuid::Uuid::from_u128(8)));
+        assert!(!kept_for_proven(&for_org, root));
+        // The platform's own names no tenant, and only its root keeps it.
+        assert!(kept_for_proven(&json!({ "platform": true }), root));
+        assert!(!kept_for_proven(&json!({ "platform": true }), org));
     }
 }

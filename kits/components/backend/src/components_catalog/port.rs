@@ -67,7 +67,11 @@ impl RoadmapCatalog for CatalogRoadmaps {
             .collect())
     }
 
-    async fn sync_board(&self, ctx: &SecurityContext, board: BoardSource) -> anyhow::Result<Uuid> {
+    async fn sync_board(
+        &self,
+        within: &studio_kit_ports::reach::Reached,
+        board: BoardSource,
+    ) -> anyhow::Result<Uuid> {
         // Resolved per call, like the REST route does: this gear must not care
         // whether studio-tasks initialized first.
         let queue = self
@@ -77,14 +81,17 @@ impl RoadmapCatalog for CatalogRoadmaps {
             ))
             .map_err(|_| anyhow::anyhow!("catalog syncs are not available in this deployment (studio-tasks has no database configured)"))?;
         let tenant = board.tenant;
-        // Queued in the board's tenant on the core's proof that the caller
-        // reaches it (ADR-0079 Amendment 3).
-        let reached = studio_kit_ports::reach::reach(&self.hub, ctx, tenant)
-            .await
-            .map_err(|e| anyhow::anyhow!("acting in tenant {tenant}: {e}"))?;
+        // Queued in the board's tenant, on the core's proof of it that the
+        // caller hands on (ADR-0079 Amendment 3).
+        if tenant != within.tenant() {
+            anyhow::bail!(
+                "the board's tenant {tenant} is not the one this sync is asked in ({})",
+                within.tenant()
+            );
+        }
         queue
             .enqueue(
-                &reached,
+                within,
                 studio_kit_ports::tasks::NewRun {
                     tenant,
                     task_type: super::sync_task::TASK_TYPE,

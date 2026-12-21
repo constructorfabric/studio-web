@@ -710,12 +710,13 @@ pub trait Schedules: Send + Sync {
     ) -> anyhow::Result<Option<ScheduleView>>;
 
     /// Create it, or bring the one `find` answers to this expression and
-    /// enabled state.
-    async fn ensure(
-        &self,
-        ctx: &SecurityContext,
-        spec: ScheduleSpec,
-    ) -> anyhow::Result<ScheduleView>;
+    /// enabled state, as the subject `reached` proves. The schedule is kept
+    /// for the tenant proven: its payload names that tenant under
+    /// [`SCHEDULE_TENANT_KEY`], and a payload naming another is refused, so
+    /// the tenant its runs are handed to ([`crate::reach::RunReach::kept_for`])
+    /// is one the caller reaches. Only a proof of the platform's root keeps
+    /// a schedule whose payload names no tenant: the platform's own.
+    async fn ensure(&self, reached: &Reached, spec: ScheduleSpec) -> anyhow::Result<ScheduleView>;
 }
 
 /// Whether `payload` holds every field of `matching`.

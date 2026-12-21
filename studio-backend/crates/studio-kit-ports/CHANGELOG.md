@@ -136,7 +136,11 @@ id to a port.
 - `tasks::Schedules::find` takes a `Reached` and finds only a schedule kept
   for the tenant it proves: one whose payload names it under
   `SCHEDULE_TENANT_KEY` (`organization_id`), with `kept_for` (both new).
-  `ensure` still takes a context.
+  `ensure` takes a `Reached` in place of a context and keeps the schedule
+  for the tenant it proves: a payload naming another tenant is refused, and
+  one naming none only on a proof of the platform's root.
+- `roadmap::RoadmapCatalog::sync_board` takes a `Reached` in place of a
+  context, and refuses a board whose tenant is not the one it proves.
 - `reach::RunReach::vouch_scheduled` and `kept_for` (new): a run a
   schedule fired, which nobody asked for, carries the tenant its schedule
   is kept for, and `reach_for_run` proves that tenant for it, and no other.
