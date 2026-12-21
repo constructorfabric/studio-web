@@ -150,3 +150,67 @@ fn every_port_method_is_forwarded_as_the_gear() {
         "KeptByGear does not forward {missing:?}"
     );
 }
+
+/// The objects port a kit's crate reaches the model through
+/// (`KitObjectsPort`) keeps a gear's record to the gear: the generic object
+/// writes, a kit's plain calls on the port, neither forge one nor remove it.
+/// The type is this test's own, held by `studio-test` (as studio-documents
+/// holds `studio-document`, whose crate tests its records against the port's
+/// in-memory double and leaves this refusal to the core).
+#[tokio::test]
+async fn the_kits_objects_port_refuses_a_held_record_to_the_generic_writes() {
+    use studio_kit_ports::objects::OrgObjects;
+
+    let ctx = SecurityContext::builder()
+        .subject_id(Uuid::from_u128(1))
+        .subject_tenant_id(ORG)
+        .token_scopes(vec!["*".to_string()])
+        .build()
+        .expect("test security context");
+    let port: Arc<dyn OrgObjects> =
+        Arc::new(super::port::KitObjectsPort(super::port::in_memory(), None));
+    let gear = studio_kit_ports::objects::KeptByGear::wrap(Arc::clone(&port));
+    gear.ensure_type(&ctx, &need()).await.unwrap();
+    gear.put_objects(
+        &ctx,
+        "test-extraction",
+        vec![OwnedObject {
+            id: "ext-kept".into(),
+            scope: PROJECT.to_string(),
+            payload: json!({ "path": "kept.md" }),
+        }],
+    )
+    .await
+    .unwrap();
+
+    let forged = port
+        .upsert(
+            &ctx,
+            "test-extraction",
+            "forged",
+            json!({ "path": "forged.md" }),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        forged.to_string().contains("kept by studio-test"),
+        "{forged}"
+    );
+
+    let (stored, _) = port
+        .query(
+            &ctx,
+            json!({"type": "test-extraction", "where": {"path": {"_eq": "kept.md"}}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stored.len(), 1, "{stored:?}");
+    // The caller's own organization, proven, as a kit's gear would pass it.
+    let org =
+        studio_kit_ports::reach::Reached::vouch(crate::org_scope::voucher(), &ctx, ORG).unwrap();
+    let removed = port
+        .delete(&ctx, &org, &stored[0].instance_id)
+        .await
+        .unwrap_err();
+    assert!(removed.to_string().contains("kept by"), "{removed}");
+}

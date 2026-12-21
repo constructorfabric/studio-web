@@ -278,3 +278,25 @@ mod ide_kit_tests {
         );
     }
 }
+
+/// The Specs kit's crate (`kits/project-specs/backend/`, #1201): its
+/// studio-documents publishes the `review_request.*` kinds this catalogue
+/// lists. Its crate cannot read the catalogue's parser, so the check is
+/// here, where the catalogue is.
+#[cfg(test)]
+mod specs_kit_tests {
+    use super::{BTreeSet, documented_kinds};
+
+    #[test]
+    fn the_review_kinds_are_the_ones_the_catalogue_lists() {
+        let published: BTreeSet<String> = project_specs_kit::documents::review_event_kinds()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            published,
+            documented_kinds("review_request."),
+            "docs/events-catalog.md and studio-documents disagree on the `review_request.*` kinds"
+        );
+    }
+}
