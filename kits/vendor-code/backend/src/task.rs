@@ -553,7 +553,7 @@ mod tests {
     #[test]
     fn a_payload_without_private_makes_a_private_repository() {
         let p: SnapshotPayload = serde_json::from_value(json!({
-            "source": { "tenant": Uuid::nil(), "connection_id": Uuid::nil(), "repository": "frontend/learn" },
+            "source": { "tenant": Uuid::nil(), "connection_id": Uuid::nil(), "repository": "partner/learn" },
             "git_ref": "v1",
             "target": { "tenant": Uuid::nil(), "connection_id": Uuid::nil(), "repository": "g/acme/learn" },
             "label": "Learn"

@@ -3325,7 +3325,7 @@ mod base_url_rule_tests {
     fn moving_a_connection_with_its_token_is_allowed() {
         assert!(
             address_change_needs_token(
-                "https://gitlab.constr.dev",
+                "https://gitlab.example.com",
                 "https://gitlab.com",
                 Some("t")
             )
@@ -3420,7 +3420,7 @@ mod base_url_rule_tests {
             Box::new(gitea()),
         ] {
             assert!(
-                resolve_base_url(driver.as_ref(), Some("https://git.constr.dev")).is_ok(),
+                resolve_base_url(driver.as_ref(), Some("https://git.example.com")).is_ok(),
                 "{} refused a self-hosted installation",
                 driver.provider()
             );

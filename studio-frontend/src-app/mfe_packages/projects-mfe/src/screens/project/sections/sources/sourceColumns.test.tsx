@@ -180,20 +180,20 @@ describe('the Source cell', () => {
       sourceRow({
         provider: 'gitlab',
         name: 'platform-api',
-        fullPath: 'platform/aps/platform-api',
-        cloneUrl: 'git@gitlab.constr.dev:platform/aps/platform-api.git',
-        baseUrl: 'https://gitlab.constr.dev/api/v4',
+        fullPath: 'acme/platform/api',
+        cloneUrl: 'git@gitlab.example.com:acme/platform/api.git',
+        baseUrl: 'https://gitlab.example.com/api/v4',
       })
     );
 
     expect(
-      screen.getByRole('link', { name: 'Open platform/aps/platform-api in GitLab' }).getAttribute('href')
-    ).toBe('https://gitlab.constr.dev/platform/aps/platform-api');
+      screen.getByRole('link', { name: 'Open acme/platform/api in GitLab' }).getAttribute('href')
+    ).toBe('https://gitlab.example.com/acme/platform/api');
     expect(
       screen
-        .getByRole('link', { name: 'Open branch main of platform/aps/platform-api in GitLab' })
+        .getByRole('link', { name: 'Open branch main of acme/platform/api in GitLab' })
         .getAttribute('href')
-    ).toBe('https://gitlab.constr.dev/platform/aps/platform-api/-/tree/main');
+    ).toBe('https://gitlab.example.com/acme/platform/api/-/tree/main');
   });
 
   it('keeps a click on a link from reaching the row', () => {

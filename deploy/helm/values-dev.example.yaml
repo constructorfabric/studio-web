@@ -126,15 +126,18 @@ backend:
   idpAdmin:
     baseUrl: "https://studio-dev.cfabric.org/auth"
   # Constructor Research DEV (ADR-0049). The client secret is the
-  # `research_client_secret` key of the studio-web-app Secret.
+  # `research_client_secret` key of the studio-web-app Secret. The addresses
+  # are placeholders: the Research emulator below replaces this block while it
+  # is on, and the real stand's address is supplied at deploy time, not kept
+  # in this file.
   research:
-    issuer: "https://dev-constructor.dev/idp"
+    issuer: "https://dev.example.com/idp"
     clientId: "constructor-studio"
     # The main host's callback first (the default), then the -poc host's:
     # each sign-in comes back to the host it started from. The IdP client
     # constructor-studio must allow both.
     redirectUri: "https://studio-dev.cfabric.org/connections/oauth/callback,https://studio-dev-poc.cfabric.org/connections/oauth/callback"
-    apiUrl: "https://dev-constructor.dev/api/platform-account/v1"
+    apiUrl: "https://dev.example.com/api/platform-account/v1"
   fileStorage:
     enabled: true
     s3:
@@ -174,7 +177,7 @@ keycloak:
   # JWKS, userinfo): the Job fails the release otherwise.
   constructorIdp:
     enabled: false
-    issuer: https://dev-constructor.dev/idp
+    issuer: https://dev.example.com/idp
     clientId: constructor-studio
   # Signing in with a GitLab account (keycloak/GITLAB_SSO.md). The secret is
   # the vault key studio_gitlab-client-secret in studio-web-keycloak-vault;

@@ -5,14 +5,13 @@
 //!
 //! A sync lists a repository's issues, pull requests, comments (where the
 //! provider has one repository-wide listing) and commits, page by page. On a
-//! repository the size of platform/alms/core -- 10,269 merge requests, 20,000
-//! commits -- the listings alone ran past the fifteen minutes an attempt holds
-//! its lease, and the next attempt listed everything again from page 1 before
-//! it got to anything new. Now a listing stops [`LISTING_TAIL`] short of the
-//! attempt's deadline, what it read is stored, and the page it got to is
-//! written here; the next attempt -- a retry, a retry by hand, the next
-//! scheduled sync -- asks for that page again (one page of overlap) and goes
-//! on.
+//! large repository -- 10,269 merge requests, 20,000 commits -- the listings
+//! alone ran past the fifteen minutes an attempt holds its lease, and the next
+//! attempt listed everything again from page 1 before it got to anything new.
+//! Now a listing stops [`LISTING_TAIL`] short of the attempt's deadline, what
+//! it read is stored, and the page it got to is written here; the next
+//! attempt -- a retry, a retry by hand, the next scheduled sync -- asks for
+//! that page again (one page of overlap) and goes on.
 //!
 //! ## Why on the repository node
 //!

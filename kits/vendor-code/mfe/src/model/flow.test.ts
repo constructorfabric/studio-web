@@ -15,7 +15,7 @@ const OK: ConnectionCheck = { kind: 'ok', account: 'bot' };
 const full: SnapshotDraft = {
   ...EMPTY_DRAFT,
   sourceConnectionId: 'gh',
-  sourceRepository: 'frontend/learn',
+  sourceRepository: 'partner/learn',
   gitRef: 'develop',
   targetOrgId: 'company',
   targetConnectionId: 'gitea',
@@ -41,7 +41,7 @@ describe('the Publish picture, while it is filled in', () => {
     const picked = { ...EMPTY_DRAFT, sourceConnectionId: 'gh' };
     expect(flowView(input({ draft: picked, sourceCheck: { kind: 'checking' } })).source.tone).toBe('checking');
     expect(flowView(input({ draft: picked })).source.tone).toBe('partial');
-    expect(flowView(input({ draft: { ...picked, sourceRepository: 'frontend/learn' } })).source.tone).toBe('partial');
+    expect(flowView(input({ draft: { ...picked, sourceRepository: 'partner/learn' } })).source.tone).toBe('partial');
     expect(flowView(input()).source.tone).toBe('ready');
   });
 
@@ -80,7 +80,7 @@ describe('the Publish picture, once sent', () => {
     };
     expect(at('reading the connections')).toEqual(['active', 'ready', 'ready']);
     expect(at("looking for the company's repository")).toEqual(['done', 'active', 'ready']);
-    expect(at('publishing frontend/learn develop into glasshouse/learn')).toEqual(['done', 'done', 'active']);
+    expect(at('publishing partner/learn develop into glasshouse/learn')).toEqual(['done', 'done', 'active']);
     expect(flowView(input({ run: { kind: 'running', progress: null } })).publishable).toBe(false);
   });
 

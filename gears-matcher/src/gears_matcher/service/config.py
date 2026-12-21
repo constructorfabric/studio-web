@@ -20,7 +20,7 @@
     # Or the LiteLLM gateway (works without the VPN); a run may also choose it by itself:
     #   provider = "litellm"
     #   litellm_api_key = "..."
-    #   litellm_base_url = "..."       # optional, default https://litellm.ext.constr.dev/v1
+    #   litellm_base_url = "..."       # the gateway; default https://litellm.example.com/v1
 
     [gears_rust]                     # where the Gear catalogue is cloned from
     url = "https://github.com/constructorfabric/gears-rust.git"

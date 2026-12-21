@@ -12,7 +12,7 @@ studio:
   url: ""
 ingressClassName: traefik
 # Learn's backend: /api and the fragments the image does not carry.
-upstreamOrigin: https://dev-constructor.dev
+upstreamOrigin: https://dev.example.com   # the company's dev backend; the binding sets it
 # The paths routed to the preview on the host, each a Prefix: longer than the
 # portal's `/`, so they win. The playground and fragments live at the
 # platform's own paths (the playground finds its fragment there), and the

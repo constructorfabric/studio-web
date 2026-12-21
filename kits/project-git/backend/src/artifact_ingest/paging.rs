@@ -3,7 +3,7 @@
 //! A sync reads a repository's issues, pull requests, comments and commits
 //! whole: page after page until the provider answers an empty one. There used
 //! to be a ceiling of pages per listing, and a repository past it -- 5,000
-//! merge requests and 5,000 commits on platform/alms/core -- came in cut
+//! merge requests and 5,000 commits on a large repository -- came in cut
 //! short, with nothing on the run to say so.
 //!
 //! What is left is a guard against a provider that never ends, which no real

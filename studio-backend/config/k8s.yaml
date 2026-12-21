@@ -1329,9 +1329,10 @@ gears:
       # and a browser reachable through the /studio proxy.
       enabled: ${STUDIO_SESSION_ENABLED}
       driver: "kubernetes"
-      # kyverno on this cluster admits only harbor.constr.dev images, so the
-      # session image goes through the ghcr proxy project (same as the backend
-      # and frontend). No pull secret needed — Harbor handles the upstream.
+      # Where a cluster's admission policy admits only its own registry, the
+      # session image goes through that registry's ghcr proxy (same as the
+      # backend and frontend); no pull secret is needed then, the proxy
+      # handles the upstream.
       image: "${STUDIO_SESSION_IMAGE}"
       gateway_url: "${STUDIO_SESSION_GATEWAY_URL}"
       theia_control_enabled: true

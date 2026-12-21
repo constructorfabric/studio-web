@@ -57,13 +57,13 @@ describe('vendor snapshot rules', () => {
     expect(defaultOwner([repo('BOT/x')], 'bot')).toBe(DEFAULT_OWNER);
     expect(defaultOwner([], 'bot')).toBe(DEFAULT_OWNER);
     expect(defaultTargetRepository('acme', 'frontend/sub/learn')).toBe('acme/learn');
-    expect(defaultTargetRepository('', 'frontend/learn')).toBe('glasshouse/learn');
+    expect(defaultTargetRepository('', 'partner/learn')).toBe('glasshouse/learn');
     expect(defaultTargetRepository('acme', '')).toBe('');
-    expect(defaultLabel('frontend/learn')).toBe('Learn');
+    expect(defaultLabel('partner/learn')).toBe('Learn');
   });
 
   it('checks repositories and refs as the backend does', () => {
-    expect(repositoryOk('frontend/learn')).toBe(true);
+    expect(repositoryOk('partner/learn')).toBe(true);
     expect(repositoryOk('g/a/b')).toBe(true);
     for (const bad of ['learn', 'a//b', 'a/../b', 'a/-b', 'a/b c']) expect(repositoryOk(bad)).toBe(false);
     expect(refOk('v1.4')).toBe(true);
@@ -76,7 +76,7 @@ describe('vendor snapshot rules', () => {
     const draft = {
       ...EMPTY_DRAFT,
       sourceConnectionId: 'gh',
-      sourceRepository: 'frontend/learn',
+      sourceRepository: 'partner/learn',
       gitRef: 'v1.4',
       targetOrgId: 'company',
       targetConnectionId: 'gitea',
@@ -88,7 +88,7 @@ describe('vendor snapshot rules', () => {
     expect(draftProblem({ ...draft, targetConnectionId: '' })).toBe('target_connection');
     expect(draftProblem(draft)).toBe(null);
     expect(publishBody(draft, 'vendor')).toEqual({
-      source: { connection_id: 'gh', tenant: 'vendor', repository: 'frontend/learn' },
+      source: { connection_id: 'gh', tenant: 'vendor', repository: 'partner/learn' },
       git_ref: 'v1.4',
       target: { connection_id: 'gitea', tenant: 'company', repository: 'glasshouse/learn' },
       company: 'Constructor Labs',

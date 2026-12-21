@@ -53,12 +53,14 @@ if [ -n "${GLASSHOUSE_PNPM_STORE_DIR:-}" ]; then
 fi
 
 # An npm token for the registry Constructor's packages come from, only when
-# the installation passes one (Nexus answers the Constructor network
-# anonymously). ~/.npmrc names the variable rather than holding its value:
+# the installation passes one (the company's npm mirror answers the company
+# network anonymously). GLASSHOUSE_NPM_REGISTRY names that registry, the one
+# the repository's .npmrc points at; the default is a placeholder.
+# ~/.npmrc names the variable rather than holding its value:
 # npm and pnpm expand ${GLASSHOUSE_NPM_TOKEN} from the environment every
 # process in the session inherits, and nothing secret lands on disk. A
 # session without the variable gets the block removed.
-npm_registry=${GLASSHOUSE_NPM_REGISTRY:-https://nexus.constr.dev/repository/npm-gitlab-frontend/}
+npm_registry=${GLASSHOUSE_NPM_REGISTRY:-https://npm-mirror.example.com/repository/npm/}
 npm_registry=${npm_registry#http:}
 npm_registry=${npm_registry#https:}
 case "$npm_registry" in */) ;; *) npm_registry="$npm_registry/" ;; esac

@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn nested_groups_are_repositories_and_paths_that_climb_are_not() {
-        for good in ["frontend/learn", "glasshouse/acme/learn", "a/b/c/d.e_f-g"] {
+        for good in ["partner/learn", "glasshouse/acme/learn", "a/b/c/d.e_f-g"] {
             assert!(repository_ok(good), "{good}");
         }
         for bad in [
@@ -543,7 +543,7 @@ mod tests {
             id: Uuid::from_u128(9),
             state: state.to_owned(),
             payload: serde_json::json!({
-                "source": side(1, "frontend/learn"),
+                "source": side(1, "partner/learn"),
                 "git_ref": "v1.4",
                 "target": side(3, "glasshouse/learn"),
                 "label": "Learn",
@@ -573,7 +573,7 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(dto.status, "succeeded");
-        assert_eq!(dto.source_repository, "frontend/learn");
+        assert_eq!(dto.source_repository, "partner/learn");
         assert_eq!(dto.git_ref, "v1.4");
         assert_eq!(dto.target_tenant, Uuid::from_u128(3).to_string());
         assert_eq!(dto.target_connection_id, Uuid::from_u128(4).to_string());
@@ -620,7 +620,7 @@ mod tests {
             repository: repository.to_owned(),
         };
         let request = |project_id| VendorSnapshotRequest {
-            source: side("frontend/learn"),
+            source: side("partner/learn"),
             git_ref: "v1.4".to_owned(),
             target: side("glasshouse/learn"),
             label: None,

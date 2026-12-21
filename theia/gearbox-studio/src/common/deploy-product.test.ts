@@ -304,20 +304,20 @@ describe("what the Run & Deploy view follows", () => {
 describe("the deploy target once the environments are known", () => {
   const prod = { id: "e-prod", name: "prod", namespace: "shop-prod", registry: "ghcr.io/acme", protected: false };
   const targets = { projectId: "p", environments: [prod], bound: {} };
-  const local = { kind: "context" as const, name: "dmz-core" };
+  const local = { kind: "context" as const, name: "kind-local" };
 
   it("moves off a local context picked only because no environment was known yet", () => {
-    expect(nextTarget(local, false, targets, "prod", ["dmz-core"], "dmz-core")).toEqual({ kind: "environment", id: "e-prod" });
+    expect(nextTarget(local, false, targets, "prod", ["kind-local"], "kind-local")).toEqual({ kind: "environment", id: "e-prod" });
   });
 
   it("keeps a context the member picked", () => {
-    expect(nextTarget(local, true, targets, "prod", ["dmz-core"], "dmz-core")).toBe(local);
+    expect(nextTarget(local, true, targets, "prod", ["kind-local"], "kind-local")).toBe(local);
   });
 
   it("keeps an environment, and falls back to the machine's context only with no environment", () => {
     const env = { kind: "environment" as const, id: "e-prod" };
-    expect(nextTarget(env, false, undefined, "prod", ["dmz-core"], "dmz-core")).toBe(env);
-    expect(nextTarget(undefined, false, undefined, "prod", ["dmz-core"], "dmz-core")).toEqual(local);
+    expect(nextTarget(env, false, undefined, "prod", ["kind-local"], "kind-local")).toBe(env);
+    expect(nextTarget(undefined, false, undefined, "prod", ["kind-local"], "kind-local")).toEqual(local);
     expect(nextTarget(undefined, false, undefined, "prod", [], undefined)).toBeUndefined();
   });
 });

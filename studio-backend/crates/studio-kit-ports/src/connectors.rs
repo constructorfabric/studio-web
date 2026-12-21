@@ -33,7 +33,7 @@ use uuid::Uuid;
 /// never see the catalogue and never cache credentials.
 #[derive(Debug, Clone)]
 pub struct ConnectionAuth {
-    /// Installation root, e.g. `https://gitlab.constr.dev` or
+    /// Installation root, e.g. `https://gitlab.example.com` or
     /// `https://api.github.com`. Trailing slashes are tolerated.
     pub base_url: String,
     /// Personal access token.

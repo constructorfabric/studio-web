@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn without_a_client_the_driver_is_key_only() {
         let cfg = Config {
-            api_url: "https://training.constructor.app/api/platform-account/v1/".into(),
+            api_url: "https://training.example.com/api/platform-account/v1/".into(),
             ..Config::default()
         };
         let d = cfg.driver(reqwest::Client::new()).unwrap();
@@ -197,7 +197,7 @@ mod tests {
         assert!(d.takes_pasted_key());
         assert_eq!(
             d.default_base_url(),
-            "https://training.constructor.app/api/platform-account/v1"
+            "https://training.example.com/api/platform-account/v1"
         );
     }
 

@@ -561,7 +561,9 @@ backend:
     image:
       # The deploy workflow publishes cf-studio-theia beside the backend. An
       # empty tag follows backend.image.tag, preserving one immutable release.
-      repository: harbor.constr.dev/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-theia
+      # A cluster that admits only its own registry sets its proxy of ghcr.io
+      # here (or the deploy's image prefix does), as for the other images.
+      repository: ghcr.io/constructorfabric/studio-web/cf-studio-theia
       tag: ""
     # Memory of each session Pod. Empty keeps config/k8s.yaml's defaults
     # (request 512Mi, limit 2Gi). Set both to one value where the namespace
@@ -760,10 +762,10 @@ capacity:
   #
   # A ResourceQuota governs the NAMESPACE, not this release. Where Studio has a
   # namespace to itself (studio-dev, studio-test) that is what we want. Where it
-  # shares one — the dmz deployment sits in `dev-constructorfabric` alongside
-  # airbyte, argo, clickhouse and twenty-odd other Pods, with no quota at all
-  # today — creating one would put every neighbour under a ceiling nobody asked
-  # for, and the first Pod to exceed it would be somebody else's.
+  # shares one with other teams' workloads (the dmz deployment did, beside
+  # twenty-odd other Pods, with no quota at all), creating one would put every
+  # neighbour under a ceiling nobody asked for, and the first Pod to exceed it
+  # would be somebody else's.
   #
   # So this is opted INTO per environment, by somebody who knows the namespace
   # belongs to Studio. See values-dev.example.yaml and values-test.example.yaml.
