@@ -89,16 +89,6 @@ const CLAIM_SKIPS: i64 = 8;
 /// Namespace for a document's object id: v5 of its metadata type.
 const DOC_NS: Uuid = Uuid::from_u128(0x6a1c_02e7_3b58_4f9d_8e41_c27b_95d0_3a16);
 
-/// `inner`, with `kinds` kept in the domain model when `storage` says so.
-pub fn wrap(
-    inner: Arc<dyn AccountManagementClient>,
-    hub: Arc<ClientHub>,
-    storage: MetadataStorage,
-    kinds: &'static [Kind],
-) -> Arc<dyn AccountManagementClient> {
-    build(inner, hub, storage, kinds)
-}
-
 fn build(
     inner: Arc<dyn AccountManagementClient>,
     hub: Arc<ClientHub>,

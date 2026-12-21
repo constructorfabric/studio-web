@@ -50,14 +50,18 @@ inventory::submit! {
     }
 }
 
-/// The documents this gear keeps as domain objects, each record of their
-/// lists an object (ADR-0066 §8a, `storage.metadata`).
-/// The gear's `storage.metadata` setting, read at init.
-pub(crate) static STORAGE: std::sync::OnceLock<crate::model_metadata::MetadataStorage> =
-    std::sync::OnceLock::new();
+/// The account-management client the explanations are kept through, where
+/// the gear's `storage.metadata` setting says: made at init by the records
+/// port (`studio_kit_ports::records::client_for`).
+pub(crate) static CLIENT: std::sync::OnceLock<
+    std::sync::Arc<dyn account_management_sdk::AccountManagementClient>,
+> = std::sync::OnceLock::new();
 
-pub(crate) static MODEL_KINDS: &[crate::model_metadata::Kind] = {
-    use crate::model_metadata::{Kind, Part};
+/// The documents this gear keeps as domain objects, each record of their
+/// lists an object (ADR-0066 §8a, `storage.metadata`), declared through the
+/// records port so the model declares their types.
+pub(crate) static MODEL_KINDS: &[studio_kit_ports::records::MetadataKind] = {
+    use studio_kit_ports::records::{MetadataKind as Kind, MetadataPart as Part};
     &[Kind {
         type_id: EXPLANATIONS_METADATA_TYPE,
         gear: "studio-product",
@@ -70,6 +74,13 @@ pub(crate) static MODEL_KINDS: &[crate::model_metadata::Kind] = {
         }],
     }]
 };
+
+inventory::submit! {
+    studio_kit_ports::records::ModelKinds {
+        gear: "studio-product",
+        kinds: MODEL_KINDS,
+    }
+}
 
 /// The subject this gear writes as. Fixed, so an audit of account-management
 /// says which gear changed the row.

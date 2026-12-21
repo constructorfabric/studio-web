@@ -83,11 +83,9 @@ fn inventory_entries() -> Vec<serde_json::Value> {
 /// the catalogue's (it holds the product's two) and its gear explanations.
 #[cfg(test)]
 pub(crate) fn declared_types() -> Vec<crate::domain_model::port::TypeNeed> {
-    let mut out = crate::catalog_graph::needs_of("studio-product");
-    out.extend(crate::model_metadata::declared_types(
-        explanations::MODEL_KINDS,
-    ));
-    out
+    // The explanations' kinds are the records port's (`records::ModelKinds`),
+    // which the model reads with every kit's.
+    crate::catalog_graph::needs_of("studio-product")
 }
 mod migrations;
 mod new_gear;
@@ -201,13 +199,19 @@ impl Gear for StudioProductGear {
         // A check of the product, queued rather than waited for over HTTP.
         studio_kit_ports::tasks::register(Arc::new(rest::check_task::ProductCheckTask))?;
         let _ = self.matches.set(matches);
-        let storage = crate::model_metadata::storage_of(ctx);
-        studio_kit_ports::records::note_store(
-            "studio-product",
-            "metadata",
-            &studio_kit_ports::records::store_name(storage),
-        );
-        let _ = explanations::STORAGE.set(storage);
+        // The explanations' client, kept where the gear's `storage.metadata`
+        // setting says (the records port, `records::client_for`, which notes
+        // the store and moves a tenant's documents at start).
+        if let Ok(am) = ctx
+            .client_hub()
+            .get::<dyn account_management_sdk::AccountManagementClient>()
+        {
+            let _ = explanations::CLIENT.set(studio_kit_ports::records::client_for(
+                ctx,
+                am,
+                explanations::MODEL_KINDS,
+            ));
+        }
         let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
         let results = registry
             .register(studio_kit_ports::catalog_graph::gts::product_type_schemas())

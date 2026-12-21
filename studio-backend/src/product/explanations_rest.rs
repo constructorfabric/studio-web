@@ -79,20 +79,10 @@ impl Product {
     /// Where explanations are kept: a 503 in an assembly without
     /// account-management.
     fn explanations(&self) -> ApiResult<Store> {
-        self.hub
-            .get::<dyn account_management_sdk::AccountManagementClient>()
-            .map(|am| {
-                Store::new(crate::model_metadata::wrap(
-                    am,
-                    Arc::clone(&self.hub),
-                    super::super::explanations::STORAGE
-                        .get()
-                        .copied()
-                        .unwrap_or_default(),
-                    super::super::explanations::MODEL_KINDS,
-                ))
-            })
-            .map_err(|_| {
+        super::super::explanations::CLIENT
+            .get()
+            .map(|client| Store::new(Arc::clone(client)))
+            .ok_or_else(|| {
                 CanonicalError::service_unavailable()
                     .with_detail(
                         "gear explanations are not available in this deployment \
