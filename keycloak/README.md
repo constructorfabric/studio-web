@@ -93,8 +93,22 @@ image digest. Back up the Keycloak PostgreSQL database and rehearse restoration
 and migration in an isolated environment. Use the environment's database backup
 procedure. The chart normally uses `RollingUpdate`, so plan a maintenance
 window and use a recreate rollout for a minor upgrade such as 26.7 to 26.8.
-Stop the old Keycloak pods before the new image migrates the schema. A rollback
-after migration uses the old image with a restored pre-upgrade database.
+Stop the old Keycloak pods before the new image migrates the schema.
+
+Studio Delivery's "3. Deploy Infrastructure" does not roll a new Keycloak
+image back on its own: it passes `--rollback-on-failure` only when the last
+deployed revision runs the same Keycloak image (and backend) it deploys
+(`scripts/helm-rollback-is-safe.sh`). A failed Keycloak upgrade leaves the
+release failed with the new image; fix forward, or roll back by hand. A
+hand `helm upgrade` for a Keycloak upgrade takes no `--atomic` and no
+`--rollback-on-failure` either.
+
+A rollback after migration uses the old image with a restored pre-upgrade
+database, in that order: restore the database with the new Keycloak stopped,
+then deploy the old image. The restore discards every change made after the
+backup, such as accounts, sessions, linked identities and realm settings
+created after the rollout. Before restoring, export what must be kept, or
+write down what will have to be redone, and tell the people it affects.
 See the [Keycloak upgrading guide](https://www.keycloak.org/docs/latest/upgrading/index.html#_upgrading)
 and [update compatibility guide](https://www.keycloak.org/server/update-compatibility).
 
@@ -121,9 +135,11 @@ digest and runner or environment.
    page to check the configured Keycloak theme and its assets. Sign in as a
    dedicated local test user and confirm the registered client returns to Studio.
    The [existing Playwright sign-in test](../studio-frontend/e2e/README.md)
-   also checks that the launch provider returns to the portal shell. Run the
-   existing account-linking tests below only against a disposable Keycloak,
-   because they create test realms and users.
+   checks local sign-in only: it signs in with the portal's own form (a
+   password grant) and confirms the shell opens. It opens no provider page and
+   does not cover a provider's callback, so check that by hand as in step 2.
+   Run the existing account-linking tests below only against a disposable
+   Keycloak, because they create test realms and users.
 
 ## Can somebody sign in as somebody else?
 

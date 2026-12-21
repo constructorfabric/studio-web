@@ -214,10 +214,12 @@ that changes the backend image, and recover by upgrading again, as above.
 Keycloak is upgraded by "3. Deploy Infrastructure" only. It upgrades the
 same release `studio`, so a rollback there returns the backend too: it keeps
 `--rollback-on-failure` only when the last deployed revision runs the backend
-it keeps, as Services does (`scripts/helm-rollback-is-safe.sh`). After a
-failed backend upgrade that revision runs the older backend, and both jobs
-then leave a failure to be rolled forward. A Keycloak release that migrates its own database is not
-downgradable either; read its release notes before a Keycloak version bump.
+it keeps and the Keycloak it deploys (`scripts/helm-rollback-is-safe.sh`), as
+Services does. After a failed backend upgrade that revision runs the older
+backend, and after a new Keycloak image it runs the older Keycloak; both jobs
+then leave a failure to be rolled forward. A Keycloak release that migrates
+its own database is not downgradable either; read its release notes before a
+Keycloak version bump, and see keycloak/README.md, "Upgrading Keycloak".
 
 ### Keycloak and the infra-v* image
 
