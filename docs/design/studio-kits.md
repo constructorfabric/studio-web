@@ -1877,11 +1877,11 @@ Moved in wave 3, beside the earlier `costs-mfe`, `reports-mfe` and
 
 A kit with no screen and no gear left in the core moves its manifest alone:
 `gears-project` (the Gears project type, a model and its project creation)
-is `kits/gears-project/kit.json`. Three manifests stay in
-`studio-backend/src/kit_registry/builtin/`: `components` and
-`project-product`, whose gears move out first, and `quotas`, whose gear,
-studio-quotas, is still the core's `src/quotas` (it fills the core's
-admission port, ADR-0085).
+is `kits/gears-project/kit.json`. `components` and `project-product` moved
+theirs with their gears (`kits/components`; `kits/project-product`, §3.30).
+One manifest stays in `studio-backend/src/kit_registry/builtin/`: `quotas`,
+whose gear, studio-quotas, is still the core's `src/quotas` (it fills the
+core's admission port, ADR-0085).
 
 | Package | Whose | Why it has not moved |
 |---|---|---|
