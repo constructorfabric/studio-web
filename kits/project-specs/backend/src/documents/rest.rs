@@ -8357,7 +8357,7 @@ fn announce_review(
         studio_kit_ports::events::StudioEvent::new(
             ctx.subject_tenant_id(),
             event.kind(),
-            "review_request",
+            super::inbox::REVIEW_REQUEST_SUBJECT,
             dto.id.clone(),
             "studio-documents",
         )

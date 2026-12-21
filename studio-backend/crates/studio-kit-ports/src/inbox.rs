@@ -12,6 +12,7 @@
 //!         kind: "deploy",
 //!         gear: "studio-environments",
 //!         order: 10,
+//!         describes: "deploys awaiting approval",
 //!         read: deploys,
 //!     }
 //! }
@@ -48,6 +49,9 @@ pub struct InboxToolSource {
     pub gear: &'static str,
     /// Where its items are listed when nothing else orders them, lowest first.
     pub order: u16,
+    /// What its items are, as the `inbox` tool's description lists the
+    /// kinds: `deploys awaiting approval`.
+    pub describes: &'static str,
     pub read: fn(Api, InboxScope) -> ToolItemsFuture,
 }
 
@@ -96,7 +100,8 @@ pub struct Item {
     /// `kit:<slug>/<source>:<object id>@<fingerprint>` for a kit's item (it
     /// comes back when its object changes).
     pub key: String,
-    /// The source it came from: `review-requests`, `pull-requests`, or a
+    /// The source it came from: a registered [`InboxSource`]'s id
+    /// (`review-requests`, `pull-requests`), or a
     /// kit's, `kit:<slug>/<source id>`.
     pub source: String,
     /// The kit the source is from; `None` for the shell's own sources.
@@ -147,6 +152,13 @@ pub struct InboxSource {
     pub id: &'static str,
     /// The gear that reads it, for readers of the registry.
     pub gear: &'static str,
+    /// What its items are, as the Inbox's MCP tool describes the sources:
+    /// `review requests waiting for your verdict`.
+    pub describes: &'static str,
+    /// The subject type whose published events move what it says waits on
+    /// a person (`studio_events`): the Inbox reads again after one instead
+    /// of waiting out the time its facts are kept. `None`: it waits.
+    pub moves_on: Option<&'static str>,
     /// Where its items stand among the sources' (every workspace's of one
     /// source before the next source's), lowest first.
     pub order: u16,
@@ -161,3 +173,8 @@ pub struct InboxSource {
 }
 
 inventory::collect!(InboxSource);
+
+/// Every registered source, as submitted (the core orders and filters them).
+pub fn sources() -> impl Iterator<Item = &'static InboxSource> {
+    inventory::iter::<InboxSource>.into_iter()
+}

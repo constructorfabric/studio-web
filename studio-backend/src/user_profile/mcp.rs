@@ -39,22 +39,76 @@ inventory::submit! {
         kind: "run",
         gear: "studio-user",
         order: 40,
+        describes: "your background work that failed in the last 7 days, an undelivered \
+            notification among it",
         read: runs,
     }
+}
+
+/// What the registered sources' items are, `"<what> (`<id>`)"`, lowest
+/// `order` first: the kits' words, so the core names no kit's source.
+fn listed(mut sources: Vec<(u16, &'static str, &'static str)>) -> String {
+    sources.sort_by_key(|(order, id, _)| (*order, *id));
+    sources
+        .into_iter()
+        .map(|(_, id, what)| format!("{what} (`{id}`)"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// The `inbox` tool's description, with the kinds of item registered in
+/// this build (`InboxToolSource`).
+fn inbox_description() -> &'static str {
+    static TEXT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        let kinds = listed(
+            studio_kit_ports::inbox::tool_sources()
+                .map(|s| (s.order, s.kind, s.describes))
+                .collect(),
+        );
+        Box::leak(
+            format!(
+                "Everything that waits for you in one organization, as the portal's Inbox \
+                 lists it: {kinds}. Each item has a `key`, a `title`, its `project_id` when it \
+                 has one, and `act`: the tool to call to act on it and its arguments. Items \
+                 you marked done or snoozed (`inbox_mark`) are left out unless \
+                 `include_hidden`; `errors` names a source that could not be read."
+            )
+            .into_boxed_str(),
+        )
+    })
+}
+
+/// The `me_inbox` tool's description, with the sources registered in this
+/// build (`InboxSource`).
+fn me_inbox_description() -> &'static str {
+    static TEXT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        let sources = listed(
+            studio_kit_ports::inbox::sources()
+                .map(|s| (s.order, s.id, s.describes))
+                .collect(),
+        );
+        Box::leak(
+            format!(
+                "Your Inbox as the server composes it (`GET /studio-user/v1/me/inbox`, \
+                 ADR-0068 §6), across every workspace of your organizations, overdue first: \
+                 {sources}; and what the installed kits' own sources say waits on you, each \
+                 of those with its `kit`. Each item names its `source` and carries the \
+                 source's record; `unread` names a source that could not be read. `view: \
+                 hidden` lists what you marked done or snoozed instead. `inbox` lists more \
+                 kinds of item for one organization."
+            )
+            .into_boxed_str(),
+        )
+    })
 }
 
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "inbox",
-            description: "Everything that waits for you in one organization, as the portal's \
-                Inbox lists it: deploys awaiting approval (`deploy`), reviews somebody asked of \
-                you (`review`), open pull requests whose next move is yours (`pull`), and your \
-                background work that failed in the last 7 days, an undelivered notification \
-                among it (`run`). Each item has a `key`, a `title`, its `project_id` when it has \
-                one, and `act`: the tool to call to act on it and its arguments. Items you \
-                marked done or snoozed (`inbox_mark`) are left out unless `include_hidden`; \
-                `errors` names a source that could not be read.",
+            description: inbox_description(),
             input_schema: || {
                 object(
                     json!({
@@ -72,14 +126,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "me_inbox",
-            description: "Your Inbox as the server composes it (`GET /studio-user/v1/me/inbox`, \
-                ADR-0068 §6), across every workspace of your organizations, overdue first: \
-                review requests waiting for your verdict, pull requests whose next step is \
-                yours, and what the installed kits' sources say waits on you (a project waiting \
-                in its phase, from Project lifecycle), each of those with its `kit`. Each item \
-                names its `source` and carries the source's record; `unread` \
-                names a source that could not be read. `view: hidden` lists what you marked \
-                done or snoozed instead. `inbox` lists more kinds of item for one organization.",
+            description: me_inbox_description(),
             input_schema: || {
                 object(
                     json!({
@@ -298,6 +345,31 @@ mod tests {
 
     fn at(s: &str) -> OffsetDateTime {
         OffsetDateTime::parse(s, &Rfc3339).unwrap()
+    }
+
+    /// The tools say what waits as the registered sources say it, each by
+    /// its id: the core names no kit's source.
+    #[test]
+    fn the_inbox_tools_describe_the_registered_sources() {
+        let tools = tools();
+        let described = |name: &str| {
+            tools
+                .iter()
+                .find(|t| t.name == name)
+                .map(|t| t.description)
+                .unwrap()
+        };
+        let inbox = described("inbox");
+        for s in studio_kit_ports::inbox::tool_sources() {
+            let said = format!("{} (`{}`)", s.describes, s.kind);
+            assert!(inbox.contains(&said), "{said} is not in: {inbox}");
+        }
+        assert!(inbox.contains("(`run`)"), "the shell's own kind: {inbox}");
+        let me_inbox = described("me_inbox");
+        for s in studio_kit_ports::inbox::sources() {
+            let said = format!("{} (`{}`)", s.describes, s.id);
+            assert!(me_inbox.contains(&said), "{said} is not in: {me_inbox}");
+        }
     }
 
     #[test]

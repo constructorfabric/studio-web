@@ -47,10 +47,6 @@ pub struct RunQuery {
     pub limit: u64,
 }
 
-/// Task types that run on a partition of their own — long, and about a whole
-/// tenant rather than one thing in it (see [`TaskService::partition_for`]).
-const SOLO_TASK_TYPES: &[&str] = &["catalog.sync"];
-
 pub struct TaskService {
     db: Db,
     outbox: Arc<Outbox>,
@@ -70,8 +66,8 @@ impl TaskService {
             hash ^= u64::from(*byte);
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
-        // Partition 0 is kept for `SOLO_TASK_TYPES`; every other key spreads
-        // over the rest.
+        // Partition 0 is kept for the solo task types
+        // (`TaskHandler::solo`); every other key spreads over the rest.
         1 + u32::try_from(hash % u64::from(PARTITIONS - 1)).unwrap_or(0)
     }
 
@@ -79,13 +75,15 @@ impl TaskService {
     ///
     /// A partition runs one thing at a time, so two unrelated keys that hash
     /// together wait for each other. For most work that costs seconds. For a
-    /// component catalog sync it cost a project's repository sync minutes: on
-    /// studio-dev `catalog` and `…:constructorfabric/studio-web` both landed on
+    /// component catalog sync it cost a project's repository sync minutes:
+    /// `catalog` and `…:constructorfabric/studio-web` both landed on
     /// partition 0, and a Re-sync sat `queued` for as long as the catalog read
     /// gears-rust. The long, tenant-wide task types get a partition of their
-    /// own, so they can hold up nothing but themselves.
+    /// own, so they can hold up nothing but themselves. Which types those are
+    /// is their handlers' word ([`registry::TaskHandler::solo`]): the core
+    /// names no kit's task type.
     fn partition_for(task_type: &str, key: &str) -> u32 {
-        if SOLO_TASK_TYPES.contains(&task_type) {
+        if registry::handler(task_type).is_some_and(|h| h.solo()) {
             0
         } else {
             Self::partition_of(key)
@@ -564,17 +562,36 @@ mod tests {
         assert!(!seen.contains(&0));
     }
 
-    /// The collision that held a Re-sync behind a catalog sync on studio-dev:
-    /// both keys hashed to partition 0. A catalog sync now has partition 0 to
-    /// itself, and nothing else can land there.
+    /// A long, tenant-wide task type, as a kit registers one.
+    struct Solo;
+
+    #[async_trait::async_trait]
+    impl registry::TaskHandler for Solo {
+        fn task_type(&self) -> &'static str {
+            "test.solo-sweep"
+        }
+        async fn run(&self, _ctx: &registry::TaskContext) -> registry::TaskOutcome {
+            registry::TaskOutcome::done("swept")
+        }
+        fn solo(&self) -> bool {
+            true
+        }
+    }
+
+    /// The collision that held a Re-sync behind a catalog sync: both keys
+    /// hashed to partition 0. A solo type (its handler says so) now has
+    /// partition 0 to itself, and nothing else can land there.
     #[test]
-    fn a_catalog_sync_never_shares_a_partition_with_other_work() {
-        let catalog = TaskService::partition_for("catalog.sync", "catalog");
-        assert_eq!(catalog, 0);
-        let studio_web = "github:studio-connection-ddff5557-2231-4b27-bbf5-312805d5934e:\
+    fn a_solo_task_type_never_shares_a_partition_with_other_work() {
+        registry::register(std::sync::Arc::new(Solo)).unwrap();
+        let solo = TaskService::partition_for("test.solo-sweep", "catalog");
+        assert_eq!(solo, 0);
+        let repository = "github:studio-connection-ddff5557-2231-4b27-bbf5-312805d5934e:\
                           349c7f25-2566-42eb-87a2-4b490bbbaab6:constructorfabric/studio-web";
-        for key in ["catalog", studio_web, "connection-42"] {
-            assert_ne!(TaskService::partition_for("artifact.ingest", key), catalog);
+        for key in ["catalog", repository, "connection-42"] {
+            assert_ne!(TaskService::partition_for("artifact.ingest", key), solo);
+            // A type nothing registered is never solo.
+            assert_ne!(TaskService::partition_for("test.unregistered", key), solo);
         }
     }
 }

@@ -67,6 +67,13 @@ impl TaskHandler for CatalogSyncTask {
         // (`CatalogService::reach`).
         super::service::as_run(ctx.reach.clone(), self.run_as(ctx)).await
     }
+
+    /// A sync reads every source of a whole organization (or the platform's)
+    /// for minutes: on a partition of its own it holds up nothing but other
+    /// syncs, never a project's repository sync.
+    fn solo(&self) -> bool {
+        true
+    }
 }
 
 impl CatalogSyncTask {
@@ -283,6 +290,18 @@ mod tests {
     use super::*;
     use crate::components_catalog::service::RepoSource;
     use uuid::Uuid;
+
+    /// A sync runs on the queue's partition kept for long, tenant-wide work:
+    /// the handler says so, the core names no task type.
+    #[test]
+    fn a_sync_is_solo_on_the_queue() {
+        let service = CatalogService::new(
+            Arc::new(studio_kit_ports::catalog_graph::MemorySink::default()),
+            "k".to_string(),
+            None,
+        );
+        assert!(CatalogSyncTask::new(Arc::new(service)).solo());
+    }
 
     #[test]
     fn a_payload_round_trips_through_the_queue() {

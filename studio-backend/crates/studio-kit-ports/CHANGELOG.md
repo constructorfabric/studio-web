@@ -183,8 +183,14 @@ the new field:
 - `connectors::DriverSlot` gains `source_host`: the driver is a Git host's,
   which the core's repository reads look up beside its own.
   `connectors::source_host_slots` (new) lists those slots.
+- `inbox::InboxSource` gains `describes` (what its items are, for the MCP
+  tools' descriptions) and `moves_on` (the subject type whose events make
+  the Inbox read again); `inbox::InboxToolSource` gains `describes`.
+  `inbox::sources` (new) lists the registered sources.
 - `org::CiKit` gains `build_on`, where a project's build starts while that
   CI is in force; `org::ci_kits` (new) lists the registered CIs.
+- `tasks::TaskHandler::solo` (provided: `false`): a long, tenant-wide task
+  type runs on the queue's partition kept for such work.
 
 Ports for the last three kit gears still in the core (studio-documents,
 studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all

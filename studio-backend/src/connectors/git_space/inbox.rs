@@ -18,6 +18,7 @@ inventory::submit! {
         kind: "git-space",
         gear: "studio-connector",
         order: 40,
+        describes: "Git space requests waiting on a platform administrator",
         read: tool_items,
     }
 }

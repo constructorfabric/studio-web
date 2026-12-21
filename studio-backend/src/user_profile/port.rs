@@ -4,24 +4,27 @@
 //! Two registrations, one per reader:
 //!
 //! - [`InboxSource`] — a source of `GET /studio-user/v1/me/inbox` a kit's
-//!   gear reads itself, per workspace, as the person (`review-requests`,
-//!   `pull-requests`). Its kit lists it in its `kit.json` as a `studio`
-//!   source with the same id; the Inbox reads it only while that kit applies
-//!   to the organization.
-//! - [`InboxToolSource`] — a kind of item of the MCP `inbox` tool (`deploy`,
-//!   `review`, `pull`), with the tool to call to act on it.
+//!   gear reads itself, per workspace, as the person. It says its id, what
+//!   its items are and the events that move it (`moves_on`), so the core
+//!   names no kit's source. Its kit lists it in its `kit.json` as a
+//!   `studio` source with the same id; the Inbox reads it only while that
+//!   kit applies to the organization.
+//! - [`InboxToolSource`] — a kind of item of the MCP `inbox` tool, with what
+//!   its items are and the tool to call to act on it.
 //!
 //! A kit's gear submits either in its own module:
 //!
 //! ```ignore
 //! inventory::submit! {
 //!     studio_kit_ports::inbox::InboxSource {
-//!         id: "review-requests",
-//!         gear: "studio-documents",
+//!         id: "approvals",
+//!         gear: "studio-acme",
+//!         describes: "approvals waiting for your answer",
+//!         moves_on: Some("approval"),
 //!         order: 10,
 //!         first_at_equal_due: true,
-//!         read: read_reviews,
-//!         items: review_items,
+//!         read: read_approvals,
+//!         items: approval_items,
 //!     }
 //! }
 //! ```
@@ -32,8 +35,8 @@
 pub use crate::mcp::sdk::Api;
 
 /// A source of the Inbox a kit's gear reads itself, and what it reads: the
-/// ports' (`studio_kit_ports::inbox`), where the Project Git kit's crate
-/// submits its `pull-requests` (#1201).
+/// ports' (`studio_kit_ports::inbox`), where a kit's crate submits its own
+/// (#1201).
 pub use studio_kit_ports::inbox::{InboxSource, WorkspaceRows};
 
 /// Every registered source, lowest `order` first, then by id.
@@ -46,6 +49,13 @@ pub fn sources() -> Vec<&'static InboxSource> {
     out
 }
 
+/// The subject types whose events move a registered source, each once.
+pub fn moved_on() -> std::collections::BTreeSet<&'static str> {
+    studio_kit_ports::inbox::sources()
+        .filter_map(|s| s.moves_on)
+        .collect()
+}
+
 /// Whether an item of `source` comes first at an equal due date.
 pub fn first_at_equal_due(source: &str) -> bool {
     inventory::iter::<InboxSource>
@@ -55,7 +65,7 @@ pub fn first_at_equal_due(source: &str) -> bool {
 
 /// The MCP `inbox` tool's kinds of item, their scope and the helpers a kind
 /// reads with: the ports' (`studio_kit_ports::inbox`), where a kit's crate
-/// submits its own (the delivery kit's `deploy`, #1201).
+/// submits its own (#1201).
 pub use studio_kit_ports::inbox::{
     InboxScope, InboxToolSource, ToolItemsFuture, list_or_none, text,
 };

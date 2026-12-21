@@ -353,6 +353,15 @@ pub trait TaskHandler: Send + Sync + 'static {
         DEFAULT_MAX_ATTEMPTS
     }
 
+    /// Whether its runs take a queue partition of their own instead of the
+    /// one their key hashes to: work that is long and about a whole tenant
+    /// rather than one thing in it (a component catalog sync), so that it
+    /// holds up nothing but itself. A partition runs one thing at a time;
+    /// every solo type shares the one partition kept for them.
+    fn solo(&self) -> bool {
+        false
+    }
+
     /// The queue ended a run of this type without this handler saying how
     /// it ended (see [`EndedByQueue`]). A handler that keeps a record of its
     /// own work elsewhere -- a build's record that says `running` -- closes

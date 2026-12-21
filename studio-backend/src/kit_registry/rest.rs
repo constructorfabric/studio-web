@@ -2548,9 +2548,9 @@ pub struct KitInboxSourceQueryDto {
     pub label: String,
     /// `query`: `query` is run over the kit's objects. `endpoint`: `path` is
     /// called, and answers `{items: [{id, title?, …}]}` for the caller.
-    /// `studio`: one of the sources studio-user's Inbox reads itself
-    /// (`review-requests`, `pull-requests`), on while its kit is installed
-    /// for the whole organization.
+    /// `studio`: one of the sources studio-user's Inbox reads itself, a
+    /// kit's gear registers by its id, on while its kit is installed for the
+    /// whole organization.
     pub kind: String,
     /// For a `query` source, the body `POST /studio-domain-model/v1/query`
     /// takes; the string `"$me"` in it is the person whose Inbox is read.

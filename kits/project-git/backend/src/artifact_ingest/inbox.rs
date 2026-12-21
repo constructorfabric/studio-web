@@ -27,6 +27,9 @@ inventory::submit! {
     InboxSource {
         id: PULL_REQUESTS,
         gear: "studio-artifact-ingest",
+        describes: "pull requests whose next step is yours",
+        // Read again only when its facts' time is out.
+        moves_on: None,
         order: 20,
         first_at_equal_due: false,
         read: read_pulls,
@@ -39,6 +42,7 @@ inventory::submit! {
         kind: "pull",
         gear: "studio-artifact-ingest",
         order: 30,
+        describes: "open pull requests whose next move is yours",
         read: pulls,
     }
 }

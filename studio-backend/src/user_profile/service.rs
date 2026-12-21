@@ -445,9 +445,10 @@ const INBOX_TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The Inbox's facts (every source of every workspace, before the person's
 /// marks), kept [`INBOX_TTL`] per `(person, organization)` and computed once
-/// for callers that ask together. A review request published since — this
-/// process saw it (`studio_events::published`) — makes the next caller read
-/// again; other sources wait out the TTL.
+/// for callers that ask together. An event a source moves on
+/// ([`super::port::InboxSource::moves_on`]) published since — this process
+/// saw it (`studio_events::published`) — makes the next caller read again;
+/// other sources wait out the TTL.
 pub struct InboxReads(crate::ttl_cache::TtlCache<(String, Uuid), Arc<super::inbox::Read>>);
 
 impl Default for InboxReads {
@@ -457,15 +458,16 @@ impl Default for InboxReads {
 }
 
 impl InboxReads {
-    /// The subject type whose events move what waits on a person.
-    const MOVED_BY: &'static str = "review_request";
-
     pub async fn get<F, Fut>(&self, key: (String, Uuid), read: F) -> Arc<super::inbox::Read>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Arc<super::inbox::Read>>,
     {
-        let epoch = crate::studio_events::published(Self::MOVED_BY);
+        // Every count only grows, so their sum moves whenever one does.
+        let epoch = super::port::moved_on()
+            .into_iter()
+            .map(crate::studio_events::published)
+            .fold(0u64, u64::wrapping_add);
         self.0.get_or_compute(key, epoch, read, |_| true).await
     }
 }

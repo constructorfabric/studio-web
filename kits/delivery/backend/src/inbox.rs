@@ -12,6 +12,7 @@ inventory::submit! {
         kind: "deploy",
         gear: "studio-environments",
         order: 10,
+        describes: "deploys awaiting approval",
         read: deploys,
     }
 }

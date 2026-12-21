@@ -15,10 +15,17 @@ pub const REVIEW_REQUESTS: &str = "review-requests";
 
 const ROUTE: &str = "/studio-documents/v1/review-requests";
 
+/// The subject type of the events a review request publishes
+/// (`studio_events`), which move the source.
+pub const REVIEW_REQUEST_SUBJECT: &str = "review_request";
+
 inventory::submit! {
     InboxSource {
         id: REVIEW_REQUESTS,
         gear: "studio-documents",
+        describes: "review requests waiting for your verdict",
+        // A review asked or answered moves what waits on its reviewers.
+        moves_on: Some(REVIEW_REQUEST_SUBJECT),
         order: 10,
         first_at_equal_due: true,
         read: read_reviews,
@@ -31,6 +38,7 @@ inventory::submit! {
         kind: "review",
         gear: "studio-documents",
         order: 20,
+        describes: "reviews somebody asked of you",
         read: reviews,
     }
 }
