@@ -604,6 +604,7 @@ describe('generated MFE manifest', () => {
         // ADR-0072): after Releases; shown only where that opt-in kit is
         // installed.
         'Gear match',
+        'Pull requests',
         'Activity',
         'Timeline',
         // The project's team (team-mfe): the shell's since ADR-0071 step 6,

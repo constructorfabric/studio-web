@@ -181,8 +181,12 @@ const DocumentName: React.FC<{ doc: ActivityDocument; fallback: string }> = ({ d
       {title && <span className={styles.docTitle}>{title}</span>}
     </>
   );
-  return doc.url ? (
-    <a className={styles.docLink} href={doc.url} target="_blank" rel="noreferrer noopener" title={title || number} data-activity-document={doc.id}>
+  const place = window.location.search.split('&')[0].replace(/;section=[^;]*/, '');
+  const url = doc.kind === 'pull_request' && doc.repo && doc.number && place.includes(';project=')
+    ? `${place};section=pull-requests&repo=${encodeURIComponent(doc.repo)}&number=${doc.number}`
+    : doc.url;
+  return url ? (
+    <a className={styles.docLink} href={url} target="_blank" rel="noreferrer noopener" title={title || number} data-activity-document={doc.id}>
       {text}
     </a>
   ) : (

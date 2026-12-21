@@ -24,6 +24,13 @@
       "label": "Artifacts",
       "route": "/projects/artifacts",
       "mfe": "activity-mfe"
+    },
+    {
+      "kind": "tab",
+      "level": "project",
+      "label": "Pull requests",
+      "route": "/projects/pull-requests",
+      "mfe": "pull-requests-mfe"
     }
   ],
   "model": {
@@ -790,8 +797,18 @@
   ],
   "permissions": {
     "reads": [
-      "GET /studio-artifact-ingest/v1/activity"
+      "GET /studio-artifact-ingest/v1/activity",
+      "GET /studio-connector/v1/pull-requests/list",
+      "GET /studio-connector/v1/pull-requests/get",
+      "GET /studio-connector/v1/pull-requests/diff",
+      "GET /studio-connector/v1/pull-requests/policy"
     ],
-    "writes": []
+    "writes": [
+      "POST /studio-connector/v1/pull-requests/review",
+      "POST /studio-connector/v1/pull-requests/comment",
+      "POST /studio-connector/v1/pull-requests/merge",
+      "POST /studio-connector/v1/pull-requests/policy-set",
+      "POST /studio-connector/v1/sources/{source}/pull-requests"
+    ]
   }
 }

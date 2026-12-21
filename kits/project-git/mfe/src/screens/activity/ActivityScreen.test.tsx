@@ -100,6 +100,21 @@ describe('Project › Activity', () => {
     await waitFor(() => expect(screen.queryByText('README.md')).toBeNull());
   });
 
+  it('links to review in the current project', async () => {
+    const original = window.location.href;
+    try {
+      window.history.replaceState(null, '', '/?screen=projects;org=o1;workspace=w1;project=p1;section=activity');
+      service.activity = feed([onPr('c1', 'reviewer')], [pr]);
+      render(<ActivityScreen projectId="p1" t={t} language="en" />);
+      const title = await screen.findByText('Add the parser');
+      expect(title.closest('a')?.getAttribute('href')).toBe(
+        '?screen=projects;org=o1;workspace=w1;project=p1;section=pull-requests&repo=g%2Fapp&number=7'
+      );
+    } finally {
+      window.history.replaceState(null, '', original);
+    }
+  });
+
   it('folds a day of checks into one row that opens to its documents in place, under that row', async () => {
     service.activity = feed([check('a'), check('b'), check('c')]);
     render(<ActivityScreen projectId="p1" t={t} language="en" />);

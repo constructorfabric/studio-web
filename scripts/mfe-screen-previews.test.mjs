@@ -28,6 +28,12 @@ test('the screens a manifest places, in the shell order, without overlays or hid
   );
 });
 
+test('the pull request preview carries a check and a safe policy', () => {
+  const [, data] = answer('GET', '/cf/studio-connector/v1/pull-requests/list?page=1');
+  assert.equal(data.result.items[0].checks[0].state, 'success');
+  assert.equal(data.merge_through_studio, false);
+});
+
 test('a template or a fixture is not a micro-frontend of the product', () => {
   assert.equal(screensOf('_blank-mfe', { extensions: [] }, null), null);
 });
