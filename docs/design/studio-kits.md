@@ -2691,6 +2691,98 @@ kit's `mfe/` (§3.24).
   `project_product_kit::product::EXPLANATIONS_METADATA_TYPE`, and the role
   ladder through `EXPLAIN_PRIVILEGE`.
 
+### 3.31 The core names no kit
+
+With any kit switched off, the core works and its tests pass (ADR-0068,
+ADR-0079). The baseline of where the core still names a kit, taken on
+2026-12-21, the classes and the owner's decisions are in
+[core-names-no-kit](core-names-no-kit.md). Three checks keep that list
+from growing until the waves below empty it.
+
+- **The ratchets.** They read the kits' names from the kits themselves:
+  every `kit.json` (slug, gears, routes, MCP tools, inbox sources,
+  screens), every kit MFE's `mfe.json`, and the kit crates (crate name,
+  `#[toolkit::gear]` names, `ApiDomain`, task types, privileges, driver
+  instance ids). A kit added later is looked for without editing a list.
+  A name is matched inside strings in the form that cannot be an
+  ordinary word: `/studio-<x>/`, `<slug>_kit`, `cf.studio.<kit>.`, a
+  quoted slug, a route. The backend's ratchet reads the core's production
+  code and, separately, its tests
+  (`studio-backend/src/assembly/core_kit_tests.rs`); the frontend's reads
+  the shell, the core MFEs, `mfe-shared`, `src-app/kits` and
+  `studio-frontend/scripts`
+  (`studio-frontend/src-app/app/shellNamesNoKit.test.ts`).
+- **Allowlists that only shrink.** Each ratchet counts its hits per file
+  and name, and holds them to an allowlist seeded with the day's hits:
+  `core_kit_allowlist.txt` (backend production),
+  `core_kit_allowlist_tests.txt` (backend tests),
+  `shellNamesNoKit.allowlist.txt` (frontend). A new hit fails, and so does
+  a stale line. Class C lines (an edition's kit set, a retired alias, a
+  migration marker) carry their reason. Seeded on 2026-12-21:
+
+  | allowlist | lines | hits |
+  |---|---|---|
+  | backend, production | 82 | 149 |
+  | backend, tests | 742 | 1665 |
+  | frontend | 116 | 161 |
+
+  After a rebase that only moved lines, rewrite the lists from the code;
+  each line keeps its reason:
+
+  ```sh
+  # studio-backend/
+  UPDATE_KIT_ALLOWLIST=1 cargo test --features theia-bridge,github-mirror --lib assembly::core_kit
+  # studio-frontend/
+  UPDATE_KIT_ALLOWLIST=1 npx vitest run --config src-app/vitest.config.ts app/shellNamesNoKit.test.ts
+  ```
+
+- **The proof jobs.** `scripts/core-boot-proof.mjs`, a step of
+  `test-backend` that is not blocking yet, boots the smoke step's binary on
+  the Postgres profile with `STUDIO_EDITION=studio STUDIO_KITS_ENABLED=none`
+  and checks that no kit gear starts, that MCP lists only core tools, that
+  the core's routes answer and that the log has no error. It prints each
+  failed check. On 2026-12-21 the core boots and its routes answer with
+  no kit tool listed; the proof fails, as expected, on a kit gear that
+  does not say it stands down and on an error in the log. The compile
+  proof (the core library with no `-kit` crate in its tree) and the
+  frontend proof (a build without `kits/*/mfe`) come with waves 5 and 6.
+
+The waves, in short (the details are in
+[core-names-no-kit §3](core-names-no-kit.md#3-the-waves)):
+
+0. The ratchets and the boot proof, not blocking.
+1. The backend's small B items: `registered_gears`, the Gitea driver slot
+   as a source host, solo task types, the inbox registration, the
+   session-env port, the assembly-service contract, the Theia wording.
+2. Moves: the quotas gear with an admission port; the IDE runtimes and
+   their features into the ide kit; the Research driver into the
+   constructor-research kit, which registers the connection driver and
+   which delivery reads through a port.
+3. Ports, as the owner decided them:
+   - path steps, signals, stages and the rollup columns (`spec_finding`,
+     `open_findings`, `phase`) are contributed by the kits through
+     `StatusContributor` and `ProjectKitParts`; the core only assembles
+     them;
+   - repository sync (artifact ingest behind Sources, Search, People and
+     Inbox) and the GitHub mirror gear with its PDP rule belong to the
+     project-git kit; the core offers neutral ports (work signals, a
+     search provider, inbox rows), and without the kit Sources lists the
+     sources with no activity;
+   - `catalog_graph` keeps a neutral held-records store in the core; the
+     component, snapshot and preview vocabulary goes into a shared
+     `catalog-graph` crate that components and product link; the old v1→v2
+     ids stay readable;
+   - privileges declared by kits; the official shelf as data; CI options
+     such as `gitea-actions` registered by kits (ADR-0090); the metrics
+     field `insight` renamed to `repository_metrics`, the old name kept as
+     an alias.
+4. The core's tests on fake-kit fixtures; kit tests into the kit crates.
+5. A Cargo workspace, a core library with no kit dependency, an assembly
+   crate that links the kits; per-kit config and chart fragments.
+6. The frontend: `src-app/kits` and the kits' code in `mfe-shared` move
+   out; slots; labels and stages from `kit.json`.
+7. The proof jobs block; the allowlists go.
+
 ## 4. Additional context
 
 [`docs/inbox/kit-registry-prototype.md`](../inbox/kit-registry-prototype.md) is the
