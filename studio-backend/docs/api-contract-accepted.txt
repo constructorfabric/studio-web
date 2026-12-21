@@ -1473,6 +1473,8 @@ request	PUT /studio-environments/v1/project-environments/{}	research_hardware	St
 request	PUT /studio-environments/v1/project-environments/{}	research_project	String	optional
 request	PUT /studio-environments/v1/project-environments/{}	strictness	String	optional
 request	PUT /studio-kits/v1/base-kits/{}	version	String	optional
+request	PUT /studio-kits/v1/kit-runtime/objects	payload	Value	required
+request	PUT /studio-kits/v1/kit-runtime/project-object	payload	Value	required
 request	PUT /studio-kits/v1/mna/findings/{}	evidence	String	optional
 request	PUT /studio-kits/v1/mna/findings/{}	origin	String	optional
 request	PUT /studio-kits/v1/mna/findings/{}	severity	String	required
@@ -5772,6 +5774,20 @@ response	GET /studio-kits/v1/kit-gears	instances.routable	bool	always
 response	GET /studio-kits/v1/kit-gears	instances.version	String	optional
 response	GET /studio-kits/v1/kit-gears	platform_namespaces	Vec<String>	always
 response	GET /studio-kits/v1/kit-gears	total	u32	always
+response	GET /studio-kits/v1/kit-runtime/objects	items	Vec<{}>	always
+response	GET /studio-kits/v1/kit-runtime/objects	items.instance_id	String	always
+response	GET /studio-kits/v1/kit-runtime/objects	items.payload	Value	always
+response	GET /studio-kits/v1/kit-runtime/objects	total	u32	always
+response	GET /studio-kits/v1/kit-runtime/project-object	payload	Value	optional
+response	GET /studio-kits/v1/kit-runtime/projects	applies	bool	always
+response	GET /studio-kits/v1/kit-runtime/projects	items	Vec<Value>	always
+response	GET /studio-kits/v1/kit-runtime/projects	total	u32	always
+response	GET /studio-kits/v1/kit-runtime/reach	subject_id	String	always
+response	GET /studio-kits/v1/kit-runtime/reach	tenant_id	String	always
+response	GET /studio-kits/v1/kit-runtime/scope	applies	bool	always
+response	GET /studio-kits/v1/kit-runtime/scope	kit	String	always
+response	GET /studio-kits/v1/kit-runtime/scope	organization_id	String	optional
+response	GET /studio-kits/v1/kit-runtime/scope	project_id	String	always
 response	GET /studio-kits/v1/mfe-manifests	items	Vec<{}>	always
 response	GET /studio-kits/v1/mfe-manifests	items.base_path	String	always
 response	GET /studio-kits/v1/mfe-manifests	items.config	Value	optional
@@ -12259,6 +12275,7 @@ route	DELETE /studio-environments/v1/previews/{}
 route	DELETE /studio-environments/v1/project-environments/{}
 route	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{}
 route	DELETE /studio-kits/v1/base-kits/{}
+route	DELETE /studio-kits/v1/kit-runtime/objects
 route	DELETE /studio-kits/v1/mna/findings/{}
 route	DELETE /studio-kits/v1/mna/open-questions/{}
 route	DELETE /studio-kits/v1/mna/risks/{}
@@ -12462,6 +12479,11 @@ route	GET /studio-kits/v1/edition
 route	GET /studio-kits/v1/inbox-sources
 route	GET /studio-kits/v1/installed-kits
 route	GET /studio-kits/v1/kit-gears
+route	GET /studio-kits/v1/kit-runtime/objects
+route	GET /studio-kits/v1/kit-runtime/project-object
+route	GET /studio-kits/v1/kit-runtime/projects
+route	GET /studio-kits/v1/kit-runtime/reach
+route	GET /studio-kits/v1/kit-runtime/scope
 route	GET /studio-kits/v1/kits/{}/{}/mfe/{}/{}/{}
 route	GET /studio-kits/v1/mfe-manifests
 route	GET /studio-kits/v1/mna/deal
@@ -12850,6 +12872,8 @@ route	PUT /studio-environments/v1/open-clusters
 route	PUT /studio-environments/v1/project-build
 route	PUT /studio-environments/v1/project-environments/{}
 route	PUT /studio-kits/v1/base-kits/{}
+route	PUT /studio-kits/v1/kit-runtime/objects
+route	PUT /studio-kits/v1/kit-runtime/project-object
 route	PUT /studio-kits/v1/mna/findings/{}
 route	PUT /studio-kits/v1/mna/open-questions/{}
 route	PUT /studio-kits/v1/mna/risks/{}

@@ -372,11 +372,19 @@ sequenceDiagram
   pilot and Constructor's kits this is accepted as trust in the publisher. A
   **kit egress check** in Studio closes it before any other publisher: every
   call from a kit gear carries its platform-plane identity (its SA token, in
-  the header the toolkit uses for it, `x-toolkit-internal-token`; the gear's
-  HTTP client is set to send it on tenant calls too); a middleware on
-  Studio's own routes maps that identity to the kit and refuses any route the
-  kit's `permissions` do not list. The same check is what wasm host
-  functions will go through (§8).
+  Studio's header `x-studio-kit-gear-token`, which the ports crate's remote
+  client sends on every call); a middleware on Studio's own routes maps that
+  identity to the kit and refuses any route the kit's `permissions` do not
+  list. The same check is what wasm host functions will go through (§8).
+  *Not the toolkit's header:* `x-toolkit-internal-token` beside a bearer is
+  refused by api-gateway 0.7.7 and the toolkit's HTTP middleware 0.3.9
+  (`MIXED_CREDENTIALS`, one plane per request), and a tenant call needs the
+  person's token (ADR-0077 Amendment 4).
+- **Proofs out of process.** The kit-runtime port's remote side
+  (`studio_kit_ports::remote`) makes a `Reached` only from Studio's answer
+  that the caller reaches the tenant, and every call it makes sends ids and
+  the caller's token, which Studio's routes check again
+  (`/studio-kits/v1/kit-runtime/…`; ADR-0077 Amendment 4).
 - **No background identity.** The gear can only act as a caller. Scheduled
   work for a kit gear goes through studio-tasks, which calls the gear's route
   as the service identity Studio already uses per organization; the gear does

@@ -317,6 +317,21 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-kits/v1/kit-runtime/objects",
+      "operation_id": "studio_kits.delete_kit_runtime_object",
+      "tag": "StudioKits",
+      "summary": "Delete a kit's object in a project (a kit gear out of process)",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-kits/v1/mna/findings/{finding_id}",
       "operation_id": "studio_kits.delete_mna_finding",
       "tag": "StudioKits",
@@ -3579,6 +3594,96 @@
       "errors": [
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/objects",
+      "operation_id": "studio_kits.list_kit_runtime_objects",
+      "tag": "StudioKits",
+      "summary": "A kit's objects of one type in a project (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeObjectListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/project-object",
+      "operation_id": "studio_kits.get_kit_runtime_project_object",
+      "tag": "StudioKits",
+      "summary": "A project's own object, as a kit gear out of process reads it",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeObjectDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/projects",
+      "operation_id": "studio_kits.list_kit_runtime_projects",
+      "tag": "StudioKits",
+      "summary": "An organization's projects by a kit's field (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeProjectListDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/reach",
+      "operation_id": "studio_kits.resolve_kit_runtime_reach",
+      "tag": "StudioKits",
+      "summary": "Whether the caller reaches a tenant (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeReachDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/kit-runtime/scope",
+      "operation_id": "studio_kits.get_kit_runtime_scope",
+      "tag": "StudioKits",
+      "summary": "Where a kit applies to a project (a kit gear out of process)",
+      "authenticated": true,
+      "responses": [
+        "KitRuntimeScopeDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },
@@ -10119,6 +10224,38 @@
       "responses": [
         "InstalledKitDto"
       ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/kit-runtime/objects",
+      "operation_id": "studio_kits.upsert_kit_runtime_object",
+      "tag": "StudioKits",
+      "summary": "Create or replace a kit's object in a project (a kit gear out of process)",
+      "authenticated": true,
+      "request": "KitRuntimePayloadDto",
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/kit-runtime/project-object",
+      "operation_id": "studio_kits.update_kit_runtime_project_object",
+      "tag": "StudioKits",
+      "summary": "Write a project's own object, as a kit gear out of process",
+      "authenticated": true,
+      "request": "KitRuntimePayloadDto",
       "errors": [
         "400",
         "401",

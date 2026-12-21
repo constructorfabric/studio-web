@@ -40,6 +40,19 @@ doctest = false
 # no queue behind it, a progress reporter nobody reads. The core turns it on in
 # its dev-dependencies only.
 test-support = []
+# A kit gear out of process (studio-kits §3.23 step 3, ADR-0077): the
+# kit-runtime port's remote implementations, which reach Studio over its REST
+# API with the caller's token and the gear's platform-plane token
+# (`remote`), and the out-of-process start with authn-resolver and the OIDC
+# plugin linked (`oop`). Off by default; Studio's build never turns it on,
+# only its tests do (its dev-dependencies). It does not turn on the toolkit's
+# `k8s-auth` (see `oop`).
+remote = [
+    "toolkit/bootstrap",
+    "dep:authn-resolver",
+    "dep:oidc-authn-plugin",
+    "dep:secrecy",
+]
 
 [dependencies]
 # The records port's documents kept in the model (`records::client_for`) are
@@ -87,3 +100,10 @@ utoipa = "5"
 # v7: an audit event's id, which sorts by time (ADR-0092 D3); v5: a
 # catalogue node's deterministic instance id (`catalog_graph::gts`).
 uuid = { version = "1", features = ["serde", "v4", "v5", "v7"] }
+
+# `remote` only: the tenant plane of a kit gear out of process (its routes
+# re-validate the person's token through authn-resolver and its OIDC
+# plugin, the pins Studio links), and the caller's token sent on to Studio.
+authn-resolver = { package = "cf-gears-authn-resolver", version = "=0.3.5", optional = true }
+oidc-authn-plugin = { package = "cf-gears-oidc-authn-plugin", version = "=0.6.2", optional = true }
+secrecy = { version = "0.10", optional = true }

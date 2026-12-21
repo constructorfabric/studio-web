@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use axum::{Extension, Router, extract::Path, extract::Query};
+use studio_kit_ports::runtime_api::{KIT_GEAR_UNVERIFIED, KitGearCheck, Served};
 use toolkit::api::canonical_prelude::*;
 use toolkit::api::operation_builder::{CORE_GLOBAL_BASE_LICENSE_FEATURE, LicenseFeature};
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
@@ -3114,6 +3115,15 @@ pub fn register_routes(
         .error_500(openapi)
         .register(router, openapi);
 
+    // The kit-runtime port over REST, for a kit gear beside Studio
+    // (studio-kits §3.23 step 3): the routes the ports crate's `remote`
+    // implementations call, over the ports a kit function has in process.
+    router = studio_kit_ports::runtime_api::register_routes(
+        router,
+        openapi,
+        kit_runtime_served(&installer, &access),
+    );
+
     OperationBuilder::delete("/studio-kits/v1/projects/{project_id}/installations/{kit_slug}")
         .operation_id("studio_kits.remove_installation")
         .summary("Remove a project's desired kit installation")
@@ -3139,9 +3149,61 @@ pub fn register_routes(
         .layer(Extension(access))
 }
 
+/// What the kit-runtime port's REST routes act through: the ports a kit
+/// function has in process, and the check of the gear that calls them.
+fn kit_runtime_served(installer: &Arc<KitInstaller>, access: &OrgAccess) -> Served {
+    Served {
+        objects: Arc::new(super::runtime::PortObjects(Arc::new(
+            super::runtime::InstallerRuntime(Arc::clone(installer)),
+        ))),
+        access: Arc::new(super::runtime::PortAccess(access.clone())),
+        gears: Arc::new(GearIdentityPending),
+        refused: super::runtime::port_refused,
+    }
+}
+
+/// Studio's check of a kit gear calling the kit-runtime port over REST,
+/// until it can verify one: every call is refused (403
+/// `KIT_GEAR_UNVERIFIED`). A gear's platform-plane token is a projected
+/// `kube` service-account token, which Studio cannot verify before it links
+/// the `k8s-auth` support (§3.23 step 2's blocker); the kit egress check
+/// (step 6) maps a verified token to its kit and replaces this. No gear runs
+/// beside Studio before then, so nothing is refused that should pass.
+struct GearIdentityPending;
+
+#[async_trait::async_trait]
+impl KitGearCheck for GearIdentityPending {
+    async fn admit(&self, _token: Option<&str>, _kit: Option<&str>) -> Result<(), CanonicalError> {
+        Err(KitRegistryError::permission_denied()
+            .with_reason(KIT_GEAR_UNVERIFIED)
+            .create())
+    }
+}
+
 #[cfg(test)]
 #[path = "rest_tests.rs"]
 mod platform_shelf_tests;
+
+#[cfg(test)]
+mod kit_runtime_tests {
+    use studio_kit_ports::runtime_api::{KIT_GEAR_UNVERIFIED, KitGearCheck};
+
+    use super::GearIdentityPending;
+
+    #[tokio::test]
+    async fn no_kit_gear_is_admitted_before_studio_can_verify_one() {
+        for (token, kit) in [
+            (None, None),
+            (Some("a-token"), None),
+            (Some("a-token"), Some("project-lifecycle-phase")),
+        ] {
+            let refused = GearIdentityPending.admit(token, kit).await.unwrap_err();
+            assert_eq!(refused.status_code(), 403);
+            let problem = toolkit_canonical_errors::Problem::from(refused);
+            assert_eq!(problem.context["reason"], KIT_GEAR_UNVERIFIED);
+        }
+    }
+}
 
 #[cfg(test)]
 mod icon_tests {

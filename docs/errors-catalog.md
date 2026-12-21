@@ -138,7 +138,11 @@ are stable; a screen may branch on them.
 
 The `permission_denied` reasons of the same gear are `PLATFORM_ADMIN_REQUIRED`,
 `KIT_ADMIN_REQUIRED` and `DOMAIN_EDIT_REQUIRED` (the PDP refused the
-project's write) (`context.reason`).
+project's write) (`context.reason`). The kit-runtime port's routes for a kit
+gear beside Studio (`/studio-kits/v1/kit-runtime/…`, ADR-0077 Amendment 4) add
+`KIT_GEAR_UNVERIFIED` (the request carries no gear token Studio verified in
+`x-studio-kit-gear-token`; until the kit egress check, every request) and
+`KIT_GEAR_OTHER_KIT` (the gear acts for a kit it does not run for).
 
 ### Organization limits (ADR-0085)
 

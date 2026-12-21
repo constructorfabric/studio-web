@@ -8,7 +8,7 @@ date: 2026-11-23
 
 **ID**: `cpt-studio-adr-kit-gears-at-runtime`
 
-Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendment 3) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendments 3 and 4) · Date: 2026-11-23 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068 §8–§10: a kit service, WebAssembly functions, kits as OCI artifacts), `cpt-studio-adr-spec-mapping-kit` (ADR-0074 amendment C: a kit's strategy run by a service the organization connects), `cpt-studio-adr-component-tiers` (ADR-0042: platform and organization tiers), `cpt-studio-adr-one-platform-release` (ADR-0075) · Design: `cpt-studio-design-kit-gears-runtime`
 
 ## Table of Contents
 
@@ -29,6 +29,7 @@ Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; 
 - [Amendment 1: accepted for platform kits only; organizations' backends deferred](#amendment-1-accepted-for-platform-kits-only-organizations-backends-deferred)
 - [Amendment 2: wave 4's decisions; the kit's CI builds the gear's image](#amendment-2-wave-4s-decisions-the-kits-ci-builds-the-gears-image)
 - [Amendment 3: the pilot runs on Dev](#amendment-3-the-pilot-runs-on-dev)
+- [Amendment 4: a kit gear's proofs and credentials out of process](#amendment-4-a-kit-gears-proofs-and-credentials-out-of-process)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 - [Open questions](#open-questions)
@@ -373,6 +374,67 @@ another platform kit runs refused with `KIT_GEAR_TAKEN`, and the parsed section 
 
 **Pending (#1202):** steps 2 to 9 of studio-kits §3.23 in the order above; the pilot's
 repository (decision 2), at the owner's call. Open questions 5 and 7 stay open.
+
+## Amendment 4: a kit gear's proofs and credentials out of process
+
+Date: 2026-12-21 · #1202 (wave 4 of #1197), step 3 of studio-kits §3.23 · Adds to §5, and
+to ADR-0079 Amendment 3 for a gear beside Studio.
+
+Inside Studio a kit's function acts in a tenant on the core's proof (ADR-0079 Amendment 3):
+a `Reached` that only the core makes, with the process's one `Voucher`. A gear in a process
+of its own cannot hold a value Studio's core made. Decided:
+
+- **A gear's proof comes from Studio's answer, and from nothing else.** The gear's process
+  has a voucher of its own. `studio_kit_ports::oop::run`, the gear's start, takes it before
+  any of the kit's code runs and does not start when something took it first, so the
+  kit's code makes no proof, as inside Studio. It hands the voucher to the port's remote
+  implementations (`studio_kit_ports::remote`, feature `remote`). `RemoteAccess` asks
+  Studio, as the caller, whether the caller reaches a tenant
+  (`GET /studio-kits/v1/kit-runtime/reach`). Studio checks it as a kit function's route
+  does (`ProjectAccess::reach`) and answers the tenant and the subject. The gear makes the
+  proof only when the answer names the tenant and the subject it asked about; a refusal, or
+  an answer about anything else, makes none. A kit's scope in a project
+  (`RemoteObjects::applies`) is made the same way, from Studio's answer about that project.
+- **The proof is the gear's convenience; Studio stays the authority.** The kit-runtime
+  port's REST routes (`/studio-kits/v1/kit-runtime/…`, `studio_kit_ports::runtime_api`)
+  take ids and the caller's token, never a proof or a scope. Each proves again that the
+  caller reaches the tenant (404 when not) and acts as the caller acting there, so a write
+  goes to the PDP as a kit function's does inside Studio. A gear that forged a proof, or
+  replayed its caller's token with ids of its own choosing, reaches nothing its caller
+  does not reach.
+- **Two credentials on every call.** The person's token travels in `Authorization`, and the
+  gateway validates it as for any route. The gear's platform-plane token travels in Studio's
+  own header, `x-studio-kit-gear-token`. The toolkit's platform-plane header cannot carry
+  it: api-gateway (0.7.7) and the toolkit's HTTP middleware (0.3.9) refuse a request that
+  presents both a bearer and `x-toolkit-internal-token` (`MIXED_CREDENTIALS`, one plane
+  per request). Each route checks the gear's token and holds the route's `kit` to the
+  gear's own kit: 403 `KIT_GEAR_UNVERIFIED` or `KIT_GEAR_OTHER_KIT`. Mapping a token to its
+  kit is the kit egress check's work (§5; studio-kits §3.23 step 6), which reads the same
+  header. Until that check exists, Studio refuses every such call with
+  `KIT_GEAR_UNVERIFIED`. Nothing is lost by this: no gear runs beside Studio before the
+  check (Amendment 3).
+- **The gear reads its token from a file.** The token is the projected service-account
+  token at `/var/run/secrets/studio/platform-plane/token`, or a file or variable the gear's
+  environment names, and the gear reads it again as the kubelet rotates it. Reading a file
+  needs no Kubernetes client, so `studio-kit-ports` does not link the toolkit's `k8s-auth`.
+  A gear whose `oop_http.internal_auth` is `kube` verifies inbound platform-plane tokens
+  with a TokenReview, which needs `k8s-auth`. The gear's own binary turns that feature on;
+  the ports crate does not.
+- **ClientHub-only ports stay in process** (Amendment 2, decision 11). The remote side
+  implements `KitObjects` and `ProjectAccess` and nothing else.
+
+*Where the `k8s-auth` blocker still applies.* Studio verifies no `kube` token yet.
+grpc-hub and api-gateway need `k8s-auth` for it (studio-kits §3.23 step 2), and so does
+Studio's check of a gear's token (step 6), unless Studio runs the TokenReview with a
+Kubernetes client of its own. A gear's binary that turns `k8s-auth` on builds, provided
+nothing else in it pins another `k8s-openapi` API version. The ports crate and the remote
+path need none of it.
+
+**Implemented** (2026-12-21): step 3 of studio-kits §3.23. `studio-kit-ports` 0.3.0 (not
+yet tagged) has `runtime_api`, the routes and their check (`KitGearCheck`), and, behind the
+feature `remote`, `remote` and `oop`. studio-kits serves the routes over its in-process
+ports, with the fail-closed gear check above. The Project lifecycle kit's tests run over
+both implementations (`remote-tests`).
 
 ## Consequences
 

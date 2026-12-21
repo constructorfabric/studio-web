@@ -172,7 +172,13 @@
 //!   [`spec_quality::SpecFindingWriter`]);
 //! - [`runtime`]: the kit-runtime port -- a built-in kit's function, whose
 //!   routes studio-kits mounts ([`runtime::KitFunction`]), and its kit's
-//!   state in a project ([`runtime::KitObjects`]).
+//!   state in a project ([`runtime::KitObjects`]);
+//! - [`runtime_api`]: the same port over REST, for a kit gear beside Studio
+//!   -- the routes studio-kits serves it ([`runtime_api::register_routes`])
+//!   and the check of the gear that calls them
+//!   ([`runtime_api::KitGearCheck`]); with the feature `remote`, `remote`,
+//!   the port's implementations that call them, and `oop`, a kit gear's
+//!   start out of process (`oop::run`).
 //! - [`artifacts`]: the artifacts port -- what the sync of a project's
 //!   repositories answers other gears ([`artifacts::RepoFileReader`],
 //!   [`artifacts::ArtifactFiles`], [`artifacts::DeliveryEvidence`],
@@ -244,6 +250,8 @@ pub mod metrics;
 pub mod model;
 pub mod models;
 pub mod objects;
+#[cfg(feature = "remote")]
+pub mod oop;
 pub mod org;
 pub mod overview;
 pub mod pagination;
@@ -254,10 +262,13 @@ pub mod reach;
 pub mod records;
 pub mod references;
 pub mod registry;
+#[cfg(feature = "remote")]
+pub mod remote;
 pub mod repositories;
 pub mod roadmap;
 pub mod rollups;
 pub mod runtime;
+pub mod runtime_api;
 pub mod source_roles;
 pub mod sources;
 pub mod spec_needs;

@@ -296,12 +296,14 @@ jobs:
         # and cargo refuses `--features` for a package outside the workspace.
         # The delivery, audit, Project Git, Specs and Project product kits'
         # likewise: their store tests' `test-support` comes from this crate's
-        # dev-dependencies.
-        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit
-      # A kit's own crate and the ports keep their tests (#1158); `cargo test`
-      # above runs only this crate's.
+        # dev-dependencies. So do the ports' `remote` and the Project
+        # lifecycle kit's `remote-tests`: the kit-runtime port's remote side
+        # against its routes (studio-kits §3.23 step 3).
+        run: cargo test --locked --features theia-bridge,github-mirror --lib -p cf-studio-backend -p ide-kit -p delivery-kit -p audit-kit -p project-git-kit -p project-specs-kit -p project-product-kit -p studio-kit-ports -p project-lifecycle-kit
+      # A kit's own crate keeps its tests (#1158); `cargo test` above runs
+      # only the crates it names.
       - name: Test the kit crates
-        run: cargo test --locked -p studio-kit-ports -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p project-lifecycle-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit
+        run: cargo test --locked -p vendor-code-kit -p spec-graph-kit -p mna-kit -p dependency-map-kit -p constructor-research-kit -p assistant-kit -p gears-matcher-kit -p insight-kit -p org-costs-kit -p org-reports-kit -p gitea-kit -p spec-mapping-kit -p components-kit
       - name: "Smoke: the assembly resolves its gears"
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt

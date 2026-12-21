@@ -403,6 +403,8 @@ caller and ids").
   sandbox. A kit linked into the backend can still build a `SecurityContext` of its own,
   so a kit from another publisher is reviewed before it is linked, as §6 and Amendment 1
   already require; a gear beside Studio (ADR-0077) is held by the directory instead.
+  Such a gear makes its proofs only from Studio's answer, and every call it makes is
+  checked again on Studio's side (ADR-0077 Amendment 4).
 
 - **Closed in 0.3.0 (residuals).** A run's bookkeeping acts on the proof: the task queue
   queues a run only in the tenant its `Reached` proves (`NewRun::within`), and reads,

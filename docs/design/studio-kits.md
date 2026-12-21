@@ -1823,6 +1823,45 @@ Dev; 8 needs 5; 9 needs 8.
    unchanged; CI cuts `studio-kit-ports-v0.3.0`. Touches
    `crates/studio-kit-ports`, `kit_registry/rest.rs`, the crate's
    `CHANGELOG.md`. MCP: nothing new (ports only).
+
+   **Implemented** (2026-12-21), not yet tagged (the CHANGELOG's 0.3.0 stays
+   `not yet tagged`; the release is the owner's call). The proof and
+   credential design is ADR-0077 Amendment 4.
+   - *Routes.* `runtime_api` (no feature) holds both sides of the wire: the
+     routes studio-kits serves under `/studio-kits/v1/kit-runtime/`
+     (`reach`, `scope`, `project-object` GET/PUT, `objects` GET/PUT/DELETE,
+     `projects`), their DTOs (`KitRuntime*Dto`), the gear's header
+     `x-studio-kit-gear-token`, and the gear check `KitGearCheck`.
+     studio-kits mounts them in `kit_registry/rest.rs` over the ports a
+     kit function has in process (`PortObjects`, `PortAccess`). Each route
+     proves the caller reaches the tenant (404), holds `kit` to the calling
+     gear's (403), and acts as the caller. Studio's gear check refuses
+     every call (`KIT_GEAR_UNVERIFIED`) until step 6 maps a verified
+     `kube` token to its kit. The routes are for kit gears, not agents, so
+     they have no MCP tool.
+   - *Feature `remote`.* `remote::{StudioApi, RemoteAccess, RemoteObjects,
+     RemoteConfig, GearTokenSource, refused, host}` and `oop::{run,
+     Options}`. The client sends the caller's token and the gear's
+     platform-plane token, which it reads from the projected file
+     (`/var/run/secrets/studio/platform-plane/token`) or a variable, so the
+     crate does not link `k8s-auth`. Studio's answers map back to the
+     port's refusals: `DOMAIN_EDIT_REQUIRED` and `KIT_NOT_INSTALLED` stay
+     variants; anything else is answered as Studio answered it; no answer
+     is 503. `oop::run` takes the gear's voucher, then starts the toolkit's
+     `run_oop_with_composition` with authn-resolver and its OIDC plugin
+     linked, and puts the remote ports on the ClientHub.
+   - *Tests.* The ports crate tests the routes and the remote ports against
+     each other, over fakes (`runtime_api_tests.rs`, `remote_tests.rs`).
+     `project-lifecycle-kit` runs its phase scenarios over both
+     implementations; the REST half is behind its feature `remote-tests`.
+     studio-backend is no workspace and cannot pass a feature to a path
+     dependency, so its dev-dependencies turn on `remote` and
+     `remote-tests`, and both crates are tested in the same `cargo test` as
+     cf-studio-backend (CI's Test step, the gate's test step).
+   - *Still blocked by `k8s-auth` (step 2):* verifying a gear's `kube` token,
+     in grpc-hub, the gateway, and Studio's gear check (step 6). A gear's
+     own `oop_http.internal_auth: kube` needs its binary to enable
+     `cf-gears-toolkit`'s `k8s-auth`, which `studio-kit-ports` does not.
 4. *The pilot repository.* The kit `project-lifecycle-phase`: `kit.json`
    with `run_gears`, the gear binary built from `project-lifecycle-kit`'s
    phase logic on ports 0.3.0, its `gts_publication`, an image workflow

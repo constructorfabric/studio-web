@@ -26,6 +26,50 @@ rest is an addition: the new modules and the types moved from the core into
 them are new to a kit, and the new trait methods are provided unless said
 otherwise. No pin changes.
 
+A kit gear out of process (ADR-0077 Amendment 4; studio-kits §3.23
+step 3): the kit-runtime port over REST, so a kit's function runs beside
+Studio as it runs inside it. Additions only; the in-process path is
+unchanged.
+
+- `runtime_api`, new: both sides of the wire. `register_routes` serves the
+  port's routes under `/studio-kits/v1/kit-runtime/` (`reach`, `scope`,
+  `project-object`, `objects`, `projects`) over a `Served` (the in-process
+  `KitObjects` and `ProjectAccess`, a `KitGearCheck`, and the refusal's
+  answer). Each route proves again that the caller reaches the tenant and
+  acts as the caller; it never takes a proof or a scope. Also the path
+  constants, `GEAR_TOKEN_HEADER` (`x-studio-kit-gear-token`), the reasons
+  `KIT_GEAR_UNVERIFIED` and `KIT_GEAR_OTHER_KIT`, and the bodies
+  (`KitRuntimeReachDto`, `KitRuntimeScopeDto`, `KitRuntimeObjectDto`,
+  `KitRuntimePayloadDto`, `KitRuntimeObjectRowDto`,
+  `KitRuntimeObjectListDto`, `KitRuntimeProjectListDto`). With
+  `test-support`, `runtime_api::testing::serve` serves the routes on a local
+  port over a test's own ports.
+- Feature `remote`, new (off by default), for a kit gear's own build:
+  - `remote::StudioApi`: Studio's REST API, from `RemoteConfig` (`api_url`;
+    the gear's token from `GearTokenSource::File`, by default
+    `/var/run/secrets/studio/platform-plane/token`, re-read as it rotates, or
+    `GearTokenSource::Env`; `RemoteConfig::from_env` reads `STUDIO_API_URL`,
+    `STUDIO_KIT_GEAR_TOKEN`, `STUDIO_KIT_GEAR_TOKEN_FILE`). Every call sends
+    the caller's token and the gear's.
+  - `remote::RemoteAccess` (`ProjectAccess`, and `reached`, which answers
+    `NotReached`) and `remote::RemoteObjects` (`KitObjects`). A proof is made
+    only from Studio's answer about that caller and that tenant. Studio's
+    refusals come back as the port's: `Forbidden(DOMAIN_EDIT_REQUIRED)`,
+    `KitNotInstalled`, otherwise `Answered` with Studio's own problem; no
+    answer is 503.
+  - `remote::refused` (studio-kits' answer to a `Refusal`) and
+    `remote::host`, which reads the remote ports from the ClientHub into a
+    `KitHost`.
+  - `oop::run` and `oop::Options`: a kit gear's start. It takes the
+    process's `Voucher` first, then runs the toolkit's
+    `run_oop_with_composition` with authn-resolver and its OIDC plugin
+    linked, and puts the remote ports on the ClientHub.
+  - It turns on `cf-gears-toolkit`'s `bootstrap` and adds
+    `cf-gears-authn-resolver` 0.3.5, `cf-gears-oidc-authn-plugin` 0.6.2 and
+    `secrecy` 0.10, the versions Studio links. It does not turn on the
+    toolkit's `k8s-auth`: a gear that verifies `kube` platform-plane tokens
+    itself turns that on in its own build.
+
 Reachability proofs (ADR-0079 Amendment 3): a kit reaches no organization,
 workspace, project, Git space or person its caller does not, by passing an
 id to a port.

@@ -344,8 +344,12 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # would be the tail wagging the dog.
 [dev-dependencies]
 # The ports' test constructors: a task context with no queue behind it, a
-# progress reporter nobody reads.
-studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support"] }
+# progress reporter nobody reads. `remote`: the kit-runtime port's remote side,
+# tested against its routes in the same `cargo test` as this crate (the
+# production build never turns it on).
+studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support", "remote"] }
+# The Project lifecycle kit's scenarios over the remote ports too, the same way.
+project-lifecycle-kit = { path = "../kits/project-lifecycle/backend", features = ["remote-tests"] }
 # The Research emulator on a free port, for the Research client's own tests
 # (connectors/research_emulator_tests.rs).
 constructor-research-kit = { path = "../kits/constructor-research/backend", features = ["test-support"] }
