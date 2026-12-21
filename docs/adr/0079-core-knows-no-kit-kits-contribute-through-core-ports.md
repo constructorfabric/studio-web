@@ -8,7 +8,7 @@ date: 2026-11-25
 
 **ID**: `cpt-studio-adr-core-knows-no-kit`
 
-Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendment 3) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
+Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; amended 2026-12-21, Amendments 3 and 4) · Date: 2026-11-25 · Builds on `cpt-studio-adr-shell-and-kits` (ADR-0068: Studio is a shell), `cpt-studio-adr-domain-model-split` (ADR-0070: the core model), `cpt-studio-adr-kit-claims` (ADR-0071: kits claim gear types, tools and routes), `cpt-studio-adr-kit-gears-at-runtime` (ADR-0077: a kit gear beside Studio)
 
 ## Table of Contents
 
@@ -28,6 +28,7 @@ Status: **accepted** (2026-12-16, Amendment 1; amended 2026-12-17, Amendment 2; 
 - [Amendment 1: accepted, with the kit decisions of 2026-12-15](#amendment-1-accepted-with-the-kit-decisions-of-2026-12-15)
 - [Amendment 2: the edition's file owns its kit set](#amendment-2-the-editions-file-owns-its-kit-set)
 - [Amendment 3: a kit acts in a tenant on the core's proof](#amendment-3-a-kit-acts-in-a-tenant-on-the-cores-proof)
+- [Amendment 4: the last three kit gears' ports, and how kits depend on each other](#amendment-4-the-last-three-kit-gears-ports-and-how-kits-depend-on-each-other)
 - [Consequences](#consequences)
 - [Confirmation](#confirmation)
 
@@ -409,6 +410,80 @@ caller and ids").
 
 Released as `studio-kit-ports` 0.3.0 (a minor: every kit that calls one of these ports
 adapts).
+
+## Amendment 4: the last three kit gears' ports, and how kits depend on each other
+
+Date: 2026-12-21 · Epic #1197 (wave 3) · #1201 · Adds to §3 and §4.
+
+Three kit gears are still in `studio-backend/src/`: studio-documents (the Specs kit,
+`project-specs`), studio-components-catalog (`components`) and studio-product
+(`project-product`). Each reaches the core through `crate::` paths. Grouped:
+
+| Group | What the gears name | Decision |
+|---|---|---|
+| Core infrastructure with no port | the derived-view framework (`derived_view`) | **port** `studio_kit_ports::derived` (below) |
+| | the catalogue graph's store (`catalog_graph`: its sinks, vocabulary, held node types) | **port** `studio_kit_ports::catalog_graph` (below) |
+| | the data-places listing (`data_places::{note, store_name}`) | **port** `records::{note_store, store_name}`, beside `records::keeps_in_model`, which already notes through `StoreNotes` |
+| | a type the deployment profile declares for a gear (`gts_inventory::ProfileDeclaredType`) | **port**, moved into `gts_inventory`: a kit's gear submits it |
+| Already a port | `tasks::{NewRun, register, RunView, TaskQueue, ...}`, the scheduler's `ScheduleSpec`, `Schedules`, `payload_matches` (`tasks`); `model_sweep::{TenantMover, register}` (`records`); `gts_inventory::{GtsSchemas, TYPES_REGISTRY, entry, ...}`; `studio_events::StudioEventPublisher` (`events`); `user_profile::{PersonResolver, OrgAuthority, IDENTITY_INSTANCE_ID}` (`org`); the Overview blocks, rollup counts, `ProjectsOf`, `ProjectKitParts`, `PathStage`; `pagination`; `mcp::sdk`; `composition`; `ApiDomain`; `GearHeldMetadata` (`access`); `project_sources::{ProjectSource, read, read_config, update_config, read_checked, ShareMode, ...}` (`sources`); `connectors::sdk::git_checkout`, ownership's `NotOwned` and its hints (`git_checkout`, `connectors`); `kit_registry::port::with_claimed_routes` (`claims::RouteClaims`) | the gear names the port's path instead of the core's re-export; a pure rename |
+| Not core | `object_store` | studio-documents' own seam to the file-storage gear (an external gear reached over HTTP), used by no other gear: it moves with the gear |
+| | `flight_cache`, `idempotency`, `plural`, `gdl_literal`, `test_pg`, `test_env`, `org_scope::{OrgCtx, OrgAccess, PARAM, PARAM_DOC}`, `organizations::sdk::organization_of` | utilities: the kit's crate keeps its own copy, as the Project Git, Delivery and Reports crates do; the core keeps its own for its gears |
+| | `billing::sdk`, `crate::x` and the like in the catalogue's tests | not dependencies: fixtures the registry-readiness check reads as text |
+| Reached through gears-rust | account-management (`AccountManagementClient`), graph-storage, types-registry, credstore | a kit depends on those crates directly and resolves their clients on the ClientHub; no port. What the core decides on top of them (which store, whether a tenant's records are moved) stays behind the ports above |
+| Kit to kit | studio-documents → studio-product (`ProductProposals`, beside the already ported `DeclarationFile`, `PullRequestText`, `ProjectFiles`); studio-components-catalog → studio-product (`Products`, `GearScaffolds`, `GearDeclarations`, `GearContributions`, `NewGear`, `Gearbox`, `CorpusSource`, `GearConfig`, `declaration_manifest`, `engine`, `with_gear_roots`); studio-components-catalog → studio-documents (`CapabilityVocabulary`, `builtin_vocabulary`, `DOCUMENT_TYPE`); studio-product → studio-documents (`SpecTexts`, `SpecText`); studio-product → studio-components-catalog (`Registry`) | neutral contract traits (below) |
+| Left for the moves | the project-status contribution (`StatusContributor`, `StatusPart`, `StatusSource`, `FindingFacts`, `ModelFacts`, `spec_queues`, `product_record_facts`); the connector service a gear writes repositories through (`Connectors`, `ConnectorService`, `Repository`, `create_repository`, `FileToWrite`, `GearRepositorySource`, ownership's `Holders`, `Tree`, `within`); the product's writes to a project's configuration (`fold_gear_repo`, `gears_source`, `publish_source`, `set_gears_here`); the domain-model port's scoped list and in-memory double (`DomainObjects::list_in`, `in_memory`); the kit registry's assembly strategies (product); `mcp::tools_by_gear` (catalogue) | ports of their own, each in the change that moves the gear needing it; project creation (`CreationStep` and the rest) is hardened on its own |
+
+**Derived views** (`studio_kit_ports::derived`). The framework stays the core's: how a
+view's state and rows are kept (gear-held domain objects, ADR-0066 §8a), the
+`studio-tasks` run that computes one, the recompute after every repository sync, a lost
+run taken up again. A kit names only the shapes (`ViewSpec`, `ViewInput`,
+`ViewStatus`, `ViewState`, `Derived`, `DerivePayload`) and its own `Derive`, and reaches
+the mechanism through four functions: `register(hub, derive)` (its run and its
+recompute trigger), `request(hub, ctx, tenant, spec, project)`, `in_org_of(hub, ctx,
+project)` and `store(hub)`, an `Arc<dyn ViewStore>` (`ensure_types`, `read`,
+`mark_computing`, `store`) or `None` where the deployment keeps no model. The core
+answers them as it answers `composition` and `records::client_for`: once, with
+`inventory::submit! { DerivedViewsCore(&...) }`, so a kit's `init` may register before
+any core gear has started. In a build that links no core, `register` and `request`
+refuse and `store` answers `None`: the gear runs without its views.
+
+**The catalogue graph** (`studio_kit_ports::catalog_graph`). The vocabulary every
+catalogue node and edge is written in (`gts`: type ids, deterministic instance ids, the
+schemas) and the store's contract (`CatalogSink`, `CatalogNodeView`, `GraphNodeType`)
+move into the port, with `MemorySink`, the in-memory store a test and a deployment
+without graph-storage use, and `HeldNodeTypes`, the node types a gear other than the
+catalogue writes (§4's "Catalogue model types"). The core keeps the stores behind the
+contract: `GraphSink` on graph-storage and `ModelSink`, the catalogue kept as domain
+objects and moved there tenant by tenant. A gear asks for its store with
+`catalog_graph::store(hub, gear, StoreChoice { own_tenant, in_model })`; the core builds
+the graph or in-memory store, wraps it in the model's, and registers it with the start-up
+sweep, so a gear holds one handle and names neither store. With no core linked it is a
+`MemorySink`.
+
+**How kits depend on each other** (decided by the owner, 2026-12-21; holds for every
+kit-to-kit dependency from now on):
+
+- One kit reaches another only through a **neutral contract trait in
+  `studio-kit-ports`**, named for what is asked ("read the product's files", "read a
+  document"), never for the kit that answers. The providing kit's domain owns its shape.
+- The **providing kit registers its implementation** on the ClientHub (or, for a rule
+  the consumer runs inline, as `inventory`). The consumer sees only the trait.
+- When the provider is off or absent, the consumer gets **no data** and works without
+  that feature, as the documents gear does today with the Spec mapping kit's reading hook
+  (`spec_reading`) and the catalogue with `spec_needs`.
+- So kits stay replaceable: a third-party kit may supply its own implementation of the
+  same trait.
+- **No crate depends on another kit's crate.** A kit's crate names `studio-kit-ports`
+  and external crates only.
+- `requires` in `kit.json` is kept for a kit that is meaningless without the other (the
+  Gears matcher on `project-product`). None of the three gears is: the Specs kit without
+  the product kit loses only the product proposals, the components kit without it only
+  the gear scaffolds and declarations, the product kit without the other two only the
+  specification texts and the registry's answer. They declare no `requires` on each
+  other.
+
+**Pending:** the ports above, then the kit-to-kit contracts and the ports left for
+the moves, then the three moves, documents first.
 
 ## Consequences
 
