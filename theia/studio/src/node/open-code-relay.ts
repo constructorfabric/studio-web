@@ -55,6 +55,9 @@ export class OpenCodeRelay {
         return JSON.stringify({
             model,
             small_model: model,
+            // Only the relay: OpenCode's built-in providers (opencode.ai's free models among
+            // them) would send the agent's requests past Studio's model filter and log.
+            enabled_providers: ['studio'],
             providers: {
                 studio: {
                     name: 'Constructor Studio',
