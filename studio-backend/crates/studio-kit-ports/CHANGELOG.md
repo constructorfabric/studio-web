@@ -157,6 +157,13 @@ additions:
   (provided; the default refuses) with the function `reach::reach_platform`,
   the core's proof of the platform's root for a platform administrator
   (`org::OrgAuthority::may_administer_platform`) and nobody else.
+  `reach::PlatformContribution` with `TenantReach::contribute_to_platform`,
+  `platform_contributors` and `set_platform_contributors` (provided, refusing
+  or none) and their functions: the core's word that a person contributes to
+  the platform's gear repositories, a platform administrator or a person the
+  core's own list names, which only a platform administrator sets; and
+  `repositories::Repositories::open_platform_gear_repository` (provided,
+  refusing), the one repository it opens.
   `catalog_graph::HeldRelations` with `ModelRelation` (collected by
   `inventory`): the relations a gear's node types have and which of its
   types are searchable, so the core's model store names no gear's types.

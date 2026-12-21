@@ -116,8 +116,8 @@ pub(super) fn publish_problem(e: PublishError) -> CanonicalError {
             format!("connection:{tenant}"),
             "PLATFORM_CONNECTION_NOT_OWNED",
         ),
-        PublishError::PlatformAdminRequired => StudioComponentsCatalogError::permission_denied()
-            .with_reason("PLATFORM_ADMIN_REQUIRED")
+        PublishError::NotAContributor => StudioComponentsCatalogError::permission_denied()
+            .with_reason("PLATFORM_CONTRIBUTOR_REQUIRED")
             .create(),
         PublishError::Empty { path } => precondition(path, "REGISTRY_NOTHING_TO_GIVE"),
         PublishError::TooLarge { .. } => {

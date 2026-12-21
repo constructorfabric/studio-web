@@ -28,7 +28,9 @@ use toolkit_canonical_errors::resource_error;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use studio_kit_ports::reach::{NotReached, Reached, RunReach, TenantReach, Voucher};
+use studio_kit_ports::reach::{
+    NotReached, PlatformContribution, Reached, RunReach, TenantReach, Voucher,
+};
 
 use crate::studio_session::access::WorkspaceAccess;
 
@@ -335,6 +337,25 @@ impl CoreReach {
     }
 }
 
+/// The Studio person `ctx`'s subject is, as studio-user on `hub` resolves
+/// it (`PersonResolver::resolve_caller`); the token's subject without
+/// studio-user, or when it cannot say.
+async fn person_of(hub: Option<&toolkit::client_hub::ClientHub>, ctx: &SecurityContext) -> String {
+    let resolver = hub.and_then(|hub| {
+        hub.get_scoped::<dyn studio_kit_ports::org::PersonResolver>(
+            &toolkit::client_hub::ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
+        )
+        .ok()
+    });
+    match resolver {
+        Some(people) => people
+            .resolve_caller(ctx)
+            .await
+            .unwrap_or_else(|_| ctx.subject_id().to_string()),
+        None => ctx.subject_id().to_string(),
+    }
+}
+
 /// Whether `ctx`'s subject is a platform administrator, as studio-user on
 /// `hub` answers it (`OrgAuthority::may_administer_platform`): nobody
 /// without studio-user.
@@ -417,6 +438,50 @@ impl TenantReach for CoreReach {
             return Err(NotReached::Refused(root));
         }
         vouched(ctx, root)
+    }
+
+    async fn contribute_to_platform(
+        &self,
+        ctx: &SecurityContext,
+    ) -> Result<PlatformContribution, NotReached> {
+        // A platform administrator, or a person the core's own list names
+        // (written for a platform administrator only); never a kit's list.
+        let admin = platform_administrator(self.hub.as_deref(), ctx).await;
+        let (named, person) = if admin {
+            (Vec::new(), String::new())
+        } else {
+            let named = crate::organizations::platform_contributors::read(&self.am)
+                .await
+                .map_err(|e| NotReached::Unavailable(format!("{e:#}")))?;
+            (named, person_of(self.hub.as_deref(), ctx).await)
+        };
+        if !crate::organizations::platform_contributors::admitted(admin, &named, &person) {
+            return Err(NotReached::Refused(
+                studio_kit_ports::connectors::PLATFORM_ROOT_TENANT,
+            ));
+        }
+        Ok(PlatformContribution::vouch(voucher(), ctx))
+    }
+
+    async fn platform_contributors(&self) -> Result<Vec<String>, NotReached> {
+        crate::organizations::platform_contributors::read(&self.am)
+            .await
+            .map_err(|e| NotReached::Unavailable(format!("{e:#}")))
+    }
+
+    async fn set_platform_contributors(
+        &self,
+        ctx: &SecurityContext,
+        people: &[String],
+    ) -> Result<(), NotReached> {
+        if !platform_administrator(self.hub.as_deref(), ctx).await {
+            return Err(NotReached::Refused(
+                studio_kit_ports::connectors::PLATFORM_ROOT_TENANT,
+            ));
+        }
+        crate::organizations::platform_contributors::write(&self.am, people)
+            .await
+            .map_err(|e| NotReached::Unavailable(format!("{e:#}")))
     }
 }
 

@@ -263,6 +263,21 @@ pub trait Repositories: Send + Sync + 'static {
     /// every engine route, and its tokens stay in the server's clones. A
     /// kit's gear reaches no other tenant's connections this way.
     async fn platform_gear_repositories(&self) -> anyhow::Result<Vec<GearRepositorySource>>;
+
+    /// One of the platform's gear repositories, the one connected as
+    /// `connection_id` ([`Self::platform_gear_repositories`]), opened to
+    /// contribute to it on the core's word for the contributor
+    /// ([`crate::reach::PlatformContribution`]): that repository through the
+    /// platform's connection, and no other repository or connection of the
+    /// root. Provided as refused.
+    async fn open_platform_gear_repository(
+        &self,
+        contribution: &crate::reach::PlatformContribution,
+        connection_id: Uuid,
+    ) -> anyhow::Result<Arc<dyn RepositoryAccess>> {
+        let _ = (contribution, connection_id);
+        anyhow::bail!("contributing to the platform's gear repositories is not offered here")
+    }
 }
 
 #[cfg(test)]

@@ -597,17 +597,27 @@ kit's passport (`kit.gdl`), a gear's claims and the MCP tools by gear come throu
 administrator is `org::OrgAuthority::may_administer_platform`.
 
 **Publishing into the platform** is the one write that acts in the platform's root.
-An organization's member does not reach the root, so `reach::reach` refuses it; the
-core gives one narrow rule, `TenantReach::reach_platform` (provided, refusing by
-default): the root's proof for a platform administrator
-(`OrgAuthority::may_administer_platform`), for nobody else. Which gear repositories the
-platform holds is still read with no proof (`Repositories::platform_gear_repositories`,
-as studio-product reads its corpus); reading one and writing into it take the root's
-proof. A role a kit keeps -- the catalogue's named curators, kept in the root's
-settings record -- is not one the core can check, so it does not open the root: a
-curator who is not a platform administrator still reads and declines the platform's
-queue, but publishing into the platform's gear repositories takes a platform
-administrator.
+An organization's member does not reach the root, so `reach::reach` refuses it. The
+core gives two narrow rules, both provided on `TenantReach` and refusing by default.
+`reach_platform` is the root's proof for a platform administrator
+(`OrgAuthority::may_administer_platform`) and nobody else: what the platform's own
+catalogue acts in. `contribute_to_platform` is narrower than a proof of the root: a
+`PlatformContribution`, which opens one of the platform's gear repositories
+(`Repositories::open_platform_gear_repository`, by its connection) and nothing else in
+the root. The core gives it to a platform administrator, or to a person its own list
+names: the gear curators of ADR-0042 §4. That list is the core's, one
+account-management metadata row on the root
+(`cf.studio.platform.gear_contributors.v1`, by Studio person id), written by the core
+as the service for a platform administrator only (`set_platform_contributors`); the PDP
+refuses anybody else's write of the row, so no kit names a contributor. The catalogue
+keeps its own list of curators, with their names, for its screens; a platform
+administrator's change of it, or a platform administrator's read of a list kept before,
+hands the ids to the core. The core never reads the catalogue's list. Which gear
+repositories the platform holds is read with no proof
+(`Repositories::platform_gear_repositories`, as studio-product reads its corpus). A
+curator reads, declines and publishes; a publish into the platform's catalogue source,
+while the platform has no gear repository, still takes the root's proof, a platform
+administrator's.
 
 **Pending:** the catalogue gear's move.
 

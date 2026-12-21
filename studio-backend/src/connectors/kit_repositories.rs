@@ -123,6 +123,20 @@ impl Repositories for ServiceRepositories {
     async fn platform_gear_repositories(&self) -> anyhow::Result<Vec<GearRepositorySource>> {
         self.0.platform_gear_repositories().await
     }
+
+    async fn open_platform_gear_repository(
+        &self,
+        contribution: &studio_kit_ports::reach::PlatformContribution,
+        connection_id: Uuid,
+    ) -> anyhow::Result<Arc<dyn RepositoryAccess>> {
+        // The core's word for the contributor is the right; the repository
+        // is opened as the platform, and only one of its gear repositories.
+        let _ = contribution;
+        self.0
+            .open_platform_gear_repository(connection_id)
+            .await
+            .map(access)
+    }
 }
 
 /// A [`Repository`] as the port's [`RepositoryAccess`].

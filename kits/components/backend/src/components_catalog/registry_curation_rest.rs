@@ -169,11 +169,42 @@ pub(super) async fn list_curators(
         .gear_curators(&ctx)
         .await
         .map_err(internal)?;
+    let may_manage = catalog.may_run_the_platform(&ctx).await;
+    if may_manage {
+        // A list kept before the core kept its own is handed to the core on
+        // a platform administrator's read, so its curators keep publishing.
+        hand_to_core(&catalog, &ctx, &items, false).await;
+    }
     Ok(Json(CuratorsDto {
         total: items.len() as u32,
         items: items.into_iter().map(curator_dto).collect(),
-        may_manage: catalog.may_run_the_platform(&ctx).await,
+        may_manage,
     }))
+}
+
+/// The curators' ids into the core's own list of who contributes to the
+/// platform's gear repositories (`reach::set_platform_contributors`), which
+/// the core checks a publish against: the core keeps no list a kit keeps.
+/// Only a platform administrator's request may. `always`: write even when
+/// the core's list already says the same.
+async fn hand_to_core(catalog: &Catalog, ctx: &SecurityContext, items: &[Curator], always: bool) {
+    let people: Vec<String> = items.iter().map(|c| c.id.clone()).collect();
+    if !always {
+        let mut held = studio_kit_ports::reach::platform_contributors(&catalog.hub)
+            .await
+            .unwrap_or_default();
+        let mut wanted = people.clone();
+        held.sort();
+        wanted.sort();
+        if held == wanted {
+            return;
+        }
+    }
+    if let Err(e) =
+        studio_kit_ports::reach::set_platform_contributors(&catalog.hub, ctx, &people).await
+    {
+        tracing::warn!(error = %e, "components-catalog: the platform's gear curators could not be handed to the core; they cannot publish until they are");
+    }
 }
 
 pub(super) async fn update_curators(
@@ -198,6 +229,7 @@ pub(super) async fn update_curators(
         )
         .await
         .map_err(internal)?;
+    hand_to_core(&catalog, &ctx, &items, true).await;
     Ok(Json(CuratorsDto {
         total: items.len() as u32,
         items: items.into_iter().map(curator_dto).collect(),

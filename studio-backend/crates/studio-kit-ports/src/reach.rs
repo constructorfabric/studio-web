@@ -120,6 +120,33 @@ impl Reached {
     }
 }
 
+/// The core's word that a person may contribute to the platform's gear
+/// repositories (ADR-0042 §4): a platform administrator, or a person a
+/// platform administrator named for it
+/// ([`TenantReach::set_platform_contributors`]). Narrower than a proof of the
+/// root: it opens one of the platform's gear repositories
+/// (`repositories::Repositories::open_platform_gear_repository`) and nothing
+/// else there. Made by the core only, with the process's [`Voucher`].
+#[derive(Debug, Clone)]
+pub struct PlatformContribution {
+    caller: SecurityContext,
+}
+
+impl PlatformContribution {
+    /// The core's word for `caller`.
+    pub fn vouch(voucher: &Voucher, caller: &SecurityContext) -> Self {
+        let _ = voucher;
+        Self {
+            caller: caller.clone(),
+        }
+    }
+
+    /// The person contributing, as the request had them.
+    pub fn caller(&self) -> &SecurityContext {
+        &self.caller
+    }
+}
+
 /// What the core vouches for a background run (`studio-tasks`): the run's
 /// tenant, which the run's worker acts in, and the person who asked for the
 /// run, whom [`TenantReach::reach_for_run`] checks again for any other
@@ -210,6 +237,36 @@ pub trait TenantReach: Send + Sync + 'static {
         let _ = ctx;
         Err(NotReached::Refused(crate::connectors::PLATFORM_ROOT_TENANT))
     }
+
+    /// May `ctx`'s subject contribute to the platform's gear repositories?
+    /// A platform administrator, or a person the core's own list names
+    /// ([`Self::set_platform_contributors`]); never a list a kit keeps.
+    /// Provided as refused.
+    async fn contribute_to_platform(
+        &self,
+        ctx: &SecurityContext,
+    ) -> Result<PlatformContribution, NotReached> {
+        let _ = ctx;
+        Err(NotReached::Refused(crate::connectors::PLATFORM_ROOT_TENANT))
+    }
+
+    /// The people the platform named to contribute to its gear repositories
+    /// (the gear curators of ADR-0042 §4), by their Studio person id
+    /// (`org::PersonResolver::resolve_caller`). Provided as none.
+    async fn platform_contributors(&self) -> Result<Vec<String>, NotReached> {
+        Ok(Vec::new())
+    }
+
+    /// Name them, replacing the list: a platform administrator only, and
+    /// anybody else is refused with nothing written. Provided as refused.
+    async fn set_platform_contributors(
+        &self,
+        ctx: &SecurityContext,
+        people: &[String],
+    ) -> Result<(), NotReached> {
+        let _ = (ctx, people);
+        Err(NotReached::Refused(crate::connectors::PLATFORM_ROOT_TENANT))
+    }
 }
 
 /// The core's check, as `hub` has it.
@@ -240,6 +297,28 @@ pub async fn reach_organization_of(
 /// [`TenantReach::reach_platform`] over `hub`.
 pub async fn reach_platform(hub: &ClientHub, ctx: &SecurityContext) -> Result<Reached, NotReached> {
     check(hub)?.reach_platform(ctx).await
+}
+
+/// [`TenantReach::contribute_to_platform`] over `hub`.
+pub async fn contribute_to_platform(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+) -> Result<PlatformContribution, NotReached> {
+    check(hub)?.contribute_to_platform(ctx).await
+}
+
+/// [`TenantReach::platform_contributors`] over `hub`.
+pub async fn platform_contributors(hub: &ClientHub) -> Result<Vec<String>, NotReached> {
+    check(hub)?.platform_contributors().await
+}
+
+/// [`TenantReach::set_platform_contributors`] over `hub`.
+pub async fn set_platform_contributors(
+    hub: &ClientHub,
+    ctx: &SecurityContext,
+    people: &[String],
+) -> Result<(), NotReached> {
+    check(hub)?.set_platform_contributors(ctx, people).await
 }
 
 /// [`TenantReach::reach_for_run`] over `hub`.

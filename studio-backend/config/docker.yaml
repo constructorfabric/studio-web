@@ -408,6 +408,18 @@ gears:
             - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
           x-gts-traits:
             inheritance_policy: "override_only"
+        - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.platform.gear_contributors.v1~"
+          # Who contributes to the platform's gear repositories besides its
+          # administrators (ADR-0079 Amendment 4). Written only by
+          # studio-organizations for a platform administrator (the PDP refuses
+          # anybody else's write), on the platform's root; not inherited.
+          "$schema": "http://json-schema.org/draft-07/schema#"
+          description: "Studio platform gear contributors"
+          type: "object"
+          allOf:
+            - "$ref": "gts://gts.cf.core.am.tenant_metadata.v1~"
+          x-gts-traits:
+            inheritance_policy: "override_only"
         - "$id": "gts://gts.cf.core.am.tenant_metadata.v1~cf.studio.organization.ci.v1~"
           # An organization's CI, Studio's own or Gitea Actions (ADR-0090).
           # Written only by studio-organizations for its administrator or a platform administrator

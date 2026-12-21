@@ -4,12 +4,13 @@
 //! administrator asks (`request_publication`, recorded on the entry), and the
 //! request joins the platform's queue. A platform curator -- a platform
 //! administrator, or a person the platform's administrators named
-//! (`platform-gear-curator`) -- reads it and declines it with a reason. A
-//! platform administrator publishes it, which opens the pull request into
-//! the platform's gear repository (`registry_publish.rs`): the core vouches
-//! for the root to a platform administrator only (`reach::reach_platform`,
-//! ADR-0079 Amendment 4), not for a role the catalogue keeps. Either answer
-//! leaves the queue.
+//! (`platform-gear-curator`) -- publishes it, which opens the pull request
+//! into the platform's gear repository (`registry_publish.rs`), or declines
+//! it with a reason. Either answer leaves the queue. The publish is written
+//! on the core's word that the curator contributes to the platform
+//! (`reach::contribute_to_platform`, ADR-0079 Amendment 4), which reads the
+//! core's own list: a platform administrator's change of this list hands
+//! its ids to the core (`registry_curation_rest.rs`).
 //!
 //! Both lists live in the platform's (root) tenant, in its registry settings
 //! record: the queue spans every organization, and the curators are the

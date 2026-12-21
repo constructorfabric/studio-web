@@ -84,10 +84,11 @@ pub enum PublishError {
     PlatformConnectionNotOwned {
         tenant: uuid::Uuid,
     },
-    /// The core does not vouch for the caller in the platform's root: only
-    /// a platform administrator writes into the platform's gear
-    /// repositories (`reach::reach_platform`, ADR-0079 Amendment 4).
-    PlatformAdminRequired,
+    /// The core does not vouch for the caller contributing to the platform:
+    /// a platform administrator, or a gear curator a platform administrator
+    /// named, writes into the platform's gear repositories
+    /// (`reach::contribute_to_platform`, ADR-0079 Amendment 4).
+    NotAContributor,
     /// The directory holds no file to give.
     Empty {
         path: String,
@@ -130,9 +131,9 @@ impl std::fmt::Display for PublishError {
                 f,
                 "the platform's gear repository names a connection of tenant {tenant}, not the platform's own; a platform administrator sets the platform's source again"
             ),
-            Self::PlatformAdminRequired => write!(
+            Self::NotAContributor => write!(
                 f,
-                "only a platform administrator writes into the platform's gear repositories"
+                "only a platform administrator, or a gear curator a platform administrator named, writes into the platform's gear repositories"
             ),
             Self::Empty { path } => write!(f, "`{path}` holds no file to give"),
             Self::TooLarge { files, bytes } => write!(
@@ -700,19 +701,12 @@ impl CatalogService {
         // request there too.
         let git_ref = if repo.git_ref.is_empty() {
             match &ports {
-                // Read in the root on the core's proof of it, a platform
-                // administrator's (`reach::reach_platform`).
+                // Read on the core's word that the caller contributes to the
+                // platform (`reach::contribute_to_platform`).
                 Some(ports) => {
-                    let root = platform_reached(self, pctx).await?;
+                    let contribution = platform_contribution(self, pctx).await?;
                     match ports
-                        .open(
-                            &root,
-                            super::tiers::PLATFORM_TENANT,
-                            Some(repo.connection_id),
-                            studio_kit_ports::repositories::GEAR_REPOSITORY_PROVIDER,
-                            &repo.repo,
-                            None,
-                        )
+                        .open_platform_gear_repository(&contribution, repo.connection_id)
                         .await
                     {
                         Ok(r) => r.default_branch().await.unwrap_or_default(),
@@ -750,16 +744,39 @@ impl CatalogService {
     ) -> Result<(RegistryEntry, Vec<DecisionRecord>), PublishFailure> {
         let (entry, plan) = self.plan_publish(ctx, name, input, files).await?;
         let pctx = platform_ctx(ctx)?;
-        let platform = platform_reached(self, &pctx).await?;
-        let written = contributions
-            .contribute(
-                &platform,
-                &plan.target,
-                &plan.branch,
-                &plan.files,
-                &plan.text,
-            )
-            .await?;
+        let written = match (&plan.source_id, plan.target.connection_id) {
+            // One of the platform's gear repositories: written on the core's
+            // word that the caller contributes to the platform (a platform
+            // administrator, or a curator the platform named), that
+            // repository and nothing else in the root.
+            (Some(_), Some(connection_id)) => {
+                let contribution = platform_contribution(self, &pctx).await?;
+                let repositories = self.repositories().ok_or_else(|| {
+                    PublishFailure::Failed(anyhow::anyhow!(
+                        "no connector service is available to contribute to the platform"
+                    ))
+                })?;
+                let repository = repositories
+                    .open_platform_gear_repository(&contribution, connection_id)
+                    .await?;
+                contribute_to(repository.as_ref(), &plan).await?
+            }
+            // The platform's catalogue source, while it has no gear
+            // repository: written in the root on its proof, a platform
+            // administrator's (`reach::reach_platform`).
+            _ => {
+                let platform = platform_reached(self, &pctx).await?;
+                contributions
+                    .contribute(
+                        &platform,
+                        &plan.target,
+                        &plan.branch,
+                        &plan.files,
+                        &plan.text,
+                    )
+                    .await?
+            }
+        };
         let org = ctx.subject_tenant_id();
         tracing::info!(organization_id = %org, entry = %entry.entry.name, repo = %plan.target.repo, branch = %written.branch, pr = ?written.pr_url, files = plan.files.len(), "components-catalog: registry: a gear was contributed to the platform");
 
@@ -784,10 +801,66 @@ impl CatalogService {
     }
 }
 
+/// The core's word that the caller (`pctx`, acting in the root) contributes
+/// to the platform's gear repositories: a platform administrator, or a gear
+/// curator in the core's own list (`reach::contribute_to_platform`, ADR-0079
+/// Amendment 4). Anybody else is refused, not failed.
+async fn platform_contribution(
+    service: &CatalogService,
+    pctx: &SecurityContext,
+) -> Result<studio_kit_ports::reach::PlatformContribution, PublishFailure> {
+    use studio_kit_ports::reach::NotReached;
+    let hub = service.hub.get().ok_or_else(|| {
+        PublishFailure::Failed(anyhow::anyhow!(
+            "the core's reachability check is not running"
+        ))
+    })?;
+    studio_kit_ports::reach::contribute_to_platform(hub, pctx)
+        .await
+        .map_err(|e| match e {
+            NotReached::Refused(_) => PublishFailure::Refused(PublishError::NotAContributor),
+            e => PublishFailure::Failed(anyhow::Error::new(e)),
+        })
+}
+
+/// Commit `plan`'s files onto its branch of `repository` and open the pull
+/// request back to its base branch: a contribution into one of the
+/// platform's gear repositories.
+async fn contribute_to(
+    repository: &dyn studio_kit_ports::repositories::RepositoryAccess,
+    plan: &PublishPlan,
+) -> anyhow::Result<studio_kit_ports::product::DeclarationWritten> {
+    let base = plan.target.base_branch.as_str();
+    let files: Vec<studio_kit_ports::repositories::FileToWrite> = plan
+        .files
+        .iter()
+        .map(|f| studio_kit_ports::repositories::FileToWrite {
+            path: f.path.clone(),
+            content: f.content.clone(),
+        })
+        .collect();
+    let commit_sha = repository
+        .commit_changes(base, &plan.branch, &files, &[], &plan.text.message)
+        .await?;
+    let pr_url = if plan.branch == base {
+        None
+    } else {
+        repository
+            .open_pull_request(&plan.branch, base, &plan.text.title, Some(&plan.text.body))
+            .await?
+            .url
+    };
+    Ok(studio_kit_ports::product::DeclarationWritten {
+        branch: plan.branch.clone(),
+        commit_sha,
+        pr_url,
+    })
+}
+
 /// The core's proof of the platform's root for the caller acting there
 /// (`pctx`): a platform administrator's (`reach::reach_platform`, ADR-0079
-/// Amendment 4). Nobody else writes into the platform's gear repositories,
-/// so anybody else is refused, not failed.
+/// Amendment 4), for the platform's catalogue source. Anybody else is
+/// refused, not failed.
 async fn platform_reached(
     service: &CatalogService,
     pctx: &SecurityContext,
@@ -795,7 +868,7 @@ async fn platform_reached(
     service.reach(pctx).await.map_err(|e| {
         match e.downcast_ref::<studio_kit_ports::reach::NotReached>() {
             Some(studio_kit_ports::reach::NotReached::Refused(_)) => {
-                PublishFailure::Refused(PublishError::PlatformAdminRequired)
+                PublishFailure::Refused(PublishError::NotAContributor)
             }
             _ => PublishFailure::Failed(e),
         }

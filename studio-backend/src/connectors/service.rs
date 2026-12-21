@@ -2317,6 +2317,35 @@ impl ConnectorService {
             .await
     }
 
+    /// One of the platform's gear repositories, `connection_id`'s, opened as
+    /// the platform to contribute to it
+    /// (`Repositories::open_platform_gear_repository`): that repository and
+    /// no other. Whether the caller may contribute is the core's check's
+    /// (`TenantReach::contribute_to_platform`), made before.
+    pub(crate) async fn open_platform_gear_repository(
+        &self,
+        connection_id: Uuid,
+    ) -> anyhow::Result<super::repository::Repository> {
+        let source = self
+            .platform_gear_repositories()
+            .await?
+            .into_iter()
+            .find(|r| r.connection_id == connection_id)
+            .ok_or_else(|| {
+                anyhow!("connection {connection_id} is none of the platform's gear repositories")
+            })?;
+        super::repository::Repository::open(
+            self,
+            &platform_context()?,
+            PLATFORM_ROOT_TENANT,
+            Some(connection_id),
+            super::gear_repository::PROVIDER,
+            &source.repo,
+            None,
+        )
+        .await
+    }
+
     pub(crate) async fn platform_connections(&self) -> anyhow::Result<Vec<Connection>> {
         Ok(self
             .load_own(&platform_context()?, PLATFORM_ROOT_TENANT)

@@ -1071,6 +1071,9 @@ inventory::submit! {
             // Whether an organization is a vendor: a platform administrator's
             // (ADR-0073 Amendment 4).
             crate::organizations::VENDOR_METADATA_TYPE,
+            // Who contributes to the platform's gear repositories: a
+            // platform administrator's (ADR-0079 Amendment 4).
+            crate::organizations::PLATFORM_CONTRIBUTORS_METADATA_TYPE,
             // An organization's CI: its administrator's, checked against
             // the kits that apply (ADR-0090).
             crate::organizations::CI_METADATA_TYPE,
@@ -2032,6 +2035,7 @@ mod tests {
             "gts.cf.core.am.tenant_metadata.v1~cf.studio.environment.deployments.v1~",
             crate::organizations::LOGO_METADATA_TYPE,
             crate::organizations::VENDOR_METADATA_TYPE,
+            crate::organizations::PLATFORM_CONTRIBUTORS_METADATA_TYPE,
             crate::organizations::CI_METADATA_TYPE,
             crate::organizations::ARCHIVE_METADATA_TYPE,
             gitea_kit::GIT_SPACES_METADATA_TYPE,

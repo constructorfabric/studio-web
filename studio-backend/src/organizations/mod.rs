@@ -42,13 +42,14 @@ mod mcp;
 pub(crate) mod metering_port;
 mod metrics;
 mod overview;
+/// Whether an organization is a vendor (ADR-0073 Amendment 4).
+pub mod platform_contributors; // who contributes to the platform's gear repositories
 pub(crate) mod project_create;
 mod project_create_rest;
 /// A project's own settings: name, description, icon.
 pub mod project_settings;
 mod project_settings_rest;
 pub mod project_types;
-/// Whether an organization is a vendor (ADR-0073 Amendment 4).
 pub mod vendor;
 /// The archive row only this gear writes, for the PDP's gear-held list.
 pub use archive::ARCHIVE_METADATA_TYPE;
@@ -60,6 +61,7 @@ pub use logo::LOGO_METADATA_TYPE;
 /// The subject the organization gear acts as (its project creation run, the logo).
 pub use logo::SERVICE_SUBJECT_ID;
 /// The vendor flag only this gear writes, for the PDP's gear-held list.
+pub use platform_contributors::PLATFORM_CONTRIBUTORS_METADATA_TYPE;
 pub use vendor::VENDOR_METADATA_TYPE;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 // Where a project stands.
