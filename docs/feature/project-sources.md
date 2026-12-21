@@ -11,6 +11,8 @@ owner: studio-team
 
 - [ ] `p1` - `cpt-studio-feature-project-sources`
 
+See [ADR-0097](../adr/0097-pull-requests-and-ci-cd-on-gitea.md) for Gitea pull request activity (#1136).
+
 ## Table of Contents
 
 <!-- toc -->

@@ -106,6 +106,7 @@ later ADR that retires or amends an earlier one says so under its title.
 | [0094](0094-an-outside-client-drives-the-sessions-agent-through-studio.md) | An outside client drives the session's coding agent through Studio: ADR-0082's agent runs, extended to OpenCode, conversations, a stream and approvals, Construct Browser's chat first | proposed | 2026-12-18 |
 | [0095](0095-a-kit-market-is-a-service-of-its-own-and-a-source-of-shelves.md) | A kit market is a service of its own, and a Studio installation reads it as one more source of shelves | proposed | 2026-12-21 |
 | [0096](0096-a-session-can-run-in-a-virtual-machine-on-openstack-or-in-the-cluster-through-kubevirt.md) | A Studio session can run in a virtual machine, on OpenStack or in the cluster through KubeVirt | proposed | 2026-12-21 |
+| [0097](0097-pull-requests-and-ci-cd-on-gitea.md) | Pull requests and CI/CD on Gitea | proposed | 2026-12-21 |
 
 ADR-0017 is not on `main`. It is "We own the settings gear for now", written on
 the unmerged branch `AndrejK666/settings-follow-the-person`, and ADR-0018 cites
