@@ -60,6 +60,17 @@ logging:
     file: "logs/account-management.log"
     file_level: debug
 
+# Which of Studio's kits start (ADR-0079 §5, `src/composition.rs`), as in
+# config/docker.yaml: `all`, `none` or a comma list of kit slugs, minus the
+# `disabled` ones. The core-boot proof (scripts/core-boot-proof.mjs) runs this
+# profile with every kit off.
+vendor:
+  studio:
+    kits:
+      edition: "${STUDIO_EDITION:-studio}"
+      enabled: "${STUDIO_KITS_ENABLED:-all}"
+      disabled: "${STUDIO_KITS_DISABLED:-}"
+
 gears:
   # Wrapper over the external spec-quality detector service (bloat / purpose /
   # leak / traceability). Its address comes from STUDIO_SPEC_QUALITY_BASE_URL

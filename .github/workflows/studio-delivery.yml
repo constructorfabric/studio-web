@@ -308,6 +308,21 @@ jobs:
         run: |
           cargo run --locked --features theia-bridge -- --config config/dev.yaml --list-gears | tee gears.txt
           grep -q 'account-management' gears.txt
+      # The proof that the core runs with every kit off
+      # (docs/design/core-names-no-kit.md): the smoke step's binary, no second
+      # build, booted on the Postgres profile with STUDIO_EDITION=studio and
+      # STUDIO_KITS_ENABLED=none. It checks that no kit gear starts, that MCP
+      # lists only core tools, that the core's routes answer and that the log
+      # has no error, and prints each failed check. Not blocking until the
+      # separation's last wave makes it so; a red step here is expected today.
+      - uses: actions/setup-node@v6
+        continue-on-error: true
+        with:
+          node-version: 22
+      - name: "Proof (not blocking): the core boots with every kit off"
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node ../scripts/core-boot-proof.mjs
 
   # The one frontend (studio-frontend/: the FrontX shell and its kits,
   # ADR-0069), served on every host of an environment. A change to it must
