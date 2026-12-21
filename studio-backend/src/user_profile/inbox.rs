@@ -9,9 +9,8 @@
 //!
 //! Every item names its `source`, so a kit can add a source later without the
 //! shape changing. A kit's gear that reads a source itself registers it
-//! through the Inbox port (`super::port::InboxSource`, ADR-0079 §4) --
-//! today `review-requests` (project-specs) and `pull-requests` (project-git)
-//! -- and declares it as a `studio` source in its `kit.json` (ADR-0070 §7):
+//! through the Inbox port (`super::port::InboxSource`, ADR-0079 §4) and
+//! declares it as a `studio` source in its `kit.json` (ADR-0070 §7):
 //! it is read only while that kit applies to the organization, and an item
 //! names the kit it came from. They are read through their REST routes as the
 //! caller (`crate::mcp::sdk::Api`), so the Inbox shows a person exactly what
@@ -378,8 +377,7 @@ fn scope(org: Option<&str>) -> Vec<(String, String)> {
 }
 
 /// The kind of source a kit's gear reads itself (`super::port::InboxSource`),
-/// which its kit lists to turn it on (`review-requests` with project-specs,
-/// `pull-requests` with project-git; ADR-0070 §7).
+/// which its kit lists to turn it on (ADR-0070 §7).
 pub const STUDIO: &str = "studio";
 
 /// Whether the organization's kits turn on the registered source `id`: as
