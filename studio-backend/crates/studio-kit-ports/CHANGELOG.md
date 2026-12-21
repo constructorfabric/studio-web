@@ -103,6 +103,12 @@ additions:
   registered with the start-up sweep, answered by the core
   (`CatalogStoresCore`, `inventory`) and a `MemorySink` with no core linked.
   The crate now uses `uuid`'s `v5`.
+- `records::note_store` and `records::store_name`: a store a gear's typed
+  `storage` setting names, noted for the data-places listing (the core's
+  `data_places` re-exports `store_name`).
+- `gts_inventory::ProfileDeclaredType`, moved from the core (which
+  re-exports it): a type a kit's gear names and the deployment profile
+  declares.
 
 The audit's event, its one handle and its catalogue (ADR-0092 D3, D4, D6;
 step 1 of `docs/design/studio-kits.md` §3.26):

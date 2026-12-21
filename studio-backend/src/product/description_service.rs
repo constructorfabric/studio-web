@@ -586,7 +586,7 @@ impl ProductService {
         project: Uuid,
         declared: &[sources_lock::GdlSource],
         product_path: &str,
-        sources: &[crate::project_sources::ProjectSource],
+        sources: &[studio_kit_ports::sources::ProjectSource],
     ) -> sources_lock::SourcesLock {
         let home = crate::project_sources::description_home(sources);
         let planned = sources_lock::plan(declared, product_path, sources, home);
@@ -616,7 +616,7 @@ impl ProductService {
         &self,
         ctx: &SecurityContext,
         project: Uuid,
-        source: crate::project_sources::ProjectSource,
+        source: studio_kit_ports::sources::ProjectSource,
     ) -> Option<String> {
         let repo_name = source.full_path.clone();
         let connection = source.connection_id;

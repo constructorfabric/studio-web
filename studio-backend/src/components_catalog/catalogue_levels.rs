@@ -553,7 +553,7 @@ impl CatalogService {
         queue
             .enqueue(
                 ctx,
-                crate::tasks::sdk::NewRun {
+                studio_kit_ports::tasks::NewRun {
                     tenant: ctx.subject_tenant_id(),
                     task_type: super::sync_task::TASK_TYPE,
                     payload: serde_json::to_value(SyncSources {

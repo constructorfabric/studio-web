@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 use super::service::{CatalogCounts, CatalogService, SyncSources};
 
@@ -36,8 +36,8 @@ pub fn platform_payload() -> serde_json::Value {
 
 /// The schedule that keeps the platform's catalogue current. Schedules fire
 /// in the platform's tenant, which is where this one's run belongs.
-pub fn platform_schedule_spec() -> crate::scheduler::port::ScheduleSpec {
-    crate::scheduler::port::ScheduleSpec {
+pub fn platform_schedule_spec() -> studio_kit_ports::tasks::ScheduleSpec {
+    studio_kit_ports::tasks::ScheduleSpec {
         name: "Sync the platform's component catalogue".to_owned(),
         task_type: TASK_TYPE,
         payload: platform_payload(),
@@ -328,7 +328,7 @@ mod tests {
         assert!(back.platform);
         assert!(!back.registry);
         assert!(!back.names_a_catalogue_source());
-        assert!(crate::scheduler::port::payload_matches(
+        assert!(studio_kit_ports::tasks::payload_matches(
             &spec.payload,
             &platform_payload()
         ));

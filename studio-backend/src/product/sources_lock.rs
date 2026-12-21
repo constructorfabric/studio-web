@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::project_sources::{ProjectSource, same_repository};
+use studio_kit_ports::sources::{ProjectSource, same_repository};
 
 /// Where a source of a description is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,7 +276,7 @@ pub fn plan(
                 ))
             }
             At::Git { url, rev } => {
-                let own = crate::project_sources::source_for_url(project, url);
+                let own = studio_kit_ports::sources::source_for_url(project, url);
                 Some(match own {
                     Some(p) => (
                         LockedSource {

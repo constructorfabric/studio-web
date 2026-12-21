@@ -24,7 +24,7 @@
 //! (studio-environments), the catalogue's passports (the components
 //! catalogue), the declared capabilities and requirements (spec-mapping) --
 //! is read and written through their routes as the caller
-//! (`crate::mcp::api_as`), so nothing here shows or changes more than those
+//! (`studio_kit_ports::mcp::api_as`), so nothing here shows or changes more than those
 //! routes would.
 
 use axum::http::HeaderMap;
@@ -267,15 +267,16 @@ pub struct PutProductKindRequest {
 }
 
 /// The backend's REST API as the caller, for the other gears' routes.
-fn caller_api(headers: &HeaderMap) -> ApiResult<crate::mcp::sdk::Api> {
-    crate::mcp::api_as(headers.get(axum::http::header::AUTHORIZATION).cloned()).ok_or_else(|| {
-        CanonicalError::service_unavailable()
-            .with_detail("studio-mcp is not running here, so the other gears cannot be read")
-            .create()
-    })
+fn caller_api(headers: &HeaderMap) -> ApiResult<studio_kit_ports::mcp::Api> {
+    studio_kit_ports::mcp::api_as(headers.get(axum::http::header::AUTHORIZATION).cloned())
+        .ok_or_else(|| {
+            CanonicalError::service_unavailable()
+                .with_detail("studio-mcp is not running here, so the other gears cannot be read")
+                .create()
+        })
 }
 
-fn upstream(what: &str, e: &crate::mcp::sdk::ToolError) -> CanonicalError {
+fn upstream(what: &str, e: &studio_kit_ports::mcp::ToolError) -> CanonicalError {
     CanonicalError::service_unavailable()
         .with_detail(format!("{what}: {}", e.0))
         .create()
@@ -289,7 +290,10 @@ fn items_of(v: &Value, key: &str) -> Vec<Value> {
 }
 
 /// The project's infra-services list (studio-environments), as the caller.
-async fn read_records(api: &crate::mcp::sdk::Api, q: &ProductOpsQuery) -> ApiResult<Vec<Value>> {
+async fn read_records(
+    api: &studio_kit_ports::mcp::Api,
+    q: &ProductOpsQuery,
+) -> ApiResult<Vec<Value>> {
     api.get("/studio-environments/v1/infra-services", &q.query(false))
         .await
         .map(|v| items_of(&v, "items"))
@@ -298,7 +302,7 @@ async fn read_records(api: &crate::mcp::sdk::Api, q: &ProductOpsQuery) -> ApiRes
 
 /// The catalogue's infra passports for the project, as the caller; none when
 /// the catalogue cannot be read (the portal read it the same way).
-async fn read_offered(api: &crate::mcp::sdk::Api, q: &ProductOpsQuery) -> Vec<Value> {
+async fn read_offered(api: &studio_kit_ports::mcp::Api, q: &ProductOpsQuery) -> Vec<Value> {
     match api
         .get("/studio-components-catalog/v1/components", &q.query(true))
         .await
@@ -323,7 +327,7 @@ async fn read_latest(
 async fn infra_answer(
     product: &Product,
     ctx: &SecurityContext,
-    api: &crate::mcp::sdk::Api,
+    api: &studio_kit_ports::mcp::Api,
     q: &ProductOpsQuery,
 ) -> ApiResult<ProductInfraDto> {
     let (latest, records, offered) = tokio::join!(
@@ -639,7 +643,7 @@ const SERVICE_TYPE: &str = "gts.cf.studio.catalog.service.v1~";
 async fn kind_facts(
     product: &Product,
     ctx: &SecurityContext,
-    api: &crate::mcp::sdk::Api,
+    api: &studio_kit_ports::mcp::Api,
     q: &ProductOpsQuery,
 ) -> (Option<Value>, kind::Facts) {
     let with_org = q.query(true);

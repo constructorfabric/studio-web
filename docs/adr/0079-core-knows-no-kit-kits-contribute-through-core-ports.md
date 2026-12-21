@@ -482,8 +482,18 @@ kit-to-kit dependency from now on):
   specification texts and the registry's answer. They declare no `requires` on each
   other.
 
-**Pending:** the ports above, then the kit-to-kit contracts and the ports left for
-the moves, then the three moves, documents first.
+**Implemented** (2026-12-21): the `derived` and `catalog_graph` ports with the core's
+answers, `records::{note_store, store_name}` and `gts_inventory::ProfileDeclaredType`, in
+the unreleased ports version (the same minor raise as the rest of it, `CHANGELOG.md`).
+studio-documents, studio-components-catalog and studio-product register, queue and read
+their views, build their catalogue store and note their stores through the ports, and
+name the tasks, records, GTS-inventory, events, people, scheduler, pagination, MCP,
+composition, access and sources items by the port's path. The Overview, rollup, inbox
+and connector-ownership items, imported beside core items, and `acting_in` and
+`in_org_of`, hardened on their own, follow with the moves.
+
+**Pending:** the kit-to-kit contracts above and the ports left for the moves, then the
+three moves, documents first.
 
 ## Consequences
 

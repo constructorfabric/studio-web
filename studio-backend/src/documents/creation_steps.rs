@@ -84,7 +84,7 @@ impl CreationFieldSource for RequiredStages {
 }
 
 async fn required_stages(authorization: Option<HeaderValue>, workspace: Uuid) -> Vec<Value> {
-    let Some(api) = crate::mcp::api_as(authorization) else {
+    let Some(api) = studio_kit_ports::mcp::api_as(authorization) else {
         return Vec::new();
     };
     let Ok(page) = api

@@ -46,9 +46,9 @@ fn claims_and_tools(names: &[String]) -> (Vec<ComponentKitClaimDto>, Vec<Compone
             name: t.name.to_owned(),
             description: t.description.to_owned(),
             effect: match t.effect {
-                crate::mcp::sdk::Effect::Read => "read",
-                crate::mcp::sdk::Effect::Write => "write",
-                crate::mcp::sdk::Effect::Destructive => "destructive",
+                studio_kit_ports::mcp::Effect::Read => "read",
+                studio_kit_ports::mcp::Effect::Write => "write",
+                studio_kit_ports::mcp::Effect::Destructive => "destructive",
             }
             .to_owned(),
         })

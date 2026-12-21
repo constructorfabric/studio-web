@@ -24,7 +24,7 @@ fn project(path: &str, branch: &str) -> ProjectSource {
         full_path: path.into(),
         clone_url: format!("https://github.com/{path}.git"),
         branch: Some(branch.into()),
-        dir: crate::project_sources::checkout_dir(path),
+        dir: studio_kit_ports::sources::checkout_dir(path),
         ..ProjectSource::default()
     }
 }

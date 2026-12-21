@@ -21,7 +21,7 @@ const PLATFORM_ADMIN: u128 = 9;
 struct Authority;
 
 #[async_trait::async_trait]
-impl crate::user_profile::OrgAuthority for Authority {
+impl studio_kit_ports::org::OrgAuthority for Authority {
     async fn may_administer(&self, ctx: &SecurityContext, _org: Uuid, privilege: &str) -> bool {
         privilege == REGISTRY_PRIVILEGE
             && [ADMIN, PLATFORM_ADMIN].contains(&ctx.subject_id().as_u128())
@@ -79,12 +79,12 @@ impl ModelProviders for Keyless {
 
 fn catalog(with_model: bool) -> Catalog {
     let hub = Arc::new(ClientHub::new());
-    hub.register_scoped::<dyn crate::user_profile::OrgAuthority>(
-        ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
+    hub.register_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+        ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
         Arc::new(Authority),
     );
     hub.register_scoped::<dyn crate::user_profile::OrganizationReader>(
-        ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
+        ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
         Arc::new(Reader),
     );
     if with_model {
@@ -351,7 +351,7 @@ async fn a_curator_answers_the_queue_from_outside_the_organization() {
 struct People;
 
 #[async_trait::async_trait]
-impl crate::user_profile::PersonResolver for People {
+impl studio_kit_ports::org::PersonResolver for People {
     async fn resolve_caller(&self, _ctx: &SecurityContext) -> anyhow::Result<String> {
         Ok("person-ada".into())
     }
@@ -372,8 +372,8 @@ impl crate::user_profile::PersonResolver for People {
 async fn a_decision_records_who_made_it_by_name() {
     let c = catalog(false);
     c.hub
-        .register_scoped::<dyn crate::user_profile::PersonResolver>(
-            ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
+        .register_scoped::<dyn studio_kit_ports::org::PersonResolver>(
+            ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
             Arc::new(People),
         );
     registered(&c).await;

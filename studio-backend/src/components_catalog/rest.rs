@@ -87,10 +87,10 @@ impl Catalog {
             })
     }
 
-    fn queue(&self) -> ApiResult<Arc<dyn crate::tasks::TaskQueue>> {
+    fn queue(&self) -> ApiResult<Arc<dyn studio_kit_ports::tasks::TaskQueue>> {
         self.hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .map_err(|_| {
                 CanonicalError::service_unavailable()
@@ -427,7 +427,7 @@ async fn sync(
     let run_id = queue
         .enqueue(
             &ctx,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: TASK_TYPE,
                 payload,
@@ -2382,7 +2382,7 @@ pub struct RegistryQuery {
     #[serde(default)]
     pub q: Option<String>,
     #[serde(flatten)]
-    pub page: crate::pagination::PageQuery,
+    pub page: studio_kit_ports::pagination::PageQuery,
 }
 
 fn source_dto(s: RepoSource) -> RepoSourceDto {
@@ -2661,7 +2661,7 @@ pub(crate) const REGISTRY_PRIVILEGE: &str = "component.registry";
 /// [`REGISTRY_PRIVILEGE`]. Without studio-user nobody can be shown to hold
 /// it, so nobody does.
 pub(crate) async fn may_decide(
-    authority: Option<&dyn crate::user_profile::OrgAuthority>,
+    authority: Option<&dyn studio_kit_ports::org::OrgAuthority>,
     ctx: &SecurityContext,
 ) -> bool {
     match authority {
@@ -2725,7 +2725,7 @@ impl Catalog {
     /// platform-level schedule naming it (see `registry_task`). Best effort --
     /// without a scheduler the registry is still walked by a sync and a push.
     async fn ensure_registry_schedule(&self, ctx: &SecurityContext) {
-        let Ok(schedules) = self.hub.get::<dyn crate::scheduler::port::Schedules>() else {
+        let Ok(schedules) = self.hub.get::<dyn studio_kit_ports::tasks::Schedules>() else {
             tracing::info!(
                 "components-catalog: no scheduler; the registry is walked on sync and push only"
             );
@@ -2871,7 +2871,7 @@ impl Catalog {
     fn organizations(&self) -> Option<Arc<dyn crate::user_profile::OrganizationReader>> {
         self.hub
             .get_scoped::<dyn crate::user_profile::OrganizationReader>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             ))
             .ok()
     }
@@ -2888,7 +2888,7 @@ impl Catalog {
     /// Make sure the platform's catalogue is synced daily. Best effort, like
     /// the registry's schedule.
     async fn ensure_platform_schedule(&self, pctx: &SecurityContext) {
-        let Ok(schedules) = self.hub.get::<dyn crate::scheduler::port::Schedules>() else {
+        let Ok(schedules) = self.hub.get::<dyn studio_kit_ports::tasks::Schedules>() else {
             tracing::info!(
                 "components-catalog: no scheduler; the platform's catalogue syncs when asked"
             );
@@ -2966,7 +2966,7 @@ async fn sync_platform(
     let run_id = queue
         .enqueue(
             &pctx,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: super::tiers::PLATFORM_TENANT,
                 task_type: TASK_TYPE,
                 payload: super::sync_task::platform_payload(),
@@ -3017,7 +3017,7 @@ async fn list_registry_entries(
         .await
         .map_err(internal)?;
     let matched = super::registry::filter_entries(entries, state, project_id, q.q.as_deref());
-    let (page, total) = crate::pagination::page_of(matched, q.page);
+    let (page, total) = studio_kit_ports::pagination::page_of(matched, q.page);
     Ok(Json(RegistryEntryListDto {
         items: page.into_iter().map(registry_entry_dto).collect(),
         total,
@@ -3047,10 +3047,10 @@ async fn get_registry_entry(
 impl Catalog {
     /// Who may decide about the registry: studio-user's answer, resolved per
     /// request like every other port.
-    fn authority(&self) -> Option<Arc<dyn crate::user_profile::OrgAuthority>> {
+    fn authority(&self) -> Option<Arc<dyn studio_kit_ports::org::OrgAuthority>> {
         self.hub
-            .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             ))
             .ok()
     }
@@ -3062,8 +3062,8 @@ impl Catalog {
     async fn decider(&self, ctx: &SecurityContext) -> super::registry_decisions::Decider {
         let person = match self
             .hub
-            .get_scoped::<dyn crate::user_profile::PersonResolver>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::org::PersonResolver>(&ClientScope::gts_id(
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             )) {
             Ok(people) => match people.resolve_caller_named(ctx).await {
                 Ok(named) => Some(named),
@@ -4482,7 +4482,7 @@ mod registry_dto_tests {
     struct Authority(Uuid);
 
     #[async_trait::async_trait]
-    impl crate::user_profile::OrgAuthority for Authority {
+    impl studio_kit_ports::org::OrgAuthority for Authority {
         async fn may_administer(&self, ctx: &SecurityContext, _org: Uuid, privilege: &str) -> bool {
             privilege == REGISTRY_PRIVILEGE && ctx.subject_id() == self.0
         }

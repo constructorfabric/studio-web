@@ -244,16 +244,18 @@ impl Derive for ProjectComponents {
             .hub
             .get::<dyn account_management_sdk::AccountManagementClient>()
         {
-            Ok(am) => match crate::project_sources::read_checked(am.as_ref(), org, project).await {
-                Ok(s) => s.unwrap_or_default(),
-                Err(reason) => {
-                    unreadable.push(Unreadable {
-                        source: crate::project_sources::CONFIG_SOURCE.to_owned(),
-                        reason,
-                    });
-                    Vec::new()
+            Ok(am) => {
+                match studio_kit_ports::sources::read_checked(am.as_ref(), org, project).await {
+                    Ok(s) => s.unwrap_or_default(),
+                    Err(reason) => {
+                        unreadable.push(Unreadable {
+                            source: studio_kit_ports::sources::CONFIG_SOURCE.to_owned(),
+                            reason,
+                        });
+                        Vec::new()
+                    }
                 }
-            },
+            }
             Err(_) => Vec::new(),
         };
         let files_port = self

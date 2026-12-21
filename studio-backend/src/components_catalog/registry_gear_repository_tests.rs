@@ -20,7 +20,7 @@ const MEMBER: u128 = 8;
 struct Authority(Uuid);
 
 #[async_trait::async_trait]
-impl crate::user_profile::OrgAuthority for Authority {
+impl studio_kit_ports::org::OrgAuthority for Authority {
     async fn may_administer(&self, ctx: &SecurityContext, _org: Uuid, privilege: &str) -> bool {
         privilege == REGISTRY_PRIVILEGE && ctx.subject_id() == self.0
     }
@@ -70,8 +70,8 @@ struct Rig {
 
 fn rig() -> Rig {
     let hub = Arc::new(ClientHub::new());
-    hub.register_scoped::<dyn crate::user_profile::OrgAuthority>(
-        ClientScope::gts_id(crate::user_profile::IDENTITY_INSTANCE_ID),
+    hub.register_scoped::<dyn studio_kit_ports::org::OrgAuthority>(
+        ClientScope::gts_id(studio_kit_ports::org::IDENTITY_INSTANCE_ID),
         Arc::new(Authority(Uuid::from_u128(ADMIN))),
     );
     let scaffolds = Arc::new(Scaffolds::default());

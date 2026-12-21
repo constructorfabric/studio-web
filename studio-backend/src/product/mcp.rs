@@ -8,7 +8,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::mcp::sdk::{
+use studio_kit_ports::mcp::{
     Api, Effect, Run, Tool, ToolError, ToolFuture, fill_path, object, optional_text, project_id,
     required_text,
 };
@@ -558,7 +558,7 @@ fn compact_check(mut v: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp::sdk::{Method, request_of};
+    use studio_kit_ports::mcp::{Method, request_of};
 
     #[test]
     fn reads_go_to_the_routes_the_portal_reads() {

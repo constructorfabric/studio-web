@@ -13,9 +13,9 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::*;
-use crate::tasks::sdk::NewRun;
-use crate::tasks::{RunView, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 use studio_kit_ports::models::{CompletionError, CompletionRequest, ModelInfo, ModelProviders};
+use studio_kit_ports::tasks::NewRun;
+use studio_kit_ports::tasks::{RunView, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 fn settings(enabled: bool, threshold: f32) -> PipelineSettings {
     PipelineSettings {

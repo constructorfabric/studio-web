@@ -119,8 +119,8 @@ impl Product {
     async fn may_explain(&self, ctx: &SecurityContext) -> bool {
         let authority = self
             .hub
-            .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             ))
             .ok();
         explanations::may_explain(authority.as_deref(), ctx, ctx.subject_tenant_id()).await

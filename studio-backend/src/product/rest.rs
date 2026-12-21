@@ -66,9 +66,9 @@ pub struct StudioProductError;
 pub(super) fn save_mode(
     open_pr: Option<bool>,
     onto_base: Option<bool>,
-    share: Option<crate::project_sources::ShareMode>,
+    share: Option<studio_kit_ports::sources::ShareMode>,
 ) -> (bool, bool) {
-    use crate::project_sources::ShareMode;
+    use studio_kit_ports::sources::ShareMode;
     if open_pr.is_some() || onto_base.is_some() {
         let open_pr = open_pr.unwrap_or(false);
         return (open_pr, onto_base.unwrap_or(false) && !open_pr);
@@ -3212,7 +3212,7 @@ fn register_legacy_routes(router: Router, openapi: &dyn OpenApiRegistry) -> Rout
 #[cfg(test)]
 mod save_mode_tests {
     use super::save_mode;
-    use crate::project_sources::ShareMode;
+    use studio_kit_ports::sources::ShareMode;
 
     #[test]
     fn the_repository_s_share_mode_decides_when_the_caller_does_not() {

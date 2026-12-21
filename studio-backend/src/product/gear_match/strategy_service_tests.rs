@@ -32,7 +32,7 @@ use super::task::{GearMatchTask, Payload};
 use super::{GearMatches, report};
 use crate::product::assembly::{self, Available, Strategy};
 use crate::product::migrations::Migrator;
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 const SECRET: &str = "acme-shared-secret";
 

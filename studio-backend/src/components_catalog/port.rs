@@ -72,15 +72,15 @@ impl RoadmapCatalog for CatalogRoadmaps {
         // whether studio-tasks initialized first.
         let queue = self
             .hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .map_err(|_| anyhow::anyhow!("catalog syncs are not available in this deployment (studio-tasks has no database configured)"))?;
         let tenant = board.tenant;
         queue
             .enqueue(
                 ctx,
-                crate::tasks::sdk::NewRun {
+                studio_kit_ports::tasks::NewRun {
                     tenant,
                     task_type: super::sync_task::TASK_TYPE,
                     payload: board_sync_payload(board)?,

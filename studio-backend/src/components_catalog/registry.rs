@@ -36,7 +36,7 @@ use super::gts::{self, GtsEdge, GtsNode};
 use super::project_gears::LocalGear;
 use super::repo_enrich::ProjectGearsRead;
 use super::service::{CatalogService, ProjectRepo, RepoSource};
-use crate::tasks::sdk::SyncReporter;
+use studio_kit_ports::tasks::SyncReporter;
 
 /// Code that looks like a gear, with evidence (P3). Discovery writes it.
 pub const STATE_CANDIDATE: &str = "candidate";

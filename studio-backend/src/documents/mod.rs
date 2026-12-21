@@ -80,7 +80,7 @@ use service::{DocumentsService, SyncAnalysis};
 
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
+    studio_kit_ports::mcp::ToolSet {
         gear: "studio-documents",
         order: 20,
         tools: mcp::tools,
@@ -89,7 +89,7 @@ inventory::submit! {
 
 // What these tools are for, in studio-mcp's `instructions`.
 inventory::submit! {
-    crate::mcp::sdk::Instruction {
+    studio_kit_ports::mcp::Instruction {
         gear: "studio-documents",
         order: 10,
         phrase: "a project's domain model (what its documents say, `project_domain_model_*`)",
@@ -162,7 +162,7 @@ impl toolkit::Gear for StudioDocumentsGear {
     #[tracing::instrument(skip_all, fields(module = "studio-documents"))]
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         // Stand down (rather than fail the whole boot) when no database is
@@ -207,18 +207,18 @@ impl toolkit::Gear for StudioDocumentsGear {
         for (kind, store) in [
             (
                 "process",
-                crate::data_places::store_name(config.storage.process),
+                studio_kit_ports::records::store_name(config.storage.process),
             ),
             (
                 "reviews",
-                crate::data_places::store_name(config.storage.reviews),
+                studio_kit_ports::records::store_name(config.storage.reviews),
             ),
             (
                 "documents",
-                crate::data_places::store_name(config.storage.documents),
+                studio_kit_ports::records::store_name(config.storage.documents),
             ),
         ] {
-            crate::data_places::note("studio-documents", kind, &store);
+            studio_kit_ports::records::note_store("studio-documents", kind, &store);
         }
         let service = Arc::new(
             DocumentsService::new(repo, account_management)
@@ -232,7 +232,7 @@ impl toolkit::Gear for StudioDocumentsGear {
         );
 
         for mover in service.movers() {
-            crate::model_sweep::register(mover);
+            studio_kit_ports::records::register(mover);
         }
 
         // Offer classification to whoever walks a repository. Registered here,
@@ -294,7 +294,7 @@ impl toolkit::Gear for StudioDocumentsGear {
 
 impl DatabaseCapability for StudioDocumentsGear {
     fn migrations(&self) -> Vec<Box<dyn toolkit_db::sea_orm_migration::MigrationTrait>> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
             return Vec::new();
         }
         use toolkit_db::sea_orm_migration::MigratorTrait;
@@ -310,7 +310,7 @@ impl RestApiCapability for StudioDocumentsGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
             return Ok(studio_kit_ports::gate::gate_api(router));
         }
         // Inert when no database was configured (see `init`): return the router
@@ -336,9 +336,9 @@ impl RestApiCapability for StudioDocumentsGear {
 // start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
 // the core lists no kit's domain (`crate::api_contract`).
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "studio-documents",
         kit: "project-specs",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-documents") }
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-documents") }

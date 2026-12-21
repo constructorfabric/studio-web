@@ -720,7 +720,7 @@ impl ReviewStore {
 }
 
 #[async_trait::async_trait]
-impl crate::model_sweep::TenantMover for ReviewStore {
+impl studio_kit_ports::records::TenantMover for ReviewStore {
     fn name(&self) -> &str {
         "studio-documents reviews"
     }

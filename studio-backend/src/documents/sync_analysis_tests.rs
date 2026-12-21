@@ -40,8 +40,8 @@ use super::port::AnalysisRecorder;
 use super::repo::binding_row_id;
 use super::service::{DocumentsService, IngestedFile, SyncAnalysis};
 use crate::documents::port::DetectorVerdict;
-use crate::tasks::sdk::NewRun;
-use crate::tasks::{RunView, TASK_QUEUE_INSTANCE_ID, TaskQueue};
+use studio_kit_ports::tasks::NewRun;
+use studio_kit_ports::tasks::{RunView, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 // ── fakes ────────────────────────────────────────────────────────────────
 
@@ -740,7 +740,7 @@ async fn tool_configuration_is_not_a_document_unless_a_person_says_so() {
                     &rig.ctx,
                     rig.workspace,
                     None,
-                    crate::pagination::PageQuery::default(),
+                    studio_kit_ports::pagination::PageQuery::default(),
                 )
                 .await
                 .unwrap();
@@ -853,7 +853,7 @@ async fn a_proposal_over_the_threshold_is_confirmed_automatically_and_one_below_
                     &rig.ctx,
                     rig.workspace,
                     None,
-                    crate::pagination::PageQuery::default(),
+                    studio_kit_ports::pagination::PageQuery::default(),
                 )
                 .await
                 .unwrap();
@@ -929,7 +929,7 @@ async fn bound_as(rig: &Rig, path: &str) -> (super::model::BindingState, bool) {
             &rig.ctx,
             rig.workspace,
             None,
-            crate::pagination::PageQuery::default(),
+            studio_kit_ports::pagination::PageQuery::default(),
         )
         .await
         .unwrap();
@@ -979,7 +979,7 @@ async fn an_archived_openspec_change_is_bound_as_history_and_not_analysed() {
             &rig.ctx,
             rig.workspace,
             None,
-            crate::pagination::PageQuery::default(),
+            studio_kit_ports::pagination::PageQuery::default(),
         )
         .await
         .unwrap();

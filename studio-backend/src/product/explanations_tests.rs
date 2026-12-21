@@ -129,7 +129,7 @@ fn a_long_answer_is_cut_at_a_sentence_end() {
 struct Authority(Uuid);
 
 #[async_trait::async_trait]
-impl crate::user_profile::OrgAuthority for Authority {
+impl studio_kit_ports::org::OrgAuthority for Authority {
     async fn may_administer(&self, ctx: &SecurityContext, _org: Uuid, privilege: &str) -> bool {
         privilege == EXPLAIN_PRIVILEGE && ctx.subject_id() == self.0
     }

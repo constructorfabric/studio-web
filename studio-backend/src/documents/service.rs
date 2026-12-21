@@ -31,7 +31,7 @@ use super::repo::{
     type_row_id,
 };
 use super::validate::{ValidationReport, validate};
-use crate::pagination::PageQuery;
+use studio_kit_ports::pagination::PageQuery;
 // What a project's documents need, as the document-capability port has it
 // (`studio_kit_ports::spec_needs`): the Spec mapping kit reads it.
 use studio_kit_ports::spec_needs::{CapabilitySource, DeclaredCapability, DeclaredRequirement};
@@ -133,7 +133,7 @@ impl DocumentsService {
     }
 
     /// What moves this gear's records into (or out of) the model at start.
-    pub fn movers(&self) -> Vec<Arc<dyn crate::model_sweep::TenantMover>> {
+    pub fn movers(&self) -> Vec<Arc<dyn studio_kit_ports::records::TenantMover>> {
         vec![
             self.data.clone(),
             self.reviews.clone(),
@@ -207,9 +207,14 @@ impl DocumentsService {
         if changed.is_empty() || !studio_kit_ports::spec_quality::is_configured() {
             return 0;
         }
-        let Ok(queue) = sync.hub.get_scoped::<dyn crate::tasks::TaskQueue>(
-            &toolkit::client_hub::ClientScope::gts_id(crate::tasks::TASK_QUEUE_INSTANCE_ID),
-        ) else {
+        let Ok(queue) = sync
+            .hub
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(
+                &toolkit::client_hub::ClientScope::gts_id(
+                    studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
+                ),
+            )
+        else {
             tracing::warn!(
                 "studio-documents: no task queue — documents a sync changed are not analysed"
             );
@@ -259,7 +264,7 @@ impl DocumentsService {
             match queue
                 .enqueue(
                     ctx,
-                    crate::tasks::sdk::NewRun {
+                    studio_kit_ports::tasks::NewRun {
                         tenant: ctx.subject_tenant_id(),
                         task_type: studio_kit_ports::spec_quality::BATCH_TASK_TYPE,
                         payload,
@@ -1493,8 +1498,12 @@ impl DocumentsService {
         ctx: &SecurityContext,
         project_id: Uuid,
     ) -> super::pipeline::PipelineSettings {
-        match crate::project_sources::read_config(self.account_management.as_ref(), ctx, project_id)
-            .await
+        match studio_kit_ports::sources::read_config(
+            self.account_management.as_ref(),
+            ctx,
+            project_id,
+        )
+        .await
         {
             Some(config) => super::pipeline::PipelineSettings::from_config(&config),
             None => super::pipeline::PipelineSettings::default(),
@@ -1510,7 +1519,7 @@ impl DocumentsService {
         enabled: Option<bool>,
         threshold: Option<f32>,
     ) -> Result<super::pipeline::PipelineSettings> {
-        crate::project_sources::update_config(
+        studio_kit_ports::sources::update_config(
             self.account_management.as_ref(),
             ctx,
             project_id,
@@ -3208,8 +3217,8 @@ impl DocumentsService {
         &self,
         ctx: &SecurityContext,
         project_id: Uuid,
-    ) -> Vec<crate::project_sources::ProjectSource> {
-        crate::project_sources::read(self.account_management.as_ref(), ctx, project_id)
+    ) -> Vec<studio_kit_ports::sources::ProjectSource> {
+        studio_kit_ports::sources::read(self.account_management.as_ref(), ctx, project_id)
             .await
             .unwrap_or_default()
     }
@@ -6665,7 +6674,7 @@ impl crate::documents::port::ProjectDocuments for DocumentsService {
     ) -> anyhow::Result<bool> {
         let page = PageQuery {
             offset: Some(0),
-            limit: Some(crate::pagination::MAX_LIMIT),
+            limit: Some(studio_kit_ports::pagination::MAX_LIMIT),
         };
         let (documents, _) = self
             .list_documents(ctx, workspace_id, Some(project_id), page)

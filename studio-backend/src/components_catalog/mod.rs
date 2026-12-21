@@ -21,7 +21,7 @@ pub mod overview_block;
 // What this gear registers, contributed to the offline GTS inventory
 // (`crate::gts_inventory`, ADR-0079 §4).
 inventory::submit! {
-    crate::gts_inventory::GtsSchemas {
+    studio_kit_ports::gts_inventory::GtsSchemas {
         gear: "studio-components-catalog",
         schemas: inventory_entries,
     }
@@ -30,8 +30,8 @@ inventory::submit! {
 /// This gear's documents as the inventory records them: the catalogue
 /// graph's, in both registries.
 fn inventory_entries() -> Vec<serde_json::Value> {
-    use crate::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
     use studio_kit_ports::catalog_graph::gts;
+    use studio_kit_ports::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
     let gear = "studio-components-catalog";
     let mut out: Vec<serde_json::Value> = gts::type_schemas()
         .into_iter()
@@ -166,7 +166,7 @@ pub struct StudioComponentsCatalogGear {
 impl Gear for StudioComponentsCatalogGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         // Register the catalog GTS type schemas (idempotent). The graph store is
@@ -187,7 +187,7 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
             return Ok(studio_kit_ports::gate::gate_api(router));
         }
         let keyword = std::env::var("STUDIO_COMPONENTS_CATALOG_KEYWORD")
@@ -220,7 +220,7 @@ impl RestApiCapability for StudioComponentsCatalogGear {
         // cancellable, retried with backoff. Registered here because the
         // service it needs is built here, and refused loudly if something else
         // has claimed the task type.
-        crate::tasks::sdk::register(Arc::new(sync_task::CatalogSyncTask::new(Arc::clone(
+        studio_kit_ports::tasks::register(Arc::new(sync_task::CatalogSyncTask::new(Arc::clone(
             &service,
         ))))?;
         // The registry walk (ADR-0041): an organization's projects, read for
@@ -234,15 +234,15 @@ impl RestApiCapability for StudioComponentsCatalogGear {
             Arc::new(project_components::ProjectComponents::new(ctx.client_hub())),
         )?;
         let config: CatalogConfig = ctx.config_or_default()?;
-        crate::data_places::note(
+        studio_kit_ports::records::note_store(
             "studio-components-catalog",
             "publication_requests",
-            &crate::data_places::store_name(config.storage.publication_requests),
+            &studio_kit_ports::records::store_name(config.storage.publication_requests),
         );
         let _ = service
             .request_storage
             .set(config.storage.publication_requests);
-        crate::tasks::sdk::register(Arc::new(registry_task::RegistryTask::new(
+        studio_kit_ports::tasks::register(Arc::new(registry_task::RegistryTask::new(
             Arc::clone(&service),
             ctx.client_hub(),
         )))?;
@@ -315,9 +315,9 @@ impl RestApiCapability for StudioComponentsCatalogGear {
 // start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
 // the core lists no kit's domain (`crate::api_contract`).
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "studio-components-catalog",
         kit: "components",
     }
 }
-inventory::submit! { crate::api_contract::ApiDomain("studio-components-catalog") }
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-components-catalog") }

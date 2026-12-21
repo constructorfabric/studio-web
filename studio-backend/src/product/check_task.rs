@@ -25,7 +25,7 @@ use toolkit::client_hub::ClientScope;
 
 use super::descriptions_rest::{SavedCheck, check_saved_revision};
 use super::*;
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Stable: stored on every run.
 pub const TASK_TYPE: &str = "product.check";
@@ -310,8 +310,8 @@ async fn start_product_check(
         })?;
     let queue = product
         .hub
-        .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-            crate::tasks::TASK_QUEUE_INSTANCE_ID,
+        .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+            studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
         ))
         .map_err(|_| {
             CanonicalError::service_unavailable()
@@ -330,7 +330,7 @@ async fn start_product_check(
     let run_id = queue
         .enqueue(
             &ctx,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: TASK_TYPE,
                 payload: serde_json::to_value(&payload).unwrap_or(Value::Null),

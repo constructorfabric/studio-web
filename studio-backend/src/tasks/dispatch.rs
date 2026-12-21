@@ -453,7 +453,7 @@ struct Patch<'a> {
     summary: Option<&'a str>,
     /// The handler's structured result, written beside the summary. Replaces
     /// whatever the run last reported as progress detail, which has the same
-    /// shape by convention — see [`registry::SyncReporter::set_with`].
+    /// shape by convention — see [`SyncReporter::set_with`](studio_kit_ports::tasks::SyncReporter::set_with).
     result: Option<&'a serde_json::Value>,
     starting: bool,
 }

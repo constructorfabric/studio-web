@@ -10,7 +10,7 @@
 
 use serde_json::json;
 
-use crate::mcp::sdk::{Effect, Run, Tool, object, project_id};
+use studio_kit_ports::mcp::{Effect, Run, Tool, object, project_id};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -371,7 +371,7 @@ pub fn tools() -> Vec<Tool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp::sdk::{Method, request_of};
+    use studio_kit_ports::mcp::{Method, request_of};
 
     #[test]
     fn the_issues_tab_and_its_actions_are_tools() {

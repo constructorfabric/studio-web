@@ -27,7 +27,7 @@ use toolkit::client_hub::{ClientHub, ClientScope};
 use uuid::Uuid;
 
 use super::service::CatalogService;
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task type. A wire contract: stored on every queued run and every schedule.
 pub const TASK_TYPE: &str = "catalog.registry";
@@ -65,8 +65,8 @@ pub fn route(p: &RegistryPayload, run_tenant: Uuid) -> Route {
 }
 
 /// The schedule that keeps one organization's registry current.
-pub fn schedule_spec(org: Uuid) -> crate::scheduler::port::ScheduleSpec {
-    crate::scheduler::port::ScheduleSpec {
+pub fn schedule_spec(org: Uuid) -> studio_kit_ports::tasks::ScheduleSpec {
+    studio_kit_ports::tasks::ScheduleSpec {
         // Names are unique per tenant, and every one of these lives in the
         // platform's: the organization makes it one.
         name: format!("Refresh the component registry of {org}"),
@@ -158,16 +158,16 @@ impl TaskHandler for RegistryTask {
 }
 
 /// The task queue, when studio-tasks has one.
-pub fn queue(hub: &ClientHub) -> anyhow::Result<Arc<dyn crate::tasks::TaskQueue>> {
-    hub.get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-        crate::tasks::TASK_QUEUE_INSTANCE_ID,
+pub fn queue(hub: &ClientHub) -> anyhow::Result<Arc<dyn studio_kit_ports::tasks::TaskQueue>> {
+    hub.get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+        studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
     ))
     .map_err(|_| anyhow::anyhow!("studio-tasks is not available in this deployment"))
 }
 
 /// Queue a walk in the organization's tenant, where its registry is.
 pub async fn enqueue(
-    queue: &dyn crate::tasks::TaskQueue,
+    queue: &dyn studio_kit_ports::tasks::TaskQueue,
     security: &toolkit_security::SecurityContext,
     org: Uuid,
     payload: &RegistryPayload,
@@ -175,7 +175,7 @@ pub async fn enqueue(
     queue
         .enqueue(
             security,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: org,
                 task_type: TASK_TYPE,
                 payload: serde_json::to_value(payload)?,
@@ -212,7 +212,7 @@ mod tests {
         let spec = schedule_spec(org);
         assert_eq!(spec.task_type, TASK_TYPE);
         assert_eq!(spec.cron, HOURLY);
-        assert!(crate::scheduler::port::payload_matches(
+        assert!(studio_kit_ports::tasks::payload_matches(
             &spec.payload,
             &schedule_payload(org)
         ));

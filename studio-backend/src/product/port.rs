@@ -416,7 +416,7 @@ impl ProjectFiles for Files {
         let onto_base = !propose
             && matches!(
                 self.service.write_share_mode(ctx, project_id).await,
-                Some(crate::project_sources::ShareMode::Branch)
+                Some(studio_kit_ports::sources::ShareMode::Branch)
             );
         let files: Vec<super::scaffold::ScaffoldFile> = files
             .iter()

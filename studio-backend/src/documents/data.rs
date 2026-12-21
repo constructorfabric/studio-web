@@ -1792,7 +1792,7 @@ pub(super) fn table_needs() -> Vec<TypeNeed> {
 }
 
 #[async_trait::async_trait]
-impl crate::model_sweep::TenantMover for DocumentsData {
+impl studio_kit_ports::records::TenantMover for DocumentsData {
     fn name(&self) -> &str {
         "studio-documents"
     }

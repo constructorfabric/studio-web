@@ -384,10 +384,10 @@ impl GearMatches {
         Ok((store, self.matcher_for(ctx, org, strategy).await?))
     }
 
-    fn queue(&self) -> Result<Arc<dyn crate::tasks::TaskQueue>, Refusal> {
+    fn queue(&self) -> Result<Arc<dyn studio_kit_ports::tasks::TaskQueue>, Refusal> {
         self.hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(&ClientScope::gts_id(
+                studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
             ))
             .map_err(|_| {
                 Refusal::Unavailable(
@@ -584,7 +584,7 @@ impl GearMatches {
         let run = queue
             .enqueue(
                 ctx,
-                crate::tasks::sdk::NewRun {
+                studio_kit_ports::tasks::NewRun {
                     tenant: org,
                     task_type: task::TASK_TYPE,
                     payload: json!(task::Payload {
@@ -717,7 +717,7 @@ impl GearMatches {
         let Ok(Some(view)) = queue.run(row.tenant_id, run_id).await else {
             return row;
         };
-        use crate::tasks::RunState;
+        use studio_kit_ports::tasks::RunState;
         let (state, error) = match view.state {
             RunState::Cancelled => (store::CANCELLED, None),
             RunState::Failed => (

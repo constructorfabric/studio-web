@@ -18,7 +18,7 @@ use super::super::config::MatcherConfig;
 use super::super::store::{self, Match, MatchStore};
 use super::{GearMatchTask, Payload};
 use crate::product::migrations::Migrator;
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 static DSN: OnceCell<String> = OnceCell::const_new();
 

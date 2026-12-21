@@ -66,7 +66,7 @@ pub fn type_schemas() -> Vec<Value> {
 // What this gear registers, contributed to the offline GTS inventory
 // (`crate::gts_inventory`, ADR-0079 §4).
 inventory::submit! {
-    crate::gts_inventory::GtsSchemas {
+    studio_kit_ports::gts_inventory::GtsSchemas {
         gear: "studio-documents",
         schemas: inventory_entries,
     }
@@ -74,7 +74,7 @@ inventory::submit! {
 
 /// This gear's documents as the inventory records them.
 fn inventory_entries() -> Vec<serde_json::Value> {
-    use crate::gts_inventory::{TYPES_REGISTRY, WARN_AND_CONTINUE, entry};
+    use studio_kit_ports::gts_inventory::{TYPES_REGISTRY, WARN_AND_CONTINUE, entry};
     // The one gear that logs and continues when the registry refuses a
     // document (`documents/mod.rs`): document types are also stored in its own
     // PostgreSQL tables, so the registration is a catalog entry rather than the

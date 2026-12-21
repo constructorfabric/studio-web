@@ -86,8 +86,8 @@ impl SettingsAuthority for HubAuthority {
     async fn administers(&self, ctx: &SecurityContext, org: Uuid) -> bool {
         match self
             .0
-            .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+            .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             )) {
             Ok(authority) => authority.may_administer(ctx, org, DEFAULT_PRIVILEGE).await,
             Err(_) => false,
@@ -98,7 +98,7 @@ impl SettingsAuthority for HubAuthority {
         match self
             .0
             .get_scoped::<dyn crate::user_profile::OrganizationReader>(&ClientScope::gts_id(
-                crate::user_profile::IDENTITY_INSTANCE_ID,
+                studio_kit_ports::org::IDENTITY_INSTANCE_ID,
             )) {
             Ok(reader) => reader
                 .is_platform_admin(&ctx.subject_id().to_string())

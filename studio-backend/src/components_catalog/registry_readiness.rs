@@ -726,7 +726,7 @@ fn resolve(dir: &str, rel: &str) -> Option<String> {
 /// The gear a `crate::` path enters: the modules before the first `sdk` or
 /// `port` (`crate::llm_proxy::port::X` is `llm_proxy`), or a top module that
 /// has one, used through what its `mod.rs` exports
-/// (`crate::user_profile::PersonResolver`).
+/// (`studio_kit_ports::org::PersonResolver`).
 fn gear_of(path: &[String], gear_modules: &BTreeSet<String>) -> Option<String> {
     if let Some(at) = path
         .iter()

@@ -21,10 +21,10 @@ use futures_util::{StreamExt, stream};
 use super::assembly_rest::{AssemblyFallbackDto, available};
 use super::gear_match_rest::GearMatchTotalsDto;
 use super::*;
-use crate::pagination::{DEFAULT_LIMIT, MAX_LIMIT, PageQuery};
 use crate::product::assembly::{self, StrategyStore};
 use crate::product::gear_match::usage::{ModelUsage, ProjectUsage, StrategyUsage};
 use crate::product::gear_match::{GearMatches, LiveInfo};
+use studio_kit_ports::pagination::{DEFAULT_LIMIT, MAX_LIMIT, PageQuery};
 
 /// The periods a person picks from; any 1 to 365 days is answered.
 const DEFAULT_PERIOD_DAYS: u32 = 30;

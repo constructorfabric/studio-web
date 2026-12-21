@@ -36,7 +36,7 @@ pub const EXPLANATIONS_METADATA_TYPE: &str =
 // Only this gear writes the explanations; the PDP refuses a caller's own
 // write (ADR-0079 §4 access rules).
 inventory::submit! {
-    crate::studio_authz_plugin::GearHeldMetadata {
+    studio_kit_ports::access::GearHeldMetadata {
         gear: "studio-product",
         type_ids: &[EXPLANATIONS_METADATA_TYPE],
     }
@@ -44,7 +44,7 @@ inventory::submit! {
 
 // A deployment's profile declares it (`crate::gts_inventory`, ADR-0079 §4).
 inventory::submit! {
-    crate::gts_inventory::ProfileDeclaredType {
+    studio_kit_ports::gts_inventory::ProfileDeclaredType {
         gear: "studio-product",
         type_id: EXPLANATIONS_METADATA_TYPE,
     }
@@ -164,7 +164,7 @@ pub const EXPLAIN_PRIVILEGE: &str = "component.registry";
 /// Without studio-user nobody can be shown to hold it, so nobody does.
 /// Reading them stays open to every member.
 pub async fn may_explain(
-    authority: Option<&dyn crate::user_profile::OrgAuthority>,
+    authority: Option<&dyn studio_kit_ports::org::OrgAuthority>,
     ctx: &SecurityContext,
     org: Uuid,
 ) -> bool {

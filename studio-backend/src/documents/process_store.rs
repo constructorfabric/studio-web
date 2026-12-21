@@ -606,7 +606,7 @@ impl ProcessStore {
 mod tests;
 
 #[async_trait::async_trait]
-impl crate::model_sweep::TenantMover for ProcessStore {
+impl studio_kit_ports::records::TenantMover for ProcessStore {
     fn name(&self) -> &str {
         "studio-documents process"
     }

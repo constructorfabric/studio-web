@@ -25,7 +25,7 @@ use super::model::{
 use super::review_guide::{ReviewGuide, effective_guide, parse_checklist};
 use super::service::{BindingAction, BindingDecision, DocumentsService, IngestedFile};
 use super::validate::{SectionStatus, ValidationReport};
-use crate::pagination::{PageQuery, page_of};
+use studio_kit_ports::pagination::{PageQuery, page_of};
 
 #[resource_error(gts_id!("cf.studio._.documents.v1~"))]
 pub struct DocumentsError;
@@ -1894,9 +1894,9 @@ impl Quality {
     async fn caller(&self, ctx: &SecurityContext) -> ApiResult<(String, Option<String>)> {
         let people = self
             .hub
-            .get_scoped::<dyn crate::user_profile::PersonResolver>(
+            .get_scoped::<dyn studio_kit_ports::org::PersonResolver>(
                 &toolkit::client_hub::ClientScope::gts_id(
-                    crate::user_profile::IDENTITY_INSTANCE_ID,
+                    studio_kit_ports::org::IDENTITY_INSTANCE_ID,
                 ),
             )
             .map_err(|_| {
@@ -1963,11 +1963,13 @@ impl Quality {
             .ok()
     }
 
-    fn queue(&self) -> ApiResult<Arc<dyn crate::tasks::TaskQueue>> {
+    fn queue(&self) -> ApiResult<Arc<dyn studio_kit_ports::tasks::TaskQueue>> {
         self.hub
-            .get_scoped::<dyn crate::tasks::TaskQueue>(&toolkit::client_hub::ClientScope::gts_id(
-                crate::tasks::TASK_QUEUE_INSTANCE_ID,
-            ))
+            .get_scoped::<dyn studio_kit_ports::tasks::TaskQueue>(
+                &toolkit::client_hub::ClientScope::gts_id(
+                    studio_kit_ports::tasks::TASK_QUEUE_INSTANCE_ID,
+                ),
+            )
             .map_err(|_| {
                 CanonicalError::service_unavailable()
                     .with_detail(
@@ -2136,7 +2138,7 @@ async fn analyze_project_documents(
         .queue()?
         .enqueue(
             &ctx,
-            crate::tasks::sdk::NewRun {
+            studio_kit_ports::tasks::NewRun {
                 tenant: ctx.subject_tenant_id(),
                 task_type: studio_kit_ports::spec_quality::BATCH_TASK_TYPE,
                 payload,
@@ -8304,12 +8306,12 @@ fn announce_review(
 ) {
     let Ok(events) = quality
         .hub
-        .get::<dyn crate::studio_events::StudioEventPublisher>()
+        .get::<dyn studio_kit_ports::events::StudioEventPublisher>()
     else {
         return;
     };
     events.publish(
-        crate::studio_events::StudioEvent::new(
+        studio_kit_ports::events::StudioEvent::new(
             ctx.subject_tenant_id(),
             event.kind(),
             "review_request",

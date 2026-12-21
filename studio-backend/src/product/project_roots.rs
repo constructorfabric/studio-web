@@ -136,7 +136,7 @@ pub struct UnreadableSource {
 
 /// What [`UnreadableSource::source`] names when the project's config, the
 /// list of its sources, could not be read.
-pub const PROJECT_CONFIG: &str = crate::project_sources::CONFIG_SOURCE;
+pub const PROJECT_CONFIG: &str = studio_kit_ports::sources::CONFIG_SOURCE;
 
 /// What [`UnreadableSource::source`] names when the organization's projects
 /// could not be listed or read at all.
@@ -167,8 +167,8 @@ pub struct OrgProjects {
 /// not "no sources".
 fn sources_or_unread(
     project: Uuid,
-    read: Result<Option<Vec<crate::project_sources::ProjectSource>>, String>,
-) -> Result<Vec<crate::project_sources::ProjectSource>, UnreadableSource> {
+    read: Result<Option<Vec<studio_kit_ports::sources::ProjectSource>>, String>,
+) -> Result<Vec<studio_kit_ports::sources::ProjectSource>, UnreadableSource> {
     match read {
         Ok(sources) => Ok(sources.unwrap_or_default()),
         Err(reason) => {
@@ -302,7 +302,7 @@ async fn read_project(
     // not be read is not that: the project keeps what it had, and says why.
     let sources = match sources_or_unread(
         project,
-        crate::project_sources::read_checked(am, ctx, project).await,
+        studio_kit_ports::sources::read_checked(am, ctx, project).await,
     ) {
         Ok(s) => s,
         Err(why) => return (ProjectRead::Unread, vec![why]),
@@ -454,7 +454,7 @@ async fn source_corpus(
     service: &Arc<crate::connectors::sdk::ConnectorService>,
     ctx: &SecurityContext,
     project: Uuid,
-    source: &crate::project_sources::ProjectSource,
+    source: &studio_kit_ports::sources::ProjectSource,
 ) -> Result<(CorpusSource, Uuid), String> {
     let unreadable = |reason: String| {
         warn!(project_id = %project, repo = %source.full_path, %reason, "studio-product: a project source is not readable");
@@ -547,7 +547,7 @@ pub async fn home_checkout(
     fetch: bool,
 ) -> Option<anyhow::Result<super::gearbox::HomeCheckout>> {
     let service = connectors.get()?;
-    let sources = match crate::project_sources::read_checked(am, ctx, project).await {
+    let sources = match studio_kit_ports::sources::read_checked(am, ctx, project).await {
         Ok(s) => s.unwrap_or_default(),
         Err(reason) => {
             warn!(project_id = %project, %reason, "studio-product: the project's sources could not be read for its home repository");

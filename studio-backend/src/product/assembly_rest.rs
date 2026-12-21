@@ -155,8 +155,8 @@ fn internal(e: anyhow::Error) -> CanonicalError {
 /// May the caller set `org`'s default?
 async fn may_set_default(hub: &ClientHub, ctx: &SecurityContext, org: Uuid) -> bool {
     match hub
-        .get_scoped::<dyn crate::user_profile::OrgAuthority>(&ClientScope::gts_id(
-            crate::user_profile::IDENTITY_INSTANCE_ID,
+        .get_scoped::<dyn studio_kit_ports::org::OrgAuthority>(&ClientScope::gts_id(
+            studio_kit_ports::org::IDENTITY_INSTANCE_ID,
         ))
         .ok()
     {

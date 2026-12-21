@@ -97,8 +97,9 @@ fn no_publish_source() -> anyhow::Error {
 }
 
 /// Which of a project's sources a write goes to.
-type SourcePick =
-    fn(&[crate::project_sources::ProjectSource]) -> Option<&crate::project_sources::ProjectSource>;
+type SourcePick = fn(
+    &[studio_kit_ports::sources::ProjectSource],
+) -> Option<&studio_kit_ports::sources::ProjectSource>;
 
 pub struct ProductService {
     sink: Arc<dyn CatalogSink>,
@@ -294,7 +295,7 @@ impl ProductService {
             Some(c) => self.clone_host(ctx, project, c).await,
             None => None,
         };
-        match crate::project_sources::update_config(am.as_ref(), ctx, project, |config| {
+        match studio_kit_ports::sources::update_config(am.as_ref(), ctx, project, |config| {
             crate::project_sources::fold_gear_repo(config, &node.value, host.as_deref())
         })
         .await
@@ -376,7 +377,7 @@ impl ProductService {
                 "{}/{name}.git",
                 host.as_deref().unwrap_or("https://github.com")
             );
-            crate::project_sources::update_config(am.as_ref(), ctx, project, |config| {
+            studio_kit_ports::sources::update_config(am.as_ref(), ctx, project, |config| {
                 crate::project_sources::set_gears_here(config, &value, &url, host.as_deref())
             })
             .await?;
@@ -657,7 +658,7 @@ impl ProductService {
         &self,
         ctx: &SecurityContext,
         project: Uuid,
-        source: crate::project_sources::ProjectSource,
+        source: studio_kit_ports::sources::ProjectSource,
     ) -> Option<RepositoryTarget> {
         let connectors = self.connector_service()?;
         let connection_id = source.connection_id?;
@@ -678,7 +679,7 @@ impl ProductService {
     /// read.
     pub async fn project_config(&self, ctx: &SecurityContext, project: Uuid) -> Option<Value> {
         let am = self.account_management.get()?;
-        crate::project_sources::read_config(am.as_ref(), ctx, project).await
+        studio_kit_ports::sources::read_config(am.as_ref(), ctx, project).await
     }
 
     /// Change the project's config as the caller (`project_sources::update_config`).
@@ -692,7 +693,7 @@ impl ProductService {
             .account_management
             .get()
             .ok_or_else(|| anyhow::anyhow!("account-management is not available here"))?;
-        crate::project_sources::update_config(am.as_ref(), ctx, project, change).await
+        studio_kit_ports::sources::update_config(am.as_ref(), ctx, project, change).await
     }
 
     /// The project's sources, as the caller reads its config; none when it
@@ -701,12 +702,12 @@ impl ProductService {
         &self,
         ctx: &SecurityContext,
         project_id: &str,
-    ) -> Vec<crate::project_sources::ProjectSource> {
+    ) -> Vec<studio_kit_ports::sources::ProjectSource> {
         let (Some(am), Ok(project)) = (self.account_management.get(), Uuid::parse_str(project_id))
         else {
             return Vec::new();
         };
-        crate::project_sources::read(am.as_ref(), ctx, project)
+        studio_kit_ports::sources::read(am.as_ref(), ctx, project)
             .await
             .unwrap_or_default()
     }
@@ -764,7 +765,7 @@ impl ProductService {
         &self,
         ctx: &SecurityContext,
         project_id: &str,
-    ) -> Option<crate::project_sources::ShareMode> {
+    ) -> Option<studio_kit_ports::sources::ShareMode> {
         let sources = self.project_sources(ctx, project_id).await;
         crate::project_sources::description_home(&sources).map(|s| s.share_mode)
     }

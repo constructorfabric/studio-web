@@ -24,7 +24,7 @@ use super::GearMatches;
 use super::client::{Matcher, MatcherError};
 use super::report;
 use super::store::{self, Change};
-use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
+use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Stable: stored on every run.
 pub const TASK_TYPE: &str = "product.gear_match";

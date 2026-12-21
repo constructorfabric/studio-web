@@ -29,7 +29,7 @@ mod kind;
 mod mcp;
 // This gear's MCP tools, collected by studio-mcp (ADR-0079).
 inventory::submit! {
-    crate::mcp::sdk::ToolSet {
+    studio_kit_ports::mcp::ToolSet {
         gear: "studio-product",
         order: 100,
         tools: mcp::tools,
@@ -41,7 +41,7 @@ inventory::submit! {
 // catalogue graph, which the catalogue's store registers with graph-storage
 // whole; the types-registry entries are the product's own.
 inventory::submit! {
-    crate::gts_inventory::GtsSchemas {
+    studio_kit_ports::gts_inventory::GtsSchemas {
         gear: "studio-product",
         schemas: inventory_entries,
     }
@@ -72,7 +72,7 @@ inventory::submit! {
 
 /// This gear's documents as the inventory records them.
 fn inventory_entries() -> Vec<serde_json::Value> {
-    use crate::gts_inventory::{BOOT_FAILS, TYPES_REGISTRY, entry};
+    use studio_kit_ports::gts_inventory::{BOOT_FAILS, TYPES_REGISTRY, entry};
     studio_kit_ports::catalog_graph::gts::product_type_schemas()
         .into_iter()
         .map(|s| entry(TYPES_REGISTRY, "studio-product", BOOT_FAILS, s))
@@ -116,7 +116,7 @@ use service::ProductService;
 
 /// The metadata row an organization's plain explanations of gears are kept
 /// in. Only this gear writes it (`studio_authz_plugin::GEAR_HELD_METADATA`);
-/// the inventory reads it through `gts_inventory::ProfileDeclaredType`.
+/// the inventory reads it through `studio_kit_ports::gts_inventory::ProfileDeclaredType`.
 #[cfg(test)]
 pub use explanations::EXPLANATIONS_METADATA_TYPE;
 
@@ -141,7 +141,7 @@ pub struct StudioProductGear {
 
 impl DatabaseCapability for StudioProductGear {
     fn migrations(&self) -> Vec<Box<dyn toolkit_db::sea_orm_migration::MigrationTrait>> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
             return Vec::new();
         }
         use toolkit_db::sea_orm_migration::MigratorTrait;
@@ -153,7 +153,7 @@ impl DatabaseCapability for StudioProductGear {
 impl Gear for StudioProductGear {
     async fn init(&self, ctx: &GearCtx) -> anyhow::Result<()> {
         // Its kit is switched off in this deployment: the gear does not start.
-        if crate::composition::stands_down(Self::MODULE_NAME) {
+        if studio_kit_ports::composition::stands_down(Self::MODULE_NAME) {
             return Ok(());
         }
         // The descriptions stand down without a database, rather than the
@@ -196,17 +196,17 @@ impl Gear for StudioProductGear {
             match_store,
             ctx.client_hub(),
         ));
-        crate::tasks::sdk::register(Arc::new(gear_match::task::GearMatchTask::new(Arc::clone(
-            &matches,
-        ))))?;
+        studio_kit_ports::tasks::register(Arc::new(gear_match::task::GearMatchTask::new(
+            Arc::clone(&matches),
+        )))?;
         // A check of the product, queued rather than waited for over HTTP.
-        crate::tasks::sdk::register(Arc::new(rest::check_task::ProductCheckTask))?;
+        studio_kit_ports::tasks::register(Arc::new(rest::check_task::ProductCheckTask))?;
         let _ = self.matches.set(matches);
         let storage = crate::model_metadata::storage_of(ctx);
-        crate::data_places::note(
+        studio_kit_ports::records::note_store(
             "studio-product",
             "metadata",
-            &crate::data_places::store_name(storage),
+            &studio_kit_ports::records::store_name(storage),
         );
         let _ = explanations::STORAGE.set(storage);
         let registry = ctx.client_hub().get::<dyn TypesRegistryClient>()?;
@@ -250,7 +250,7 @@ impl RestApiCapability for StudioProductGear {
         router: Router,
         openapi: &dyn OpenApiRegistry,
     ) -> anyhow::Result<Router> {
-        if !crate::composition::gear_on(Self::MODULE_NAME) {
+        if !studio_kit_ports::composition::gear_on(Self::MODULE_NAME) {
             return Ok(studio_kit_ports::gate::gate_api(router));
         }
         // A project's gear repository and product, as domain objects or in
@@ -377,7 +377,7 @@ impl RestApiCapability for StudioProductGear {
 // start is the deployment's choice (`crate::composition`, ADR-0079 §5), and
 // the core lists no kit's domain (`crate::api_contract`).
 inventory::submit! {
-    crate::composition::KitGear {
+    studio_kit_ports::composition::KitGear {
         gear: "studio-product",
         kit: "project-product",
     }
@@ -386,4 +386,4 @@ inventory::submit! {
 // repository through the core's `project_sources::ProjectRepository`, so a
 // deployment without Project product (Glasshouse) builds a vendor-code
 // project with this gear off.
-inventory::submit! { crate::api_contract::ApiDomain("studio-product") }
+inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-product") }

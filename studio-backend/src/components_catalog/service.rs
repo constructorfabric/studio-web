@@ -25,7 +25,7 @@ use super::registry::RepoWalk;
 use super::repo_enrich::{RepoEnricher, RepoGear, RepoMode};
 use super::roadmap::{self, RoadmapSource};
 use crate::connectors::sdk::{ConnectorService, Connectors};
-use crate::tasks::sdk::SyncReporter;
+use studio_kit_ports::tasks::SyncReporter;
 
 /// Pause between crates.io detail calls — crates.io asks callers to stay near
 /// ~1 request/second. One gear = one detail call, so this paces the whole sync.
@@ -2117,7 +2117,7 @@ impl CatalogService {
         ctx: &SecurityContext,
         project_id: &str,
     ) -> Vec<(
-        crate::project_sources::ProjectSource,
+        studio_kit_ports::sources::ProjectSource,
         Option<studio_kit_ports::checkout::SourceCheckout>,
     )> {
         let (Some(hub), Ok(project)) = (self.hub.get(), Uuid::parse_str(project_id.trim())) else {
@@ -2308,12 +2308,13 @@ impl CatalogService {
         };
         let mut out: Vec<ProjectRepo> = Vec::new();
         let mut skipped = Vec::new();
-        let sources = match crate::project_sources::read_checked(am.as_ref(), ctx, project).await {
+        let sources = match studio_kit_ports::sources::read_checked(am.as_ref(), ctx, project).await
+        {
             Ok(s) => s.unwrap_or_default(),
             Err(reason) => {
                 skipped.push(SkippedSource::new(
                     project_id,
-                    crate::project_sources::CONFIG_SOURCE,
+                    studio_kit_ports::sources::CONFIG_SOURCE,
                     reason,
                 ));
                 Vec::new()

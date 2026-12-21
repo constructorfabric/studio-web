@@ -68,22 +68,16 @@ use serde_json::{Value, json};
 /// GTS inclusion check a derived document that narrows one is refused.
 /// [`GRAPH_STORAGE`] documents must derive from one of the graph families: a
 /// type deriving straight from a base fixes no `family` and cannot be
-/// instantiated. [`BOOT_FAILS`] and [`WARN_AND_CONTINUE`] are not cosmetic:
+/// instantiated. [`BOOT_FAILS`] and [`WARN_AND_CONTINUE`](studio_kit_ports::gts_inventory::WARN_AND_CONTINUE) are not cosmetic:
 /// they are the difference between a deployment that fails loudly and one
 /// that comes up with a silently missing type, recorded per document so the
 /// committed snapshot shows the inconsistency instead of hiding it.
-pub use studio_kit_ports::gts_inventory::{
-    BOOT_FAILS, GRAPH_STORAGE, GtsSchemas, TYPES_REGISTRY, WARN_AND_CONTINUE, entry,
-};
+pub use studio_kit_ports::gts_inventory::{BOOT_FAILS, GRAPH_STORAGE, TYPES_REGISTRY, entry};
 
 /// A type a kit's gear names but the deployment profile declares (see
-/// [`config_declared_types`]), contributed the same way.
-pub struct ProfileDeclaredType {
-    pub gear: &'static str,
-    pub type_id: &'static str,
-}
-
-inventory::collect!(ProfileDeclaredType);
+/// [`config_declared_types`]), contributed the same way
+/// (`studio_kit_ports::gts_inventory`).
+pub use studio_kit_ports::gts_inventory::ProfileDeclaredType;
 
 /// Every type schema the assembly registers, sorted by
 /// `(registry, gear, type_id)` so the snapshot is stable across runs.

@@ -154,6 +154,22 @@ pub struct StoreNotes {
 
 inventory::collect!(StoreNotes);
 
+/// Note with the core that `gear` keeps its `kind` records in `store`
+/// (`model`, `tables`, ...), for the data-places listing: what
+/// [`keeps_in_model`] does for a setting it reads itself, for a gear that
+/// reads its own typed `storage` setting. Nothing in a build that links no
+/// core.
+pub fn note_store(gear: &str, kind: &str, store: &str) {
+    for notes in inventory::iter::<StoreNotes> {
+        (notes.note)(gear, kind, store);
+    }
+}
+
+/// The name a storage setting is written with: `Model` -> `model`.
+pub fn store_name(setting: impl std::fmt::Debug) -> String {
+    format!("{setting:?}").to_lowercase()
+}
+
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(default)]
 struct AnyStorage {

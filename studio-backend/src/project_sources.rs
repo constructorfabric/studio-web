@@ -57,8 +57,8 @@ pub use studio_kit_ports::git::{NoToken, RemoteSource as Source};
 /// sources port's (`studio_kit_ports::sources`), moved there when the sync
 /// moved into the Project Git kit's crate (#1201), re-exported where they were.
 pub use studio_kit_ports::sources::{
-    CONFIG_SOURCE, PERSONAL_SCOPE, PROJECT_CONFIG_TYPE, ProjectSource, Resolved, ShareMode, parse,
-    read, read_checked, read_config, same_repository, source_for_url, update_config,
+    PERSONAL_SCOPE, PROJECT_CONFIG_TYPE, ProjectSource, Resolved, ShareMode, parse, read,
+    read_checked, same_repository,
 };
 #[cfg(test)]
 pub use studio_kit_ports::sources::{checkout_dir, repository_key};

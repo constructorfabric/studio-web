@@ -468,7 +468,7 @@ async fn publish_product_description(
                 .service
                 .write_share_mode(&ctx, &project_id.to_string())
                 .await,
-            Some(crate::project_sources::ShareMode::Branch)
+            Some(studio_kit_ports::sources::ShareMode::Branch)
         ),
     };
     let published = product
