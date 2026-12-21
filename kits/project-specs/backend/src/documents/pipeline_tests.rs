@@ -8,15 +8,13 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
-use toolkit::client_hub::{ClientHub, ClientScope};
+use toolkit::client_hub::ClientHub;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use super::*;
 use studio_kit_ports::models::{CompletionError, CompletionRequest, ModelInfo, ModelProviders};
 use studio_kit_ports::reach::Reached;
-use studio_kit_ports::tasks::NewRun;
-use studio_kit_ports::tasks::{RunView, TASK_QUEUE_INSTANCE_ID, TaskQueue};
 
 fn settings(enabled: bool, threshold: f32) -> PipelineSettings {
     PipelineSettings {
@@ -350,59 +348,68 @@ fn a_missing_key_is_told_in_the_organizations_terms() {
 
 // ── the chain goes on ────────────────────────────────────────────────────
 
-/// One queued call: kind, payload, dedup key, and whether it was a replace.
-type Queued = (String, Value, Option<String>, bool);
+/// What the derived-view core was asked to compute: the tenant its proof
+/// proves, the view and the project.
+type Asked = (Uuid, &'static str, Uuid);
 
-#[derive(Default)]
-struct RecordingQueue(Mutex<Vec<Queued>>);
+static ASKED: Mutex<Vec<Asked>> = Mutex::new(Vec::new());
+
+/// The core's derived-view mechanism, as this crate's tests have it. A kit's
+/// crate links no core, and without one `studio_kit_ports::derived::request`
+/// refuses ("this build links none"): what the gear asks of it is kept here.
+/// How the core queues the run it was asked for (its partition, a burst
+/// joined into one) is the core's, tested in its `derived_view` tests.
+struct AskedViews;
 
 #[async_trait]
-impl TaskQueue for RecordingQueue {
-    async fn enqueue(&self, reached: &Reached, run: NewRun<'_>) -> anyhow::Result<Uuid> {
-        // As the core's queue: only in the tenant proven.
-        run.within(reached)?;
-        self.0.lock().unwrap().push((
-            run.task_type.to_owned(),
-            run.payload,
-            run.partition_key.map(str::to_owned),
-            run.coalesce_queued,
-        ));
+impl studio_kit_ports::derived::DerivedViews for AskedViews {
+    fn register(
+        &self,
+        _: Arc<ClientHub>,
+        _: Arc<dyn studio_kit_ports::derived::Derive>,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn request(
+        &self,
+        _: &ClientHub,
+        reached: &Reached,
+        spec: &'static ViewSpec,
+        project: Uuid,
+    ) -> anyhow::Result<Uuid> {
+        ASKED
+            .lock()
+            .unwrap()
+            .push((reached.tenant(), spec.view, project));
         Ok(Uuid::new_v4())
     }
-    async fn run(&self, _: &Reached, _: Uuid) -> anyhow::Result<Option<RunView>> {
-        Ok(None)
-    }
-    async fn request_cancel(&self, _: &Reached, _: Uuid) -> anyhow::Result<()> {
-        Ok(())
+
+    fn store(&self, _: &ClientHub) -> Option<Arc<dyn studio_kit_ports::derived::ViewStore>> {
+        None
     }
 }
 
+inventory::submit! { studio_kit_ports::derived::DerivedViewsCore(&AskedViews) }
+
 #[tokio::test]
 async fn a_build_that_ended_queues_the_next_turn_of_the_pipeline_once() {
-    let queue = Arc::new(RecordingQueue::default());
     let hub = ClientHub::new();
-    hub.register_scoped::<dyn TaskQueue>(
-        ClientScope::gts_id(TASK_QUEUE_INSTANCE_ID),
-        queue.clone(),
-    );
     hub.register::<dyn studio_kit_ports::reach::TenantReach>(Arc::new(crate::ReachesEverything));
     let project = Uuid::from_u128(0x77);
 
     after_build(&hub, &worker(), project).await;
 
-    let runs = queue.0.lock().unwrap().clone();
-    assert_eq!(runs.len(), 1);
-    let (task_type, payload, partition, coalesce) = &runs[0];
-    assert_eq!(task_type, VIEW.task_type);
-    assert_eq!(payload["project_id"], project.to_string());
-    assert_eq!(
-        partition.as_deref(),
-        Some(format!("spec-pipeline:{project}").as_str())
-    );
-    assert!(
-        coalesce,
-        "a burst of syncs and builds runs the pipeline once"
-    );
+    let asked: Vec<Asked> = ASKED
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, _, p)| *p == project)
+        .copied()
+        .collect();
+    // Asked once, for the pipeline's view, in the project's organization
+    // (`ReachesEverything` takes a scope for its own organization).
+    assert_eq!(asked, [(project, VIEW.view, project)]);
 }
 
 #[tokio::test]

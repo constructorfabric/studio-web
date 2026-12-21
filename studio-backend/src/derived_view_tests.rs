@@ -150,3 +150,76 @@ fn both_types_are_held_by_the_gear() {
         assert!(n.fields.iter().any(|f| f.0 == "project_id"));
     }
 }
+
+/// One queued call: tenant, task type, payload, partition, and whether a run
+/// still waiting is joined.
+type Queued = (Uuid, String, Value, Option<String>, bool);
+
+#[derive(Default)]
+struct RecordingQueue(Mutex<Vec<Queued>>);
+
+#[async_trait]
+impl crate::tasks::TaskQueue for RecordingQueue {
+    async fn enqueue(
+        &self,
+        reached: &studio_kit_ports::reach::Reached,
+        run: crate::tasks::sdk::NewRun<'_>,
+    ) -> anyhow::Result<Uuid> {
+        // As the core's queue: only in the tenant proven.
+        run.within(reached)?;
+        self.0.lock().unwrap().push((
+            run.tenant,
+            run.task_type.to_owned(),
+            run.payload,
+            run.partition_key.map(str::to_owned),
+            run.coalesce_queued,
+        ));
+        Ok(Uuid::new_v4())
+    }
+
+    async fn run(
+        &self,
+        _: &studio_kit_ports::reach::Reached,
+        _: Uuid,
+    ) -> anyhow::Result<Option<crate::tasks::RunView>> {
+        Ok(None)
+    }
+
+    async fn request_cancel(
+        &self,
+        _: &studio_kit_ports::reach::Reached,
+        _: Uuid,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+/// A computation asked for (a kit's `studio_kit_ports::derived::request`, the
+/// Specs kit's pipeline after a build) is one run of the view's task, queued
+/// in the tenant the proof proves, in the view's and the project's partition,
+/// and joined to one still waiting: a burst of syncs and builds computes once.
+#[tokio::test]
+async fn a_computation_asked_for_is_queued_once_in_the_proven_tenant() {
+    let queue = Arc::new(RecordingQueue::default());
+    let hub = ClientHub::new();
+    hub.register_scoped::<dyn crate::tasks::TaskQueue>(
+        ClientScope::gts_id(crate::tasks::TASK_QUEUE_INSTANCE_ID),
+        queue.clone(),
+    );
+    let (org, project) = (Uuid::from_u128(9), Uuid::from_u128(42));
+    let reached = crate::tasks::core_reached(&ctx(), org).unwrap();
+
+    request(&hub, &reached, &SPEC, project).await.unwrap();
+
+    let runs = queue.0.lock().unwrap().clone();
+    assert_eq!(runs.len(), 1);
+    let (tenant, task_type, payload, partition, coalesce) = &runs[0];
+    assert_eq!(*tenant, org);
+    assert_eq!(task_type, SPEC.task_type);
+    assert_eq!(payload["project_id"], project.to_string());
+    assert_eq!(
+        partition.as_deref(),
+        Some(format!("{}:{project}", SPEC.view).as_str())
+    );
+    assert!(*coalesce, "a burst of syncs and builds computes once");
+}
