@@ -323,6 +323,10 @@ pub struct SessionService {
     /// agents ask for ([`SessionService::agent_model_env`]). `None`: the
     /// [`super::sdk::SessionModelNames`] from the hub.
     model_names: RwLock<Option<Arc<dyn super::sdk::SessionModelNames>>>,
+    /// Where a session's agents reach their models
+    /// ([`SessionService::agent_proxy_env`]). `None`: the
+    /// [`super::sdk::SessionEnv`] from the hub.
+    session_env: RwLock<Option<Arc<dyn super::sdk::SessionEnv>>>,
     /// Wakes the background image keeper (see [`Self::image_keeper`]) for a
     /// refresh pull. Launch requests never pull inline: a registry pull of a
     /// ~1.5 GB image takes minutes and the gateway deadline is 30 s.
@@ -373,6 +377,7 @@ impl SessionService {
             access: RwLock::new(None),
             hub: RwLock::new(None),
             model_names: RwLock::new(None),
+            session_env: RwLock::new(None),
             pull_notify: tokio::sync::Notify::new(),
             activity,
             presence: Arc::new(BrowserPresence::since(now_secs())),
@@ -520,6 +525,14 @@ impl SessionService {
         *self.model_names.write().await = Some(names);
     }
 
+    /// Where a launch reads its agents' model route
+    /// ([`Self::agent_proxy_env`]). Unset, the hub's
+    /// [`super::sdk::SessionEnv`], if any kit contributes one.
+    #[allow(dead_code)] // the tests' seam; production reads the hub
+    pub async fn set_session_env(&self, env: Arc<dyn super::sdk::SessionEnv>) {
+        *self.session_env.write().await = Some(env);
+    }
+
     /// May this caller reach this workspace?
     ///
     /// The one question every surface here asks, and the reason `access.rs`
@@ -627,22 +640,26 @@ impl SessionService {
             .map_err(|_| anyhow!("secret '{token_ref}' is not valid UTF-8"))
     }
 
-    /// Where a session's agents reach their models: Studio's provider proxy,
+    /// Where a session's agents reach their models: the model proxy's route
     /// under the gateway as the container sees it (ADR-0030), on this
-    /// session's workspace. No key: each window hands its agents its own
-    /// person's token, and the proxy answers with that person's key — their
-    /// profile key, else an AI connection they reach, the workspace's among
-    /// them (which is why the workspace is in the URL).
-    /// `STUDIO_LLM_AUTH=bearer` is what the patched Claude Code and Codex
-    /// services read to send that token as a bearer.
-    fn agent_proxy_env(&self, workspace_id: Uuid) -> Vec<String> {
-        let gateway = self.cfg.gateway_url.trim_end_matches('/');
-        let proxy = format!("{gateway}/studio-llm/v1/workspaces/{workspace_id}/providers");
-        vec![
-            "STUDIO_LLM_AUTH=bearer".to_owned(),
-            format!("ANTHROPIC_BASE_URL={proxy}/anthropic"),
-            format!("OPENAI_BASE_URL={proxy}/openai"),
-        ]
+    /// session's workspace, as the kit that proxies model calls names it
+    /// ([`super::sdk::SessionEnv`]). No key: each window hands its agents its
+    /// own person's token, and the proxy answers with that person's key.
+    /// Nothing when no kit contributes one.
+    async fn agent_proxy_env(&self, workspace_id: Uuid) -> Vec<String> {
+        let env = match self.session_env.read().await.clone() {
+            Some(env) => env,
+            None => {
+                let Some(hub) = self.hub.read().await.clone() else {
+                    return Vec::new();
+                };
+                match hub.get::<dyn super::sdk::SessionEnv>() {
+                    Ok(env) => env,
+                    Err(_) => return Vec::new(),
+                }
+            }
+        };
+        env.session_env(self.cfg.gateway_url.trim_end_matches('/'), workspace_id)
     }
 
     /// The model names the session's agents ask for, when their calls go out
@@ -1186,7 +1203,7 @@ impl SessionService {
         // proxy uses that person's key. What goes here is only where the proxy
         // is. Commits carry the entrypoint's neutral author until the author
         // comes from the connection.
-        env.extend(self.agent_proxy_env(workspace_id));
+        env.extend(self.agent_proxy_env(workspace_id).await);
         // The gateway's model names, when the calls go out on one with an
         // allow-list, or on an installation's gateway: no key, only names.
         env.extend(self.agent_model_env(ctx, workspace_id).await);
@@ -2523,6 +2540,7 @@ mod tests {
             .set_workspace_access(Arc::new(Reachable(true)))
             .await;
         service.set_credstore(Arc::new(LaunchersKeys)).await;
+        service.set_session_env(Arc::new(ProxyRoute)).await;
 
         service
             .create(&person(0x7A5), Uuid::from_u128(0xD2), None, None, vec![])
@@ -2547,14 +2565,18 @@ mod tests {
                 "{personal} is set in a shared container"
             );
         }
-        for wanted in [
-            "STUDIO_LLM_AUTH=bearer",
-            // On the session's workspace: the proxy may answer with the
-            // workspace's AI connection when the person keeps no key.
-            "ANTHROPIC_BASE_URL=http://gateway.test/cf/studio-llm/v1/workspaces/00000000-0000-0000-0000-0000000000d2/providers/anthropic",
-            "OPENAI_BASE_URL=http://gateway.test/cf/studio-llm/v1/workspaces/00000000-0000-0000-0000-0000000000d2/providers/openai",
-        ] {
-            assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
+        // Where the model proxy is, as its kit names it: under the gateway
+        // the container reaches, on the session's workspace.
+        let wanted = "MODEL_ROUTE=http://gateway.test/cf|00000000-0000-0000-0000-0000000000d2";
+        assert!(env.iter().any(|v| v == wanted), "missing {wanted}");
+    }
+
+    /// The model route as the kit that proxies model calls would name it.
+    struct ProxyRoute;
+
+    impl super::super::sdk::SessionEnv for ProxyRoute {
+        fn session_env(&self, gateway: &str, workspace_id: Uuid) -> Vec<String> {
+            vec![format!("MODEL_ROUTE={gateway}|{workspace_id}")]
         }
     }
 

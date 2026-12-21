@@ -1,9 +1,10 @@
-//! The model names an IDE session's agents ask for, answered for
-//! studio-session through its port ([`SessionModelNames`]): the core names no
-//! kit's gear (ADR-0079), so the proxy contributes what only it knows -- whose
-//! key a call goes out on, whether that key is a model gateway's with an
-//! allow-list, and which of the installation's gateways the member has a key
-//! for ([`super::gateways`]).
+//! Where an IDE session's agents reach their models ([`SessionEnv`]: this
+//! proxy's route) and the model names they ask for ([`SessionModelNames`]),
+//! answered for studio-session through its ports: the core names no kit's
+//! gear or route (ADR-0079), so the proxy contributes what only it knows --
+//! its own route, whose key a call goes out on, whether that key is a model
+//! gateway's with an allow-list, and which of the installation's gateways the
+//! member has a key for ([`super::gateways`]).
 
 use std::sync::Arc;
 
@@ -13,7 +14,28 @@ use uuid::Uuid;
 
 use super::gateway;
 use super::providers::{KeySource, ProviderConfig, chat_model_for};
-use studio_kit_ports::models::SessionModelNames;
+use studio_kit_ports::models::{SessionEnv, SessionModelNames};
+
+/// Where an IDE session's agents reach their models, answered for
+/// studio-session through its port ([`SessionEnv`]): this proxy's route on
+/// the session's workspace, under the gateway as the container sees it
+/// (ADR-0030). No key: each window hands its agents its own person's token,
+/// and the proxy answers with that person's key -- their profile key, else
+/// an AI connection they reach, the workspace's among them (which is why the
+/// workspace is in the URL). `STUDIO_LLM_AUTH=bearer` is what the patched
+/// Claude Code and Codex services read to send that token as a bearer.
+pub struct ProxySessionEnv;
+
+impl SessionEnv for ProxySessionEnv {
+    fn session_env(&self, gateway: &str, workspace_id: Uuid) -> Vec<String> {
+        let proxy = format!("{gateway}/studio-llm/v1/workspaces/{workspace_id}/providers");
+        vec![
+            "STUDIO_LLM_AUTH=bearer".to_owned(),
+            format!("ANTHROPIC_BASE_URL={proxy}/anthropic"),
+            format!("OPENAI_BASE_URL={proxy}/openai"),
+        ]
+    }
+}
 
 /// The proxy's answer: each provider's key resolved in the proxy's own order
 /// (profile key, personal, workspace, organization, the platform's gateway).
@@ -86,6 +108,26 @@ impl SessionModelNames for ProxySessionModels {
 mod tests {
     use super::*;
     use crate::providers::{ProviderKey, default_providers};
+
+    /// A session's agents reach the proxy on the session's workspace: it may
+    /// answer with the workspace's AI connection when the person keeps no
+    /// key. A token goes as a bearer; no key is in the container.
+    #[test]
+    fn a_session_reaches_the_proxy_on_its_workspace() {
+        let env = ProxySessionEnv.session_env("http://gateway.test/cf", Uuid::from_u128(0xD2));
+        assert_eq!(
+            env,
+            vec![
+                "STUDIO_LLM_AUTH=bearer".to_owned(),
+                "ANTHROPIC_BASE_URL=http://gateway.test/cf/studio-llm/v1/workspaces/\
+                 00000000-0000-0000-0000-0000000000d2/providers/anthropic"
+                    .to_owned(),
+                "OPENAI_BASE_URL=http://gateway.test/cf/studio-llm/v1/workspaces/\
+                 00000000-0000-0000-0000-0000000000d2/providers/openai"
+                    .to_owned(),
+            ]
+        );
+    }
 
     /// Keys as the proxy would resolve them: Anthropic's from a gateway with
     /// an allow-list, OpenAI's straight from OpenAI.

@@ -5,10 +5,12 @@
 //! secret here, as a connection, so neither is ever in a manifest.
 //!
 //! One option, `strategy`: the id of the strategy the service runs. The
-//! contract is `gears-matcher/v1` (the gears-matcher's API, a bearer):
-//! verifying a connection asks `GET /v1/info` with the secret, which proves
-//! the service answers and speaks it. studio-product reads the connection
-//! when it runs or reads a match of that strategy (`gear_match`).
+//! contract it speaks is the one the strategy's kit declares
+//! (`assembly_strategy.service.contract`, one Studio speaks:
+//! `studio_kit_ports::assembly::STRATEGY_CONTRACTS`), never a constant here:
+//! verifying a connection asks `GET /v1/info` with the secret as a bearer,
+//! which proves the service answers and speaks it. studio-product reads the
+//! connection when it runs or reads a match of that strategy (`gear_match`).
 
 use std::collections::BTreeMap;
 
@@ -129,6 +131,39 @@ impl ConnectorDriver for AssemblyServiceDriver {
     }
 
     async fn test(&self, auth: &ConnectionAuth) -> anyhow::Result<DriverIdentity> {
+        self.probe(auth, None).await
+    }
+
+    /// The connection's strategy says which contract the service must speak,
+    /// as its kit declares it.
+    async fn test_with_options(
+        &self,
+        auth: &ConnectionAuth,
+        options: &BTreeMap<String, String>,
+    ) -> anyhow::Result<DriverIdentity> {
+        let contract = options
+            .get(STRATEGY_OPTION)
+            .and_then(|id| declared_contract(id.trim()));
+        self.probe(auth, contract.as_deref()).await
+    }
+}
+
+/// The contract the service running strategy `id` speaks, as the built-in
+/// kit that provides the strategy declares it. `None` for a strategy only an
+/// organization's own kit provides: which kit that is depends on the
+/// organization, which a connection's test is not told.
+fn declared_contract(id: &str) -> Option<String> {
+    crate::kit_registry::port::builtin_strategy(id).and_then(|s| s.service)
+}
+
+impl AssemblyServiceDriver {
+    /// `GET /v1/info` with the secret: the service answers, and speaks
+    /// `contract` (the strategy's, when it is known).
+    async fn probe(
+        &self,
+        auth: &ConnectionAuth,
+        contract: Option<&str>,
+    ) -> anyhow::Result<DriverIdentity> {
         let url = format!("{}/v1/info", auth.root().trim_end_matches('/'));
         let res = self
             .http
@@ -143,9 +178,12 @@ impl ConnectorDriver for AssemblyServiceDriver {
                 "the service answered {status} to GET /v1/info: check the address and the secret"
             ));
         }
-        let info: serde_json::Value = res.json().await.context(
-            "GET /v1/info did not answer JSON: the service does not speak gears-matcher/v1",
-        )?;
+        let info: serde_json::Value = res.json().await.with_context(|| {
+            format!(
+                "GET /v1/info did not answer JSON: the service does not speak {}",
+                contract.unwrap_or("the contract its strategy's kit declares")
+            )
+        })?;
         let version = info["service_version"].as_str().unwrap_or("unknown");
         let commit = info["catalogue"]["gear_gdl_commit"]
             .as_str()
@@ -166,6 +204,14 @@ impl ConnectorDriver for AssemblyServiceDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The contract is the strategy's kit's word: an id no built-in kit
+    /// provides names none here (`builtin_strategy`'s tests hold the
+    /// built-in kits' to their manifests).
+    #[test]
+    fn a_strategy_no_built_in_kit_provides_names_no_contract() {
+        assert_eq!(declared_contract("acme_matcher_nobody_ships"), None);
+    }
 
     #[test]
     fn a_connection_names_the_strategy_it_serves_and_nothing_else() {

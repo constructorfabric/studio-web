@@ -141,6 +141,11 @@ impl Gear for LlmProxyGear {
                     providers: list.clone(),
                 },
             ));
+        // And where they reach this proxy, on the session's workspace.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::models::SessionEnv>(Arc::new(
+                super::session_models::ProxySessionEnv,
+            ));
         let providers = Arc::new(Providers {
             client,
             insecure_client,

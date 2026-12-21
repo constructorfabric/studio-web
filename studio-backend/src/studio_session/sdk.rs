@@ -61,6 +61,12 @@ impl StudioSessionDiscoveryClientV1 for StudioSessionDiscoveryLocalClient {
 /// calls; absent, a session sets none.
 pub use studio_kit_ports::models::SessionModelNames;
 
+/// Where a session's agents reach their models (the model proxy's route on
+/// the session's workspace): the model-provider port's
+/// (`studio_kit_ports::models`), contributed by the kit that proxies model
+/// calls; absent, a session names no model route.
+pub use studio_kit_ports::models::SessionEnv;
+
 /// The sessions of a project that is being deleted, for studio-organizations:
 /// every IDE session of it ends before its tenant goes, so nothing keeps
 /// running — and keeps a clone of its repositories — in a project nobody can

@@ -75,6 +75,38 @@ fn a_strategy_section_that_does_not_check_is_refused() {
     );
 }
 
+/// A built-in kit's strategy is found by its id, with the contract its
+/// manifest declares, which is one Studio speaks: what a service
+/// connection's test asks of the service.
+#[test]
+fn a_built_in_strategy_is_found_by_its_id_with_its_contract() {
+    let mut service_strategies = 0;
+    for m in builtin_manifests_ref() {
+        let Some(declared) = &m.assembly_strategy else {
+            continue;
+        };
+        let found = crate::kit_registry::port::builtin_strategy(&declared.id)
+            .expect("a built-in kit's strategy");
+        assert_eq!(found.kit, m.slug);
+        assert_eq!(
+            found.service,
+            declared.service.as_ref().map(|s| s.contract.clone())
+        );
+        if let Some(contract) = &found.service {
+            service_strategies += 1;
+            assert!(
+                STRATEGY_CONTRACTS.contains(&contract.as_str()),
+                "{contract}"
+            );
+        }
+    }
+    assert!(
+        service_strategies > 0,
+        "a built-in kit ships a service strategy"
+    );
+    assert!(crate::kit_registry::port::builtin_strategy("acme_matcher_nobody_ships").is_none());
+}
+
 #[test]
 fn the_shipped_kits_declare_their_strategies() {
     let gm = builtin_manifest("gears-matcher")

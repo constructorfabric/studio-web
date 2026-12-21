@@ -49,6 +49,20 @@ pub trait SessionModelNames: Send + Sync {
     async fn model_env(&self, ctx: &SecurityContext, workspace_id: uuid::Uuid) -> Vec<String>;
 }
 
+/// Where a session's agents reach their models, as the session's container
+/// environment says it: the kit that proxies model calls names its route on
+/// the session's workspace and how a window's token goes with a call
+/// (`ANTHROPIC_BASE_URL=…`, `STUDIO_LLM_AUTH=bearer`). Contributed on the
+/// ClientHub by that kit; absent, a session's agents are told of no model
+/// route. Only addresses and how to authenticate, never a key: the
+/// container is shared, and each window hands its agents its own person's
+/// token.
+pub trait SessionEnv: Send + Sync {
+    /// The entries for a session on `workspace_id`, `gateway` being Studio's
+    /// API gateway as the container reaches it (no trailing `/`).
+    fn session_env(&self, gateway: &str, workspace_id: uuid::Uuid) -> Vec<String>;
+}
+
 /// One question to a model, answered whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionRequest {

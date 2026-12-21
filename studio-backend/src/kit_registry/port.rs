@@ -93,6 +93,16 @@ inventory::submit! {
     studio_kit_ports::assembly::AssemblyStrategiesCore(&CoreStrategies)
 }
 
+/// The strategy `id` a built-in kit provides, if one does: the kit, and the
+/// contract of the service that runs it (its manifest's
+/// `assembly_strategy.service.contract`).
+pub fn builtin_strategy(id: &str) -> Option<ProvidedStrategy> {
+    super::manifest::builtin_manifests_ref()
+        .iter()
+        .find(|m| m.assembly_strategy.as_ref().is_some_and(|s| s.id == id))
+        .and_then(|m| provided_of(m.clone()))
+}
+
 /// The assembly strategies the built-in kits `slugs` provide, in the order
 /// given; a slug that is not a built-in kit, or a kit that declares none,
 /// provides none. [`KitPresence::strategies`] adds an organization's own.

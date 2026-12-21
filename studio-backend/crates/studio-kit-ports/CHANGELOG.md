@@ -191,6 +191,8 @@ the new field:
   CI is in force; `org::ci_kits` (new) lists the registered CIs.
 - `tasks::TaskHandler::solo` (provided: `false`): a long, tenant-wide task
   type runs on the queue's partition kept for such work.
+- `models::SessionEnv` (new): where a session's agents reach their models,
+  contributed on the ClientHub by the kit that proxies model calls.
 
 Ports for the last three kit gears still in the core (studio-documents,
 studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all
