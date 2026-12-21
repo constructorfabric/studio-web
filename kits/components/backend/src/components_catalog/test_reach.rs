@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 /// This test binary's voucher: the core's, which the core's tests take.
 pub(crate) fn voucher() -> &'static Voucher {
-    crate::org_scope::voucher()
+    crate::test_voucher()
 }
 
 /// Admits the tenants listed; every tenant when none is.

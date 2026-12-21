@@ -256,6 +256,8 @@ ide-kit = { path = "../kits/ide/backend" }
 project-git-kit = { path = "../kits/project-git/backend" }
 # The Project product kit's studio-product gear (#1201), the same way.
 project-product-kit = { path = "../kits/project-product/backend" }
+# The Components kit's studio-components-catalog gear (#1201), the same way.
+components-kit = { path = "../kits/components/backend" }
 # The Gitea kit's driver and Git spaces, gitea-connector-plugin (ADR-0090,
 # #1201), the same way.
 gitea-kit = { path = "../kits/gitea/backend" }

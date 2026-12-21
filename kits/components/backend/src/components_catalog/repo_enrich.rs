@@ -4557,7 +4557,8 @@ mfe(frontx = "0.2.0-alpha.15", screens = ["Persons"], mounts = ["/people"], role
     /// is built without the rest of the repository beside it.
     #[test]
     fn this_repositorys_frontx_descriptions_read() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../studio-frontend");
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../studio-frontend");
         let Ok(shell) = std::fs::read_to_string(root.join("frontx.gdl")) else {
             return;
         };

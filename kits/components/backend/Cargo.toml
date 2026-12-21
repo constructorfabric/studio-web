@@ -1,0 +1,62 @@
+# The Components kit's backend: the studio-components-catalog gear, the
+# catalogue of our gears, the component registry and the platform's
+# publication queue (ADR-0079 §7, #1201).
+#
+# A crate of its own, as the other kits' are: it depends on the kits' ports
+# (`studio-kit-ports`) and on external crates only, never on
+# cf-studio-backend nor on another kit's crate. Until the kit has its own
+# repository the Studio backend links it by path (studio-backend/Cargo.toml,
+# src/registered_gears.rs) and its Cargo.lock records every version this crate
+# resolves to. A path dependency that is not a workspace member gets no
+# dev-dependencies resolved, so what its tests use is a dependency here.
+#
+# It reaches the other kits only through the ports' neutral contracts
+# (ADR-0079 Amendment 4): the product's gear writes and engine (`gears`), the
+# documents' capability vocabulary (`spec_needs`); a missing provider is no
+# data. It reads and writes repositories through the core's repository port
+# (`repositories`), every call on the core's proof of the tenant it acts in
+# (`reach`).
+[package]
+name = "components-kit"
+description = "Constructor Studio Components kit: the catalogue of our gears, the component registry and the platform's publication queue"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "components_kit"
+doctest = false
+
+[dependencies]
+studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
+
+anyhow = "1"
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+futures-util = "0.3"
+gts = "0.17.3"
+inventory = "0.3"
+# crates.io's API, read as the catalogue's own client.
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["serde", "serde-well-known"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+utoipa = "5"
+uuid = { version = "1", features = ["serde", "v4", "v5"] }
+
+# The gears studio-components-catalog names in its `deps`, at the versions the
+# Studio backend links, and the clients it resolves on the ClientHub.
+account_management = { package = "cf-gears-account-management", version = "=0.16.0" }
+credstore = { package = "cf-gears-credstore", version = "=0.9.0" }
+types_registry = { package = "cf-gears-types-registry", version = "=0.9.0" }
+account-management-sdk = { package = "cf-gears-account-management-sdk", version = "=0.10.2" }
+credstore-sdk = { package = "cf-gears-credstore-sdk", version = "=0.2.27" }
+types-registry-sdk = { package = "cf-gears-types-registry-sdk", version = "=0.7.0" }
+toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
+toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
+toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
+toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }

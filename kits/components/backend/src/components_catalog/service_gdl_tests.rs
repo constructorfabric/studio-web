@@ -74,7 +74,7 @@ fn a_wrong_fact_is_refused_by_name() {
 /// Every `service.gdl` in this repository reads.
 #[test]
 fn this_repositorys_service_passports_read() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut read_any = 0;
     for dir in ["theia", "keycloak", "studio-backend/docker/graph-postgres"] {
         let Ok(body) = std::fs::read_to_string(root.join(dir).join(FILE)) else {
@@ -195,7 +195,7 @@ fn a_capability_is_read_as_a_variable() {
 /// The infra passports this repository carries read.
 #[test]
 fn this_repositorys_infra_passports_read() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     for dir in ["infra/postgresql", "infra/keycloak"] {
         let body = std::fs::read_to_string(root.join(dir).join(FILE))
             .unwrap_or_else(|e| panic!("{dir}/{FILE}: {e}"));

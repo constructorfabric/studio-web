@@ -116,8 +116,7 @@ pub(crate) mod values;
 /// test: its publication requests and its derived view. The catalogue's own
 /// node types are the catalogue graph's to declare
 /// (`catalog_graph::needs_of`), which a test adds.
-#[cfg(test)]
-pub(crate) fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
+pub fn declared_types() -> Vec<studio_kit_ports::objects::TypeNeed> {
     let mut out = vec![registry_curation::request_need()];
     out.extend(project_components::VIEW.needs());
     out

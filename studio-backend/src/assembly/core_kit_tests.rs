@@ -48,10 +48,10 @@ const REGISTRY_MAY_NAME: &[(&str, &str)] = &[
 /// `kits/org-costs/backend/`, `kits/ide/backend/`, `kits/project-git/backend/`,
 /// `kits/gitea/backend/`, `kits/org-reports/backend/`,
 /// `kits/delivery/backend/`, `kits/spec-mapping/backend/`,
-/// `kits/project-product/backend/`, #1201; the Specs kit's crate holds
+/// `kits/project-product/backend/`, `kits/components/backend/`, #1201; the Specs kit's crate holds
 /// studio-documents too), and the Audit kit's from its start
 /// (`kits/audit/backend/`, ADR-0092).
-const KIT_GEARS: &[&str] = &["components_catalog", "quotas"];
+const KIT_GEARS: &[&str] = &["quotas"];
 
 const ALLOWLIST: &str = include_str!("core_kit_allowlist.txt");
 

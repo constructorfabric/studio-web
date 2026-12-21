@@ -209,7 +209,7 @@ pub(crate) fn stale(rows: &[Value]) -> Vec<String> {
 impl CatalogService {
     /// Keep one screen's picture, and drop the builds past the newest
     /// [`KEPT_BUILDS`] of its component.
-    pub async fn save_screen_preview(
+    pub(crate) async fn save_screen_preview(
         &self,
         ctx: &SecurityContext,
         preview: &NewScreenPreview,

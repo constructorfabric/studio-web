@@ -28,6 +28,7 @@ use usage_collector as _;
 // only through `studio_kit_ports`.
 use assistant_kit as _; // studio-llm-proxy and the model providers' connector drivers
 use audit_kit as _; // studio-audit: the audit's store and the recorder its guarantee needs (ADR-0092)
+use components_kit as _; // studio-components-catalog: the catalogue of our gears, the component registry and the platform's publication queue
 use constructor_research_kit as _; // `research-emulator`: a stand-in for Constructor Research (command-line port)
 use delivery_kit as _; // studio-environments and the Kubernetes connector plugin: builds, images, environments, deploys
 use dependency_map_kit as _; // studio-dependency-map: a project's map read from its own repositories

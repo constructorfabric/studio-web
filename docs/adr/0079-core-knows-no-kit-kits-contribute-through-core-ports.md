@@ -619,7 +619,15 @@ curator reads, declines and publishes; a publish into the platform's catalogue s
 while the platform has no gear repository, still takes the root's proof, a platform
 administrator's.
 
-**Pending:** the catalogue gear's move.
+**Moved: studio-components-catalog** (2026-12-21). The gear is the module of the
+Components kit's crate (`kits/components/backend/src/components_catalog/`,
+`components-kit`), beside the kit's manifest (`kits/components/kit.json`), and names the
+core only through `studio-kit-ports` and no other kit's crate. The crate keeps its own
+`gdl_literal` (with what only the catalogue reads of a passport), `idempotency`,
+`plural` and `?organization_id=` (`components_catalog::org_scope`), and its tests'
+voucher. The core reads the crate only in its tests: the types it declares
+(`declared_types`, with the catalogue graph's own through `catalog_graph::needs_of`).
+The Components kit `requires` neither the Specs nor the Project product kit.
 
 ## Consequences
 

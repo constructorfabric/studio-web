@@ -2727,6 +2727,7 @@ dependencies = [
  "cf-gears-usage-collector-sdk",
  "chrono",
  "clap",
+ "components-kit",
  "constructor-research-kit",
  "crc32fast",
  "delivery-kit",
@@ -2940,6 +2941,38 @@ dependencies = [
  "ryu",
  "serde",
  "static_assertions",
+]
+
+[[package]]
+name = "components-kit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "cf-gears-account-management",
+ "cf-gears-account-management-sdk",
+ "cf-gears-credstore",
+ "cf-gears-credstore-sdk",
+ "cf-gears-toolkit",
+ "cf-gears-toolkit-canonical-errors",
+ "cf-gears-toolkit-macros",
+ "cf-gears-toolkit-security",
+ "cf-gears-types-registry",
+ "cf-gears-types-registry-sdk",
+ "futures-util",
+ "gts",
+ "inventory",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "studio-kit-ports",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

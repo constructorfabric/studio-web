@@ -23,7 +23,7 @@ fn declared() -> Vec<TypeNeed> {
     let mut needs: Vec<TypeNeed> = Vec::new();
     needs.extend(project_git_kit::artifact_ingest::declared_types());
     needs.extend(project_specs_kit::documents::declared_types());
-    needs.extend(crate::components_catalog::declared_types());
+    needs.extend(components_kit::components_catalog::declared_types());
     // The catalogue's node types, which the catalogue graph declares.
     needs.extend(crate::catalog_graph::needs_of("studio-components-catalog"));
     needs.extend(crate::organizations::declared_view_types());
