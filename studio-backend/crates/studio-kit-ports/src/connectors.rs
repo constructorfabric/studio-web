@@ -6,7 +6,7 @@
 //! is reached and what its form asks for: it implements [`ProviderDriver`]
 //! and registers it in its plugin gear's `init` with [`register_drivers`],
 //! naming its instance id once with
-//! `inventory::submit! { studio_kit_ports::connectors::DriverSlot { instance_id } }`
+//! `inventory::submit! { studio_kit_ports::connectors::DriverSlot { instance_id, source_host } }`
 //! so studio-connector looks for it without the core naming the kit.
 //!
 //! [`ProviderDriver`] is the part of a driver a provider that only has a key
@@ -483,16 +483,31 @@ pub struct DriverSlot {
     /// Derived from the connector plugin contract
     /// (`cf.studio.connector.plugin.v1~`).
     pub instance_id: &'static str,
+    /// The driver is a source host's: a Git host with repositories, issues
+    /// and pull requests, which the core's repository reads look up beside
+    /// its own (GitHub, GitLab, Bitbucket). A model provider's or a
+    /// cluster's is not.
+    pub source_host: bool,
 }
 
 inventory::collect!(DriverSlot);
 
 /// The submitted slots' instance ids, sorted.
 pub fn slots() -> Vec<&'static str> {
-    let mut ids: Vec<&'static str> = inventory::iter::<DriverSlot>
-        .into_iter()
-        .map(|s| s.instance_id)
-        .collect();
+    sorted(inventory::iter::<DriverSlot>.into_iter())
+}
+
+/// The instance ids of the slots marked [`DriverSlot::source_host`], sorted.
+pub fn source_host_slots() -> Vec<&'static str> {
+    sorted(
+        inventory::iter::<DriverSlot>
+            .into_iter()
+            .filter(|s| s.source_host),
+    )
+}
+
+fn sorted<'a>(slots: impl Iterator<Item = &'a DriverSlot>) -> Vec<&'static str> {
+    let mut ids: Vec<&'static str> = slots.map(|s| s.instance_id).collect();
     ids.sort_unstable();
     ids
 }

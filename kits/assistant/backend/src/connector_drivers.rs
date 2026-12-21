@@ -44,10 +44,10 @@ pub const LLM_GATEWAY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.s
 /// driver each, under one instance.
 pub const OPENAI_GATEWAY_INSTANCE_ID: &str = "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.openai_gateway_connector.v1";
 
-inventory::submit! { DriverSlot { instance_id: ANTHROPIC_INSTANCE_ID } }
-inventory::submit! { DriverSlot { instance_id: OPENAI_INSTANCE_ID } }
-inventory::submit! { DriverSlot { instance_id: LLM_GATEWAY_INSTANCE_ID } }
-inventory::submit! { DriverSlot { instance_id: OPENAI_GATEWAY_INSTANCE_ID } }
+inventory::submit! { DriverSlot { instance_id: ANTHROPIC_INSTANCE_ID, source_host: false } }
+inventory::submit! { DriverSlot { instance_id: OPENAI_INSTANCE_ID, source_host: false } }
+inventory::submit! { DriverSlot { instance_id: LLM_GATEWAY_INSTANCE_ID, source_host: false } }
+inventory::submit! { DriverSlot { instance_id: OPENAI_GATEWAY_INSTANCE_ID, source_host: false } }
 
 /// How a driver reaches the provider layer: resolved on use, so a plugin does
 /// not depend on the order gears start in, and a deployment without the proxy

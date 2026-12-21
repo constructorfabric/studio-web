@@ -692,10 +692,9 @@ mod github_plugin;
 #[path = "plugins/bitbucket/mod.rs"]
 mod bitbucket_plugin;
 
-// Gitea's driver is the Gitea kit's (ADR-0090 §1): the crate `gitea-kit`
-// (`kits/gitea/backend`), through the Git-host driver port
-// (`studio_kit_ports::git_host`, answered by `KitGitHost` above), registered
-// under the id it always had (`gts::GITEA_INSTANCE_ID`).
+// A source host a kit brings registers its driver through the Git-host driver
+// port (`studio_kit_ports::git_host`, answered by `KitGitHost` above), under
+// the id its kit submits as a source host's slot (`DriverSlot::source_host`).
 
 // The model providers' drivers (Anthropic, OpenAI) are the assistant kit's,
 // in its own crate, through the connector-driver port

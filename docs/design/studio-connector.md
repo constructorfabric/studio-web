@@ -410,7 +410,8 @@ skips the scoped registration instead of failing the boot. A kit brings a
 driver of its own through the connector-driver port (`sdk::drivers`,
 ADR-0079): it implements `ConnectorDriver`, registers it with
 `register_driver` and submits its instance id as a `DriverSlot`, which this
-gear looks for beside its own. The model providers' drivers
+gear looks for beside its own; a slot marked `source_host` is a Git host's,
+which the repository reads look up too (`source_driver_ids`). The model providers' drivers
 (`anthropic-connector-plugin`, `openai-connector-plugin`) are the assistant
 kit's, in its own crate (`kits/assistant/backend/`): it reaches this gear
 through `studio_kit_ports::connectors` (a `ProviderDriver`, registered with

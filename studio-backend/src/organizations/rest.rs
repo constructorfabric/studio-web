@@ -328,7 +328,7 @@ async fn put_organization_vendor(
 #[toolkit_macros::api_dto(response)]
 pub struct OrganizationCiDto {
     /// What was chosen: `studio` (Studio's own CI on Kubernetes, the default)
-    /// or `gitea-actions` (Gitea's own CI, on the organization's runners).
+    /// or a CI a kit brings (one of `options`).
     pub ci: String,
     /// What is in force: the choice, or `studio` when a kit it needs no
     /// longer applies to the organization.
@@ -355,7 +355,7 @@ pub struct OrganizationCiOptionDto {
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct PutOrganizationCiRequest {
-    /// `studio` or `gitea-actions`.
+    /// `studio`, or a CI a kit brings (one of `GET`'s `options`).
     pub ci: String,
 }
 
@@ -2209,9 +2209,8 @@ pub fn register_routes(
         .summary("Where an organization's builds and pipelines run")
         .description(
             "ADR-0090: `studio` (the default: Studio's own CI on Kubernetes, the BuildKit \
-             build Job) or `gitea-actions` (Gitea's own CI, on the organization's Gitea \
-             runners; needs the Gitea kit). `effective_ci` is `studio` while a kit the \
-             choice needs does not apply; `build_on` is the build configuration's default \
+             build Job) or a CI a kit brings, which needs that kit. `effective_ci` is \
+             `studio` while a kit the choice needs does not apply; `build_on` is the build configuration's default \
              (ADR-0089); `options` says which values may be chosen. Anyone who reaches the \
              organization may read it. 404 for an organization the caller does not reach.",
         )
@@ -2235,11 +2234,12 @@ pub fn register_routes(
         .operation_id("studio_organizations.update_organization_ci")
         .summary("Choose where an organization's builds and pipelines run")
         .description(
-            "ADR-0090: `ci` is `studio` or `gitea-actions`. Whoever administers the \
-             organization's builds (its owner, a role with `environment.manage`) or a \
-             platform administrator; 403 `ORG_ADMIN_REQUIRED` otherwise. `gitea-actions` \
-             is refused with 400 `KIT_NOT_INSTALLED` unless the Gitea kit applies to the \
-             organization. Answers the organization's CI as it now reads.",
+            "ADR-0090: `ci` is `studio` or a CI a kit brings (`GET` lists them in \
+             `options`). Whoever administers the organization's builds (its owner, a role \
+             with `environment.manage`) or a platform administrator; 403 \
+             `ORG_ADMIN_REQUIRED` otherwise. A kit's CI is refused with 400 \
+             `KIT_NOT_INSTALLED` unless its kit applies to the organization. Answers the \
+             organization's CI as it now reads.",
         )
         .tag("StudioOrganizations")
         .authenticated()

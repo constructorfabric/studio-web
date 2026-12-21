@@ -104,11 +104,10 @@ use service::ConnectorService;
 /// Every driver instance id the assembly knows how to look for. Resolution is
 /// by GTS id through ClientHub, so an id whose plugin gear is not linked
 /// simply yields no driver.
-const KNOWN_DRIVERS: [&str; 14] = [
+const KNOWN_DRIVERS: [&str; 13] = [
     gts::GITLAB_INSTANCE_ID,
     gts::GITHUB_INSTANCE_ID,
     gts::BITBUCKET_INSTANCE_ID,
-    gts::GITEA_INSTANCE_ID,
     gts::SLACK_INSTANCE_ID,
     gts::SLACK_WEBHOOK_INSTANCE_ID,
     gts::ZULIP_INSTANCE_ID,
@@ -184,17 +183,21 @@ impl NotificationSender for ConnectorService {
     }
 }
 
-/// Source-host driver plugin ids (github/gitlab/bitbucket/gitea), for gears that
-/// resolve a driver from ClientHub without duplicating the id strings — e.g.
-/// `artifact_ingest`. AI providers are excluded: they have no repositories,
-/// issues or pull requests.
-pub fn source_driver_ids() -> [&'static str; 4] {
+/// Source-host driver plugin ids, for gears that resolve a driver from
+/// ClientHub without duplicating the id strings — e.g. `artifact_ingest`:
+/// the core's own (GitHub, GitLab, Bitbucket), then every kit's slot marked
+/// as a source host's (`sdk::drivers::DriverSlot::source_host`). AI
+/// providers are excluded: they have no repositories, issues or pull
+/// requests.
+pub fn source_driver_ids() -> Vec<&'static str> {
     [
         gts::GITHUB_INSTANCE_ID,
         gts::GITLAB_INSTANCE_ID,
         gts::BITBUCKET_INSTANCE_ID,
-        gts::GITEA_INSTANCE_ID,
     ]
+    .into_iter()
+    .chain(sdk::drivers::source_host_slots())
+    .collect()
 }
 
 /// studio-connector's section. Its drivers are plugins of its connector

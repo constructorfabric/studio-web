@@ -176,6 +176,16 @@ id to a port.
   project's organization the reporting gear acts on. It no longer derives
   `Default`.
 
+The core names no kit (wave 1 of separating it from the kits): what it
+named, the kit now registers. A kit that submits one of these structs adds
+the new field:
+
+- `connectors::DriverSlot` gains `source_host`: the driver is a Git host's,
+  which the core's repository reads look up beside its own.
+  `connectors::source_host_slots` (new) lists those slots.
+- `org::CiKit` gains `build_on`, where a project's build starts while that
+  CI is in force; `org::ci_kits` (new) lists the registered CIs.
+
 Ports for the last three kit gears still in the core (studio-documents,
 studio-components-catalog, studio-product; ADR-0079 Amendment 4, #1201), all
 additions:

@@ -34,8 +34,9 @@ pub(crate) use studio_kit_ports::git_checkout;
 /// A kit's driver plugin gear implements [`drivers::ConnectorDriver`],
 /// registers it in its `init` with [`drivers::register_driver`], and names
 /// its instance id once with
-/// `inventory::submit! { crate::connectors::sdk::drivers::DriverSlot { instance_id: … } }`,
-/// so studio-connector looks for it without the core naming the kit. A kit's
+/// `inventory::submit! { crate::connectors::sdk::drivers::DriverSlot { instance_id: …, source_host: … } }`,
+/// so studio-connector looks for it without the core naming the kit (and,
+/// for a source host's, the repository reads too). A kit's
 /// own crate does the same through `studio_kit_ports::connectors`
 /// (`ProviderDriver`, `register_drivers`) or, for a source host,
 /// `studio_kit_ports::git_host` (`GitHostDriver`, `register_git_host`),
@@ -57,10 +58,11 @@ pub mod drivers {
     pub use super::super::plugin::register_driver;
 
     /// A driver instance id a kit's plugin gear registers its driver under,
-    /// and the submitted ones: the connector-driver port's
-    /// (`studio_kit_ports::connectors`), where a kit's own crate names them.
+    /// and the submitted ones (the source hosts' among them): the
+    /// connector-driver port's (`studio_kit_ports::connectors`), where a
+    /// kit's own crate names them.
     #[allow(unused_imports)]
-    pub use studio_kit_ports::connectors::{DriverSlot, slots};
+    pub use studio_kit_ports::connectors::{DriverSlot, slots, source_host_slots};
 }
 
 /// Whose connection a tenant may use: an organization, and anything under

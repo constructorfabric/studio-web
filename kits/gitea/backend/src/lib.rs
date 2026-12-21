@@ -53,11 +53,19 @@ pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
     })
 }
 
-/// The driver's plugin instance id: the one it always had (ADR-0090 §9). The
-/// core looks a source host up by it (`connectors::gts::GITEA_INSTANCE_ID`,
-/// held equal by a test there).
+/// The driver's plugin instance id: the one it always had (ADR-0090 §9).
 pub const INSTANCE_ID: &str =
     "gts.cf.toolkit.plugins.plugin.v1~cf.studio.connector.plugin.v1~cf.studio._.gitea_connector.v1";
+
+// studio-connector looks for the driver under its id, and the core's
+// repository reads take it as a source host's: the kit's word, so the core
+// names no kit (ADR-0079).
+inventory::submit! {
+    studio_kit_ports::connectors::DriverSlot {
+        instance_id: INSTANCE_ID,
+        source_host: true,
+    }
+}
 
 // The plugin gear starts only while the Gitea kit is on (ADR-0079 §5).
 inventory::submit! {
@@ -67,12 +75,18 @@ inventory::submit! {
     }
 }
 
-// Gitea Actions is the Gitea kit's CI: an organization may choose it while
-// this kit applies to it (ADR-0090 §3).
+/// Gitea Actions, the Gitea kit's CI, as an organization's `ci` setting
+/// spells it: an organization may choose it while this kit applies to it
+/// (ADR-0090 §3).
+pub const CI: &str = "gitea-actions";
+
+// Registered for the core, which names only its own CI.
 inventory::submit! {
     studio_kit_ports::org::CiKit {
-        ci: "gitea-actions",
+        ci: CI,
         kit: KIT,
+        // A project builds in its repository's own CI.
+        build_on: "ci",
     }
 }
 
@@ -84,4 +98,30 @@ pub fn http_client() -> anyhow::Result<reqwest::Client> {
         .user_agent("constructor-studio")
         .connect_timeout(std::time::Duration::from_secs(10))
         .build()?)
+}
+
+#[cfg(test)]
+mod registration_tests {
+    /// studio-connector looks for the driver, and the core's repository
+    /// reads take it as a source host's, only because the kit's slot says
+    /// so.
+    #[test]
+    fn the_driver_s_slot_is_a_source_host_s() {
+        let hosts = studio_kit_ports::connectors::source_host_slots();
+        assert!(hosts.contains(&super::INSTANCE_ID), "{hosts:?}");
+        assert!(studio_kit_ports::connectors::slots().contains(&super::INSTANCE_ID));
+    }
+
+    /// Gitea Actions is offered, as the kit says: it needs this kit, and a
+    /// project then builds in its repository's CI.
+    #[test]
+    fn gitea_actions_is_the_kit_s_ci() {
+        let ci = studio_kit_ports::org::ci_kits()
+            .into_iter()
+            .find(|c| c.ci == super::CI)
+            .expect("registered");
+        assert_eq!(ci.kit, super::KIT);
+        assert_eq!(ci.build_on, "ci");
+        assert_eq!(studio_kit_ports::org::ci_kit(super::CI), Some(super::KIT));
+    }
 }

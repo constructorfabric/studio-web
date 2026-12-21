@@ -1477,15 +1477,18 @@ with `KIT_REQUIRED_BY`, as for any `requires` (§3.11).
   apply to the organization, the status answers `available: false` and a
   request is refused with `KIT_NOT_INSTALLED`. `studio_kit_ports::git::
   GitSpaces` (a company's space, for Vendor code) reads the same port.
-- **Gitea Actions**: the kit says which CI it brings
-  (`studio_kit_ports::org::CiKit { ci: "gitea-actions", kit: "gitea" }`), so
-  the organization's `ci` setting (`organizations::ci`) names no kit; a value
-  no linked kit brings is never available.
-- **What the core still names**: the plugin's GTS id and the source-host
-  driver ids (`connectors::source_driver_ids`), as for every source host,
-  and, in tests only, the crate (`gitea_kit::GiteaDriver` in the address
-  rules' test, `GIT_SPACES_METADATA_TYPE` in the gear-held documents'
-  tests, the id's equality).
+- **Gitea Actions**: the kit says which CI it brings and where a project's
+  build then starts (`studio_kit_ports::org::CiKit { ci: "gitea-actions",
+  kit: "gitea", build_on: "ci" }`), so the organization's `ci` setting
+  (`organizations::ci`) names only Studio's own value, `studio`; a value no
+  linked kit brings is never available, and a stored one reads as `studio`.
+- **A source host**: the kit submits its driver's instance id as a
+  `studio_kit_ports::connectors::DriverSlot` marked `source_host`, so
+  studio-connector looks for the driver and the repository reads take it
+  (`connectors::source_driver_ids`) without the core naming its id.
+- **What the core still names**, in tests only: the crate
+  (`gitea_kit::GiteaDriver` in the address rules' test,
+  `GIT_SPACES_METADATA_TYPE` in the gear-held documents' tests).
 
 ### 3.20 The delivery kit's folder
 

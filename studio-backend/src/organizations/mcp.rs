@@ -157,10 +157,10 @@ pub fn tools() -> Vec<Tool> {
             name: "organization_ci",
             description: "Where an organization's builds and pipelines run (ADR-0090): `ci` is \
                 `studio` (the default: Studio's own CI on Kubernetes, the BuildKit build Job) \
-                or `gitea-actions` (Gitea's own CI, on the organization's Gitea runners, which \
-                needs the Gitea kit). `effective_ci` is what is in force (`studio` while a kit \
-                the choice needs is not installed), `build_on` the build configuration's \
-                default for a project that chose none, `options` which values may be chosen.",
+                or a CI a kit brings, which needs that kit. `effective_ci` is what is in force \
+                (`studio` while a kit the choice needs is not installed), `build_on` the build \
+                configuration's default for a project that chose none, `options` every value \
+                with the kit it needs and whether it may be chosen.",
             input_schema: || {
                 object(
                     json!({ "organization_id": { "type": "string", "format": "uuid" } }),
@@ -174,16 +174,21 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "organization_ci_set",
             description: "Choose where an organization's builds and pipelines run (ADR-0090): \
-                `studio` or `gitea-actions`. Whoever administers the organization's builds, \
-                or a platform administrator. `gitea-actions` is refused (`KIT_NOT_INSTALLED`) \
-                unless the Gitea kit is installed for the organization; read `organization_ci` \
-                for the values that may be chosen. Changes where every project of the \
+                `studio` or a CI a kit brings. Whoever administers the organization's builds, \
+                or a platform administrator. A kit's CI is refused (`KIT_NOT_INSTALLED`) \
+                unless its kit is installed for the organization; read `organization_ci` for \
+                the values that may be chosen. Changes where every project of the \
                 organization builds by default: ask your person first.",
             input_schema: || {
+                // The values as registered: Studio's own and the kits'.
+                let values: Vec<&str> = super::ci::Ci::all()
+                    .into_iter()
+                    .map(super::ci::Ci::as_str)
+                    .collect();
                 object(
                     json!({
                         "organization_id": { "type": "string", "format": "uuid" },
-                        "ci": { "type": "string", "enum": ["studio", "gitea-actions"] }
+                        "ci": { "type": "string", "enum": values }
                     }),
                     &["organization_id", "ci"],
                 )

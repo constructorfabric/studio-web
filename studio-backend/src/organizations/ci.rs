@@ -1,7 +1,7 @@
 //! An organization's CI (ADR-0090 §3): where its projects' builds and
 //! pipelines run. `studio`, the default, is Studio's own CI on Kubernetes (the
-//! BuildKit build Job, ADR-0062); `gitea-actions` is Gitea's own CI, on the
-//! organization's Gitea runners, and needs the Gitea kit.
+//! BuildKit build Job, ADR-0062); any other value is a CI a kit brings and
+//! registers (`studio_kit_ports::org::CiKit`), which needs that kit.
 //!
 //! Kept as one account-management metadata row on the organization, as the
 //! vendor flag is. Read as this gear, once the caller was shown to reach the
@@ -11,10 +11,11 @@
 //! organization: the PDP refuses anybody else's write of the row
 //! (`studio_authz_plugin::GEAR_HELD_METADATA`).
 //!
-//! The core names the values, never a kit: the kit a value needs is the
-//! kit's own word (`studio_kit_ports::org::CiKit`, submitted from the Gitea
-//! kit's module), and which kits apply comes through `KitPresence`
-//! (ADR-0079).
+//! The core names only its own value, never a kit: every other value, the
+//! kit it needs and where a project's build then starts are the kit's own
+//! word (`studio_kit_ports::org::CiKit`, submitted from the kit's module),
+//! and which kits apply comes through `KitPresence` (ADR-0079). What is
+//! stored and what the API and MCP take are the values as registered.
 
 use std::sync::Arc;
 
@@ -37,69 +38,85 @@ pub const CI_METADATA_TYPE: &str =
 /// Its owner and a platform administrator may without it.
 pub const CI_PRIVILEGE: &str = "environment.manage";
 
-/// Where an organization's builds and pipelines run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Ci {
-    /// Studio's own CI on Kubernetes: the BuildKit build Job.
-    #[default]
-    Studio,
-    /// Gitea's own CI, on the organization's Gitea runners.
-    GiteaActions,
+/// Where an organization's builds and pipelines run: Studio's own CI, or one
+/// a linked kit registered (`studio_kit_ports::org::CiKit`), by the value it
+/// is spelled with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ci(&'static str);
+
+impl Default for Ci {
+    fn default() -> Self {
+        Ci::STUDIO
+    }
 }
 
 impl Ci {
-    /// Every value, in the order a screen offers them.
-    pub const ALL: [Ci; 2] = [Ci::Studio, Ci::GiteaActions];
+    /// Studio's own CI on Kubernetes: the BuildKit build Job.
+    pub const STUDIO: Ci = Ci("studio");
 
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Ci::Studio => "studio",
-            Ci::GiteaActions => "gitea-actions",
-        }
+    /// Every value, in the order a screen offers them: Studio's own, then
+    /// the kits' as registered.
+    pub fn all() -> Vec<Ci> {
+        std::iter::once(Ci::STUDIO)
+            .chain(
+                studio_kit_ports::org::ci_kits()
+                    .into_iter()
+                    .filter(|c| c.ci != Ci::STUDIO.0)
+                    .map(|c| Ci(c.ci)),
+            )
+            .collect()
     }
 
-    /// A value as the API spells it, case and surrounding blanks aside.
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+
+    /// A value as the API spells it, case and surrounding blanks aside; a
+    /// value no linked kit registers is none.
     pub fn parse(raw: &str) -> Option<Ci> {
         let raw = raw.trim();
-        Ci::ALL
+        Ci::all()
             .into_iter()
             .find(|c| c.as_str().eq_ignore_ascii_case(raw))
     }
 
-    /// The kit that must apply to the organization for this choice, as the
-    /// kit that brings it says (`studio_kit_ports::org::CiKit`). `None` for
-    /// Studio's own CI, which needs none.
-    pub fn requires_kit(self) -> Option<&'static str> {
-        match self {
-            Ci::Studio => None,
-            other => studio_kit_ports::org::ci_kit(other.as_str()),
+    /// The registration of a kit's CI; `None` for Studio's own.
+    fn registered(self) -> Option<&'static studio_kit_ports::org::CiKit> {
+        if self == Ci::STUDIO {
+            return None;
         }
+        studio_kit_ports::org::ci_kits()
+            .into_iter()
+            .find(|c| c.ci == self.0)
+    }
+
+    /// The kit that must apply to the organization for this choice, as the
+    /// kit that brings it says. `None` for Studio's own CI, which needs none.
+    pub fn requires_kit(self) -> Option<&'static str> {
+        self.registered().map(|c| c.kit)
     }
 
     /// The ADR-0089 `build_on` kind a project's build configuration starts
     /// from when its members chose none (ADR-0090 §4): an environment's
-    /// cluster for Studio's CI, the repository's CI for Gitea Actions.
+    /// cluster for Studio's CI, what the kit says for its own.
     pub fn build_on(self) -> &'static str {
-        match self {
-            Ci::Studio => "environment",
-            Ci::GiteaActions => "ci",
-        }
+        self.registered().map_or("environment", |c| c.build_on)
     }
 
     /// Whether this choice may be made where `kits` apply. A CI no linked
     /// kit brings is never available.
     pub fn available(self, kits: &[String]) -> bool {
-        match (self, self.requires_kit()) {
-            (Ci::Studio, _) => true,
-            (_, Some(kit)) => kits.iter().any(|k| k == kit),
-            (_, None) => false,
+        if self == Ci::STUDIO {
+            return true;
         }
+        self.requires_kit()
+            .is_some_and(|kit| kits.iter().any(|k| k == kit))
     }
 }
 
 /// The values the API takes, for a refusal's words.
 pub fn values() -> String {
-    Ci::ALL
+    Ci::all()
         .iter()
         .map(|c| c.as_str())
         .collect::<Vec<_>>()
@@ -133,9 +150,9 @@ pub fn view(stored: Ci, kits: &[String]) -> CiView {
         effective: if stored.available(kits) {
             stored
         } else {
-            Ci::Studio
+            Ci::STUDIO
         },
-        options: Ci::ALL
+        options: Ci::all()
             .into_iter()
             .map(|ci| CiOption {
                 ci,
@@ -165,7 +182,8 @@ pub fn check(ci: Ci, kits: &[String]) -> Result<(), String> {
 }
 
 /// The stored row. The value is kept as written, so a value a newer Studio
-/// wrote reads as `studio` here instead of failing the read.
+/// wrote, or one whose kit this build does not link, reads as `studio` here
+/// instead of failing the read.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CiRow {
     #[serde(default)]
@@ -221,7 +239,7 @@ pub async fn read(am: &Arc<dyn AccountManagementClient>, org: Uuid) -> anyhow::R
 pub async fn write(am: &Arc<dyn AccountManagementClient>, org: Uuid, ci: Ci) -> anyhow::Result<()> {
     let version = row(am, org).await?.map(|(_, v)| v);
     // The default, and never chosen: done already.
-    if ci == Ci::Studio && version.is_none() {
+    if ci == Ci::STUDIO && version.is_none() {
         return Ok(());
     }
     let value = serde_json::to_value(CiRow {
